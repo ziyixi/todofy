@@ -45,6 +45,7 @@ except ModuleNotFoundError:
     ) from None
 
 sys.path.insert(0, str(Path(__file__).parent))
+from build_text import api_packages
 
 REPO = Path(__file__).absolute().parents[2]
 PROTO = REPO / "proto"
@@ -233,15 +234,9 @@ def py_production_sources(pyproject: Path) -> list[Path]:
 
 
 def proto_metadata(package: str) -> dict:
-    build = PROTO / package / "BUILD.bazel"
-    calls = [
-        node
-        for node in ast.walk(ast.parse(build.read_text()))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "proto_library"
-    ]
-    if len(calls) != 1:
-        raise AssertionError(f"{package}: expected one package-scoped proto_library")
-    return {item.arg: ast.literal_eval(item.value) for item in calls[0].keywords}
+    """What `api_package()` gives the package's proto_library: its files and the packages of ours they import."""
+    api = api_packages()[package]
+    return {"srcs": [f"{name}.proto" for name in api.files], "deps": [f"//proto/{name}:proto" for name in api.imports]}
 
 
 def value_importers() -> dict[str, set[str]]:
@@ -586,7 +581,7 @@ class Users(unittest.TestCase):
         for source in sources:
             with self.subTest(source=str(source.relative_to(PROTO))):
                 build = source.parent / "BUILD.bazel"
-                self.assertTrue(build.is_file(), "IDL packages declare their own Bazel boundary")
+                self.assertIn("api_package()", build.read_text(), "IDL packages declare their own Bazel boundary")
                 self.assertIn(
                     source.name,
                     proto_metadata(source.parent.relative_to(PROTO).as_posix())["srcs"],

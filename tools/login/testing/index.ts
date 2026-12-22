@@ -60,14 +60,17 @@ export async function fakeAccess(mockHost: ServiceTestContext['mockHost']): Prom
 
 /**
  * The tests every app with the owner's login passes. `path` is an owner's read that answers 200; without a login it is
- * 401, and 503 while Access gives no keys. An app that answers only at its own host gives the full address.
+ * 401, and 503 while Access gives no keys. An app that answers only at its own host gives the full address. `others`
+ * answers what else that read calls.
  */
-export function loginFaults(path: string): void {
+export function loginFaults(path: string, others: (test: ServiceTestContext) => void = () => undefined): void {
   const ask = async (service: RunningService, headers: HeaderMap = {}): Promise<number> =>
     (await service.fetch(path, { headers })).status;
 
-  serviceTest('answers the owner and nobody else', async ({ mockHost, start }) => {
-    const access = await fakeAccess(mockHost);
+  serviceTest('answers the owner and nobody else', async (test) => {
+    others(test);
+    const { start } = test;
+    const access = await fakeAccess(test.mockHost);
     const stranger = await testIssuer();
     const service = await start({ env: access.env });
     const now = Math.floor(Date.now() / 1000);
@@ -84,8 +87,10 @@ export function loginFaults(path: string): void {
       expect(await ask(service, headers)).toBe(401);
   });
 
-  serviceTest('lets the owner in as soon as Access gives its keys again', async ({ mockHost, start }) => {
-    const access = await fakeAccess(mockHost);
+  serviceTest('lets the owner in as soon as Access gives its keys again', async (test) => {
+    others(test);
+    const { start } = test;
+    const access = await fakeAccess(test.mockHost);
     expectCall(access.keys).willOnce(blackhole()).willOnce(garbage()).willRepeatedly(access.serve);
     const service = await start({ env: access.env, timeScale: 0.1 });
     const owner = await access.login();
@@ -94,8 +99,10 @@ export function loginFaults(path: string): void {
     expect(await ask(service, owner)).toBe(200);
   });
 
-  serviceTest('keeps the owner in while Access is silent', async ({ mockHost, start }) => {
-    const access = await fakeAccess(mockHost);
+  serviceTest('keeps the owner in while Access is silent', async (test) => {
+    others(test);
+    const { start } = test;
+    const access = await fakeAccess(test.mockHost);
     expectCall(access.keys).willOnce(access.serve).willRepeatedly(blackhole());
     const service = await start({ env: access.env, timeScale: 0.1 });
     expect(await ask(service, await access.login())).toBe(200);

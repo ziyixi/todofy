@@ -106,6 +106,9 @@ where = "do:RouterEngine"
 loss = "rebuildable"
 max_gb = 0.1
 
+[platform.cloudflare_only]
+ai = "搬到 VPS 时这一路模型改走供应商的 HTTP 接口"
+
 [platform.backup]
 binding = "BACKUPS"
 

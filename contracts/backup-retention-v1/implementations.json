@@ -65,22 +65,22 @@
       "id": "mail-hero",
       "place": "bucket",
       "apps": ["mail-hero"],
-      "source": "mail-hero/cloudflare/src/native/backup-retention.ts",
+      "source": "mail-hero/worker/src/backup-retention.ts",
       "function": "retainedBackupKeys",
       "keep": 7,
       "by_day": true,
       "pins_proven": false,
-      "test": "mail-hero/cloudflare/test/retention-contract.test.mjs"
+      "test": "mail-hero/worker/test/retention-contract.test.mjs"
     },
     {
       "id": "mail-hero-copy",
       "place": "copy",
       "apps": ["mail-hero"],
-      "source": "mail-hero/cloudflare/src/native/second-copy.ts",
+      "source": "mail-hero/worker/src/second-copy.ts",
       "function": "plan",
       "keep": 7,
       "pins_proven": true,
-      "test": "mail-hero/cloudflare/test/second-copy-contract.test.mjs"
+      "test": "mail-hero/worker/test/second-copy-contract.test.mjs"
     },
     {
       "id": "storage-vps-copy",
@@ -136,11 +136,11 @@
   "deleters_comment": "Every other file that deletes from a backup bucket (.github/scripts/test_backup_cleanups.py finds them by shape): an executor deletes only what its cleanup's function chose; an other deleter removes objects that are not backup copies. A new deleting file fails that test until it is a cleanup's source or listed here.",
   "executors": [
     {
-      "path": "mail-hero/cloudflare/src/native/backup-artifacts.ts",
+      "path": "mail-hero/worker/src/backup-artifacts.ts",
       "cleanup": "mail-hero"
     },
     {
-      "path": "mail-hero/cloudflare/src/native/native-backup-artifacts.ts",
+      "path": "mail-hero/worker/src/native-backup-artifacts.ts",
       "cleanup": "mail-hero"
     },
     {
@@ -150,11 +150,11 @@
   ],
   "other_deleters": [
     {
-      "path": "mail-hero/cloudflare/src/native/deletion-journal.ts",
+      "path": "mail-hero/worker/src/deletion-journal.ts",
       "reason": "moves old deletion records into their archive, never a backup copy"
     },
     {
-      "path": "mail-hero/cloudflare/src/native/native-backup-runner.ts",
+      "path": "mail-hero/worker/src/native-backup-runner.ts",
       "reason": "deletes a finished run's two work objects, never a backup copy"
     }
   ]

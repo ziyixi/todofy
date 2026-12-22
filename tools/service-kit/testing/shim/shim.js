@@ -58,25 +58,32 @@ const plain = (value) => {
 const seen = (value) =>
   plain(value) ? value : { class: value?.constructor?.name ?? typeof value, size: value?.byteLength ?? value?.size };
 
-async function ask(faults, call, signal) {
-  const answer = await faults.fetch('http://test/call', { method: 'POST', body: JSON.stringify(call), signal });
+/** The test's process: a function there behind a binding, or the relay of a Worker that workerd serves by itself. */
+export const test = moduleEnv.__SERVICE_TEST_CALLS ?? {
+  fetch: (url, init) => {
+    const relay = moduleEnv.__SERVICE_TEST_RELAY;
+    return relay.get(relay.idFromName('test')).fetch(url, init);
+  },
+};
+
+async function ask(call, signal) {
+  const answer = await test.fetch('http://test/call', { method: 'POST', body: JSON.stringify(call), signal });
   return answer.json();
 }
 
 /** Lets the test decide about one call: carry it out (`real`), or answer or fail in its place. */
-async function gate(env, about, real, signal) {
-  const faults = env.__SERVICE_TEST_CALLS;
+async function gate(about, real, signal) {
   const call = { ...about, id: crypto.randomUUID() };
-  const decision = await ask(faults, call, signal).catch(async (error) => {
+  const decision = await ask(call, signal).catch(async (error) => {
     // The service gave up on the call: the test hears after how long.
-    if (signal?.aborted) await ask(faults, { ...call, abandoned: true });
+    if (signal?.aborted) await ask({ ...call, abandoned: true });
     throw error;
   });
   switch (decision.do) {
     case 'real': {
       const value = await real();
       // The test ends the process on hearing this, so the service never sees the value.
-      if (decision.thenCrash) await ask(faults, { ...call, done: true });
+      if (decision.thenCrash) await ask({ ...call, done: true });
       return value;
     }
     case 'reply':
@@ -102,46 +109,46 @@ const through = (target, wrap) =>
     },
   });
 
-function statement(env, binding, native, sql, params = []) {
+function statement(binding, native, sql, params = []) {
   const bind = native.bind.bind(native);
-  native.bind = (...values) => statement(env, binding, bind(...values), sql, values);
+  native.bind = (...values) => statement(binding, bind(...values), sql, values);
   for (const method of ['first', 'all', 'run', 'raw']) {
     const real = native[method].bind(native);
-    native[method] = (...args) => gate(env, { binding, method, sql, params: params.map(seen) }, () => real(...args));
+    native[method] = (...args) => gate({ binding, method, sql, params: params.map(seen) }, () => real(...args));
   }
   native.sqlUnderTest = sql;
   return native;
 }
 
 const WRAPPERS = {
-  d1: (env, binding, database) =>
+  d1: (binding, database) =>
     through(database, (method, real) => {
-      if (method === 'prepare') return (sql) => statement(env, binding, real(sql), sql);
-      if (method === 'withSession') return (...args) => WRAPPERS.d1(env, binding, real(...args));
+      if (method === 'prepare') return (sql) => statement(binding, real(sql), sql);
+      if (method === 'withSession') return (...args) => WRAPPERS.d1(binding, real(...args));
       if (method === 'batch')
         return (statements) => {
           const sql = statements.map((item) => item.sqlUnderTest).join(';\n');
-          return gate(env, { binding, method, sql, params: [] }, () => real(statements));
+          return gate({ binding, method, sql, params: [] }, () => real(statements));
         };
-      if (method === 'exec') return (sql) => gate(env, { binding, method, sql, params: [] }, () => real(sql));
+      if (method === 'exec') return (sql) => gate({ binding, method, sql, params: [] }, () => real(sql));
       return undefined;
     }),
-  r2: (env, binding, bucket) =>
+  r2: (binding, bucket) =>
     through(bucket, (method, real) => (...args) => {
       const key = typeof args[0] === 'string' ? args[0] : undefined;
-      return gate(env, { binding, method, key, args: args.map(seen) }, () => real(...args));
+      return gate({ binding, method, key, args: args.map(seen) }, () => real(...args));
     }),
-  kv: (env, binding, namespace) =>
+  kv: (binding, namespace) =>
     through(namespace, (method, real) => (...args) => {
       const key = typeof args[0] === 'string' ? args[0] : undefined;
-      return gate(env, { binding, method, key, args: args.map(seen) }, () => real(...args));
+      return gate({ binding, method, key, args: args.map(seen) }, () => real(...args));
     }),
-  service: (env, binding, target) =>
+  service: (binding, target) =>
     new Proxy(target, {
       get(_object, method) {
         if (typeof method !== 'string' || method === 'then') return undefined;
         if (method !== 'fetch')
-          return (...args) => gate(env, { binding, method, args: args.map(seen) }, () => target[method](...args));
+          return (...args) => gate({ binding, method, args: args.map(seen) }, () => target[method](...args));
         return async (input, init) => {
           const request = new Request(input, init);
           const body = await request.clone().arrayBuffer();
@@ -151,7 +158,7 @@ const WRAPPERS = {
             headers: Object.fromEntries(request.headers),
             body: btoa(Array.from(new Uint8Array(body), (byte) => String.fromCharCode(byte)).join('')),
           };
-          return gate(env, { binding, method, http, args: [] }, () => target.fetch(request), request.signal);
+          return gate({ binding, method, http, args: [] }, () => target.fetch(request), request.signal);
         };
       },
     }),
@@ -164,12 +171,32 @@ function wrapEnv(env) {
   const known = wrapped.get(env);
   if (known !== undefined) return known;
   const result = { ...env };
-  for (const [binding, kind] of Object.entries(setup.kinds))
-    if (env[binding] !== undefined) result[binding] = WRAPPERS[kind](env, binding, env[binding]);
+  for (const [binding, kind] of Object.entries(setup.kinds)) {
+    // Without Cloudflare there is no other Worker: a binding to one is only its mock.
+    const target = env[binding] ?? (kind === 'service' ? {} : undefined);
+    if (target !== undefined) result[binding] = WRAPPERS[kind](binding, target);
+  }
+  if (setup.page !== undefined)
+    result[setup.page.binding] = {
+      fetch: () => Promise.resolve(new Response(setup.page.html, { headers: { 'content-type': 'text/html' } })),
+    };
   delete result.__SERVICE_TEST;
   delete result.__SERVICE_TEST_CALLS;
+  delete result.__SERVICE_TEST_RELAY;
   wrapped.set(env, result);
   return result;
+}
+
+// ---- mail ------------------------------------------------------------------------------------------------------------
+
+/** The Worker's `email` handler: Cloudflare calls it for a mail to an address routed to the Worker. */
+let receive;
+
+/** The header block of a mail, its folded lines joined. */
+function mailHeaders(text) {
+  const block = text.split(/\r?\n\r?\n/, 1)[0].replace(/\r?\n[ \t]+/g, ' ');
+  const lines = block.split(/\r?\n/).map((line) => /^([!-9;-~]+):[ \t]*(.*)$/.exec(line));
+  return new Headers(lines.filter((line) => line !== null).map(([, name, value]) => [name, value]));
 }
 
 // ---- exports ---------------------------------------------------------------------------------------------------------
@@ -189,9 +216,11 @@ export function wrap(service) {
   if (typeof service !== 'function') {
     if (typeof service !== 'object') return service;
     const handlers = Object.entries(service).filter(([, handler]) => typeof handler === 'function');
-    return Object.fromEntries(
+    const running = Object.fromEntries(
       handlers.map(([name, handler]) => [name, (input, env, ctx) => handler.call(service, input, wrapEnv(env), ctx)]),
     );
+    receive = running.email ?? receive;
+    return running;
   }
   if (service.prototype instanceof DurableObject)
     return class extends service {
@@ -220,9 +249,26 @@ export function wrap(service) {
 
 /** The test's own way in. */
 export class ServiceTestControl extends WorkerEntrypoint {
-  /** Moves the clock; an Alarm that has come due by it fires at once. Each object moves its own: only it may. */
-  async moveClock(offsetMs) {
-    const stubs = [...objects].map((name) => {
+  /** Hands the Worker one mail as Email Routing does; answers why the Worker refused it for good, or null. */
+  async receiveMail({ from, to, raw }) {
+    const text = atob(raw);
+    const bytes = Uint8Array.from(text, (char) => char.charCodeAt(0));
+    let refusal = null;
+    const setReject = (reason) => {
+      refusal = reason;
+    };
+    const mail = { from, to, headers: mailHeaders(text), raw: new Blob([bytes]).stream(), rawSize: bytes.length };
+    await receive({ ...mail, setReject }, this.env, this.ctx);
+    return refusal;
+  }
+
+  /**
+   * Moves the clock; an Alarm that has come due by it fires at once. Each object moves its own: only it may. `known` are
+   * the objects an earlier move answered: after a restart one that nobody calls has its Alarm all the same.
+   */
+  async moveClock(offsetMs, known) {
+    const all = [...new Set([...known, ...objects])];
+    const stubs = all.map((name) => {
       const [className, id] = name.split('/');
       const namespace = this.env[setup.objects[className]];
       return namespace.get(namespace.idFromString(id));
@@ -230,5 +276,6 @@ export class ServiceTestControl extends WorkerEntrypoint {
     const alarms = await Promise.all(stubs.map((stub) => stub.serviceTestAlarm()));
     offset = offsetMs;
     await Promise.all(stubs.map((stub, index) => alarms[index] !== null && stub.serviceTestAlarm(alarms[index])));
+    return all;
   }
 }

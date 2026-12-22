@@ -18,19 +18,18 @@ wrangler*.local.*
 
 # Build output and tooling.
 /bin/
-/uiassets/dist/
 /web/node_modules/
 /web/dist/
 /web/coverage/
-/cloudflare/node_modules/
-/cloudflare/.wrangler/
-/cloudflare/dist/
-/cloudflare/.dev.vars*
+/worker/node_modules/
+/worker/.wrangler/
+/worker/dist/
+/worker/.dev.vars*
 # Local dev values next to wrangler.toml (see .dev.vars.example)
 /.dev.vars*
 !/.dev.vars.example
 /.env*
-/cloudflare/.env*
+/worker/.env*
 /coverage/
 *.test
 *.out

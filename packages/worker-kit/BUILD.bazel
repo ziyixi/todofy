@@ -31,7 +31,11 @@ npm_package(
 
 proto_package(
     name = "proto_package",
-    deps = ["//packages/worker-kit/src:lib"],
+    deps = [
+        "//packages/worker-kit/src:lib",
+        # The service the tests declare an app with.
+        "//proto/common/operations/v1:ts",
+    ],
 )
 
 workspace_package_link(

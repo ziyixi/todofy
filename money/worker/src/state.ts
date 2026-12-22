@@ -12,35 +12,27 @@
  * refused as `unavailable` and the owner API answers RESTORE_RUNNING, but for the backup's status and the restore.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type * as wire from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { MoneyUiService } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
-import { RpcError } from '@ziyixi/proto/rpc-status';
-import { ownerResponse } from '@ziyixi/worker-kit/status';
-import { backupHandlers, handlers, type ApiContext } from './api.ts';
+import { objectApi, ownerApi } from '@ziyixi/worker-kit/owner-service';
+import { backupHandlers, handlers, type ApiState } from './api.ts';
 import { LedgerBackup, type BackupReport } from './backup.ts';
-import { REQUEST_ID_HEADER, type Env } from './env.ts';
+import type { Env } from './env.ts';
 import { replaceLedgerDays, replaceNetWorthDays, type FeedAnswer } from './feed.ts';
-import { ALARM_STEP_MS, MAX_BODY_BYTES } from './limits.ts';
-import { API_DOMAIN, errorResponse, localize, moneyError, REASONS } from './reasons.ts';
+import { ALARM_STEP_MS } from './limits.ts';
+import { API, moneyError } from './reasons.ts';
 import { Store } from './store.ts';
 
-/** The transcoder's authorize hook: nothing left to check, only http.ts reaches this object's fetch handler. */
-function authorize(): void {
-  // Checked by http.ts before forwarding.
-}
-
-const OPTIONS = {
-  domain: API_DOMAIN,
-  maxBodyBytes: MAX_BODY_BYTES,
-  authorize,
-  localize,
-  onUnexpected: () => new RpcError(REASONS.INTERNAL.code, 'INTERNAL', REASONS.INTERNAL.message),
-};
-const api = new HttpTranscoder(MoneyUiService, handlers, OPTIONS);
-/** The shared backup methods, on the same host and gates. */
-const backupApi = new HttpTranscoder(BackupService, backupHandlers, OPTIONS);
+const answer = objectApi<ApiState>(
+  API,
+  ownerApi(BackupService, backupHandlers),
+  ownerApi(MoneyUiService, handlers, {
+    ready: ({ env }) => {
+      if (env.backup.restoring()) throw moneyError('RESTORE_RUNNING');
+    },
+  }),
+);
 
 /** What the Ops status reads (ops-status.ts). */
 export interface StateReport extends BackupReport {
@@ -90,21 +82,12 @@ export class MoneyState extends DurableObject<Env> {
     return { feedTime: this.store.feedTime(), ...this.backup.report() };
   }
 
-  override async fetch(request: Request): Promise<Response> {
-    const requestId = request.headers.get(REQUEST_ID_HEADER) ?? '';
-    const ctx: ApiContext = {
+  override fetch(request: Request): Promise<Response> {
+    return answer(request, {
       store: this.store,
-      now: Date.now(),
       transact: this.transact,
       backup: this.backup,
       restoreStarted: () => this.arm(Date.now()),
-    };
-    let result = await backupApi.handle(request, ctx, requestId);
-    if (result === null) {
-      if (this.backup.restoring())
-        return errorResponse(moneyError('RESTORE_RUNNING'), requestId, request.method === 'HEAD');
-      result = await api.handle(request, ctx, requestId);
-    }
-    return ownerResponse(result, { errorResponse }, REASONS.NOT_FOUND, requestId, request.method === 'HEAD');
+    });
   }
 }

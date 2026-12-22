@@ -44,6 +44,7 @@ test_suite(
     tests = [
         ":dependency_test",
         ":front-door_test",
+        ":owner-service_test",
         ":status_test",
         ":store_test",
     ],

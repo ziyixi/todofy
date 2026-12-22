@@ -64,7 +64,7 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 ## 第二副本
 
 最新一份完整快照另有一份在 Dropbox：经存储应用的 `BackupObjects` 绑定 `BACKUP_COPIES`（props 为 `mail-hero`、
-`mail-hero-copies`；`cloudflare/src/native/second-copy.ts`，共用 `@ziyixi/backup-copy`），账户的 R2 丢失时仍有一份在别处
+`mail-hero-copies`；`worker/src/second-copy.ts`，共用 `@ziyixi/backup-copy`），账户的 R2 丢失时仍有一份在别处
 （[第二副本](../../docs/backup-second-copies.md)）。
 
 - 只建新对象。快照里的对象文件按邮件存储的 key 命名（`objects/<key 的 sha256>.bin`），同一 key 的字节不会变，

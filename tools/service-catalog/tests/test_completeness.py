@@ -1086,6 +1086,7 @@ class ShapeTests(unittest.TestCase):
                     {"name": "演示备份", "kind": "files", "where": "r2:BACKUPS", "loss": "rebuildable", "max_gb": 1}
                 ],
                 "vps": None,
+                "cloudflare_only": {},
                 "held_credentials": [],
                 "capabilities": {
                     "backup": {"opt_out": None, "form": "binding", "name": "BACKUPS", "every_hours": None},

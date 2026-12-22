@@ -21,7 +21,8 @@
 ## API、身份与配置
 
 - owner API 为 `mailhero.ui.v2`，使用共享转码器、生成客户端、etag/update_mask/filter 和明确错误原因。Access、Origin、mutation CSRF 在读取正文前验证；字节流下载保留私有响应头。
-- `packages/edge-auth` 通过 `workspace:*` 编译进应用。Mail Hero 保留自己的精确 owner 匹配、nbf 0秒、首个 `CF_Authorization` cookie、仅 loopback 的本地绕过与 CSP；改前核对共享 SPEC。
+- 登录、Origin、CSRF、私有响应头、`/health` 和错误正文都由服务框架的 `ownerService` 提供（`worker/src/owner.ts`），参数是各 owner 应用共用的一套；Mail Hero 只加自己的错误原因、CSP、两条下载和备份机器接口。改前核对[共享 SPEC](../packages/edge-auth/SPEC.md)。
+- D1、R2、协调器和 Storage 的每次调用都有时限（`worker/src/dependencies.ts` 的 `LIMIT_MS`）：Durable Object 的 Alarm 同时只跑一个，一次不回话的调用会拖住所有邮件。新增绑定同时加时限和 `faults/` 里的故障用例。
 - CSRF 是固定非空头；旧 v1/旧 CSRF 兼容截至日期以根 [历史表](../docs/history.md) 为准，不能提前移除。`CREDENTIAL_KEY` 继续承担既有加密和动作签名职责。
 - 唯一生产来源为 `wrangler.toml` 顶层；不添加 `[env.*]`、`keep_vars` 或并行生产配置。个人值由 secrets-file 注入，运维开关及 BUILD_SHA 经包装器校验。普通 deploy 不得绕过包装器。
 - 暂停投递继续归档；维护模式还停止新入站与管理写入。原生备份租约继续接收下一快照的新邮件，不能与维护模式混用。
@@ -34,7 +35,7 @@
 - 恢复到新空资源并保持隔离/停发，保留 event ID 和 payload，应用最新删除清单，再与消费者对账 unknown；不自动激活。具体文件合同由 `native-backup-format.ts` 和离线恢复器维护。
 - Ops 只经同账户 service binding，不新增公共路由。status 有界只读；shed 只推迟已登记的非关键维护，不能推迟收件、解析、投递、重试或备份。canary 带固定标记，不产生真实业务副作用。
 - Home 的 `retry_failed_deliveries`（ops.catalog.v1）把 owner 式单次重试（同一 event_id、冻结 payload 和 revision）无人值守地用到 30 天手动窗口内，超出自动的 7 天/48 次：每次运行每个事件最多一次，每次最多 20 封、每天最多 4 次；结构性、认证和策略错误不重试；遇 404/405/3xx 与 owner 重试相同，立即阻断目标直到 6 小时后的自动复查；与其他路由类阻断相同，8 次自动复查用完后保持阻断直到 owner 解除，操作不在最后一次复查上运行。
-- 第二副本（`cloudflare/src/native/second-copy.ts`，经 Storage 的 `BackupObjects`，绑定 `BACKUP_COPIES`）保留最新 7 份完整快照、第 7 份所在日的全部快照，以及 Storage 最近一次演练成功的快照和它引用的对象。演练失败保留原记录。仅对 `mail-hero-copies` 按清单退役更早且未固定的快照与无引用对象，经 Storage 回收站和宽限期删除。另一条快照链（新账户或协调器丢状态，按 `cut_seq` 识别）暂缓 60 天再退役。
+- 第二副本（`worker/src/second-copy.ts`，经 Storage 的 `BackupObjects`，绑定 `BACKUP_COPIES`）保留最新 7 份完整快照、第 7 份所在日的全部快照，以及 Storage 最近一次演练成功的快照和它引用的对象。演练失败保留原记录。仅对 `mail-hero-copies` 按清单退役更早且未固定的快照与无引用对象，经 Storage 回收站和宽限期删除。另一条快照链（新账户或协调器丢状态，按 `cut_seq` 识别）暂缓 60 天再退役。
 
 ## 检查与发布
 

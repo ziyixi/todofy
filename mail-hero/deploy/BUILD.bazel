@@ -1,18 +1,23 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@npm//:tsx/package_json.bzl", tsx = "bin")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/service-kit:worker.bzl", "worker_deploy")
 
 package(default_visibility = ["//mail-hero:__subpackages__"])
+
+worker_deploy(
+    data = {
+        "test/cloudflare-admin.test.mjs": [
+            "cloudflare-admin.py",
+            "@python_3_14//:files",
+            "@python_3_14//:python3",
+        ],
+        "test/wrangler-config.test.mjs": ["cloudflare-admin.py"],
+    },
+)
 
 js_library(
     name = "configure-webhook",
     srcs = ["configure-webhook.mjs"],
-    deps = [
-        "//mail-hero/cloudflare/src:native_api-common",
-        "//mail-hero/cloudflare/src:native_api-endpoints",
-        "//mail-hero/cloudflare/src:native_security",
-    ],
+    deps = ["//mail-hero/worker/src:lib"],
 )
 
 js_library(
@@ -23,117 +28,3 @@ js_library(
         "//tools/cloud-config/secrets:mail-hero",
     ],
 )
-
-tsx.tsx_test(
-    name = "deploy-vars_test",
-    args = [
-        "--test",
-        "test/deploy-vars.test.mjs",
-    ],
-    chdir = "mail-hero/deploy",
-    data = [
-        "test/deploy-vars.test.mjs",
-        ":source_deploy_vars_mjs",
-        "//mail-hero:config",
-        "//mail-hero/cloudflare:package_metadata",
-        "//tools/cloud-config:worker-deploy",
-    ],
-)
-
-tsx.tsx_test(
-    name = "wrangler-config_test",
-    args = [
-        "--test",
-        "test/wrangler-config.test.mjs",
-    ],
-    chdir = "mail-hero/deploy",
-    data = [
-        "test/wrangler-config.test.mjs",
-        ":source_cloudflare_admin_py",
-        ":source_deploy_vars_mjs",
-        "//mail-hero:config",
-        "//mail-hero/cloudflare:node_modules/wrangler",
-        "//mail-hero/cloudflare:package_metadata",
-        "//mail-hero/cloudflare/src:entry_metadata",
-        "//mail-hero/cloudflare/test:test_config_sources",
-        "//tools/cloud-config:worker-deploy",
-    ],
-)
-
-tsx.tsx_test(
-    name = "cloudflare-admin_test",
-    args = [
-        "--test",
-        "test/cloudflare-admin.test.mjs",
-    ],
-    chdir = "mail-hero/deploy",
-    data = [
-        "test/cloudflare-admin.test.mjs",
-        ":source_cloudflare_admin_py",
-        "//mail-hero/cloudflare:package_metadata",
-        "@python_3_14//:files",
-        "@python_3_14//:python3",
-    ],
-    env = {"MAILHERO_TEST_PYTHON": "$(rootpath @python_3_14//:python3)"},
-    no_copy_to_bin = [
-        "@python_3_14//:python3",
-        "@python_3_14//:files",
-    ],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":bundle_size_test",
-        ":cloudflare-admin_test",
-        ":deploy-vars_test",
-        ":lint",
-        ":wrangler-config_test",
-    ],
-)
-
-js_test(
-    name = "bundle_size_test",
-    args = ["$(rootpath //mail-hero:worker_bundle)"],
-    data = [
-        ":source_bundle_size_mjs",
-        "//mail-hero:worker_bundle",
-    ],
-    entry_point = "bundle-size.mjs",
-    preserve_symlinks_main = False,
-)
-
-# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
-# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
-# this wrapper list it as data.
-js_library(
-    name = "source_deploy_vars_mjs",
-    srcs = ["deploy-vars.mjs"],
-    visibility = [
-        "//mail-hero:__subpackages__",
-        "//tools/cloud-config:__pkg__",
-        "//tools/cloud-config/tests:__pkg__",
-    ],
-    deps = [
-        "//tools/cloud-config/secrets:mail-hero",
-    ],
-)
-
-js_library(
-    name = "source_bundle_size_mjs",
-    srcs = ["bundle-size.mjs"],
-    deps = ["//tools/bundle-size:library"],
-)
-
-js_library(
-    name = "source_cloudflare_admin_py",
-    srcs = ["cloudflare-admin.py"],
-    deps = [],
-)
-
-source_audit_files(patterns = [
-    "*",
-    "test/**",
-])
-
-scripts_lint()

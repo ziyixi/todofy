@@ -1,10 +1,10 @@
 # Mail Hero 配置、预算与恢复
 
-应用使用 D1、私有 R2、SQLite Durable Object Alarm、Assets 与 Access；账户运行在 owner 授权的 Workers Paid 套餐下（并设接近 0 的账户消费上限），Mail Hero 本身仍按低成本、轻量 Free 级预算运行。当前权威配置是 [`wrangler.toml`](../wrangler.toml) 顶层；个人值与开关经[发布包装器](ci-cd.md)注入。资源由根 `infra/` 的受控流程管理，现有部署不重新创建资源或生成新密钥。
+应用使用 D1、私有 R2、SQLite Durable Object Alarm、Assets 与 Access；账户运行在 owner 授权的 Workers Paid 套餐下（并设接近 0 的账户消费上限），用量留在账户含量内。当前权威配置是 [`wrangler.toml`](../wrangler.toml) 顶层；个人值与开关经[发布包装器](ci-cd.md)注入。资源由根 `infra/` 的受控流程管理，现有部署不重新创建资源或生成新密钥。
 
 ## 1. 运行边界
 
-普通 email/fetch handler 仍按 Workers Free 的轻量预算设计，只做短小校验与流式保存，MIME 解析交给 Alarm。代码保留原件、parts、头部、嵌套、正文和附件预算，不因账户升级而放松请求内 CPU/内存边界。25 MiB 是原件接受上限，复杂 MIME 的实际 CPU/内存仍须验证。
+普通 email/fetch handler 只做短小校验与流式保存，MIME 解析交给 Alarm。代码保留原件、parts、头部、嵌套、正文和附件预算，不因账户升级而放松请求内 CPU/内存边界。25 MiB 是原件接受上限，复杂 MIME 的实际 CPU/内存仍须验证。
 
 本地检查使用 `bazel test //mail-hero:check`，发布归档用 `bazel build //mail-hero`。CPU 回归保持独占，所有 fixture 是合成邮件。官方平台限额与计费以 [Workers](https://developers.cloudflare.com/workers/platform/limits/)、[DO](https://developers.cloudflare.com/durable-objects/platform/limits/)、[D1](https://developers.cloudflare.com/d1/platform/limits/)和[R2](https://developers.cloudflare.com/r2/pricing/)的当前说明为准。
 

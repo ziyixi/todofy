@@ -64,6 +64,8 @@ refuses every request now (its maintenance mode).
   `progress`, and optionally why a run whose job is gone ended, `run_lost` without it); `jobOpHost` asks them in the
   ledger's order. `BackupNowFacts` (`configured`, `empty`, `active`, `lastComplete`) and `backupNowFactsRefusal(perUtcDay)`
   give backup_now's refusals over them (`backup_unconfigured` without the bucket, then `store_empty`).
+- **Stateless** (`src/stateless.ts`, `@ziyixi/ops-kit/stateless`): `statelessStatus(app, signals)`, the whole status of an
+  app that holds no data: each signal is a check of its own configuration.
 - **Answers** (`src/answers.ts`): runOp's and getOpRun's result on the `Ops` entrypoint, input read strictly in the
   Worker before the object is reached. `answerRunOp` and `answerGetOpRun` serve an object that throws its rejection
   (`not_found` for a run getOpRun does not know); `runOutcome` and `readOutcome` build an `OpRunOutcome` in an object

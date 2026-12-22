@@ -43,6 +43,7 @@ test_suite(
         ":jobs_test",
         ":ledger_test",
         ":operations_test",
+        ":stateless_test",
         ":status_test",
     ],
 )

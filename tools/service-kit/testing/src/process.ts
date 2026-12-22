@@ -27,6 +27,8 @@ export interface StartOptions {
   readonly timeScale?: number;
   /** The largest file the program may write: a full disk, as far as it can tell. */
   readonly maxFileBytes?: number;
+  /** A Worker's public address (`https://news.example.com`) for every request, for one that answers no other. */
+  readonly host?: string;
 }
 
 /** A finished one-shot command of the program. */

@@ -114,6 +114,9 @@ where = "r2:BACKUPS"
 loss = "rebuildable"
 max_gb = 0.3
 
+[platform.cloudflare_only]
+browser = "搬到 VPS 时改用自己跑的无界面浏览器服务"
+
 [platform.backup]
 binding = "BACKUPS"
 

@@ -86,7 +86,7 @@ no-store` (or the app's override), `x-content-type-options: nosniff`, `referrer-
 | CSP | Value |
 | --- | --- |
 | `STRICT_CSP` (Todofy, dashboard) | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` |
-| Mail Hero (its own string) | the same plus `font-src 'self'` and `frame-src 'self' about:` (its sandboxed mail HTML view) |
+| Mail Hero (its `csp` in `owner.ts`) | the same plus `font-src 'self'` and `frame-src 'self' about:` (its sandboxed mail HTML view) |
 
 ## 4. Decisions
 
@@ -265,39 +265,40 @@ ignores a pair without `=`.
 
 ### 5.4 Per-app parameters
 
-Each app's adapter is the only place these values live: Mail Hero
-`mail-hero/cloudflare/src/native/security.ts`, Todofy `todofy/gateway/src/access.ts` and `csrf.ts`
+Each app's adapter is the only place these values live: Todofy `todofy/gateway/src/access.ts` and `csrf.ts`
 (`http.ts` for headers), the dashboard `dashboard/worker/src/http.ts`, the links app `links/worker/src/auth.ts`
 (deployed since its step L2), the watch app `watch/worker/src/auth.ts`. On a short link (outside its path-scoped Access
 application) the links app verifies only a request that carries a token, and reads every failure there as anonymous;
 under `/_/` it maps the failures as the table below says. The watch app verifies every path but `/health` (its whole
 host is behind Access), checks CSRF in its fetch handler and forwards the owner API to its Durable Object. The
-Newsletter console (`newsletter-console/worker/src/http.ts`, read-only, so no CSRF) and the component gallery
-(`ui/worker/src/http.ts`, no API) use the dashboard's values and verify every path of their hosts. They answer
-`not_configured`, `dev_bypass_refused` and `keys_unavailable` 503 and the two token failures 401, the console as
-google.rpc.Status bodies (`UNAVAILABLE`, `UNAUTHORIZED`), the gallery as plain text.
+Newsletter console, the component gallery, Money and Mail Hero (since 2026-12-22) take the dashboard's values from
+`packages/worker-kit/src/owner-service.ts` and verify every path of their hosts but `/health`. They answer
+`not_configured`, `dev_bypass_refused` and `keys_unavailable` 503 and the two token failures 401, as
+google.rpc.Status bodies (`ACCESS_NOT_CONFIGURED`, `UNAVAILABLE`, `UNAUTHORIZED`). Before that, Mail Hero matched the
+email exactly, gave `nbf` no leeway, took the first cookie and answered a key set it could not load 401: the values
+its jose implementation had (§4).
 
-| Parameter | Mail Hero | Todofy gateway | Dashboard `home` | Links `links` | Watch `watch` |
-| --- | --- | --- | --- | --- | --- |
-| `emailMatch` | `exact` | `case-insensitive` | `case-insensitive` | `case-insensitive` | `case-insensitive` |
-| `nbfLeewaySeconds` | 0 | 60 | 60 | 60 | 60 |
-| `tokenSource` | `missing`, `first` | `use-cookie`, `last` | `use-cookie`, `last` | `use-cookie`, `last` | `use-cookie`, `last` |
-| `jwks` TTL / cooldown | 600,000 / 30,000 ms | 3,600,000 / 60,000 ms (cooldown from `JWKS_REFRESH_COOLDOWN_MS`, capped at the TTL) | 600,000 / 60,000 ms | 600,000 / 60,000 ms | 600,000 / 60,000 ms |
-| `loopbackIssuer` | – | local dev + `DEV_ACCESS_LOOPBACK_ISSUER` | – | – | – |
-| `devBypass` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, principal `local-development`, `refuse` | local dev (`*.localhost` public host) + `DEV_AUTH_BYPASS`, `dot-localhost`, `asciiLowerCase(owner)`, `verify` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, `asciiLowerCase(owner)`, `refuse` | same as the dashboard (`DEV_AUTH_BYPASS`; a short link only when it carries a token) | same as the dashboard |
-| `allowedOrigins` | `[new URL(request.url).origin]` | `https://<TODOFY_PUBLIC_HOST>` (+ the request origin in local dev) | `https://<PUBLIC_HOST>` (+ the request origin when bypassed) | same as the dashboard | same as the dashboard |
-| CSP / cache | Mail Hero CSP; always `no-store` | `STRICT_CSP`; immutable for a 200 non-HTML `ASSETS` answer under `/assets/` | same as Todofy | `STRICT_CSP`; `private, no-store` on every answer (the launcher files under `/_/assets/` bypass the Worker, `_headers`) | same as Todofy (the UI under `/assets/`) |
+| Parameter | Todofy gateway | Dashboard `home` | Links `links` | Watch `watch` |
+| --- | --- | --- | --- | --- |
+| `emailMatch` | `case-insensitive` | `case-insensitive` | `case-insensitive` | `case-insensitive` |
+| `nbfLeewaySeconds` | 60 | 60 | 60 | 60 |
+| `tokenSource` | `use-cookie`, `last` | `use-cookie`, `last` | `use-cookie`, `last` | `use-cookie`, `last` |
+| `jwks` TTL / cooldown | 3,600,000 / 60,000 ms (cooldown from `JWKS_REFRESH_COOLDOWN_MS`, capped at the TTL) | 600,000 / 60,000 ms | 600,000 / 60,000 ms | 600,000 / 60,000 ms |
+| `loopbackIssuer` | local dev + `DEV_ACCESS_LOOPBACK_ISSUER` | – | – | – |
+| `devBypass` | local dev (`*.localhost` public host) + `DEV_AUTH_BYPASS`, `dot-localhost`, `asciiLowerCase(owner)`, `verify` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, `asciiLowerCase(owner)`, `refuse` | same as the dashboard (`DEV_AUTH_BYPASS`; a short link only when it carries a token) | same as the dashboard |
+| `allowedOrigins` | `https://<TODOFY_PUBLIC_HOST>` (+ the request origin in local dev) | `https://<PUBLIC_HOST>` (+ the request origin when bypassed) | same as the dashboard | same as the dashboard |
+| CSP / cache | `STRICT_CSP`; immutable for a 200 non-HTML `ASSETS` answer under `/assets/` | same as Todofy | `STRICT_CSP`; `private, no-store` on every answer (the launcher files under `/_/assets/` bypass the Worker, `_headers`) | same as Todofy (the UI under `/assets/`) |
 
 Failure mapping (each app's own codes and messages):
 
-| Failure | Mail Hero | Todofy | Dashboard | Links | Watch |
-| --- | --- | --- | --- | --- | --- |
-| `not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
-| `dev_bypass_refused` | 503 `invalid_auth_configuration` | (cannot occur) | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
-| `missing_token` | 401 `unauthorized` "需要通过 Cloudflare Access 登录" | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
-| `invalid_token` | 401 `unauthorized` "Access 登录无效或无权限" | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
-| `keys_unavailable` | 401, as `invalid_token` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` |
-| CSRF failure | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` |
+| Failure | Todofy | Dashboard | Links | Watch |
+| --- | --- | --- | --- | --- |
+| `not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
+| `dev_bypass_refused` | (cannot occur) | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
+| `missing_token` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
+| `invalid_token` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
+| `keys_unavailable` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` |
+| CSRF failure | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` |
 
 The two token failures on a browser's page load get the re-login of §5.6 instead, in every app with an owner UI (all
 of the above, Tasks, Mailsort, Recall, Fleet, Model Router, Storage and the Newsletter console; Personal MCP has no
@@ -331,8 +332,8 @@ The dashboard's parameters are also the owner-app preset (`src/owner-app.ts`): `
 policy from the app's own `ACCESS_*` and `DEV_AUTH_BYPASS` variables, `ownerAppOrigins(publicHost, url, bypassed)` the
 Origin list, and `createOwnerAppAuth(publicHost)` both checks with one verifier per isolate, plus `configured(env)`:
 whether the settings can verify an owner at all, for the app's Ops status, answered without a network call. The
-dashboard, the links app, the watch app, Tasks, Mailsort, Recall, Fleet, Model Router, the Newsletter console and the
-component gallery use it. An adapter whose values differ (Mail Hero, Todofy, Personal MCP) keeps its own policy, Storage
+dashboard, the links app, the watch app, Tasks, Mailsort, Recall, Fleet, Model Router, the Newsletter console, the
+component gallery, Money and Mail Hero use it. An adapter whose values differ (Todofy, Personal MCP) keeps its own policy, Storage
 still writes the same values by hand, and every adapter keeps its own error mapping (Mailsort, Watch and Recall map
 failures through the shared owner-app front door, `packages/worker-kit`, into their own reason tables, and answer them
 with its Status response built from those tables).
@@ -420,9 +421,8 @@ their release artifacts before publication. Production credentials stay outside 
   bodyless mutations and refusal before body consumption;
   headers byte for byte; each failure detail and their order; the re-login's page-load test, redirect, cookies,
   same-host Location, second-refusal page and escaping (`relogin.test.ts`).
-- **Mail Hero**: `native-api.test.mjs` signs with jose (an independent implementation, now a dev
-  dependency) through `createAccessVerifier({fetch})`; the owner mutation checks through `handleAPI`; the
-  tightenings and the certs failure as 401; the workerd runtime tests.
+- **Mail Hero**: `security.test.mjs` signs with jose (an independent implementation, a dev dependency) and goes through
+  the Worker's own fetch; its fault test takes the key set away and gives it back in the running Worker.
 - **Todofy**: `gateway/test/access.test.ts` and `owner.test.ts` (including mutation-header checks) and
   `tests/runtime/test_access.py` against workerd.
 - **Dashboard**: `worker/test/http.test.ts` (a real RSA test JWKS, aliases and ASCII folding, CSRF and

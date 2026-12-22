@@ -6,7 +6,8 @@
   "description": "The ops.catalog.v1 run ledger, the shared operation rules (refusal order, retention, pauses, the job host) and the ops-v1 answers (runOp and getOpRun results, status and guard) compiled into every app's Ops entrypoint.",
   "exports": {
     ".": "./src/index.ts",
-    "./entrypoint": "./src/entrypoint.ts"
+    "./entrypoint": "./src/entrypoint.ts",
+    "./stateless": "./src/stateless.ts"
   },
   "dependencies": {
     "@ziyixi/proto": "workspace:*"

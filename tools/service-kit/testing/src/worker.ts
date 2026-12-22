@@ -24,6 +24,8 @@ export interface WorkerLaunch {
   readonly migrations: Readonly<Record<string, string>>;
   /** Synthetic secrets and variables, over wrangler.toml's. */
   readonly vars: Readonly<Record<string, string>>;
+  /** Whether workerd serves it by itself, as on the VPS, and not Miniflare in Cloudflare's place. */
+  readonly self_hosted?: boolean;
 }
 
 interface WranglerOptions {
@@ -37,6 +39,43 @@ interface WranglerOptions {
   readonly durableObjects: Readonly<Record<string, { readonly className: string; readonly useSQLite?: boolean }>>;
   readonly serviceBindings: Readonly<Record<string, { readonly name: string; readonly entrypoint?: string }>>;
   readonly assets?: { readonly binding?: string };
+  /** The same configuration as a wrangler.json that workerd serves by itself (./self-hosted.ts). */
+  readonly selfHosted: SelfHostedConfig;
+}
+
+export interface SelfHostedConfig {
+  readonly name: string;
+  readonly compatibility_date: string;
+  readonly compatibility_flags?: readonly string[];
+  readonly vars: Readonly<Record<string, unknown>>;
+  readonly assets?: { readonly binding?: string; readonly directory?: string };
+  readonly durable_objects?: { readonly bindings: readonly unknown[] };
+  readonly migrations?: readonly unknown[];
+}
+
+/** What the rest of the library asks of a Worker, whoever runs it. */
+export interface WorkerProgram {
+  readonly alive: boolean;
+  /** What the Worker logged, one entry per `console` call. */
+  readonly output: string;
+  start(options?: StartOptions): Promise<void>;
+  url(path: string): string;
+  /** A request: to the loopback, or as it comes in from the internet to one of the Worker's own names. */
+  fetch(path: string, init: RequestInit): Promise<Response>;
+  /** A request over another Worker's service binding. */
+  fetchBound(binding: ServiceBinding, path: string, init: RequestInit): Promise<Response>;
+  /** Ends the Worker at once: every request and object in memory is gone, storage stays. */
+  kill(): Promise<void>;
+  restart(options?: StartOptions): Promise<void>;
+  /** Calls a method the way another Worker of the account does. */
+  call(target: Target, method: string, ...args: unknown[]): Promise<unknown>;
+  /** Runs the cron trigger as if it came due at `at` (now by default). */
+  cron(expression?: string, at?: Date): Promise<string>;
+  /** Moves the Worker's clock forward (or back); an Alarm that comes due fires at once. */
+  advanceClock(ms: number): Promise<void>;
+  /** Runs one statement on the Worker's D1 database, past every mock. */
+  sql(binding: string, query: string, ...params: unknown[]): Promise<Record<string, unknown>[]>;
+  dispose(): Promise<void>;
 }
 
 /** Something of the Worker another Worker can call: a named entrypoint, or one object of a Durable Object binding. */
@@ -48,7 +87,7 @@ export interface ServiceBinding {
   readonly props?: Readonly<Record<string, unknown>>;
 }
 
-const SHIM = new URL('../shim/', import.meta.url);
+export const SHIM = new URL('../shim/', import.meta.url);
 const DRIVER = 'service-test-driver';
 const OUTBOUND = 'service-test-outbound';
 const TYPES: Readonly<Record<string, 'ESModule' | 'CompiledWasm' | 'Data' | 'Text'>> = {
@@ -60,7 +99,7 @@ const TYPES: Readonly<Record<string, 'ESModule' | 'CompiledWasm' | 'Data' | 'Tex
   '.html': 'Text',
   '.sql': 'Text',
 };
-const PAGE = '<!doctype html><html><head></head><body>the built page</body></html>';
+export const PAGE = '<!doctype html><html><head></head><body>the built page</body></html>';
 
 export function readWranglerOptions(launch: WorkerLaunch): WranglerOptions {
   return JSON.parse(readOnce(launch.options)) as WranglerOptions;
@@ -102,15 +141,18 @@ function exportsOf(source: string): string[] {
 }
 
 /** The Worker's modules: the shim, the bundle as it is, and an entry that wraps each export of the bundle. */
-async function modulesOf(bundle: string) {
+export async function modulesOf(bundle: string, door = false) {
   const files = (await readdir(bundle)).filter((name) => extname(name) in TYPES);
   const source = await readFile(join(bundle, 'index.js'), 'utf8');
   const entry = [
     "import { ServiceTestControl, wrap } from './service-test-shim.js';",
+    ...(door ? ["import { door } from './door.js';", "export { ServiceTestRelay } from './door.js';"] : []),
     "import * as service from './index.js';",
     'export { ServiceTestControl };',
     ...exportsOf(source).map((name) =>
-      name === 'default' ? 'export default wrap(service.default);' : `export const ${name} = wrap(service.${name});`,
+      name === 'default'
+        ? `export default ${door ? 'door' : ''}(wrap(service.default));`
+        : `export const ${name} = wrap(service.${name});`,
     ),
   ].join('\n');
   return [
@@ -120,6 +162,9 @@ async function modulesOf(bundle: string) {
       path: 'service-test-shim.js',
       contents: await readFile(new URL('shim.js', SHIM), 'utf8'),
     },
+    ...(door
+      ? [{ type: 'ESModule' as const, path: 'door.js', contents: await readFile(new URL('door.js', SHIM), 'utf8') }]
+      : []),
     ...(await Promise.all(
       files.map(async (path) => ({
         type: TYPES[extname(path)] as 'ESModule',
@@ -141,17 +186,51 @@ export interface WorkerParts {
   readonly hosts: ReadonlyMap<string, string>;
 }
 
-export class WorkerService {
+/** What the shim is told: the bindings by kind, the Durable Objects' bindings and the test's time. */
+export function shimSetup(launch: WorkerLaunch, options: StartOptions, clockOffsetMs: number) {
+  const { durableObjects } = readWranglerOptions(launch);
+  return {
+    kinds: bindingKinds(readWranglerOptions(launch)),
+    objects: Object.fromEntries(Object.entries(durableObjects).map(([name, { className }]) => [className, name])),
+    timeScale: options.timeScale ?? 1,
+    clockOffsetMs,
+  };
+}
+
+/**
+ * The variables with the declared HTTP dependencies' addresses. The Worker keeps the address wrangler.toml gives and its
+ * fake answers there, which `fakes` learns; only a variable without one (a secret) gets the fake's own.
+ */
+export function addresses(
+  vars: Readonly<Record<string, unknown>>,
+  origins: WorkerParts['origins'],
+  fakes: Map<string, string>,
+): Record<string, unknown> {
+  const reached = Object.entries(origins).map(([name, fake]) => {
+    const value = vars[name];
+    const address = typeof value === 'string' && URL.canParse(value) ? value : fake;
+    fakes.set(new URL(address).origin, fake);
+    return [name, address] as const;
+  });
+  return { ...vars, ...Object.fromEntries(reached) };
+}
+
+export class WorkerService implements WorkerProgram {
   readonly #parts: WorkerParts;
   readonly #logs: string[] = [];
+  /** The fake behind each address the Worker may ask. */
+  readonly #fakes: Map<string, string>;
   #options: StartOptions = {};
   #mf: Miniflare | undefined;
   #url = '';
   #clockOffsetMs = 0;
+  /** The Durable Objects the clock has moved, which a restart does not load by itself. */
+  #objects: readonly string[] = [];
   #storage = '';
 
   constructor(parts: WorkerParts) {
     this.#parts = parts;
+    this.#fakes = new Map(parts.hosts);
   }
 
   async start(options: StartOptions = {}): Promise<void> {
@@ -177,16 +256,14 @@ export class WorkerService {
   }
 
   url(path: string): string {
-    return `${this.#url}${path}`;
+    return URL.canParse(path) ? path : `${this.#options.host ?? this.#url}${path}`;
   }
 
-  /** A request by its path, or by a full address: the Worker then sees that one, with its host and https. */
-  fetch(address: string, init: RequestInit): Promise<Response> {
-    if (address.startsWith('/')) return fetch(this.url(address), init);
-    const { pathname, search } = new URL(address);
-    const headers = new Headers(init.headers);
-    headers.set('mf-original-url', address);
-    return fetch(this.url(`${pathname}${search}`), { ...init, headers });
+  /** A request: to the loopback, or as it comes in from the internet to one of the Worker's own names. */
+  async fetch(path: string, init: RequestInit): Promise<Response> {
+    const url = this.url(path);
+    if (new URL(url).origin === this.#url) return fetch(url, init);
+    return (await this.#running().dispatchFetch(url, init as never)) as unknown as Response;
   }
 
   get alive(): boolean {
@@ -244,7 +321,8 @@ export class WorkerService {
   /** Moves the Worker's clock forward (or back); an Alarm that comes due fires at once. */
   async advanceClock(ms: number): Promise<void> {
     this.#clockOffsetMs += ms;
-    await this.call({ entrypoint: 'ServiceTestControl' }, 'moveClock', this.#clockOffsetMs);
+    const control = { entrypoint: 'ServiceTestControl' };
+    this.#objects = (await this.call(control, 'moveClock', this.#clockOffsetMs, this.#objects)) as string[];
   }
 
   /** Runs one statement on the Worker's D1 database, past every mock. */
@@ -269,7 +347,7 @@ export class WorkerService {
   }
 
   async #workers(): Promise<V4WorkerOptions[]> {
-    const { launch, mocks, origins, standIns, hosts } = this.#parts;
+    const { launch, mocks, standIns } = this.#parts;
     const { assets, bindings, durableObjects, serviceBindings, ...options } = readWranglerOptions(launch);
     const modules = await modulesOf(launch.bundle);
     const entrypoints = exportsOf(await readFile(join(launch.bundle, 'index.js'), 'utf8')).filter(
@@ -283,16 +361,9 @@ export class WorkerService {
       modules: modules.map((module) => ({ ...module, path: `/${module.path}` })),
       durableObjects,
       bindings: {
-        ...bindings,
-        ...launch.vars,
-        ...origins,
+        ...addresses({ ...bindings, ...launch.vars }, this.#parts.origins, this.#fakes),
         ...this.#options.env,
-        __SERVICE_TEST: {
-          kinds: bindingKinds(readWranglerOptions(launch)),
-          objects: Object.fromEntries(Object.entries(durableObjects).map(([name, { className }]) => [className, name])),
-          timeScale: this.#options.timeScale ?? 1,
-          clockOffsetMs: this.#clockOffsetMs,
-        },
+        __SERVICE_TEST: shimSetup(launch, this.#options, this.#clockOffsetMs),
       },
       serviceBindings: {
         // A binding no stand-in is behind leads nowhere: the shim answers its calls before they leave.
@@ -334,7 +405,7 @@ export class WorkerService {
       modules: true,
       script: await readFile(new URL('outbound.js', SHIM), 'utf8'),
       compatibilityDate: options.compatibilityDate,
-      bindings: { FAKES: Object.fromEntries([...Object.values(origins).map((origin) => [origin, origin]), ...hosts]) },
+      bindings: { FAKES: Object.fromEntries(this.#fakes) },
     } as unknown as V4WorkerOptions;
     const others = [...standIns].map(
       ([name, script]) =>

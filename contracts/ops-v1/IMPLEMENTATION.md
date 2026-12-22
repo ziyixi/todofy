@@ -49,7 +49,7 @@ shows and changes.
 
 ## 2. Mail Hero
 
-Sources: `mail-hero/cloudflare/src/native/ops.ts`, `ops-core.ts`, `ops-guard.ts`, `ops-catalog.ts`, `coordinator.ts`,
+Sources: `mail-hero/worker/src/ops.ts`, `ops-core.ts`, `ops-guard.ts`, `ops-catalog.ts`, `coordinator.ts`,
 `native-backup-runner.ts` and `pipeline.ts`.
 The guard, the last completed deferrable-job times and the operation runs live in MailCoordinator SQLite, outside D1
 and backups.
@@ -537,7 +537,7 @@ provider content is returned. Unit and real-binding runtime tests cover the adap
 
 ## 3k. Newsletter console
 
-Sources: `newsletter-console/worker/src/ops.ts` and `ops-status.ts`. `status()` reports the console's own
+Source: `newsletter-console/worker/src/index.ts`. `status()` reports the console's own
 availability: whether an owner request can be verified (the owner surface's verifier answers a request without a
 login from its policy alone, no network), whether `NEWSLETTER_ORIGIN` is an exact https origin, and whether the page
 is served: `PUBLIC_HOST` is a plain host name (the owner surface answers 404 to every other host) and the static assets
@@ -545,7 +545,7 @@ answer the page. Each missing one is a critical signal: `access_not_configured`,
 `ui_unavailable`. It reads nothing from Newsletter (it cannot without the owner's login), sends nothing and writes
 nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilities or backup (the console holds no data);
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
-Unit and real-binding runtime tests cover the adapter.
+The tests with faults (`newsletter-console/faults/`) cover it.
 
 ## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Todofy, Mail Hero)
 
@@ -655,7 +655,7 @@ or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end 
 
 ## Money
 
-Sources: `money/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can be
+Sources: `money/worker/src/index.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can be
 verified (`access_not_configured`), whether the daily hand-over of the ledger still arrives (`ledger_stale`), an
 unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call
 of the `MoneyState` object. An object that does not answer fails the call, which Home reads as an unreachable app.

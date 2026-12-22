@@ -21,19 +21,19 @@ const PYTHON = process.env.MAILHERO_TEST_PYTHON
 
 const ADMIN = fileURLToPath(new URL('../cloudflare-admin.py', import.meta.url));
 
-// cloudflare-admin.py runs <its app root>/cloudflare/node_modules/.bin/wrangler with the Mail Hero token
+// cloudflare-admin.py runs <its app root>/worker/node_modules/.bin/wrangler with the Mail Hero token
 // and CI=true. A copy of it in a temporary app root runs a stub instead, which records its arguments: no
 // real wrangler, token or network is involved. The token is synthetic.
 function run(args) {
   const root = mkdtempSync(join(tmpdir(), 'mail-hero-admin-'));
   try {
     mkdirSync(join(root, 'deploy'));
-    mkdirSync(join(root, 'cloudflare/node_modules/.bin'), { recursive: true });
+    mkdirSync(join(root, 'worker/node_modules/.bin'), { recursive: true });
     copyFileSync(ADMIN, join(root, 'deploy/cloudflare-admin.py'));
     // The account comes from the app's own generated configuration; this one is synthetic.
     writeFileSync(join(root, 'wrangler.toml'), 'name = "mail-hero"\naccount_id = "0123456789abcdef0123456789abcdef"\n');
     const marker = join(root, 'ran');
-    const stub = join(root, 'cloudflare/node_modules/.bin/wrangler');
+    const stub = join(root, 'worker/node_modules/.bin/wrangler');
     writeFileSync(stub, `#!/bin/sh\nprintf '%s ' "$@" > '${marker}'\n`);
     chmodSync(stub, 0o755);
     const token = join(root, 'token');

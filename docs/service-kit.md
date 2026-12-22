@@ -14,6 +14,45 @@ depends on fails.
 The two platforms stay independent: neither needs the other to run, and a service on one calls a service on the other
 over HTTP like any other client.
 
+## A new service
+
+`python3 tools/new_app.py <id> --name 名称 --description "一句话" --domain <domain>` writes a Worker that is complete on the
+first day: it answers one page behind the owner's login, Home reads its state, and its release, its address, its place
+in the app switcher and its tests with faults are there. Everything it writes passes `//<id>:check` as it is. What the
+service does is then these files:
+
+| File | What it says |
+| --- | --- |
+| `proto/<id>/ui/v1/<id>.proto` | The API: messages and rpcs with their paths. Its `BUILD.bazel` is `api_package()`; [`packages.bzl`](../proto/bazel/packages.bzl) names the package in one line |
+| `<id>/worker/src/index.ts` | `api: ownerApi(NotesService, { listNotes, createNote })`: one function for each rpc, from its request message to its answer |
+| `<id>/wrangler.toml`, `<id>/migrations/` | The bindings it uses and its tables |
+| `<id>/app.toml` | What each store holds and what a loss means, its backup, second copy and restore drill; the services it calls; its plugins |
+| `<id>/faults/*.fault.test.ts` | What it does while each of those fails |
+
+```ts
+const service = ownerService<Env>({
+  app: 'notes',
+  domain: 'notes.example.com',
+  api: ownerApi(NotesService, {
+    listNotes: async (_request, { env }) => {
+      const read = env.DB.prepare('SELECT id, text FROM notes ORDER BY id DESC LIMIT 100').all<Row>();
+      return create(ListNotesResponseSchema, { notes: (await within('database', 5000, read)).results.map(note) });
+    },
+  }),
+  pages: ({ ASSETS }) => ASSETS,
+});
+export default { fetch: service.fetch } satisfies ExportedHandler<Env>;
+```
+
+[`ownerService`](../packages/worker-kit/src/owner-service.ts) checks the login, Origin and CSRF and the size of a body
+before a handler runs, reads and writes the messages, and answers errors in the common form. A handler throws an
+`RpcError` with a reason of the app; a call limited with `within` answers "unavailable, try again" by itself. An app
+without stored data reports to Home with [`statelessStatus`](../packages/ops-kit/src/stateless.ts). An app whose
+data one Durable Object holds says `api: { object: (env) => … }` and answers there with `objectApi` and the same
+handlers ([`money/worker/src/state.ts`](../money/worker/src/state.ts)). An older app with downloads, a machine API of its
+own or a maintenance mode names them in the same call
+([`mail-hero/worker/src/owner.ts`](../mail-hero/worker/src/owner.ts), [worker-kit](../packages/worker-kit/README.md)).
+
 ## A Worker's build files
 
 [`tools/service-kit/worker.bzl`](../tools/service-kit/worker.bzl) has one macro per directory. Links is the example:
@@ -61,10 +100,11 @@ attempts = 1
 ```
 
 The code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)) or gets them with
-`declared.<Name>.Open(key)` in Go. Both follow the same rules: only a GET, a HEAD and what the caller says may run twice
-is asked again, after 429, 5xx or no answer; the wait doubles from 100 ms or is what `Retry-After` asks for; nothing
-outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's entrypoint)
-is called through `within`.
+`declared.<Name>.Open(key)` in Go. Both follow the same rules: only a GET, a HEAD and what the caller says may run
+twice is asked again, after 429, 5xx or no answer; the wait doubles from 100 ms or is what `Retry-After` asks for;
+nothing outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's
+entrypoint) is called through `within`. A Durable Object's alarm needs that most: while it waits for a binding that
+never answers, no other alarm of the object runs, so a queue it works through stands still without an error.
 
 `tools/service-catalog/catalog.py --check` compares the section with `wrangler.toml`: a Worker that declares one
 dependency declares every service binding.
@@ -73,8 +113,9 @@ dependency declares every service binding.
 
 `//<app>:release` and the Go program itself do not build when app.toml leaves out a backup, a second copy, a restore
 drill, monitoring or a registration its platform profile needs ([platform
-capabilities](service-catalog.md#platform-capabilities)), or something a plugin needs. An exemption is written with its
-reason. The message names the missing section.
+capabilities](service-catalog.md#platform-capabilities)), a D1 database, R2 bucket or Durable Object class that its
+`wrangler.toml` binds, a call to another Worker, a feature only Cloudflare has, or something a plugin needs. An
+exemption is written with its reason. The message names the missing section.
 
 ## Tests with faults
 
@@ -87,7 +128,7 @@ directory's `worker_faults(…)`, or `vps_service` with `service_test` from
 import { blackhole, expect, expectCall, serviceTest } from '@ziyixi/service-test';
 
 serviceTest('answers a short link in time while D1 hangs', async ({ binding, start }) => {
-  const service = await start({ timeScale: 0.02 });
+  const service = await start({ timeScale: 0.1 });
   await makeLink(service, 'docs');
   expectCall(binding('DB'), { sql: /FROM links WHERE key/ }).willOnce(blackhole());
   expect((await service.fetch('/docs', { signal: AbortSignal.timeout(2000) })).status).toBe(503);
@@ -96,7 +137,8 @@ serviceTest('answers a short link in time while D1 hangs', async ({ binding, sta
 
 It reads like Google Test and gMock. `expectCall(method, matcher)` takes `.times(n)`, `.willOnce(action)` and
 `.willRepeatedly(action)`; the newest expectation that matches answers, and a call nobody expected, or an expectation
-that was not met, fails the test.
+that was not met, fails the test. `eventually(assertion)` repeats an assertion until it holds, for what a service does a
+moment after it answered.
 
 | What is mocked | How |
 | --- | --- |
@@ -115,9 +157,12 @@ that was not met, fails the test.
 | `crash({ after })` | The service itself is killed while it waits |
 | `takeDown('storage')` in the test's context | Nothing listens there |
 
-`service.restart()` starts the program again on the same data, `advanceClock(ms)` moves a Worker's clock with its alarms,
-and `maxFileBytes` fills a program's disk. `timeScale` shortens the service's own limits, so a test of a 5 s limit takes
-0.1 s; it changes no answer.
+A test speaks to a service with `fetch('/path')` or, typed, `client(NotesService)`, and is the owner through the local
+login bypass. To test the login itself, `start({ host: 'https://notes.example.com', … })` sends every request to the
+Worker's public address, where the bypass does not hold. `service.restart()` starts the program again on the same
+data, `advanceClock(ms)` moves a Worker's clock with its alarms, and `maxFileBytes` fills a program's disk.
+`timeScale` shortens the service's own limits, so a test of a 5 s limit takes 0.5 s; it changes no answer. Use it only
+with a dependency that is silent: a 1.5 s limit at 0.02 is 30 ms, which a busy machine misses for one that answers.
 
 `service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
 comes in over another Worker's service binding, with the `props` that binding carries, and
@@ -128,6 +173,28 @@ storage, and the time a database function reads for itself.
 
 The tests are TypeScript for Workers, Go and Python programs alike, so the generated client and mocks, the fault actions
 and the plugins' fakes exist once. A language's own unit tests stay in that language.
+
+## Without Cloudflare
+
+Cloudflare runs its Workers in workerd, which is open source and serves the same bundle on any Linux machine, with D1,
+R2, KV, Durable Objects and their alarms, queues, cron triggers, assets and the Cache API on its own disk. So a service
+that uses only those can move to the VPS as it is. `worker_faults(vps = True)` proves it: the same test files run a second
+time with `workerd serve` in Cloudflare's place. Links, the component library's site and the Newsletter console do.
+
+What only Cloudflare has goes through the framework:
+
+| Feature | A service uses | On the VPS |
+| --- | --- | --- |
+| A binding to another Worker | `[[dependencies]]` and the generated client | The same proto over HTTP |
+| Workers AI | Model Router's API (the `ai` plugin) | The same |
+| A hosted browser, Analytics Engine | The binding, named in [`[platform.cloudflare_only]`](service-catalog.md#features-only-cloudflare-has) | What that line says |
+
+An app's own build refuses a `wrangler.toml` table that is neither run by workerd nor named that way, and a binding to
+another Worker without its `[[dependencies]]`. D1, R2, KV and a Durable Object's storage have no interface of ours.
+
+What the second run does not show: the test answers for the other Workers and calls the cron handler itself, and D1, R2
+and KV in workerd are marked experimental by their authors. workerd lets a Worker it reads from a `wrangler.json` call
+public addresses only, so a service on the VPS would reach a neighbour by its public name.
 
 ## Long work
 

@@ -33,7 +33,7 @@ Checks belong to `//proto:check` and the producer/Home application `:check` root
   reference validator (Python `jsonschema`) and the codec agrees with it; about 22,000 mutations of the
   valid fixtures get the same verdict from the generated and the legacy schema; the generated schema
   stays inside the keyword subset `validate.mjs` implements.
-- Golden tests (`mail-hero/cloudflare/test/ops-golden.test.mjs`,
+- Golden tests (`mail-hero/worker/test/ops-golden.test.mjs`,
   `todofy/worker/test/ops-golden.test.ts`, `dashboard/worker/test/ops-golden.test.ts`): the exact bytes
   each app answers (or the dashboard sends and keeps) for fixed synthetic state, written by the code
   before the move, and every one valid under the legacy schema. Watch
@@ -50,7 +50,7 @@ next to its unchanged default handlers:
 
 | App | Worker (script) | Exported from | Implementation |
 | --- | --- | --- | --- |
-| Mail Hero | `mail-hero` | `mail-hero/cloudflare/src/native/index.ts` | in the Worker; state in the `MailCoordinator` object |
+| Mail Hero | `mail-hero` | `mail-hero/worker/src/index.ts` | in the Worker; state in the `MailCoordinator` object |
 | Todofy | `todofy` (the gateway) | `todofy/gateway/src/index.ts` | forwards to `TodofyCore` RPC methods in `todofy-core` |
 | the watch app | `watch` | `watch/worker/src/index.ts` | in the Worker; state in the `WatchState` object (its own SQLite only) |
 | mailsort | `mailsort` | `mailsort/worker/src/index.ts` | in the Worker; state in the `MailsortState` object (its own SQLite only) |

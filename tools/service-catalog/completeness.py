@@ -610,6 +610,69 @@ def undeclared_copies(app: str, copy: dict | None, configs: list[dict]) -> list[
     ]
 
 
+# What a Worker's wrangler.toml may hold and still run elsewhere: what `workerd serve`, Cloudflare's own open runtime,
+# does by itself (its help), and what only says how Cloudflare publishes the Worker. A binding to another Worker is a
+# `[[dependencies]]` entry, which is a call over HTTP elsewhere.
+RUNS_ANYWHERE = frozenset(
+    {
+        "assets",
+        "compatibility_date",
+        "compatibility_flags",
+        "d1_databases",
+        "durable_objects",
+        "kv_namespaces",
+        "main",
+        "migrations",
+        "name",
+        "no_bundle",
+        "queues",
+        "r2_buckets",
+        "ratelimits",
+        "secrets_store_secrets",
+        "triggers",
+        "vars",
+        "workflows",
+    }
+)
+PUBLISHING = frozenset(
+    {
+        "account_id",
+        "build",
+        "find_additional_modules",
+        "limits",
+        "observability",
+        "placement",
+        "preview_urls",
+        "route",
+        "routes",
+        "rules",
+        "secrets",
+        "upload_source_maps",
+        "version_metadata",
+        "workers_dev",
+    }
+)
+
+
+def cloudflare_only_findings(app: str, platform: dict, configs: list[dict]) -> list[Finding]:
+    """An app names each feature only Cloudflare has with what it would use on the VPS, and nothing it does not use."""
+    used = {table for config in configs for table in config} - RUNS_ANYWHERE - PUBLISHING - {"services"}
+    named = set(platform["cloudflare_only"])
+    return [
+        Finding(
+            "PLATFORM_CLOUDFLARE_ONLY",
+            app,
+            "cloudflare_only",
+            f"{table} 只有 Cloudflare 有：改用框架的接口或插件，"
+            f'或在 [platform.cloudflare_only] 写 {table} = "<搬到 VPS 时改用什么>"',
+        )
+        for table in sorted(used - named)
+    ] + [
+        Finding("PLATFORM_CLOUDFLARE_ONLY", app, "cloudflare_only", f"应用没有用 {table}：删掉这一行")
+        for table in sorted(named - used)
+    ]
+
+
 def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[Finding]:
     """What a public app's Worker configs hold that its declaration cannot leave out: a backup bucket and a Storage
     copy binding are declared capabilities, and a stateless app that binds storage says why."""
@@ -788,6 +851,7 @@ def check(catalog: Catalog) -> list[Finding]:
                 )
             )
         findings.extend(undeclared_findings(app, platform, configs))
+        findings.extend(cloudflare_only_findings(app, platform, configs))
         findings.extend(credential_findings(catalog, app, platform))
 
     findings.extend(shared_store_findings(resources))

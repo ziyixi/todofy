@@ -1163,7 +1163,7 @@ class LocalDev(unittest.TestCase):
         # The scripted entry points of each app are all found (the scan still sees them).
         self.assertLessEqual(
             {
-                "mail-hero/cloudflare/package.json",
+                "mail-hero/worker/package.json",
                 "dashboard/worker/package.json",
                 "links/worker/package.json",
                 "watch/worker/package.json",

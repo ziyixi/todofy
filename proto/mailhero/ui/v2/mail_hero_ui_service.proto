@@ -1,5 +1,5 @@
 // Mail Hero's owner API: the HTTP/JSON interface between its UI (mail-hero/web) and the Worker "mail-hero"
-// (mail-hero/cloudflare/src/native), for the inbox, deliveries, webhook targets, settings and setup guide.
+// (mail-hero/worker/src), for the inbox, deliveries, webhook targets, settings and setup guide.
 //
 // Callers. Only Mail Hero's UI calls it (same origin, mail-hero.ziyixi.science). The other HTTP surfaces of the Worker
 // are not this service and keep their own authentication: the backup machine API `/api/internal/backup/*` (a dedicated
@@ -41,7 +41,7 @@
 // guarded by the resource's etag (AIP-154) instead.
 //
 // Every value rule the IDL cannot express (lengths, ranges, the filters' grammar) is in the field's comment and enforced
-// by the Worker (mail-hero/cloudflare/src/native/api-v2.ts and the modules it calls). A Worker request has 10 ms of CPU
+// by the Worker (mail-hero/worker/src/api-v2.ts and the modules it calls). A Worker request has 10 ms of CPU
 // on Workers Free: every list is bounded by its page size and its filter, and the work that is heavy (building an event,
 // parsing mail) runs in the coordinator, a Durable Object.
 //

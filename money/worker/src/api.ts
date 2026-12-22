@@ -1,7 +1,6 @@
 /**
  * The owner API (proto/money/ui/v1) and the shared backup methods (proto/common/backup/v1): one handler per rpc of
- * MoneyUiService and BackupService, served by the shared transcoder inside MoneyState (state.ts), after the Worker
- * authenticated the owner and checked Origin and CSRF (http.ts).
+ * MoneyUiService and BackupService, inside MoneyState (state.ts), after the Worker's checks (index.ts).
  */
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
@@ -19,6 +18,7 @@ import { encodePageToken } from '@ziyixi/proto/page-token';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import type { LedgerBackup } from './backup.ts';
 import { dayCount, gaps, isDay, type DayRange } from './days.ts';
@@ -27,11 +27,9 @@ import { IMPORT_MAX_DAYS, IMPORT_MAX_ROWS, MISSING_RANGES_MAX, NET_WORTH_MAX_DAY
 import { moneyError } from './reasons.ts';
 import type { Store, TransactionRow } from './store.ts';
 
-/** What every handler gets from MoneyState. */
-export interface ApiContext {
+/** What MoneyState gives every handler. */
+export interface ApiState {
   readonly store: Store;
-  /** The request's time (epoch milliseconds). */
-  readonly now: number;
   readonly transact: <T>(fn: () => T) => T;
   readonly backup: LedgerBackup;
   /** Sets the Alarm for a restore that started. */
@@ -42,7 +40,9 @@ function bad(message: string): never {
   throw moneyError('BAD_REQUEST', message);
 }
 
-function ledgerMessage({ store, now }: Pick<ApiContext, 'store' | 'now'>): Ledger {
+type Call = OwnerCall<ApiState>;
+
+function ledgerMessage({ env: { store }, now }: Call): Ledger {
   const given = store.given();
   const feedTime = store.feedTime();
   const refusal = store.refusal();
@@ -105,13 +105,13 @@ function ledgerName(name: string): void {
   if (name !== 'ledger') throw moneyError('NOT_FOUND');
 }
 
-export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, ApiContext> = {
-  getLedger(request, ctx) {
+export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
+  getLedger(request, call) {
     ledgerName(request.name);
-    return Promise.resolve(ledgerMessage(ctx));
+    return Promise.resolve(ledgerMessage(call));
   },
 
-  searchTransactions(request, ctx) {
+  searchTransactions(request, call) {
     const range = readRange(request);
     if (request.pageSize < 0) bad('page_size is negative');
     const size = request.pageSize === 0 ? SEARCH_PAGE_MAX : Math.min(request.pageSize, SEARCH_PAGE_MAX);
@@ -121,7 +121,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, ApiContex
         ? ([cursor[0], cursor[1]] as const)
         : null,
     );
-    const rows = ctx.store.page(range, after, size + 1);
+    const rows = call.env.store.page(range, after, size + 1);
     const page = rows.slice(0, size);
     const last = page.at(-1);
     return Promise.resolve(
@@ -132,26 +132,26 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, ApiContex
     );
   },
 
-  queryNetWorth(request, ctx) {
+  queryNetWorth(request, call) {
     ledgerName(request.name);
     const range = readRange(request);
     if (dayCount(range) > NET_WORTH_MAX_DAYS) bad('the range is longer than 3661 days');
     return Promise.resolve(
       create(QueryNetWorthResponseSchema, {
-        netWorthDays: ctx.store
+        netWorthDays: call.env.store
           .netWorth(range)
           .map((row) => ({ day: row.day, assetsCents: row.assets_cents, debtsCents: row.debts_cents })),
       }),
     );
   },
 
-  importLedger(request, ctx) {
+  importLedger(request, call) {
     ledgerName(request.name);
-    const range = importRange(request, ctx.now);
+    const range = importRange(request, call.now);
     const resource = `${range.start}/${range.end}`;
-    const answer = ctx.transact(() => {
+    const answer = call.env.transact(() => {
       if (request.requestId !== '') {
-        const logged = ctx.store.request(request.requestId, ctx.now);
+        const logged = call.env.store.request(request.requestId, call.now);
         if (logged !== undefined) {
           if (logged.rpc !== 'importLedger' || logged.resource !== resource)
             bad('the request_id was used for another request');
@@ -159,19 +159,19 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, ApiContex
         }
       }
       // An export file has no identifiers: a row's place in the call names it within its day.
-      ctx.store.replaceDays(
+      call.env.store.replaceDays(
         range,
         request.transactions.map((entry, index) => ({ id: `import:${entry.day}:${String(index)}`, entry })),
       );
-      ctx.store.pruneRequests(ctx.now);
-      const ledger = ledgerMessage(ctx);
+      call.env.store.pruneRequests(call.now);
+      const ledger = ledgerMessage(call);
       if (request.requestId !== '')
-        ctx.store.putRequest(
+        call.env.store.putRequest(
           request.requestId,
           'importLedger',
           resource,
           JSON.stringify(toWire(LedgerSchema, ledger)),
-          ctx.now,
+          call.now,
         );
       return ledger;
     });
@@ -179,25 +179,25 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, ApiContex
   },
 };
 
-function backupMessage({ backup, now }: ApiContext) {
-  return fromWire(BackupStatusSchema, backup.status(now)).message;
+function backupMessage({ env, now }: Call) {
+  return fromWire(BackupStatusSchema, env.backup.status(now)).message;
 }
 
 function backupName(name: string): void {
   if (name !== 'backupStatus') throw moneyError('NOT_FOUND');
 }
 
-export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiContext> = {
-  getBackupStatus(request, ctx) {
+export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, Call> = {
+  getBackupStatus(request, call) {
     backupName(request.name);
-    return Promise.resolve(backupMessage(ctx));
+    return Promise.resolve(backupMessage(call));
   },
 
-  async restoreBackup(request, ctx) {
+  async restoreBackup(request, call) {
     backupName(request.name);
-    const started = await ctx.backup.start(request.backup, ctx.now);
+    const started = await call.env.backup.start(request.backup, call.now);
     if (!started.ok) throw moneyError(RESTORE_REFUSALS[started.code].reason);
-    await ctx.restoreStarted();
-    return backupMessage(ctx);
+    await call.env.restoreStarted();
+    return backupMessage(call);
   },
 };

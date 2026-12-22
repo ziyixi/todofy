@@ -1,0 +1,17 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//mail-hero:__subpackages__"])
+
+worker_faults(
+    d1 = "DB",
+    protos = [
+        "//proto/mailhero/ui/v2:ts",
+        "//proto/mailhero/webhook/v1:ts",
+    ],
+    vars = {
+        "CREDENTIAL_KEY": "0" * 64,
+        "RECEIVE_ADDRESS": "inbox@example.com",
+    },
+    vps = True,
+    web = "//mail-hero/web:bundle",
+)

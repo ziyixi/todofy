@@ -11,6 +11,7 @@
  * error ever copies Newsletter's body, headers or status text into the console's answer.
  */
 import { isUtf8 } from 'node:buffer';
+import { ACCESS_TOKEN_COOKIE, ACCESS_TOKEN_HEADER, readCookie } from '@ziyixi/edge-auth';
 import { PreEncoded } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 
@@ -50,6 +51,16 @@ function failure(code: Code, reason: string, message: string): RpcError {
 }
 
 const unavailable = (): RpcError => failure(Code.UNAVAILABLE, 'UNAVAILABLE', 'Newsletter did not answer this read.');
+
+/**
+ * The assertion the owner-app preset verifies (its token source): the header unless it is empty, else the last Access
+ * cookie, so the token forwarded is the one that was verified.
+ */
+export function ownerAssertion(request: Request): string | null {
+  const header = request.headers.get(ACCESS_TOKEN_HEADER);
+  const token = header !== null && header !== '' ? header : readCookie(request, ACCESS_TOKEN_COOKIE, 'last');
+  return token === null || token === '' ? null : token;
+}
 
 /** `https://<host>` exactly (no port, path, query or credentials), or null. */
 export function upstreamOrigin(value: string | undefined): string | null {

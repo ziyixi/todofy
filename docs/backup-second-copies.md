@@ -159,7 +159,7 @@ manifest; an empty table writes no part.
 | Mailsort | parts per table and step (`mailsort/worker/src/backup.ts`) | `1 + P_mailsort` | at most 19 while each of the 18 tables fits one step |
 | Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 15 for the 14 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
 | Todofy | one part per table and Alarm invocation (`todofy/worker/src/runtime/backup.ts`) | `1 + P_todofy` | at most 11 while every one of the 10 tables fits one invocation |
-| Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/cloudflare/src/native/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
+| Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/worker/src/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
 | Home | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 15 while each of the 14 tables it backs up fits one step |
 
 Storage keeps its own backup in R2 only (a copy of it into itself would not survive the loss it guards against), and
@@ -262,7 +262,7 @@ and two days old, and from them only the files no staying run's manifest names, 
 
 Mail Hero's namespace would otherwise keep every snapshot's object files, the mail its own retention deletes from R2
 (the originals after 7 days, the other content after 30) included. It keeps the newest seven complete snapshots,
-the entire cutoff day and the last snapshot verified by Storage (`mail-hero/cloudflare/src/native/second-copy.ts`).
+the entire cutoff day and the last snapshot verified by Storage (`mail-hero/worker/src/second-copy.ts`).
 
 - Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest snapshot
   copied, Mail Hero lists `snapshots-v2/` and retires only older unpinned snapshots. The listing goes on over as many

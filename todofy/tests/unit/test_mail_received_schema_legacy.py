@@ -12,7 +12,7 @@ refused (test_without_format_assertion_the_generated_schema_only_adds_the_format
 "Not blank" (a subject or a text) is compared character by character over all of Unicode: the hand-written \\S, read
 by Python's re as str.strip() reads it, against the generated Visible, Python's whitespace written out. In
 ECMAScript's dialect the two differ on U+001C-U+001F, U+0085 and U+FEFF on purpose (mail_received.proto's header);
-mail-hero/cloudflare/test/contract-schema-dialect.test.mjs holds that comparison.
+mail-hero/worker/test/contract-schema-dialect.test.mjs holds that comparison.
 """
 
 import datetime

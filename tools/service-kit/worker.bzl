@@ -49,13 +49,14 @@ def _export_sources(app, deps = []):
     )
     source_audit_files(deps = deps, exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES, patterns = ["**"])
 
-def worker_app(checks = [], web = None, operations_test = None, release = []):
+def worker_app(checks = [], web = None, operations_test = None, canary = False, release = []):
     """`<app>/`: the bundle, the release archive and target, the app's checks and its configuration.
 
     Args:
       checks: the checks of the app's other parts (its web UI, its tools).
       web: the web UI's bundle.
       operations_test: the test app.toml names as `operations_test`, read by the catalog's own check.
+      canary: whether this Worker is the one released when only the shared release recipe changes (docs/ci-cd.md).
       release: what else the release job runs from this app's directory.
     """
     app = _app()
@@ -97,7 +98,7 @@ def worker_app(checks = [], web = None, operations_test = None, release = []):
             "//.github/actions:release-" + app + "/action.yml",
             "//" + app + "/deploy:source_deploy_vars_mjs",
         ] + release,
-        tags = ["artifact://" + app + ":" + app, "recipe-user:worker", "release:worker:" + app],
+        tags = ["artifact://" + app + ":" + app, "recipe-user:worker", "release:worker:" + app] + (["recipe-canary:worker"] if canary else []),
         visibility = public,
     )
     if operations_test:
@@ -284,7 +285,7 @@ def worker_deploy(data = {}):
     source_audit_files(patterns = ["*", "test/**"])
     scripts_lint()
 
-def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], data = []):
+def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], data = [], vps = False):
     """`<app>/faults/`: the running Worker with its dependencies mocked, tested by `*.fault.test.ts`.
 
     Args:
@@ -294,19 +295,23 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], dat
       web: the web UI's bundle.
       fakes: the app's own fakes of what no plugin knows (a third party's API).
       data: further files the tests read (a contract's fixtures).
+      vps: run every test a second time with workerd serving the Worker by itself, as it would on the VPS.
     """
     app = _app()
-    worker_service(
-        name = "service",
-        app = "//" + app + ":app.toml",
-        bundle = "//" + app + ":worker_bundle",
-        config = "//" + app + ":wrangler.toml",
-        migrations = {"//" + app + ":migrations": d1} if d1 else {},
-        protos = protos,
-        vars = {"ACCESS_OWNER": "owner@example.com", "BUILD_SHA": "test", "DEV_AUTH_BYPASS": "true"} | vars,
-        web = web,
-        worker = app,
-    )
+    runs = {"service": False} | ({"service_vps": True} if vps else {})
+    for name, self_hosted in runs.items():
+        worker_service(
+            name = name,
+            app = "//" + app + ":app.toml",
+            bundle = "//" + app + ":worker_bundle",
+            config = "//" + app + ":wrangler.toml",
+            migrations = {"//" + app + ":migrations": d1} if d1 else {},
+            protos = protos,
+            self_hosted = self_hosted,
+            vars = {"ACCESS_OWNER": "owner@example.com", "BUILD_SHA": "test", "DEV_AUTH_BYPASS": "true"} | vars,
+            web = web,
+            worker = app,
+        )
     ts_source_library(
         name = "support",
         testonly = True,
@@ -315,6 +320,8 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], dat
     service_test(
         name = "fault_test",
         srcs = native.glob(["*.fault.test.ts"]),
+        also = {"vps": ":service_vps"} if vps else {},
+        data = data,
         fakes = [":support", _worker(app) + "/src:plugin_fakes"] + fakes,
         data = data,
         service = ":service",

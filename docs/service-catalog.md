@@ -442,6 +442,20 @@ What every public app stores (generated from those declarations by `catalog.py`)
 Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 4.7 GB in 13; R2 10.3 GB in 15; volume 43.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
+### Features only Cloudflare has
+
+A service can move to the VPS when it uses only what workerd runs by itself, or reaches the rest through the service
+framework ([Without Cloudflare](service-kit.md#without-cloudflare)). A top-level table of an app's `wrangler.toml` that
+workerd does not run is named under `[platform.cloudflare_only]`, with what would take its place:
+
+```toml
+[platform.cloudflare_only]
+browser = "搬到 VPS 时改用自己跑的无界面浏览器服务"
+```
+
+One that is missing, or named and not used, fails CI and the app's own build (`PLATFORM_CLOUDFLARE_ONLY`). Bindings to
+other Workers need no line: they are `[[dependencies]]`.
+
 ### What the check compares
 
 What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob

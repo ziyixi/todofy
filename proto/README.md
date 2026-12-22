@@ -237,7 +237,9 @@ The full `//proto/ts:pkg` is used only when a consumer needs the full package, i
 1. Create `<app>/<service>/v1/<name>.proto` with `package <app>.<service>.v1;` for a contract one app owns
    (`todofy.mail.v1`, `watch.ui.v1`), or `<contract>/v1/<name>.proto` with `package <contract>.v1;` for a
    contract several apps implement (`ops.v1`: every app's `Ops`), top-level and never under `common/` (which holds
-   what contracts share, not contracts). One directory per package; the directory must match the package. Mirror the JSON contract field for field: field numbers in the
+   what contracts share, not contracts). One directory per package; the directory must match the package. Its `BUILD.bazel`
+   is `api_package()`, and its one entry in [`bazel/packages.bzl`](bazel/packages.bzl) names its files, what it imports
+   and the languages it is generated for; every target and list follows from that entry. Mirror the JSON contract field for field: field numbers in the
    JSON Schema's property order (so field-number order reproduces today's key order), the v1 field names,
    every enum with its AIP-126 prefix and an `_UNSPECIFIED` zero value, `REQUIRED` where the schema
    requires a field. Only the kinds the profile supports: `string`, `bool`, 32-bit integers, `double`, enums
@@ -256,9 +258,8 @@ The full `//proto/ts:pkg` is used only when a consumer needs the full package, i
 4. Add the contract's fixtures to `test/` and `test/python/` (round trip byte for byte, a strict read refusing every
    invalid fixture, a lenient read tolerating what its consumers do), and a new kind of field or rule to
    `testdata/wire-profile-cases.json` first.
-5. In each consumer, add the workspace dependency and the package-scoped Bazel dependency. Declare imported
-   IDL packages in the new `proto_library` and add generated output targets in the language package. Tests and
-   release facades inherit those edges; no central application registry needs updating.
+5. In each consumer, add the workspace dependency and the package-scoped Bazel dependency. Tests and release facades
+   inherit those edges; no central application registry needs updating.
 
 ## Wire JSON profile
 
@@ -456,7 +457,7 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   a search box sends its text as one quoted literal (`quoteLiteral`). An API whose lists also restrict fields
   (`state = FAILED`, `receive_time >= "..."`) keeps a parser of that larger subset, held to the same corpus
   (`testdata/filter-cases.json`: the same literals and refusals, a comparison aside, and every quoted search read
-  back): Mail Hero's `mail-hero/cloudflare/src/native/api-filter.ts`. Its IDL lists each filter's fields, comparators
+  back): Mail Hero's `mail-hero/worker/src/api-filter.ts`. Its IDL lists each filter's fields, comparators
   and values; any other is `INVALID_ARGUMENT`.
 - Counts end in `_count` (AIP-141: `card_count`, `created_task_count`, `liked_last_week_count`).
 - An app's own backup (its daily job, second copy, newest verification and the restores into its store) is not part of

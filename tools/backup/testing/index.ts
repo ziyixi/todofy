@@ -21,6 +21,7 @@ import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 const MINUTE = 60_000;
 /** The next daily backup is less than two days away, whatever the time of day it is due. */
 const NEXT_BACKUP = 47 * 60 * MINUTE;
+const DAY = 24 * 60 * MINUTE;
 const DONE = /\{"backup":\{"done":/u;
 const STEP_FAILED = /\{"backup":\{"error":.*"step":"finish"/u;
 
@@ -31,6 +32,8 @@ export interface BackupFaults {
   readonly copies?: string;
   /** Default answers of what else the app's Alarm asks while the days pass. */
   readonly others?: (test: ServiceTestContext) => void;
+  /** Gives the app its first rows, when its store starts empty: there is nothing to back up before. */
+  readonly fill?: (service: RunningService) => Promise<unknown>;
 }
 
 /** What Home does every few minutes: it asks for the status, which sets a missing Alarm. */
@@ -41,13 +44,22 @@ export function backupFaults({
   bucket = 'BACKUPS',
   copies = 'BACKUP_COPIES',
   others = () => undefined,
+  fill,
 }: BackupFaults = {}): void {
-  serviceTest('backs up at once, then every day', async (test) => {
+  /** Until the first backup is due: at once, or at the daily start after the first rows came. */
+  const firstBackup = async (service: RunningService): Promise<void> => {
+    await asked(service);
+    if (fill === undefined) return;
+    await fill(service);
+    await service.advanceClock(DAY);
+  };
+
+  serviceTest('backs up, then again every day', async (test) => {
     const { binding, start } = test;
     others(test);
     fakeBackupCopies(binding(copies));
     const service = await start();
-    await asked(service);
+    await firstBackup(service);
     await service.logged(DONE);
     await service.advanceClock(NEXT_BACKUP);
     await service.logged(DONE, 2);
@@ -57,7 +69,7 @@ export function backupFaults({
     others(test);
     expectCall(test.binding(copies)).willRepeatedly(blackhole());
     const service = await test.start({ timeScale: 0.005 });
-    await asked(service);
+    await firstBackup(service);
     await service.logged(DONE);
     await test.binding(copies).called();
     await service.advanceClock(NEXT_BACKUP);
@@ -72,7 +84,7 @@ export function backupFaults({
       .willOnce(fail())
       .willOnce(fail());
     const service = await start();
-    await asked(service);
+    await firstBackup(service);
     await service.logged(STEP_FAILED);
     await service.advanceClock(MINUTE);
     await service.logged(STEP_FAILED, 2);
@@ -87,7 +99,7 @@ export function backupFaults({
     const { objects, accept } = fakeBackupCopies(binding(copies));
     expectCall(binding(copies), { method: 'create' }).willOnce(crash({ after: accept }));
     const service = await start();
-    await asked(service);
+    await firstBackup(service);
     await service.crashed();
     await service.restart();
     await asked(service);

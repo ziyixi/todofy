@@ -38,14 +38,11 @@ service_plugin(
     needs = {
         "plugin": "login",
         "access": "owner",
+        # Not ACCESS_AUDIENCE: a new app has none before its Access application exists. Its release wrapper asks for it.
         "resources": [
             {
                 "kind": "var",
                 "name": "ACCESS_ISSUER",
-            },
-            {
-                "kind": "var",
-                "name": "ACCESS_AUDIENCE",
             },
             {
                 "kind": "secret",
