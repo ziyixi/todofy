@@ -6,6 +6,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { callReal } from './actions.ts';
 import {
+  TRICKLE_MS,
   bytesOf,
   errorAnswer,
   valueOf,
@@ -62,6 +63,8 @@ type Decision =
       readonly status: number;
       readonly headers: Readonly<Record<string, string>>;
       readonly body: string;
+      /** The body comes a byte at a time, this far apart, and has no end. */
+      readonly trickleMs?: number;
     };
 
 export type BindingMock = MockMethod<BindingCall, unknown>;
@@ -171,6 +174,11 @@ export class BindingMocks {
       case 'crash':
       case 'fail':
         return this.#unheard(action, input, ready !== undefined);
+      case 'trickle': {
+        const answer = await this.#carryOut(action.then, input, ready);
+        if (answer.do !== 'http') throw new Error('trickle is for an answer to fetch, not for another method');
+        return { ...answer, trickleMs: TRICKLE_MS };
+      }
       case 'act':
       case 'cut':
         throw new Error('cutAfter is for HTTP, not for a binding');

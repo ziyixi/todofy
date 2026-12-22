@@ -29,11 +29,12 @@
  * Paths are built only under `/namespaces/<namespace>/`: Recall's archive and anything outside Storage's App folder are
  * never touched. One batch runs at a time. Logs carry codes and counts only.
  */
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { ObjectMetadataSchema } from '@ziyixi/proto/storage/objects/v1/objects_pb';
 import { ClientSchema } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { formatMatches } from '@ziyixi/proto/wire-json';
-import type { Dropbox } from './dropbox.ts';
+import { inTime, type Dropbox } from './dropbox.ts';
 import type { Progress } from './op-runs.ts';
 import { readJson } from './errors.ts';
 import { objectKey, providerPath } from './keys.ts';
@@ -535,7 +536,9 @@ export class Cleanup {
     try {
       const size = objectMetadata(download.metadata, batch.namespace, key).sizeBytes;
       if (size > MAX_MANIFEST_BYTES) throw new Changed('manifest_too_large');
-      value = await readJson(download.response, MAX_MANIFEST_BYTES);
+      // A line that breaks off or drips is an outage, which the run tries again; only what came whole can be invalid.
+      const bytes = await readCapped(inTime(download), MAX_MANIFEST_BYTES);
+      value = await readJson(new Response(bytes), MAX_MANIFEST_BYTES);
     } catch (error) {
       await download.response.body?.cancel().catch(() => undefined);
       if (error instanceof Changed) throw error;

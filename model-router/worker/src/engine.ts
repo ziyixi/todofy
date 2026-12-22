@@ -256,6 +256,8 @@ async function bookAbandoned(store: Store): Promise<void> {
 
 /** How long a generation whose caller left may still wait for its answer, of the 30 seconds the runtime leaves it. */
 const LEFT_GRACE_MS = 20_000;
+/** Opening or closing a context of the Codex gateway, which itself gives up on opening one after 110 seconds. */
+const CONTEXT_CALL_MS = 120_000;
 
 /**
  * A generation's controller that aborts it LEFT_GRACE_MS after its caller left: an answer until then is recorded with
@@ -972,7 +974,7 @@ export class RouterEngine extends DurableObject<Env> {
     // A Claude context lives here alone: its first turn starts the history; only Codex holds an executor context.
     if (route.provider === 'codex')
       await relayed(
-        executorClient(this.env).createConversation({
+        executorClient(this.env, AbortSignal.timeout(CONTEXT_CALL_MS)).createConversation({
           ...req,
           outputSchemaJson: providerOutputSchema(req.outputSchemaJson),
         }),
@@ -987,7 +989,8 @@ export class RouterEngine extends DurableObject<Env> {
     const turn = this.turns.get(name);
     turn?.controller.abort();
     const codex = providerFor(context.request.model) === 'codex';
-    if (codex) await relayed(executorClient(this.env).closeConversation({ name }));
+    if (codex)
+      await relayed(executorClient(this.env, AbortSignal.timeout(CONTEXT_CALL_MS)).closeConversation({ name }));
     if (turn) await turn.done.catch(() => undefined);
     if (context.request.batch) await this.dropTurn(name, context, Code.CANCELLED);
     if (!codex) await this.env.REQUEST_BODIES.delete(historyKey(name));

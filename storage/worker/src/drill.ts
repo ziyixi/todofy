@@ -34,7 +34,7 @@ import {
   SNAPSHOT_FORMAT,
   snapshotFiles,
 } from './drill-snapshot.ts';
-import type { Dropbox } from './dropbox.ts';
+import { inTime, type Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 import { KV_BASE_MANIFEST, KV_MANIFEST_FORMAT, parseKvManifest } from './kv-backup.ts';
 
@@ -944,7 +944,7 @@ export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, names
       await download.response.body?.cancel();
       throw new Error('PROVIDER_RESPONSE_INVALID');
     }
-    return download.response.body ?? emptyBody();
+    return inTime(download) ?? emptyBody();
   };
   const read = async (key: string): Promise<Uint8Array | null> => {
     const body = await open(key);

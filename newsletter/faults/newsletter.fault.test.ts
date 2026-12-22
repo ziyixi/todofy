@@ -13,6 +13,7 @@ import {
   replyError,
   serviceTest,
   succeeded,
+  trickle,
   waitFor,
   type MockMethod,
   type RawReply,
@@ -26,6 +27,8 @@ const MODEL = 'gpt-6.2-sol';
 const STORY = 'https://news.example.com/council-budget';
 const ISSUER = 'https://synthetic.cloudflareaccess.com';
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+/** The issuer's certificates. */
+const KEYS = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'RS256', use: 'sig' }] };
 
 const encoded = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
 
@@ -176,9 +179,7 @@ function world(context: ServiceTestContext) {
   const news = mockHost('https://news.example.com', 'GET', '/feed.xml');
   onCall(news).willByDefault(reply<unknown, RawReply>({ body: '<rss version="2.0"><channel></channel></rss>' }));
   const keys = mockHost(ISSUER, 'GET', '/cdn-cgi/access/certs');
-  onCall(keys).willByDefault(
-    json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'RS256', use: 'sig' }] }),
-  );
+  onCall(keys).willByDefault(json(KEYS));
   return { router: router(context), todofy: todofy(context), mail, news, keys, traces: fakeTraces(mockRoute) };
 }
 
@@ -340,6 +341,14 @@ serviceTest('without the login keys the console says so, and the edition leaves'
   const refused = Array.from({ length: 4 }, () => overview(service));
   succeeded(await look(service));
   for (const response of await Promise.all(refused)) expect(response.status).toBe(503);
+});
+
+serviceTest('login keys that trickle in without an end keep nobody waiting', async (context) => {
+  const { keys } = world(context);
+  expectCall(keys).willOnce(trickle()).willRepeatedly(json(KEYS));
+  const service = await context.start();
+  expect((await overview(service)).status).toBe(503);
+  expect((await overview(service)).status).toBe(200);
 });
 
 serviceTest('the work of an edition is one trace: its steps, the edition and the mail', async (context) => {

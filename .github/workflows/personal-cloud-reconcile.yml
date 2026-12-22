@@ -342,8 +342,14 @@ jobs:
           ref: ${{ needs.context.outputs.source_sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-bazel
+      # Which service has had a release (tools/deploy-state/README.md): a new one is not waited for before its first.
+      - name: Read the release records
+        run: |
+          git fetch --quiet --depth=1 origin deploy-state
+          git show FETCH_HEAD:releases.json > "$RUNNER_TEMP/releases.json"
       - name: Compare what runs with each service's release
         env:
+          DEPLOY_RELEASES: ${{ runner.temp }}/releases.json
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
         run: bazel run //tools/flux-release:compare_cli
