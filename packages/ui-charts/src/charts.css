@@ -1279,6 +1279,23 @@ button.pc-step:hover {
     grid-row: 2;
   }
 
+  /* Without a time or a state the words begin at the edge. */
+  .pc-records:not(:has(.pc-state)) .pc-record-name {
+    grid-column: 2 / 4;
+  }
+
+  .pc-records:not(:has(.pc-state)) .pc-record-text {
+    grid-column: 2 / -1;
+  }
+
+  .pc-records:not(:has(.pc-state, .pc-record-time)) .pc-record-name {
+    grid-column: 1 / 4;
+  }
+
+  .pc-records:not(:has(.pc-state, .pc-record-time)) .pc-record-text {
+    grid-column: 1 / -1;
+  }
+
   .pc-chart-rows {
     --pc-chart-columns: 1;
   }
