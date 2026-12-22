@@ -313,6 +313,9 @@ def _pod(release: Release, program: dict, containers: dict) -> dict:
         volumes.append({"name": PREPARED["name"], "emptyDir": {"medium": "Memory", "sizeLimit": "1Mi"}})
     return {
         "automountServiceAccountToken": False,
+        # Without this Kubernetes sets <SERVICE>_PORT=tcp://<address>:<port> and the like in every Pod for every Service
+        # of the namespace, over whatever a program means by such a name.
+        "enableServiceLinks": False,
         "securityContext": security,
         **containers,
         **({"volumes": volumes} if volumes else {}),

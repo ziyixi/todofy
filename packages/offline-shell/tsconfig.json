@@ -1,0 +1,8 @@
+{
+  "extends": "../../tools/config/tsconfig.web.json",
+  "compilerOptions": {
+    // The apps' Workers check with it too.
+    "exactOptionalPropertyTypes": true
+  },
+  "include": ["src", "test"]
+}

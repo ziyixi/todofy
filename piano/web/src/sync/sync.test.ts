@@ -1,0 +1,593 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { Piece_State } from '@ziyixi/proto/piano/ui/v1/score_pb';
+import { IDBFactory } from 'fake-indexeddb';
+import { ApiError } from '../api.ts';
+import { practiceOf, practised, type Passage, type Piece } from '../piece.ts';
+import { Store } from '../store.ts';
+import { fileOf, pageOf, pieceOf, strokeOf } from '../test/pieces.ts';
+import { Server } from '../test/server.ts';
+import { Sync, type OnPage, type SyncTools } from './sync.ts';
+
+const pages = [pageOf([0.2, 0.6]), pageOf([0.2])];
+const day = Date.parse('2026-12-20T20:00:00Z');
+
+let server: Server;
+
+/** One of the owner's devices: its own storage, the same server. */
+async function device(storage = new IDBFactory()): Promise<{
+  storage: IDBFactory;
+  store: Store;
+  sync: Sync;
+  read: Mock<SyncTools['read']>;
+}> {
+  vi.stubGlobal('indexedDB', storage);
+  const store = new Store();
+  await store.load();
+  const read = vi.fn<SyncTools['read']>(() => Promise.resolve({ pages, cover: 'data:cover', reading: 1 }));
+  const sync = new Sync(store, {
+    api: server.api,
+    signedOut: () => Promise.resolve(server.state === 'signed out'),
+    read,
+    reading: 1,
+  });
+  return { storage, store, sync, read };
+}
+
+/** A round, and the files that come behind it. */
+async function round({ sync }: { sync: Sync }): Promise<void> {
+  await sync.run();
+  await vi.waitFor(() => expect(sync.coming).toBe(''));
+}
+
+const passageOf = (id: string, change: Partial<Passage> = {}): Passage => ({
+  id,
+  from: { page: 1, x: 3000, y: 2000 },
+  to: { page: 1, x: 5000, y: 2000 },
+  bpm: 60,
+  rounds: 0,
+  at: day,
+  ...change,
+});
+
+const titles = (pieces: readonly Piece[]): string[] => pieces.map(({ title }) => title);
+
+beforeEach(() => {
+  vi.stubGlobal('navigator', { onLine: true, storage: { persist: () => Promise.resolve(true) } });
+  server = new Server();
+  vi.stubGlobal('fetch', server.fetch);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('a new piece', () => {
+  it('goes up in parts, and comes down whole on another device, which reads its pages itself', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf(10)]);
+    await round(pad);
+    expect(server.calls.filter((call) => call.startsWith('part'))).toEqual(['part 0', 'part 1', 'part 2']);
+    expect(pad.store.waiting).toEqual([]);
+    expect(pad.sync.health).toBe('fresh');
+
+    const mac = await device();
+    await round(mac);
+    expect(titles(mac.store.all)).toEqual(['Piece nocturne-1']);
+    expect((await mac.store.files('nocturne-1'))?.map((file) => [...new Uint8Array(file)])).toEqual([
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    ]);
+    expect(mac.read).toHaveBeenCalledOnce();
+    expect(mac.store.piece('nocturne-1')).toMatchObject({ pages, cover: 'data:cover', reading: 1 });
+  });
+
+  it('keeps pictures apart that travel as one', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('photos-1', { kind: 'pictures', sizes: [3, 5] }), [fileOf(3), fileOf(5)]);
+    await round(pad);
+    const mac = await device();
+    await round(mac);
+    expect((await mac.store.files('photos-1'))?.map((file) => file.byteLength)).toEqual([3, 5]);
+  });
+
+  it('goes on where a broken upload stopped', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf(10)]);
+    const { fetch } = server;
+    vi.stubGlobal('fetch', (address: string, init?: RequestInit) => {
+      if (address.endsWith('/1')) server.state = 'offline';
+      return fetch(address, init);
+    });
+    // Each part is tried three times, with seconds in between.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    let over = false;
+    void pad.sync.run().then(() => {
+      over = true;
+    });
+    while (!over) await vi.advanceTimersByTimeAsync(500);
+    vi.useRealTimers();
+    expect(pad.sync.health).toBe('offline');
+    expect(pad.store.pending('nocturne-1').create).toBe(true);
+
+    vi.stubGlobal('fetch', fetch);
+    server.state = 'there';
+    await round(pad);
+    expect(server.calls.filter((call) => call.startsWith('part'))).toEqual(['part 0', 'part 1', 'part 2']);
+    expect(pad.store.waiting).toEqual([]);
+  });
+});
+
+describe('what the owner does without a network', () => {
+  it('waits, and then goes in one piece', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    server.state = 'offline';
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, title: 'Nocturne', bpm: 72 }));
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, strokes: [strokeOf('stroke-0001')] }));
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, passages: [passageOf('passage-1')] }));
+    pad.store.change('nocturne-1', (piece) => practised(piece, [0, 1], 60, day));
+    await pad.sync.run();
+    expect(pad.sync.health).toBe('offline');
+    expect(titles(pad.store.all)).toEqual(['Nocturne']);
+
+    server.state = 'there';
+    server.calls.length = 0;
+    await round(pad);
+    expect(server.calls).toEqual(['updatePiece', 'changeNotes', 'getShelf']);
+    const row = server.row('pieces/nocturne-1');
+    expect(row.piece).toMatchObject({ title: 'Nocturne', beatsPerMinute: 72 });
+    expect([...row.strokes.keys()]).toEqual(['stroke-0001']);
+    expect([...row.passages.keys()]).toEqual(['passage-1']);
+    expect([...row.counts.values()][0]).toMatchObject({ days: [{ day: '2026-12-20', practiceSeconds: 60 }] });
+  });
+
+  it('says that the login is over, when that is why nothing answers', async () => {
+    const pad = await device();
+    server.state = 'signed out';
+    await pad.sync.run();
+    expect(pad.sync.health).toBe('signed-out');
+  });
+});
+
+describe('two devices', () => {
+  async function both(): Promise<[Awaited<ReturnType<typeof device>>, Awaited<ReturnType<typeof device>>]> {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    const mac = await device();
+    await round(mac);
+    return [pad, mac];
+  }
+
+  it('add their lines and their minutes up, and count nothing twice', async () => {
+    const [pad, mac] = await both();
+    pad.store.change('nocturne-1', (piece) =>
+      practised({ ...piece, strokes: [strokeOf('from-the-pad')] }, [0], 40, day),
+    );
+    mac.store.change('nocturne-1', (piece) =>
+      practised({ ...piece, strokes: [strokeOf('from-the-mac')] }, [0], 20, day),
+    );
+    await round(pad);
+    await round(mac);
+    await round(pad);
+    await round(mac);
+    for (const { store } of [pad, mac]) {
+      const piece = store.piece('nocturne-1') ?? pieceOf('none');
+      expect(piece.strokes.map(({ id }) => id).sort()).toEqual(['from-the-mac', 'from-the-pad']);
+      expect(practiceOf(piece)).toEqual({ bars: [60], days: { '2026-12-20': 60 } });
+      expect(piece.revision).toBe(2);
+    }
+  });
+
+  it('take a line away on both', async () => {
+    const [pad, mac] = await both();
+    pad.store.change('nocturne-1', (piece) => ({
+      ...piece,
+      strokes: [strokeOf('stroke-0001'), strokeOf('stroke-0002')],
+    }));
+    await round(pad);
+    await round(mac);
+    mac.store.change('nocturne-1', (piece) => ({ ...piece, strokes: piece.strokes.slice(1) }));
+    await round(mac);
+    await round(pad);
+    expect(pad.store.piece('nocturne-1')?.strokes.map(({ id }) => id)).toEqual(['stroke-0002']);
+  });
+
+  it('do not read the notes again after a change of their own', async () => {
+    const [pad] = await both();
+    server.calls.length = 0;
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, strokes: [strokeOf('stroke-0001')] }));
+    await round(pad);
+    expect(server.calls).not.toContain('getNotes');
+  });
+
+  it('open a piece where it was played last, on whichever', async () => {
+    const [pad, mac] = await both();
+    mac.store.change('nocturne-1', (piece) => ({ ...piece, place: { page: 2, x: 5000, y: 2000 }, opened: day }));
+    await round(mac);
+    await round(pad);
+    expect(pad.store.piece('nocturne-1')).toMatchObject({ place: { page: 2, x: 5000, y: 2000 }, opened: day });
+    // The pad is further meanwhile: an older place does not take it back.
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, place: { page: 1, x: 3000, y: 2000 }, opened: day + 1000 }));
+    server.state = 'offline';
+    await pad.sync.run();
+    server.state = 'there';
+    await round(pad);
+    expect(server.row('pieces/nocturne-1').piece.place).toMatchObject({ page: 1, x: 3000 });
+  });
+
+  it('put a piece into the bin and take it out again, with what is on it', async () => {
+    const [pad, mac] = await both();
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, strokes: [strokeOf('stroke-0001')] }));
+    pad.store.bring('nocturne-1', 'in');
+    expect(pad.store.all).toEqual([]);
+    await round(pad);
+    await round(mac);
+    expect([mac.store.all.length, mac.store.bin.length]).toEqual([0, 1]);
+    mac.store.bring('nocturne-1', 'out');
+    await round(mac);
+    await round(pad);
+    expect(pad.store.all[0]?.strokes).toHaveLength(1);
+  });
+
+  it('keep what was written on a piece that is in the bin elsewhere', async () => {
+    const [pad, mac] = await both();
+    mac.store.bring('nocturne-1', 'in');
+    await round(mac);
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, strokes: [strokeOf('stroke-0001')] }));
+    await round(pad);
+    expect(pad.store.bin).toHaveLength(1);
+    expect(pad.store.waiting).toEqual([]);
+    mac.store.bring('nocturne-1', 'out');
+    await round(mac);
+    expect(mac.store.all[0]?.strokes).toHaveLength(1);
+  });
+
+  it('agree on a passage: the one that practised it last says how it goes, the larger count of rounds stays', async () => {
+    const [pad, mac] = await both();
+    const played = (change: Partial<Passage>) => (piece: Piece) => ({
+      ...piece,
+      passages: [passageOf('passage-1', change)],
+    });
+    pad.store.change('nocturne-1', played({ bpm: 66, rounds: 5, at: day }));
+    mac.store.change('nocturne-1', played({ bpm: 80, rounds: 3, at: day + 1000 }));
+    await round(mac);
+    // The pad comes later with what is older.
+    await round(pad);
+    await round(mac);
+    const agreed = [passageOf('passage-1', { bpm: 80, rounds: 5, at: day + 1000 })];
+    for (const { store } of [pad, mac]) expect(store.piece('nocturne-1')?.passages).toEqual(agreed);
+  });
+
+  it('know a piece that was deleted for good from one that is lost: it lies in the bin first', async () => {
+    const [pad, mac] = await both();
+    server.rows.clear();
+    pad.store.forget('nocturne-1');
+    await round(mac);
+    expect([mac.store.all.length, mac.store.bin.length, server.rows.size]).toEqual([0, 1, 0]);
+    mac.store.bring('nocturne-1', 'out');
+    await round(mac);
+    await round(pad);
+    expect(titles(pad.store.all)).toEqual(['Piece nocturne-1']);
+  });
+
+  it('bring a piece back that lies in the bin of a third for that reason, and do not delete it again', async () => {
+    const [pad, mac] = await both();
+    const old = await device();
+    await round(old);
+    server.rows.clear();
+    await round(mac);
+    await round(old);
+    mac.store.bring('nocturne-1', 'out');
+    await round(mac);
+    await round(old);
+    expect([old.store.all.length, old.store.waiting.length]).toEqual([1, 0]);
+    expect(server.row('pieces/nocturne-1').piece.deleteTime).toBeUndefined();
+    void pad;
+  });
+});
+
+describe('what happens on the way', () => {
+  it('keeps a line that is written while the ones before it are sent', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, strokes: [strokeOf('stroke-0001')], bpm: 70 }));
+    const sending = pad.sync.run();
+    await Promise.resolve();
+    pad.store.change('nocturne-1', (piece) => ({
+      ...piece,
+      strokes: [...piece.strokes, strokeOf('stroke-0002')],
+      bpm: 80,
+    }));
+    await sending;
+    await round(pad);
+    const row = server.row('pieces/nocturne-1');
+    expect([...row.strokes.keys()]).toEqual(['stroke-0001', 'stroke-0002']);
+    expect(row.piece.beatsPerMinute).toBe(80);
+  });
+
+  it('sends a piece to the bin that was deleted while it still went up', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf(10)]);
+    const { fetch } = server;
+    vi.stubGlobal('fetch', (address: string, init?: RequestInit) => {
+      if (address.endsWith('/1')) pad.store.bring('nocturne-1', 'in');
+      return fetch(address, init);
+    });
+    await round(pad);
+    await round(pad);
+    expect(server.row('pieces/nocturne-1').piece.deleteTime).toBeDefined();
+    expect([pad.store.all.length, pad.store.bin.length, pad.store.waiting.length]).toEqual([0, 1, 0]);
+  });
+
+  it('deletes and brings back a piece only the start of which had arrived', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf(10)]);
+    const { fetch } = server;
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 400 })));
+    await pad.sync.run();
+    expect(pad.store.pending('nocturne-1').create).toBe(true);
+    vi.stubGlobal('fetch', fetch);
+    pad.store.bring('nocturne-1', 'in');
+    await round(pad);
+    expect(server.row('pieces/nocturne-1').piece.deleteTime).toBeDefined();
+    pad.store.bring('nocturne-1', 'out');
+    await round(pad);
+    await round(pad);
+    expect(server.row('pieces/nocturne-1').piece).toMatchObject({ state: Piece_State.READY });
+    expect(server.row('pieces/nocturne-1').piece.deleteTime).toBeUndefined();
+    expect([pad.store.all.length, pad.store.waiting.length]).toEqual([1, 0]);
+  });
+
+  it('starts another round after a change that came during a long one', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    const { fetch } = server;
+    vi.stubGlobal('fetch', async (address: string, init?: RequestInit) => {
+      // The round takes ten seconds, in which the owner writes a line and the time after which it goes has passed.
+      pad.store.change('nocturne-1', (piece) => ({ ...piece, strokes: [strokeOf('stroke-0001')] }));
+      pad.sync.soon();
+      await vi.advanceTimersByTimeAsync(10_000);
+      return fetch(address, init);
+    });
+    await pad.sync.run();
+    vi.stubGlobal('fetch', fetch);
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, strokes: [...piece.strokes, strokeOf('stroke-0002')] }));
+    pad.sync.soon();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(server.row('pieces/nocturne-1').strokes.size).toBe(2);
+  });
+
+  it('keeps the minutes here where too many devices count, and sends the rest', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    server.devices = 0;
+    pad.store.change('nocturne-1', (piece) => practised({ ...piece, strokes: [strokeOf('stroke-0001')] }, [0], 9, day));
+    await round(pad);
+    expect(server.row('pieces/nocturne-1').strokes.size).toBe(1);
+    expect(pad.store.pending('nocturne-1')).toMatchObject({ strokes: [], days: ['2026-12-20'] });
+    expect(pad.sync.health).toBe('refused');
+  });
+
+  it('lets a piece go that the server purged from the bin', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    pad.store.bring('nocturne-1', 'in');
+    await round(pad);
+    server.rows.clear();
+    await round(pad);
+    expect(pad.store.every).toEqual([]);
+  });
+
+  it('never sends a piece that was thrown away before it went up', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    pad.store.bring('nocturne-1', 'in');
+    await round(pad);
+    expect(server.rows.size).toBe(0);
+    expect(pad.store.bin).toHaveLength(1);
+    pad.store.bring('nocturne-1', 'out');
+    await round(pad);
+    expect(server.rows.size).toBe(1);
+  });
+
+  it('goes on with the other pieces when the server refuses one', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await pad.store.add(pieceOf('waltz-001'), [fileOf()]);
+    await round(pad);
+    const { api } = server;
+    const refusing = {
+      ...api,
+      updatePiece: (request: Parameters<typeof api.updatePiece>[0]) =>
+        request.piece?.name === 'pieces/nocturne-1'
+          ? Promise.reject(new ApiError(400, 'BAD_REQUEST', '有一处改动云端读不懂。'))
+          : api.updatePiece(request),
+    };
+    const picky = new Sync(pad.store, {
+      api: refusing,
+      signedOut: () => Promise.resolve(false),
+      read: () => Promise.reject(new Error('not asked')),
+      reading: 1,
+    });
+    for (const id of ['nocturne-1', 'waltz-001']) pad.store.change(id, (piece) => ({ ...piece, bpm: 90 }));
+    await picky.run();
+    expect(picky.health).toBe('refused');
+    expect(picky.trouble).toContain('读不懂');
+    expect(server.row('pieces/waltz-001').piece.beatsPerMinute).toBe(90);
+    expect(pad.store.waiting).toHaveLength(1);
+  });
+});
+
+describe('a shelf that came back from a backup', () => {
+  const write = (piece: Piece, id: string): Piece => ({ ...piece, strokes: [...piece.strokes, strokeOf(id)] });
+
+  /** Two devices with everything of Monday, and a backup of it. On Tuesday the pad writes, practises and renames. */
+  async function tuesday(): Promise<{
+    pad: Awaited<ReturnType<typeof device>>;
+    mac: Awaited<ReturnType<typeof device>>;
+    restore: () => void;
+  }> {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    pad.store.change('nocturne-1', (piece) => write(piece, 'on-monday-1'));
+    await round(pad);
+    const mac = await device();
+    await round(mac);
+    const restore = server.backup();
+    pad.store.change('nocturne-1', (piece) =>
+      practised({ ...write(piece, 'on-tuesday'), title: 'Nocturne', bpm: 72 }, [0], 40, day),
+    );
+    await pad.store.add(pieceOf('waltz-001'), [fileOf()]);
+    await round(pad);
+    return { pad, mac, restore };
+  }
+
+  it.each([1, 2])('gets back what only the first device had, after the other one wrote %i times', async (times) => {
+    const { pad, mac, restore } = await tuesday();
+    restore();
+    for (let k = 1; k <= times; k++) {
+      mac.store.change('nocturne-1', (piece) => write(piece, `from-mac-${String(k)}`));
+      await round(mac);
+    }
+    await round(pad);
+    await round(mac);
+    const all = ['from-mac-1', 'from-mac-2', 'on-monday-1', 'on-tuesday'].filter(
+      (id) => times === 2 || id !== 'from-mac-2',
+    );
+    for (const { store } of [pad, mac]) {
+      const piece = store.piece('nocturne-1') ?? pieceOf('none');
+      expect(piece.strokes.map(({ id }) => id).sort()).toEqual(all);
+      expect(practiceOf(piece).days).toEqual({ '2026-12-20': 40 });
+      expect(piece).toMatchObject({ title: 'Nocturne', bpm: 72 });
+      expect(titles(store.all).sort()).toEqual(['Nocturne', 'Piece waltz-001']);
+      expect(store.waiting).toEqual([]);
+    }
+  });
+
+  it('is not told an old title by a device that was away', async () => {
+    const { pad, mac } = await tuesday();
+    // The mac last heard of Monday; the backup is Tuesday's.
+    server.backup()();
+    await round(mac);
+    await round(pad);
+    expect(titles(pad.store.all).sort()).toEqual(['Nocturne', 'Piece waltz-001']);
+    expect(mac.store.piece('nocturne-1')?.title).toBe('Nocturne');
+  });
+
+  it('puts a piece into the bin again that was deleted after the backup, and takes one out that came out', async () => {
+    const { pad, mac, restore } = await tuesday();
+    pad.store.bring('nocturne-1', 'in');
+    await round(pad);
+    const deleted = server.backup();
+    restore();
+    await round(pad);
+    await round(mac);
+    expect([pad.store.bin.length, mac.store.bin.length]).toEqual([1, 1]);
+
+    pad.store.bring('nocturne-1', 'out');
+    await round(pad);
+    deleted();
+    await round(pad);
+    await round(mac);
+    expect([pad.store.bin.length, mac.store.bin.length]).toEqual([0, 0]);
+  });
+
+  it('is heard from a device that was closed before it had sent everything back', async () => {
+    const { pad, restore } = await tuesday();
+    restore();
+    const { api } = server;
+    const failing = { ...api, changeNotes: () => Promise.reject(new ApiError(0, 'NETWORK_ERROR', 'gone')) };
+    await new Sync(pad.store, {
+      api: failing,
+      signedOut: () => Promise.resolve(false),
+      read: () => Promise.reject(new Error('not asked')),
+      reading: 1,
+    }).run();
+    const again = await device(pad.storage);
+    await round(again);
+    expect([...server.row('pieces/nocturne-1').strokes.keys()]).toContain('on-tuesday');
+  });
+});
+
+describe('the files that come behind', () => {
+  async function two(): Promise<Awaited<ReturnType<typeof device>>> {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1', { opened: 2 }), [fileOf()]);
+    await pad.store.add(pieceOf('waltz-001', { opened: 1 }), [fileOf()]);
+    await round(pad);
+    return device();
+  }
+
+  it('wait at the next page while a piece is open', async () => {
+    const mac = await two();
+    let read = 0;
+    mac.read.mockImplementation(async (_piece, _files, onPage: OnPage) => {
+      for (let page = 1; page <= 3; page++) {
+        read++;
+        if (page === 1) mac.sync.hold(true);
+        await onPage(page, 3);
+      }
+      return { pages, cover: 'data:cover', reading: 1 };
+    });
+    await mac.sync.run();
+    await vi.waitFor(() => expect(mac.sync.progress).toEqual({ done: 1, all: 3 }));
+    await Promise.resolve();
+    expect(read).toBe(1);
+    mac.sync.hold(false);
+    await vi.waitFor(() => expect(mac.sync.ready(mac.store.piece('nocturne-1') ?? pieceOf('none'))).toBe(true));
+  });
+
+  it('come first for the piece that is asked for, also in the middle of a book', async () => {
+    const mac = await two();
+    const order: string[] = [];
+    mac.read.mockImplementation(async (piece: Piece, _files, onPage: OnPage) => {
+      order.push(piece.id);
+      if (order.length === 1) mac.sync.ask('waltz-001');
+      await onPage(1, 2);
+      return { pages, cover: 'data:cover', reading: 1 };
+    });
+    await round(mac);
+    expect(order).toEqual(['nocturne-1', 'waltz-001', 'nocturne-1']);
+  });
+
+  it('are left alone when reading them ended the app three times, until they are asked for', async () => {
+    const mac = await two();
+    mac.read.mockImplementation(() => new Promise(() => undefined));
+    for (let start = 1; start <= 3; start++) {
+      const again = await device(mac.storage);
+      again.read.mockImplementation(() => new Promise(() => undefined));
+      await again.sync.run();
+      await vi.waitFor(() => expect(again.read).toHaveBeenCalledOnce());
+      expect(again.sync.coming).toBe('nocturne-1');
+    }
+    for (let start = 4; start <= 5; start++) {
+      const last = await device(mac.storage);
+      await round(last);
+      expect([...last.sync.spoiled.keys()]).toEqual(['nocturne-1']);
+      expect(last.store.piece('waltz-001')?.reading).toBe(1);
+    }
+    const asked = await device(mac.storage);
+    asked.sync.ask('nocturne-1');
+    await vi.waitFor(() => expect(asked.store.piece('nocturne-1')?.reading).toBe(1));
+  });
+
+  it('are tried again in the next round when they were not there, and when they are asked for after a failure', async () => {
+    const mac = await two();
+    const { fetch } = server;
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 404 })));
+    await round(mac);
+    expect(mac.sync.health).toBe('fresh');
+    vi.stubGlobal('fetch', fetch);
+    mac.read.mockRejectedValueOnce(new Error('broken'));
+    await round(mac);
+    expect([...mac.sync.spoiled.keys()]).toEqual(['nocturne-1']);
+    mac.sync.ask('nocturne-1');
+    await vi.waitFor(() => expect(mac.store.piece('nocturne-1')?.reading).toBe(1));
+  });
+});

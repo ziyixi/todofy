@@ -1,0 +1,108 @@
+// What the owner did with one piece: the passages they practise, what they wrote on the score, and how long they
+// practised each bar.
+
+syntax = "proto3";
+
+package piano.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+import "piano/ui/v1/score.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "NotesProto";
+option java_package = "science.ziyixi.piano.ui.v1";
+
+// The owner's notes on one piece. A singleton of the piece (AIP-156).
+message Notes {
+  option (google.api.resource) = {
+    type: "piano.ziyixi.science/Notes"
+    pattern: "pieces/{piece}/notes"
+    singular: "notes"
+    plural: "notes"
+  };
+
+  // `pieces/{piece}/notes`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The passages, in the order they were made. At most 200.
+  repeated Passage passages = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The lines written on the score, in the order they were written. At most 5000, with at most 500000 points together.
+  repeated Stroke strokes = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What each device counted. At most 50.
+  repeated PracticeCount practice_counts = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Piece.notes_revision when this was read.
+  int32 revision = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A passage worth playing over and over. When two devices changed it, the one that practised it last says where it is and
+// how fast it goes, however late its word comes; the larger `round_count` stays.
+message Passage {
+  // Names it across devices: 8 to 40 characters of a-z, 0-9 and `-`, chosen by the page that made it.
+  string passage_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // The middle of its first bar.
+  Spot start_spot = 2 [(google.api.field_behavior) = REQUIRED];
+  // The middle of its last bar.
+  Spot end_spot = 3 [(google.api.field_behavior) = REQUIRED];
+  // The metronome's speed it is practised at, 20 to 300.
+  int32 beats_per_minute = 4 [(google.api.field_behavior) = REQUIRED];
+  // How often it was played through.
+  int32 round_count = 5 [(google.api.field_behavior) = OPTIONAL];
+  // When it was last practised; unset is before any time. One more than 5 minutes ahead of the server's clock counts as
+  // unset.
+  google.protobuf.Timestamp practice_time = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// A line written on the score with the pencil. It is never changed, only taken away.
+message Stroke {
+  // The colour of a line.
+  enum Color {
+    // Never sent.
+    COLOR_UNSPECIFIED = 0;
+    // Red.
+    COLOR_RED = 1;
+    // Blue.
+    COLOR_BLUE = 2;
+    // Grey, as a lead pencil.
+    COLOR_GREY = 3;
+  }
+
+  // Names it across devices: 8 to 40 characters of a-z, 0-9 and `-`, chosen by the page that wrote it.
+  string stroke_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // The page it is on, 1 to 10000.
+  int32 page = 2 [(google.api.field_behavior) = REQUIRED];
+  // Its colour.
+  Color color = 3 [(google.api.field_behavior) = REQUIRED];
+  // How thick it is, in ten-thousandths of the page's width, 1 to 500.
+  int32 width = 4 [(google.api.field_behavior) = REQUIRED];
+  // Its points one after the other, x before y, in ten-thousandths of the page's width from the page's top left corner,
+  // each number -100000 to 100000. 1 to 2000 points.
+  repeated int32 coordinates = 5 [(google.api.field_behavior) = REQUIRED];
+  // How far below the page's top edge the first staff of its system begins, in ten-thousandths of the page's width,
+  // -100000 to 100000: the line shows wherever that system does, also when it was written between two of them.
+  int32 system_y = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// How long a piece was practised in front of one device. Every number only grows on that device, so sending a count
+// twice changes nothing, and the piece's own count is the sum over its devices.
+message PracticeCount {
+  // The device, as the page named it once: 8 to 40 characters of a-z, 0-9 and `-`.
+  string device = 1 [(google.api.field_behavior) = REQUIRED];
+  // The days it was practised on, oldest first. At most 3660.
+  repeated PracticeDay days = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The seconds each bar was practised, from the first bar of the piece. At most 20000.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: durations in whole seconds; the wire JSON profile has no google.protobuf.Duration. --)
+  repeated int32 bar_seconds = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// How long a piece was practised on one day.
+message PracticeDay {
+  // The day on the player's calendar, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = REQUIRED];
+  // The seconds of the whole day, 0 to 86400.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: a duration in whole seconds; the wire JSON profile has no google.protobuf.Duration.
+  //     --)
+  int32 practice_seconds = 2 [(google.api.field_behavior) = REQUIRED];
+}

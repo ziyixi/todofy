@@ -21,6 +21,7 @@ spec:
     spec:
       terminationGracePeriodSeconds: 1800
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -202,6 +203,7 @@ spec:
         fleet.ziyixi.science/workload: newsletter-config-sync
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -318,6 +320,7 @@ spec:
             fleet.ziyixi.science/workload: newsletter-daily
         spec:
           automountServiceAccountToken: false
+          enableServiceLinks: false
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001

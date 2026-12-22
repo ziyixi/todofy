@@ -8,10 +8,10 @@ or through tools/backup-contract) and looks up its own entry by id, in a package
 cases.
 
 It also finds every file that deletes from a backup bucket by its shape: a delete through a bucket-like receiver
-(`bucket`, `store`, `BACKUP_*`, `copies`) or `deleteKeys`, in an app whose app.toml declares `[platform.backup]`,
-in a file that names that binding or whose name says backup, retention, copy or snapshot (and any such file under
-packages/ whose path says so). Each must be a cleanup's source, an executor of a registered cleanup, or an other
-deleter with a reason, and every listed file must still delete, so the lists only describe the code.
+(`bucket`, `store`, `BACKUP_*`, `copies`), `deleteKeys` or worker-kit's `deleteUnder`, in an app whose app.toml declares
+`[platform.backup]`, in a file that names that binding or whose name says backup, retention, copy or snapshot (and any
+such file under packages/ whose path says so). Each must be a cleanup's source, an executor of a registered cleanup, or
+an other deleter with a reason, and every listed file must still delete, so the lists only describe the code.
 
 Standard library only.
 """
@@ -30,7 +30,8 @@ CONTRACT = REPO / "contracts/backup-retention-v1"
 
 
 DELETE = re.compile(
-    r"\b(?:\w*bucket|\w*store|BACKUP\w*|\w*copies)\b!?\??\.delete\(|\bdeleteKeys\(|\bdelete_objects?\(", re.IGNORECASE
+    r"\b(?:\w*bucket|\w*store|BACKUP\w*|\w*copies)\b!?\??\.delete\(|\bdelete(?:Keys|Under)\(|\bdelete_objects?\(",
+    re.IGNORECASE,
 )
 BACKUP_NAME = re.compile(r"backup|retention|copy|snapshot", re.IGNORECASE)
 SOURCE = re.compile(r"\.(?:ts|mts|mjs|js|py)$")

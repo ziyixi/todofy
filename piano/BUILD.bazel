@@ -1,0 +1,11 @@
+load("//tools/service-kit:worker.bzl", "worker_app")
+
+package(default_visibility = ["//visibility:private"])
+
+worker_app(
+    checks = [
+        "//piano/faults:check",
+        "//piano/web:check",
+    ],
+    web = "//piano/web:bundle",
+)
