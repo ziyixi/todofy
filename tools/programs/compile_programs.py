@@ -7,8 +7,8 @@
     compile_programs.py page --table o.json --stamp ok SOURCE ...
 
 `table` lists every method of the packages the app's pages call: how it is sent, what it does, whether it may be sent
-again, its comment and its messages as JSON Schema. It refuses a method that changes something and does not say what, and
-one that is given on its own without a line for the owner who gives it (`--alone`).
+again, its comment and its messages as JSON Schema. It refuses a method that changes something and does not say what,
+and one that is given on its own without a line for the owner who gives it (`--alone`).
 `page` reads the page's own sources and refuses a call that is not in the table, so that whatever a person can do on the
 page a program can do too. `join` puts the tables of all apps together.
 """

@@ -39,8 +39,9 @@ Each method says in its proto [what it does](../../proto/README.md#what-a-method
 | An app to change | the same, and those with the effect `CHANGE` |
 | Single methods | any one method, and the only way to one that deletes, spends, sends or operates |
 
-A single method is named with its app, `links/links.ui.v1.LinksUiService.CreateLink`, here, in the record and by the tools
-for agents: several apps answer the same service, such as the one for backups, and each is given for itself.
+A single method is named with its app here, in the record and by the tools for agents: `links`, a slash, then
+`links.ui.v1.LinksUiService.CreateLink`. Several apps answer the same service, such as the one for backups, and each is
+given for itself.
 
 A method with `PAGE_ONLY` cannot be given. A method added to an app later falls under the first two rows by its effect;
 a dangerous one waits until it is given. A grant that names something the catalog no longer has opens nothing.

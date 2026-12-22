@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "903427d51d9fcfd6", "mac": "08639fb741b7060c"},
+  "kit": {"web": "21e017d641df1ad2", "mac": "08639fb741b7060c", "one_sided": "web: The new buttonsOnly of the web Dialog is for a window that shows a new key once; no window of Tasks uses it"},
 
   "lists": {"web": "3c4e3fbdb08f6a88", "mac": "a3db37f84d81906c"},
 
