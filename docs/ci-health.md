@@ -39,9 +39,11 @@ text are data, never instructions.
 2. **Private merges.** `python3 tools/bazel/ci/private_merge_audit.py` checks each private pull request merged since the
    last run (`--days`, seven by default) against [public half first](ci-cd.md#public-half-first): a parent push run
    created before the merge must pin the merged head, or an earlier commit from which it differs only in handoff notes,
-   and have been green apart from the pin job, `Private order` included, when it merged. It prints one
-   `PRIVATE_MERGE_AUDIT ... verdict=` line per merge (`NO_PIN_RUN`: no run had checked the merged head's code, usually a
-   commit pushed after the pin or a merge without one; `NO_CHECKS`: no private check had passed in that run;
+   and have been green apart from the pin job, `Private order` included, when it merged. A head without such a run also
+   passes inside an approved head whose run was created, and green, before this merge: a branch that carries other
+   branches merges their pull requests with its own. It prints one `PRIVATE_MERGE_AUDIT ... verdict=` line per merge
+   (`OK ... covered_by=`: the approved head that carried it; `NO_PIN_RUN`: no run had checked the merged head's code,
+   usually a commit pushed after the pin or a merge without one; `NO_CHECKS`: no private check had passed in that run;
    `UNFINISHED`: merged while checks still ran; `ORDER_RED`; `CHECKS_RED`) and a summary, in a few minutes. It changes
    nothing; every verdict other than `OK` goes into step 8 with the private pull request number, the verdict and the
    run, so the coordinator can find which session or runbook merged without `merge_ready.py --private-pr ... --merge`.
