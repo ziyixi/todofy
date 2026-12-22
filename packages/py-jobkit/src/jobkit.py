@@ -19,6 +19,7 @@ URL, a header, a body or a provider answer: failures are codes.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -141,8 +142,8 @@ def secret(name: str, environ: Mapping[str, str] | None = None) -> str:
 
 @dataclass(frozen=True)
 class Response:
-    """An answer: its status (0 when none came: a network failure or a timeout), headers (lowercase names) and body
-    (at most the requested limit plus one byte, so a caller can tell an oversized body)."""
+    """An answer: its status (0 when none came whole: a network failure or a timeout), headers (lowercase names) and
+    body (at most the requested limit plus one byte, so a caller can tell an oversized body)."""
 
     status: int
     headers: Mapping[str, str] = field(default_factory=dict)
@@ -165,16 +166,20 @@ OPENER = urllib.request.build_opener(_NoRedirect())
 
 def send(request: urllib.request.Request, *, timeout: float, limit: int) -> Response:
     """One attempt through urllib, never following a redirect: the status, headers and at most `limit` + 1 bytes of
-    the body."""
+    the body. A body the connection cut short is no answer (status 0): urllib raises only for a chunked one, and for
+    any other leaves the bytes still missing in `length`."""
     try:
-        with OPENER.open(request, timeout=timeout) as answer:
+        try:
+            answer = OPENER.open(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            answer, limit = error, min(limit, 1 << 16)
+        with answer:
             headers = {name.lower(): value for name, value in answer.headers.items()}
-            return Response(answer.status, headers, answer.read(limit + 1))
-    except urllib.error.HTTPError as error:
-        with error:
-            headers = {name.lower(): value for name, value in error.headers.items()}
-            return Response(error.code, headers, error.read(min(limit, 1 << 16) + 1))
-    except (OSError, TimeoutError, ValueError):
+            body = answer.read(limit + 1)
+            if len(body) <= limit and answer.length:
+                return Response(0)
+            return Response(answer.status, headers, body)
+    except (OSError, TimeoutError, ValueError, http.client.HTTPException):
         return Response(0)
 
 

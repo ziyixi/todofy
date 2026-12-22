@@ -235,6 +235,42 @@ class RequestTests(unittest.TestCase):
         closed = jobkit.request(base + "/x", attempts=2, sleep=lambda _: None, timeout=2)
         self.assertEqual(closed.status, 0)
 
+    def test_a_body_cut_short_is_no_answer_and_is_sent_again(self):
+        # A server that states 100 bytes (or a chunk of them), sends 50 and hangs up; /recovers answers whole next.
+        requested: list[str] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                requested.append(self.path)
+                self.send_response(404 if self.path == "/error" else 200)
+                if self.path == "/chunked":
+                    self.send_header("Transfer-Encoding", "chunked")
+                else:
+                    self.send_header("Content-Length", "100")
+                self.end_headers()
+                whole = self.path == "/recovers" and requested.count(self.path) > 1
+                self.wfile.write((b"64\r\n" if self.path == "/chunked" else b"") + b"x" * (100 if whole else 50))
+                self.close_connection = True
+
+            def log_message(self, *_args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        for path in ("/length", "/chunked", "/error"):
+            with self.subTest(path=path):
+                answer = jobkit.request(url + path, attempts=2, sleep=lambda _: None)
+                self.assertEqual((answer.status, answer.body, requested.count(path)), (0, b"", 2))
+        answer = jobkit.request(url + "/recovers", sleep=lambda _: None)
+        self.assertEqual((answer.status, len(answer.body), requested.count("/recovers")), (200, 100, 2))
+        # The limit is reached before the cut: the caller sees an oversized body, not a missing one.
+        self.assertEqual(len(jobkit.request(url + "/length", limit=10, attempts=1).body), 11)
+
 
 class StorageTests(unittest.TestCase):
     def test_the_content_hash_is_dropboxs_block_hash(self):
