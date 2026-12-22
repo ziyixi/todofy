@@ -319,6 +319,21 @@ class WorkflowContract(unittest.TestCase):
         self.assertLessEqual(metrics.VERIFIED_SKIP_STEPS, private)
         self.assertIn("Install fixed Target Determinator", steps(".github/workflows/ci.yml"))
 
+    def test_a_release_job_read_from_github_still_says_whether_it_deployed(self):
+        for step in (metrics.RELEASE_STEP, "Release links"):
+            with self.subTest(step=step):
+                job = metrics.sanitize_job(
+                    {
+                        "name": "Links deploy / links production release",
+                        "steps": [
+                            {"name": "Set up Node", "conclusion": "success"},
+                            {"name": step, "conclusion": "success"},
+                        ],
+                    }
+                )
+                self.assertEqual(job["steps"], [{"name": step, "conclusion": "success"}])
+                self.assertTrue(metrics.uploaded(job))
+
     def test_the_lane_report_reads_jobs_and_lines_that_exist(self):
         ci = self.job_names()
         self.assertIn(metrics.LANE_HOME_MARKER, ci)

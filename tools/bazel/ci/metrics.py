@@ -259,12 +259,13 @@ def executed(jobs: Iterable[dict]) -> list[dict]:
     return result
 
 
+def is_release_step(name: str) -> bool:
+    return name == RELEASE_STEP or OWN_RELEASE_STEP.match(name) is not None
+
+
 def uploaded(job: dict) -> bool:
     """Whether a release job deployed: one whose source production already ran skips the step."""
-    return any(
-        (step["name"] == RELEASE_STEP or OWN_RELEASE_STEP.match(step["name"])) and step.get("conclusion") == "success"
-        for step in job.get("steps", [])
-    )
+    return any(is_release_step(step["name"]) and step.get("conclusion") == "success" for step in job.get("steps", []))
 
 
 def final_attempt(run: dict) -> list[dict]:
@@ -300,7 +301,7 @@ def kept_steps(name: str, category: str, steps: list[dict] | None) -> list[dict]
         label = step.get("name", "")
         conclusion = step.get("conclusion")
         if (
-            (category == "worker-release" and RELEASE_STEP.match(label))
+            (category == "worker-release" and is_release_step(label))
             or (name == PRIVATE_PLAN and (label in VERIFIED_SKIP_STEPS or label == PRIVATE_TEST_STEP))
             or (category in PUBLIC_STEP_CATEGORIES and conclusion in FAILED)
         ):
