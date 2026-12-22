@@ -68,6 +68,10 @@ it('marks the step a letter is stuck in, and none before the overview is known',
     投递: ['1 封停着', 'danger'],
     备份: ['还没有', 'idle'],
   });
+  // The strip above turns red 36 hours after the last backup (alerts.ts backup_stale): the step is not green then.
+  const backedUp = (hours: number) =>
+    at({ lastBackupTime: timestamp(new Date(now - hours * 3_600_000).toISOString()) })['备份']?.[1];
+  expect([backedUp(35), backedUp(36)]).toEqual(['ok', 'warn']);
   expect(new Set(deliverySteps(undefined, now).map(({ state }) => state))).toEqual(new Set(['unknown']));
 });
 

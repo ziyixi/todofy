@@ -157,7 +157,8 @@ export function deliverySteps(overview: Overview | undefined, now: number): read
       : {
           name: '备份',
           text: shortWhen(backup, now),
-          state: now - Date.parse(backup) > 50 * 3_600_000 ? 'warn' : 'ok',
+          // As long as the Worker waits before its alert (backup_stale).
+          state: now - Date.parse(backup) >= 36 * 3_600_000 ? 'warn' : 'ok',
         },
   ];
 }
