@@ -6,6 +6,7 @@ import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import { saveClassificationPrompt } from '../src/classification-prompt.ts';
+import { clearModelError, recordModelError } from '../src/model-error.ts';
 import { guardState, iso, PROMPT_CHANGED_MS, setGuard, sortStatus, uiUrl } from '../src/ops-status.ts';
 import { writeSettings, DEFAULTS } from '../src/settings.ts';
 import { Store } from '../src/store.ts';
@@ -293,6 +294,39 @@ test('model errors become safe configuration, capacity or availability signals f
     expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'warning' }]);
   }
   expect(sortStatus(target, { ...env, MODE: 'off' }, NOW).signals).toEqual([]);
+});
+
+test("a failed request's signal names what the Router said and since when, until a request succeeds", () => {
+  const target = store();
+  target.setMeta('auth_state', 'ok');
+  target.setMeta('last_sync_at', String(NOW));
+  writeSettings(target, { ...DEFAULTS, classificationProvider: 'openai' }, NOW);
+  const signals = (at: number) => {
+    const status = sortStatus(target, env, at);
+    expect(validate(SCHEMA, 'OpsStatus', status)).toEqual([]);
+    return status.signals.filter((item) => item.code.startsWith('openai_'));
+  };
+  const down = { reason: 'MODEL_UNAVAILABLE', rpcCode: 14, httpStatus: 503 };
+  recordModelError(target, 'openai', 'openai_unavailable', down, NOW - 5 * HOUR);
+  expect(signals(NOW)).toEqual([
+    {
+      code: 'openai_unavailable',
+      severity: 'warning',
+      since: iso(NOW - 5 * HOUR),
+      metrics: { age_hours: 5, http_status: 503, model_unavailable: 1, rpc_code: 14 },
+    },
+  ]);
+  // The failures in a row count from the first; the newest one is named.
+  const refused = { reason: 'MODEL_INVALID_ANSWER', rpcCode: 13 };
+  recordModelError(target, 'openai', 'openai_bad_answer', refused, NOW - HOUR);
+  expect(signals(NOW)).toMatchObject([{ metrics: { age_hours: 5, model_invalid_answer: 1, rpc_code: 13 } }]);
+  clearModelError(target, 'openai');
+  expect(signals(NOW)).toEqual([]);
+  // An error without a recorded request (an earlier release's, or a local one) names nothing it does not know.
+  target.setMeta('openai_error', 'openai_unavailable');
+  expect(signals(NOW)).toEqual([{ code: 'openai_unavailable', severity: 'warning', metrics: {} }]);
+  recordModelError(target, 'openai', 'openai_unexpected', undefined, NOW);
+  expect(signals(NOW)).toMatchObject([{ code: 'openai_unavailable', metrics: { age_hours: 0 } }]);
 });
 
 test('an unavailable thinking breakdown stays absent from the current counters', () => {

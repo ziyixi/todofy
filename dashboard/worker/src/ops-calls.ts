@@ -46,6 +46,7 @@ import type {
   AgentRunView,
   ExplainAssignment,
   FixAssignment,
+  ItemSignal,
   Guardrails,
   ItemRef,
   OwnerDecision,
@@ -276,6 +277,7 @@ function ruleOf(rule: PolicyRule): W.Rule {
     signals: rule.signals,
     conditions: rule.conditions,
     explained_by: rule.explained_by,
+    ...(rule.explained_by_others.length === 0 ? {} : { explained_by_others: rule.explained_by_others }),
     disposition,
   };
 }
@@ -323,6 +325,18 @@ function ownerViewOf(view: OwnerItemView): W.OwnerItemView {
   };
 }
 
+/** An item's signal as Home last looked (its app, code, times and evidence). */
+function signalOf(signal: ItemSignal): W.ItemSignal {
+  return {
+    app: signal.app,
+    code: signal.code,
+    opened_at: iso(signal.opened_at),
+    active: signal.active,
+    last_seen: iso(signal.last_seen),
+    evidence: signal.evidence,
+  };
+}
+
 function fixOf(fix: FixAssignment): W.FixAssignment {
   return {
     item: { id: fix.item.id, etag: fix.item.etag, state: fix.item.state },
@@ -332,6 +346,7 @@ function fixOf(fix: FixAssignment): W.FixAssignment {
     lock: { lock_id: fix.lock.lock_id, token: fix.lock.token, expires_at: iso(fix.lock.expires_at) },
     ...(fix.public_grant === undefined ? {} : { public_grant: fix.public_grant }),
     ...(fix.private_grant === undefined ? {} : { private_grant: fix.private_grant }),
+    signal: signalOf(fix.signal),
   };
 }
 
@@ -345,6 +360,7 @@ function explainOf(entry: ExplainAssignment): W.ExplainAssignment {
     root_cause: entry.root_cause,
     recommendation: entry.recommendation,
     lock: { lock_id: entry.lock.lock_id, token: entry.lock.token, expires_at: iso(entry.lock.expires_at) },
+    signal: signalOf(entry.signal),
   };
 }
 

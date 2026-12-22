@@ -1,0 +1,89 @@
+/**
+ * The committed settings as the Worker reads them (//model-router:settings_check, with the Lean gate on the budget's
+ * total): its own reader accepts the file, and it names exactly the callers the Router admits, so none runs without a
+ * cap. Then how the Worker reads the row: cached for a while, a bad or unreadable one leaving the last good budget.
+ */
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { URL } from 'node:url';
+import { expect, it } from 'vitest';
+import { budgetCallers, callerBudget, parseBudget, providerStop, SPEND_PROVIDERS } from '../src/budget.ts';
+import { ROUTER_CALLERS } from '../src/catalog.ts';
+import { currentBudget, SETTINGS_TTL_MS } from '../src/settings.ts';
+
+const text = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const committed = text('../../settings/budget.json');
+
+it('has a budget for exactly the callers the Router admits', () => {
+  const budget = parseBudget(JSON.parse(committed));
+  expect([...budgetCallers(budget)].sort()).toEqual([...ROUTER_CALLERS].sort());
+  const months = [...budget.months.keys()].map((month) => Date.parse(`${month}-15T00:00:00Z`));
+  for (const now of [Date.UTC(2000, 0, 1), ...months]) {
+    expect(Number.isNaN(now)).toBe(false);
+    for (const app of ROUTER_CALLERS) {
+      expect(callerBudget(budget, app, now).capMicrousd, app).toBeGreaterThan(0);
+      expect(callerBudget(budget, app, now).inflight, app).toBeGreaterThan(0);
+    }
+    expect(SPEND_PROVIDERS.every((provider) => providerStop(budget, provider, now) > 0)).toBe(true);
+  }
+});
+
+/** A migrated database behind the one D1 call settings.ts makes; `fail` makes the next reads throw. */
+function database() {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec(text('../../migrations/0010_settings.sql'));
+  const state = { reads: 0, fail: false };
+  const db = {
+    prepare: (statement: string) => ({
+      bind: (name: string) => ({
+        first: (column: string) => {
+          state.reads += 1;
+          if (state.fail) return Promise.reject(new Error('synthetic'));
+          return Promise.resolve(sql.prepare(statement).get(name)?.[column] ?? null);
+        },
+      }),
+    }),
+  } as unknown as D1Database;
+  const store = (body: string) => sql.prepare("UPDATE settings SET body = ? WHERE name = 'budget'").run(body);
+  const drop = () => {
+    sql.exec('DELETE FROM settings');
+  };
+  return { db, state, store, drop };
+}
+
+const small = (cap: number) =>
+  JSON.stringify({
+    total_usd: 20,
+    providers: { anthropic: 10, openai: 5, gemini: 5 },
+    callers: { console: { cap_usd: cap, inflight: 1, per_call_usd: 1 } },
+  });
+const cap = async (db: D1Database, now: number) =>
+  callerBudget(await currentBudget(db, now), 'console', now).capMicrousd / 1_000_000;
+
+it('starts from the budget the migration holds, and takes a written one once its copy is old', async () => {
+  const { db, state, store } = database();
+  expect([...budgetCallers(await currentBudget(db, 0))].sort()).toEqual([...ROUTER_CALLERS].sort());
+  store(small(7));
+  await currentBudget(db, SETTINGS_TTL_MS - 1);
+  expect(state.reads).toBe(1);
+  expect(await cap(db, SETTINGS_TTL_MS)).toBe(7);
+  expect(state.reads).toBe(2);
+});
+
+it('keeps the last good budget over a refused, missing or unreadable one, and has none without it', async () => {
+  const { db, state, store, drop } = database();
+  store(small(7));
+  expect(await cap(db, 0)).toBe(7);
+  store(small(20));
+  expect(await cap(db, SETTINGS_TTL_MS)).toBe(7);
+  state.fail = true;
+  expect(await cap(db, 2 * SETTINGS_TTL_MS)).toBe(7);
+  state.fail = false;
+  store(small(8));
+  expect(await cap(db, 3 * SETTINGS_TTL_MS)).toBe(8);
+  drop();
+  expect(await cap(db, 4 * SETTINGS_TTL_MS)).toBe(8);
+  const fresh = database();
+  fresh.drop();
+  await expect(currentBudget(fresh.db, 0)).rejects.toMatchObject({ reason: 'MODEL_STORAGE_UNAVAILABLE' });
+});

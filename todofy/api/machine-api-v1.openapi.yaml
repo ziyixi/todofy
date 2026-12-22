@@ -8,8 +8,8 @@ info:
 
     - Machine hosts (each name in `TODOFY_HOOKS_HOSTS`): exactly `POST /hooks/mail`,
       `GET /api/summary`, `GET /api/recommendation`, `GET /api/newsletter/feedback`,
-      `PUT /api/newsletter/editions/{issue_date}`, `POST /api/newsletter/archive` and `GET /health`,
-      outside Access. Their
+      `GET /api/newsletter/context`, `PUT /api/newsletter/editions/{issue_date}`,
+      `POST /api/newsletter/archive` and `GET /health`, outside Access. Their
       callers are other systems (Mail Hero, the newsletter and its preflight), which keep these
       paths, methods, credentials and bytes; this document describes them, and the bodies are the
       IDL's (`mail-received-v1.schema.json` from proto/mailhero/webhook/v1, the reports' schemas
@@ -124,6 +124,27 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NewsletterFeedback'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
+  /api/newsletter/context:
+    get:
+      operationId: getNewsletterContext
+      tags: [machine]
+      summary: The owner's dated tasks and settled reminders, for the reminders of today's edition.
+      description: |
+        Relayed to Personal MCP's NewsletterBridge; Todofy stores none of it. Read right before an edition is rendered.
+        Only open tasks with a time or a real deadline, today and the seven days after it, in the owner's time zone. A
+        source that cannot be read is empty and named in `unavailable`. The titles are the owner's: never logged.
+      security:
+        - reportBasic: []
+      responses:
+        '200':
+          description: The context as of now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NewsletterContext'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -290,6 +311,11 @@ components:
             properties:
               heading: {type: string, minLength: 1, maxLength: 300}
               line: {type: string, maxLength: 400}
+        reminders:
+          description: The keys of the reminders the edition showed, so that the assistants do not repeat them that day.
+          type: array
+          maxItems: 60
+          items: {type: string, pattern: '^[a-z]+[.][a-z]+[.][A-Za-z0-9_-]{1,128}$'}
 
     NewsletterArchiveCopy:
       description: notes.v1 ArchiveDocumentRequest (proto/notes/v1/notes_service.proto), which the notes application checks.
@@ -319,6 +345,47 @@ components:
             properties:
               name: {type: string, pattern: '^[a-z0-9][a-z0-9_.-]{0,59}[.](png|jpg|jpeg|webp)$'}
               data_base64: {type: string, contentEncoding: base64}
+
+    NewsletterContext:
+      type: object
+      required: [version, as_of, day, today, agreements, unavailable]
+      properties:
+        version: {const: 1}
+        as_of: {type: string, format: date-time}
+        day: {type: string, format: date, description: The owner's calendar day.}
+        today:
+          type: object
+          required: [tasks]
+          properties:
+            tasks:
+              type: array
+              maxItems: 40
+              items:
+                type: object
+                required: [key, title, kind, day, time]
+                properties:
+                  key: {type: string, description: 'Stable across days: `todo.tasks.<task ID>`.'}
+                  title: {type: string, maxLength: 200}
+                  kind: {enum: [timed, deadline]}
+                  day: {type: string, format: date}
+                  time: {type: string, pattern: '^([0-2][0-9]:[0-5][0-9])?$', description: Empty for a deadline.}
+        agreements:
+          type: array
+          items:
+            type: object
+            required: [key, kind, text, decided_on, expires_on, mutes]
+            properties:
+              key: {type: string}
+              kind: {enum: [preference, decision, in_progress]}
+              text: {type: string}
+              decided_on: {type: string, format: date}
+              expires_on: {type: [string, 'null'], format: date}
+              mutes:
+                type: array
+                items: {type: string, description: A prefix of the reminder keys the owner no longer wants to see.}
+        unavailable:
+          type: array
+          items: {enum: [today, agreements]}
 
     NewsletterFeedback:
       type: object

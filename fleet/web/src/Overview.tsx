@@ -210,7 +210,7 @@ function DiskTile({ get, roles, report }: { get: Get; roles: string[]; report: H
       ) : (
         <>
           <dd className="value">{percent(report?.disk_used_percent)}</dd>
-          <dd>{report?.disk_used_percent != null ? '观察器卷，只有百分比' : '未上报'}</dd>
+          <dd>{report?.disk_used_percent != null ? '系统与 k3s 数据中较满的一个，只有百分比' : '未上报'}</dd>
         </>
       )}
     </div>

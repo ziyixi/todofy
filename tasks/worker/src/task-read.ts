@@ -4,6 +4,7 @@ import { ListTasksResponseSchema, type ListTasksRequest } from '@ziyixi/proto/ta
 import { addDays, localDate, validDate } from '@ziyixi/task-dates';
 import { invalid, missing, storage } from './errors.ts';
 import { taskFilter } from './filters.ts';
+import { SEARCH_IN_TEXT, SEARCH_MATCH, SEARCH_WORDS, searchWords } from './task-search.ts';
 import {
   goalLinks,
   childCounts,
@@ -38,11 +39,14 @@ export async function getTask(db: D1Database, id: string): Promise<TaskRow> {
 interface Where {
   conditions: string[];
   values: (string | number)[];
+  /** The search's words, which SEARCH_WORDS binds ahead of every other value. */
+  words?: string;
 }
 
 function textSearch(where: Where, query: string): void {
-  where.conditions.push('(instr(lower(t.title),lower(?))>0 OR instr(lower(t.description),lower(?))>0)');
-  where.values.push(query, query);
+  if (query.length > 200) invalid('Search needs 1–200 characters');
+  where.conditions.push(SEARCH_MATCH);
+  where.words = searchWords(query);
 }
 
 function projectScope(where: Where, projectId: string): void {
@@ -100,7 +104,7 @@ async function viewWhere(
       break;
     case 'search':
       projectScope(where, request.projectId);
-      if (!request.query.trim() || request.query.length > 200) invalid('Search needs 1–200 characters');
+      if (!request.query.trim()) invalid('Search needs 1–200 characters');
       textSearch(where, request.query);
       break;
     case 'filter':
@@ -111,10 +115,7 @@ async function viewWhere(
       break;
     case 'all':
     case 'completed':
-      if (view === 'all' && request.query.trim()) {
-        if (request.query.length > 200) invalid('Search needs 1–200 characters');
-        textSearch(where, request.query);
-      }
+      if (view === 'all' && request.query.trim()) textSearch(where, request.query);
       projectScope(where, request.projectId);
       break;
     default:
@@ -137,8 +138,11 @@ async function outcomeWhere(
   await viewWhere(db, request, view, today, where);
 }
 
-/** The page token's position: the last row's sort value and id. */
-function pageCursor(token: string, parameters: PageParameters): [string | number, string] {
+type Position = (string | number)[];
+type ListedRow = TaskRow & { search_rank?: number };
+
+/** The page token's position: the last row's value in each of the order's `terms`, the id last. */
+function pageCursor(token: string, parameters: PageParameters, terms: number): Position {
   let cursor;
   try {
     cursor = decodePageToken(token, parameters);
@@ -147,25 +151,48 @@ function pageCursor(token: string, parameters: PageParameters): [string | number
   }
   if (
     !Array.isArray(cursor) ||
-    cursor.length !== 2 ||
-    !['string', 'number'].includes(typeof cursor[0]) ||
-    typeof cursor[1] !== 'string'
+    cursor.length !== terms ||
+    !cursor.every((value) => ['string', 'number'].includes(typeof value))
   )
     invalid('Invalid page token');
-  return [cursor[0] as string | number, cursor[1]];
+  const position = cursor as Position;
+  return [...position.slice(0, -1), checkedId(String(position.at(-1)))];
 }
 
-function taskOrder(orderBy: string): { column: string; direction: 'ASC' | 'DESC' } {
+/**
+ * The order's `terms`, from the first to the last. A search first lists the tasks that have every word themselves, then
+ * those that take one from their project or a label.
+ */
+function taskOrder(orderBy: string, search: boolean) {
   const sort = /^(sort_order|title|priority|due_date)(?: (asc|desc))?$/.exec(orderBy || 'sort_order');
   if (!sort) invalid('Unsupported task order');
-  return { column: sort[1] ?? 'sort_order', direction: sort[2] === 'desc' ? 'DESC' : 'ASC' };
+  const column = (sort[1] ?? 'sort_order') as 'sort_order' | 'title' | 'priority' | 'due_date';
+  const direction = sort[2] === 'desc' ? 'DESC' : 'ASC';
+  const rank = direction === 'DESC' ? SEARCH_IN_TEXT : `1-(${SEARCH_IN_TEXT})`;
+  return {
+    name: `${column} ${direction}`,
+    direction,
+    terms: [...(search ? [rank] : []), `t.${column}`, 't.id'],
+    selected: search ? `,${rank} AS search_rank` : '',
+    position: (row: ListedRow): Position => [...(search ? [row.search_rank ?? 0] : []), row[column], row.id],
+  };
 }
 
-export async function listTasks(db: D1Database, request: ListTasksRequest, zone: string, now: number) {
-  const accountToday = localDate(now, zone);
-  const today = request.date || accountToday;
-  if (!validDate(today)) invalid('Invalid reference date');
-  const view = request.view || 'inbox';
+/** How many completed tasks a search has, for one that found no open task. */
+async function completedMatches(db: D1Database, request: ListTasksRequest, today: string): Promise<number> {
+  const where: Where = { conditions: ['t.deleted_at IS NULL', 't.completed=1'], values: [] };
+  await outcomeWhere(db, { ...request, includeCompleted: true }, 'search', today, where);
+  const row = await storage(() =>
+    db
+      .prepare(`${SEARCH_WORDS} SELECT count(*) AS matches FROM tasks t WHERE ${where.conditions.join(' AND ')}`)
+      .bind(where.words, ...where.values)
+      .first<{ matches: number }>(),
+  );
+  return row?.matches ?? 0;
+}
+
+/** The tasks a request asks for, and the table or index to read them from. */
+async function requestedTasks(db: D1Database, request: ListTasksRequest, view: string, today: string) {
   const where: Where = { conditions: ['t.deleted_at IS NULL'], values: [] };
   const { conditions, values } = where;
   if (request.taskIds.length > 100) invalid('At most 100 task IDs may be requested');
@@ -184,7 +211,17 @@ export async function listTasks(db: D1Database, request: ListTasksRequest, zone:
     conditions.push('t.parent_id=?');
     values.push(checkedId(request.parentId));
   } else await outcomeWhere(db, request, view, today, where);
-  const { column, direction } = taskOrder(request.orderBy);
+  return { where, source };
+}
+
+export async function listTasks(db: D1Database, request: ListTasksRequest, zone: string, now: number) {
+  const accountToday = localDate(now, zone);
+  const today = request.date || accountToday;
+  if (!validDate(today)) invalid('Invalid reference date');
+  const view = request.view || 'inbox';
+  const { where, source } = await requestedTasks(db, request, view, today);
+  const { conditions, values, words } = where;
+  const order = taskOrder(request.orderBy, words !== undefined);
   const parameters = {
     view,
     project: request.projectId,
@@ -194,36 +231,38 @@ export async function listTasks(db: D1Database, request: ListTasksRequest, zone:
     label: request.labelId,
     filter: request.filterId,
     date: today,
-    order: `${column} ${direction}`,
+    order: order.name,
     includeCompleted: request.includeCompleted,
     includeDescription: request.includeDescription,
     taskIds: JSON.stringify(request.taskIds),
   };
   if (request.pageToken) {
-    const cursor = pageCursor(request.pageToken, parameters);
+    const position = pageCursor(request.pageToken, parameters, order.terms.length);
     // A row value seeks the order index; every sortable column is NOT NULL.
-    const operator = direction === 'DESC' ? '<' : '>';
-    conditions.push(`(t.${column},t.id)${operator}(?,?)`);
-    values.push(cursor[0], checkedId(cursor[1]));
+    const operator = order.direction === 'DESC' ? '<' : '>';
+    conditions.push(`(${order.terms.join(',')})${operator}(${order.terms.map(() => '?').join(',')})`);
+    values.push(...position);
   }
   const size = Math.min(pageSize(request.pageSize), request.includeDescription ? 20 : 100);
+  const orderBy = order.terms.map((term) => `${term} ${order.direction}`).join(',');
   const rows = await storage(() =>
     db
       .prepare(
-        `SELECT ${taskProjection(request.includeDescription)},${childCounts},${goalLinks},${dependencyList} FROM ${source} WHERE ${conditions.join(' AND ')} ORDER BY t.${column} ${direction},t.id ${direction} LIMIT ?`,
+        `${words ? SEARCH_WORDS : ''} SELECT ${taskProjection(request.includeDescription)},${childCounts},${goalLinks},${dependencyList}${order.selected} FROM ${source} WHERE ${conditions.join(' AND ')} ORDER BY ${orderBy} LIMIT ?`,
       )
-      .bind(...values, size + 1)
-      .all<TaskRow>(),
+      .bind(...(words ? [words] : []), ...values, size + 1)
+      .all<ListedRow>(),
   );
   const page = rows.results.slice(0, size);
   const last = page.at(-1);
-  const key = last ? ((last as unknown as Record<string, string | number>)[column] ?? '') : '';
+  const noneOpen = !page.length && view === 'search' && !request.includeCompleted && !request.pageToken;
   return create(ListTasksResponseSchema, {
     tasks: page.map((row) => {
       const task = taskMessage(row, accountToday);
       if (!request.includeDescription) task.description = '';
       return task;
     }),
-    nextPageToken: rows.results.length > size && last ? encodePageToken([key, last.id], parameters) : '',
+    nextPageToken: rows.results.length > size && last ? encodePageToken(order.position(last), parameters) : '',
+    completedMatchCount: noneOpen ? await completedMatches(db, request, today) : 0,
   });
 }

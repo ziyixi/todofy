@@ -19,9 +19,11 @@ bazel build //personal-mcp
 - 关系图：经私有应用的 `GraphQueryApi`（`graph.query.v1`）只读一张由公开文件自动搭起的事物与关系图：按名称或标识找
   事物、列它的关系、找两件事物之间的连接路径、列近期新进图的关系；回答里的名称、引文和网址都是来源数据。
 - 关系图审阅：经同一私有应用的 `GraphReviewApi`（`graph.review.v1`）列出每日审阅包、分页读取、留下逐条结论
-  （第一条生效）；图的作业取回结论后拒掉不成立的关系、转正官方来源的候选。只供定时审阅任务和 owner 要求的审阅使用。
+  （第一条生效），包括当天的新关系和图得出的洞察；图的作业取回结论后拒掉不成立的关系、撤下不成立的洞察、
+  转正官方来源的候选。只供定时审阅任务和 owner 要求的审阅使用。
 - Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
-  `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。
+  `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。它发刊前另读今天起八天内带时间或截止日的
+  任务，发出后交回已提醒过的事项，`day_brief` 当天把它们标成 `in_newsletter`，两边不重复。
 - 定时运行报告：无人值守的定时运行（每周的依赖升级、规范巡检、CI 健康检查、分支和 PR 清理，每月的安全复查）改了东西时用 `run_report` 留一句话，由 `day_brief` 转给晨报。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
 

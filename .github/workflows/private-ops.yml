@@ -25,11 +25,6 @@ on:
           - restore-check
           - runtime-restart
           - runtime-terminate
-          - private-migration-gates
-          - private-migration-gates-report
-          - private-migration-rehearse
-          - private-migration-cutover
-          - private-migration-rollback
           - k3s-check
           - k3s-plan
           - k3s-apply
@@ -96,7 +91,7 @@ jobs:
           case "$OPERATION" in
             infra-plan|infra-apply|verify|notes-infra-plan|notes-infra-apply|notes-release|graph-infra-plan|graph-infra-apply|graph-release)
               infra=true ;;
-            release|finish-worker|private-migration-cutover|private-migration-rollback)
+            release|finish-worker)
               infra=true
               settings=true ;;
           esac

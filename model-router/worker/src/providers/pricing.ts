@@ -1,4 +1,4 @@
-/** Standard text-token rates, checked against the linked official pages on 2026-10-28. */
+/** Standard text-token rates, checked against the linked official pages on 2026-10-28 (Gemini on 2026-12-22). */
 import type { TokenUsage } from '../types.ts';
 
 type CostUsage = Pick<
@@ -30,6 +30,10 @@ const openaiPrices: Record<string, readonly [number, number, number]> = {
   'openai/gpt-6.1-terra': [1, 5, 0.05],
   'openai/gpt-6-luna': [0.1, 0.5, 0.01],
 };
+
+// Gemini 3.8 Flash's introductory Standard rates end with 2026; the page names both. Google does not say in which zone,
+// so the change is taken at 00:00 UTC, where the Router's budget month also turns.
+const GEMINI_FLASH_FULL_RATES_FROM = Date.UTC(2027, 0, 1);
 
 // USD per million tokens equals micro-USD per token. No tool, storage or service-tier charges.
 function openaiTokenPrice(model: string, longContext: boolean) {
@@ -135,9 +139,10 @@ function tokenPrice(model: string, inputTokens: number): TokenPrice | undefined 
       return { input: 5, output: 25, cachedInput: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 };
 
     // https://ai.google.dev/gemini-api/docs/pricing
-    // Flash's introductory Standard rates run through 2026-12-31; refresh manually before then.
     case 'gemini-3.8-flash':
-      return { input: 0.75, output: 3.75, cachedInput: 0.075 };
+      return Date.now() < GEMINI_FLASH_FULL_RATES_FROM
+        ? { input: 0.75, output: 3.75, cachedInput: 0.075 }
+        : { input: 1.5, output: 7.5, cachedInput: 0.15 };
     case 'gemini-3.5-flash-lite':
       return { input: 0.3, output: 2.5, cachedInput: 0.03 };
     // gemini-3.7-flash is deprecated and automatically routed to 3.8. Price the reported model.

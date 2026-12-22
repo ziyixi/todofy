@@ -146,6 +146,13 @@ consecutive server training-bundle builds without changing `bundle.json` keys or
   rows in bounded-memory 2-way streaming chunks, producing output bit-for-bit identical to a cold rebuild. Any historical
   mutation, recipe/operator change, schema expansion, or corrupted prior shard falls back cleanly to a cold rebuild.
 
+Reuse index v3 records the inputs classified in `training_reuse.FAMILY_USES`. A v2 index requires a cold build.
+Time-stamped feature records use the reader's time policy and the last included decision, normally 06:00 New York on
+the next session, inclusive. Historical mappings and membership retain their effective dates. While loading prices
+the reader saves terminal settlements separately. Label checks include those settlements through their last possible
+exit, and a later settlement leaves an earlier checkpoint eligible. A changed input can still leave a shorter
+verified prefix available. The index version does not change the feature or label formulas.
+
 ### 2.11.1 Server-cached prospective tail & strict bundle reuse
 
 `build_server_training_bundle(..., prospective_next_session=...)` optionally pre-materializes the single final
@@ -274,8 +281,8 @@ The SEC filing date, public instant and decision rules are the Lean contract
 exports (2014–2030) against `sec_filing_date_from_acceptance`, `sec_public`, `sec_public_fallback`, `public_clocks` and
 `asof_join` on a frozen calendar. `us_federal_holidays` now lists every weekday EDGAR closed in that range, including
 days of mourning (2018-12-05, 2025-01-09) and closures by executive order (2014-12-26, 2018-12-24, 2019-12-24,
-2020-12-24, 2024-12-24, 2025-12-24, 2025-12-26), and `nyse_holidays` adds NYSE's unscheduled closures (2012-10-29/30,
-2018-12-05, 2025-01-09). Both only matter where a row has no `filing_date` or a date lies outside the dataset's frozen
+2020-12-24, 2024-12-24, 2025-12-24, 2025-12-26, 2026-12-24), and `nyse_holidays` adds NYSE's unscheduled closures
+(2012-10-29/30, 2018-12-05, 2025-01-09). Both only matter where a row has no `filing_date` or a date lies outside the dataset's frozen
 calendar; frozen data are unchanged (2.9.0 shipped it without a version change). A new closure goes into the
 contract's `calendar.txt` first, and the test fails until these helpers agree.
 

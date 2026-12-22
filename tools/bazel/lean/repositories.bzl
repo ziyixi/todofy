@@ -95,6 +95,10 @@ config_setting(
 )
 """)
 
+    # The archive's digest is pinned, so Bazel may keep the trimmed copy in its repository contents cache: unpacking
+    # the whole toolchain again takes about 20 s in every fresh workspace, each CI planning job included.
+    return ctx.repo_metadata(reproducible = True)
+
 lean_toolchain = repository_rule(
     implementation = _lean_toolchain_impl,
     attrs = {

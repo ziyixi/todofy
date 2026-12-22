@@ -90,6 +90,8 @@ def restore_tool(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def seed(worker: Worker, now: int) -> None:
+    # The Worker deletes reports and metrics by their age, so a fixed day here would vanish from the source one day.
+    yesterday = f"{datetime.fromtimestamp(now, UTC) - timedelta(days=1):%Y-%m-%d}"
     worker.d1(
         # Events: every sixth one still active with its payload (one of ~150 KB), the rest complete.
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)"
@@ -108,11 +110,11 @@ def seed(worker: Worker, now: int) -> None:
         "INSERT INTO summaries (event_id, created_at, subject, summary, model)"
         f" VALUES ('00000000-0000-4000-8000-000000000001', {now}, '主题', 'it''s 摘要', 'm');"
         "INSERT INTO daily_reports (kind, top_n, day, status, payload_json, task_count, window_start, window_end,"
-        f" computed_at) VALUES ('summary', 0, '2026-09-28', 'ok', '{{}}', 1, 0, 0, {now});"
+        f" computed_at) VALUES ('summary', 0, '{yesterday}', 'ok', '{{}}', 1, 0, 0, {now});"
         "INSERT INTO owner_actions (owner, action_request_id, kind, request_hash, created_at)"
         f" VALUES ('owner@example.com', 'a1', 'recompute', 'h', {now});"
         "INSERT INTO auth_failures (hour, count) VALUES ('2099-01-01T00', 1);"
-        "INSERT INTO daily_metrics (day, key, value) VALUES ('2026-09-27', 'mails_received', 3);"
+        f"INSERT INTO daily_metrics (day, key, value) VALUES ('{yesterday}', 'mails_received', 3);"
         # Legacy text: one of ~300 KB (with a NUL), three short ones.
         "INSERT INTO legacy_mail_text (event_id, created_at, text) VALUES"
         " ('legacy:big', 1, replace(hex(zeroblob(50000)), '00', '旧文' || char(0) || 'x')),"
