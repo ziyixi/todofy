@@ -8,6 +8,7 @@ import { Playground, type PlaygroundDraft } from './Playground';
 import { Requests } from './Requests';
 import { defaultFilters } from './requests';
 import { Failure, Loading } from './components';
+import { closeWindow } from './window-history';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
 import '@ziyixi/ui-kit/kit.css';
@@ -42,7 +43,8 @@ export function App({ api = defaultApi }: { api?: RouterApi }) {
   }, []);
 
   function selectRequest(name?: string) {
-    window.location.hash = name ? `#/${name}` : '#/requests';
+    if (name) window.location.hash = `#/${name}`;
+    else closeWindow('#/requests');
   }
   function copyToPlayground(value: PlaygroundDraft) {
     setDraft((current) => ({ key: current.key + 1, value }));
