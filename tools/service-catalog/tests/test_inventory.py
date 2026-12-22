@@ -210,8 +210,15 @@ class InventoryTests(unittest.TestCase):
         id yet (recall/docs/design.md section 11, which the example follows)."""
         resources = inventory.load_resources(inventory.REPO)
         if not resources["durable_objects"]:
-            # A new account before `finalize`: stand in an established table, so only the listed Worker waits.
-            keys = sorted(set(inventory.DO_KEYS.values()))
+            # A new account before `finalize`: stand in an established table, so only the listed Workers wait. An app
+            # that has not been deployed anywhere yet has no namespace to record.
+            configs = inventory.load_catalog(inventory.REPO).configs
+            waiting = {
+                inventory.DO_KEYS[binding["class_name"]]
+                for script in inventory.FIRST_DEPLOY_PENDING
+                for binding in configs[script].get("durable_objects", {}).get("bindings", [])
+            }
+            keys = sorted(set(inventory.DO_KEYS.values()) - waiting)
             resources = {**resources, "durable_objects": {key: f"{index:032x}" for index, key in enumerate(keys)}}
         with patch.object(inventory, "load_resources", return_value=resources):
             wanted = expected()

@@ -83,20 +83,30 @@ the app's own five in `web/src/charts`. The Worker stays a store with checks: ev
 `web/src/model`, from the rows of `SearchTransactions` and the days of `QueryNetWorth`. The page reads twenty-four months
 at a time: the twelve on the month strip and the twelve before them to compare with. It is light only.
 
-One choice of months drives everything: a click or a drag on the strip, a preset, or the months played one by one.
+The first screen holds everything at 1440 by 900: one line of facts, the flow, and under it three small charts in a row
+(the months, why more or less, the net worth). The rest is a click away, in one window at a time, its chart first. The
+line of facts ends with how the ledger itself stands, one sentence that names the first thing that is wrong; a click on
+it shows the five steps from the hand-over to the backup.
+
+One choice of months drives everything: a click or a drag on the strip, a preset, or the months played one by one. Names
+and averages count only the months the ledger has.
 
 - **Flow.** Income, what came in, where it was spent or saved, and the parts of that. Both sides are equal by
   construction: what no transfer explains stayed in the everyday account, or came out of it. The source mostly shows one
   side of a transfer, so its destination is the account its other side names when the ledger has it (the same amount
-  within five days), and otherwise what its own name says (`model/savings.ts`). A card payment is no saving.
+  within five days), and otherwise what its own name says (`model/savings.ts`). A card payment is no saving. The chart
+  has one height, so it names the fourteen largest parts, five places savings went to and six accounts; the others share
+  one ribbon each, and nothing is left out of the sums.
 - **Why more or less.** The same months a year before, or the months right before; while the last month is running, the
   other stretch stops at the same day. A payment of $400 or more whose merchant does not come month after month stands
   apart as a one-off. The rest is split by category, and a category into how often and how much each time: the change
-  in the number of payments at the average of both prices, and the remainder, which is the price.
+  in the number of payments at the average of both prices, and the remainder, which is the price. A ledger that does not
+  reach back a year is compared with the months before; one with nothing to compare shows where most of the money went.
 - **Net worth.** Each month's change less what was saved (income less spending) is the rest. That is mostly the market,
-  and also money an employer pays straight into a pension, which never passes a bank.
+  and also money an employer pays straight into a pension, which never passes a bank. A month the ledger does not have
+  from its first day has no split, and without any net worth the chart is left out.
 
-What the finance app leaves out of its own totals is left out here and counted in the ledger line at the top. Categories
+What the finance app leaves out of its own totals is left out here and counted among the ledger's steps. Categories
 keep their colour and their place whatever is chosen; green always means saved.
 
 The import reads the finance app's export (CSV) in the browser and sends only the fields the ledger keeps, never the

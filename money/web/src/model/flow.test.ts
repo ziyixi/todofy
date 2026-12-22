@@ -1,6 +1,6 @@
 import { SAMPLE_BOOK as book } from '../test/sample.ts';
-import { income, inRange, spending } from './book.ts';
-import { flowGraph, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
+import { income, inRange, spending, type Row } from './book.ts';
+import { flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
 import { monthOf } from './months.ts';
 import { moves } from './savings.ts';
 
@@ -45,6 +45,53 @@ describe('flowGraph', () => {
   it('answers an empty graph for months without rows', () => {
     const never = { from: monthOf('2020-01-01'), to: monthOf('2020-02-01') };
     expect(flowGraph(book, { range: never, moves: all, by: 'category' }).links).toEqual([]);
+  });
+});
+
+describe('a crowded ledger', () => {
+  /** Six categories of eight parts each, paid from ten accounts, and savings sent to nine places and taken from seven. */
+  const row = (more: Partial<Row>): Row => ({
+    day: '2026-08-05',
+    month: august.from,
+    merchant: '店',
+    cents: 0,
+    kind: 'spending',
+    group: '甲',
+    category: '甲',
+    account: '一',
+    ...more,
+  });
+  const groups = ['甲', '乙', '丙', '丁', '戊', '己'];
+  const rows = [
+    ...groups.flatMap((group, at) =>
+      Array.from({ length: 8 }, (_, part) =>
+        row({ group, category: `${group}${part}`, cents: 10_000 + at * 700 + part * 90, account: `账户${part + at}` }),
+      ),
+    ),
+    row({ kind: 'income', group: '工资', category: '工资', cents: -2_000_000 }),
+  ];
+  const crowded = { ...book, rows, groups: groups.map((name) => ({ name, colour: 1 as const })) };
+  const sent = [...Array(9).keys()].map((at) => ({ row: row({}), place: `去处${at}`, cents: 5_000 + at }));
+  const taken = [...Array(7).keys()].map((at) => ({ row: row({}), place: `来处${at}`, cents: -3_000 - at }));
+  const graph = (by: 'category' | 'account') => flowGraph(crowded, { range: august, moves: [...sent, ...taken], by });
+  const column = (from: Graph, at: number) => from.stops.filter((stop) => stop.column === at);
+
+  it('names the largest parts and places only, and still loses no cent', () => {
+    const all = graph('category');
+    expect(unbalanced(all)).toEqual([]);
+    // Fourteen parts by name, a remainder for each category that has one, five places, the others and what stayed.
+    expect(column(all, 3).length).toBeLessThanOrEqual(14 + 6 + 7);
+    expect(column(all, 3).filter(({ id }) => /^part:.*\/./.test(id))).toHaveLength(14);
+    expect(all.stops.map(({ name }) => name)).toEqual(expect.arrayContaining(['别的去处', '从别处取回', '去处8']));
+    expect(all.stops.map(({ name }) => name)).not.toContain('去处0');
+  });
+
+  it('puts the accounts that paid least under one name', () => {
+    const all = graph('account');
+    expect(unbalanced(all)).toEqual([]);
+    const accounts = all.stops.filter(({ id }) => id.startsWith('account:')).map(({ name }) => name);
+    expect(accounts).toHaveLength(7);
+    expect(accounts).toContain(OTHER_ACCOUNTS);
   });
 });
 

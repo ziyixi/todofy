@@ -79,6 +79,7 @@ _SOURCES = [
     ":api.ts",
     ":main.tsx",
     ":page.ts",
+    ":parts.tsx",
 ]
 
 js_library(
