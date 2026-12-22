@@ -170,9 +170,6 @@ TOGGLES = {
 # The single non-toggle CI variable: main's reuse rule (unset means tree, sha is the rollback), read only by
 # `releases.py baseline`.
 CI_VARIABLE = "CI_REUSE_MODE"
-# The former switch for where the private release ran. The Private lane is the only path now, so nothing reads it
-# (docs/ci-cd.md, "Private lane").
-LANE_VARIABLE = "PRIVATE_LANE"
 # Every Worker deploy job: the ci.yml and deploy.yml jobs that call the release recipe to deploy. The shared recipe
 # check calls it check_only for many apps and deploys nothing (test_worker_release_workflow covers it).
 DEPLOY_JOBS = tuple(
@@ -181,29 +178,6 @@ DEPLOY_JOBS = tuple(
     if "uses: ./.github/workflows/worker-release.yml" in block
     and not re.search(r"^      check_only: true$", block, re.MULTILINE)
 )
-# The retired generators' required GitHub variables, still set in production: a revert of the committed-config
-# layout needs them (README "Rolling back the committed-config layout"), and nothing may read them now.
-LEGACY_VARIABLES = {
-    "CLOUDFLARE_ACCOUNT_ID",
-    "MAIL_HERO_PUBLIC_HOST",
-    "MAIL_HERO_D1_DATABASE_ID",
-    "MAIL_HERO_D1_DATABASE_NAME",
-    "MAIL_HERO_R2_BUCKET_NAME",
-    "MAIL_HERO_BACKUP_BUCKET_NAME",
-    "MAIL_HERO_ACCESS_ISSUER",
-    "MAIL_HERO_ACCESS_AUDIENCE",
-    "MAIL_HERO_WEBHOOK_ALLOWED_HOSTS",
-    "MAIL_HERO_INGEST_DAILY_MESSAGE_LIMIT",
-    "MAIL_HERO_INGEST_DAILY_BYTE_LIMIT",
-    "TODOFY_PUBLIC_HOST",
-    "TODOFY_D1_DATABASE_ID",
-    "TODOFY_HOOKS_HOSTS",
-    "TODOFY_ACCESS_ISSUER",
-    "TODOFY_ACCESS_AUDIENCE",
-    "DASHBOARD_PUBLIC_HOST",
-    "DASHBOARD_ACCESS_ISSUER",
-    "DASHBOARD_ACCESS_AUDIENCE",
-}
 
 
 def load(path: str) -> dict:
@@ -1543,11 +1517,6 @@ class Workflow(unittest.TestCase):
                             self.assertEqual(environment[name], f"${{{{ vars.{name} }}}}")
         self.assertEqual(seen, TOGGLES)
 
-    def test_ci_reads_no_legacy_variable(self):
-        # docs_audit.RollbackNote checks that docs/history.md still names each of them for a revert.
-        self.assertFalse(LEGACY_VARIABLES & set(re.findall(r"\b(?:vars|env)\.([A-Z0-9_]+)", effective_ci())))
-        self.assertFalse(LEGACY_VARIABLES & TOGGLES)
-
     def test_github_variables_are_only_the_switches(self):
         used = set(re.findall(r"\bvars\.([A-Z0-9_]+)", effective_ci()))
         # CI_REUSE_MODE is CI's own rule for reusing a green branch run, never a Worker var: no deploy reads it.
@@ -1555,9 +1524,6 @@ class Workflow(unittest.TestCase):
         self.assertNotIn(CI_VARIABLE, TOGGLES)
         for job_name in DEPLOY_JOBS:
             self.assertNotIn(CI_VARIABLE, self.jobs[job_name])
-        # The former private lane switch is no Worker var, and no job or step reads it.
-        self.assertNotIn(LANE_VARIABLE, TOGGLES)
-        self.assertNotRegex(effective_ci(), r"(?i)\bvars\." + LANE_VARIABLE + r"\b")
         # A repository gate cannot inject private runtime values into a Worker: the Deploy record reads the VPS
         # switches by name (desired.py VPS_SWITCHES) and releases no VPS unit while one is not `true`.
         self.assertIn("VPS_DEPLOY_ENABLED: ${{ vars.VPS_DEPLOY_ENABLED }}", effective_ci())
@@ -1582,19 +1548,13 @@ class Workflow(unittest.TestCase):
         }
         sources = sorted([*(REPO / ".github/workflows").glob("*.yml"), *(REPO / ".github/actions").rglob("*.yml")])
         self.assertTrue(sources)
-        # (A file name such as deploy-vars.mjs is not a variable.)
+        # Every spelling GitHub accepts for a variable. (A file name such as deploy-vars.mjs is not one.)
+        spelling = r"(?i)(?<![\w./-])vars\s*(?:\.\s*([a-z_]\w*)|\[\s*'([^']*)'\s*\])"
         read = {
-            match for path in sources for match in re.findall(r"(?<![\w./-])vars\.([A-Za-z_]\w*)", path.read_text())
+            name.upper() for path in sources for pair in re.findall(spelling, path.read_text()) for name in pair if name
         }
+        self.assertIn(CI_VARIABLE, read)
         self.assertLessEqual(read, reviewed, sorted(read - reviewed))
-        # The former private lane switch is read nowhere, under any spelling GitHub accepts for it.
-        names = {
-            name.upper()
-            for path in sources
-            for pair in re.findall(r"(?i)\bvars\s*\.\s*([a-z_]\w*)|\bvars\s*\[\s*'([^']*)'\s*\]", path.read_text())
-            for name in pair
-        }
-        self.assertNotIn(LANE_VARIABLE, names)
         self.assertNotIn("toJSON(vars)", "".join(path.read_text() for path in sources))
 
     def test_personal_values_come_only_from_secrets_or_placeholders(self):
