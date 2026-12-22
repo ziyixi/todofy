@@ -1,12 +1,21 @@
 import type { Env } from './types.ts';
 import { retainedBackupKeys } from './backup-retention.ts';
-import type { NativeBackupMarker } from './native-backup-format.ts';
+import { sha256Bytes } from './backup-checksum.ts';
+import {
+  CONTENT_ROOT,
+  contentKey,
+  isContentKey,
+  type NativeBackupFile,
+  type NativeBackupMarker,
+} from './native-backup-format.ts';
 import { assertBackupArtifactCapacity } from './backup-artifact-capacity.ts';
+import { startAt } from './r2.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_SNAPSHOT_BYTES = 8 * 1024 ** 3;
+const MAX_MANIFEST_BYTES = 4 * 1024 ** 2;
 const NATIVE_MANIFEST = /^snapshots-v2\/(\d{4}-\d{2}-\d{2})\/([0-9a-f-]{36})\/manifest\.json$/;
 const LEGACY_ARCHIVE = /^snapshots\/\d{4}-\d{2}-\d{2}\/([0-9a-f-]{36})\.tar\.gz\.gpg$/;
 
@@ -232,8 +241,57 @@ export async function pruneNativeBackupsStep(
   return cursor.index === cursor.targets.length ? { done: true } : { done: false, cursor };
 }
 
+/** The files a verified snapshot's manifest lists, read from the manifest its marker (or receipt metadata) names. */
+export async function snapshotFiles(
+  store: R2Bucket,
+  marker: { readonly key: string; readonly sha256: string },
+): Promise<NativeBackupFile[]> {
+  const manifest = await store.get(marker.key);
+  if (!manifest || manifest.size > MAX_MANIFEST_BYTES) return fail('native_backup_manifest_mismatch');
+  const bytes = new Uint8Array(await manifest.arrayBuffer());
+  if ((await sha256Bytes(bytes)) !== marker.sha256) return fail('native_backup_manifest_mismatch');
+  return (JSON.parse(new TextDecoder().decode(bytes)) as { files: NativeBackupFile[] }).files;
+}
+
+/** Every content key a verified snapshot names; it fails unless each receipt's manifest is read whole. */
+async function namedContent(store: R2Bucket): Promise<Set<string>> {
+  const receipts = await store.list({ prefix: 'verified-v2/', limit: 100, include: ['customMetadata'] });
+  if (receipts.truncated || receipts.objects.length === 0) fail('backup_inventory_requires_review');
+  const named = new Set<string>();
+  for (const receipt of receipts.objects) {
+    const target = receiptTarget(receipt) ?? fail('native_backup_marker_invalid');
+    const files = await snapshotFiles(store, { key: target.key, sha256: target.meta.sha256 ?? '' });
+    for (const file of files) if (file.shared === true) named.add(contentKey(file.sha256));
+  }
+  return named;
+}
+/** Deletes the mail files' bytes (`content/`) that no verified snapshot names. Only the runner calls it, once its own
+ * snapshot is verified and the old ones are rotated: nothing writes there then, and what a failed run left is named by
+ * this snapshot or by none. It deletes nothing it cannot be sure of, and its failure ends nothing: the snapshot is
+ * complete, and the next one looks again. */
+export async function cleanContent(store: R2Bucket): Promise<void> {
+  let deleted = 0,
+    code = 'cleaned';
+  try {
+    const named = await namedContent(store);
+    let cursor: string | undefined;
+    do {
+      const page = await store.list({ prefix: CONTENT_ROOT, limit: 1000, ...startAt(cursor) });
+      const unnamed = page.objects.map((item) => item.key).filter((key) => isContentKey(key) && !named.has(key));
+      if (unnamed.length > 0) await store.delete(unnamed);
+      deleted += unnamed.length;
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor !== undefined);
+  } catch {
+    code = 'cleanup_failed';
+  }
+  if (deleted > 0 || code !== 'cleaned') console.log(JSON.stringify({ backup_content: { code, deleted } }));
+}
+
 /** Cleanup only this runner's failed prefix; independent deletion records and
- * every other snapshot remain untouched. No success marker may be present. */
+ * every other snapshot remain untouched. No success marker may be present. The
+ * mail files' bytes it wrote stay for the next run, whose cleanup deletes those
+ * no snapshot names. */
 export async function abandonNativeBackupStep(env: Env, id: string, date: string): Promise<boolean> {
   const prefix = nativeSnapshotPrefix(id, date),
     store = bucket(env);
