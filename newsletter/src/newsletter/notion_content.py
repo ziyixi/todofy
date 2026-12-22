@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 import dataclasses
 import datetime
 import hashlib
@@ -25,8 +25,8 @@ import urllib.parse as parse
 
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
-import newsletter.charts as charts
 import newsletter.contracts as contracts
+import newsletter.figures as newsletter_figures
 import newsletter.types as types
 import newsletter.usage as newsletter_usage
 import newsletter.workflow.sources as newsletter_workflow_sources
@@ -408,11 +408,31 @@ def _chart_bytes(
     return data
 
 
+def _edition_figure(
+    chart: types.Payload, cite: Callable[[list[str]], str]
+) -> list[types.Payload]:
+    """Write one story's small chart as the text the email's plain part has."""
+    try:
+        lines = newsletter_figures.text_lines(newsletter_figures.layout(chart))
+    except (newsletter_figures.FigureError, ArithmeticError):
+        return []
+    marks = cite(
+        list(
+            dict.fromkeys(
+                ref for point in chart["points"] for ref in point["citations"]
+            )
+        )
+    )
+    return _blocks("\n".join(line.strip() for line in lines) + marks)
+
+
 def _edition_sections(
-    sections: list[types.Payload], cite: Callable[[list[str]], str]
+    sections: list[types.Payload],
+    cite: Callable[[list[str]], str],
+    figures: Mapping[int, types.Payload],
 ) -> list[types.Payload]:
     blocks: list[types.Payload] = []
-    for section in sections:
+    for index, section in enumerate(sections):
         blocks += _blocks(
             _KINDS[section["kind"]] + "｜" + section["heading"], "heading_2"
         )
@@ -420,6 +440,8 @@ def _edition_sections(
             blocks += _blocks(paragraph["text"] + cite(paragraph["citations"]))
         if section["limitations"]:
             blocks += _blocks("阅读边界：" + section["limitations"])
+        if index in figures:
+            blocks += _edition_figure(figures[index], cite)
     return blocks
 
 
@@ -428,6 +450,7 @@ def _edition_chart(
     chart_png: bytes | None,
     cite: Callable[[list[str]], str],
 ) -> list[types.Payload]:
+    """The one chart, with its picture, of an issue from before 2026-12-22."""
     blocks: list[types.Payload] = []
     blocks += _blocks("一图看懂 / 数据视角｜" + chart["question"], "heading_2")
     blocks += _blocks(chart["caption"])
@@ -439,7 +462,7 @@ def _edition_chart(
                 CHART_PLACEHOLDER: {"caption": _rich(chart["alt_text"])},
             }
         )
-    blocks += _blocks(charts.chart_metadata(chart)) + _blocks(
+    blocks += _blocks(newsletter_figures.chart_metadata(chart)) + _blocks(
         "图表说明：" + chart["alt_text"]
     )
     blocks += _blocks(
@@ -500,12 +523,15 @@ def edition_projection(
     include_personal: bool = False,
     edition_type: str | None = None,
     packets: list[types.Payload] | None = None,
+    figures: Sequence[types.Payload] = (),
 ) -> Projection:
     """Archive frozen structured copy without parsing email or rerendering.
 
     The caller supplies the frozen ``packets`` snapshot to resolve exact
-    citations. Private data is excluded by default; render HTML/text is never
-    copied as it can contain Todofy even when ``include_personal`` is false.
+    citations, and the ``figures`` frozen beside the draft, each bound to its
+    section's index. Private data is excluded by default; rendered HTML/text
+    is never copied as it can contain Todofy even when ``include_personal`` is
+    false.
     """
     if type(include_personal) is not bool:
         raise ValueError("Private archive consent must be explicit")
@@ -552,7 +578,11 @@ def edition_projection(
         blocks[1:1] = _blocks("邮件主题：" + draft["subject"])
     if fixture:
         blocks = _blocks("试刊样张 · 模拟材料，非真实新闻。") + blocks
-    blocks += _edition_sections(draft["sections"], cite)
+    blocks += _edition_sections(
+        draft["sections"],
+        cite,
+        {item["section"]: item["chart"] for item in figures},
+    )
     chart = draft.get("chart")
     chart_png = _chart_bytes(edition, chart)
     if chart:

@@ -101,41 +101,6 @@ SAMPLE_DRAFT: types.Payload = {
             ),
         },
     ],
-    "chart": {
-        "kind": "bar",
-        "question": "同样是“采用”，测量的是哪一层？",
-        "metric": "受访者占比",
-        "unit": "%",
-        "period": "模拟横截面",
-        "caption": (
-            "三种定义呈现出不同规模。这里比较的是指标，不是一个漏斗转化率。"
-        ),
-        "alt_text": (
-            "模拟数值：试用42%，稳定使用18%，流程改造7%；另"
-            "一组数据缺失，不能记作零。"
-        ),
-        "limitations": (
-            "展示为独立条形；群体可能重叠。数据缺失不代表没有人采用。"
-        ),
-        "points": [
-            {
-                "label": "试用过",
-                "decimal_value": "42",
-                "citations": ["sample-packet/survey"],
-            },
-            {
-                "label": "稳定使用",
-                "decimal_value": "18",
-                "citations": ["sample-packet/survey"],
-            },
-            {
-                "label": "流程改造",
-                "decimal_value": "7",
-                "citations": ["sample-packet/survey"],
-            },
-            {"label": "另一组", "missing_reason": "尚未公布", "citations": []},
-        ],
-    },
     "recommended_reading": {
         "citation": "sample-packet/methods",
         "reason": (
@@ -151,6 +116,54 @@ SAMPLE_DRAFT: types.Payload = {
         ),
     },
     "limitations": "本期为离线排版样张，不代表真实调查、新闻事实或投资判断。",
+}
+
+
+# The one chart an issue from before 2026-12-22 has in its draft.
+SAMPLE_CHART: types.Payload = {
+    "kind": "bar",
+    "question": "同样是“采用”，测量的是哪一层？",
+    "metric": "受访者占比",
+    "unit": "%",
+    "period": "模拟横截面",
+    "caption": (
+        "三种定义呈现出不同规模。这里比较的是指标，不是一个漏斗转化率。"
+    ),
+    "alt_text": (
+        "模拟数值：试用42%，稳定使用18%，流程改造7%；另"
+        "一组数据缺失，不能记作零。"
+    ),
+    "limitations": ("展示为独立条形；群体可能重叠。数据缺失不代表没有人采用。"),
+    "points": [
+        {
+            "label": "试用过",
+            "decimal_value": "42",
+            "citations": ["sample-packet/survey"],
+        },
+        {
+            "label": "稳定使用",
+            "decimal_value": "18",
+            "citations": ["sample-packet/survey"],
+        },
+        {
+            "label": "流程改造",
+            "decimal_value": "7",
+            "citations": ["sample-packet/survey"],
+        },
+        {"label": "另一组", "missing_reason": "尚未公布", "citations": []},
+    ],
+}
+
+# A chart as issues have now: frozen beside the draft, bound to a section.
+SAMPLE_FIGURE: types.Payload = {
+    "section": 1,
+    "chart": {
+        **SAMPLE_CHART,
+        "question": "同样是“采用”，规模相差六倍",
+        "caption": "三种定义各量各的，不是一个漏斗。",
+        "limitations": "",
+        "points": SAMPLE_CHART["points"][:3],
+    },
 }
 
 

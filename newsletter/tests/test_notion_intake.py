@@ -20,6 +20,7 @@ import newsletter.workflow.sources as sources
 import newsletter.workflow.story_nodes as story_nodes
 import tests.support.content as sample
 import tests.support.notion_content as notion_content
+import tests.support.rendering as rendering
 import tests.support.researcher as researcher_fake
 import tests.support.workflow_content as workflow_content
 
@@ -338,6 +339,23 @@ def test_adopted_relations_follow_citations_not_selection(
         row["material_key"] != unused
         for row in rig.journal.rows("SELECT * FROM notion_links")
     )
+
+
+def test_an_edition_is_archived_with_the_charts_frozen_beside_its_draft(rig):
+    rig.journal.execute(
+        "CREATE TABLE publication_snapshots("
+        "run_id TEXT PRIMARY KEY, body TEXT NOT NULL)"
+    )
+    rig.journal.execute(
+        "INSERT INTO publication_snapshots VALUES('run-one',?)",
+        (contracts.canonical_json({"figures": [rendering.SAMPLE_FIGURE]}),),
+    )
+    value = add_edition(rig)
+    rig.intake.scan()
+    body = rig.journal.versions("edition:" + value["id"])[0]["blocks"]
+    question = rendering.SAMPLE_FIGURE["chart"]["question"]
+    assert question in notion_content.block_text(json.loads(body))
+    assert rig.journal.figures("another-run") == []
 
 
 def test_edition_before_candidates_repairs_relations_without_new_edition_body(

@@ -110,14 +110,12 @@ def test_chart_and_missing_digest_keep_partial_footer_last():
         "2026-09-05",
         personal_digest=todofy.unavailable_digest(),
         usage=summary,
+        figures=[rendering.SAMPLE_FIGURE],
     )
     html_text = "".join(rendering.ParsedEmail(rendered["html"]).text)
     for output in (html_text, rendered["text"]):
-        chart = rendering.SAMPLE_DRAFT["chart"]
-        assert output.index(chart["caption"]) < output.index(
-            chart["limitations"]
-        )
-        assert output.index(chart["limitations"]) < output.index("模型已记录")
+        caption = rendering.SAMPLE_FIGURE["chart"]["caption"]
+        assert output.index(caption) < output.index("模型已记录")
         assert output.index("TODOFY / 与你有关") < output.index("模型已记录")
         assert "6,090,000 tokens" in output
         assert (
