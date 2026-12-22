@@ -99,8 +99,10 @@ copied_source_files(
         "gmail-client.test.ts",
         "gmail-guard.test.ts",
         "golden/ops-v1.json",
+        "neighbours.test.ts",
         "op-runs.test.ts",
         "ops-golden.test.ts",
+        "overview.test.ts",
         "read.test.ts",
         "replay.test.ts",
         "retention-contract.test.ts",
@@ -542,6 +544,51 @@ proto_vitest_test(
         "//mailsort/worker/src:mask",
         "//mailsort/worker/src:module_group_6",
         "//mailsort/worker/src:paths",
+    ],
+)
+
+proto_vitest_test(
+    name = "neighbours_test",
+    config = "//mailsort/worker:test_config",
+    data = [
+        "//mailsort/worker:node_modules/vitest",
+        "//mailsort/worker:package_json",
+    ],
+    project = "mailsort/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":neighbours.test.ts"],
+    deps = [
+        "//mailsort/worker/src:neighbours",
+        "//proto/mailhero/intake/v1:ts",
+        "//proto/mailsort/ui/v2:ts",
+        "//proto/todofy/mail/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf-wkt",
+    ],
+)
+
+proto_vitest_test(
+    name = "overview_test",
+    config = "//mailsort/worker:test_config",
+    data = [
+        ":fakes/sql.ts",
+        ":settings_test_model_router_client_link",
+        ":worker_kit_link",
+        "//mailsort/worker:node_modules/vitest",
+        "//mailsort/worker:package_json",
+    ],
+    project = "mailsort/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":overview.test.ts"],
+    deps = [
+        "//mailsort/worker/src:limits",
+        "//mailsort/worker/src:module_group_17",
+        "//mailsort/worker/src:module_group_6",
+        "//proto/mailsort/ui/v2:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
     ],
 )
 

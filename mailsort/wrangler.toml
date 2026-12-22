@@ -89,6 +89,19 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "mailsort", namespace = "mailsort-copies" }
 
+# Today's counts of the two apps beside this one, for the overview (worker/src/neighbours.ts). Both read-only:
+# MailIntake has one method that changes nothing, and Todofy's Mail entry refuses writes with these props.
+[[services]]
+binding = "INTAKE"
+service = "mail-hero"
+entrypoint = "MailIntake"
+
+[[services]]
+binding = "MAIL"
+service = "todofy"
+entrypoint = "Mail"
+props = { access = "read" }
+
 # Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
 # into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.
 [[services]]

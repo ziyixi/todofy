@@ -983,7 +983,7 @@ standard one, which `catalog.py` writes from the app's files
 | `website-relay` | `website-relay-deploy`, generated | `ui` | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
 | `website` | hand-written: a static site published by the website repository's workflow | `ui` | — (its own workflow) |
 | `fleet` | `fleet-deploy`, generated | `ui` | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
-| `mailsort` | `mailsort-deploy`, generated | `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
+| `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
 | `recall` | `recall-deploy`, generated | `ui` | [`release-recall`](../.github/actions/release-recall/action.yml) |
 | `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
 | `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |

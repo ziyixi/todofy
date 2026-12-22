@@ -51,6 +51,7 @@ PROTO_SOURCES = [
     "mailsort/ui/v2/flow.proto",
     "mailsort/ui/v2/label.proto",
     "mailsort/ui/v2/mailsort_ui_service.proto",
+    "mailsort/ui/v2/overview.proto",
     "mailsort/ui/v2/prompt.proto",
     "mailsort/ui/v2/replay.proto",
     "mailsort/ui/v2/review.proto",

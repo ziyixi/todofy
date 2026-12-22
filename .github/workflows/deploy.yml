@@ -381,10 +381,11 @@ jobs:
 
   mailsort-deploy:
     name: mailsort deploy
-    needs: [record, model-router-deploy, storage-deploy, ui-deploy]
+    needs: [record, todofy-deploy, model-router-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false')
       && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false')
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')

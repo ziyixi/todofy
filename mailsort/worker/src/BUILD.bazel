@@ -40,9 +40,11 @@ copied_source_files(
         "mime.ts",
         "model-error.ts",
         "model.ts",
+        "neighbours.ts",
         "op-runs.ts",
         "ops.ts",
         "ops-status.ts",
+        "overview.ts",
         "paths.ts",
         "pipeline.ts",
         "priority.ts",
@@ -283,6 +285,19 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "neighbours",
+    srcs = [":neighbours.ts"],
+    deps = [
+        "//proto/mailhero/intake/v1:ts",
+        "//proto/mailsort/ui/v2:ts",
+        "//proto/todofy/mail/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+    ],
+)
+
+ts_source_library(
     name = "module_group_17",
     srcs = [
         ":api-settings.ts",
@@ -295,6 +310,7 @@ ts_source_library(
         ":model-error.ts",
         ":model.ts",
         ":ops-status.ts",
+        ":overview.ts",
         ":pipeline.ts",
         ":priority-setup.ts",
         ":restore.ts",
@@ -318,6 +334,7 @@ ts_source_library(
         ":mask",
         ":mime",
         ":module_group_6",
+        ":neighbours",
         ":op-runs",
         ":paths",
         ":reasons",

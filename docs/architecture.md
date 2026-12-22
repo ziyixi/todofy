@@ -15,6 +15,7 @@ flowchart LR
   Hero -->|frozen webhook| Todofy
   Tasks -->|private Mail API| Todofy
   Hero -->|tiers, briefs: read only| Mailsort & Todofy
+  Mailsort -->|today's counts: read only| Hero & Todofy
   Todofy -->|machine reports| Newsletter
   Watch -->|create-only notification| Tasks
   Gmail <-->|own labels and Inbox only| Mailsort

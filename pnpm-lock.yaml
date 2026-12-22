@@ -730,6 +730,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
       '@ziyixi/ui-dom':
         specifier: workspace:*
         version: link:../../packages/ui-dom
@@ -742,16 +745,7 @@ importers:
       '@ziyixi/ui-tokens':
         specifier: workspace:*
         version: link:../../packages/ui-tokens
-      d3-sankey:
-        specifier: 'catalog:'
-        version: 0.12.3
     devDependencies:
-      '@types/d3-sankey':
-        specifier: 'catalog:'
-        version: 0.12.5
-      '@types/d3-shape':
-        specifier: 'catalog:'
-        version: 3.2.0
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
