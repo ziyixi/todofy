@@ -165,6 +165,9 @@
         "todofy-core": "f2ed117f-cc6c-4541-bff1-d477c41f750b"
       }
     },
+    "traces": {
+      "state": "none"
+    },
     "ui": {
       "kind": "worker",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51013110877",
