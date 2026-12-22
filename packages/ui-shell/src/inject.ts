@@ -86,8 +86,7 @@ export function forgetShellApps(): void {
 }
 
 /**
- * The private rows from `source` (keptAnswer), or undefined when there is no source or it never answered. A server
- * that writes its own switcher (switcherHtml) passes them, checked with shellAppRows, as `extra`.
+ * The private rows from `source` (keptAnswer), or undefined when there is no source or it never answered.
  */
 export function privateShellApps(source: ShellAppsSource | undefined, now?: number): Promise<Rows | undefined> {
   return rowsAnswer.read(source, now);
