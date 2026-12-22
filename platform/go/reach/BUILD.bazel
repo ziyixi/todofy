@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "reach",
+    srcs = ["reach.go"],
+    importpath = "github.com/ziyixi/todofy/platform/go/reach",
+    deps = ["//platform/go/kube"],
+)
+
+go_test(
+    name = "reach_test",
+    srcs = ["reach_test.go"],
+    pure = "on",
+    deps = [
+        ":reach",
+        "//platform/go/fakes",
+    ],
+)
+
+source_audit_files()

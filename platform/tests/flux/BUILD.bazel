@@ -11,11 +11,13 @@ unittest_test(
         "//config:cloud.toml",
         "//platform:flux_manifests",
         "//platform:manifests",
+        "//platform/go/cmd/platform",
         "//tools/bazel/python:test_cli_bin",
     ],
     env = {
         "BAZEL_COPY_WORKSPACE": "1",
         "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
+        "PLATFORM_PROGRAM": "$(rootpath //platform/go/cmd/platform)",
     },
     imports = ["."],
     modules = ["test_flux"],

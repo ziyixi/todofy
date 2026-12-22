@@ -15,6 +15,7 @@ import (
 	"github.com/ziyixi/todofy/platform/go/backup"
 	"github.com/ziyixi/todofy/platform/go/jobs"
 	"github.com/ziyixi/todofy/platform/go/ops"
+	"github.com/ziyixi/todofy/platform/go/reach"
 	"github.com/ziyixi/todofy/platform/go/status"
 )
 
@@ -103,6 +104,7 @@ func main() {
 		"job":              job,
 		"restore":          goservice.Command(func([]string) error { return backup.Restore(os.Stdout, jobRecords()) }),
 		"rebuild":          goservice.Command(rebuild),
+		"reach":            reach.Command,
 		"probe":            goservice.Command(probeImage),
 	})
 }
