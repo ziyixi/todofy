@@ -1,5 +1,5 @@
 # The daily off-site backup of the VPS's SQLite state (storage/docs/vps-backup.md): a consistent snapshot of the
-# Newsletter database and the release ledger, written in the shared backup format into Storage's VPS namespace. The
+# Newsletter database, written in the shared backup format into Storage's VPS namespace. The
 # Storage key is derived from the Fleet report key (never stored); the job logs counts and fixed codes only. It only looks
 # every hour: whether the backup runs is decided from [[jobs]] in ../../app.toml and the job's own record.
 apiVersion: batch/v1
@@ -56,7 +56,7 @@ spec:
                 - name: TRACES_ORIGIN
                   value: https://traces.ziyixi.science
                 - name: BACKUP_DATABASES
-                  value: newsletter=/var/lib/newsletter/newsletter.sqlite3,platform=/var/lib/personal-cloud/releases.sqlite3
+                  value: newsletter=/var/lib/newsletter/newsletter.sqlite3
                 # Where SQLite keeps its temporary files, and where the restore of a new disk, made from this Pod
                 # (tools/vps-bootstrap/cluster.py), downloads to.
                 - name: TMPDIR
@@ -74,7 +74,7 @@ spec:
                   cpu: 500m
                   memory: 512Mi
               # Read-write only because a reader of a WAL database writes its shared-memory index; the job opens
-              # each database read-only and copies it with SQLite's online backup API into its record beside the ledger.
+              # each database read-only and copies it with SQLite's online backup API into its own record.
               volumeMounts:
                 - name: newsletter-data
                   mountPath: /var/lib/newsletter

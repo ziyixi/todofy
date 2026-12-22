@@ -213,7 +213,6 @@ class RepositoryTests(unittest.TestCase):
         # Held credentials kept out of the vault on purpose stay out of the checklist.
         self.assertNotIn(("codex-gateway", "codex_login"), names)
         # So do the secrets every Home release writes again from the private source.
-        self.assertIn(("dashboard", "PLATFORM_OPS_TOKEN"), names)
         for name in ("PRIVATE_CATALOG", "PRIVATE_CATALOG_07"):
             self.assertNotIn(("dashboard", name), names)
         # And the vault's own fingerprints, which the owner's machine writes from the vault.

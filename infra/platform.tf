@@ -186,50 +186,6 @@ resource "cloudflare_zero_trust_access_application" "kv_store" {
   }
 }
 
-# Home's identity for the deployment daemon's operations path only. The daemon serves it on its own loopback port, as
-# it serves the release API; the tunnel rule below requires this application's audience for the path, so neither the
-# release credential nor any owner identity reaches it, and this token reaches nothing else.
-resource "cloudflare_zero_trust_access_service_token" "platform_ops" {
-  account_id = var.account_id
-  name       = "Home platform operations"
-  duration   = "forever"
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "cloudflare_zero_trust_access_policy" "platform_ops" {
-  account_id = var.account_id
-  name       = "Home platform operations only"
-  decision   = "non_identity"
-  include = [{ service_token = {
-    token_id = cloudflare_zero_trust_access_service_token.platform_ops.id
-  } }]
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "cloudflare_zero_trust_access_application" "platform_ops" {
-  account_id                 = var.account_id
-  name                       = "Platform operations machine API"
-  type                       = "self_hosted"
-  domain                     = "${local.platform_runtime_hostname}/api/ops/v1/*"
-  destinations               = [{ type = "public", uri = "${local.platform_runtime_hostname}/api/ops/v1/*" }]
-  app_launcher_visible       = false
-  auto_redirect_to_identity  = false
-  enable_binding_cookie      = false
-  http_only_cookie_attribute = true
-  session_duration           = "24h"
-  policies                   = [{ id = cloudflare_zero_trust_access_policy.platform_ops.id, precedence = 1 }]
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
 resource "cloudflare_dns_record" "platform" {
   for_each = local.platform_tunnel_hosts
 
@@ -298,19 +254,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform_services" {
           access = {
             required  = true
             aud_tag   = [cloudflare_zero_trust_access_application.owner["newsletter-console"].aud]
-            team_name = local.platform_access_team
-          }
-        }
-      },
-      # The daemon's operations path: the same daemon, but only with the operations application's audience.
-      {
-        hostname = local.platform_runtime_hostname
-        path     = "^/api/ops/v1/"
-        service  = "http://platform-runtime.personal-cloud.svc.cluster.local:8080"
-        origin_request = {
-          access = {
-            required  = true
-            aud_tag   = [cloudflare_zero_trust_access_application.platform_ops.aud]
             team_name = local.platform_access_team
           }
         }
@@ -407,16 +350,6 @@ output "kv_store_bootstrap" {
 # once recorded in config/resources.toml [access_client_digests].
 output "kv_store_client_digest" {
   value = sha256(cloudflare_zero_trust_access_service_token.kv_store.client_id)
-}
-
-output "platform_ops_bootstrap" {
-  sensitive = true
-  value = {
-    client_id     = cloudflare_zero_trust_access_service_token.platform_ops.client_id
-    client_secret = cloudflare_zero_trust_access_service_token.platform_ops.client_secret
-    app_id        = cloudflare_zero_trust_access_application.platform_ops.id
-    audience      = cloudflare_zero_trust_access_application.platform_ops.aud
-  }
 }
 
 output "k3s_api_bootstrap" {

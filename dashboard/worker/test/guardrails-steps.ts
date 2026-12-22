@@ -7,7 +7,7 @@ import type { GuardCode, LeaseRef, Outcome } from '../src/guardrails/gate.ts';
 import { guardConditions } from '../src/guardrails/conditions.ts';
 import { HOME_PATH } from '../src/guardrails/schema.ts';
 import type { FixPlan, Item, PlanOption } from '../src/items/schema.ts';
-import { OpQueue, type QueueDeps } from '../src/op-queue.ts';
+import { OpQueue } from '../src/op-queue.ts';
 import {
   audit,
   checkIn,
@@ -142,11 +142,8 @@ export function repoLayout(h: Harness, paths: string[]): void {
   );
 }
 
-/** The operation queue (src/op-queue.ts) on `h`'s ledger, with Mail Hero's `env` or another `platform` than none. */
-export function queueOf(
-  h: Harness,
-  { env = {}, platform }: { env?: object; platform?: QueueDeps['platform'] },
-): OpQueue {
+/** The operation queue (src/op-queue.ts) on `h`'s ledger, with Mail Hero's `env`. */
+function queueOf(h: Harness, env: object): OpQueue {
   const none = () => Promise.reject(new Error('not in this test'));
   return new OpQueue({
     storage: h.store.storage,
@@ -158,7 +155,6 @@ export function queueOf(
     home: { start: none, resume: none, shed: none, unshed: none },
     policy: () => h.state,
     switches: h.guard.switches,
-    platform: platform ?? { run: none, get: none },
   });
 }
 
@@ -180,7 +176,7 @@ export async function queueStep(h: Harness, now: number): Promise<string[]> {
     };
   };
   const getOpRun = () => Promise.reject(new Error('not in this test'));
-  await queueOf(h, { env: { MAIL_HERO: { runOp, getOpRun } } }).step(now);
+  await queueOf(h, { MAIL_HERO: { runOp, getOpRun } }).step(now);
   return sent;
 }
 

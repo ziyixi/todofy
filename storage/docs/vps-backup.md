@@ -1,10 +1,10 @@
 # The VPS backup
 
-The VPS keeps two SQLite databases that nothing else holds: Newsletter's database (its runs, editions, feedback and
-delivery ledger; the owner's notes hold only copies of its materials and editions) and the platform's own ledger (the operations channel's
-receipts, and the releases its daemon made before Flux did). Once a day
-the `platform-backup` CronJob (`platform/k3s/platform/backup.yaml`) writes both, in the shared backup format, into
-Storage's namespace `vps-copies`. Storage reports a missing backup, copies each one into its own R2 bucket (the second
+The VPS keeps one SQLite database of the platform's services that nothing else holds: Newsletter's (its runs, editions,
+feedback and delivery ledger; the owner's notes hold only copies of its materials and editions). Once a day
+the `platform-backup` CronJob (`platform/k3s/platform/backup.yaml`) writes it, in the shared backup format, into
+Storage's namespace `vps-copies`. Backups from before 2027 also hold the platform's own ledger (`platform/…`: the
+receipts of the retired operations channel and the releases a daemon made before Flux). Storage reports a missing backup, copies each one into its own R2 bucket (the second
 copy, below) and drills the newest one monthly, as it does for every other copy it holds.
 
 ## The job
@@ -72,8 +72,7 @@ once, before any workload starts, as a Job made from this CronJob's own pod (ima
 Newsletter's database is absent, it lists `vps-copies`, takes the newest `backups/<time>/` whose manifest is there,
 downloads the manifest and that database's parts (each checked by size and SHA-256), rebuilds the database next to its
 place and moves it in. A database that is there is never read or replaced; with no backup recorded the service starts
-empty; a WAL or journal without its database, or any failure, stops the install. The platform's ledger stays the new
-host's own (restore it offline below only to read its history).
+empty; a WAL or journal without its database, or any failure, stops the install.
 
 **By hand**, download the newest complete `backups/<time>/` folder of `/namespaces/vps-copies/` from the Dropbox App folder, then
 on any machine with the repository (both folders as absolute paths):

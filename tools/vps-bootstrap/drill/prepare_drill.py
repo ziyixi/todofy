@@ -78,7 +78,6 @@ def credentials() -> dict:
         "schema_version": 1,
         "newsletter_env": newsletter,
         "trigger_env": {"NEWSLETTER_EDITOR_TOKEN": editor, "NEWSLETTER_SEND_TOKEN": send},
-        "platform_env": {},
         "fleet_key": secrets.token_hex(32),
         "services_connector_token": token(),
         "old_paths": {},
@@ -92,7 +91,7 @@ def private_write(path: Path, text: str) -> None:
 
 
 def databases(directory: Path, seed: bytes) -> dict[str, Path]:
-    """A Newsletter database holding only the drill table, and a release ledger with one synthetic row."""
+    """A Newsletter database holding only the drill table."""
     directory.mkdir()
     newsletter = directory / "newsletter.sqlite3"
     database = sqlite3.connect(newsletter)
@@ -100,13 +99,7 @@ def databases(directory: Path, seed: bytes) -> dict[str, Path]:
         database.execute(rows.SCHEMA)
         database.executemany(f"INSERT INTO {rows.TABLE} VALUES (?, ?, ?, ?)", rows.synthetic(EXPECTED_ROWS, seed))
     database.close()
-    platform = directory / "releases.sqlite3"
-    database = sqlite3.connect(platform)
-    with database:
-        database.execute("CREATE TABLE drill_ledger (id INTEGER PRIMARY KEY, note TEXT NOT NULL)")
-        database.execute("INSERT INTO drill_ledger (note) VALUES ('synthetic')")
-    database.close()
-    return {"newsletter": newsletter, "platform": platform}
+    return {"newsletter": newsletter}
 
 
 def platform(

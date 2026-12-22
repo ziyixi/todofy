@@ -401,8 +401,7 @@ describe('digest items', () => {
     ]);
   });
 
-  it("compares the offline copy's fingerprints with Home's and each fresh status's credentials", () => {
-    const home = [{ name: 'PLATFORM_OPS_TOKEN', fingerprint: '0123456789abcdef' }];
+  it("compares the offline copy's fingerprints with each fresh status's credentials", () => {
     const held = {
       ...(todofyOk as OpsStatus),
       credentials: [
@@ -412,26 +411,23 @@ describe('digest items', () => {
     };
     const apps = { ...input().apps, todofy: { consecutive_failures: 0, status: held, status_at: NOW - 60_000 } };
     // No credential reported anywhere: nothing to compare, nothing reported.
-    expect(items({ vault: { copy: 'unset', home: [] } })).toEqual([]);
+    expect(items({ vaultCopy: 'unset' })).toEqual([]);
     // Without the copy's fingerprints (or unreadable ones): one warning of Home's.
-    expect(items({ apps, vault: { copy: 'unset', home } })).toEqual([
-      raised('vault_copy_unchecked', { credentials_reported: 3, fingerprints_invalid: 0 }),
+    expect(items({ apps, vaultCopy: 'unset' })).toEqual([
+      raised('vault_copy_unchecked', { credentials_reported: 2, fingerprints_invalid: 0 }),
     ]);
-    expect(items({ apps, vault: { copy: 'invalid', home } })[0]?.metrics).toEqual({
-      credentials_reported: 3,
+    expect(items({ apps, vaultCopy: 'invalid' })[0]?.metrics).toEqual({
+      credentials_reported: 2,
       fingerprints_invalid: 1,
     });
     // Every held one in the copy: nothing; one the copy lacks: the app's warning.
-    expect(
-      items({ apps, vault: { copy: new Set(['0123456789abcdef', 'fedcba9876543210', '00000000000000aa']), home } }),
-    ).toEqual([]);
-    expect(items({ apps, vault: { copy: new Set(['fedcba9876543210']), home } })).toEqual([
-      raised('vault_copy_stale', { credentials_unmatched: 1, credentials_reported: 1 }),
+    expect(items({ apps, vaultCopy: new Set(['fedcba9876543210', '00000000000000aa']) })).toEqual([]);
+    expect(items({ apps, vaultCopy: new Set(['fedcba9876543210']) })).toEqual([
       raised('vault_copy_stale', { credentials_unmatched: 1, credentials_reported: 2 }, { source: 'todofy' }),
     ]);
     // A status older than an hour is not compared.
     const stale = { ...apps, todofy: { ...apps.todofy, status_at: NOW - 2 * 3_600_000 } };
-    expect(items({ apps: stale, vault: { copy: new Set(['0123456789abcdef']), home } })).toEqual([]);
+    expect(items({ apps: stale, vaultCopy: new Set(['fedcba9876543210']) })).toEqual([]);
   });
 
   it('reports a declared capability a fresh status has not reported past its deadline', () => {

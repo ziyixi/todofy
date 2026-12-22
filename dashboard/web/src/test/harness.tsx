@@ -4,7 +4,7 @@ import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 import { vi } from 'vitest';
 import { App } from '../App';
 import { resetViewCacheForTests } from '../api/client';
-import { NOW, PLATFORM_OPS_KEY, type Scenario } from './fixtures';
+import { NOW, type Scenario } from './fixtures';
 import { jobOverview } from './jobs-fixtures';
 import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usageHistory } from './ops-fixtures';
 import { releaseHistory, systemOverview } from './overview-fixtures';
@@ -72,7 +72,6 @@ export const PATHS = {
   switchQuotaPlan: '/api/v1/cloudflareView:switchQuotaPlan',
   guard: '/api/v1/guard:override',
   canary: '/api/v1/canaries/mail-todofy:run',
-  platformOpsKey: '/api/v1/platformOpsKey',
   inbox: '/api/v1/opsInbox',
   items: '/api/v1/opsItems',
   passkeys: '/api/v1/passkeyStatus',
@@ -131,7 +130,6 @@ function viewAnswer(current: Scenario, path: string): Response | null {
   if (path === PATHS.flows) return json(current.flows);
   if (path === PATHS.cloudflare) return json(current.cloudflare);
   if (path === PATHS.ops) return json(current.ops);
-  if (path === PATHS.platformOpsKey) return json(PLATFORM_OPS_KEY);
   return null;
 }
 

@@ -199,7 +199,6 @@ export async function queueStep(c: Calls, now: number): Promise<string[]> {
     home: { start: refuse('start'), resume: refuse('resume'), shed: refuse('shed'), unshed: refuse('unshed') },
     policy: () => c.h.state,
     switches: c.h.guard.switches,
-    platform: { run: refuse('run'), get: refuse('get') },
   });
   await queue.step(now);
   return tried;

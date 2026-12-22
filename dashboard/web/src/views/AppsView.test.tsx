@@ -2,20 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, OpsStatus } from '../../../worker/src/api-types.ts';
-import { degradedApps, healthy, NOW, PLATFORM_OPS_KEY, status, withCodex, type Scenario } from '../test/fixtures';
+import { degradedApps, healthy, NOW, status, withCodex, type Scenario } from '../test/fixtures';
 import { appRecord, backupOverview, backupStatus, itemSummary } from '../test/ops-fixtures';
-import {
-  freezeClock,
-  installAuthenticator,
-  json,
-  openPart,
-  passkeyAnswer,
-  renderApp,
-  SECRET,
-  serve,
-  PATHS,
-  type Call,
-} from '../test/harness';
+import { freezeClock, json, openPart, renderApp, serve, PATHS } from '../test/harness';
 
 /** A reminder with its control (a name and an etag; `n` tells their synthetic ids apart), as the Worker's strip gives it. */
 function reminder(
@@ -432,62 +421,6 @@ describe('应用', () => {
     await openPart('信号');
     expect(within(screen.getByRole('region', { name: '信号' })).getByText('没有活动信号。')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '上次备份' })).toHaveTextContent('上次失败');
-  });
-
-  it("shows on Home's own page the public key Home signs VPS operations with, and copies it as one entry of the daemon's keys", async () => {
-    freezeClock();
-    // user-event's own clipboard stands in for the browser's.
-    const user = userEvent.setup();
-    serve(healthy());
-    renderApp('#/apps/home');
-    await openPart('签名密钥');
-    const key = within(await screen.findByRole('region', { name: 'VPS 运维签名' }));
-    expect(await key.findByText(PLATFORM_OPS_KEY.key_id)).toBeInTheDocument();
-    expect(key.getByText(PLATFORM_OPS_KEY.public_key)).toBeInTheDocument();
-    expect(key.getByText(/私钥只留在 Home，不进备份/)).toBeInTheDocument();
-    await user.click(key.getByRole('button', { name: '复制公钥' }));
-    expect(await key.findByText('已复制')).toBeInTheDocument();
-    expect(await navigator.clipboard.readText()).toBe(
-      `{"${PLATFORM_OPS_KEY.key_id}":"${PLATFORM_OPS_KEY.public_key}"}`,
-    );
-  });
-
-  it("replaces the VPS signing key on Home's own page only with a passkey proof for exactly the key shown", async () => {
-    const next = {
-      ...PLATFORM_OPS_KEY,
-      key_id: 'home_ba9876543210',
-      public_key: 'bmV3LXN5bnRoZXRpYy1wdWJsaWMta2V5LWZvci11aQA',
-    };
-    const rotations: Call[] = [];
-    const assertions: Call[] = [];
-    installAuthenticator();
-    freezeClock();
-    serve(healthy(), (call) => {
-      if (call.path === '/api/v1/platformOpsKey:rotate') {
-        rotations.push(call);
-        return json(next);
-      }
-      if (call.path.endsWith(':startPasskeyAssertion')) assertions.push(call);
-      return passkeyAnswer(call) ?? json({});
-    });
-    const user = userEvent.setup();
-    renderApp('#/apps/home');
-    await openPart('签名密钥');
-    const key = within(await screen.findByRole('region', { name: 'VPS 运维签名' }));
-    await user.click(await key.findByRole('button', { name: '更换密钥' }));
-    const dialog = screen.getByRole('dialog', { name: '更换 VPS 运维签名密钥' });
-    expect(dialog).toHaveTextContent(PLATFORM_OPS_KEY.key_id);
-    await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }));
-    await waitFor(() => expect(rotations).toHaveLength(1));
-    expect(JSON.parse(assertions[0]?.body ?? '{}')).toEqual({
-      purpose: { kind: 'rotate_platform_ops_key', key_id: PLATFORM_OPS_KEY.key_id },
-    });
-    expect(JSON.parse(rotations[0]?.body ?? '{}')).toMatchObject({
-      proof: SECRET,
-      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
-    });
-    expect(await key.findByText(next.key_id)).toBeInTheDocument();
-    expect(key.getByText(/已换成新密钥/)).toBeInTheDocument();
   });
 
   it("shows Home's own conditions on its page: its stopped ticks as its level, its failed backup under 信号", async () => {

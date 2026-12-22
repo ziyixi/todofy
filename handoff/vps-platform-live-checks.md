@@ -16,7 +16,6 @@ Check: owner: confirm the first Newsletter delivery after a release that stopped
 ## The first release of the Go program
 
 Seen on 2026-12-22: Deploy recorded the release from the running Pod's own answer, Fleet had an observation every five
-minutes and Home no `ops_channel_invalid`, and the first daily backup ended `done` with its second copy behind it. Left:
+minutes, and the first daily backup ended `done` with its second copy behind it. Left:
 
 - The next monthly drill restores a backup of the Go program.
-- One operation started from Home, `newsletter_notion_reconcile`, comes back with Newsletter's counts.

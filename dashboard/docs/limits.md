@@ -101,11 +101,10 @@ The UI labels this a straight-line estimate.
   for the account's Workers Paid plan on 2026-12-10, so a new app needs no other app's room. Calls into other Workers
   (status reads, a `listSettings`, `setGuard`, the canary) are held apart within `MAX_WORKER_CALLS` (30) by `workerCallsPerTick()`:
   Cloudflare runs at most 32 Workers for one request on any plan, each service binding call counting as one. The
-  operation queue's calls (an app's runOp and getOpRun, the deployment daemon's RunOperation and GetOperation) happen
-  in the Alarm, at most `queueOutboundPerAlarm()` an invocation (`queueWorkerCallsPerAlarm()` of them into other
-  Workers), never in a tick. The drift check's steps after its first are Alarm invocations of their own, at most
-  `DRIFT_CALLS_PER_TICK` (12) calls each; with differences standing that is about 70 calls each half hour, far within
-  the Cloudflare API's 1,200 requests in five minutes.
+  operation queue's calls (an app's runOp and getOpRun) happen in the Alarm, at most `queueOutboundPerAlarm()` an
+  invocation (`queueWorkerCallsPerAlarm()` of them into other Workers), never in a tick. The drift check's steps after
+  its first are Alarm invocations of their own, at most `DRIFT_CALLS_PER_TICK` (12) calls each; with differences standing
+  that is about 70 calls each half hour, far within the Cloudflare API's 1,200 requests in five minutes.
 - GraphQL responses are capped at one megabyte; fetches have deadlines. Usage refresh attempts are at most one per
   minute. Scheduled ticks are half-hourly; every producer status is attempted at most once per ten minutes.
 - View sizes and actual SQLite reads are checked separately for ordinary fixtures and retained-decision stress.

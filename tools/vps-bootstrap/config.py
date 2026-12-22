@@ -1,6 +1,5 @@
 """Strict, bounded bootstrap inputs; diagnostics never contain a value or secret."""
 
-import base64
 import hashlib
 import json
 import os
@@ -166,25 +165,6 @@ def load_bundle(directory: str | Path) -> dict:
     return value
 
 
-def operations_keys(text: str) -> bool:
-    """PLATFORM_OPS_PUBLIC_KEYS as the daemon reads it: 1 to 4 {key_id: unpadded base64url raw Ed25519 key}."""
-    try:
-        keys = json.loads(text) if len(text.encode()) <= 4096 else None
-    except ValueError:
-        return False
-    return (
-        isinstance(keys, dict)
-        and 1 <= len(keys) <= 4
-        and all(
-            re.fullmatch(r"[a-z][a-z0-9_]{0,47}", key_id)
-            and isinstance(encoded, str)
-            and re.fullmatch(r"[A-Za-z0-9_-]{43}", encoded)
-            and base64.urlsafe_b64encode(base64.urlsafe_b64decode(encoded + "=")).decode().rstrip("=") == encoded
-            for key_id, encoded in keys.items()
-        )
-    )
-
-
 def credentials(path: str | Path, allowed: dict) -> dict:
     value = read_json(path, private=True)
     require(
@@ -193,7 +173,6 @@ def credentials(path: str | Path, allowed: dict) -> dict:
             "schema_version",
             "newsletter_env",
             "trigger_env",
-            "platform_env",
             "fleet_key",
             "services_connector_token",
             "old_paths",
@@ -207,7 +186,6 @@ def credentials(path: str | Path, allowed: dict) -> dict:
     environments = (
         ("newsletter_env", "newsletter"),
         ("trigger_env", "trigger"),
-        ("platform_env", "platform"),
     )
     for field, application in environments:
         variables = value[field]
@@ -249,30 +227,6 @@ def credentials(path: str | Path, allowed: dict) -> dict:
         "NEWSLETTER_EDITOR_CREDENTIAL_INVALID",
     )
     require(editor != send, "NEWSLETTER_EDITOR_IDENTITY_NOT_DISTINCT")
-    # The optional operations channel: Newsletter checks its token whenever it is set, and the daemon
-    # (platform/go/ops/commands.go) all three settings once PLATFORM_OPS_TOKEN is set; either refuses to start.
-    machine = {monitor, send, editor}
-    operations = value["newsletter_env"].get("NEWSLETTER_OPS_TOKEN", "")
-    if operations:
-        require(
-            24 <= len(operations) <= 512 and not any(c.isspace() for c in operations),
-            "NEWSLETTER_OPERATIONS_CREDENTIAL_INVALID",
-        )
-        require(operations not in machine, "OPERATIONS_IDENTITY_NOT_DISTINCT")
-    platform_operations = value["platform_env"].get("PLATFORM_OPS_TOKEN", "")
-    if platform_operations:
-        require(
-            operations and 24 <= len(platform_operations) <= 512 and not any(c.isspace() for c in platform_operations),
-            "PLATFORM_OPERATIONS_CREDENTIAL_INVALID",
-        )
-        require(
-            platform_operations not in machine | {operations},
-            "OPERATIONS_IDENTITY_NOT_DISTINCT",
-        )
-        require(
-            operations_keys(value["platform_env"].get("PLATFORM_OPS_PUBLIC_KEYS", "")),
-            "PLATFORM_OPERATIONS_KEYS_INVALID",
-        )
     require(
         value["trigger_env"].get("NEWSLETTER_SEND_TOKEN") == send
         and value["trigger_env"].get("NEWSLETTER_EDITOR_TOKEN")

@@ -150,8 +150,10 @@ class PrivateInput(unittest.TestCase):
                     "SMTP_PASSWORD": "existing-smtp",
                     "NEWSLETTER_EDITOR_TOKEN": "existing-editor",
                     "NOTION_TOKEN": "retired",
+                    "NEWSLETTER_OPS_TOKEN": "retired",
                 },
-                "platform_env": {"PLATFORM_OPS_TOKEN": "existing-operations", "PLATFORM_DEPLOY_TOKEN": "retired"},
+                # The retired environment of the platform's daemon, which an older private input still holds.
+                "platform_env": {"PLATFORM_DEPLOY_TOKEN": "retired"},
                 "fleet_key": "existing-hmac",
             }
         }
@@ -159,8 +161,8 @@ class PrivateInput(unittest.TestCase):
         vps = private_input.vps_credentials(value, configured, "new-connector")
         self.assertEqual(vps["newsletter_env"]["SMTP_PASSWORD"], "existing-smtp")
         self.assertEqual(vps["newsletter_env"]["NEWSLETTER_EDITOR_TOKEN"], "existing-editor")
-        self.assertNotIn("NOTION_TOKEN", vps["newsletter_env"])
-        self.assertEqual(vps["platform_env"], {"PLATFORM_OPS_TOKEN": "existing-operations"})
+        self.assertFalse({"NOTION_TOKEN", "NEWSLETTER_OPS_TOKEN"} & set(vps["newsletter_env"]))
+        self.assertNotIn("platform_env", vps)
         self.assertEqual(vps["fleet_key"], "existing-hmac")
         self.assertEqual(vps["services_connector_token"], "new-connector")
 
@@ -390,14 +392,12 @@ class GitHub(unittest.TestCase):
 
     def test_cloud_fills_each_workers_service_token_from_the_apply(self):
         """`cloud` reads every machine identity's token from the apply (infra_state.TOKEN_OUTPUTS). On a new account
-        they are new objects: Home's platform operations token and Personal MCP's accepted operations token id replace
-        any earlier value and reach the Workers' maps; an adopted account keeps a configured value. Home's operations
-        bearer is the VPS private input's (platform_env), never a second value."""
+        they are new objects: Personal MCP's accepted operations token id replaces any earlier value and reaches the
+        Worker's map; an adopted account keeps a configured value."""
         import bootstrap
         import cloud_profile
 
         tokens = {
-            "platform_ops_bootstrap": {"client_id": "ops-id.access", "client_secret": "synthetic-ops-secret"},
             "personal_mcp_ops_bootstrap": {"client_id": "mcp-id.access", "client_secret": "synthetic-mcp-secret"},
             "personal_mcp_automation_bootstrap": {
                 "client_id": "mcp-auto-id.access",
@@ -407,15 +407,13 @@ class GitHub(unittest.TestCase):
             "k3s_api_bootstrap": {"client_id": "k3s-id.access", "client_secret": "synthetic-k3s-secret"},
         }
         credentials = {"client_id": "deploy-id", "client_secret": "deploy-secret", "service_tokens": tokens}
-        stale = {"DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "old-account.access", "PLATFORM_ACCESS_CLIENT_ID": "old"}
+        stale = {"PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": "old-account.access", "PLATFORM_ACCESS_CLIENT_ID": "old"}
         fresh = bootstrap.captured_secrets(credentials, stale, fresh=True)
         self.assertEqual(
             fresh,
             {
                 "PLATFORM_ACCESS_CLIENT_ID": "deploy-id",
                 "PLATFORM_ACCESS_CLIENT_SECRET": "deploy-secret",
-                "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
-                "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
                 "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": "mcp-id.access",
                 "PERSONAL_MCP_AUTOMATION_ACCESS_SERVICE_TOKENS": "mcp-auto-id.access",
                 "K3S_ACCESS_CLIENT_ID": "k3s-id.access",
@@ -425,7 +423,7 @@ class GitHub(unittest.TestCase):
         adopted = bootstrap.captured_secrets(credentials, stale, fresh=False)
         # An adopted account without the transport pair takes it from the apply.
         self.assertEqual(adopted["K3S_ACCESS_CLIENT_SECRET"], "synthetic-k3s-secret")
-        self.assertNotIn("DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID", adopted)
+        self.assertNotIn("PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS", adopted)
         self.assertEqual(adopted["PLATFORM_ACCESS_CLIENT_ID"], "deploy-id")
         with self.assertRaisesRegex(BootstrapError, "PLATFORM_CREDENTIAL_OUTPUT_MISSING"):
             bootstrap.captured_secrets({**credentials, "service_tokens": {}}, {}, fresh=True)
@@ -434,27 +432,14 @@ class GitHub(unittest.TestCase):
         private = {
             "infra_values": {"access_owner_emails": ["owner@example.test"]},
             "github_secrets": fresh,
-            "vps": {"platform_env": {"PLATFORM_OPS_TOKEN": "synthetic-operations-bearer-0001"}},
         }
         scalar = private_input.generated_secrets(private, generate=True)
         specs = cloud_profile.worker_secret_specs(ROOT)
         maps, _ = github_secrets.worker_secret_values(private, scalar, specs)
-        home = json.loads(maps[specs["home"]["github_secret"]])
-        self.assertEqual(
-            {name: home[name] for name in home if name.startswith("PLATFORM_OPS_")},
-            {
-                "PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
-                "PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
-                "PLATFORM_OPS_TOKEN": "synthetic-operations-bearer-0001",
-            },
-        )
         mcp = json.loads(maps[specs["personal-mcp"]["github_secret"]])
         self.assertEqual(mcp["OPS_ACCESS_SERVICE_TOKENS"], "mcp-id.access")
         self.assertEqual(mcp["AUTOMATION_ACCESS_SERVICE_TOKENS"], "mcp-auto-id.access")
         self.assertNotIn("synthetic-codex-secret", json.dumps(maps))
-        private["github_secrets"] = {**fresh, "DASHBOARD_PLATFORM_OPS_TOKEN": "another-operations-bearer-0002"}
-        with self.assertRaisesRegex(BootstrapError, "WORKER_SECRET_CONSUMER_MISMATCH"):
-            private_input.generated_secrets(private, generate=False)
 
     def test_a_service_token_output_carries_its_pair_or_is_refused(self):
         value = {"client_id": "id.access", "client_secret": "synthetic", "app_id": "app", "audience": "aud"}
@@ -726,19 +711,16 @@ class Cloud(unittest.TestCase):
         self.assertIn('app["mail-hero-store"]', imports)
 
     def test_operations_identities_are_managed_ids_and_never_owner_tables(self):
-        """Personal MCP's operations connections and Home's platform operations token, its policy and path application
-        are created by IaC: their ids land in managed_ids (accepted by the public inventory loader), not in the owner
+        """Personal MCP's operations connections are created by IaC: their ids land in managed_ids (accepted by the
+        public inventory loader), not in the owner
         application or policy tables; the connections' audiences are recorded like any other (the generator accepts them
         ahead of the release that takes them). Nothing else an object holds is exported."""
         import cloud_profile
 
         self.assertEqual(inventory.MANAGED_ADDRESSES, cloud_profile.MANAGED_ADDRESSES)
-        platform = {
-            f"cloudflare_zero_trust_access_{kind}.platform_ops" for kind in ("service_token", "policy", "application")
-        }
         ids = {
             address: f"0000{index:04}-0000-4000-8000-000000000000"
-            for index, address in enumerate(sorted({*inventory.OPERATIONS_ADDRESSES, *platform}), start=1)
+            for index, address in enumerate(sorted(inventory.OPERATIONS_ADDRESSES), start=1)
         }
         audiences = {"personal-mcp-ops": "agent-audience", "personal-mcp-ops-owner": "owner-audience"}
         for fresh in (True, False):

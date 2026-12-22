@@ -4,14 +4,12 @@
  * authenticator made in the test (test/passkey-authenticator.ts), with workerd's own WebCrypto verifying. A
  * registration only while the deployment's window is open, every one after the first with a registered passkey's proof
  * unless the deployment's recovery is on; an assertion's single-use proof for its purpose; the refusals as reasons with
- * their closed codes; a removal only with a proof and never of the last passkey; a new VPS operations
- * signing key only with a proof for exactly the key in place (src/platform-ops-key.ts); the CSRF check of every
- * ceremony; and bodies within the owner API's limit. Synthetic values only.
+ * their closed codes; a removal only with a proof and never of the last passkey; the CSRF check of every ceremony; and
+ * bodies within the owner API's limit. Synthetic values only.
  */
 import {
   FinishPasskeyRegistrationResponseSchema,
   PasskeyStatusSchema,
-  PlatformOpsKeySchema,
   RemovePasskeyResponseSchema,
   StartPasskeyAssertionResponseSchema,
   StartPasskeyRegistrationResponseSchema,
@@ -21,7 +19,6 @@ import type {
   FinishPasskeyRegistrationResponse,
   PasskeyPurpose,
   PasskeyStatus,
-  PlatformOpsKey,
   RemovePasskeyResponse,
   StartPasskeyAssertionResponse,
   StartPasskeyRegistrationResponse,
@@ -51,8 +48,6 @@ const PATHS = {
   startAssertion: '/api/v1/passkeyStatus:startPasskeyAssertion',
   verifyAssertion: '/api/v1/passkeyStatus:verifyPasskeyAssertion',
   remove: (name: string) => `/api/v1/${name}:remove`,
-  platformOpsKey: '/api/v1/platformOpsKey',
-  rotate: '/api/v1/platformOpsKey:rotate',
   inbox: '/api/v1/opsInbox',
 } as const;
 /** A synthetic plan option of an item the harness does not have: its approval cannot take a proof now. */
@@ -375,58 +370,6 @@ it('registers without a proof while the deployment’s recovery is on, and lists
     ['registered', 'laptop', null],
     ['proof', 'laptop', 'quota_plan'],
   ]);
-});
-
-it('replaces the VPS operations signing key only with a proof for exactly the key in place, once per request id', async () => {
-  const home = await start();
-  const authenticator = await SyntheticAuthenticator.create();
-  expect((await register(home, authenticator)).status).toBe(200);
-  const first = await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema);
-  const proofFor = async (purpose: PasskeyPurpose): Promise<string> =>
-    (
-      await answer<VerifyPasskeyAssertionResponse>(
-        await assert(home, authenticator, purpose),
-        VerifyPasskeyAssertionResponseSchema,
-      )
-    ).proof.proof;
-  const rotation: PasskeyPurpose = { kind: 'rotate_platform_ops_key', key_id: first.key_id ?? '' };
-  const rotate = (body: object) =>
-    home.post(PATHS.rotate, { request_id: '00000000-0000-4000-8000-00000000000a', ...body });
-
-  // No proof, a proof for another action (spent), the same proof again: the key stays.
-  expect(await refusal(await rotate({}))).toEqual({
-    status: 403,
-    reason: 'PASSKEY_REQUIRED',
-    code: 'passkey_required',
-  });
-  const approval = await proofFor(PLAN);
-  expect(await refusal(await rotate({ proof: approval }))).toEqual({
-    status: 403,
-    reason: 'PASSKEY_REQUIRED',
-    code: 'purpose_mismatch',
-  });
-  expect(await refusal(await rotate({ proof: approval }))).toEqual({
-    status: 403,
-    reason: 'PASSKEY_REQUIRED',
-    code: 'proof_used',
-  });
-  expect(await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema)).toEqual(first);
-
-  // A proof for this key: a new pair, made with workerd's WebCrypto; the request again answers it and rotates nothing.
-  const proof = await proofFor(rotation);
-  const second = await answer<PlatformOpsKey>(await rotate({ proof }), PlatformOpsKeySchema);
-  expect(second.key_id).toMatch(/^home_[0-9a-f]{12}$/);
-  expect(second.key_id).not.toBe(first.key_id);
-  expect(second.public_key).not.toBe(first.public_key);
-  expect(await answer<PlatformOpsKey>(await rotate({ proof }), PlatformOpsKeySchema)).toEqual(second);
-  expect(await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema)).toEqual(second);
-  // A page that still shows the first key starts no proof: none could replace anything.
-  expect(await refusal(await home.post(PATHS.startAssertion, { purpose: rotation }))).toEqual({
-    status: 400,
-    reason: 'PASSKEY_PRECONDITION',
-    code: 'purpose_closed',
-  });
-  expect(await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema)).toEqual(second);
 });
 
 it('checks Origin and the CSRF header on every ceremony before reading its body', async () => {

@@ -8,7 +8,8 @@
     {"path": "codex/inference/v1/", "package": "codex.inference.v1", "since": "2026-10-27", "reason": "all inference callers and the VPS executor use modelrouter.inference.v1; the old run/check endpoints have no consumer"},
     {"path": "codex/monitor/v1/", "package": "codex.monitor.v1", "since": "2026-10-27", "reason": "the Model Router's request records are the one Codex usage ledger; the gateway, Platform, Fleet and Home stopped producing and reading the telemetry"},
     {"path": "brief/ui/v1/", "package": "brief.ui.v1", "since": "2026-10-28", "reason": "the app that served it was removed"},
-    {"path": "traces/query/v1/", "package": "traces.query.v1", "since": "2026-12-22", "reason": "replaced by traces.query.v2 (counts of the whole year, pages over any stretch of time) hours after its first release; Home is its only caller and moves with the store"}
+    {"path": "traces/query/v1/", "package": "traces.query.v1", "since": "2026-12-22", "reason": "replaced by traces.query.v2 (counts of the whole year, pages over any stretch of time) hours after its first release; Home is its only caller and moves with the store"},
+    {"path": "platform/ops/v1/", "package": "platform.ops.v1", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
   ],
   "files": [
     {"path": "todofy/ui/v1/plus_service.proto", "since": "2026-10-21", "reason": "Todofy's Mail entry (todofy.mail.v1) and Tasks (tasks.ui.v1: ConvertMailItem, the mail categories, the weekly review) replaced PlusService; no Worker serves or calls it"},
@@ -48,7 +49,8 @@
     {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_CONVERGE_IN_PROGRESS", "number": 14, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
     {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_CONVERGE_DISABLED", "number": 15, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
     {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_CONVERGE_CONFLICT", "number": 16, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
-    {"enum": "newsletter.ui.v1.Dependency.Kind", "name": "KIND_NOTION_BACKUP", "number": 5, "since": "2026-12-22", "reason": "KIND_NOTES_ARCHIVE replaced it"}
+    {"enum": "newsletter.ui.v1.Dependency.Kind", "name": "KIND_NOTION_BACKUP", "number": 5, "since": "2026-12-22", "reason": "KIND_NOTES_ARCHIVE replaced it"},
+    {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY", "number": 6, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
   ],
   "fields": [
     {"field": "watch.ui.v1.WatchEvent.change", "number": 4, "since": "2026-10-27", "reason": "set only on the retired rule confirmations"},
@@ -76,7 +78,9 @@
     {"field": "newsletter.ui.v1.ListRunsResponse.month", "number": 3, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
     {"field": "newsletter.ui.v1.ListRunsResponse.earlier_month", "number": 4, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
     {"field": "newsletter.ui.v1.ListRunsResponse.later_month", "number": 5, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
-    {"field": "newsletter.ui.v1.SummarizeModelUsageRequest.day_count", "number": 1, "since": "2026-12-22", "reason": "first_issue_date and last_issue_date replaced it"}
+    {"field": "newsletter.ui.v1.SummarizeModelUsageRequest.day_count", "number": 1, "since": "2026-12-22", "reason": "first_issue_date and last_issue_date replaced it"},
+    {"field": "dashboard.ui.v1.PasskeyPurpose.key_id", "number": 9, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"field": "platform.runtime.v1.NodeStatus.ops_channel", "number": 8, "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -129,7 +133,9 @@
     {"service": "platform.runtime.v1.RuntimeService", "name": "ReconcileRelease", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
     {"service": "platform.runtime.v1.RuntimeService", "name": "SetHostIntent", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
     {"service": "platform.runtime.v1.RuntimeService", "name": "StartHostConverge", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
-    {"service": "newsletter.ui.v1.NewsletterUiService", "name": "GetBackupStatus", "since": "2026-12-22", "reason": "GetArchiveStatus replaced it"}
+    {"service": "newsletter.ui.v1.NewsletterUiService", "name": "GetBackupStatus", "since": "2026-12-22", "reason": "GetArchiveStatus replaced it"},
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "GetPlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "RotatePlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
   ],
   "messages": [
     {"message": "todofy.ui.v1.IssueExtensionConnectionRequest", "since": "2026-10-18", "reason": "used only by a retired PlusService method"},
@@ -237,6 +243,9 @@
     {"message": "fleet.telemetry.v1.HostArmStatus", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
     {"message": "fleet.telemetry.v1.HostArmRefusal", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
     {"message": "fleet.telemetry.v1.HostArmRefusalItem", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
-    {"message": "newsletter.ui.v1.GetBackupStatusRequest", "since": "2026-12-22", "reason": "the input of the retired GetBackupStatus"}
+    {"message": "newsletter.ui.v1.GetBackupStatusRequest", "since": "2026-12-22", "reason": "the input of the retired GetBackupStatus"},
+    {"message": "dashboard.ui.v1.PlatformOpsKey", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"message": "dashboard.ui.v1.GetPlatformOpsKeyRequest", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"message": "dashboard.ui.v1.RotatePlatformOpsKeyRequest", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
   ]
 }
