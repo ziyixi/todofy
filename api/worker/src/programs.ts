@@ -11,7 +11,7 @@ import { DirectorySchema } from '@ziyixi/proto/api/ui/v1/program_pb';
 import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
-import { perform } from './call.ts';
+import { perform, refuseCaller } from './call.ts';
 import { appNamed, methodAt } from './catalog.ts';
 import { directory } from './directory.ts';
 import { apiState, type Env } from './env.ts';
@@ -28,10 +28,6 @@ const OPENAPI = /^\/openapi\/([a-z0-9-]+)\.json$/;
 
 async function callerIn({ request }: Context): Promise<Caller> {
   return (await callerOf(request)) ?? refuseCaller();
-}
-
-function refuseCaller(): never {
-  throw apiError('UNAUTHORIZED', { headers: { 'www-authenticate': 'Bearer' } });
 }
 
 async function grantOf(context: Context): Promise<StoredGrant> {

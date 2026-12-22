@@ -24,6 +24,7 @@ worker_sources(
         "//proto/api/ui/v1:ts",
         "//proto/common/backup/v1:ts",
         "//proto/common/effect/v1:ts",
+        "//proto/ts:http-client",
         "//proto/ts:http-path",
     ],
     deps = [":programs-catalog"],

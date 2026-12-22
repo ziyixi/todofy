@@ -36,7 +36,7 @@ describe('the page', () => {
     expect(await screen.findByText('pcloud_invented')).toBeVisible();
     expect(seen).toMatchObject([
       {
-        call: 'POST /api/v1/programs',
+        call: expect.stringMatching(/^POST \/api\/v1\/programs\?request_id=/) as string,
         body: {
           title: '小程序',
           grant: { change_apps: ['links'], methods: ['invented.ui.v1.Service.DeleteLetter'] },

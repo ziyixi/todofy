@@ -5,10 +5,13 @@ import { CATALOG } from './catalog.ts';
 import { refusalOf, type StoredGrant } from './grants.ts';
 import { CHANGES_PER_MINUTE, READS_PER_MINUTE } from './limits.ts';
 
-/** A comment's first sentence, without the references the proto's reader follows. */
+const SUMMARY_MAX = 200;
+
+/** A comment's first sentence, without the references the proto's reader follows; a long one is cut. */
 export function summaryOf(description: string): string {
   const [first = ''] = description.split(/(?<=[^.]\.)\s|\n\n/, 1);
-  return first.replace(/\s*\(AIP-\d+(?:, AIP-\d+)*\)/g, '').replace(/\s+/g, ' ');
+  const sentence = first.replace(/\s*\(AIP-\d+(?:, AIP-\d+)*\)/g, '').replace(/\s+/g, ' ');
+  return sentence.length <= SUMMARY_MAX ? sentence : `${sentence.slice(0, SUMMARY_MAX).replace(/\W*\w*$/, '')}…`;
 }
 
 /** Every method, those only the page has included; with a grant, what it opens. */

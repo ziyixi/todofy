@@ -75,9 +75,11 @@ const NUMBER_PARAMETER: Json = {
 export function inputOf(schemas: Schemas, method: Method): { readonly parameters: Json[]; readonly body?: Schema } {
   const template = parseTemplate(method.path);
   const request = schemas[method.request] ?? {};
-  const inPath = new Set(template.variables.map(({ fieldPath }) => fieldPath[0] ?? ''));
+  const elsewhere = new Set(template.variables.map(({ fieldPath }) => fieldPath[0] ?? ''));
+  // The call's number stands for it (call.ts).
+  if (method.takesRequestId) elsewhere.add('request_id');
   const whole = method.body === '*';
-  const rest = without(request, whole ? inPath : new Set([...inPath, method.body]));
+  const rest = without(request, whole ? elsewhere : new Set([...elsewhere, method.body]));
   const path = pathOf(template).parameters.map((name): Json => ({
     name,
     in: 'path',

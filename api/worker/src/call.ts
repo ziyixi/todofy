@@ -30,10 +30,16 @@ export interface ProgramCall extends Found {
   readonly number: string | null;
 }
 
+/** No program: no key, one that is wrong or was changed, or a program that is stopped or gone. All sound the same. */
+export function refuseCaller(): never {
+  throw apiError('UNAUTHORIZED', { headers: { 'www-authenticate': 'Bearer' } });
+}
+
 /** The refusal an admission means, as an error. */
-export function refused({ refused: reason, retryAfterSeconds }: Refused): never {
+function refuse({ refused, retryAfterSeconds }: Refused): never {
+  if (refused === 'UNAUTHORIZED') refuseCaller();
   throw apiError(
-    reason,
+    refused,
     retryAfterSeconds === undefined ? {} : { headers: { 'retry-after': String(retryAfterSeconds) } },
   );
 }
@@ -117,7 +123,7 @@ export async function perform(env: Env, call: ProgramCall): Promise<Response> {
   const numbered =
     changes && number !== null && NUMBER.test(number) ? { key: number, fingerprint: await fingerprintOf(call) } : null;
   const admission = await apiState(env).admit({ caller, method: method.method, numbered });
-  if ('refused' in admission) refused(admission);
+  if ('refused' in admission) refuse(admission);
   if ('replay' in admission) {
     const { status, type, body } = admission.replay;
     return new Response(body, { status, headers: { 'content-type': type, 'idempotency-replayed': 'true' } });

@@ -2,4 +2,11 @@ load("//tools/service-kit:worker.bzl", "worker_faults")
 
 package(default_visibility = ["//api:__subpackages__"])
 
-worker_faults()
+worker_faults(
+    protos = [
+        "//proto/api/ui/v1:ts",
+        "//proto/common/backup/v1:ts",
+    ],
+    vps = True,
+    web = "//api/web:bundle",
+)
