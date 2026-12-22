@@ -141,8 +141,8 @@ export function serviceRows(overview: Overview): RecordGroup {
   };
 }
 
-/** What a run or the last days called outside the engine, one line each. */
-export function interfaceRows(dependencies: readonly Dependency[], title: string): RecordGroup {
+/** What a run or the last days called outside the engine, one line each; `codes` where there is room for the errors'. */
+export function interfaceRows(dependencies: readonly Dependency[], title: string, codes: boolean): RecordGroup {
   return {
     title,
     rows: dependencies.map((item) => {
@@ -152,7 +152,7 @@ export function interfaceRows(dependencies: readonly Dependency[], title: string
         id: item.kind ?? '',
         name: dependency(item.kind).name,
         state: stateOf(word.tone),
-        text: `${failed}${item.error_code ? `（${item.error_code}）` : ''}`,
+        text: `${failed}${codes && item.error_code ? `（${item.error_code}）` : ''}`,
         figures: [
           item.call_count ? `${count(item.call_count)} 次` : '',
           item.last_call_time ? time(item.last_call_time) : '',

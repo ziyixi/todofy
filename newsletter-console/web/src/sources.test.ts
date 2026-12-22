@@ -72,9 +72,7 @@ describe('the page about all of them', () => {
   it('names the sources the newest run could not read; one that is switched off is not one of them', () => {
     const open = vi.fn();
     const [group] = failedSources(catalog, open);
-    expect(group?.rows.map(({ name, text }) => [name, text])).toEqual([
-      ['Synthetic World Wire', '无法访问（http_error）'],
-    ]);
+    expect(group?.rows.map(({ name, text }) => [name, text])).toEqual([['Synthetic World Wire', '无法访问']]);
     group?.rows[0]?.pick?.();
     expect(open).toHaveBeenCalledWith(source('synthetic-world-feed'));
     expect(failedSources({ sources: [source('synthetic-arxiv')] }, open)).toEqual([]);

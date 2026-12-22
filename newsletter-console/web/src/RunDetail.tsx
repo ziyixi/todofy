@@ -209,7 +209,7 @@ function Interfaces({ run }: { run: Run }) {
       {called.length === 0 ? (
         <p className="muted">没有留下记录。</p>
       ) : (
-        <Records label="外部接口" figures={['调用', '最近一次']} groups={[interfaceRows(called, '这次运行')]} />
+        <Records label="外部接口" figures={['调用', '最近一次']} groups={[interfaceRows(called, '这次运行', true)]} />
       )}
     </section>
   );
