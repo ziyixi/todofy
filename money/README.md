@@ -30,7 +30,7 @@ Older history comes once from the owner's export file, on the page.
 | `worker/test/` | Node tests of the rules, and `runtime/`: the built Worker and its object in workerd |
 | `web/src/model/` | What the page computes: the ledger's rows, savings, the flow, the comparison, net worth, the export file |
 | `web/src/charts/` | The drawings only this app has: the month strip, columns around zero, the bridge, the two halves, one dot a payment |
-| `web/src/` | The page: `App.tsx`, a file a panel, `Details.tsx` (the windows behind every mark), `Import.tsx`; `test/sample.ts` is the invented ledger |
+| `web/src/` | The page: `App.tsx`, a file a panel, `Details.tsx` (the windows behind every mark, made of `parts.tsx`), `Import.tsx`; `test/sample.ts` is the invented ledger |
 | `deploy/` | The deploy variables' guard and the bundle size check |
 
 ## Checks

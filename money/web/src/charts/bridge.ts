@@ -17,8 +17,10 @@ export interface BridgeOptions {
   readonly steps: readonly BridgeStep[];
 }
 
-const ROW = 26;
-const HALF = 6;
+/** The rows share this height, but none is too low to read; under a finger they are as high as the finger needs. */
+const HEIGHT = 190;
+const [LOWEST, HIGHEST, TOUCHED] = [17, 26, 28];
+const HALF = 5;
 const NAMES = 92;
 
 interface Placed extends BridgeStep {
@@ -43,74 +45,92 @@ function arrow(from: number, to: number, middle: number): string {
   return `M${from},${top}H${neck}L${to},${middle}L${neck},${bottom}H${from}Z`;
 }
 
-const middleOf = (row: number) => row * ROW + ROW / 2;
-
-type Scale = ScaleLinear<number, number>;
-
-function endRow(frame: Frame, svg: SVGSVGElement, x: Scale, row: number, end: BridgeOptions['from']): void {
-  const middle = middleOf(row);
-  draw(svg, 'text', { x: 0, y: middle + 4, class: 'pc-chart-strong' }, end.name);
-  draw(svg, 'line', { x1: x(end.cents), x2: x(end.cents), y1: middle - 8, y2: middle + 8, class: 'bridge-end' });
-  draw(svg, 'text', { x: frame.width, y: middle + 4, 'text-anchor': 'end', class: 'pc-chart-strong' }, usd(end.cents));
+function rowHeight(rows: number): number {
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return TOUCHED;
+  return Math.max(LOWEST, Math.min(HIGHEST, Math.floor(HEIGHT / rows)));
 }
 
-function stepRow(frame: Frame, svg: SVGSVGElement, x: Scale, row: number, step: Placed): void {
-  const middle = middleOf(row);
+/** Where the rows of one painting stand. */
+interface Rows {
+  readonly frame: Frame;
+  readonly svg: SVGSVGElement;
+  readonly x: ScaleLinear<number, number>;
+  readonly high: number;
+  /** How wide the names are. */
+  readonly names: number;
+  readonly middle: (row: number) => number;
+}
+
+function endRow({ frame, svg, x, middle }: Rows, row: number, end: BridgeOptions['from']): void {
+  const y = middle(row);
+  const at = x(end.cents);
+  draw(svg, 'text', { x: 0, y: y + 4, class: 'pc-chart-strong' }, end.name);
+  draw(svg, 'line', { x1: at, x2: at, y1: y - HALF - 1, y2: y + HALF + 1, class: 'bridge-end' });
+  draw(svg, 'text', { x: frame.width, y: y + 4, 'text-anchor': 'end', class: 'pc-chart-strong' }, usd(end.cents));
+}
+
+function stepRow({ frame, svg, x, high, names, middle }: Rows, row: number, step: Placed): void {
+  const y = middle(row);
   const group = draw(svg, 'g', { class: 'bridge-step' });
   draw(group, 'rect', {
     class: 'pc-chart-hit',
     x: -6,
-    y: middle - ROW / 2 + 1,
+    y: y - high / 2,
     width: frame.width + 12,
-    height: ROW - 2,
+    height: high,
     rx: 6,
   });
-  rowName(group, step.name, middle + 4, NAMES - 8);
+  rowName(group, step.name, y + 4, names - 8);
   draw(group, 'path', {
-    d: arrow(x(step.start), x(step.end), middle),
+    d: arrow(x(step.start), x(step.end), y),
     fill: ink(step.colour),
     'stroke-linejoin': 'round',
   });
-  draw(
-    group,
-    'text',
-    { x: frame.width, y: middle + 4, 'text-anchor': 'end', class: 'bridge-value' },
-    change(step.cents),
-  );
+  const value = change(step.cents);
+  draw(group, 'text', { x: frame.width, y: y + 4, 'text-anchor': 'end', class: 'bridge-value' }, value);
   frame.marks.add(group, {
     tip: { title: step.name, rows: [{ name: step.cents > 0 ? '多花' : '少花', value: usd(Math.abs(step.cents)) }] },
+    // What the row shows, so that saying it finds it.
+    label: `${step.name}，${value}`,
     at: [0, row],
     pick: step.pick,
   });
 }
 
+/** The thin line from the end of a row down to the start of the next one. */
+function join({ svg, middle }: Rows, row: number, at: number): void {
+  const [y1, y2] = [middle(row) + HALF + 1, middle(row + 1) - HALF - 1];
+  draw(svg, 'line', { x1: at, x2: at, y1, y2, class: 'bridge-join' });
+}
+
 export function bridge({ label, from, to, steps }: BridgeOptions): Drawing {
   const placed = place(from.cents, steps);
+  const ends = [from.cents, to.cents];
   return {
     label,
     paint: (frame) => {
-      const all = [from.cents, to.cents, ...placed.map((step) => step.end)];
+      const all = [...ends, ...placed.map((step) => step.end)];
       const [least, most] = [Math.min(...all), Math.max(...all)];
       const air = (most - least) * 0.06 || 1;
-      const values = Math.max(...[from.cents, to.cents].map((cents) => textWidth(usd(cents)))) + 14;
-      const x = scaleLinear([least - air, most + air], [NAMES, frame.width - values]);
-      const svg = frame.svg((steps.length + 2) * ROW);
-      endRow(frame, svg, x, 0, from);
+      const values = Math.max(...ends.map((cents) => textWidth(usd(cents)))) + 14;
+      const names = Math.min(NAMES, Math.max(...[from, to, ...steps].map(({ name }) => textWidth(name))) + 14);
+      const count = steps.length + 2;
+      const high = rowHeight(count);
+      const rows: Rows = {
+        frame,
+        svg: frame.svg(count * high),
+        x: scaleLinear([least - air, most + air], [names, frame.width - values]),
+        high,
+        names,
+        middle: (row) => (row + 0.5) * high,
+      };
+      endRow(rows, 0, from);
       placed.forEach((step, index) => {
-        const at = x(step.start);
-        draw(svg, 'line', {
-          x1: at,
-          x2: at,
-          y1: middleOf(index) + 7,
-          y2: middleOf(index + 1) - 7,
-          class: 'bridge-join',
-        });
-        stepRow(frame, svg, x, index + 1, step);
+        join(rows, index, rows.x(step.start));
+        stepRow(rows, index + 1, step);
       });
-      const last = x(placed.at(-1)?.end ?? from.cents);
-      const end = steps.length + 1;
-      draw(svg, 'line', { x1: last, x2: last, y1: middleOf(end - 1) + 7, y2: middleOf(end) - 8, class: 'bridge-join' });
-      endRow(frame, svg, x, end, to);
+      join(rows, steps.length, rows.x(placed.at(-1)?.end ?? from.cents));
+      endRow(rows, steps.length + 1, to);
     },
   };
 }

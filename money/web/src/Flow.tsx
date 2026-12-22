@@ -1,4 +1,4 @@
-/** The first chart: where the money of the chosen months came from and went, with the months under it. */
+/** The large chart: where the money of the chosen months came from and went. */
 import { flow, type Drawing } from '@ziyixi/ui-charts';
 import { Chart, Panel } from '@ziyixi/ui-charts/react';
 import { Button, Segmented } from '@ziyixi/ui-kit';
@@ -8,28 +8,15 @@ import { inRange } from './model/book.ts';
 import { flowGraph, type Graph, type Grouping } from './model/flow.ts';
 import { monthOf, sameRange, yearOf, type MonthRange } from './model/months.ts';
 import type { Open } from './model/views.ts';
-import { chosenName, type Page } from './page.ts';
-import { Strip } from './Strip.tsx';
+import { chosenName, monthsOf, type Page } from './page.ts';
 
 /** Narrower than this, the parts of a category are left to its window. */
 const NARROW = 640;
-const STOP_ROOM = 25;
+/** With the row of small charts under it, the page fits a laptop's screen. */
+const HEIGHT = 388;
 const PLAY_MS = 1500;
 
-/** How many stops the fullest column has. */
-function crowdOf({ stops }: Graph): number {
-  const columns = new Map<number, number>();
-  for (const { column } of stops) columns.set(column, (columns.get(column) ?? 0) + 1);
-  return Math.max(0, ...columns.values());
-}
-
-interface GraphStyle {
-  readonly months: number;
-  readonly height: number;
-  readonly open: Open;
-}
-
-function graphDrawing(graph: Graph, { months, height, open }: GraphStyle): Drawing {
+function graphDrawing(graph: Graph, months: number, open: Open): Drawing {
   const into = new Map<string, number>();
   const out = new Map<string, number>();
   for (const { from, to, value } of graph.links) {
@@ -48,7 +35,7 @@ function graphDrawing(graph: Graph, { months, height, open }: GraphStyle): Drawi
       return { ...stop, text: usd(cents), rows };
     }),
     links: graph.links.map((link) => ({ ...link, text: usd(link.value) })),
-    height,
+    height: HEIGHT,
     minWidth: 0,
     moving: true,
     pickStop: pick,
@@ -56,21 +43,15 @@ function graphDrawing(graph: Graph, { months, height, open }: GraphStyle): Drawi
   });
 }
 
-/** The graph for a wide and for a narrow place. As high as the whole strip's needs: the strip under it stays put. */
+/** The graph for a wide and for a narrow place. */
 function useFlow(page: Page, by: Grouping, open: Open): Drawing {
-  const { book, moves, window, chosen } = page;
-  const crowd = useMemo(() => crowdOf(flowGraph(book, { range: window, moves, by })), [book, moves, window, by]);
+  const { book, moves, chosen } = page;
+  const months = monthsOf(page);
   return useMemo(() => {
-    const months = chosen.to - chosen.from + 1;
-    const wide = graphDrawing(flowGraph(book, { range: chosen, moves, by }), {
-      months,
-      height: Math.max(340, crowd * STOP_ROOM),
-      open,
-    });
-    const short = flowGraph(book, { range: chosen, moves, by, short: true });
-    const narrow = graphDrawing(short, { months, height: 420, open });
+    const wide = graphDrawing(flowGraph(book, { range: chosen, moves, by }), months, open);
+    const narrow = graphDrawing(flowGraph(book, { range: chosen, moves, by, short: true }), months, open);
     return { ...wide, paint: (frame) => (frame.width < NARROW && by === 'category' ? narrow : wide).paint(frame) };
-  }, [book, moves, chosen, by, open, crowd]);
+  }, [book, moves, chosen, months, by, open]);
 }
 
 interface Preset {
@@ -119,12 +100,9 @@ export interface FlowPanelProps {
   readonly page: Page;
   readonly choose: (range: MonthRange) => void;
   readonly open: Open;
-  /** Moves the strip a year back or on; null where there is nothing more. */
-  readonly earlier: (() => void) | null;
-  readonly later: (() => void) | null;
 }
 
-export function FlowPanel({ page, choose, open, earlier, later }: FlowPanelProps) {
+export function FlowPanel({ page, choose, open }: FlowPanelProps) {
   const [by, setBy] = useState<Grouping>('category');
   const drawing = useFlow(page, by, open);
   const [playing, toggle] = usePlay(page, choose);
@@ -133,7 +111,7 @@ export function FlowPanel({ page, choose, open, earlier, later }: FlowPanelProps
   return (
     <Panel
       title={`${chosenName(page)}，钱从哪来、去了哪`}
-      note="下面每个月左边是收入，右边是花掉的；拖一段月份就换时间，点任何一块看明细"
+      note="点任何一块看明细"
       aside={
         <div className="controls">
           <Segmented
@@ -157,17 +135,6 @@ export function FlowPanel({ page, choose, open, earlier, later }: FlowPanelProps
     >
       {inRange(page.book.rows, page.chosen).length === 0 ? <p className="quiet">这段时间没有账</p> : null}
       <Chart drawing={drawing} />
-      <Strip page={page} choose={choose} />
-      {earlier === null && later === null ? null : (
-        <div className="years">
-          <Button size="s" kind="quiet" disabled={earlier === null} onClick={() => earlier?.()}>
-            ‹ 再早一年
-          </Button>
-          <Button size="s" kind="quiet" disabled={later === null} onClick={() => later?.()}>
-            晚一年 ›
-          </Button>
-        </div>
-      )}
     </Panel>
   );
 }

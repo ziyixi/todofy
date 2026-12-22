@@ -1,5 +1,6 @@
 /** The months to choose from: a click takes one, a drag takes a stretch, and everything on the page follows. */
-import { Chart } from '@ziyixi/ui-charts/react';
+import { Chart, Panel } from '@ziyixi/ui-charts/react';
+import { Button } from '@ziyixi/ui-kit';
 import { useMemo, useRef, type PointerEvent } from 'react';
 import { monthAt, strip, type StripMonth } from './charts/strip.ts';
 import { colourOf, income, spending, total } from './model/book.ts';
@@ -28,7 +29,7 @@ function useMonths({ book, window }: Page): StripMonth[] {
   );
 }
 
-export function Strip({ page, choose }: { page: Page; choose: (range: MonthRange) => void }) {
+function Strip({ page, choose }: { page: Page; choose: (range: MonthRange) => void }) {
   const months = useMonths(page);
   const { window, chosen } = page;
   const drawing = useMemo(
@@ -63,5 +64,38 @@ export function Strip({ page, choose }: { page: Page; choose: (range: MonthRange
     >
       <Chart drawing={drawing} />
     </div>
+  );
+}
+
+export interface MonthsPanelProps {
+  readonly page: Page;
+  readonly choose: (range: MonthRange) => void;
+  /** Moves the strip a year back or on; null where there is nothing more. */
+  readonly earlier: (() => void) | null;
+  readonly later: (() => void) | null;
+  readonly span: number;
+}
+
+export function MonthsPanel({ page, choose, earlier, later, span }: MonthsPanelProps) {
+  return (
+    <Panel
+      title="每个月的收支"
+      span={span}
+      aside={
+        earlier === null && later === null ? undefined : (
+          <div className="years">
+            <Button size="s" kind="quiet" disabled={earlier === null} onClick={() => earlier?.()}>
+              ‹ 早一年
+            </Button>
+            <Button size="s" kind="quiet" disabled={later === null} onClick={() => later?.()}>
+              晚一年 ›
+            </Button>
+          </div>
+        )
+      }
+    >
+      <p className="note">左边收入，右边花掉。点一个月或拖一段，整页跟着换</p>
+      <Strip page={page} choose={choose} />
+    </Panel>
   );
 }

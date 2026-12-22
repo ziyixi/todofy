@@ -4,7 +4,9 @@ import { ErrorCode } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import type { Ledger } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import { timestampDate } from '@ziyixi/proto/protobuf/wkt';
 import type { Step } from '@ziyixi/ui-charts';
-import { Steps } from '@ziyixi/ui-charts/react';
+import { Detail, Steps } from '@ziyixi/ui-charts/react';
+import { LinkButton } from '@ziyixi/ui-kit';
+import { useState } from 'react';
 import { longDay, when } from './format.ts';
 import type { Book } from './model/book.ts';
 
@@ -28,21 +30,21 @@ function check({ refusal, feedTime }: Ledger, now: Date): Step {
   if (refusal === undefined)
     return feedTime === undefined
       ? { name: '对账', text: '等第一次收账', state: 'idle' }
-      : { name: '对账', text: '和来源的合计一致' };
+      : { name: '对账', text: '和来源一致' };
   const time = refusal.refuseTime === undefined ? '' : when(timestampDate(refusal.refuseTime), now);
   return { name: '对账', text: `${REFUSALS[refusal.code] ?? '没有通过'}，${time}没收`, state: 'warn' };
 }
 
 function days({ startDay, missingRanges }: Ledger): Step {
   const last = missingRanges.at(-1);
-  if (last === undefined) return { name: '日期', text: `从 ${longDay(startDay)} 起没有缺` };
+  if (last === undefined) return { name: '日期', text: `${longDay(startDay)} 起不缺` };
   const more = missingRanges.length > 1 ? `等 ${missingRanges.length} 段` : '';
   return { name: '日期', text: `缺 ${longDay(last.startDay)} 到 ${longDay(last.endDay)}${more}`, state: 'warn' };
 }
 
 function sorted({ unsorted, excluded }: Book): Step {
   if (unsorted > 0) return { name: '归类', text: `${unsorted} 笔没有分类`, state: 'warn' };
-  return { name: '归类', text: excluded === 0 ? '每一笔都有类别' : `都有类别，${excluded} 笔按来源不计入` };
+  return { name: '归类', text: excluded === 0 ? '都有类别' : `${excluded} 笔不计入` };
 }
 
 function backup(status: BackupStatus | undefined, now: Date): Step {
@@ -60,11 +62,34 @@ export interface IntakeProps {
   readonly now: Date;
 }
 
+/** One line at the end of the page's facts: in order, or what is not; a click shows the way of the ledger. */
 export function Intake({ ledger, book, backups, now }: IntakeProps) {
+  const [open, setOpen] = useState(false);
+  const came = handOver(ledger, now);
+  const steps = [came, check(ledger, now), days(ledger), sorted(book), backup(backups, now)];
+  const wrong = steps.filter((step) => step.state === 'warn');
+  const first = wrong[0];
+  const state = first?.state ?? came.state ?? 'ok';
   return (
-    <Steps
-      label="账是怎么进来的"
-      items={[handOver(ledger, now), check(ledger, now), days(ledger), sorted(book), backup(backups, now)]}
-    />
+    <>
+      <LinkButton className="intake" onClick={() => setOpen(true)}>
+        <i className="pc-state" data-state={state} />
+        {first === undefined ? `${came.text}${state === 'ok' ? '，对上了' : ''}` : `${first.name}：${first.text}`}
+      </LinkButton>
+      {open ? (
+        <Detail title="账是怎么进来的" onClose={() => setOpen(false)}>
+          <Steps label="账是怎么进来的" items={steps} />
+          {wrong.map(({ name, text }) => (
+            <p key={name} className="problem">
+              {name}：{text}
+            </p>
+          ))}
+          <p className="quiet">
+            助理每天读一次
+            Copilot，把那几天的账和净资产交到这里。笔数、收入和花费都和来源的合计对上才收；对不上就整份不收，原来的账不动。来源里标成不计入的，这里也不算进总数。
+          </p>
+        </Detail>
+      ) : null}
+    </>
   );
 }

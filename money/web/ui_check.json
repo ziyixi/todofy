@@ -13,9 +13,9 @@
       "status": 200,
       "body": {
         "name": "ledger",
-        "start_day": "2025-09-01",
+        "start_day": "2025-01-01",
         "end_day": "2026-12-21",
-        "transaction_count": 110,
+        "transaction_count": 238,
         "feed_time": "2026-12-21T16:21:30Z"
       }
     },
@@ -23,6 +23,494 @@
       "status": 200,
       "body": {
         "transactions": [
+          {
+            "day": "2025-01-01",
+            "merchant": "公寓房租",
+            "amount_cents": 225000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-01-07",
+            "merchant": "服装店",
+            "amount_cents": 15550,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-01-11",
+            "merchant": "周末仓储店",
+            "amount_cents": 31421,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-01-15",
+            "merchant": "公司工资",
+            "amount_cents": -652000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-01-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-01-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-01-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-01-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-02-01",
+            "merchant": "公寓房租",
+            "amount_cents": 225000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-02-03",
+            "merchant": "亚洲超市",
+            "amount_cents": 20601,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-02-10",
+            "merchant": "周末仓储店",
+            "amount_cents": 23720,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-02-15",
+            "merchant": "公司工资",
+            "amount_cents": -652000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-02-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-02-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-02-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-02-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-03-01",
+            "merchant": "公寓房租",
+            "amount_cents": 225000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-03-15",
+            "merchant": "公司工资",
+            "amount_cents": -652000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-03-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 260000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-03-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-03-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 90000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-03-20",
+            "merchant": "年度奖金",
+            "amount_cents": -460000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-03-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-03-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-04-01",
+            "merchant": "公寓房租",
+            "amount_cents": 225000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-04-02",
+            "merchant": "街角超市",
+            "amount_cents": 33276,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-04-15",
+            "merchant": "公司工资",
+            "amount_cents": -652000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-04-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-04-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-04-22",
+            "merchant": "退税",
+            "amount_cents": -118000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-04-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-04-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-05-01",
+            "merchant": "公寓房租",
+            "amount_cents": 225000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-05-05",
+            "merchant": "街角超市",
+            "amount_cents": 48702,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-05-08",
+            "merchant": "平板店",
+            "amount_cents": 62000,
+            "kind": "spending",
+            "category": "数码",
+            "parent_category": "买东西",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2025-05-15",
+            "merchant": "公司工资",
+            "amount_cents": -652000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-05-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-05-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-05-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-05-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-06-01",
+            "merchant": "公寓房租",
+            "amount_cents": 225000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-06-03",
+            "merchant": "航空公司",
+            "amount_cents": 54000,
+            "kind": "spending",
+            "category": "机票",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2025-06-15",
+            "merchant": "公司工资",
+            "amount_cents": -652000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-06-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-06-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-06-21",
+            "merchant": "湖边旅馆",
+            "amount_cents": 91000,
+            "kind": "spending",
+            "category": "住宿",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2025-06-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-06-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-07-01",
+            "merchant": "公寓房租",
+            "amount_cents": 225000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-07-12",
+            "merchant": "街角超市",
+            "amount_cents": 34946,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-07-15",
+            "merchant": "公司工资",
+            "amount_cents": -652000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-07-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-07-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-07-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-07-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-07-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-08-01",
+            "merchant": "公寓房租",
+            "amount_cents": 225000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-08-05",
+            "merchant": "街角超市",
+            "amount_cents": 33917,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-08-05",
+            "merchant": "日用杂货店",
+            "amount_cents": 19967,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-08-15",
+            "merchant": "公司工资",
+            "amount_cents": -652000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-08-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-08-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-08-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-08-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
           {
             "day": "2025-09-01",
             "merchant": "公寓房租",
@@ -477,6 +965,496 @@
             "amount_cents": 180000,
             "kind": "transfer",
             "account": "活期账户"
+          },
+          {
+            "day": "2026-01-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-01-03",
+            "merchant": "寿司吧",
+            "amount_cents": 15121,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-01-06",
+            "merchant": "街角超市",
+            "amount_cents": 25182,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-01-15",
+            "merchant": "公司工资",
+            "amount_cents": -684000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-01-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-01-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-01-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-01-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-02-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-02-14",
+            "merchant": "山里民宿",
+            "amount_cents": 26000,
+            "kind": "spending",
+            "category": "住宿",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-02-15",
+            "merchant": "公司工资",
+            "amount_cents": -684000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-02-15",
+            "merchant": "亚洲超市",
+            "amount_cents": 20663,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-02-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-02-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-02-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-02-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-03-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-03-15",
+            "merchant": "公司工资",
+            "amount_cents": -684000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-03-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 260000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-03-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 90000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-03-20",
+            "merchant": "年度奖金",
+            "amount_cents": -520000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-03-24",
+            "merchant": "电脑店",
+            "amount_cents": 149900,
+            "kind": "spending",
+            "category": "数码",
+            "parent_category": "买东西",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-03-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-03-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-04-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-04-02",
+            "merchant": "航空公司",
+            "amount_cents": 62000,
+            "kind": "spending",
+            "category": "机票",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-04-15",
+            "merchant": "公司工资",
+            "amount_cents": -684000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-04-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-04-17",
+            "merchant": "海边旅馆",
+            "amount_cents": 78000,
+            "kind": "spending",
+            "category": "住宿",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-04-22",
+            "merchant": "退税",
+            "amount_cents": -118000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-04-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-04-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-05-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-05-15",
+            "merchant": "公司工资",
+            "amount_cents": -684000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-05-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-05-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-05-18",
+            "merchant": "街角超市",
+            "amount_cents": 35556,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-05-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-05-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-05-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-06-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-06-07",
+            "merchant": "街角超市",
+            "amount_cents": 29980,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-06-15",
+            "merchant": "公司工资",
+            "amount_cents": -684000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-06-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-06-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-06-18",
+            "merchant": "基金分红",
+            "amount_cents": -28898,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-06-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-06-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-07-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-07-03",
+            "merchant": "亚洲超市",
+            "amount_cents": 18590,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-07-06",
+            "merchant": "街角超市",
+            "amount_cents": 19262,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-07-15",
+            "merchant": "公司工资",
+            "amount_cents": -684000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-07-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-07-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-07-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-07-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-08-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-08-02",
+            "merchant": "从券商账户转回",
+            "amount_cents": -240000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-08-03",
+            "merchant": "航空公司",
+            "amount_cents": 124000,
+            "kind": "spending",
+            "category": "机票",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-08-14",
+            "merchant": "老城酒店",
+            "amount_cents": 165000,
+            "kind": "spending",
+            "category": "住宿",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-08-15",
+            "merchant": "公司工资",
+            "amount_cents": -684000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-08-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-08-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-08-26",
+            "merchant": "信用卡还款",
+            "amount_cents": -180000,
+            "kind": "transfer",
+            "account": "日常信用卡"
           },
           {
             "day": "2026-09-01",
