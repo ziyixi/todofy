@@ -1,0 +1,158 @@
+// Work that goes on after the call that started it: a job of a service, a batch of model calls, a computation on a
+// machine we do not run (a notebook, a workflow run). One shape for all of them, so whoever waits for one, shows it or
+// stops it needs no code of its own for each kind.
+//
+// It is google.longrunning.Operations (AIP-151) in our wire JSON, which has no google.protobuf.Any: the service that
+// starts the work answers an Operation from its own typed method (`RunJob`, `CreateBatch`), and gives the result from its
+// own typed method once `state` is SUCCEEDED. This service only watches and stops.
+//
+// (-- api-linter: core::0121::resource-must-support-list=disabled
+//     aip.dev/not-precedent: nobody lists operations yet; the starting service lists its own work. --)
+syntax = "proto3";
+
+package common.operations.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "OperationsProto";
+option java_package = "science.ziyixi.common.operations.v1";
+option (common.wire.v1.formats) = {
+  name: "Code"
+  pattern: "[a-z][a-z0-9_]{0,47}"
+  description: "A closed-vocabulary identifier: a kind of work, a step, a reason, a counter. Never free text."
+};
+
+// Watches and stops the work a service started; the service serves it beside its own API.
+service OperationsService {
+  option (google.api.default_host) = "operations.ziyixi.science";
+
+  // The operation now. An operation that ended is kept for at least 7 days; after that it is NOT_FOUND.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetOperation(GetOperationRequest) returns (Operation) {
+    option (google.api.http) = {get: "/api/v1/{name=operations/*}"};
+    option (google.api.method_signature) = "name";
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // Asks the work to stop and answers it as it is: it may still be running, and may still succeed. Cancelling one that
+  // ended changes nothing.
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a state method answers the resource, as every one here does (AIP-216). --)
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CancelOperation(CancelOperationRequest) returns (Operation) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=operations/*}:cancel"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+
+// Input of GetOperation.
+message GetOperationRequest {
+  // `operations/<id>`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "operations.ziyixi.science/Operation"
+  ];
+}
+
+// Input of CancelOperation.
+message CancelOperationRequest {
+  // `operations/<id>`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "operations.ziyixi.science/Operation"
+  ];
+}
+
+// One piece of work: codes, times and counts only, never its input or its result.
+message Operation {
+  option (google.api.resource) = {
+    type: "operations.ziyixi.science/Operation"
+    pattern: "operations/{operation}"
+    singular: "operation"
+    plural: "operations"
+  };
+
+  // How far it is.
+  enum State {
+    // Never written.
+    STATE_UNSPECIFIED = 0;
+    // Accepted, not started.
+    STATE_QUEUED = 1;
+    // Under way, or waiting between two steps or attempts.
+    STATE_RUNNING = 2;
+    // Ended well; the service that started it has the result.
+    STATE_SUCCEEDED = 3;
+    // Ended without a result; `error` says why. It is not tried again by itself.
+    STATE_FAILED = 4;
+    // Stopped because someone asked.
+    STATE_CANCELLED = 5;
+  }
+
+  // `operations/<id>`. The id is the caller's request ID where the starting method takes one, so that starting the
+  // same work twice answers the same operation.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Which work it is: a job's id in app.toml, `model_batch`, `training`.
+  string kind = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // How far it is.
+  State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it was accepted.
+  google.protobuf.Timestamp create_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When its first attempt started; absent while it is queued.
+  google.protobuf.Timestamp start_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it ended; absent before.
+  google.protobuf.Timestamp end_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it is given up as failed if it has not ended.
+  google.protobuf.Timestamp expire_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The step it is at; absent for work that reports none.
+  OperationProgress progress = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why it failed; absent otherwise.
+  OperationError error = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Numbers it reports, by code: rows, bytes, files, tokens.
+  map<string, double> counters = 10 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field) = {
+      key_format: "Code"
+      max_items: 16
+      keep_order: true
+    }
+  ];
+}
+
+// How far the running work is.
+message OperationProgress {
+  // The step's name.
+  string step = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // Steps, entries or parts done.
+  int32 done_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many there are; 0 when that is not known yet.
+  int32 total_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Why an operation failed.
+message OperationError {
+  // The service's own reason code.
+  string reason = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // Whether starting the same work again may succeed without a change.
+  bool retryable = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

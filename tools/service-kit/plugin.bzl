@@ -3,13 +3,14 @@
 A plugin is declared once, in its own package, or by a macro that generates code for each use:
 
     service_plugin(
-        name = "backup-copy",
+        name = "notify-kit",
+        proto = "//proto/tasks/inbox/v1",
         code = ":lib",
-        needs = {"plugin": "second_copy", "platform": ["second_copy"]},
-        fakes = "//tools/storage/testing",
+        needs = {"plugin": "notifications", "dependencies": [{"app": "tasks", "service": "tasks.inbox.v1.TaskInboxService"}]},
+        fakes = "//tools/notify/testing",
     )
 
-and an app brings it in with `plugins = ["//packages/backup-copy"]`. The framework reads the four targets a
+and an app brings it in with `plugins = ["//packages/notify-kit"]`. The framework reads the four targets a
 plugin always has, by their names, and knows no plugin: `:<name>` (the code), `:<name>_needs` (what it needs of the
 service, as JSON), `:<name>_check` (its tests) and `:<name>_fakes` (its fakes and ready fault tests).
 """
@@ -17,24 +18,29 @@ service, as JSON), `:<name>_check` (its tests) and `:<name>_fakes` (its fakes an
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 
-def service_plugin(name, needs, code = None, checks = [], fakes = None, visibility = None):
+def service_plugin(name, needs, proto = None, without_proto = None, code = None, checks = [], fakes = None, visibility = None):
     """Declare a plugin's four targets.
 
     Args:
       name: the plugin's target; also one of the app's feature names when an app uses a plugin more than once.
       needs: what tools/service-catalog/service_check.py holds the app to: a dict, or the label of a JSON file with it.
+      proto: the package of the plugin's interface, such as "//proto/common/operations/v1" (proto/README.md "Framework
+        interfaces"). It is written and reviewed before the code.
+      without_proto: why a plugin has no interface of its own; one of the two is required.
       code: the library the app imports; None when `:<name>` exists already.
       checks: tests of this use of the plugin; they join the app's own checks.
       fakes: the library with the plugin's fakes and ready fault tests (`//tools/<plugin>/testing`).
       visibility: who may bring it in.
     """
+    if bool(proto) == bool(without_proto):
+        fail("%s: name the proto package of its interface, or say why it has none (without_proto)" % name)
     if code:
         native.alias(name = name, actual = code, visibility = visibility)
     if type(needs) == "dict":
         write_file(name = name + "_needs", out = name + ".needs.json", content = [json.encode(needs), ""], visibility = visibility)
     else:
         native.alias(name = name + "_needs", actual = needs, visibility = visibility)
-    js_library(name = name + "_fakes", testonly = True, deps = [fakes] if fakes else [], visibility = visibility)
+    js_library(name = name + "_fakes", testonly = True, deps = ([fakes] if fakes else []) + ([proto + ":ts"] if proto else []), visibility = visibility)
 
     # An empty test_suite would mean every test of the package.
     native.test_suite(name = name + "_check", tags = [] if checks else ["none"], tests = checks, visibility = visibility)

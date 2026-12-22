@@ -55,6 +55,7 @@ service_plugin(
         ],
     },
     visibility = ["//visibility:public"],
+    without_proto = "storage keeps its present interfaces for now; BackupObjects is an entrypoint of plain calls",
 )
 
 alias(

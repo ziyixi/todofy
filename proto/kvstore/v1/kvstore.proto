@@ -3,6 +3,21 @@
 // verifies a Cloudflare Access service-token JWT before reading any request byte.
 // Binary blobs (> 64 KiB) use PUT/GET /api/kv/v1/blobs/{sha256} with application/octet-stream and
 // SHA-256 verification; structured KV, scan, blob stat, and FTS5 search use these wire JSON messages.
+//
+// (-- api-linter: core::0127::http-template-syntax=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0136::http-uri-suffix=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0231::http-body=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0231::http-method=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0231::http-uri-suffix=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0235::http-uri-suffix=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0136::verb-noun=disabled
+//     aip.dev/not-precedent: the store's own word for reading a range of keys. --)
 syntax = "proto3";
 
 package kvstore.v1;
