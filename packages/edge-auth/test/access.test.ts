@@ -703,6 +703,12 @@ describe('token source', () => {
   });
 });
 
+/** The certs that hold the issuer's key, padded to `length` characters. */
+async function paddedCerts(length: number): Promise<string> {
+  const start = `{"keys":${JSON.stringify([await publicJwk(issuerKey, 'key-1')])},"pad":"`;
+  return `${start}${'x'.repeat(length - start.length - 2)}"}`;
+}
+
 describe('certs endpoint failures', () => {
   const failures: [string, () => Promise<Response>][] = [
     ['500', () => Promise.resolve(new Response('nope', { status: 500 }))],
@@ -716,10 +722,7 @@ describe('certs endpoint failures', () => {
     ['200 empty body', () => Promise.resolve(new Response('', { status: 200 }))],
     ['network error', () => Promise.reject(new TypeError('fetch failed'))],
     ['timeout', () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError'))],
-    [
-      'oversize body',
-      () => Promise.resolve(new Response(`{"keys":[],"pad":"${'x'.repeat(1_000_001)}"}`, { status: 200 })),
-    ],
+    ['a body of 1,000,001 characters', async () => new Response(await paddedCerts(1_000_001))],
   ];
 
   for (const [name, answer] of failures) {
@@ -728,6 +731,11 @@ describe('certs endpoint failures', () => {
       expect(await mh(await jwt(MAIL_HERO_OWNER))).toEqual(failure('keys_unavailable'));
     });
   }
+
+  it('reads certs of exactly 1,000,000 characters', async () => {
+    certs.mockImplementationOnce(async () => new Response(await paddedCerts(1_000_000)));
+    expect(await mh(await jwt(MAIL_HERO_OWNER))).toEqual(OK_MH);
+  });
 
   it('reports keys_unavailable when fetch throws synchronously', async () => {
     const throwing = createAccessVerifier({
@@ -948,6 +956,32 @@ describe('key cache', () => {
     expect(certs).toHaveBeenCalledTimes(2);
     releaseFirst();
     expect(await first).toEqual(OK_MH);
+  });
+
+  it('keeps keys for a day at most, the longest TTL a policy may ask for', async () => {
+    const policy = mailHeroPolicy({ jwks: { ttlMs: 86_400_000, refreshCooldownMs: 86_400_000 } });
+    const later = { iat: NOW + 86_300, nbf: NOW + 86_300, exp: NOW + 86_500 };
+    expect(await mh(await jwt(MAIL_HERO_OWNER), policy)).toEqual(OK_MH);
+    vi.setSystemTime(NOW * 1000 + 86_399_999);
+    expect(await mh(await jwt(MAIL_HERO_OWNER, later), policy)).toEqual(OK_MH);
+    expect(certs).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(NOW * 1000 + 86_400_000);
+    expect(await mh(await jwt(MAIL_HERO_OWNER, later), policy)).toEqual(OK_MH);
+    expect(certs).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds the keys of eight issuers and drops the first one for a ninth', async () => {
+    const team = (n: number) => `https://team-${String(n)}.cloudflareaccess.com`;
+    const visit = async (n: number) =>
+      mh(await jwt(MAIL_HERO_OWNER, { iss: team(n) }), mailHeroPolicy({ issuer: team(n) }));
+    for (let n = 1; n <= 8; n++) expect(await visit(n)).toEqual(OK_MH);
+    for (let n = 1; n <= 8; n++) expect(await visit(n)).toEqual(OK_MH);
+    expect(certs).toHaveBeenCalledTimes(8);
+    expect(await visit(9)).toEqual(OK_MH);
+    for (let n = 2; n <= 9; n++) expect(await visit(n)).toEqual(OK_MH);
+    expect(certs).toHaveBeenCalledTimes(9);
+    expect(await visit(1)).toEqual(OK_MH);
+    expect(certs).toHaveBeenCalledTimes(10);
   });
 
   it('keeps one cache per verifier and per issuer', async () => {

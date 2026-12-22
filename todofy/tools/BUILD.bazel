@@ -25,18 +25,12 @@ pytest_test(
         "//todofy:conftest.py",
         "//todofy:migrations",
         "//todofy/api:api_schemas",
-        "//todofy/tools/legacy_migration:conftest.py",
-        "//todofy/tools/legacy_migration:fixtures/inbox_schema.sql",
-        "//todofy/tools/legacy_migration:fixtures/todofy_schema.sql",
     ],
     env = {
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "BAZEL_COPY_WORKSPACE": "1",
     },
-    imports = [
-        "..",
-        "legacy_migration",
-    ],
+    imports = [".."],
     plugins = [
         "xdist.plugin",
         "xdist.looponfail",
@@ -57,15 +51,9 @@ pytest_test(
         "//todofy:conftest.py",
         "//todofy:migrations",
         "//todofy/api:api_schemas",
-        "//todofy/tools/legacy_migration:conftest.py",
-        "//todofy/tools/legacy_migration:fixtures/inbox_schema.sql",
-        "//todofy/tools/legacy_migration:fixtures/todofy_schema.sql",
     ],
     env = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
-    imports = [
-        "..",
-        "legacy_migration",
-    ],
+    imports = [".."],
     plugins = [
         "xdist.plugin",
         "xdist.looponfail",
@@ -83,7 +71,6 @@ test_suite(
     tests = [
         ":host_backup_restore_test",
         ":host_smoke_webhook_test",
-        "//todofy/tools/legacy_migration:check",
     ],
 )
 
@@ -92,13 +79,12 @@ filegroup(
     srcs = glob(
         ["**/*.py"],
         allow_empty = True,
-    ) + ["//todofy/tools/legacy_migration:python_sources"],
+    ),
     visibility = ["//todofy:__pkg__"],
 )
 
 source_audit_files(
     patterns = ["**"],
-    deps = ["//todofy/tools/legacy_migration:source_audit_files"],
 )
 
 exports_files(

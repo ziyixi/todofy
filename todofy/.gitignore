@@ -25,7 +25,7 @@ wrangler.production.secrets.json
 gateway/wrangler.production.ci.json
 gateway/wrangler.production.secrets.json
 
-# Migration output and snapshots hold mail content
+# Snapshots, and what the retired import tool wrote into a checkout that ran it, hold mail content
 tools/legacy_migration/out/
 *.sqlite
 *.sqlite-wal

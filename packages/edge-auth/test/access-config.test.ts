@@ -87,6 +87,8 @@ describe('configuration (fail closed)', () => {
     ['nbf leeway above 300 s', { nbfLeewaySeconds: 301 }],
     ['NaN nbf leeway', { nbfLeewaySeconds: Number.NaN }],
     ['negative TTL', { jwks: { ttlMs: -1 } }],
+    ['TTL above a day', { jwks: { ttlMs: 86_400_001 } }],
+    ['cooldown above a day', { jwks: { refreshCooldownMs: 86_400_001 } }],
     ['infinite cooldown', { jwks: { refreshCooldownMs: Number.POSITIVE_INFINITY } }],
     ['bad token source', { tokenSource: { emptyHeader: 'x' as never, cookie: 'first' } }],
     ['no token source', { tokenSource: undefined as never }],
