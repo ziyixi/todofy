@@ -16,6 +16,7 @@ import {
   AttemptBucketSchema,
   AttemptResult,
   DeliveryDaySchema,
+  DeliveryHourSchema,
   DeliveryPayloadSchema,
 } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { Endpoint_AuthType, EndpointSchema } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
@@ -39,8 +40,14 @@ import {
   TestEndpointResponseSchema,
   UnblockEndpointResponseSchema,
   type MailHeroUiService,
+  type SummarizeMessagesRequest,
 } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
-import { MessageDaySchema, MessageSchema, ReceiveMode } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
+import {
+  MessageDaySchema,
+  MessageHourSchema,
+  MessageSchema,
+  ReceiveMode,
+} from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { SettingsSchema } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import {
   FilterError,
@@ -74,7 +81,7 @@ import {
   sendMessage,
   type MessageFilter,
 } from './api-messages.ts';
-import { deliveryDays, messageDays } from './api-days.ts';
+import { deliveryDays, deliveryHours, messageDays, messageHours, type DeliveryCounts } from './api-days.ts';
 import { messageNotes } from './api-notes.ts';
 import {
   changeDelivery,
@@ -98,7 +105,7 @@ import {
   updateEndpoint,
 } from './api-endpoints.ts';
 import { currentSettings, overview, patchSettings, previewRetention, setupStatus } from './api-settings.ts';
-import { deliveryRange, deliveryStats, type Counts } from './api-delivery-stats.ts';
+import { deliveryRange, deliveryStats, type Counts, type DeliveryRange } from './api-delivery-stats.ts';
 import {
   API_PREFIX,
   bytes,
@@ -494,6 +501,16 @@ const deliveryFilter = (filter: string): DeliveryFilter =>
     };
   });
 
+/** The stretch whose hours a summary was asked for: two local days at most; null when it was asked for the days. */
+function hoursAsked({
+  hoursStartTime,
+  hoursEndTime,
+}: Pick<SummarizeMessagesRequest, 'hoursStartTime' | 'hoursEndTime'>): DeliveryRange | null {
+  const [from, to] = [iso(hoursStartTime), iso(hoursEndTime)];
+  if (from === null && to === null) return null;
+  return deliveryRange(Date.parse(from ?? bad()), Date.parse(to ?? bad()), 2);
+}
+
 // ---- handlers ------------------------------------------------------------------------------------------------------
 
 /** Runs a mutation under the coordinator's write lease (a backup snapshot excludes it: BACKUP_IN_PROGRESS). */
@@ -646,7 +663,15 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, Call> 
   },
 
   async summarizeMessages(request, { env }) {
-    const { start, days } = await messageDays(env, messageFilter(request.filter), request.timeZone || 'UTC');
+    const filter = messageFilter(request.filter);
+    const range = hoursAsked(request);
+    if (range !== null) {
+      const hours = await messageHours(env, filter, range);
+      return create(SummarizeMessagesResponseSchema, {
+        hours: hours.map((row) => create(MessageHourSchema, { startTime: ts(row.start), messageCount: row.count })),
+      });
+    }
+    const { start, days } = await messageDays(env, filter, request.timeZone || 'UTC');
     return create(SummarizeMessagesResponseSchema, {
       startTime: ts(start),
       days: days.map((row) => create(MessageDaySchema, { day: row.day, messageCount: row.count })),
@@ -722,18 +747,24 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, Call> 
   },
 
   async summarizeDeliveries(request, { env }) {
-    const { start, days } = await deliveryDays(env, deliveryFilter(request.filter), request.timeZone || 'UTC');
+    const filter = deliveryFilter(request.filter);
+    const counts = ({ delivered, waiting, failed, cancelled }: DeliveryCounts) => ({
+      deliveredCount: delivered,
+      waitingCount: waiting,
+      failedCount: failed,
+      cancelledCount: cancelled,
+    });
+    const range = hoursAsked(request);
+    if (range !== null) {
+      const hours = await deliveryHours(env, filter, range);
+      return create(SummarizeDeliveriesResponseSchema, {
+        hours: hours.map((row) => create(DeliveryHourSchema, { startTime: ts(row.start), ...counts(row) })),
+      });
+    }
+    const { start, days } = await deliveryDays(env, filter, request.timeZone || 'UTC');
     return create(SummarizeDeliveriesResponseSchema, {
       startTime: ts(start),
-      days: days.map((row) =>
-        create(DeliveryDaySchema, {
-          day: row.day,
-          deliveredCount: row.delivered,
-          waitingCount: row.waiting,
-          failedCount: row.failed,
-          cancelledCount: row.cancelled,
-        }),
-      ),
+      days: days.map((row) => create(DeliveryDaySchema, { day: row.day, ...counts(row) })),
     });
   },
 

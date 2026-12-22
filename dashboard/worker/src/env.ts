@@ -126,8 +126,6 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
   readonly ACCOUNT_ID: string;
   /** `owner/name` of this repository, whose workflows' runs on main Home reads (github-actions.ts). */
   readonly GITHUB_REPOSITORY?: string;
-  /** `https://` and the VPS runtime host: the deployment daemon's operations method (platform-ops-client.ts). */
-  readonly PLATFORM_OPS_ORIGIN?: string;
   /** UTC hour (0-23) of the daily canary; default 16. */
   readonly CANARY_UTC_HOUR?: string;
   /**
@@ -167,15 +165,6 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
    * matching public key variable `OPS_FIX_GRANT_PUBLIC_KEY`. Never logged or served.
    */
   readonly OPS_FIX_GRANT_KEY?: string;
-  /**
-   * Optional: the deployment daemon's operations bearer and Home's service token for the operations path's Access
-   * application (infra/platform.tf), sent only with platform-ops-client.ts's requests to PLATFORM_OPS_ORIGIN under
-   * /api/ops/v1/; never logged, stored or sent elsewhere. Without all three the client is not configured and sends
-   * nothing.
-   */
-  readonly PLATFORM_OPS_TOKEN?: string;
-  readonly PLATFORM_OPS_ACCESS_CLIENT_ID?: string;
-  readonly PLATFORM_OPS_ACCESS_CLIENT_SECRET?: string;
   /**
    * Optional: the owner's offline copy's fingerprints (vault-copy.ts), a JSON array of 16-hex-digit fingerprints that
    * only the owner's machine writes; no name, no value. Without it the apps' credentials are not compared.

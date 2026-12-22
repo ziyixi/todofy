@@ -44,7 +44,6 @@ import {
   OpsItemSchema,
   OverrideGuardResponseSchema,
   PasskeyStatusSchema,
-  PlatformOpsKeySchema,
   RemovePasskeyResponseSchema,
   RequestWebsiteSyncResponseSchema,
   RunCanaryResponseSchema,
@@ -116,7 +115,6 @@ import type {
   OpsView,
   QuotaPlan,
   OverrideGuardResponse,
-  PlatformOpsKey,
   QuotaResource,
   Registry,
   RunCanaryResponse,
@@ -334,12 +332,6 @@ export const api = {
     wire(AttentionItemSchema, () => client.dismissAttention({ name, etag, requestId })),
   restoreAttention: (name: string, etag: string, requestId: string): Promise<AttentionItem> =>
     wire(AttentionItemSchema, () => client.restoreAttention({ name, etag, requestId })),
-  /** The public key Home signs VPS operations with (the first read makes the key). */
-  platformOpsKey: (): Promise<PlatformOpsKey> =>
-    wire(PlatformOpsKeySchema, () => client.getPlatformOpsKey({ name: 'platformOpsKey' })),
-  /** A new key in place of the current one, with a passkey proof for replacing exactly that key. */
-  rotatePlatformOpsKey: (proof: string, requestId: string = newRequestId()): Promise<PlatformOpsKey> =>
-    wire(PlatformOpsKeySchema, () => client.rotatePlatformOpsKey({ name: 'platformOpsKey', proof, requestId })),
 
   // The incident inbox's pages (docs/design.md "Home's pages").
   opsInbox: (): Promise<OpsInbox> => wire(OpsInboxSchema, () => client.getOpsInbox({ name: 'opsInbox' })),

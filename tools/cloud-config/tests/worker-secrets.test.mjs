@@ -156,6 +156,14 @@ test('keyless owner maps drop only the exact retired CSRF binding and preserve s
   }
 });
 
+test('Home and the Workers that borrow its identity drop the credentials of its retired channel from an older map', () => {
+  const retired = ['PLATFORM_OPS_ACCESS_CLIENT_ID', 'PLATFORM_OPS_ACCESS_CLIENT_SECRET', 'PLATFORM_OPS_TOKEN'];
+  const older = { ...completeMap('home'), ...Object.fromEntries(retired.map((name) => [name, privateValue])) };
+  assert.deepEqual(merge('home', older), completeMap('home'));
+  assert.deepEqual(merge('storage', older), merge('storage', completeMap('home')));
+  refuses('home', { ...older, UNDECLARED: privateValue });
+});
+
 test('the relay cutover strips exactly the three retired inputs and preserves its dispatch token', async () => {
   const wrapper = await import('../../../website-relay/deploy/deploy-vars.mjs');
   const legacy = {

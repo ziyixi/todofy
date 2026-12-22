@@ -44,7 +44,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | newsletter-console | [AGENTS](newsletter-console/AGENTS.md) | 每日简报的只读控制台 |
 | personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | 个人助理（任何一家，可随时换）的私人工具、工作记录和运维连接 |
 | piano | [AGENTS](piano/AGENTS.md) | 看谱练琴：清晰的五线谱、边弹边翻页、难点循环、铅笔批注，断网也能用 |
-| platform | [README](platform/README.md)、[Flux](platform/flux/README.md) | VPS 服务的 Flux 清单、运行状态 API 与运维通道 |
+| platform | [README](platform/README.md)、[Flux](platform/flux/README.md) | VPS 服务的 Flux 清单与运行状态 API |
 | recall | [AGENTS](recall/AGENTS.md) | 浏览时间线、全文搜索与 Dropbox 归档 |
 | storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |
 | tasks | [AGENTS](tasks/AGENTS.md) | 任务与规划，网页端与 Mac 端 |
@@ -214,9 +214,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   `mail-hero/worker` 的 `npm run contract:update`，同提交更新合同并让消费者检查通过。
   所有 fixture 的 event_id/message.id（含 legacy）唯一；重试复用冻结事件身份、目标与字节。
 - 应用的 Ops 仅经同账户 service binding，不新增公共 HTTP 路由、不改默认 fetch/email/scheduled 行为。个人 MCP 的
-  `/ops`、`/ops-owner` 是 Access 保护的运维入口，只转发到 Home 的 `OpsAgentApi`，由 Home 执行目录里的操作：Cloudflare
-  应用的经各自的 Ops 入口，VPS 应用（Newsletter）的经平台服务的签名 `platform.ops.v1` 方法，签名密钥只在 HomeState、
-  不进备份。
+  `/ops`、`/ops-owner` 是 Access 保护的运维入口，只转发到 Home 的 `OpsAgentApi`，由 Home 经各应用自己的 Ops 入口
+  执行目录里的操作；VPS 应用没有可以从 Home 启动的操作。
   输出有界且无业务内容；shed 自动过期，不停止收件、解析、投递、重试或真实处理。
   会停止投递、处理、检查或采集的运行时暂停只作为 T2 操作：每次都带到期时间且不超过 app.toml 声明的上限，
   到期时间不晚于应用时钟即提前结束；改模式的操作（如 mailsort 的模式）不超过部署变量的上限。

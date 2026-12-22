@@ -221,7 +221,7 @@ entry, `python3 tools/service-catalog/domains.py --write-baseline` drops it, and
 | Entry | Why it breaks a rule | What removes it |
 | --- | --- | --- |
 | `platform -> newsletter (volume newsletter-data)` | The platform's backup job opens Newsletter's database | Newsletter writes its own backup, as the KV store's own job does |
-| `platform -> newsletter (http newsletter)` | The release daemon and the observer call Newsletter's own monitoring and drain routes | Newsletter answers contracts the platform owns (`ops.v1`, `platform.ops.v1`) for both |
+| `platform -> newsletter (http newsletter)` | The status API and the observer read Newsletter's own monitoring routes | Newsletter answers a contract the platform owns (`ops.v1`) |
 | `storage BackupObjects`, `dashboard ShellApps`, `personal-mcp NewsletterBridge`, `personal-mcp PrivateActionBridge` | An entrypoint with a TypeScript signature only | A proto service for it |
 
 Calls to a public host that a secret configures (Newsletter's to Todofy's machine routes and to Model Router) are not
@@ -241,8 +241,7 @@ operations_test = "example/worker/test/ops.test.ts"   # the test that compares t
 id = "sync_now"                # ops.catalog.v1 `Code`, unique within the application
 title = "立即同步"              # Chinese, at most 16 characters
 description = "立即同步一次……"   # Chinese, one line, at most 160 characters
-method = "run_op"              # run_op: ops.catalog.v1 runOp; set_guard: ops-v1 setGuard (the guard's shed); home: Home's own;
-                               # platform_op: the deployment daemon's signed platform.ops.v1 method (a VPS app's)
+method = "run_op"              # run_op: ops.catalog.v1 runOp; set_guard: ops-v1 setGuard (the guard's shed); home: Home's own
 tier = "T1"                    # T1 or T2
 undo = "idempotent"            # idempotent, expires (with until_max_hours) or manual
 per_utc_day = 1                # optional: the application's own limit of runs per UTC day
@@ -254,7 +253,7 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | --- | --- |
 | `id` | The operation id Home sends (`RunOpInput.op`) |
 | `title`, `description` | The same text for people and agents, written with the code that implements it and never by an agent: what the operation does, what it pauses and what it refuses |
-| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), `set_guard`, ops-v1's guard, `home`, Home's own code, or `platform_op`, the deployment daemon's signed method (`proto/platform/ops/v1/ops_command_service.proto`), which calls the VPS app's own route. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it. `home` is only on Home's own entry (status `self`), which no binding reaches. `platform_op` is only on a VPS app's entry whose status Fleet provides, its id one of the daemon's closed list (Home's registry check reads it from the IDL), without a target, until, daily limit or caller restriction, which the daemon has no part in |
+| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), `set_guard`, ops-v1's guard, or `home`, Home's own code. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it. `home` is only on Home's own entry (status `self`), which no binding reaches. A VPS app declares none: Home has no command path to the VPS |
 | `tier` | `T1` runs without an approval: it must undo itself (`idempotent` or `expires`) and be the agent's to run. `T2` needs the owner's approval. Security settings, permanent deletion, spending beyond a cap, outside messages and credentials (T3) never enter the catalog |
 | `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation |
 | `effect_mode` | Optional, only with `undo = "manual"` on an entry with an `ops_v1` status: the mode of that status which is true while the run's change holds (Mailsort's `sorting_off` for `mode_off`). Home lists the run as a change in effect until it reads that mode false, whoever put the change back. Without it a run leaves nothing to put back once it ended (a batch restored, a plan switched, an application set to how it normally runs) and is never listed |
@@ -267,15 +266,13 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 The operations belong to the application's one entry that Home reaches through its Ops entrypoint: an `ops_v1`
 entry, or one whose status is still `none` with `binding_pending` because Home does not bind it yet (Home then offers
 none of them); Home's own
-operations belong to its own entry, and a VPS application's daemon operations to its entry whose status Fleet provides.
-An application with a `run_op` or `platform_op` operation names `operations_test`, a test of its own
-(a `.test.ts`/`.test.mjs` file, or a Python service's `test_*.py`, as Newsletter's) that reads its `app.toml` and compares the ids, tier,
+operations belong to its own entry. An application with a `run_op` operation names `operations_test`, a test of its own
+(a `.test.ts`/`.test.mjs` file, or a Python service's `test_*.py`) that reads its `app.toml` and compares the ids, tier,
 undo, until, target, daily limit and callers (and, for an operation that calls a model, its model spend cap) with the
 operation table its code runs, and the capability `op_catalog` its status reports (capabilities are runtime facts of
 `status()`, so only the application's own test can see them); the dashboard's compares its `home` operations with the
-table its operation queue runs, and Newsletter's its daemon operations with the routes the daemon calls
-(`newsletter/src/newsletter/ops_api.py` OPERATIONS). The catalog's test reads that file (its Bazel data lists each one).
-Mail Hero, Mailsort, Model Router, Newsletter, Personal MCP, Storage, Tasks, Todofy, Watch, recall, the links app and the
+table its operation queue runs. The catalog's test reads that file (its Bazel data lists each one).
+Mail Hero, Mailsort, Model Router, Personal MCP, Storage, Tasks, Todofy, Watch, recall, the links app and the
 dashboard have one.
 
 A TypeScript run ledger's `OPERATION_TABLE` (`packages/ops-kit` `OperationFacts`) is generated: the rows between
@@ -389,7 +386,7 @@ profile or state does not need):
 | `newsletter-console` | owner-app | stateless | — | — | — | 1 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |
 | `piano` | owner-app | stateful | binding `BACKUPS` | `piano-copies` | by storage | 9 | — |
-| `platform` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `observer-state`, `platform-state` |
+| `platform` | vps-service | stateless | — | — | — | — | `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | 6 | — |
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | 1 | — |
@@ -463,7 +460,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `personal-mcp` | Personal MCP 备份 | R2 `personal-mcp-backups` | rebuildable | 0.2 GB |
 | `piano` | 谱架、笔迹、段落与练习记录 | Durable Object `PianoState` | irreplaceable | 1 GB |
 | `piano` | 乐谱原文件与谱架备份 | R2 `piano-backups` | irreplaceable | 20 GB |
-| `platform` | VPS 发布状态 | volume `platform-state` | irreplaceable | 21 GB |
+| `platform` | VPS 备份任务进度 | volume `platform-state` | rebuildable | 21 GB |
 | `platform` | VPS 观测上报状态 | volume `observer-state` | rebuildable | 0.0625 GB |
 | `recall` | recall 浏览记录与索引 | Durable Object `RecallState` | irreplaceable | 1 GB |
 | `recall` | recall 正文存储 | R2 `recall-store` | irreplaceable | 1.5 GB |

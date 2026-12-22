@@ -13,7 +13,7 @@ This page describes the layout and estimates how many Storage and Durable Object
 size is a named placeholder, to be read from the newest manifest (its parts), from a `backup_now` or `backup_verify`
 run's counters (`parts`), or from the account's own usage page.
 
-The VPS's two SQLite databases (Newsletter's and the release ledger) go the other way: their daily backup goes straight
+Newsletter's SQLite database on the VPS goes the other way: its daily backup goes straight
 into Storage's namespace `vps-copies` in Dropbox, and Storage copies each one into its own R2 bucket `storage-backups`
 under `vps-copies/`, keeping the newest seven ([VPS backup](../storage/docs/vps-backup.md#the-second-copy)).
 
@@ -39,7 +39,6 @@ What each stateful public app declares (generated from its `[platform]` by
 | `newsletter` | job `platform-backup` | by storage | by storage |
 | `personal-mcp` | binding `BACKUPS` | `personal-mcp-copies` | by self |
 | `piano` | binding `BACKUPS` | `piano-copies` | by storage |
-| `platform` | job `platform-backup` | by storage | by storage |
 | `recall` | archive `recall-archive-v1` | one copy by design | by self |
 | `storage` | binding `STORAGE_BACKUPS` | one copy by design | by self |
 | `tasks` | binding `BACKUPS` | `tasks-copies` | by storage |

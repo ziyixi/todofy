@@ -167,12 +167,11 @@ NEWSLETTER_URL = "https://news.old.test/"
                 self.assertIn('NEWSLETTER_URL = "https://unrelated.example.test/"', outputs["demo/wrangler.toml"])
                 self.assertEqual((root / "fleet/wrangler.toml").read_text(), fleet)
 
-    def test_platform_origins_take_the_services_host_if_any_while_operations_stay_on_the_runtime_host(self):
+    def test_platform_origins_take_the_services_host_if_any(self):
         runtime = "platform_runtime_host = "
         apps = {
             "model-router": ("model-router", "CODEX_EXECUTOR_ORIGIN"),
             "newsletter-console": ("newsletter-console", "NEWSLETTER_ORIGIN"),
-            "dashboard": ("home", "PLATFORM_OPS_ORIGIN"),
         }
         for runtime_host, services_host in (
             ("platform-runtime.example.test", None),
@@ -193,7 +192,7 @@ NEWSLETTER_URL = "https://news.old.test/"
                         f'[vars]\n{variable} = "https://old.example.test" # public origin\nSAFETY_BUDGET = "10"\n'
                     )
                     self.add_worker(root, app, original)
-                    host = (services_host if app != "dashboard" else None) or runtime_host
+                    host = services_host or runtime_host
                     expected[app] = original.replace("d" * 32, "a" * 32).replace("old.example.test", host)
                 unrelated = 'CODEX_EXECUTOR_ORIGIN = "https://unrelated.example.test/"\n'
                 (root / "demo/wrangler.toml").write_text(CONFIG + unrelated)

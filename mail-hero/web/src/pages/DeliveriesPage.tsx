@@ -2,12 +2,19 @@ import { useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import type { AttemptResult, Delivery } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
-import { binTotals, isShort, rangeSpan, type Span } from '@ziyixi/ui-charts';
+import { binTotals, rangeSpan, type Span } from '@ziyixi/ui-charts';
 import { Board, DayHistory, DayRecords, Facts, Panel } from '@ziyixi/ui-charts/react';
 import { Select } from '@ziyixi/ui-kit';
 import { api } from '../api/client';
 import { resultLabel, resultOf, resultRestriction } from '../components/attemptResults';
-import { DELIVERY_SERIES, deliveryBins, deliveryDaysQuery, deliveryHours, within } from '../components/days';
+import {
+  DELIVERY_SERIES,
+  deliveryBins,
+  deliveryDaysQuery,
+  deliveryHours,
+  deliveryHoursQuery,
+  within,
+} from '../components/days';
 import { deliveryRows } from '../components/deliveryRows';
 import { Button, Empty, ErrorState, formatInstant, Loading } from '../components/UI';
 import { DeliveryDetail } from './deliveryDetail';
@@ -96,11 +103,14 @@ function useDeliveries(filter: string) {
 type Deliveries = ReturnType<typeof useDeliveries>;
 
 /** How many each day and what became of them, whatever state the list below is narrowed to. */
-function useDays({ now, span, state }: Place, { list, items }: Deliveries) {
+function useDays({ now, span }: Place) {
   const days = useQuery(deliveryDaysQuery());
+  const { data: ofHours } = useQuery(deliveryHoursQuery(span));
   const bins = useMemo(() => deliveryBins(days.data, now), [days.data, now]);
-  const whole = state === '' && list.isSuccess && !list.hasNextPage && !list.isPlaceholderData;
-  const hours = useMemo(() => (whole && isShort(span) ? deliveryHours(span, items) : null), [whole, span, items]);
+  const hours = useMemo(
+    () => (ofHours === undefined || span === null ? null : deliveryHours(ofHours, span)),
+    [ofHours, span],
+  );
   return { days, bins, hours, totals: days.isSuccess ? binTotals(hours ?? bins, span) : null };
 }
 
@@ -179,7 +189,7 @@ export default function DeliveriesPage() {
   const { drilldown, state, span, opened, search } = place;
   const filter = filterText(place);
   const deliveries = useDeliveries(filter);
-  const { days, bins, hours, totals } = useDays(place, deliveries);
+  const { days, bins, hours, totals } = useDays(place);
   return (
     <>
       <h1 className="pc-visually-hidden">投递记录</h1>

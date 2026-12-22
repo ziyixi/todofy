@@ -76,8 +76,6 @@ spec:
               value: https://kubernetes.default.svc
             - name: NEWSLETTER_ORIGIN
               value: http://newsletter:8080
-            - name: NEWSLETTER_OPS_ORIGIN
-              value: http://newsletter:8080
             # Every other service, by the name of its Deployment.
             - name: SERVICES_ORIGIN
               value: http://{deployment}:8080
@@ -90,25 +88,6 @@ spec:
                 secretKeyRef:
                   name: newsletter-settings
                   key: NEWSLETTER_MONITOR_TOKEN
-            # The operations channel (platform/README.md) stays off until these exist.
-            - name: PLATFORM_OPS_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: platform-settings
-                  key: PLATFORM_OPS_TOKEN
-                  optional: true
-            - name: PLATFORM_OPS_PUBLIC_KEYS
-              valueFrom:
-                secretKeyRef:
-                  name: platform-settings
-                  key: PLATFORM_OPS_PUBLIC_KEYS
-                  optional: true
-            - name: NEWSLETTER_OPS_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: newsletter-settings
-                  key: NEWSLETTER_OPS_TOKEN
-                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

@@ -1,9 +1,9 @@
-import { isShort, rangeSpan } from '@ziyixi/ui-charts';
+import { rangeSpan } from '@ziyixi/ui-charts';
 import { Board, DayHistory, DayRecords, Facts, Panel } from '@ziyixi/ui-charts/react';
 import { LinkButton, Segmented } from '@ziyixi/ui-kit';
 import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useEventDays, useEventList } from '../api/queries';
+import { useEventDays, useEventHours, useEventList } from '../api/queries';
 import type { MailEvent } from '../api/types';
 import { ErrorPanel, Loading } from '../components/ui';
 import {
@@ -53,8 +53,7 @@ type Place = ReturnType<typeof usePlace>;
 function useEvents({ choice, span }: Place) {
   const list = useEventList(eventFilter(choice, span));
   const events = useMemo(() => list.data?.pages.flatMap((page) => page.mailEvents) ?? NO_EVENTS, [list.data]);
-  const whole = list.isSuccess && !list.hasNextPage && !list.isPlaceholderData;
-  return { list, events, whole };
+  return { list, events };
 }
 type Events = ReturnType<typeof useEvents>;
 
@@ -92,13 +91,12 @@ export function EventsPage() {
   const place = usePlace();
   const { now, range, span, choice, opened } = place;
   const found = useEvents(place);
-  const { events, whole } = found;
   const days = useEventDays();
+  const { data: ofHours } = useEventHours(span);
   const bins = useMemo(() => eventBins(days.data, now), [days.data, now]);
-  // The chart counts every state, so only an unnarrowed list has its hours.
   const hours = useMemo(
-    () => (choice === '' && whole && isShort(span) ? eventHours(span, events) : null),
-    [choice, whole, span, events],
+    () => (ofHours === undefined || span === null ? null : eventHours(ofHours, span)),
+    [ofHours, span],
   );
   return (
     <>

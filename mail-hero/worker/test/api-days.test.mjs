@@ -8,6 +8,23 @@ import { endpoint, environment, message, session } from './native-env.mjs';
 const ZONE = 'America/Los_Angeles';
 const daysOf = (api, collection, filter = '', timeZone = ZONE) =>
   api('GET', `/${collection}:summarize${query({ filter, time_zone: timeZone })}`);
+const hoursOf = (api, collection, from, to, filter = '') =>
+  api('GET', `/${collection}:summarize${query({ filter, hours_start_time: from, hours_end_time: to })}`);
+
+/** Makes deliveries of one message to one target, each in a state since a time. */
+function deliveries(env, messageID, target) {
+  let generation = 0;
+  return async (state, created) => {
+    const eventID = crypto.randomUUID();
+    await env.DB.prepare(
+      `INSERT INTO deliveries(event_id,message_id,endpoint_revision_id,generation,payload_sha256,state,next_attempt_at,created_at)
+      VALUES(?,?,?,?,'synthetic-hash',?,?,?)`,
+    )
+      .bind(eventID, messageID, target.current_revision_id, ++generation, state, created, created)
+      .run();
+    return `deliveries/${eventID}`;
+  };
+}
 
 /** A clock that stands at `now` for the test: the last day of a summary is today. */
 const clock = (t, now) => t.mock.timers.enable({ apis: ['Date'], now: new Date(now) });
@@ -66,17 +83,7 @@ test('SummarizeDeliveries counts the deliveries made on each day by state; ListD
     target = await endpoint(api),
     id = await message(env, { received_at: '2026-12-01T00:00:00.000Z' });
   assert.deepEqual((await daysOf(api, 'deliveries')).data, {}, 'nothing kept');
-  let generation = 0;
-  const delivery = async (state, created) => {
-    const eventID = crypto.randomUUID();
-    await env.DB.prepare(
-      `INSERT INTO deliveries(event_id,message_id,endpoint_revision_id,generation,payload_sha256,state,next_attempt_at,created_at)
-      VALUES(?,?,?,?,'synthetic-hash',?,?,?)`,
-    )
-      .bind(eventID, id, target.current_revision_id, ++generation, state, created, created)
-      .run();
-    return `deliveries/${eventID}`;
-  };
+  const delivery = deliveries(env, id, target);
   await delivery('delivered', '2026-12-18T08:00:00.000Z');
   await delivery('failed', '2026-12-19T07:59:59.000Z');
   const late = [];
@@ -103,6 +110,105 @@ test('SummarizeDeliveries counts the deliveries made on each day by state; ListD
   const range = `create_time >= "2026-12-19T00:00:00-08:00" AND create_time < "2026-12-20T00:00:00-08:00"`;
   const listed = await api('GET', `/deliveries${query({ filter: range })}`);
   assert.deepEqual(listed.data.deliveries.map((item) => item.name).sort(), [...late].sort());
+});
+
+test('a day with more records than a page has the right hours, under the same filter as its list', async (t) => {
+  clock(t, '2026-11-02T20:00:00Z');
+  const env = environment(),
+    api = await session(env),
+    target = await endpoint(api);
+  // The 1st in Los Angeles, 25 hours long: 1:00 comes twice.
+  const day = ['2026-11-01T07:00:00Z', '2026-11-02T08:00:00Z'];
+  for (const collection of ['messages', 'deliveries'])
+    assert.deepEqual((await hoursOf(api, collection, ...day)).data, {}, `no ${collection}`);
+  let id;
+  for (let index = 0; index < 130; index++)
+    id = await message(env, { received_at: `2026-11-01T08:${String(index % 60).padStart(2, '0')}:59.999Z` });
+  for (const received_at of ['2026-11-01T06:59:59.999Z', '2026-11-02T07:59:59.999Z', '2026-11-02T08:00:00.000Z'])
+    await message(env, { received_at, subject: '周报' });
+  assert.deepEqual((await hoursOf(api, 'messages', ...day)).data, {
+    hours: [
+      { start_time: '2026-11-01T08:00:00Z', message_count: 130 },
+      { start_time: '2026-11-02T07:00:00Z', message_count: 1 },
+    ],
+  });
+  assert.deepEqual((await hoursOf(api, 'messages', ...day, quote('周报'))).data.hours, [
+    { start_time: '2026-11-02T07:00:00Z', message_count: 1 },
+  ]);
+
+  const delivery = deliveries(env, id, target);
+  for (let index = 0; index < 101; index++) await delivery('delivered', '2026-11-01T07:00:00.000Z');
+  for (const state of ['pending', 'retry_wait', 'failed', 'cancelled'])
+    await delivery(state, '2026-11-01T09:30:00.250Z');
+  await delivery('failed', '2026-11-02T08:00:00.000Z');
+  assert.deepEqual((await hoursOf(api, 'deliveries', ...day)).data, {
+    hours: [
+      { start_time: '2026-11-01T07:00:00Z', delivered_count: 101 },
+      { start_time: '2026-11-01T09:00:00Z', waiting_count: 2, failed_count: 1, cancelled_count: 1 },
+    ],
+  });
+  assert.deepEqual((await hoursOf(api, 'deliveries', ...day, 'state = FAILED')).data.hours, [
+    { start_time: '2026-11-01T09:00:00Z', failed_count: 1 },
+  ]);
+});
+
+test('the hours need both ends of a stretch of two days at most', async () => {
+  const env = environment(),
+    api = await session(env);
+  const from = '2026-10-31T07:00:00Z';
+  for (const collection of ['messages', 'deliveries']) {
+    // Two days in Los Angeles, one of them with 25 hours.
+    assert.equal((await hoursOf(api, collection, from, '2026-11-02T08:00:00Z')).status, 200, collection);
+    for (const [start, end, reason] of [
+      [from, undefined, 'BAD_REQUEST'],
+      [undefined, from, 'BAD_REQUEST'],
+      [from, from, 'INVALID_TIME_RANGE'],
+      ['2026-11-01T07:00:00Z', from, 'INVALID_TIME_RANGE'],
+      [from, '2026-11-02T09:00:01Z', 'INVALID_TIME_RANGE'],
+    ]) {
+      const refused = await hoursOf(api, collection, start, end);
+      assert.deepEqual([refused.status, reasonOf(refused.data)], [400, reason], `${collection} ${start} ${end}`);
+    }
+  }
+});
+
+test('a list of deliveries and their hours read their own rows by index, newest first without a sort', async () => {
+  const env = environment(),
+    api = await session(env);
+  await deliveries(env, await message(env), await endpoint(api))('delivered', '2026-11-01T08:00:00.000Z');
+  const read = [];
+  const prepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => {
+    read.push(sql);
+    return prepare(sql);
+  };
+  const planOf = async (path) => {
+    read.length = 0;
+    assert.equal((await api('GET', path)).status, 200, path);
+    const sql = read.findLast((text) => text.includes('FROM deliveries d'));
+    const steps = env.DB.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...sql.matchAll(/\?/g).map(() => null));
+    return steps.map(({ detail }) => detail);
+  };
+  /** How a plan reads the deliveries themselves, not what is joined to them. */
+  const own = (plan) => plan.find((step) => /^(SCAN|SEARCH) d\b/.test(step)) ?? '';
+  const [from, to] = ['2026-11-01T07:00:00Z', '2026-11-02T08:00:00Z'];
+  const time = `create_time >= "${from}" AND create_time < "${to}"`;
+  const hours = await planOf(`/deliveries:summarize${query({ hours_start_time: from, hours_end_time: to })}`);
+  assert.match(own(hours), /^SEARCH d USING INDEX deliveries_created_idx \(created_at>\? AND created_at<\?\)$/);
+  for (const [filter, first] of [
+    ['', /^SCAN d USING INDEX deliveries_created_idx$/],
+    [time, /^SEARCH d USING INDEX deliveries_created_idx \(created_at>\? AND created_at<\?\)$/],
+    [
+      `state = FAILED AND ${time}`,
+      /^SEARCH d USING INDEX deliveries_state_created_idx \(state=\? AND created_at>\? AND created_at<\?\)$/,
+    ],
+  ]) {
+    const plan = await planOf(`/deliveries${query({ filter })}`);
+    assert.match(own(plan), first);
+    assert.ok(!plan.some((step) => step.includes('TEMP B-TREE')), plan.join('; '));
+  }
+  // The days are counted over the whole table, where the index would only be a detour.
+  assert.equal(own(await planOf(`/deliveries:summarize${query({ time_zone: ZONE })}`)), 'SCAN d');
 });
 
 test('a summary goes back 1000 days at most, and refuses what its list refuses and a zone it does not know', async (t) => {

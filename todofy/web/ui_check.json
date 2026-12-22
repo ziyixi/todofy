@@ -645,6 +645,40 @@
         ]
       }
     },
+    "GET /api/v1/mailEvents:summarize?hours_start_time=2026-09-28T07%3A00%3A00Z&hours_end_time=2026-09-29T07%3A00%3A00Z": {
+      "status": 200,
+      "body": {
+        "hours": [
+          {
+            "start_time": "2026-09-28T07:00:00Z",
+            "complete_count": 1,
+            "ignored_count": 1
+          },
+          {
+            "start_time": "2026-09-28T08:00:00Z",
+            "active_counts": {
+              "failed_summary_count": 1
+            },
+            "complete_count": 1
+          },
+          {
+            "start_time": "2026-09-28T09:00:00Z",
+            "complete_count": 1
+          },
+          {
+            "start_time": "2026-09-28T10:00:00Z",
+            "complete_count": 1
+          },
+          {
+            "start_time": "2026-09-28T11:00:00Z",
+            "complete_count": 1,
+            "active_counts": {
+              "pending_count": 1
+            }
+          }
+        ]
+      }
+    },
     "GET /api/v1/mailEvents:summarize?time_zone=America%2FLos_Angeles": {
       "status": 200,
       "body": {

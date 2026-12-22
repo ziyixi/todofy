@@ -79,7 +79,6 @@ flowchart TB
   Platform -->|HMAC 上报| Fleet
   Fleet --> Home
   Home -->|Ops Service Binding| Edge
-  Home -->|签名运维通道| Platform
 ```
 
 核心边界与设计原则（完整边界见 [docs/architecture.md](docs/architecture.md)）：
@@ -136,7 +135,7 @@ flowchart TB
 | 平台 | [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
 | 平台 | [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
 | 平台 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | 个人助理的工具、记录与事件订阅 | Cloudflare |
-| 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API 与运维通道；由 Fleet 展示状态 | VPS（k3s） |
+| 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API；由 Fleet 展示状态 | VPS（k3s） |
 | 平台 | [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
 | 平台 | [traces](traces/README.md) | 请求追踪 | 每个请求经过哪些服务、每步多久、有没有出错；近两周随时可查，更早的按天归档一年 | Cloudflare |
 | 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |

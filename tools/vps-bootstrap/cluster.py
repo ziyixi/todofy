@@ -107,7 +107,6 @@ def secrets(profile: dict, private: dict) -> None:
     environments: list[tuple[str, dict[str, str]]] = [
         ("newsletter-settings", private["newsletter_env"]),
         ("newsletter-trigger", private["trigger_env"]),
-        ("platform-settings", private["platform_env"]),
         (
             "fleet-observer-settings",
             {
@@ -131,8 +130,7 @@ def secrets(profile: dict, private: dict) -> None:
 
 
 # A new disk's state from the newest off-site backup (storage/docs/vps-backup.md), before any workload starts: the
-# daily backup CronJob's own pod (image, derived Storage key, volumes) as a one-shot Job running `restore`. Only the
-# Newsletter database: the release ledger belongs to the host it ran on, and this install starts its own.
+# daily backup CronJob's own pod (image, derived Storage key, volumes) as a one-shot Job running `restore`.
 RESTORE_JOB = "platform-restore"
 RESTORE_DATABASES = "newsletter"
 RESTORE_OUTCOMES = {"current", "nothing_recorded", "restored"}

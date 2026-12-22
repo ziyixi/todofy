@@ -116,10 +116,6 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     'GitHub 同步记录当前不可读取，页面无法确认最新状态。',
     '查看 Actions 和发布凭据，恢复读取后刷新状态。',
   ),
-  ops_channel_invalid: guide(
-    '部署守护进程启动时拒绝了运维通道的设置，运维通道已关闭；发布和状态接口照常工作。',
-    '核对 platform-settings 里运维通道的设置（见部署 README 的启用说明），修正后重启 platform-runtime。',
-  ),
   workload_unready: guide(
     '服务器上有带标签的常驻服务超过 10 分钟没有就绪，计数是未就绪的个数。',
     '打开服务器的工作负载表，按应用找到未就绪的那一行，再看它的发布和重启次数。',

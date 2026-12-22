@@ -128,6 +128,8 @@ async function handleListMailEvents(call: UiCall): Promise<UiResult> {
 async function handleSummarizeMailEvents(call: UiCall): Promise<UiResult> {
   const request = call.request as SummarizeMailEventsRequest;
   try {
+    const hours = ui.hoursAsked(request);
+    if (hours !== null) return { message: ui.mailEventHours(await api.eventHours(call.env, hours)) };
     const { start, days } = await api.eventDays(call.env, request.timeZone || 'UTC');
     return { message: ui.mailEventDays(start, days) };
   } catch (error) {

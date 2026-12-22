@@ -218,7 +218,7 @@ def reuse_vps_secrets(value: dict, result: dict[str, str]) -> None:
     previous = value.get("vps", {})
     if not isinstance(previous, dict):
         raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
-    for field in ("newsletter_env", "trigger_env", "platform_env"):
+    for field in ("newsletter_env", "trigger_env"):
         existing = previous.get(field, {})
         if not isinstance(existing, dict) or any(
             not isinstance(k, str) or not isinstance(v, str) for k, v in existing.items()
@@ -231,11 +231,6 @@ def reuse_vps_secrets(value: dict, result: dict[str, str]) -> None:
         ):
             if name in existing:
                 result.setdefault(name, existing[name])
-    # Home presents the bearer the VPS daemon checks on the operations channel
-    # (platform/go/ops/README.md): the private input keeps it in platform_env, and Home's copy is the same value.
-    operations = previous.get("platform_env", {}).get("PLATFORM_OPS_TOKEN")
-    if operations and result.setdefault("DASHBOARD_PLATFORM_OPS_TOKEN", operations) != operations:
-        raise BootstrapError("WORKER_SECRET_CONSUMER_MISMATCH")
     if previous.get("fleet_key"):
         result.setdefault("FLEET_REPORT_HMAC_KEY", previous["fleet_key"])
 
@@ -295,6 +290,7 @@ RETIRED_NEWSLETTER_ENV = (
     "NOTION_TOKEN",
     "NOTION_MATERIALS_DATA_SOURCE_ID",
     "NOTION_EDITIONS_DATA_SOURCE_ID",
+    "NEWSLETTER_OPS_TOKEN",
 )
 
 
@@ -311,7 +307,8 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
     if required - set(configured):
         raise BootstrapError("VPS_EXISTING_KEYS_REQUIRED")
     newsletter = dict(previous.get("newsletter_env", {}))
-    # A private input written before Newsletter lost its Notion writer still holds that writer's settings.
+    # A private input written before Newsletter lost its Notion writer and its operations routes still holds
+    # their settings.
     for retired in RETIRED_NEWSLETTER_ENV:
         newsletter.pop(retired, None)
     integration = value.get("integration_credentials", {})
@@ -327,9 +324,6 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
         "NEWSLETTER_EDITOR_TOKEN": newsletter["NEWSLETTER_EDITOR_TOKEN"],
         "NEWSLETTER_SEND_TOKEN": newsletter["NEWSLETTER_SEND_TOKEN"],
     }
-    platform = dict(previous.get("platform_env", {}))
-    # A private input written before Flux released the services still holds the release daemon's credential.
-    platform.pop("PLATFORM_DEPLOY_TOKEN", None)
     fleet_key = previous.get("fleet_key", configured["FLEET_REPORT_HMAC_KEY"])
     if fleet_key != configured["FLEET_REPORT_HMAC_KEY"]:
         raise BootstrapError("VPS_SECRET_CONSUMER_MISMATCH")
@@ -337,7 +331,6 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
         "schema_version": 1,
         "newsletter_env": newsletter,
         "trigger_env": trigger,
-        "platform_env": platform,
         "fleet_key": fleet_key,
         "services_connector_token": services_connector,
         "old_paths": previous.get("old_paths", {}),

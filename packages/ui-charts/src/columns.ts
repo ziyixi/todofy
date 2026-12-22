@@ -5,7 +5,7 @@
  */
 import { max, sum } from 'd3-array';
 import { scaleBand, scaleLinear, type ScaleBand } from 'd3-scale';
-import { count, footLabel, LABEL_ROW, PLOT_TOP, valueLines } from './axis.ts';
+import { count, footLabel, LABEL_ROW, PLOT_TOP, valueLines, valueTicks } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
 import { drawCursor, type Cursor } from './cursor.ts';
 import { draw, ink, seriesColour, textWidth, type Colour } from './svg.ts';
@@ -211,9 +211,7 @@ function scale(options: ColumnsOptions, height: number) {
   const highest = above.domain()[1] ?? reach;
   // Only what stands is rounded up: a few that ended do not get a whole step of empty room.
   const y = scaleLinear([-depth, highest], [bottom, top]);
-  const whole = [...up, ...below].every(Number.isInteger);
-  const ticks = axis ? y.ticks(3).filter((tick) => !whole || Number.isInteger(tick)) : [];
-  return { ticks, plot: { y, top, bottom, totals: up, highest, peak } };
+  return { ticks: axis ? valueTicks(y, [...up, ...below]) : [], plot: { y, top, bottom, totals: up, highest, peak } };
 }
 
 /** One column with what lights up behind it while it is hovered. */

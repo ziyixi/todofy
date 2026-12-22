@@ -443,44 +443,12 @@ describe('labels', () => {
     expect(runCodeLabel('endpoint_synthetic')).toBe('endpoint_synthetic');
   });
 
-  it("words every code a VPS app's run can end with: the signed channel's and the daemon's receipt", () => {
-    // worker/src/platform-ops-client.ts PlatformOpsCode
-    for (const code of [
-      'not_offered',
-      'not_configured',
-      'invalid_input',
-      'timeout',
-      'unavailable',
-      'invalid_output',
-      'access_denied',
-      'unauthorized',
-      'signature_invalid',
-      'request_expired',
-      'nonce_reused',
-      'not_found',
-    ])
-      expect(runCodeLabel(code), code).not.toBe(code);
-    // The daemon's receipt (platform/go/ops/commands.go) and Newsletter's answers through it.
-    for (const code of [
-      'busy',
-      'interrupted',
-      'internal',
-      'newsletter_unavailable',
-      'newsletter_unauthorized',
-      'newsletter_draining',
-      'newsletter_invalid_answer',
-      'notion_disabled',
-      'notion_unavailable',
-    ])
-      expect(runCodeLabel(code), code).not.toBe(code);
-    // interrupted and internal are not the daemon's alone, and unauthorized is as generic, so none names the daemon or
-    // the channel: Home's own refresh, switch_quota_plan, usage_window and canary_run end lost (`interrupted`,
-    // worker/src/state.ts resumeOperation), and a Storage cleanup run fails with `internal` (storage/worker/src/cleanup.ts).
-    for (const code of ['interrupted', 'internal', 'unauthorized'])
-      expect(runCodeLabel(code), code).not.toMatch(/守护进程|运维/);
+  it('words the codes any app may end a run with, naming no app', () => {
+    // Home's own refresh, switch_quota_plan, usage_window and canary_run end lost (`interrupted`,
+    // worker/src/state-tick.ts), and a Storage cleanup run fails with `internal` (storage/worker/src/cleanup.ts).
     expect(runCodeLabel('interrupted')).toBe('运行中断，不会再执行');
     expect(runCodeLabel('internal')).toBe('内部出错');
-    expect(runCodeLabel('signature_invalid')).toBe('签名未通过：VPS 上没有装这把公钥');
+    expect(runCodeLabel('unauthorized')).toBe('令牌被拒绝');
   });
 
   it("words every code a backup verification's run ends with, and every problem its warning counts", () => {

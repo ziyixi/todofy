@@ -154,8 +154,9 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_zero_trust_access_service_token.personal_mcp_automation",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
-        "cloudflare_zero_trust_access_service_token.platform_ops",
         "cloudflare_zero_trust_access_service_token.tasks_mac",
+        # Declared no more: only its deletion is allowed. It goes with the apply that deletes it.
+        "cloudflare_zero_trust_access_service_token.platform_ops",
         "cloudflare_dns_record.platform",
         "cloudflare_zero_trust_tunnel_cloudflared.platform_services",
         "cloudflare_zero_trust_tunnel_cloudflared_config.platform_services",
@@ -232,7 +233,6 @@ TOKEN_OUTPUTS = (
     "kv_store_bootstrap",
     "personal_mcp_automation_bootstrap",
     "personal_mcp_ops_bootstrap",
-    "platform_ops_bootstrap",
     "tasks_mac_bootstrap",
 )
 OUTPUTS = (
