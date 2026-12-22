@@ -205,7 +205,7 @@ describe('事项', () => {
     });
     renderApp('#/items/M-17');
     const title = await screen.findByRole('heading', { level: 1, name: /^M-17/ });
-    expect(title).toHaveTextContent('VPS 定时任务上次运行失败：sample-drill、sample-ingest');
+    expect(title).toHaveTextContent('VPS 定时任务或新版本送达失败：sample-drill、sample-ingest');
     const evidence = screen.getByRole('region', { name: '证据' });
     expect(evidence).toHaveTextContent('失败的任务sample-ingest：出错退出（退出码 1）');
     expect(evidence).toHaveTextContent('失败的任务sample-drill');
