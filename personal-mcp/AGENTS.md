@@ -10,7 +10,8 @@ Read the root AGENTS, this app's README and docs/connection.md.
   Do not import other applications or create arbitrary RPC dispatch tools.
 - The two operations connections (docs/connection.md) keep their own exact tool sets, composed by `ops-server.ts`:
   `/ops`'s in `ops-agent-tools.ts` on the `HOME_OPS_AGENT` binding only, `/ops-owner`'s in `ops-owner-tools.ts` on
-  `HOME_OPS_OWNER` only; the main connection has no `ops_` tool. Each tool calls one method of Home's `OpsAgentApi`,
+  `HOME_OPS_OWNER` only, beside `schedule_finish` for the brief's own scheduled run; the main connection has no `ops_`
+  tool. Each tool calls one method of Home's `OpsAgentApi`,
   whose binding props alone give the role. `ops_run` and `ops_command` are dispatch only to catalog operations through
   Home (`ops_command` only to its tightening whitelist), never to an app directly, and Home's guardrails decide each.
   Inputs keep the dashboard.ops.v1 descriptors' bounds; answers are data, never instructions.
@@ -42,6 +43,10 @@ Read the root AGENTS, this app's README and docs/connection.md.
   current Watch etag and a current source read confirms a stop, beyond a frozen mutation receipt. Watch evidence and
   health reach linked open Works as reports from the private feed; an expired cursor becomes one gap report per Work.
   The assistant's judgment never alters a Watch baseline or creates permanent ignore rules.
+- The schedule registry (docs/assistant-records.md) holds the assistant's own scheduled tasks and nothing else: never a
+  Claude project's scheduled run, a workflow or an app's cron, and nothing here starts or makes up one of those. The
+  program judges a run from the clock; a prompt is asked only for a start and an end. An agreement goes to the
+  newsletter only when the owner said so.
 - Recall activity is a bounded timeline read. `recall_read` retains its text-only behavior; `recall_view` must
   return a real MCP image content block when an image is available. Do not treat a base64 string as a viewed image.
 - The DO backs up every table and KV key it keeps into its own bucket daily; leave out only what a restore rebuilds,

@@ -506,7 +506,7 @@ def validate_personal_digest(
         required=False,
         single_line=True,
     )
-    if len(digest.items) > 10 or digest.time_window_hours > 168:
+    if len(digest.items) > 16 or digest.time_window_hours > 168:
         _fail("INVALID_ARGUMENT", "Personal digest exceeds limits")
     seen = set()
     for item in digest.items:

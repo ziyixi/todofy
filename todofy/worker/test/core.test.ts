@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { postponeDelay, retryDelay, summaryGivesUp } from '../src/core/backoff.ts';
 import { jobPrefix, manifest, nextRun, Part, partKey, retained } from '../src/core/backup.ts';
-import { carriedLine, carriedLines, pickCarried } from '../src/core/carryover.ts';
+import { carriedMails, pickCarried } from '../src/core/carryover.ts';
 import { ContractError, parseMailEvent } from '../src/core/contract.ts';
 import { briefOf, checkId, needsAction, nextPage, pageCursor, storedBrief } from '../src/core/mailbox.ts';
 import { dailySeries, dayValues, Key, Step, stepCounters, stepDataPoint, transitionKeys } from '../src/core/metrics.ts';
@@ -136,10 +136,14 @@ describe('backup, carryover, mailbox & metrics', () => {
       2,
     );
     expect(picked).toEqual(['b', 'a']);
-    expect(carriedLine('hello', now, now - 2 * 86_400)).toBe('[2 天前] hello');
-    expect(carriedLines([{ event_id: 'a', created_at: now - 2 * 86_400, summary: 'hi' }], ['a'], now)).toEqual([
-      '[2 天前] hi',
+    const row = { event_id: 'a', created_at: now - 2 * 86_400, summary: 'hi' };
+    const newer = { event_id: 'b', created_at: now - 86_400 - 1, summary: '长'.repeat(600) };
+    const carried = carriedMails([row, newer], ['a', 'gone', 'b'], now);
+    expect(carried.map((mail) => [mail.event_id, mail.age_days])).toEqual([
+      ['b', 1],
+      ['a', 2],
     ]);
+    expect(new TextEncoder().encode(carried[0]?.summary).byteLength).toBeLessThanOrEqual(1024);
     expect(briefOf('**SUBJECT: Foo**\n---\n订单已付款，无需操作。第二句。')).toBe('订单已付款，无需操作。');
     const long = parseMailEvent(validEventBytes({ text: 'a'.repeat(60 * 1024) }));
     const cutAndLong = { ...long, textTruncated: true, originalTextBytes: 300_000 };
@@ -215,7 +219,7 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
     expect(
       recommendationFromAnswer({
         text: 'not json',
-        taskCount: 1,
+        mails: [{ event_id: 'e1', summary: 's', created_at: 1_790_000_000, age_days: 0 }],
         model: 'm1',
         topN: 3,
         stamps,

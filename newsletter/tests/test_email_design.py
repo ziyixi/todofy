@@ -86,6 +86,10 @@ class EmailStructure(html_parser.HTMLParser):
         ]
 
 
+async def demo_digest():
+    return todofy.printed(await todofy.FakeTodofy().fetch(ISSUE_DATE))
+
+
 def render(personal_digest=None, *, chart=True):
     draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     if not chart:
@@ -99,7 +103,7 @@ def render(personal_digest=None, *, chart=True):
 
 
 async def test_visible_copy_keeps_essential_typography_inline():
-    result = render(await todofy.FakeTodofy().fetch(ISSUE_DATE))
+    result = render(await demo_digest())
     parsed = EmailStructure(result["html"])
     assert len(parsed.visible) > 30
     for text, ancestors in parsed.visible:
@@ -122,7 +126,7 @@ async def test_visible_copy_keeps_essential_typography_inline():
 
 
 async def test_email_static_table_layout_without_remote_visual_dependencies():
-    html = render(await todofy.FakeTodofy().fetch(ISSUE_DATE))["html"]
+    html = render(await demo_digest())["html"]
     parsed = EmailStructure(html)
     forbidden = {
         "script",
@@ -166,7 +170,7 @@ async def test_email_static_table_layout_without_remote_visual_dependencies():
 
 
 async def test_citations_do_not_depend_on_in_email_anchor_support():
-    html = render(await todofy.FakeTodofy().fetch(ISSUE_DATE))["html"]
+    html = render(await demo_digest())["html"]
     parsed = EmailStructure(html)
     assert "[1]" in parsed.text and "[2]" in parsed.text
     assert not any(link.startswith("#") for link in parsed.links)
@@ -180,7 +184,7 @@ async def test_citations_do_not_depend_on_in_email_anchor_support():
 
 @pytest.mark.parametrize("chart", [True, False])
 async def test_personal_overview_ends_the_html_and_opens_the_plain_text(chart):
-    digest = await todofy.FakeTodofy().fetch(ISSUE_DATE)
+    digest = await demo_digest()
     result = render(digest, chart=chart)
     html_text = EmailStructure(result["html"]).text
     plain_text = result["text"]
@@ -207,7 +211,9 @@ async def test_personal_overview_ends_the_html_and_opens_the_plain_text(chart):
         assert max(text.rindex(value) for value in first) < min(
             text.index(value) for value in second
         )
-    assert plain_text.index(marker) < plain_text.index(digest["title"])
+    assert plain_text.index(marker) < plain_text.index(
+        digest["items"][0]["title"]
+    )
     assert html_text.index(digest["limitations"]) < html_text.index(
         "少一点信息，多一点理解。"
     )
@@ -215,7 +221,7 @@ async def test_personal_overview_ends_the_html_and_opens_the_plain_text(chart):
 
 
 async def test_removing_head_styles_retains_all_readable_content_source_links():
-    result = render(await todofy.FakeTodofy().fetch(ISSUE_DATE))
+    result = render(await demo_digest())
     original = EmailStructure(result["html"])
     stripped = re.sub(
         r"<head\b[^>]*>.*?</head>", "", result["html"], flags=re.S | re.I
@@ -271,7 +277,7 @@ def test_research_card_explains_before_its_optional_link():
     "state", ["current", "empty", "unavailable", "disabled"]
 )
 async def test_all_personal_states_have_explicit_readable_content(state):
-    digest = await todofy.FakeTodofy().fetch(ISSUE_DATE)
+    digest = await demo_digest()
     if state == "empty":
         digest.update(
             state="empty",
@@ -295,15 +301,15 @@ async def test_all_personal_states_have_explicit_readable_content(state):
             item["title"] in result["text"] and item["detail"] in result["text"]
         )
     if state != "current":
-        assert "研究讨论时间待确认" not in parsed.text
+        assert "示例餐厅午餐" not in parsed.text
     if state in {"unavailable", "disabled"}:
         assert "0 条来源记录" not in parsed.text
         assert "没有新的入库事件" not in parsed.text
 
 
 async def test_unknown_personal_record_count_differs_from_zero():
-    unknown = await todofy.FakeTodofy().fetch(ISSUE_DATE)
-    unknown.pop("task_count")
+    unknown = await demo_digest()
+    assert "task_count" not in unknown
     result = render(unknown)
     assert not re.search(r"\d+ 条来源记录", EmailStructure(result["html"]).text)
     assert not re.search(r"\d+ 条来源记录", result["text"])
@@ -317,7 +323,7 @@ async def test_unknown_personal_record_count_differs_from_zero():
 
 
 async def test_private_text_is_escaped_without_truncation():
-    digest = await todofy.FakeTodofy().fetch(ISSUE_DATE)
+    digest = await demo_digest()
     attack = (
         '<img src="https://evil.example/tracker" '
         'onerror="alert(1)"><script>x</script>&'
@@ -347,7 +353,7 @@ async def test_private_text_is_escaped_without_truncation():
 async def test_representative_issue_has_a_deliberate_html_size_budget():
     # A project budget, not a claim that every client clips at the same
     # threshold.
-    result = render(await todofy.FakeTodofy().fetch(ISSUE_DATE))
+    result = render(await demo_digest())
     assert len(result["html"].encode("utf-8")) < 80 * 1024
     assert (
         "data:image" not in result["html"]
@@ -355,7 +361,7 @@ async def test_representative_issue_has_a_deliberate_html_size_budget():
 
 
 async def test_no_chart_no_personal_modules_never_leave_broken_placeholders():
-    digest = await todofy.FakeTodofy().fetch(ISSUE_DATE)
+    digest = await demo_digest()
     no_chart = render(digest, chart=False)
     parsed = EmailStructure(no_chart["html"])
     assert no_chart["chart_png"] == ""
@@ -371,7 +377,7 @@ async def test_no_chart_no_personal_modules_never_leave_broken_placeholders():
 
 
 async def test_complete_personal_issue_round_trips_as_frozen_cid_mime(tmp_path):
-    digest = await todofy.FakeTodofy().fetch(ISSUE_DATE)
+    digest = await demo_digest()
     rendered = render(digest)
     edition = {
         "id": "email-design-fixture",
@@ -414,7 +420,7 @@ async def test_complete_personal_issue_round_trips_as_frozen_cid_mime(tmp_path):
 
 
 async def test_personal_change_changes_approval_hash_without_mutating_inputs():
-    digest = await todofy.FakeTodofy().fetch(ISSUE_DATE)
+    digest = await demo_digest()
     original = copy.deepcopy(digest)
     before = render(digest)
     assert digest == original

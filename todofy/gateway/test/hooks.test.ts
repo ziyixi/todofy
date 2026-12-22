@@ -316,6 +316,7 @@ describe('newsletter notes relay', () => {
   const FEEDBACK = {
     feedback: [{ id: '00000000-0000-4000-8000-000000000001', kind: 'less', text: 'Synthetic feedback' }],
   };
+  const CONTEXT = { version: 1, day: '2026-12-08', today: { tasks: [] }, agreements: [], unavailable: [] };
   const EDITION = {
     title: 'Synthetic edition',
     sent_at: '2026-12-08T15:20:00Z',
@@ -341,6 +342,10 @@ describe('newsletter notes relay', () => {
               calls.push(['feedback']);
               return notes.feedback ? notes.feedback() : Promise.resolve(FEEDBACK);
             },
+            context: () => {
+              calls.push(['context']);
+              return notes.context ? notes.context() : Promise.resolve(CONTEXT);
+            },
             putEdition: (input: unknown) => {
               calls.push(['putEdition', input]);
               return notes.putEdition
@@ -363,6 +368,8 @@ describe('newsletter notes relay', () => {
     const read = await send(env, 'http://daily.localhost/api/newsletter/feedback', { headers: auth });
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual(FEEDBACK);
+    const context = await send(env, 'http://daily.localhost/api/newsletter/context', { headers: auth });
+    expect([context.status, await context.json()]).toEqual([200, CONTEXT]);
     const stored = await send(
       env,
       'http://daily.localhost/api/newsletter/editions/2026-12-08',
@@ -371,7 +378,7 @@ describe('newsletter notes relay', () => {
     expect(stored.status).toBe(200);
     expect(await stored.json()).toEqual({ issue_date: '2026-12-08', stored: true });
     // The path's date wins over any date in the body.
-    expect(calls).toEqual([['feedback'], ['putEdition', { ...EDITION, issue_date: '2026-12-08' }]]);
+    expect(calls).toEqual([['feedback'], ['context'], ['putEdition', { ...EDITION, issue_date: '2026-12-08' }]]);
     expect(core).toEqual([]);
   });
 
@@ -405,6 +412,10 @@ describe('newsletter notes relay', () => {
     const failed = await send(down.env, 'http://daily.localhost/api/newsletter/feedback', { headers: auth });
     expect(failed.status).toBe(503);
     expect(await errorCode(failed)).toBe('unavailable');
+    // Personal MCP before this read existed answers the call with an error, like an outage.
+    const older = await setup({ context: () => Promise.reject(new TypeError('no such method')) });
+    const absent = await send(older.env, 'http://daily.localhost/api/newsletter/context', { headers: auth });
+    expect([absent.status, await errorCode(absent)]).toEqual([503, 'unavailable']);
   });
 });
 

@@ -12,6 +12,7 @@ COMMON_TEST_DATA = [
     ":harness.ts",
     "//personal-mcp/worker:package_json",
     "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+    "//personal-mcp/worker:node_modules/croner",
     "//personal-mcp/worker:node_modules/vitest",
 ]
 
@@ -97,6 +98,7 @@ proto_vitest_test(
         ":ops_kit_link",
         ":auth_test_edge_auth_link",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/croner",
         "//personal-mcp/worker:node_modules/standardwebhooks",
         "//personal-mcp/worker:node_modules/vitest",
         "//personal-mcp/worker:package_json",
@@ -136,6 +138,7 @@ proto_vitest_test(
         ":ops_kit_link",
         ":auth_test_edge_auth_link",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/croner",
         "//personal-mcp/worker:node_modules/standardwebhooks",
         "//personal-mcp/worker:node_modules/vitest",
         "//personal-mcp/worker:package_json",
@@ -290,8 +293,10 @@ proto_vitest_test(
     tests = [":day-brief.test.ts"],
     deps = [
         "//personal-mcp/worker/src:agent-inbox",
+        "//personal-mcp/worker/src:agreements",
         "//personal-mcp/worker/src:day-brief",
         "//personal-mcp/worker/src:run-reports",
+        "//personal-mcp/worker/src:schedules",
     ],
 )
 
@@ -363,6 +368,20 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "newsletter-context_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":newsletter-context.test.ts"],
+    deps = [
+        "//personal-mcp/worker/src:agreements",
+        "//personal-mcp/worker/src:newsletter-context",
+    ],
+)
+
+proto_vitest_test(
     name = "newsletter-notes_test",
     config = "//personal-mcp/worker:test_config",
     data = COMMON_TEST_DATA,
@@ -393,6 +412,54 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":agent-inbox.test.ts"],
     deps = ["//personal-mcp/worker/src:agent-inbox"],
+)
+
+proto_vitest_test(
+    name = "schedules_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":schedules.test.ts"],
+    deps = [
+        "//personal-mcp/worker/src:cron",
+        "//personal-mcp/worker/src:schedules",
+        "//proto/assistant/records/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "agreements_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":agreements.test.ts"],
+    deps = [
+        "//personal-mcp/worker/src:agreements",
+        "//proto/assistant/records/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "schedule-tools_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA + [":ops-answers.ts"],
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":schedule-tools.test.ts"],
+    deps = [
+        "//personal-mcp/worker/src:agreements",
+        "//personal-mcp/worker/src:ops-agent-tools",
+        "//personal-mcp/worker/src:ops-owner-tools",
+        "//personal-mcp/worker/src:schedule-tools",
+        "//personal-mcp/worker/src:schedules",
+    ],
 )
 
 proto_vitest_test(

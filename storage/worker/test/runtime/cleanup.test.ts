@@ -3,7 +3,8 @@
  * publishes its manifest and starts it through BackupObjects `retire`, the Alarm moves its entries into the trash, and
  * Home's Ops call restore_trash moves them back: refused unless it comes from Home's own page (`owner_home`), for a target
  * that is not one and for a batch that is not in the trash. A root that moved on fails a batch with nothing moved; a
- * batch waits for a running object scan. The grace period and the purge are in test/cleanup.test.ts (their clock is two
+ * batch waits for a running object scan. An application key's own plan runs only where the owner switched cleanup on. The
+ * grace period and the purge are in test/cleanup.test.ts (their clock is two
  * weeks). Fake Dropbox only.
  */
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -210,6 +211,69 @@ it('moves a retired manifest into the trash, restores it only for Home, and fail
     failure_reason: 'root_changed',
   });
   for (const entry of entries) expect(current.provider.files.has(ROOT + entry.key)).toBe(true);
+}, 120_000);
+
+it('runs the plan an application key creates only where the owner switched cleanup on, and only in its folder', async () => {
+  const app = await harness(false, OPTIONS);
+  current = app;
+  await app.connect();
+  const put = async (apiKey: string, key: string, text: string): Promise<Written> => {
+    const body = bytes(text);
+    const answer = await app.machine('content?key=' + encodeURIComponent(key), apiKey, {
+      method: 'PUT',
+      body,
+      headers: {
+        'content-length': String(body.byteLength),
+        'content-type': 'application/octet-stream',
+        'if-none-match': '*',
+        'x-storage-content-hash': HASH(body),
+      },
+    });
+    expect(answer.status).toBe(200);
+    return answer.json<Written>();
+  };
+  const plan = async (apiKey: string, namespace: string, id: string, root: Written, entries: readonly Written[]) => {
+    const roots = [{ namespace, key: root.key, revision: root.revision }];
+    const created_at = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const manifest = { format: 'storage-cleanup-v1', manifest_id: id, namespace, created_at, roots, entries };
+    await put(apiKey, `.storage-cleanup/${id}.json`, JSON.stringify(manifest));
+  };
+  const switchOn = async (namespace: string) => {
+    const answer = await app.owner(`namespaces/${namespace}?update_mask=cleanup_enabled`, 'PATCH', {
+      name: 'namespaces/' + namespace,
+      tier: 'b',
+      cleanup_enabled: true,
+    });
+    expect(answer.status).toBe(200);
+  };
+  const { api_key: key } = await app.client('sample');
+  const latest = await put(key, 'copies/current/latest.json', '{"kept":true}');
+  const old = await put(key, 'copies/current/objects/old', 'superseded');
+  const original = await put(key, 'originals/one', 'never retired');
+
+  // Off by default: the plan is one more object, and nothing starts.
+  await plan(key, 'sample', 'rolling-00000001', latest, [old]);
+  expect(await batch('rolling-00000001')).toBeUndefined();
+  await switchOn('sample');
+  await plan(key, 'sample', 'rolling-00000002', latest, [old, original]);
+  expect(await settled('rolling-00000002', ['trashed', 'failed'])).toMatchObject({
+    state: 'failed',
+    failure_reason: 'entry_outside_copy',
+  });
+  await plan(key, 'sample', 'rolling-00000003', latest, [old]);
+  expect(await settled('rolling-00000003', ['trashed', 'failed'])).toMatchObject({ state: 'trashed', moved_count: 1 });
+  const stored = (name: string) => app.provider.files.has('/namespaces/sample/' + name);
+  expect(stored(old.key)).toBe(false);
+  expect(stored('.storage-trash/rolling-00000003/' + old.key)).toBe(true);
+  expect(stored(latest.key) && stored(original.key)).toBe(true);
+
+  // A namespace under rolling retention takes no application key's plan, whatever its switch says.
+  const { api_key: other } = await app.client(NS);
+  await switchOn(NS);
+  const head = await put(other, 'snapshots/new/manifest.json', '{"kept":true}');
+  const part = await put(other, 'snapshots/new/part.bin', 'part');
+  await plan(other, NS, 'rolling-00000004', head, [part]);
+  expect(await batch('rolling-00000004')).toBeUndefined();
 }, 120_000);
 
 it('waits for a running object scan before any step, so a move or a purge never races its listing', async () => {

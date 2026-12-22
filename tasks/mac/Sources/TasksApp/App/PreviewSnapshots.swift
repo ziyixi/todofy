@@ -7,6 +7,10 @@ import TasksKit
 /// as a PNG there and quits. It never runs against production (TasksServer.isDevelopment).
 @MainActor
 enum PreviewSnapshots {
+    /// How many colours each page's own area has in its picture. `check_surfaces.py --reports` reads them from
+    /// pages.json and fails on a page that shows nothing.
+    private static var pageColours: [String: Int] = [:]
+
     static var directory: URL? {
         guard TasksServer.isDevelopment, let path = ProcessInfo.processInfo.environment["TASKS_SNAPSHOT_DIR"], !path.isEmpty
         else { return nil }
@@ -52,17 +56,17 @@ enum PreviewSnapshots {
                 model.editor = nil
                 model.route = route
                 await pause(2)
-                capture(prefix + name, in: directory)
+                capturePage(prefix + name, in: directory)
             }
             // The other layouts of Upcoming and Plan.
             defaults.set("board", forKey: "tasks.upcoming-layout")
             model.route = Route(page: .upcoming)
             await pause(1.5)
-            capture(prefix + "upcoming-board", in: directory)
+            capturePage(prefix + "upcoming-board", in: directory)
             defaults.set("week", forKey: "plan.tab")
             model.route = Route(page: .plan)
             await pause(1.5)
-            capture(prefix + "plan-week", in: directory)
+            capturePage(prefix + "plan-week", in: directory)
             // A task's details beside Today, and a new task.
             model.route = Route(page: .today)
             await pause(1.5)
@@ -192,6 +196,7 @@ enum PreviewSnapshots {
             capture(prefix + "label-editor", in: directory)
             model.catalogEditor = nil
         }
+        try? JSONEncoder().encode(pageColours).write(to: directory.appendingPathComponent("pages.json"))
         defaults.set(layout, forKey: "tasks.upcoming-layout")
         defaults.set(tab, forKey: "plan.tab")
         await menuBar(model, in: directory)
@@ -341,16 +346,58 @@ enum PreviewSnapshots {
         window.orderOut(nil)
     }
 
-    private static func capture(_ name: String, in directory: URL) {
-        guard let window = mainWindow(), let view = window.contentView?.superview ?? window.contentView else { return }
-        write(view, name: name, in: directory)
+    @discardableResult
+    private static func capture(_ name: String, in directory: URL) -> NSBitmapImageRep? {
+        guard let window = mainWindow(), let view = window.contentView?.superview ?? window.contentView else { return nil }
+        return write(view, name: name, in: directory)
     }
 
-    private static func write(_ view: NSView, name: String, in directory: URL) {
+    /// A page without a dialog over it, whose own area must show something.
+    private static func capturePage(_ name: String, in directory: URL) {
+        pageColours[name] = capture(name, in: directory).map { coloursOfPage($0) } ?? 0
+    }
+
+    @discardableResult
+    private static func write(_ view: NSView, name: String, in directory: URL) -> NSBitmapImageRep? {
         let bounds = view.bounds
-        guard let picture = view.bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        guard let picture = view.bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        let effects = scrollEdgeEffects(in: view)
+        effects.forEach { $0.isHidden = true }
         view.cacheDisplay(in: bounds, to: picture)
+        effects.forEach { $0.isHidden = false }
         try? picture.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(name).png"))
+        return picture
+    }
+
+    /// What macOS 26 lays over a scroll view that reaches the title bar (NSScrollPocket and its BackdropView): its
+    /// backdrop layer samples the window behind it, which only the window server can draw, and cacheDisplay then leaves
+    /// out the scroll view and everything under it. Every page scrolls up there; the sidebar starts lower.
+    private static func scrollEdgeEffects(in view: NSView) -> [NSView] {
+        var found: [NSView] = []
+        for part in view.subviews {
+            let kind = String(describing: type(of: part))
+            if view is NSScrollView, !part.isHidden, kind.contains("Pocket") || kind.contains("Backdrop") {
+                found.append(part)
+            } else {
+                found += scrollEdgeEffects(in: part)
+            }
+        }
+        return found
+    }
+
+    /// The colours in a page's own area: right of the sidebar, under the title bar and above the focus bar.
+    private static func coloursOfPage(_ picture: NSBitmapImageRep) -> Int {
+        guard let bytes = picture.bitmapData, picture.size.width > 0 else { return 0 }
+        let scale = Double(picture.pixelsWide) / picture.size.width
+        let pixel = picture.bitsPerPixel / 8
+        var colours = Set<[UInt8]>()
+        for y in stride(from: Int(40 * scale), to: picture.pixelsHigh - Int(90 * scale), by: 2) {
+            for x in stride(from: Int(260 * scale), to: picture.pixelsWide - Int(20 * scale), by: 2) {
+                let start = y * picture.bytesPerRow + x * pixel
+                colours.insert((0 ..< pixel).map { bytes[start + $0] })
+            }
+        }
+        return colours.count
     }
 
     /// Sizes the main window's content. A screen shorter than the size (a CI runner's) would clip the window to itself
