@@ -77,6 +77,11 @@ attempts = 1
 [plugins.backup]
 [plugins.jobs]
 [plugins.login]
+[plugins.programs]
+entrypoint = "TasksApi"
+access = "read-write"
+personal = true
+
 [plugins.second_copy]
 [plugins.status]
 [plugins.tracing]

@@ -88,6 +88,11 @@ access = "read"
 [plugins.backup]
 [plugins.jobs]
 [plugins.login]
+# Programs call this entrypoint with this access: whatever the page can do, its files included (programs/BUILD.bazel).
+[plugins.programs]
+entrypoint = "BooksApi"
+access = "read-write"
+personal = true
 [plugins.second_copy]
 [plugins.status]
 [plugins.tracing]

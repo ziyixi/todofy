@@ -9,6 +9,7 @@ worker_sources(
         "//packages/edge-auth",
         "//packages/ops-kit",
         "//packages/worker-jobs",
+        "//piano/programs",
     ],
     protos = [
         "//proto/common/backup/v1:ts",

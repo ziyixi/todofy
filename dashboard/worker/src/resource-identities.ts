@@ -2,6 +2,7 @@
 // Never imported by the UI or served by the public registry.
 export const OWNER_ZONE = "ziyixi.science";
 export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {
+  "api-state": "83fe4bc068ba444fbecf6461f8612799",
   "books-state": "536c4d9bd0094eacb4e6519144e72adb",
   "fleet-state": "a3d3d60939e54b49951af9586232c50e",
   "home-db": "943403a8-a9be-48ac-9c10-e0f3e93789fc",

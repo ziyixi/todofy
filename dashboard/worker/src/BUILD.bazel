@@ -5,6 +5,7 @@ package(default_visibility = ["//dashboard:__subpackages__"])
 
 worker_sources(
     plugins = [
+        "//dashboard/programs",
         "//packages/backup-copy",
         "//packages/backup-kit",
         "//packages/edge-auth",

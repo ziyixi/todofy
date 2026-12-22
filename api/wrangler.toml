@@ -1,7 +1,5 @@
 # The api Worker, made by tools/new_app.py. Top-level is the sole production source; tools/cloud-config/generate.py
-# writes the account, host and issuer literals. ACCESS_AUDIENCE stays absent until "Infra apply" creates the app's
-# Access application (infra/README.md "Adding an app"): until then every owner request is UNAVAILABLE and the Ops
-# status reports access_not_configured. Owner identities are Worker secrets; never put them here.
+# writes the account, host, issuer and Access AUD literals. Owner identities are Worker secrets; never put them here.
 name = "api"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
@@ -62,6 +60,18 @@ entrypoint = "ShellApps"
 # (tools/programs/README.md). Generated: change the app's app.toml.
 # BEGIN service-catalog programs-bindings
 [[services]]
+binding = "PROGRAMS_BOOKS"
+service = "books"
+entrypoint = "BooksApi"
+props = { access = "read-write" }
+
+[[services]]
+binding = "PROGRAMS_DASHBOARD"
+service = "home"
+entrypoint = "HomeUiApi"
+props = { access = "read-write" }
+
+[[services]]
 binding = "PROGRAMS_FLEET"
 service = "fleet"
 entrypoint = "FleetApi"
@@ -71,6 +81,12 @@ props = { access = "read" }
 binding = "PROGRAMS_LINKS"
 service = "links"
 entrypoint = "LinksApi"
+props = { access = "read-write" }
+
+[[services]]
+binding = "PROGRAMS_MAIL_HERO"
+service = "mail-hero"
+entrypoint = "MailHeroUiApi"
 props = { access = "read-write" }
 
 [[services]]
@@ -92,6 +108,12 @@ entrypoint = "MoneyUiApi"
 props = { access = "read-write" }
 
 [[services]]
+binding = "PROGRAMS_PIANO"
+service = "piano"
+entrypoint = "PianoApi"
+props = { access = "read-write" }
+
+[[services]]
 binding = "PROGRAMS_RECALL"
 service = "recall"
 entrypoint = "RecallUiApi"
@@ -104,6 +126,18 @@ entrypoint = "StorageApi"
 props = { access = "read-write" }
 
 [[services]]
+binding = "PROGRAMS_TASKS"
+service = "tasks"
+entrypoint = "TasksApi"
+props = { access = "read-write" }
+
+[[services]]
+binding = "PROGRAMS_TODOFY"
+service = "todofy"
+entrypoint = "TodofyUiApi"
+props = { access = "read-write" }
+
+[[services]]
 binding = "PROGRAMS_WATCH"
 service = "watch"
 entrypoint = "WatchApi"
@@ -113,3 +147,4 @@ props = { access = "read-write" }
 [vars]
 PUBLIC_HOST = "api.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
+ACCESS_AUDIENCE = "cabc211bfe8ff956edaccada886597b668937c49c38eba2d2dbe5daf3e40cee1"

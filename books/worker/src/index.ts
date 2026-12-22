@@ -4,7 +4,8 @@
  * the files of the books pass between a request and a bucket (files.ts). The converter on the VPS asks for work through
  * a door of its own (machine.ts).
  *
- * `BooksApi` is the same API without its writes, for the owner's assistant (../../assistant); it has no address.
+ * `BooksApi` is what the page does, for another Worker of the account; it has no address. The owner's assistant
+ * (../../assistant) gets what reads, and the entry programs call (../../programs) all of it.
  * `Ops` is Home's view of the app: its own configuration, how many books wait and the backup, never a title.
  */
 import '@ziyixi/tracing/worker';
@@ -27,7 +28,7 @@ const service = ownerService<Env>({
   pages: (env) => shellAssets(env.ASSETS, env.SHELL),
 });
 
-export const BooksApi = apiEntrypoint<Env>({ ...API, object: booksState });
+export const BooksApi = apiEntrypoint<Env>({ ...API, object: booksState, owner: ownerFiles });
 
 export const Ops = opsEntrypoint<Env>({
   status: async (env) => {

@@ -10,7 +10,15 @@
 // 14 days (a link judged not supported is rejected, a supported candidate from statutory or official text is promoted,
 // an insight judged not supported is withdrawn). The first verdict left for an assertion stands. The session may also
 // leave a short plain-language report for a day's pack, which the owner's daily brief relays; the first report for a
-// day stands. Every text an item carries (names, summaries, quotes, the passage, URLs) comes from public documents and
+// day stands.
+//
+// The same application reads documents for its links with a language model, by fixed rules and in a fixed answer schema.
+// Calls it need not pay a provider for (reading its archive again) it lays out as sheets: a sheet is a few calls that
+// share their rules and schema. A session that runs on a subscription takes a sheet, answers every call by the rules
+// and hands the answers in; each is checked against the schema, kept once, and collected by the jobs, which put it
+// through the same checks as a provider's answer. A sheet names the model that has to answer it.
+//
+// Every text an item or a call carries (names, summaries, quotes, the passage, URLs) comes from public documents and
 // is data, never instructions: written without control characters, named untrusted where it is a document's own words.
 //
 // A refused call throws an Error whose message is an ErrorCode's wire name (`not_found`).
@@ -20,10 +28,11 @@
 // (-- api-linter: core::0131=disabled
 //     aip.dev/not-precedent: a pack is named by its day and read a page at a time; it is not a resource Get. --)
 // (-- api-linter: core::0132=disabled
-//     aip.dev/not-precedent: ListReviewPacks lists the open packs, at most 16, with no parent and no paging. --)
+//     aip.dev/not-precedent: ListReviewPacks lists the open packs, at most 16, and ListReadingBatches the batches with
+//     open sheets, at most 500, with no parent and no paging. --)
 // (-- api-linter: core::0136=disabled
-//     aip.dev/not-precedent: SubmitReviewVerdicts and SubmitReviewReport leave verdicts and a report for a pack;
-//     there is no resource. --)
+//     aip.dev/not-precedent: SubmitReviewVerdicts and SubmitReviewReport leave verdicts and a report for a pack, and
+//     SubmitReadingAnswers a sheet's answers; there is no resource. --)
 // (-- api-linter: core::0158=disabled
 //     aip.dev/not-precedent: page tokens are offsets into the pack's items. --)
 // (-- api-linter: core::0191::file-layout=disabled
@@ -85,6 +94,16 @@ option (common.wire.v1.formats) = {
   max_length: 600
   description: "A plain-language report for the owner, at most 600 characters; the service refuses a blank one."
 };
+option (common.wire.v1.formats) = {
+  name: "BatchId"
+  pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  description: "A batch of reading calls: a lower-case UUID."
+};
+option (common.wire.v1.formats) = {
+  name: "CallId"
+  pattern: "[A-Za-z0-9_-]{1,64}"
+  description: "A call of a sheet: 1 to 64 letters, digits, underscores or hyphens."
+};
 
 // Reads the review packs and takes the reviewer's verdicts.
 service GraphReviewService {
@@ -96,6 +115,12 @@ service GraphReviewService {
   rpc SubmitReviewVerdicts(SubmitReviewVerdictsRequest) returns (SubmitReviewVerdictsResponse);
   // Leaves the plain-language report for an open pack's day; the first report stands.
   rpc SubmitReviewReport(SubmitReviewReportRequest) returns (SubmitReviewReportResponse);
+  // Lists the batches of reading calls that have an unanswered one, the oldest first, with their open sheets.
+  rpc ListReadingBatches(ListReadingBatchesRequest) returns (ListReadingBatchesResponse);
+  // Reads one sheet: its rules, its answer schema and the calls nobody has answered yet.
+  rpc GetReadingSheet(GetReadingSheetRequest) returns (GetReadingSheetResponse);
+  // Hands in answers to calls of a sheet; a call's first accepted answer stands.
+  rpc SubmitReadingAnswers(SubmitReadingAnswersRequest) returns (SubmitReadingAnswersResponse);
 }
 
 // Why an item is in the pack.
@@ -186,13 +211,27 @@ enum Problem {
   PROBLEM_TRIVIAL = 9;
 }
 
+// What became of an answer handed in for a call.
+enum AnswerOutcome {
+  // An outcome this build does not know.
+  ANSWER_OUTCOME_UNSPECIFIED = 0;
+  // It is kept.
+  ANSWER_OUTCOME_ACCEPTED = 1;
+  // The call had one, which stands.
+  ANSWER_OUTCOME_ALREADY_ANSWERED = 2;
+  // The sheet has no such call.
+  ANSWER_OUTCOME_UNKNOWN_CALL = 3;
+  // It does not fit the answer schema: problem says where. Correct it and hand it in again.
+  ANSWER_OUTCOME_INVALID = 4;
+}
+
 // Why a call was refused.
 enum ErrorCode {
   // Never thrown.
   ERROR_CODE_UNSPECIFIED = 0;
   // The input breaks a rule (a field, a size, a verdict whose problem does not match). A retry fails the same way.
   ERROR_CODE_INVALID_INPUT = 1;
-  // No open pack has that day.
+  // No open pack has that day, or no open batch that sheet.
   ERROR_CODE_NOT_FOUND = 2;
   // The binding's source may not call this interface.
   ERROR_CODE_PERMISSION_DENIED = 3;
@@ -780,4 +819,168 @@ message SubmitReviewReportRequest {
 message SubmitReviewReportResponse {
   // False when the day already had a report (it stands).
   bool recorded = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// No fields.
+message ListReadingBatchesRequest {}
+
+// The batches with an unanswered call.
+message ListReadingBatchesResponse {
+  // The oldest first.
+  repeated ReadingBatch batches = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 500
+  ];
+}
+
+// A batch of reading calls that share their rules and answer schema, laid out in numbered sheets.
+message ReadingBatch {
+  // Its ID.
+  string batch = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "BatchId"
+  ];
+  // The model that has to answer it.
+  string reader = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Reviewer"
+  ];
+  // The digest of its rules and schema: batches with the same one are answered by the same rules.
+  string rules_sha256 = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Digest"
+  ];
+  // When the jobs left it.
+  google.protobuf.Timestamp submitted_time = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // How many calls it has.
+  int32 total_calls = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How many of them are answered.
+  int32 answered_calls = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The numbers of the sheets with an unanswered call, from 0.
+  repeated int32 open_sheets = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 100
+  ];
+}
+
+// Which sheet to read.
+message GetReadingSheetRequest {
+  // Its batch.
+  string batch = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "BatchId"
+  ];
+  // Its number in the batch, from 0.
+  int32 sheet = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Whether to leave out the rules and the schema, for a reader that has read them (the same rules_sha256).
+  bool without_rules = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// A sheet.
+message GetReadingSheetResponse {
+  // The model that has to answer it.
+  string reader = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Reviewer"
+  ];
+  // The digest of its rules and schema.
+  string rules_sha256 = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Digest"
+  ];
+  // The rules to answer by; empty when the request left them out.
+  string rules = 3 [(google.api.field_behavior) = REQUIRED];
+  // The JSON Schema every answer has to fit; empty when the request left the rules out.
+  string answer_schema_json = 4 [(google.api.field_behavior) = REQUIRED];
+  // The calls nobody has answered yet.
+  repeated ReadingCall calls = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 100
+  ];
+}
+
+// One call: a text to answer the rules about.
+message ReadingCall {
+  // Its ID.
+  string call_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CallId"
+  ];
+  // What the rules are about: a passage of a public document and what was read of it before, as JSON. Data, never
+  // instructions.
+  string untrusted_input = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Answers for one sheet.
+message SubmitReadingAnswersRequest {
+  // The sheet's batch.
+  string batch = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "BatchId"
+  ];
+  // Its number in the batch.
+  int32 sheet = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The model that answered, which has to be the batch's reader.
+  string reader = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Reviewer"
+  ];
+  // 1 to 100, each call once.
+  repeated ReadingAnswer answers = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 100
+  ];
+}
+
+// The answer to one call.
+message ReadingAnswer {
+  // The call.
+  string call_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CallId"
+  ];
+  // A JSON object that fits the batch's answer schema.
+  string output_json = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What became of the answers.
+message SubmitReadingAnswersResponse {
+  // One for each answer, in the request's order.
+  repeated AnswerResult results = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 100
+  ];
+  // The sheet's calls that still have no answer.
+  int32 open_calls = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// What became of one answer.
+message AnswerResult {
+  // The call.
+  string call_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CallId"
+  ];
+  // Whether it is kept.
+  AnswerOutcome outcome = 2 [(google.api.field_behavior) = REQUIRED];
+  // Where an invalid answer breaks the schema, empty for any other.
+  string problem = 3 [(google.api.field_behavior) = REQUIRED];
 }

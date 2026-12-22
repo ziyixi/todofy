@@ -85,11 +85,16 @@ _join = rule(
     },
 )
 
-def programs_api(protos, page = None, name = "programs"):
+def _named(proto, methods):
+    package = proto.removeprefix("//proto/").replace("/", ".")
+    return package + "=" + ",".join(methods) if methods else package
+
+def programs_api(protos, only = {}, page = None, name = "programs"):
     """`<app>/programs/`: every method of the protos the app's page calls, open to programs.
 
     Args:
       protos: the packages whose services the page calls, such as "//proto/watch/ui/v1".
+      only: for a package of another app whose service this app passes on in part, the methods it passes on.
       page: the page's sources, which are checked to call nothing else; the app's own `web/src` without it.
       name: the plugin's name, `[plugins.programs]` in app.toml.
     """
@@ -101,7 +106,7 @@ def programs_api(protos, page = None, name = "programs"):
         app = "//%s:app.toml" % app,
         image = ":" + name + ".image.json",
         needs = name + ".needs.json",
-        packages = [proto.removeprefix("//proto/").replace("/", ".") for proto in protos],
+        packages = [_named(proto, only.get(proto)) for proto in protos],
         page = [page or "//%s/web/src:application_sources_srcs" % app],
         table = name + ".json",
         visibility = _READERS,

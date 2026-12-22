@@ -2,14 +2,29 @@
  * The shelf while the converter, R2, Storage, Home, Access or the machine fails: the production bundle and its Durable
  * Object, over days of the Worker's own clock. The book is invented.
  */
+import { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
 import { Book_Failure, Book_State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { blackhole, callReal, expect, expectCall, fail, reply, serviceTest, waitFor } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programFilesFaults, programsFaults } from '@ziyixi/service-test/programs';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
-import { addBook, BOOK, bookOf, bring, converter, finish, opened, page, sendFile, SIZE } from './support.ts';
+import {
+  addBook,
+  BOOK,
+  bookOf,
+  bring,
+  converter,
+  FILES,
+  finish,
+  opened,
+  page,
+  PDF,
+  sendFile,
+  SIZE,
+} from './support.ts';
 
 const MINUTE = 60_000;
 
@@ -157,6 +172,31 @@ serviceTest(
 backupFaults({ fill: addBook });
 loginFaults('https://books.ziyixi.science/', ({ binding }) => {
   expectCall(binding('SHELL')).willRepeatedly(reply([]));
+});
+programsFaults(
+  'BooksApi',
+  BooksUiService,
+  {
+    ready: opened,
+    read: (api) => api.getShelf({ name: 'shelf' }),
+    change: (api) => api.createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: SIZE } }),
+  },
+  ({ binding }) => {
+    fakeBackupCopies(binding('BACKUP_COPIES'));
+  },
+);
+programFilesFaults('BooksApi', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const service = await test.start();
+  await opened(service);
+  await page(service).createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: SIZE } });
+  const files = async () => {
+    await page(service).finishUpload({ name: `books/${BOOK}` });
+    await finish(service, (await converter(service).claimBook({})).lease);
+    const { revision } = (await bookOf(service)) ?? {};
+    return { [`/originals/${BOOK}`]: PDF, [`/files/${BOOK}/${String(revision)}/c000.json`]: FILES['c000.json'] ?? '' };
+  };
+  return { service, part: { path: `/upload/${BOOK}/0`, content: PDF }, files };
 });
 statusFaults('books', [], ({ binding }) => {
   fakeBackupCopies(binding('BACKUP_COPIES'));

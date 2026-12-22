@@ -1,0 +1,91 @@
+// The files of the books, which the page sends and reads beside the API of books_ui_service.proto, behind the same login.
+// books/worker/src/files.ts answers them; the shared transcoder does not. Errors are the same google.rpc.Status.
+//
+// buf lint and api-linter hold every answer for a message of its own at an address of a resource. A file is neither, and
+// these are the addresses the page has always used.
+// (-- api-linter: core::0127::resource-name-extraction=disabled
+//     aip.dev/not-precedent: the address the page has always used. --)
+// (-- api-linter: core::0136::http-uri-suffix=disabled
+//     aip.dev/not-precedent: the address the page has always used. --)
+// (-- api-linter: core::0136::response-message-name=disabled
+//     aip.dev/not-precedent: the answer is a file, or nothing. --)
+// (-- api-linter: core::0136::http-method=disabled
+//     aip.dev/not-precedent: a part is put at its own address, as often as it takes. --)
+// (-- api-linter: core::0136::http-body=disabled
+//     aip.dev/not-precedent: the body is the part itself, no JSON. --)
+
+syntax = "proto3";
+
+package books.ui.v1;
+
+import "common/effect/v1/effect.proto";
+import "common/file/v1/file.proto";
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "BooksFilesServiceProto";
+option java_package = "science.ziyixi.books.ui.v1";
+
+// The owner's files and the converted ones.
+service BooksFilesService {
+  option (google.api.default_host) = "books.ziyixi.science";
+
+  // Sends a part of a book's file, between CreateBook, which says how long a part is, and FinishUpload. Its SHA-256 is in
+  // `x-part-sha256`. Sending a part that is there changes nothing.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UploadPart(UploadPartRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      put: "/upload/{book}/{part}"
+      body: "file"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option idempotency_level = IDEMPOTENT;
+  }
+
+  // The owner's file as it came, a PDF.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DownloadOriginal(DownloadOriginalRequest) returns (common.file.v1.File) {
+    option (google.api.http) = {get: "/originals/{book}"};
+  }
+
+  // A file of the converted book, which never changes under its address: `book.json` with the contents and the chapters,
+  // `c012.json` with a chapter's text, `f/p12-3.webp` with a figure, `p/12.webp` with a page as it looked.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DownloadConvertedFile(DownloadConvertedFileRequest) returns (common.file.v1.File) {
+    option (google.api.http) = {get: "/files/{book}/{revision}/{path=**}"};
+  }
+}
+
+// Input of UploadPart.
+message UploadPartRequest {
+  // `{book}` of `books/{book}`.
+  string book = 1 [(google.api.field_behavior) = REQUIRED];
+  // Which part, from 0.
+  int32 part = 2 [(google.api.field_behavior) = REQUIRED];
+  // The bytes: `Book.part_size_bytes` of them, fewer only in the last part.
+  // (-- api-linter: core::0215::foreign-type-reference=disabled
+  //     aip.dev/not-precedent: common.file.v1 is the shared word for a file, versioned on its own. --)
+  common.file.v1.File file = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Input of DownloadOriginal.
+message DownloadOriginalRequest {
+  // `{book}` of `books/{book}`.
+  string book = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Input of DownloadConvertedFile.
+message DownloadConvertedFileRequest {
+  // `{book}` of `books/{book}`.
+  string book = 1 [(google.api.field_behavior) = REQUIRED];
+  // `Book.revision`.
+  int32 revision = 2 [(google.api.field_behavior) = REQUIRED];
+  // The file.
+  string path = 3 [(google.api.field_behavior) = REQUIRED];
+}

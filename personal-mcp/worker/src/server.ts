@@ -4,6 +4,7 @@ import { registerTaskTools, type TaskToolEnv, type TaskWriteState } from './task
 import { registerCloudReads, registerContentTools, type ContentToolEnv } from './content.ts';
 import { registerAgentInboxTools, type AgentInboxStore } from './agent-inbox.ts';
 import { registerGraphTools, type GraphToolEnv } from './graph.ts';
+import { registerGraphReadingTools } from './graph-reading.ts';
 import { registerGraphReviewTools, type GraphReviewToolEnv } from './graph-review.ts';
 import { type LedgerToolEnv, registerLedgerTools } from './ledger.ts';
 import { registerNotesTools, type NotesToolEnv } from './notes.ts';
@@ -242,6 +243,7 @@ export function createServer(
   registerNotesTools(server, env);
   registerGraphTools(server, env);
   registerGraphReviewTools(server, env);
+  registerGraphReadingTools(server, env);
   registerWorkTools(
     server,
     api.work,
@@ -269,8 +271,8 @@ export function createServer(
 
 /**
  * Narrow tool registry for unattended automation callers authenticated via `AUTOMATION_ACCESS_SERVICE_TOKENS` on the
- * main host: exposes ONLY scheduled run reporting, agent inbox coordination, link graph review, and read-only cloud
- * status — never Mail, Tasks, Notes, Watch, Recall, Work, Newsletter, or Action Notices.
+ * main host: exposes ONLY scheduled run reporting, agent inbox coordination, link graph review and reading, and
+ * read-only cloud status — never Mail, Tasks, Notes, Watch, Recall, Work, Newsletter, or Action Notices.
  */
 export function createAutomationServer(
   api: Pick<GateApi, 'runReports' | 'inbox'>,
@@ -282,6 +284,7 @@ export function createAutomationServer(
   );
   registerCloudReads(server, env);
   registerGraphReviewTools(server, env);
+  registerGraphReadingTools(server, env);
   registerRunReportTools(server, api.runReports);
   registerAgentInboxTools(server, api.inbox, 'automation');
   return server;

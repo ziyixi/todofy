@@ -50,7 +50,7 @@ a dangerous one waits until it is given. A grant that names something the catalo
 2. `ApiState.admit`, one synchronous step: the program is there and not stopped; its count for this minute; the grant; for
    a change, its `Idempotency-Key`. The call is written down before the app hears of it.
 3. The app answers, within 60 seconds. It gets the program's address, query and body, and none of its headers but the
-   content type.
+   content type and a file's SHA-256.
 4. `ApiState.settle`: status and duration, and the answer to a change.
 
 A change needs an `Idempotency-Key`. Where a method takes a `request_id` (AIP-155), the app gets one made from the program
@@ -65,6 +65,18 @@ and the key, the same each time, so the app's own protection against repeats wor
 | The app had refused it with 429 | It is sent to the app again |
 
 Reads are streamed and never kept. A read that fails is simply asked again.
+
+## Files
+
+A book, a score and a mail are files, which no message holds. Their methods are in the protos all the same, with
+[`common.file.v1.File`](../../proto/common/file/v1/file.proto) where the bytes go, so they have an address, an effect and a
+grant like any other, and the page's own addresses and checks answer them.
+
+- A call that sends a file says its SHA-256 (`x-part-sha256`) and its length. The bytes go through as they arrive and are
+  not looked at here: the app's bucket compares them with the SHA-256. The `Idempotency-Key` stands for the SHA-256 in place
+  of the body. The app has five minutes, because the bytes come over the program's own line.
+- A large file is sent in parts, as the page sends it: the app's `CreateBook` or `CreatePiece` says how long a part is.
+- A file that is answered keeps its content type and its name.
 
 ## Documents
 
@@ -85,6 +97,8 @@ methods. So it looks for a method, reads that one's input as JSON Schema, and ca
 - There is no session: each request carries the key and is answered by itself, in the protocol's version of 2026-07-28 and
   in the ones before it.
 - A refusal has the words it has over HTTP. An answer over 256 KiB is not handed over, because an agent reads all of it.
+- A file that is text is read like an answer. Any other, and one to send, has no place in a tool: the agent gets the
+  address, which its own shell fetches or sends to with the same key.
 
 An agent is known by a program's key, like any program. It gets no login of the owner's, and the assistant's connection
 ([Personal MCP](../../personal-mcp/README.md)) keeps its own tools and its own login.
@@ -108,8 +122,8 @@ A new version of the schema is a list of statements added in `worker/src/store.t
 | --- | --- |
 | Programs | 50 |
 | Calls of one program | 120 reads and 30 changes in a minute of the clock; of the refusals only the minute's first is written down |
-| Body of a call | 1 MiB |
-| Wait for an app | 60 s |
+| Body of a call | 1 MiB; a file 32 MiB |
+| Wait for an app | 60 s; 5 min for a file that is sent |
 | Kept calls | 30 days, at most 20,000 |
 | Kept answers | 1 day, up to 512 KiB each; a larger one is not given again, and the call counts as one without a known answer |
 
@@ -118,5 +132,4 @@ refused there and reaches no app.
 
 ## Not here yet
 
-- Uploads and downloads that are no methods (books, scores, attachments). Their apps join with them.
 - A login in place of a key for agents that run where no key can be kept.
