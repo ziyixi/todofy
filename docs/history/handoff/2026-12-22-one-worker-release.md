@@ -1,12 +1,13 @@
-# One release program for every Worker
+# One release program for every Worker, one list of packages for every page
 
 Branch: claude/project-thread-qtnp77
 Status: merged
 Updated: 2026-12-22
 Archived: 2026-12-22
 
-Each app had its own composite action `release-<app>` that named its secrets, probes and hostnames by hand (17 actions,
-about 1,500 lines, over two shared ones). A new app needed one, and a step could differ from its neighbours unnoticed.
+Each app had its own composite action `release-<app>` that named its secrets, probes and hostnames by hand (18 actions,
+about 1,600 lines, over two shared ones). A new app needed one, and a step could differ from its neighbours unnoticed.
+Each web page also listed its packages three times: in `package.json` and in two BUILD files.
 
 ## Done
 
@@ -18,8 +19,14 @@ about 1,500 lines, over two shared ones). A new app needed one, and a step could
 - **Secrets:** `catalog.py` generates which GitHub secrets a job passes and the recipe hands on, from the wrappers' own
   `// deploy-vars-inputs secrets:` lines. Only the step that writes the secrets files sees them; each wrapper gets the
   ones it names, and no check gets any.
-- **Deleted:** the 17 `release-*` actions, `worker-prepare`, `worker-deploy`, `tools/deploy-probes/production.sh`,
+- **Deleted:** the 18 `release-*` actions, `worker-prepare`, `worker-deploy`, `tools/deploy-probes/production.sh`,
   `ci_jobs.standard_action` and the `note` command of `worker_rollback.py` (the program calls the function).
+- **Pages:** `web_package` and `web_sources` (`tools/bazel/web.bzl`, `tools/service-kit/web.bzl`) read a page's npm
+  packages from its own `package.json`. The check of the built page is one step of the build
+  (`tools/bundle-size/finish-dist.mjs`) for every page; the ten copies in `<app>/web/scripts/` are deleted. A page that
+  names another site's address says `links_elsewhere = True`.
+- **Fault tests:** `applyMigrations` runs a test's whole schema in one call, and the silent-Router case waits less.
+  Todofy's fault tests went from 40 s to 22 s.
 
 ## What changed for a release
 
@@ -31,11 +38,12 @@ about 1,500 lines, over two shared ones). A new app needed one, and a step could
 
 ## Evidence
 
-- Before the actions were deleted, both ways ran for all 17 apps with a stand-in for each program: the same commands,
-  directories, credentials and rollback notes, except for the points above.
+- Before the actions were deleted, both ways ran for the 17 apps of that day with a stand-in for each program: the same
+  commands, directories, credentials and rollback notes, except for the points above.
 - `test_release_steps.py` holds that for every app from its files; `test_release_unit.py` holds the reading.
-- For all 17 apps a clean checkout with only the packages `plan` names ran the real `wrangler deploy --dry-run` through
-  the app's wrapper on its built bundle.
+- For all 18 apps, the reading app included, a clean checkout with only the packages `plan` names ran the real
+  `wrangler deploy --dry-run` through the app's wrapper on its built bundle.
+- The built files of all 13 pages that existed were byte for byte the same before and after their BUILD files changed.
 
 ## Merging
 
@@ -44,4 +52,4 @@ and no check of its own.
 
 ## After release
 
-- Deploy releases all 17 Workers, and `Personal cloud reconcile` finds no drift.
+- Deploy releases all 18 apps, and `Personal cloud reconcile` finds no drift.
