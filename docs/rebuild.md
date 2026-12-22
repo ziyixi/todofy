@@ -336,7 +336,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
 `backups/<job start>/` 下载进新桶再恢复。Mail Hero 保留最新 7 份完整快照、第 7 份所在日的全部快照和最近一次演练通过的快照。
 对象文件在命名空间根目录的 `objects/` 下只存一次。把 `snapshots-v2/<日期>/<ID>/`
-和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是原快照，再按
+和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是完整快照，再按
 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。新账户的快照收件序号从头开始，滚动保留认出
 旧账户的快照后暂缓退役 60 天，Home 报 `second_copy_retention_held` 并显示剩余天数：在此之前下载恢复。
 
