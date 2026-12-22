@@ -5,6 +5,11 @@
   inset: 0;
 }
 
+/* The reader never scrolls: without this the room kept for a scroll bar stands beside the paper as a strip. */
+:root:has(.reader) {
+  scrollbar-gutter: auto;
+}
+
 .reader {
   --paper: var(--pc-read-warm);
   --ink: var(--pc-read-warm-ink);

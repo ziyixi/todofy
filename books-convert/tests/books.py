@@ -116,6 +116,10 @@ def _tinted_table(w: Writer) -> None:
         for x0, x1, cell in ((LEFT, LEFT + 150, name), (LEFT + 150, RIGHT, str(k) if k else "Count")):
             page.draw_rect((x0, top + 16 * k, x1, top + 16 * k + 16), color=None, fill=(0.94, 0.94, 0.94))
             page.insert_text((x0 + 6, top + 16 * k + 11), cell, fontsize=BODY, fontname="tiro")
+    # The third name fills its cell, and a blank is printed between it and the next.
+    font, foot = pymupdf.Font("tiro"), top + 16 * 3 + 11
+    page.insert_text((LEFT + 148 - font.text_length("of hemp", BODY), foot), "of hemp", fontsize=BODY, fontname="tiro")
+    page.insert_text((LEFT + 148, foot), " ", fontsize=BODY, fontname="cour")
     w.y = top + 16 * 8 + 2 * PITCH
 
 

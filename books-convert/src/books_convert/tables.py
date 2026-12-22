@@ -254,6 +254,11 @@ def _parts(line: Line, cuts: list[float]) -> list[Line]:
     return [Line(line.base, g).settle() for g in groups if any(s.text.strip() for s in g)]
 
 
+def _on_border(blank: Span, upright: list[tuple[float, float, float]]) -> bool:
+    middle = (blank.y0 + blank.y1) / 2
+    return any(blank.x0 - 1 < x < blank.x1 + 1 and top <= middle <= foot for x, top, foot in upright)
+
+
 def build(box: Box, spans: list[Span], shapes: Shapes, seen: Survey, cell_html: Callable[[list[Line]], str]) -> Table:
     """The rows and cells of one table."""
     inner = [s for s in spans if within(s, box, 1)]
@@ -265,8 +270,13 @@ def build(box: Box, spans: list[Span], shapes: Shapes, seen: Survey, cell_html: 
         return table  # built-up fractions in the cells
     lines.sort(key=lambda li: (li.base, li.x0))
     tinted = [t for t in shapes.tints if overlap(t, box, -1)]
-    drawn = [x for r in [*tinted, *(r for r in shapes.down if overlap(r, box, 2))] for x in (r[0], r[2])]
-    cuts = [x for x in _merge(drawn, 4) if box[0] + 6 < x < box[2] - 6]
+    upright = [
+        (x, r[1], r[3]) for r in [*tinted, *(r for r in shapes.down if overlap(r, box, 2))] for x in (r[0], r[2])
+    ]
+    for li in lines:
+        # A blank printed over the border of two cells does not join them.
+        li.spans = [s for s in li.spans if s.text.strip() or not _on_border(s, upright)]
+    cuts = [x for x in _merge([x for x, *_ in upright], 4) if box[0] + 6 < x < box[2] - 6]
     if not cuts:
         cuts = _gaps(lines, box, seen)
     elif not _tiled(box, tinted) and (rows := len(_bases(lines))) >= 6:

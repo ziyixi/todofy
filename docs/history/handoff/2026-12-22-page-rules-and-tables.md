@@ -13,11 +13,13 @@ Archived: 2026-12-22
   outer sixth of the page and with no second one a row further on, and `shapes.py` leaves them out.
 - The rule above a chapter's title is no part of the table under it either (`tables.py`).
 - Where tinted cells fill a table their edges are all its columns; before, an empty strip inside a wide column made
-  another one. A frame that holds nothing but code is a listing.
+  another one. A blank printed over the border of two cells no longer joins them. A frame that holds nothing but code is
+  a listing.
 - In that manual 85 tables come out as tables instead of 65, and about 60 headings are headings again; a paper with
   stacked tables and algorithms comes out letter for letter as before.
 - In the reader a chapter's title that follows other text, such as a title page, starts a new page
-  (`books/web/src/styles/text.css`).
+  (`books/web/src/styles/text.css`), raised and lowered letters leave the lines at one distance, and the room kept for a
+  scroll bar no longer stands beside the paper as a pale strip.
 
 ## After release
 

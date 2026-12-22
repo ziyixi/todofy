@@ -93,6 +93,9 @@ class RuledTitles(unittest.TestCase):
 class RuledPages(unittest.TestCase):
     """What stands between the rule under the running head and a table of the same width is no table."""
 
+    rows: list[str]
+    tables: list[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -112,6 +115,7 @@ class RuledPages(unittest.TestCase):
 
     def test_tinted_cells_are_the_columns(self) -> None:
         self.assertIn("<tr><td>Oar</td><td>1</td></tr>", self.tables[-1])
+        self.assertIn("<tr><td>Rope of hemp</td><td>3</td></tr>", self.tables[-1])
 
 
 class Catalogue(unittest.TestCase):
