@@ -2,6 +2,8 @@
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { blackhole, callReal, crash, expect, expectCall, replyHttp, serviceTest } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
+import { loginFaults } from '@ziyixi/service-test/login';
+import { statusFaults } from '@ziyixi/service-test/status';
 
 const BATCH = {
   batchId: '3f8e4c1a-6f0b-4d52-9a55-0f6f2f0f7b11',
@@ -37,4 +39,6 @@ serviceTest('shows its page in time while Home is silent', async ({ binding, sta
   expect(await page.text()).toContain('</html>');
 });
 
+loginFaults('/api/model/v1/models');
+statusFaults('model-router', ['DB']);
 backupFaults({ copies: null });

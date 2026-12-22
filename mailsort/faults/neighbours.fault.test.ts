@@ -3,6 +3,8 @@ import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_serv
 import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { blackhole, expect, expectCall, onCall, reply, serviceTest } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
+import { loginFaults } from '@ziyixi/service-test/login';
+import { statusFaults } from '@ziyixi/service-test/status';
 import { mailbox } from './gmail.ts';
 
 const COUNTED = {
@@ -27,6 +29,8 @@ serviceTest('shows the overview without Todofy’s counts while Todofy is silent
   expect(summary.digest).toBeUndefined();
 });
 
+loginFaults('/api/v2/labels', mailbox);
+statusFaults('mailsort', [], mailbox);
 backupFaults({
   others: mailbox,
   fill: (service) => service.client(MailsortUiService).initializePriorities({ requestId: crypto.randomUUID() }),

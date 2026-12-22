@@ -7,12 +7,13 @@
  */
 import { drillOps } from '@ziyixi/backup-kit';
 import { backupReport } from '@ziyixi/backup-kit/host';
-import { joinParts, type SignalFacts, writeStatus } from '@ziyixi/ops-kit';
+import { joinParts, type SignalFacts, type StatusRead, writeStatus } from '@ziyixi/ops-kit';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as settings from '@ziyixi/proto/common/settings/v1/settings_wire';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { listSettings, refusedSettings } from '@ziyixi/settings-kit';
+import { within } from '@ziyixi/worker-kit/dependency';
 import {
   BATCH_BREACH_MS,
   budgetCallers,
@@ -55,6 +56,8 @@ function engine(env: Env): DurableObjectStub<RouterEngine> {
   return env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<RouterEngine>;
 }
 
+/** All reads of a status together: Home stops waiting after 10 s and would not hear what is wrong. */
+const STATUS_READ_MS = 8000;
 /** The share of the Anthropic monthly stop at which anthropic_spend_80 warns, before calls stop at the whole. */
 const SPEND_WARN_SHARE = 0.8;
 /** An API provider's MODEL_AUTH failures since its last success, in the last day, that raise provider_auth_failed. */
@@ -171,8 +174,8 @@ async function spendAndKeySignals(
   return { signals, counters };
 }
 
-async function status(env: Env): Promise<wire.OpsStatus> {
-  const now = Date.now();
+/** What D1 and RouterEngine say; it throws when one of them does not answer. */
+async function readStatus(env: Env, now: number, maintenance: boolean): Promise<StatusRead> {
   const row = await env.DB.prepare(
     "SELECT count(*) AS requests, sum(state = 'succeeded') AS succeeded, sum(state IN ('failed','cancelled','interrupted')) AS failed FROM requests WHERE started_ms >= ?",
   )
@@ -197,7 +200,6 @@ async function status(env: Env): Promise<wire.OpsStatus> {
     .premiseBreaches(new Date(now).toISOString().slice(0, 7), now - BATCH_BREACH_MS)
     .then(async (rows) => premiseReport(await store.budget(), rows, now))
     .catch(() => null);
-  const maintenance = env.MAINTENANCE_MODE === 'true';
   const stale = stuck?.stale ?? 0;
   const calls = {
     requests_today: row?.requests ?? 0,
@@ -212,15 +214,7 @@ async function status(env: Env): Promise<wire.OpsStatus> {
           budget_calls_over_bound_month: premises.calls,
           budget_batches_over_reservation_month: premises.batches,
         };
-  const frame = {
-    app: 'model-router',
-    now,
-    host: env.PUBLIC_HOST,
-    milliseconds: true,
-    capabilities: MODEL_ROUTER_CAPABILITIES,
-    knownModes: { maintenance },
-  };
-  return writeStatus(frame, () => ({
+  return {
     modes: { maintenance },
     down: maintenance,
     ...joinParts(
@@ -230,7 +224,26 @@ async function status(env: Env): Promise<wire.OpsStatus> {
       spend,
       { counters: breaches },
     ),
-  }));
+  };
+}
+
+/** Without D1 or RouterEngine the Router is down (status_unavailable), and the status still says so in time. */
+async function status(env: Env): Promise<wire.OpsStatus> {
+  const now = Date.now();
+  const maintenance = env.MAINTENANCE_MODE === 'true';
+  const found = await within('status', STATUS_READ_MS, readStatus(env, now, maintenance)).catch(() => null);
+  const frame = {
+    app: 'model-router',
+    now,
+    host: env.PUBLIC_HOST,
+    milliseconds: true,
+    capabilities: MODEL_ROUTER_CAPABILITIES,
+    knownModes: { maintenance },
+  };
+  return writeStatus(frame, () => {
+    if (found === null) throw new Error('unavailable');
+    return found;
+  });
 }
 
 /** runOp and getOpRun reach only RouterEngine's own storage: no D1 statement. */
