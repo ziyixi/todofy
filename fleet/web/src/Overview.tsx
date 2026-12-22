@@ -142,7 +142,6 @@ function factsOf({
     ...(running ? [{ name: '已运行', value: duration((now - boot) / 1000) }] : []),
     ...(size.length === 0 ? [] : [{ name: '配置', value: size.join(' ') }]),
     { name: '最近上报', value: ago(view.receive_time, now) },
-    { name: '页面版本', value: view.build_sha ? view.build_sha.slice(0, 7) : '本地开发' },
   ];
 }
 
