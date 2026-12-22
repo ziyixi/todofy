@@ -1374,7 +1374,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
-            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store", "host-retire"],
+            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart"],
         )
         self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "manifests", "workload"})
         # The administrator directories; the private code refuses any other.
@@ -1462,8 +1462,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "k3s-plan",
                 "k3s-apply",
                 "k3s-restart",
-                "k3s-enable-kv-store",
-                "host-retire",
             ):
                 for status in (0, 7):
                     with self.subTest(operation=operation, status=status):
