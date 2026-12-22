@@ -104,7 +104,8 @@ message Book {
 
   // `books/{book}`: 8 to 40 characters of a-z, 0-9 and `-`.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // Its title, 1 to 300 UTF-16 code units: the file's until the owner writes another.
+  // Its title, 1 to 300 UTF-16 code units: the file's until the owner writes another. A book made with a `source_uri`
+  // may leave it empty: the last word of the address stands there until the file is read.
   string title = 2 [(google.api.field_behavior) = REQUIRED];
   // Who wrote it, at most 300 UTF-16 code units; empty when nobody said.
   string author = 3 [(google.api.field_behavior) = OPTIONAL];
@@ -150,8 +151,9 @@ message Book {
   google.protobuf.Timestamp delete_time = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When a deleted book is gone for good.
   google.protobuf.Timestamp purge_time = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The web address the shelf fetches the file from, at most 2000 UTF-16 code units: http or https, a public host. Empty
-  // for a file the page sends.
+  // The web address the shelf fetches the file from, at most 2000 UTF-16 code units: http or https, a public host. The
+  // page about a file on arXiv, GitHub or Dropbox stands for the file, and the answer names the file's own address.
+  // Empty for a file the page sends.
   string source_uri = 23 [
     (google.api.field_behavior) = OPTIONAL,
     (google.api.field_behavior) = IMMUTABLE
