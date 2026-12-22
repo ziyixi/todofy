@@ -107,12 +107,30 @@ it('says in words where such a book is', async () => {
   const books = states.map((state, i) => ({ ...lake, ...from, ...state, name: `books/b-0000000${String(i)}` }));
   serve({ 'GET /api/v1/shelf': { name: 'shelf', etag: 'v1', books } });
   await library.load();
-  expect([...library.books.values()].map((book) => stateWords(book) || failureWords(book))).toEqual([
+  expect([...library.books.values()].map((book) => stateWords(book, true) || failureWords(book))).toEqual([
     '正在下载',
     '正在下载 40%',
     '这个网址打开的不是 PDF',
     '这个网址没有给出文件',
   ]);
+});
+
+it('says of an upload that no part came of for a while that it broke off', async () => {
+  const library = new Library();
+  const heard = [Date.now() - 1000, Date.now() - 3_600_000].map((time, i) => ({
+    ...lake,
+    name: `books/b-0000000${String(i)}`,
+    state: 'uploading',
+    revision: 0,
+    progress_percent: 40,
+    update_time: new Date(time).toISOString(),
+  }));
+  serve({ 'GET /api/v1/shelf': { name: 'shelf', etag: 'v1', books: heard } });
+  await library.load();
+  const words = () => [...library.books.values()].map((book) => stateWords(book, library.arrives(book)));
+  expect(words()).toEqual(['正在上传 40%', '没有传完，再选一次这个文件会接着传']);
+  library.bringing.set('b-00000001', true);
+  expect(words()[1]).toBe('正在上传 40%');
 });
 
 it('says what reading the pictures of a book cost', () => {

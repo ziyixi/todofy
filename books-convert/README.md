@@ -17,6 +17,10 @@ A scanned book has no letters to read. Its pages go to the shelf as pictures, wh
 ([scanned books](../books/docs/design.md#scanned-books)), and come back as the blocks of a page. While nobody can read
 them, the book goes back to wait.
 
+The shelf knows the program by a token derived from the server's report key, which opens much more. The program reads files
+of strangers, so it never has that key: a container of its own runs first and writes the tokens into files (`tokens.py`,
+`[deployment.prepare]` in [app.toml](app.toml)).
+
 No call to the shelf takes longer than 150 seconds, however slowly its answer comes in. A program that gave no sign for
 four minutes hangs: `/healthz` fails and the cluster starts it again. It first says where it hangs, in its log and as a
 step `hangs.<module>.<function>` in the [traces](../traces/README.md).
@@ -28,7 +32,7 @@ and the service has them read. Nothing of a book is logged.
 | Path | What it does |
 | --- | --- |
 | `src/books_convert/__main__.py` | `serve`, `identity` and `probe` |
-| `turn.py`, `shelf.py` | One book from the claim to the last file; the calls to the shelf |
+| `turn.py`, `shelf.py`, `tokens.py` | One book from the claim to the last file; the calls to the shelf; the tokens for them |
 | `apart.py`, `write.py`, `files.py` | The process of its own, and the files it leaves |
 | `book.py`, `survey.py`, `stitch.py` | What is true of the whole book: its text size, running heads, chapters, text that goes on over a page |
 | `page.py`, `columns.py`, `flow.py` | One page: columns and reading order, then headings, paragraphs, lists and notes |

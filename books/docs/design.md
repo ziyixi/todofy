@@ -7,7 +7,7 @@ and a converter on the VPS that asks it for work. The Worker checks every caller
 
 1. The page cuts a PDF into parts of 16 MiB and uploads each with its SHA-256 (`PUT /upload/{book}/{part}`). A book's ID
    comes from the file's size and its two ends, so the same file added again is the same book, and an upload that broke
-   goes on with the missing parts. A file on the web needs no device: the page gives its address (`Book.source_uri`), and
+   goes on with the missing parts; the shelf says so once no part came for five minutes. A file on the web needs no device: the page gives its address (`Book.source_uri`), and
    the object's Alarm reads the file into the same parts (`worker/src/fetch.ts`). A site that does not answer is asked
    three times in all, a minute apart.
 2. `FinishUpload` puts it in the queue (`jobs`). The converter claims the book that has waited longest, reads its parts,
@@ -41,10 +41,13 @@ its picture do not count, for they are often wrong). Its pages are read by a mod
    next time, or one line for ever. So a page is read twice (`worker/src/readings.ts`), and where the two differ in more
    than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten times the price.
 4. A reading is kept (`books-files`, `{book}/read/`) under the picture, the models and the prompt that made it. A
-   conversion that broke off, or one made again, pays only for pages it has not read. A new prompt or model reads anew.
+   conversion that broke off, or one made again, pays only for pages it has not read. While the better model is away, what
+   the usual one said waits beside it (`.draft`), so that sending the page again asks only the better one. A new prompt or
+   model reads anew.
 
 Nobody checks the words against the page, so the page stays one press away as in every book. Nothing the model says is
-trusted: four tags get through, all else is text. A page it cannot read after two tries is shown as its picture; a book
+trusted: four tags get through, all else is text. A page it cannot read after two tries (the prompt's `ai.attempts`, which
+the converter learns with its lease) is shown as its picture; a book
 without a word in it ends as pictures only.
 
 | When | The book |
@@ -80,6 +83,7 @@ page's end that the next page opens with.
 | `marks` | Marks and notes, with the words they stand on | yes |
 | `reading_days` | Seconds and letters a day and book; stays when a book is deleted | yes |
 | `readings` | How many pages of a scanned book a model read, and what that cost | yes |
+| `requests` | What a device said of its reading, by request ID, for 30 days: said again, it counts nothing | yes |
 | `leftovers` | Files to delete and when | yes |
 | `meta` | The shelf's order and its version | yes |
 | `jobs` | What the converter works on | no: queued again |
@@ -90,6 +94,9 @@ page's end that the next page opens with.
 | `books-backups` | `evidence/originals/{book}/{part}`: the owner's files; `backups/`: the daily backup |
 | `books-files` | `{book}/{revision}/…`: the converted books; `{book}/read/…`: what a model read off scanned pages. Both can be made again, the second for money |
 
+A browser keeps a file of `/files/{book}/{revision}/` for a year, so no revision is used twice, also not by the same file
+added again after it was purged: the first one follows from the day the book is added.
+
 Places in a book are a paragraph's ID and a letter offset, not a page number: pages depend on the screen. A mark also
 keeps its words, which find it again after another conversion.
 
@@ -97,7 +104,7 @@ keeps its words, which find it again after another conversion.
 
 An order of books and folders, kept as the page last sent it; a folder holds books only, and one left empty goes. What is
 read is always whole: a new book the order does not name stands first, and a deleted one keeps its place for when it comes
-back.
+back. Until it is purged it also takes what a device read and marked before it heard of that.
 
 ## Converted files
 
@@ -120,7 +127,8 @@ not come (`web/src/again.ts`): a browser shows a picture that failed once as a b
   notes, and the days that were read. Each answer is a page (`worker/src/lists.ts`): at most 24,000 letters of text, so
   that a book is read as far as a question needs.
 - `books.convert.v1` under `/api/convert/v1`, for the converter. Access lets this one path through; every request carries
-  a token derived from the Fleet report key (`deploy/deploy-vars.mjs`), of which the Worker holds the SHA-256. Asking a
+  a token derived from the Fleet report key (`deploy/deploy-vars.mjs`), of which the Worker holds the SHA-256. The
+  converter never sees that key: a container that runs before it writes it the token (`books-convert/app.toml`). Asking a
   model takes the lease of a book as well, so that this token alone spends nothing.
 
 ## Chores
@@ -142,7 +150,10 @@ after 15.
 
 Plain TypeScript with the shared kit and D3. A chapter is one long column box cut into pages by CSS columns; turning a page
 moves the box. The device keeps its type settings; paper, marks and places come from the service. What is read is sent five
-seconds after the last page turn, a mark at once, and what could not be sent waits in the browser's storage.
+seconds after the last page turn, or as the page is put away, and a mark at once. What could not be sent waits in the
+browser's storage (`web/src/outbox.ts`), which all windows of the page share. It leaves there only when the server took it,
+or refused it in a way that will not change; a login that ran out, a lost network or an error of the service change
+nothing. What was read adds to the day, so it carries a request ID and counts once however often it is sent.
 
 ## Without a network
 
@@ -157,7 +168,8 @@ The page is an app a phone can put on its home screen (`web/public/`). Three thi
 A book is kept when it is opened, or from its menu; the pictures of its original pages are not, being most of its bytes (a
 book of 417 pages takes 11 MB without them). A kept book opens from the device also with a network. While the service does
 not answer, the shelf says so, shows what it knew last, and opens only kept books; what is read and marked waits as it
-always does. Everything else (adding, moving, the search over all books) needs the service.
+always does. A network that takes the call and gives nothing counts as none after three seconds; the answer is shown when
+it comes after all. Everything else (adding, moving, the search over all books) needs the service.
 
 When only the login has run out, the page goes to renew it at an address the worker leaves to the network, at most once a
 minute by itself; an open book is not interrupted. Whoever can unlock the device can read the books kept on it without
@@ -171,5 +183,5 @@ A page may be older than the Worker that answers it, by the time one device was 
 | --- | --- |
 | `access_not_configured` | No Access application yet: nobody can open the shelf |
 | `maintenance_mode` | A restore is unfinished |
-| `conversion_stuck` | A book has waited two hours for the converter, or a scanned one for its reader |
+| `conversion_stuck` | Books wait and the converter has not shown itself for two hours, or nobody could read a scanned book's pages for so long. Waiting behind a book that is being converted is none |
 | `backup_*`, `second_copy_*` | The daily backup or its copy is late, failed or missing |

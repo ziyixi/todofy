@@ -21,7 +21,8 @@ from ziyixi_tracing import start, step
 
 from books_convert.limits import wait
 from books_convert.probe import probe
-from books_convert.shelf import Shelf, ShelfError, convert_token
+from books_convert.shelf import Shelf, ShelfError
+from books_convert.tokens import read
 from books_convert.turn import turn
 
 POLL_SECONDS = wait(30)
@@ -125,13 +126,9 @@ def serve(shelf: Shelf, stop: threading.Event, pulse: Pulse) -> None:
 
 def run() -> int:
     """Serve until the Pod ends."""
-    keys = [os.environ.get(name, "") for name in ("FLEET_REPORT_HMAC_KEY", "FLEET_REPORT_HMAC_KEY_PREVIOUS")]
-    try:
-        tokens = [convert_token(key) for key in keys if key]
-    except ShelfError as error:
-        tokens = []
-        log({"event": "misconfigured", "code": error.code})
+    tokens = read(os.environ)
     if not tokens:
+        log({"event": "misconfigured", "code": "NO_TOKEN"})
         return 1
     stop, pulse = threading.Event(), Pulse()
     for name in (signal.SIGTERM, signal.SIGINT):

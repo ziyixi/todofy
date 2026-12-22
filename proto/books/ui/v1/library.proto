@@ -144,7 +144,7 @@ message Book {
   int32 mark_count = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When it was added.
   google.protobuf.Timestamp create_time = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When its title, author or state last changed.
+  // When its title, author or state last changed, or a part of its file arrived.
   google.protobuf.Timestamp update_time = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When it was deleted; unset while it stands on the shelf.
   google.protobuf.Timestamp delete_time = 21 [(google.api.field_behavior) = OUTPUT_ONLY];

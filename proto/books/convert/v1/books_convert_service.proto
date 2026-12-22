@@ -87,6 +87,8 @@ message ClaimBookResponse {
   int32 part_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The size of the file in bytes.
   int32 size_bytes = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How often a scanned page is sent before it stays a picture, while the answer is PAGE_UNREADABLE.
+  int32 page_attempts = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of ReportProgress.

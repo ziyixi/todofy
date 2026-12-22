@@ -92,14 +92,14 @@ describe('the converter', () => {
       title: 'The Title in the File',
       author: 'Nobody',
       state: State.READY,
-      revision: 1,
       letterCount: LETTERS,
     });
     expect(await book(B)).toMatchObject({ title: 'My Title', author: '' });
-    const file = await h.fetch(`/files/${A}/1/book.json`);
+    const text = `/files/${A}/${String((await book(A))?.revision)}`;
+    const file = await h.fetch(`${text}/book.json`);
     expect([file.status, await file.text()]).toEqual([200, '{"v":1}']);
     expect(file.headers.get('cache-control')).toContain('immutable');
-    expect((await h.fetch(`/files/${A}/1/nothing.json`)).status).toBe(404);
+    expect((await h.fetch(`${text}/nothing.json`)).status).toBe(404);
   });
 
   it('needs its token, and its token opens nothing else', async () => {
@@ -145,18 +145,20 @@ describe('the converter', () => {
   it('leaves the old text readable until the new one is there', async () => {
     await addBook(h, A);
     await convertNext(h);
+    const first = (await book(A))?.revision ?? 0;
     await h.api.convertBook({ name: `books/${A}` });
-    expect(await book(A)).toMatchObject({ state: State.WAITING, revision: 1 });
+    expect(await book(A)).toMatchObject({ state: State.WAITING, revision: first });
     const { lease } = await h.converter.claimBook({});
     expect(
       await refusal(h.converter.finishBook({ lease, languageCode: 'en', pageCount: 1, letterCount: 1, fileCount: 4 })),
     ).toBe('FILES_MISSING');
     await h.state('shift', 11 * 60_000);
     await convertNext(h);
-    expect(await book(A)).toMatchObject({ state: State.READY, revision: 3 });
-    expect((await h.fetch(`/files/${A}/1/book.json`)).status).toBe(200);
+    expect(await book(A)).toMatchObject({ state: State.READY, revision: first + 2 });
+    expect((await h.fetch(`/files/${A}/${String(first)}/book.json`)).status).toBe(200);
     await h.state('shift', DAY);
-    await until('the old files', async () => (await h.keys('FILES')).every((key) => key.startsWith(`${A}/3/`)));
+    const now = `${A}/${String(first + 2)}/`;
+    await until('the old files', async () => (await h.keys('FILES')).every((key) => key.startsWith(now)));
   });
 });
 
@@ -225,6 +227,52 @@ describe('reading', () => {
     expect((await book(A))?.place?.device).toBe('laptop');
   });
 
+  it('takes what another device wrote before it heard that the book is in the bin', async () => {
+    await h.api.deleteBook({ name: `books/${A}` });
+    const name = `books/${A}/marks/a-mark-made-offline`;
+    const mark = {
+      name,
+      startBlock: 'b1',
+      endBlock: 'b1',
+      endOffset: 5,
+      quote: 'first',
+      note: 'mine',
+      color: Color.BLUE,
+    };
+    await h.api.updateMark({ mark, allowMissing: true });
+    await h.api.recordReading({ name: `books/${A}/reading`, place, readSeconds: 60, day: today });
+    expect(await refusal(h.api.getReading({ name: `books/${A}/reading` }))).toBe('NOT_FOUND');
+    await h.api.undeleteBook({ name: `books/${A}` });
+    const back = await h.api.getReading({ name: `books/${A}/reading` });
+    expect(back).toMatchObject({ marks: [{ note: 'mine' }], places: [{ device: 'phone' }] });
+  });
+
+  it('counts what was read once, however often the page sends it', async () => {
+    const requestId = crypto.randomUUID();
+    const record = (over: { requestId?: string; letter?: number; ageSeconds?: number } = {}) =>
+      h.api.recordReading({
+        name: `books/${A}/reading`,
+        place: { ...place, letter: over.letter ?? 43 },
+        stretches: [{ startLetter: 0, endLetter: 30 }],
+        readSeconds: 60,
+        ageSeconds: over.ageSeconds ?? 0,
+        day: today,
+        requestId: over.requestId ?? requestId,
+      });
+    await record({ ageSeconds: 90 });
+    await record({ requestId: crypto.randomUUID(), letter: 50 });
+    // Its answer was lost on the way: the page tells its age anew.
+    const { places } = await record({ ageSeconds: 3600 });
+    expect(places).toMatchObject([{ device: 'phone', letter: 50 }]);
+    const days = await h.api.queryReadingDays({ name: 'shelf', startDay: today, endDay: today });
+    expect(days.readingDays).toMatchObject([{ readSeconds: 120, letterCount: 60 }]);
+    await addBook(h, B);
+    await convertNext(h);
+    const elsewhere = { name: `books/${B}/reading`, place, readSeconds: 60, day: today, requestId };
+    expect(await refusal(h.api.recordReading(elsewhere))).toBe('BAD_REQUEST');
+    expect(await refusal(h.api.recordReading({ ...elsewhere, requestId: 'not-an-id' }))).toBe('BAD_REQUEST');
+  });
+
   it('keeps marks and their notes', async () => {
     const name = `books/${A}/marks/a-mark-made-here`;
     const mark = {
@@ -244,6 +292,9 @@ describe('reading', () => {
     expect(await h.api.updateMark(noted)).toMatchObject({ note: 'worth it', color: Color.AMBER, quote: 'first' });
     expect((await book(A))?.markCount).toBe(1);
     await h.api.deleteMark({ name });
+    // Sent once more when its answer was lost.
+    expect(await refusal(h.api.deleteMark({ name }))).toBe('NOT_FOUND');
+    await h.api.deleteMark({ name, allowMissing: true });
     expect((await h.api.getReading({ name: `books/${A}/reading` })).marks).toEqual([]);
   });
 
@@ -259,6 +310,34 @@ describe('reading', () => {
     ]);
     expect((await search('线程'))[0]?.matches[0]).toMatchObject({ chapter: 1, page: 2, text: '线程' });
     expect(await search('nowhere')).toEqual([]);
+  });
+});
+
+describe('a conversion that does not go on', () => {
+  const HOUR = 60 * 60_000;
+  const stuck = async () => (await h.opsStatus()).signals.some(({ code }) => code === 'conversion_stuck');
+
+  it('is no trouble while the converter works at it, or at a book before it', async () => {
+    await addBook(h, A);
+    await addBook(h, B);
+    const { lease } = await h.converter.claimBook({});
+    for (let percent = 0; percent < 24; percent += 1) {
+      await h.state('shift', HOUR / 8);
+      await h.converter.reportProgress({ lease, progressPercent: percent });
+    }
+    expect(await stuck()).toBe(false);
+    await h.state('shift', 3 * HOUR);
+    expect(await stuck()).toBe(true);
+  });
+
+  it('is told once pages have not been read for hours, though the converter asks again and again', async () => {
+    await addBook(h, A);
+    for (let hour = 0; hour < 4; hour += 1) {
+      const { lease } = await h.converter.claimBook({});
+      await h.converter.failBook({ lease, cause: Cause.READER_AWAY });
+      expect(await stuck(), String(hour)).toBe(hour >= 2);
+      await h.state('shift', HOUR);
+    }
   });
 });
 

@@ -14,7 +14,8 @@ import type { ReadingDay } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { api, ApiError } from '../api.ts';
 import { KeptBooks } from '../kept.ts';
 import { network } from '../network.ts';
-import { dayOf, placeOf, type Outbox, type Place } from '../reading.ts';
+import { dayOf, type Outbox } from '../outbox.ts';
+import { placeOf, type Place } from '../reading.ts';
 import { bookId, share } from '../text.ts';
 import { isFolder, type Item } from './arrange.ts';
 
@@ -22,6 +23,8 @@ import { isFolder, type Item } from './arrange.ts';
 const WATCH_MS = 4000;
 /** And while the service does not answer, whether it does again. */
 const AWAY_MS = 30_000;
+/** An upload of which no part arrived for so long has broken off, on whatever device it was. */
+const BROKEN_MS = 5 * 60_000;
 const WORKING: readonly Book_State[] = [Book_State.WAITING, Book_State.CONVERTING];
 const working = ({ state, sourceUri }: Book): boolean =>
   WORKING.includes(state) || (state === Book_State.UPLOADING && sourceUri !== '');
@@ -71,6 +74,8 @@ export class Library {
   days: readonly ReadingDay[] = [];
   /** The books whose text is on this device. */
   readonly kept = new KeptBooks();
+  /** The files this page takes to the shelf: true on their way, false once one did not get there whole. */
+  readonly bringing = new Map<string, boolean>();
   private readonly unsent: Pick<Outbox, 'place'> | undefined;
   private etag = '';
   /** The order that waits to be sent, and whether one is on its way: two at once would refuse each other. */
@@ -90,6 +95,11 @@ export class Library {
   /** Whether a book can be opened now: without the service, only one that is on this device. */
   opens(book: Book): boolean {
     return readable(book) && (network.state === 'here' || this.kept.find(idOf(book)) !== undefined);
+  }
+
+  /** Whether a book's file is still being uploaded, by this page or by another device that was heard of lately. */
+  arrives(book: Book): boolean {
+    return this.bringing.get(idOf(book)) ?? Date.now() - at(book.updateTime) < BROKEN_MS;
   }
 
   /** The books on the shelf, the one read last first. */

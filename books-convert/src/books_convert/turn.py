@@ -25,8 +25,6 @@ LONGEST_SECONDS = 45 * 60
 PAGE_SECONDS = 30
 # The pages read at once, below what the Model Router lets the shelf ask at one time (its settings/budget.json).
 READERS = 6
-# How often a page is read before it stays a picture (attempts in books/worker/ai/read-page.prompt).
-READ_TRIES = 2
 # The lease is ten minutes; a call this often keeps it.
 REPORT_SECONDS = 60
 UPLOADS = 8
@@ -80,7 +78,7 @@ def _lines(stream: IO[str], into: "queue.Queue[dict[str, Any] | Exception | None
 
 def read_page(shelf: Shelf, book: pb.ClaimBookResponse, page: Path) -> None:
     """Have the picture of a scanned page read, and put what it says beside it: nothing for a page nobody can read."""
-    for _ in range(READ_TRIES):
+    for _ in range(max(1, book.page_attempts)):
         try:
             said = shelf.read(book, int(page.stem), page.read_bytes())
         except ShelfError as error:

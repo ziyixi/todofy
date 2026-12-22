@@ -123,7 +123,8 @@ serviceTest('gives the page a file of the book although R2 failed once, or said 
   await addBook(service);
   await finish(service, (await converter(service).claimBook({})).lease);
   for (const after of ['a failure', 'silence']) {
-    const answer = await service.fetch(`/files/${BOOK}/1/cover.webp`);
+    const { revision } = (await bookOf(service)) ?? {};
+    const answer = await service.fetch(`/files/${BOOK}/${String(revision)}/cover.webp`);
     expect(answer.status, after).toBe(200);
     expect(await answer.text()).toBe('a picture');
   }
