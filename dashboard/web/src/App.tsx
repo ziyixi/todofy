@@ -14,6 +14,7 @@ import { TAB_VIEW, useRoute, type Route } from './router';
 import { AgreementsView } from './views/AgreementsView';
 import { AppsView } from './views/AppsView';
 import { BackupsView } from './views/BackupsView';
+import { JobsView } from './views/JobsView';
 import { ReleasesView } from './views/ReleasesView';
 import { CloudflareView } from './views/CloudflareView';
 import { FlowsView } from './views/FlowsView';
@@ -204,13 +205,14 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
 }
 
 /**
- * 定时任务 and 约定 read the assistant's records by themselves, 请求追踪 the trace store's, and start at their facts line; the
- * others are Home's views.
+ * 定时任务 and 约定 read the assistant's records by themselves, 请求追踪 the trace store's, 后台任务 the applications', and start
+ * at their facts line; the others are Home's views.
  */
 function Page(props: TabContentProps) {
   const { route } = props;
   const tab = route.view;
   if (route.view === 'requests') return <RequestsView registry={props.registry} route={route} now={props.now} />;
+  if (tab === 'jobs') return <JobsView registry={props.registry} now={props.now} />;
   if (tab !== 'schedules' && tab !== 'agreements') return <TabContent {...props} />;
   return <div>{tab === 'schedules' ? <SchedulesView /> : <AgreementsView />}</div>;
 }

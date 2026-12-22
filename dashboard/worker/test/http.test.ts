@@ -16,6 +16,7 @@ import {
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
+import { JobOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/job_overview_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import type { AttentionItem, CanaryRun, GuardView, HealthResponse, Registry } from '../src/api-types.ts';
 import { runView, newRun } from '../src/canary.ts';
@@ -23,6 +24,8 @@ import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
 import { handlers, REASONS } from '../src/api.ts';
 import { API_DOMAIN } from '../src/http.ts';
+import { jobOverview } from '../src/job-overview.ts';
+import { DECLARED_JOBS } from '../src/registry-jobs.ts';
 import { REGISTRY } from '../src/registry.ts';
 import { RESTORE_RUNNING } from '../src/restore.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from '../src/website-sync.ts';
@@ -55,6 +58,7 @@ const PATHS = {
   platformOpsKey: '/api/v1/platformOpsKey',
   rotatePlatformOpsKey: '/api/v1/platformOpsKey:rotate',
   backupOverview: '/api/v1/backupOverview',
+  jobOverview: '/api/v1/jobOverview',
 } as const;
 
 /** HomeState's backup status (a valid common.backup.v1 BackupStatus): a restore just started. */
@@ -214,6 +218,10 @@ function makeEnv(
     backupOverview: vi.fn((at: number | null) => {
       calls.at.push(at);
       return answer('view', BACKUP_OVERVIEW);
+    }),
+    jobOverview: vi.fn((at: number | null) => {
+      calls.at.push(at);
+      return answer('view', jobOverview(DECLARED_JOBS, {}, [], Date.parse('2026-11-28T06:00:00Z')));
     }),
     restoreBackup: vi.fn(() => answer('restoreBackup', { ok: true, status: BACKUP_STATUS })),
     platformOpsKey: vi.fn(() => Promise.resolve(PLATFORM_OPS_KEY)),
@@ -865,6 +873,17 @@ describe('HomeState backup', () => {
     expect((await call(env, '/api/v1/backupOverviews')).status).toBe(404);
     const restoring = makeEnv({}, { view: new Error(RESTORE_RUNNING) });
     await expectRefused(await call(restoring.env, PATHS.backupOverview), 400, 'RESTORE_RUNNING');
+  });
+
+  it('serves GetJobOverview the same way', async () => {
+    const { env, stub } = makeEnv();
+    const overview = await call(env, PATHS.jobOverview);
+    expect(overview.status).toBe(200);
+    expectPrivate(overview);
+    expect(expectWire(JobOverviewSchema, await overview.text())).toContain('"jobs"');
+    expect(stub.jobOverview).toHaveBeenCalledTimes(1);
+    const restoring = makeEnv({}, { view: new Error(RESTORE_RUNNING) });
+    await expectRefused(await call(restoring.env, PATHS.jobOverview), 400, 'RESTORE_RUNNING');
   });
 });
 

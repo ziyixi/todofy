@@ -11,6 +11,7 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Env } from './env.ts';
 import { statusSnapshot } from './health.ts';
+import { jobRecords } from './job-records.ts';
 import { JobRunStore, RUNS_READ_MAX, runView } from './job-runs.ts';
 import { MetricStore, type RangeName } from './metrics.ts';
 import { ReleaseStore } from './releases.ts';
@@ -192,6 +193,7 @@ export class FleetState extends DurableObject<Env> {
     const report: Report | null = doc ? (JSON.parse(doc.report) as Report) : null;
     return statusSnapshot(app, report, doc?.received_at ?? null, now, {
       publicHost: this.env.PUBLIC_HOST,
+      jobs: jobRecords(app, report?.workload_inventory?.jobs ?? [], (job, limit) => this.jobRuns.runs(job, limit), now),
       since: (code) =>
         this.ctx.storage.sql
           .exec<{ at: number }>('SELECT at FROM changes WHERE code=? ORDER BY id DESC LIMIT 1', code)

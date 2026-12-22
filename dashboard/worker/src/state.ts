@@ -34,6 +34,7 @@ import { CANARY_RETENTION_MS, manualRunId, newRun, runView } from './canary.ts';
 import { buildSha, canaryEnabled } from './config.ts';
 import { CONTINUE_MS } from './backup.ts';
 import { backupOverview } from './backup-overview.ts';
+import { jobOverview } from './job-overview.ts';
 import {
   backupStatusView,
   DRILL_OBJECT,
@@ -49,6 +50,7 @@ import {
 } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { JobOverview } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
 import { NO_META, NO_USAGE, type MetaDoc, type UsageDoc } from './docs.ts';
 import { ownerOverride, type GuardOverrideDoc } from './guard.ts';
 import { withBreakdownResources } from './discovery.ts';
@@ -797,6 +799,14 @@ export class HomeState extends HomeTick {
       this.statusDocs(),
       backupStatusView(this.ctx.storage, this.backup.report(), now, { restore: false }),
     );
+  }
+
+  /** GetJobOverview (job-overview.ts): every declared job, read as backupOverview reads the backups. */
+  jobOverview(at: number | null = null): JobOverview {
+    this.refuseWhileRestoring();
+    const now = at ?? Date.now();
+    const { job } = this.backup.report(now);
+    return jobOverview(this.jobs, this.statusDocs(), job === undefined ? [] : [job], now);
   }
 
   /**

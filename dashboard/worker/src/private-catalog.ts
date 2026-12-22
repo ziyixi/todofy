@@ -8,6 +8,9 @@ import { validateRegistry } from './registry-check.ts';
 import { registryView } from './registry-view.ts';
 import { OWNER_ZONE, REGISTRY } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
+import type { DeclaredJob } from './job-overview.ts';
+import { arePrivateJobs } from './private-jobs.ts';
+import { DECLARED_JOBS } from './registry-jobs.ts';
 import { shellRows, type ShellRow } from './shell-rows.ts';
 import { PUBLIC_MAP, isMapPart, joinMap, type SystemMap } from './system-map.ts';
 
@@ -97,6 +100,11 @@ export interface PrivateCatalog {
    * .github/scripts/private_catalog.py adds (tools/service-catalog/model_callers.py).
    */
   readonly callers?: readonly { readonly caller: string; readonly entry: string }[];
+  /**
+   * The private apps' scheduled jobs (their app.toml `[[jobs]]`), each naming its page entry, which the parent's
+   * .github/scripts/private_catalog.py adds (tools/service-catalog/private_jobs.py).
+   */
+  readonly jobs?: readonly DeclaredJob[];
   /** Salted 16-hex release unit IDs mapped to catalogue entries for unblinding public deploy-state on 发布. */
   readonly release_units?: readonly PrivateReleaseUnit[];
   /** Salted 16-hex private workflow IDs mapped to declared names and overdue bounds. */
@@ -137,6 +145,8 @@ export interface HomeCatalog {
   readonly fixSplits: Readonly<Record<string, Omit<FixSplit, 'root'>>>;
   /** The system map: the public part, joined by the registration's. */
   readonly map: SystemMap;
+  /** Every declared scheduled job: the public apps' (DECLARED_JOBS), then the registration's. */
+  readonly jobs: readonly DeclaredJob[];
   /** Salted private release unit IDs to catalogue entry IDs for unblinding 发布; empty without a registration. */
   readonly releaseUnits: readonly PrivateReleaseUnit[];
   /** Salted private workflow IDs to declared workflow metadata; empty without a registration. */
@@ -461,6 +471,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
         'fix_splits',
         'map',
         'callers',
+        'jobs',
         'release_units',
         'workflows',
         'endpoint_keys',
@@ -497,6 +508,8 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
         isMapPart(value.map, new Set([...REGISTRY.entries.map((entry): unknown => entry.id), ...entryIds.values()])),
       );
     if (value.callers !== undefined) checkCallers(value.callers, entryIds);
+    if (value.jobs !== undefined)
+      requireCatalog(arePrivateJobs(value.jobs, entryIds, new Set(DECLARED_JOBS.map((job) => job.id))));
     if (value.release_units !== undefined) checkReleaseUnits(value.release_units, entryIds);
     if (value.workflows !== undefined) checkWorkflows(value.workflows);
     if (value.endpoint_keys !== undefined) checkEndpointKeys(value.endpoint_keys);
@@ -611,6 +624,7 @@ export function homeCatalog(raw?: string): HomeCatalog {
       fixRoots: {},
       fixSplits: {},
       map: PUBLIC_MAP,
+      jobs: DECLARED_JOBS,
       releaseUnits: [],
       privateWorkflows: [],
     };
@@ -627,6 +641,7 @@ export function homeCatalog(raw?: string): HomeCatalog {
       (extra.fix_splits ?? []).map((row) => [row.root, { paths: row.paths, truncated: row.truncated }]),
     ),
     map: joinMap(extra.map),
+    jobs: [...DECLARED_JOBS, ...(extra.jobs ?? [])],
     releaseUnits: extra.release_units ?? [],
     privateWorkflows: extra.workflows ?? [],
   };

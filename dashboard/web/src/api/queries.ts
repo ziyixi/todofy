@@ -287,6 +287,16 @@ export function useBackupOverview(enabled: boolean) {
   });
 }
 
+/** Every scheduled job of the applications (GetJobOverview), read while 后台任务 is shown. */
+export function useJobOverview() {
+  return useQuery({
+    queryKey: ['v2', 'jobOverview'],
+    queryFn: () => api.jobOverview(),
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
 // ---- the releases ------------------------------------------------------------------------------------------
 
 export const RELEASES_KEY = ['v2', 'releasesView'] as const;

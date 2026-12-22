@@ -177,6 +177,20 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_private_jobs",
+    srcs = ["test_private_jobs.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_private_jobs"],
+    deps = [
+        "//tools/service-catalog:private_jobs",
+        "//tools/service-catalog:scheduled_jobs",
+    ],
+)
+
+unittest_test(
     name = "test_scheduled_jobs",
     srcs = ["test_scheduled_jobs.py"],
     imports = [
@@ -235,6 +249,7 @@ test_suite(
         ":test_fix_splits",
         ":test_inventory",
         ":test_model_callers",
+        ":test_private_jobs",
         ":test_rebuild_order",
         ":test_scheduled_jobs",
         ":test_service_check",

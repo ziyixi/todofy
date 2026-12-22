@@ -111,6 +111,12 @@ def declared(manifest: dict, app: str) -> list[dict]:
     return found
 
 
+def job_row(job: dict, entry: str) -> dict:
+    """A declared job as Home's page of them has it, under the registry entry of its app."""
+    keys = ("title", "schedule", "time_zone", "timeout_minutes", "give_up_hours")
+    return {"id": job["id"], "entry": entry, **{key: job[key] for key in keys}}
+
+
 def looks(job: dict) -> str:
     """When the job's CronJob starts: hourly at the job's minute, and twice an hour for a job that is itself hourly, so
     that a cut-off run is finished before its next slot takes its place. The work of a day (`once_per`) is looked at

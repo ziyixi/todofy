@@ -473,7 +473,7 @@ export class WatchState extends DurableObject<Env> {
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
     return watchStatus(this.store, this.env, this.now(), {
-      backup: this.backup.report(),
+      backup: this.backup.report(this.now()),
       drill: drillRecord(this.ctx.storage.kv),
     });
   }

@@ -89,7 +89,7 @@ export interface LedgerBackup {
   due(): number;
   /** Takes the steps due now: the second copy waits while a job runs. */
   step(): Promise<void>;
-  report(): BackupReport;
+  report(now: number): BackupReport;
   /** What the owner's page says of it. */
   overview(): OverviewDict['backup'];
 }
@@ -112,6 +112,7 @@ export function ledgerBackup(
       slot: (at) => own.slot(at),
       owe: (now) => own.owe(now),
       due: () => Math.max(own.due(), heldUntil()),
+      report: (now) => own.report(now),
       look: async (now, work) => (heldUntil() > now ? undefined : own.look(now, work)),
     };
   };
@@ -132,7 +133,7 @@ export function ledgerBackup(
     jobDue,
     due: () => host.due(),
     step: () => host.step(nowMs()),
-    report: () => host.report(),
+    report: (now) => host.report(now),
     overview() {
       const { backup } = host.report();
       const slots = record().slots();

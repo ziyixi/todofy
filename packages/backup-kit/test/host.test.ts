@@ -89,6 +89,11 @@ it('backs up, copies the backup and says so; an app’s status needs nothing els
   expect(report.signals).toEqual([]);
   expect(Object.keys(report.counters)).toEqual(['backup_age_seconds', 'second_copy_at_ms', 'second_copy_backup_at_ms']);
   expect(Date.parse(report.lastBackupAt ?? '')).toBe(report.counters.second_copy_backup_at_ms);
+  // The job's record is in it only when it is asked for with the time to judge it by.
+  expect(report.jobs).toEqual([]);
+  const [job, ...others] = backupReport(backup.report(done), done).jobs ?? [];
+  expect(others).toEqual([]);
+  expect(job).toMatchObject({ late: false, recent_runs: [{ state: 'succeeded', attempt_count: 1 }] });
   // The next one is due the next day at the app's minute.
   expect(backup.due()).toBe(NOW + DAY);
 });

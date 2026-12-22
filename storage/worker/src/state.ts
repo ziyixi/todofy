@@ -10,7 +10,7 @@ import { ListObjectsResponseSchema, ObjectMetadataSchema } from '@ziyixi/proto/s
 import { toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { credentialFingerprints, withCredentials } from '@ziyixi/ops-kit';
 import { canWrite } from './access.ts';
-import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
+import { backupJob, backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
 import { APP_PLAN, Cleanup, committedPlan, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { callers, retentionNamespaces } from './backup-callers.ts';
@@ -871,6 +871,7 @@ export class StorageState extends DurableObject<Env> {
     return {
       restoring: restoreUnfinished(this.ctx.storage),
       backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).facts,
+      ...(this.env.STORAGE_BACKUPS === undefined ? {} : { job: backupJob.jobReport(this.ctx.storage, Date.now()) }),
       connected: this.store.connection() !== null,
       providerError: this.store.get('provider_error') as ProviderError | null,
       lastSuccess: time('last_success'),

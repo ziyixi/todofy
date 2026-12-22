@@ -2,6 +2,7 @@
 syntax = "proto3";
 package fleet.telemetry.v1;
 
+import "common/jobs/v1/jobs.proto";
 import "common/wire/v1/wire.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/timestamp.proto";
@@ -227,6 +228,11 @@ message WorkloadObservation {
     minimum: 0
     maximum: 255
   }];
+  // The record of the declared job that the CronJob looks at (docs/jobs.md), as its last look left it. A look that had
+  // nothing to do succeeds too, so only this says how the job itself goes. Absent for a CronJob without one.
+  // (-- api-linter: core::0215::foreign-type-reference=disabled
+  //     aip.dev/not-precedent: common.jobs.v1 is the shape of a job that every service shares. --)
+  common.jobs.v1.Job job = 15;
 }
 // Raw node readings. Cumulative counters are doubles because the wire profile has no 64-bit integers;
 // every integral value below 2^53 is exact. Fleet derives rates from two consecutive reports of one boot.

@@ -7,7 +7,7 @@
 import { BACKUP_KEY, drillDue, drillRecord, drillTick, type DrillRecord } from '@ziyixi/backup-kit';
 import { backupHost, type BackupHost, type BackupReport } from '@ziyixi/backup-kit/host';
 import type { OpRunOutcome } from '@ziyixi/ops-kit';
-import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { ScheduledJob, type JobReport } from '@ziyixi/worker-jobs';
 import { routerBackup } from './backup.ts';
 import { DRILL_PACE, DrillTable } from './drill.ts';
 import { JOBS } from './jobs.ts';
@@ -19,6 +19,7 @@ import type { Env } from './types.ts';
 export interface UpkeepReport extends BackupReport {
   readonly drill: DrillRecord | null;
   readonly pause: CallerPause | null;
+  readonly cleanup: JobReport;
 }
 
 /**
@@ -79,7 +80,12 @@ export class Upkeep {
   }
 
   report(now: number): UpkeepReport {
-    return { ...this.backup.report(), drill: drillRecord(this.storage.kv), pause: this.pause(now) };
+    return {
+      ...this.backup.report(now),
+      drill: drillRecord(this.storage.kv),
+      pause: this.pause(now),
+      cleanup: this.cleanup.report(now),
+    };
   }
 
   /** pause_background_callers' pause in force at `now` (ops-catalog.ts). */

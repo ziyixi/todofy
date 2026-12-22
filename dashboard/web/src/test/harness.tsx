@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 import { App } from '../App';
 import { resetViewCacheForTests } from '../api/client';
 import { NOW, PLATFORM_OPS_KEY, type Scenario } from './fixtures';
+import { jobOverview } from './jobs-fixtures';
 import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usageHistory } from './ops-fixtures';
 import { releaseHistory, systemOverview } from './overview-fixtures';
 import { agreementsView, schedulesView } from './records-fixtures';
@@ -79,6 +80,7 @@ export const PATHS = {
   appRecords: '/api/v1/appRecords/',
   backupStatus: '/api/v1/backupStatus',
   backupOverview: '/api/v1/backupOverview',
+  jobOverview: '/api/v1/jobOverview',
   releases: '/api/v1/releasesView',
   systemOverview: '/api/v1/systemOverview',
   releaseHistory: '/api/v1/releaseHistory',
@@ -163,12 +165,13 @@ function recordAnswer(current: Scenario, path: string): Response | null {
   return null;
 }
 
-/** A scenario's answer to a GET of 总览's two weeks or of the releases; null for another path. */
+/** A scenario's answer to a GET of 总览's two weeks, of the releases or of the jobs; null for another path. */
 function historyAnswer(current: Scenario, path: string): Response | null {
   const answer = (given: object | null | undefined, usual: () => object) =>
     given === null ? apiError(409, 'aborted', '读取失败') : json(given ?? usual());
   if (path === PATHS.systemOverview) return answer(current.systemOverview, systemOverview);
   if (path === PATHS.releaseHistory) return answer(current.releaseHistory, releaseHistory);
+  if (path === PATHS.jobOverview) return answer(current.jobs, () => jobOverview(NOW.valueOf()));
   return null;
 }
 

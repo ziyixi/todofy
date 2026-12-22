@@ -18,6 +18,7 @@ js_library(
     types = glob(["*.ts"]),
     visibility = ["//visibility:public"],
     deps = [
+        "//proto/common/jobs/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
