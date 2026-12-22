@@ -651,6 +651,7 @@ message ListDeliveriesRequest {
   //
   // - `state = <Delivery.State>`, the stored state's name without its prefix in upper case (`state = FAILED`; PAUSED is
   //   not a stored state);
+  // - `waiting = true`: the stored state is PENDING, SENDING or RETRY_WAIT (Overview.pending_delivery_count);
   // - `message = "messages/<uuid>"`: the message's deliveries;
   // - `create_time >= "<RFC 3339>"` and `create_time < "<RFC 3339>"`, a quoted time with its zone;
   // - the dashboard's drill-down, all three together: `attempt_result = <AttemptResult>` (the value name without its

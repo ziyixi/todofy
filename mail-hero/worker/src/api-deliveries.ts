@@ -43,6 +43,8 @@ export const RESULT_SQL: Readonly<Record<AttemptResultName, string>> = {
 export interface DeliveryFilter {
   /** A stored state. */
   state: string | null;
+  /** Only the deliveries that still wait to be sent: pending, sending or retry_wait. */
+  waiting: boolean;
   /** The deliveries of one message. */
   messageID: string | null;
   /** With `range`: deliveries of real mail with an attempt of this result (RESULT_SQL) that ended in the range. */
@@ -92,6 +94,7 @@ export function deliveryConditions(query: DeliveryFilter): Conditions & { join: 
     conditions.push('d.state=?');
     binds.push(query.state);
   }
+  if (query.waiting) conditions.push("d.state IN('pending','sending','retry_wait')");
   if (query.messageID) {
     conditions.push('d.message_id=?');
     binds.push(query.messageID);

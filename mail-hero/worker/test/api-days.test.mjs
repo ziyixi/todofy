@@ -105,6 +105,12 @@ test('SummarizeDeliveries counts the deliveries made on each day by state; ListD
   assert.deepEqual((await daysOf(api, 'deliveries', 'state = FAILED')).data.days, [
     { day: '2026-12-18', failed_count: 1 },
   ]);
+  // What still waits, in whichever of its states: the overview's one number for them.
+  const waiting = await api('GET', `/deliveries${query({ filter: 'waiting = true' })}`);
+  assert.deepEqual(waiting.data.deliveries.map((item) => item.name).sort(), late.slice(0, 2).sort());
+  assert.deepEqual((await daysOf(api, 'deliveries', 'waiting = true')).data.days, [
+    { day: '2026-12-19', waiting_count: 2 },
+  ]);
   const drill = `attempt_result = RETRIED attempt_finish_time >= "2026-12-19T00:00:00Z" attempt_finish_time < "2026-12-20T00:00:00Z"`;
   assert.deepEqual((await daysOf(api, 'deliveries', drill)).data.days, [{ day: '2026-12-19', waiting_count: 1 }]);
   const range = `create_time >= "2026-12-19T00:00:00-08:00" AND create_time < "2026-12-20T00:00:00-08:00"`;
@@ -207,6 +213,9 @@ test('a list of deliveries and their hours read their own rows by index, newest 
     assert.match(own(plan), first);
     assert.ok(!plan.some((step) => step.includes('TEMP B-TREE')), plan.join('; '));
   }
+  // The few that wait are read by their states, and sorted.
+  const waiting = own(await planOf(`/deliveries${query({ filter: 'waiting = true' })}`));
+  assert.match(waiting, /^SEARCH d USING INDEX deliveries_due_idx \(state=\?\)$/);
   // The days are counted over the whole table, where the index would only be a detour.
   assert.equal(own(await planOf(`/deliveries:summarize${query({ time_zone: ZONE })}`)), 'SCAN d');
 });
@@ -218,7 +227,14 @@ test('a summary goes back 1000 days at most, and refuses what its list refuses a
   for (const collection of ['messages', 'deliveries']) {
     const zone = await daysOf(api, collection, '', 'Mars/Olympus');
     assert.deepEqual([zone.status, reasonOf(zone.data)], [400, 'INVALID_TIME_ZONE'], collection);
-    for (const filter of ['state = NONE', 'subject = x', 'create_time >= 2026', 'receive_time < "yesterday"']) {
+    for (const filter of [
+      'state = NONE',
+      'subject = x',
+      'create_time >= 2026',
+      'receive_time < "yesterday"',
+      'waiting = false',
+      'waiting = "true"',
+    ]) {
       const refused = await daysOf(api, collection, filter);
       assert.deepEqual([refused.status, reasonOf(refused.data)], [400, 'BAD_REQUEST'], `${collection} ${filter}`);
     }
