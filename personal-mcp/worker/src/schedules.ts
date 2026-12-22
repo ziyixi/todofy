@@ -70,6 +70,8 @@ type TaskRow = {
   task: string;
   trigger_id: string;
   channel: string;
+  /** Which assistant's scheduler holds the trigger (only its own runs can fire it); null when that is not known. */
+  assistant: string | null;
   name: string;
   cron: string;
   zone: string;
@@ -154,7 +156,8 @@ export class ScheduleStore {
         evidence TEXT NOT NULL,
         watched_since INTEGER,
         settled_to INTEGER NOT NULL,
-        seen_at INTEGER NOT NULL
+        seen_at INTEGER NOT NULL,
+        assistant TEXT
       );
       CREATE TABLE IF NOT EXISTS scheduled_runs (
         task TEXT NOT NULL,
@@ -171,19 +174,26 @@ export class ScheduleStore {
         PRIMARY KEY (task, due_at)
       );
     `);
+    const columns = storage.sql.exec<{ name: string }>('PRAGMA table_info(scheduled_tasks)').toArray();
+    if (!columns.some((column) => column.name === 'assistant'))
+      storage.sql.exec('ALTER TABLE scheduled_tasks ADD COLUMN assistant TEXT');
   }
 
-  /** The task says it starts; the answer says whether to go on, and which other runs are owed. */
-  start(key: string, now: number): StartAnswer {
+  /** The task says it starts; the answer says whether to go on, and which other runs are owed to `assistant`. */
+  start(key: string, now: number, assistant: string | null = null): StartAnswer {
     return this.storage.transactionSync(() => {
       const row = this.known(key);
+      if (row.assistant === null && assistant !== null) {
+        row.assistant = assistant;
+        this.storage.sql.exec('UPDATE scheduled_tasks SET assistant=? WHERE task=?', assistant, row.task);
+      }
       const begun = this.begin(row, now);
       return {
         task: row.task,
         channel: row.channel,
         ...begun,
         due_at: isoOrNull(begun.due_at),
-        owed: this.offer(row.task, now),
+        owed: this.offer(row.task, assistant ?? row.assistant, now),
         sync_due: now - row.seen_at > SYNC_MS,
       };
     });
@@ -193,10 +203,10 @@ export class ScheduleStore {
    * The start the server itself saw (`evidence`), recorded for the task that has it; null when none does. The task may
    * have said so already, so one that runs goes on.
    */
-  startBy(evidence: Evidence, now: number): StartAnswer | null {
+  startBy(evidence: Evidence, now: number, assistant: string | null = null): StartAnswer | null {
     const row = this.byEvidence(evidence);
     if (row === undefined) return null;
-    const begun = this.start(row.task, now);
+    const begun = this.start(row.task, now, assistant);
     return begun.reason === 'running' ? { ...begun, go: true } : begun;
   }
 
@@ -238,9 +248,15 @@ export class ScheduleStore {
 
   /**
    * One channel's scheduled tasks as the assistant's own list has them: a new one is registered, a changed one follows
-   * its new time from now on, and one the channel no longer lists is stopped. Its past runs stay.
+   * its new time from now on, and one the channel no longer lists is stopped. Its past runs stay. A registered task
+   * listed with another trigger has moved, to another channel or to another `assistant`, and keeps its past.
    */
-  sync(channel: string, listed: readonly ListedTask[], now: number): Record<string, unknown> {
+  sync(
+    channel: string,
+    listed: readonly ListedTask[],
+    now: number,
+    assistant: string | null = null,
+  ): Record<string, unknown> {
     return this.storage.transactionSync(() => {
       const registered: string[] = [];
       const changed: string[] = [];
@@ -254,7 +270,7 @@ export class ScheduleStore {
           continue;
         }
         if (before !== undefined) this.settle(before, now);
-        const after = this.merged(before, entry, schedule, channel, now);
+        const after = this.merged(before, entry, schedule, { channel, assistant }, now);
         this.put(after);
         if (before === undefined) registered.push(after.task);
         else if (differs(before, after)) changed.push(after.task);
@@ -310,10 +326,14 @@ export class ScheduleStore {
     });
   }
 
-  /** The registry in short, for the assistant: each task's rule, its next time and its last three runs. */
+  /** The registry in short, for the assistant: each task's rule, who runs it, its next time and its last three runs. */
   summary(now: number): Record<string, unknown> {
     const { tasks, ...view } = this.view(now);
-    return { ...view, tasks: tasks.map((task) => ({ ...task, runs: task.runs.slice(-3) })) };
+    const rows = new Map(this.tasks().map(({ task, assistant, evidence }) => [task, { assistant, evidence }]));
+    return {
+      ...view,
+      tasks: tasks.map((task) => ({ ...task, ...rows.get(task.task), runs: task.runs.slice(-3) })),
+    };
   }
 
   private tasks(): TaskRow[] {
@@ -348,7 +368,7 @@ export class ScheduleStore {
     before: TaskRow | undefined,
     entry: ListedTask,
     schedule: Schedule,
-    channel: string,
+    { channel, assistant }: Pick<TaskRow, 'channel' | 'assistant'>,
     now: number,
   ): TaskRow {
     const rule = before ?? RULE_DEFAULTS;
@@ -356,6 +376,7 @@ export class ScheduleStore {
       task: before?.task ?? entry.task ?? keyOf(entry.trigger_id),
       trigger_id: entry.trigger_id,
       channel,
+      assistant: assistant ?? (before?.trigger_id === entry.trigger_id ? before.assistant : null),
       name: entry.name,
       cron: schedule.cron,
       zone: schedule.zone,
@@ -373,8 +394,8 @@ export class ScheduleStore {
   private put(row: TaskRow): void {
     this.storage.sql.exec(
       `INSERT OR REPLACE INTO scheduled_tasks (task, trigger_id, channel, name, cron, zone, enabled, make_up,
-        grace_minutes, valid_minutes, evidence, watched_since, settled_to, seen_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        grace_minutes, valid_minutes, evidence, watched_since, settled_to, seen_at, assistant)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       row.task,
       row.trigger_id,
       row.channel,
@@ -389,6 +410,7 @@ export class ScheduleStore {
       row.watched_since,
       row.settled_to,
       row.seen_at,
+      row.assistant,
     );
   }
 
@@ -447,11 +469,15 @@ export class ScheduleStore {
     return { due_at: due, go: true, reason: madeUp ? 'made_up' : 'start' };
   }
 
-  /** The other tasks' owed runs, each handed out at most once in OFFER_MS, the one that expires first first. */
-  private offer(self: string, now: number): OwedRun[] {
+  /**
+   * The other tasks' owed runs, each handed out at most once in OFFER_MS, the one that expires first first. Those of
+   * another assistant are left to it: `assistant` cannot fire their triggers.
+   */
+  private offer(self: string, assistant: string | null, now: number): OwedRun[] {
     const owed: (OwedRun & { until: number })[] = [];
     for (const row of this.tasks()) {
       if (row.task === self || row.enabled === 0) continue;
+      if (assistant !== null && row.assistant !== null && row.assistant !== assistant) continue;
       this.settle(row, now);
       const run = this.newest(row.task);
       if (run === undefined || stateOf(run, row.make_up, now) !== 'owed') continue;

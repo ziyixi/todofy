@@ -3642,18 +3642,14 @@ exec "$SYNTHETIC_GIT" "$@"
             {(workflow, name) for workflow, name, _ in callers},
             {
                 ("deploy.yml", "platform-deploy"),
-                ("deploy.yml", "codex-gateway-deploy"),
-                ("deploy.yml", "kv-store-deploy"),
             },
         )
         for _workflow, name, given in callers:
             with self.subTest(caller=name):
                 self.assertEqual(given["resume-release"], "false")
         source = (ROOT / ".github/actions/deploy-vps/action.yml").read_text()
-        self.assertIn("args+=(--gateway-only)", source)
-        self.assertIn("args+=(--kv-store-only)", source)
         # Every new release names the deployed source it replaces.
-        self.assertEqual(source.count("--expect-current)"), 3)
+        self.assertEqual(source.count("--expect-current)"), 1)
         self.assertNotIn("--resume --expect-current", source)
 
     def test_artifact_producers_have_no_production_permissions(self):

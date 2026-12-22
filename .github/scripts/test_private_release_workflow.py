@@ -173,32 +173,28 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "needs.record.outputs.fleet_deploy": "true",
             "needs.vps-authorize.result": "success",
             "needs.vps-authorize.outputs.platform_entry": "{}",
-            "needs.vps-authorize.outputs.codex_gateway_entry": "{}",
-            "needs.vps-authorize.outputs.kv_store_entry": "{}",
             "needs.observer-access.result": "success",
             "needs.services-tunnel-secret.result": "success",
         }
-        rollouts = ("platform-rollout", "codex-gateway-rollout", "kv-store-rollout")
+        # The platform's signed release waits, and so do the jobs of the units Flux releases, which have no ledger job.
+        waiting = ("platform-rollout", "codex-gateway-deploy", "kv-store-deploy")
         for result, expected in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
-            for job in rollouts:
+            for job in waiting:
                 with self.subTest(fleet=result, job=job):
                     self.assertEqual(
                         self.deployed(job, values=values | {"needs.fleet-deploy.result": result}), expected
                     )
         values["needs.record.outputs.fleet_deploy"] = "false"
-        for job in rollouts:
+        for job in waiting:
             with self.subTest(fleet="not selected", job=job):
                 self.assertTrue(self.deployed(job, values=values))
-        # A unit the signing job left out (superseded, or not released) stays off the ledger and is not asked for.
-        for job, key in zip(rollouts, ("platform", "codex_gateway", "kv_store"), strict=True):
-            with self.subTest(unsigned=job):
-                self.assertFalse(self.deployed(job, values=values | {f"needs.vps-authorize.outputs.{key}_entry": ""}))
-                self.assertFalse(self.deployed(job, values=values | {"needs.vps-authorize.result": "failure"}))
-        for job in ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy"):
-            ledger = job.removesuffix("-deploy") + "-rollout"
-            with self.subTest(release=job):
-                self.assertTrue(self.deployed(job, values=values | {f"needs.{ledger}.result": "success"}))
-                self.assertFalse(self.deployed(job, values=values | {f"needs.{ledger}.result": "skipped"}))
+        # A release the signing job left out (superseded, or not released) stays off the ledger and is not asked for.
+        entry, signing = "needs.vps-authorize.outputs.platform_entry", "needs.vps-authorize.result"
+        self.assertFalse(self.deployed("platform-rollout", values=values | {entry: ""}))
+        self.assertFalse(self.deployed("platform-rollout", values=values | {signing: "failure"}))
+        for result, expected in (("success", True), ("skipped", False)):
+            given = values | {"needs.platform-rollout.result": result}
+            self.assertEqual(self.deployed("platform-deploy", values=given), expected)
 
     def test_a_private_only_selection_leaves_home_to_the_lane(self):
         """A private release input without a Home change deploys no Home in CI and builds no private Home archive:

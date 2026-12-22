@@ -22,27 +22,9 @@ def render(root: Path, sha: str, images: dict[str, str]) -> dict:
             "platform-release",
             "personal-cloud",
         ),
+        # Flux releases it; the status API reports it from here (missing until its first release).
+        Workload("codex-gateway", "codex-gateway", "codex-gateway", "codex-gateway-release", "codex-gateway"),
     ]
-    if "codex-gateway" in images:
-        workloads.append(
-            Workload(
-                "codex-gateway",
-                "codex-gateway",
-                "codex-gateway",
-                "codex-gateway-release",
-                "codex-gateway",
-            )
-        )
-    if "kv-store" in images:
-        workloads.append(
-            Workload(
-                "kv-store",
-                "kv-store",
-                "kv-store",
-                "kv-store-release",
-                "kv-store",
-            )
-        )
     config = Configuration(
         profile["vps"]["observer_node_key"],
         profile["vps"]["namespace"],
@@ -62,8 +44,7 @@ def render(root: Path, sha: str, images: dict[str, str]) -> dict:
             "items": list(yaml.safe_load_all(raw)),
         },
     )
-    standalone = next(iter(images)) if set(images) in ({"codex-gateway"}, {"kv-store"}) else None
-    identity = release_id(sha, standalone=standalone)
+    identity = release_id(sha)
     targets = tuple(
         pb.ReleaseTarget(workload_key=key, source_sha=sha, image_digest=digest, request_id=identity)
         for key, digest in sorted(digests.items())
