@@ -120,7 +120,7 @@ export interface BackupSource<J extends JobBase> {
   readonly exported: (job: J) => boolean;
   /** One step: plans on the first, then stores one part per family it reads, up to BACKUP_STEP_BYTES in all. */
   readonly step: (job: J, storage: BackupStorage, bucket: R2Bucket) => Promise<void>;
-  readonly manifest: (job: J, now: number) => object | Promise<object>;
+  readonly manifest: (job: J, now: number, storage: BackupStorage) => object | Promise<object>;
   readonly parts: (job: J) => readonly BackupPart[];
 }
 
@@ -297,8 +297,9 @@ function backupStatus(
   };
 }
 
-/** The step that finishes a job: its state, the job, the time and the backup a drill proved (kept by retention). */
+/** The step that finishes a job: its store, state, job and time, and the backup a drill proved (kept by retention). */
 interface FinishRun<J extends JobBase> {
+  readonly storage: BackupStorage;
   readonly state: JobState<J>;
   readonly job: J;
   readonly now: number;
@@ -313,13 +314,13 @@ async function finish<J extends JobBase>(
   bucket: R2Bucket,
   run: FinishRun<J>,
 ): Promise<ManualEnd | null> {
-  const { state, job, now, pinned } = run;
+  const { storage, state, job, now, pinned } = run;
   const trigger = triggerOf(job);
   const parts = source.parts(job);
   const json = { httpMetadata: { contentType: 'application/json' } };
   await bucket.put(
     job.prefix + MANIFEST,
-    JSON.stringify(await source.manifest(job, now), null, 1),
+    JSON.stringify(await source.manifest(job, now, storage), null, 1),
     source.manual ? { ...json, customMetadata: { [TRIGGER]: trigger } } : json,
   );
   await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
@@ -430,7 +431,10 @@ export function backupJob<J extends JobBase>(source: BackupSource<J>): BackupJob
       let end: ManualEnd | null = null;
       try {
         if (step === 'export') await source.step(job, storage, bucket);
-        else end = await finish(source, bucket, { state, job, now, pinned: provenBackup(drillRecord(storage.kv)) });
+        else {
+          const pinned = provenBackup(drillRecord(storage.kv));
+          end = await finish(source, bucket, { storage, state, job, now, pinned });
+        }
         job.errors = 0;
         job.next_at = now + BACKUP_CONTINUE_MS;
       } catch (error) {

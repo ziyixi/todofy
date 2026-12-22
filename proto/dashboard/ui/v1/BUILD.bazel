@@ -19,6 +19,7 @@ proto_library(
         "registry.proto",
         "release_history.proto",
         "releases_view.proto",
+        "requests_view.proto",
         "system_overview.proto",
         "usage.proto",
     ],
@@ -28,12 +29,14 @@ proto_library(
         "//proto/common/backup/v1:proto",
         "//proto/common/wire/v1:proto",
         "//proto/ops/v1:proto",
+        "//proto/traces/query/v1:proto",
         "//proto/website/sync/v1:proto",
         "@googleapis//:google_api_annotations_proto",
         "@googleapis//:google_api_client_proto",
         "@googleapis//:google_api_field_behavior_proto",
         "@googleapis//:google_api_field_info_proto",
         "@googleapis//:google_api_resource_proto",
+        "@protobuf//:timestamp_proto",
     ],
 )
 
@@ -56,6 +59,7 @@ exports_files([
     "registry.proto",
     "release_history.proto",
     "releases_view.proto",
+    "requests_view.proto",
     "system_overview.proto",
     "usage.proto",
 ])

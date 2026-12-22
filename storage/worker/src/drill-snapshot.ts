@@ -32,7 +32,8 @@ export interface SnapshotFile {
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const isPath = (value: unknown): value is string =>
+/** A path without empty, `.` or `..` segments. */
+export const isPath = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length <= 512 &&
   !value.split('/').some((segment) => segment === '' || segment === '.' || segment === '..');

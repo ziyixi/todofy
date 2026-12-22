@@ -191,7 +191,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
 | `info` | 信息 | `newsletter`, `newsletter-console`, `recall`, `watch` |
 | `money` | 钱 | `money` |
-| `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `ui`, `website` |
+| `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website` |
 <!-- END service-catalog domain-table -->
 
 The owner's pages show the apps by these groups, in this order: the app switcher (a line between two groups), and in
@@ -363,6 +363,7 @@ profile or state does not need):
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | 1 | — |
 | `todofy` | owner-app | stateful | binding `BACKUPS` | `todofy-copies` | by storage | 3 | — |
+| `traces` | service | stateful | binding `BACKUPS` | `traces-copies` | by storage | — | — |
 | `ui` | owner-app | stateless | — | — | — | 5 | — |
 | `watch` | owner-app | stateful | binding `BACKUPS` | `watch-copies` | by self | 7 | — |
 | `website` | site | stateless | — | — | — | — | — |
@@ -435,11 +436,13 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `todofy` | todofy 主库 | D1 `todofy` | irreplaceable | 1 GB |
 | `todofy` | todofy 备份 | R2 `todofy-backups` | rebuildable | 1 GB |
 | `todofy` | todofy 调度状态 | Durable Object `TodofyCore` | rebuildable | 0.1 GB |
+| `traces` | 请求追踪近两周 | Durable Object `TracesState` | irreplaceable | 2 GB |
+| `traces` | 请求追踪归档与备份 | R2 `traces-backups` | irreplaceable | 5 GB |
 | `watch` | Watch 监视与变化 | Durable Object `WatchState` | irreplaceable | 0.5 GB |
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 4.7 GB in 13; R2 10.3 GB in 15; volume 43.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 6.7 GB in 14; R2 15.3 GB in 16; volume 43.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### What the check compares

@@ -134,6 +134,7 @@ flowchart TB
 | 平台 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | 个人助理的工具、记录与事件订阅 | Cloudflare |
 | 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API 与运维通道；由 Fleet 展示状态 | VPS（k3s） |
 | 平台 | [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
+| 平台 | [traces](traces/README.md) | 请求追踪 | 每个请求经过哪些服务、每步多久、有没有出错；近两周随时可查，更早的按天归档一年 | Cloudflare |
 | 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
 | 平台 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
 <!-- END service-catalog app-table -->

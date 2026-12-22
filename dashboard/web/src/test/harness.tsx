@@ -9,6 +9,7 @@ import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usage
 import { releaseHistory, systemOverview } from './overview-fixtures';
 import { agreementsView, schedulesView } from './records-fixtures';
 import { releasesView } from './releases-fixtures';
+import { requestsView, requestTrace } from './requests-fixtures';
 
 export interface Call {
   method: string;
@@ -81,6 +82,8 @@ export const PATHS = {
   releases: '/api/v1/releasesView',
   systemOverview: '/api/v1/systemOverview',
   releaseHistory: '/api/v1/releaseHistory',
+  requests: '/api/v1/requestsView',
+  requestTraces: '/api/v1/requestTraces/',
   schedules: '/api/v1/schedulesView',
   agreements: '/api/v1/agreementsView',
 } as const;
@@ -181,6 +184,19 @@ function assistantAnswer(current: Scenario, path: string): Response | null {
   return null;
 }
 
+/** A scenario's answer to a GET of the requests or of one piece of work; null for another path. */
+function requestsAnswer(current: Scenario, path: string): Response | null {
+  if (path === PATHS.requests)
+    return current.requests === null
+      ? apiError(409, 'aborted', '读取失败')
+      : json(current.requests ?? requestsView(NOW.valueOf()));
+  if (path.startsWith(PATHS.requestTraces))
+    return current.requestTrace === null
+      ? apiError(404, 'not_found', '没有找到')
+      : json(current.requestTrace ?? requestTrace());
+  return null;
+}
+
 /**
  * Serves a scenario's GETs (registry, the four views and the synthetic signing key); anything else goes to `other` (mutations, the
  * refreshes) or answers NOT_FOUND. Each view may be a function, to change between requests.
@@ -198,7 +214,8 @@ export function serve(
         inboxAnswer(current, path) ??
         recordAnswer(current, path) ??
         historyAnswer(current, path) ??
-        assistantAnswer(current, path);
+        assistantAnswer(current, path) ??
+        requestsAnswer(current, path);
       if (answer !== null) return answer;
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).

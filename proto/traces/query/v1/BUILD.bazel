@@ -1,0 +1,29 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The proto aggregations, the app, and Home, which shows what it answers.
+package(default_visibility = [
+    "//dashboard:__subpackages__",
+    "//proto:__subpackages__",
+    "//traces:__subpackages__",
+])
+
+proto_library(
+    name = "proto",
+    srcs = ["traces_query_service.proto"],
+    strip_import_prefix = "/proto",
+    deps = [
+        "//proto/common/wire/v1:proto",
+        "@googleapis//:google_api_field_behavior_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+alias(
+    name = "ts",
+    actual = "//proto/ts:traces_query_v1_ts",
+)
+
+exports_files(["traces_query_service.proto"])
+
+source_audit_files()

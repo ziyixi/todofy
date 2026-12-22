@@ -54,6 +54,7 @@ export {
 export { d1Backup, type D1BackupConfig, type D1Table } from './d1.ts';
 export {
   encodeValue,
+  EVIDENCE_ROOT,
   rowLine,
   sqlBackup,
   type BackupState,
@@ -64,6 +65,7 @@ export {
 } from './write.ts';
 export {
   KV_FAMILY,
+  partLines,
   RESTORE_CONTINUE_MS,
   RESTORE_KEY,
   RESTORE_MAX_ERRORS,

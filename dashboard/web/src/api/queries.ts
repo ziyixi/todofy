@@ -1,4 +1,11 @@
-import { QueryClient, useInfiniteQuery, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  QueryClient,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type Query,
+} from '@tanstack/react-query';
 import { useMutation } from '@ziyixi/query-kit';
 import { useEffect, useRef } from 'react';
 import type {
@@ -350,5 +357,29 @@ export function useUsageHistory(quota: QuotaResource, days: number, enabled: boo
     enabled,
     refetchInterval: VIEW_INTERVAL_MS,
     refetchIntervalInBackground: false,
+  });
+}
+
+// ---- the requests ------------------------------------------------------------------------------------------
+
+/**
+ * What the services ran in a stretch of time (GetRequestsView). One that is still running is read again every 5
+ * minutes; the page keeps the last answer while the next stretch is read.
+ */
+export function useRequests({ start, end }: { start: string; end?: string }, live: boolean) {
+  return useQuery({
+    queryKey: ['v2', 'requestsView', start, end ?? 'now'],
+    queryFn: () => api.requestsView(start, end),
+    refetchInterval: live ? VIEW_INTERVAL_MS : false,
+    refetchIntervalInBackground: false,
+    ...(live ? { placeholderData: keepPreviousData } : {}),
+  });
+}
+
+/** One piece of work (GetRequestTrace). */
+export function useRequestTrace(trace: string, start: string) {
+  return useQuery({
+    queryKey: ['v2', 'requestTrace', trace],
+    queryFn: () => api.requestTrace(trace, start),
   });
 }

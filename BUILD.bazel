@@ -124,6 +124,7 @@ APP_ROOTS = [
     "//storage",
     "//tasks",
     "//todofy",
+    "//traces",
     "//ui",
     "//watch",
     "//website",

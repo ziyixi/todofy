@@ -239,9 +239,9 @@ describe('persistent occurrence controls', () => {
     const day = 86_400_000,
       beginning = Math.floor(NOW / day) * day + DRIFT_UTC_HOUR * 60 * MINUTE;
     const complete = async (at: number) => {
-      // Fifteen Workers finish in five ticks under the existing twelve-call drift bound.
-      await activeHarness().redeploy({ DEV_NOW: new Date(at + 120 * MINUTE).toISOString() });
-      for (let index = 0; index < 5; index++) await activeHarness().tick(at + index * 30 * MINUTE);
+      // Twenty Workers finish in six ticks under the existing twelve-call drift bound; a tick after that reads nothing.
+      await activeHarness().redeploy({ DEV_NOW: new Date(at + 180 * MINUTE).toISOString() });
+      for (let index = 0; index < 7; index++) await activeHarness().tick(at + index * 30 * MINUTE);
     };
     h.cloudflare.tweaks = { extraScripts: ['synthetic-orphan'] };
     await complete(beginning);

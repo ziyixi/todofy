@@ -14,20 +14,16 @@ import {
   copyFacts,
   copySignals,
   copyStale,
-  familyParts,
-  isCount,
-  isRecord,
-  manifestJson,
+  evidenceSource,
   newestOf,
   runCopy,
   type BackupObjects,
   type CopyDeps,
   type CopyFacts,
   type CopyKv,
-  type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { BACKUP_FORMAT, BACKUP_ROOT, BACKUP_STALE_MS, EVIDENCE_ROOT, LATEST, backupFacts } from './backup.ts';
+import { BACKUP_FORMAT, BACKUP_ROOT, BACKUP_STALE_MS, LATEST, backupFacts } from './backup.ts';
 import type { Store } from './store.ts';
 
 /** The bindings the copy reads. */
@@ -36,33 +32,11 @@ export interface CopyEnv {
   readonly BACKUP_COPIES?: BackupObjects;
 }
 
-/** The evidence copies a manifest names, each under EVIDENCE_ROOT; none in one without them, null when malformed. */
-function evidence(manifest: Record<string, unknown>): SourceObject[] | null {
-  const section = manifest.evidence;
-  if (section === undefined) return [];
-  if (!isRecord(section) || section.root !== EVIDENCE_ROOT || !Array.isArray(section.objects)) return null;
-  const objects: SourceObject[] = [];
-  for (const object of section.objects as unknown[]) {
-    if (!isRecord(object) || typeof object.key !== 'string' || !isCount(object.bytes)) return null;
-    objects.push({ key: EVIDENCE_ROOT + object.key, bytes: object.bytes, shared: true });
-  }
-  return objects;
-}
-
+const source = evidenceSource(BACKUP_FORMAT);
 /** A complete backup's objects before its manifest: its tables' parts, then its evidence copies; or what is wrong. */
-export function copyObjects(manifest: string, prefix: string): SourceObject[] | string {
-  const value = manifestJson(manifest, BACKUP_FORMAT);
-  const parts = familyParts(value?.tables, prefix);
-  if (value === null || typeof parts === 'string') return 'manifest_invalid';
-  const copies = evidence(value);
-  return copies === null ? 'manifest_invalid' : [...parts, ...copies];
-}
-
+export const copyObjects = source.objects;
 /** The evidence keys a manifest names: in a later copy, those are there already. */
-export function sharedEvidence(manifest: string): ReadonlySet<string> {
-  const value = manifestJson(manifest, BACKUP_FORMAT);
-  return new Set((value === null ? null : evidence(value))?.map((object) => object.key) ?? []);
-}
+export const sharedEvidence = source.shared;
 
 function deps(env: CopyEnv, kv: CopyKv, store: Store): CopyDeps {
   return {
@@ -70,8 +44,7 @@ function deps(env: CopyEnv, kv: CopyKv, store: Store): CopyDeps {
     copies: env.BACKUP_COPIES,
     source: {
       bucket: env.BACKUPS,
-      objects: copyObjects,
-      shared: sharedEvidence,
+      ...source,
       pullRoot: BACKUP_ROOT,
       pullLatest: LATEST,
     },
