@@ -16,8 +16,3 @@ controller = "on"
 # unit = "tasks"
 # until = "2026-12-20T00:00:00Z"
 # why = "Keep Tasks on its current release while the migration finishes"
-
-[[hold]]
-unit = "private:c034e5e1c379cbd6"
-until = "2026-12-22T13:00:00Z"
-why = "One private application stays where it runs until the morning"
