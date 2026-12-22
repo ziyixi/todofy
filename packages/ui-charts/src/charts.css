@@ -304,7 +304,7 @@ svg[data-zoomed] {
 
 .pc-records-group,
 .pc-records-group > ul,
-.pc-records-group > ul > li,
+.pc-records-group li,
 .pc-record {
   display: grid;
   grid-column: 1 / -1;
@@ -325,23 +325,23 @@ svg[data-zoomed] {
 }
 
 /* The names stand over the figures, which are the last columns. */
-.pc-records-head > span:nth-last-child(1) {
+.pc-records-head > :nth-last-child(1) {
   grid-column: -2;
 }
 
-.pc-records-head > span:nth-last-child(2) {
+.pc-records-head > :nth-last-child(2) {
   grid-column: -3;
 }
 
-.pc-records-head > span:nth-last-child(3) {
+.pc-records-head > :nth-last-child(3) {
   grid-column: -4;
 }
 
-.pc-records-head > span:nth-last-child(4) {
+.pc-records-head > :nth-last-child(4) {
   grid-column: -5;
 }
 
-.pc-records-head > span:not(:last-child) {
+.pc-records-head > :not(:last-child) {
   padding-inline-end: 0;
 }
 
@@ -355,7 +355,7 @@ svg[data-zoomed] {
   font-weight: 650;
 }
 
-.pc-records-group > h3 > small {
+.pc-records-group small {
   margin-inline-start: 8px;
   color: var(--pc-muted);
   font-size: inherit;
@@ -363,7 +363,7 @@ svg[data-zoomed] {
 }
 
 /* The figures' names share the line of the first day. */
-.pc-records-head + .pc-records-group > h3 {
+.pc-records-head + .pc-records-group > :first-child {
   margin-top: -1.5em;
   padding-top: 0;
 }
@@ -374,7 +374,7 @@ svg[data-zoomed] {
   list-style: none;
 }
 
-.pc-records-group > ul > li {
+.pc-records-group li {
   border-bottom: 1px solid var(--pc-line);
 }
 
@@ -408,10 +408,6 @@ button.pc-record:hover {
   outline-offset: -2px;
 }
 
-.pc-record > .pc-state {
-  margin: 0;
-}
-
 .pc-record-time,
 .pc-record-kind {
   color: var(--pc-muted);
@@ -441,20 +437,20 @@ button.pc-record:hover {
   background: var(--pc-track);
 }
 
+.pc-record[data-state='warn'] > .pc-record-size {
+  --pc-record-ink: var(--pc-warn-bar);
+}
+
+.pc-record[data-state='danger'] > .pc-record-size {
+  --pc-record-ink: var(--pc-danger-bar);
+}
+
 .pc-record-size > i {
   display: block;
   width: var(--pc-record-size);
   height: 100%;
   border-radius: 9px;
-  background: var(--pc-series-1);
-}
-
-.pc-record[data-state='warn'] > .pc-record-size > i {
-  background: var(--pc-warn-bar);
-}
-
-.pc-record[data-state='danger'] > .pc-record-size > i {
-  background: var(--pc-danger-bar);
+  background: var(--pc-record-ink, var(--pc-series-1));
 }
 
 .pc-record-figure {
@@ -509,10 +505,6 @@ button.pc-record:hover {
   border-radius: var(--pc-radius-s);
   color: var(--pc-fg-2);
   text-decoration: none;
-}
-
-.pc-rail-item > .pc-state {
-  margin: 0;
 }
 
 .pc-rail-item > span {
@@ -1009,6 +1001,14 @@ button.pc-step:hover {
   background: none;
 }
 
+.pc-record > .pc-state {
+  margin: 0;
+}
+
+.pc-rail-item > .pc-state {
+  margin: 0;
+}
+
 .pc-board {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -1236,12 +1236,11 @@ button.pc-step:hover {
 
   .pc-records-head,
   .pc-record-kind,
-  .pc-record-size,
-  .pc-record-figure ~ .pc-record-figure {
+  .pc-record-size {
     display: none;
   }
 
-  .pc-records-head + .pc-records-group > h3 {
+  .pc-records-head + .pc-records-group > :first-child {
     margin-top: 0;
   }
 
@@ -1265,6 +1264,10 @@ button.pc-step:hover {
   .pc-record-figure {
     grid-column: 4;
     grid-row: 1;
+  }
+
+  .pc-record-figure ~ .pc-record-figure {
+    display: none;
   }
 
   .pc-record-text {
