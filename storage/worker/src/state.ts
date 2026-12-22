@@ -335,6 +335,7 @@ export class StorageState extends DurableObject<Env> {
       this.ctx.storage.transactionSync(write);
     });
     this.dropbox.flushRepeatedFailure();
+    this.quota.keepDay(Date.now());
   }
 
   /**

@@ -1,4 +1,4 @@
-import { mountAppSwitcher } from '@ziyixi/ui-shell';
+import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { HomeView as HomeViewData, ShellFields } from '../../worker/src/api-types.ts';
@@ -7,25 +7,17 @@ import { useOpsInbox, useRefreshHome, useRegistry, useView } from './api/queries
 import { AttentionStrip } from './components/AttentionStrip';
 import { AttentionFeedback, AttentionProvider } from './components/AttentionActions';
 import { ownerWaiting } from './components/OpsCards';
-import { TabBar, tabLabel } from './components/TabBar';
 import { Button, Notice, useNow } from './components/ui';
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format';
 import type { Reg } from './lib/registry';
-import { TAB_VIEW, useRoute, type Route, type TabId } from './router';
+import { TAB_VIEW, useRoute, type Route } from './router';
 import { AppsView } from './views/AppsView';
 import { BackupsView } from './views/BackupsView';
 import { ReleasesView } from './views/ReleasesView';
 import { CloudflareView } from './views/CloudflareView';
 import { FlowsView } from './views/FlowsView';
-import { HomeView } from './views/HomeView';
 import { ItemsView } from './views/ItemsView';
-
-/** Home's name in its bar: the shared app switcher (@ziyixi/ui-shell), which opens every owner app. */
-function Brand() {
-  const slot = useRef<HTMLDivElement>(null);
-  useEffect(() => (slot.current ? mountAppSwitcher(slot.current, { current: 'home' }) : undefined), []);
-  return <div className="brand" ref={slot} />;
-}
+import { OverviewView } from './views/OverviewView';
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.requestId ? `${error.message}（请求 ${error.requestId}）` : error.message;
@@ -39,19 +31,6 @@ function dataAt(shell: ShellFields): string | null {
   return tick ?? refresh;
 }
 
-/** The tab bar's counts: the shell's, and the inbox items waiting for the owner on 事项. */
-function tabBadges(shell: ShellFields | undefined, waiting: number): Record<TabId, number> {
-  return {
-    home: shell?.badges.home ?? 0,
-    items: waiting,
-    apps: shell?.badges.ops ?? 0,
-    usage: shell?.badges.cloudflare ?? 0,
-    backups: 0,
-    releases: 0,
-    flows: shell?.badges.flows ?? 0,
-  };
-}
-
 export function App() {
   const route = useRoute();
   const now = useNow();
@@ -59,25 +38,23 @@ export function App() {
   const tab = route.view;
   const page = tab === 'apps' && route.app !== undefined ? route.app : null;
   // The list of apps reads the home view (every entry's level and number); one app's page the ops view (its status),
-  // and the home and Cloudflare views for its number and its usage.
+  // and the home and Cloudflare views for its number and its usage; 总览 all three, for its small cards.
   const shellView = tab === 'apps' && page === null ? 'home' : TAB_VIEW[tab];
   const home = useView('home', shellView === 'home' || page !== null);
   const flows = useView('flows', shellView === 'flows');
-  const cloudflare = useView('cloudflare', shellView === 'cloudflare' || page !== null);
-  const ops = useView('ops', shellView === 'ops');
-  const inbox = useOpsInbox(tab === 'home' || tab === 'items');
+  const cloudflare = useView('cloudflare', shellView === 'cloudflare' || page !== null || tab === 'home');
+  const ops = useView('ops', shellView === 'ops' || tab === 'home');
+  const inbox = useOpsInbox(tab === 'items');
   const views = { home, flows, cloudflare, ops };
   const active = views[shellView];
-  // The strip never says 全部正常 over what the inbox has for the owner (the badge's count, the same read); an item that
-  // only waits for Home to close it (its condition recovered, a security item too) asks nothing, so neither counts it.
+  // The strip never says 全部正常 over what the inbox has for the owner; an item that
+  // only waits for Home to close it (its condition recovered, a security item too) asks nothing, so it does not count.
   const owner = inbox.data ? ownerWaiting(inbox.data) : undefined;
   const shell: ShellFields | undefined = active.data;
-  const badges = tabBadges(shell, owner?.count ?? 0);
   const main = useRef<HTMLElement>(null);
   const firstView = useRef(true);
 
   useEffect(() => {
-    document.title = tab === 'home' ? '个人控制台' : `${tabLabel(tab)} · 个人控制台`;
     if (firstView.current) {
       firstView.current = false;
       return;
@@ -98,13 +75,9 @@ export function App() {
       <a className="skip-link" href="#main" onClick={skipToMain}>
         跳到主要内容
       </a>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Brand />
-          <TabBar current={tab} badges={badges} />
-          <TopRefresh shell={shell} home={home.data} now={now} />
-        </div>
-      </header>
+      <SuiteBar app="home" route={tab === 'home' ? '/#/' : `/#/${tab}`}>
+        <TopRefresh shell={shell} home={home.data} now={now} />
+      </SuiteBar>
 
       <AttentionFeedback />
       <main id="main" ref={main} tabIndex={-1} aria-busy={active.isFetching}>
@@ -140,6 +113,12 @@ export function App() {
   );
 }
 
+/**
+ * The tabs under the attention strip. 总览, 用量 and 发布 show trouble as the colour and shape of the part it is in: a
+ * list of it above their charts would say it twice.
+ */
+const STRIP: ReadonlySet<Route['view']> = new Set<Route['view']>(['items', 'apps', 'flows', 'backups']);
+
 /** The view queries of the tabs. */
 interface ViewQueries {
   home: ReturnType<typeof useView<'home'>>;
@@ -169,8 +148,8 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
   const shell: ShellFields | undefined = active.data;
   return (
     <>
-      {shell ? (
-        <AttentionStrip key={tab} reg={registry} shell={shell} now={now} owner={owner} full={tab === 'home'} />
+      {shell && STRIP.has(tab) ? (
+        <AttentionStrip key={tab} reg={registry} shell={shell} now={now} owner={owner} full={tab === 'items'} />
       ) : null}
       {active.isError && active.data ? (
         <Notice tone="warn" alert>
@@ -181,20 +160,25 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
       {active.isError && !active.data ? (
         <div className="load-error">
           <Notice tone="danger" alert>
-            无法加载{tabLabel(tab)}数据：{errorMessage(active.error)}
+            无法加载数据：{errorMessage(active.error)}
           </Notice>
           <Button onClick={() => void active.refetch()}>重试</Button>
         </div>
       ) : null}
       {tab === 'home' ? (
-        <HomeView registry={registry} home={home.data} failed={home.isError && !home.data} inbox={inbox} now={now} />
+        <OverviewView
+          reg={registry}
+          around={{ home: home.data, cloudflare: cloudflare.data, ops: ops.data }}
+          now={now}
+        />
       ) : tab === 'items' ? (
-        <ItemsView registry={registry} item={route.item} state={route.state} inbox={inbox.data} now={now} />
+        <ItemsView registry={registry} item={route.item} state={route.state} inbox={inbox} now={now} />
       ) : tab === 'apps' ? (
         <AppsView
           registry={registry}
           app={page}
           home={home.data}
+          homeFailed={home.isError}
           ops={ops.data}
           cloudflare={cloudflare.data}
           now={now}

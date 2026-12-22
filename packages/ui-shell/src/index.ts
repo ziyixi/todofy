@@ -9,11 +9,14 @@ export { switcherHtml, type SwitcherHtmlOptions } from './markup.ts';
 export { pageApps } from './page.ts';
 export { SHELL_APPS_META, shellAppRow, shellAppRows, shellApps } from './rows.ts';
 export {
-  MAIL_SUITE,
-  mailSuite,
-  type MailSuiteApp,
+  SUITES,
+  hashRoute,
+  suiteNav,
+  suiteOf,
+  type Suite,
   type SuiteLink,
   type SuiteNav,
   type SuitePage,
   type SuiteTab,
 } from './suite.ts';
+export { mountSuiteBar, type SuiteBar, type SuiteBarOptions } from './suite-bar.ts';

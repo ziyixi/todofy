@@ -11,6 +11,8 @@ export const FOUNDATIONS = [
   { id: 'modes', name: '夜间与触屏' },
   { id: 'icons', name: '图标' },
   { id: 'writing', name: '文案' },
+  { id: 'charts', name: '图表' },
+  { id: 'overviews', name: '总览页' },
 ] as const;
 
 export type FoundationId = (typeof FOUNDATIONS)[number]['id'];

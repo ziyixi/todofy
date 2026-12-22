@@ -1,0 +1,71 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel:js.bzl", "copied_source_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/ui-charts:__subpackages__"])
+
+exports_files(
+    glob(
+        [
+            "*.ts",
+            "*.tsx",
+            "*.css",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//packages/ui-charts:__subpackages__"],
+)
+
+_SOURCES = [
+    ":axis.ts",
+    ":chart.ts",
+    ":columns.ts",
+    ":flow.ts",
+    ":grid.ts",
+    ":index.ts",
+    ":map.ts",
+    ":map-dots.ts",
+    ":marks.ts",
+    ":page.ts",
+    ":react.tsx",
+    ":shares.ts",
+    ":spark.ts",
+    ":svg.ts",
+    ":timeline.ts",
+    ":tip.ts",
+    ":words.ts",
+]
+
+js_library(
+    name = "lib",
+    srcs = _SOURCES + [":charts.css"],
+    types = _SOURCES,
+    visibility = ["//packages/ui-charts:__subpackages__"],
+    deps = [
+        "//packages/ui-charts:node_modules/@types/d3-array",
+        "//packages/ui-charts:node_modules/@types/d3-sankey",
+        "//packages/ui-charts:node_modules/@types/d3-scale",
+        "//packages/ui-charts:node_modules/@types/d3-selection",
+        "//packages/ui-charts:node_modules/@types/d3-shape",
+        "//packages/ui-charts:node_modules/@types/d3-zoom",
+        "//packages/ui-charts:node_modules/@ziyixi/ui-dom",
+        "//packages/ui-charts:node_modules/@ziyixi/ui-kit",
+        "//packages/ui-charts:node_modules/d3-array",
+        "//packages/ui-charts:node_modules/d3-sankey",
+        "//packages/ui-charts:node_modules/d3-scale",
+        "//packages/ui-charts:node_modules/d3-selection",
+        "//packages/ui-charts:node_modules/d3-shape",
+        "//packages/ui-charts:node_modules/d3-zoom",
+        "//packages/ui-charts:node_modules/react",
+        "//packages/ui-charts:node_modules/react-dom",
+    ],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = _SOURCES,
+)

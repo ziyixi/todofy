@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import type { FoundationId } from '../routes.ts';
 import { Shape, Space, Type } from './Basics.tsx';
+import { Charts, Overviews } from './Charts.tsx';
 import { Colors } from './Colors.tsx';
 import { Icons, Writing } from './Guides.tsx';
 import { PageNav } from './PageNav.tsx';
@@ -19,6 +20,8 @@ const PAGES: Record<FoundationId, { lead: string; Body: ComponentType }> = {
   modes: { lead: '同一组组件在白天、夜间、鼠标和触屏下的样子。', Body: Modes },
   icons: { lead: '一套线条图标，一个意思一个图标。', Body: Icons },
   writing: { lead: '界面上的字和组件一样是设计的一部分。', Body: Writing },
+  charts: { lead: '一套图，所有应用共用：同样的坐标、颜色、悬停、点开和键盘操作。', Body: Charts },
+  overviews: { lead: '每个应用打开后的第一屏怎么拼。', Body: Overviews },
 };
 
 /** A foundation page: its lead line and its body. */
