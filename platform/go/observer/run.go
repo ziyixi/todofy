@@ -118,10 +118,12 @@ func (s state) fresh(now time.Time) bool {
 	return json.Unmarshal([]byte(s.Pending), &report) == nil && now.Sub(report.ObservationTime) <= maxPending
 }
 
-func readState(directory string) (state, error) {
-	first := int32(0)
+// readState starts a new disk at the time in minutes: Fleet, which outlives the disk, has to get higher numbers than the
+// lost one's, and that used one every five minutes.
+func readState(directory string, now time.Time) (state, error) {
 	raw, err := os.ReadFile(filepath.Join(directory, stateFile))
 	if errors.Is(err, os.ErrNotExist) {
+		first := int32(now.Unix() / 60)
 		return state{Sequence: &first}, nil
 	}
 	var kept state
@@ -150,7 +152,7 @@ func Run(ctx context.Context) (systemd.ReadCode, error) {
 		return systemd.NotRead, err
 	}
 	defer unlock()
-	kept, err := readState(settings.directory)
+	kept, err := readState(settings.directory, time.Now())
 	if err != nil {
 		return systemd.NotRead, err
 	}

@@ -94,6 +94,7 @@ func install(t *testing.T) *station {
 	t.Cleanup(func() { ThisHost, PinnedK3s = host0, pinned0 })
 	ThisHost, PinnedK3s = host(t, nil), "v1.36.1+k3s1"
 	fakes.BuiltFrom(t, sha)
+	made.keep(t, stateFile, `{"sequence":0}`)
 	return made
 }
 
@@ -205,6 +206,25 @@ func TestAnUnsentReportIsSentAgainAsItIs(t *testing.T) {
 	run(t)
 	if number := station.last(t)["sequence"]; number != 2.0 || station.state(t) != `{"sequence":2}` {
 		t.Errorf("then number %v, state %s", number, station.state(t))
+	}
+}
+
+func TestANewDiskGoesOnAfterTheLostOne(t *testing.T) {
+	station := install(t)
+	// The lost disk's: one report every five minutes since it was new.
+	installed := time.Now().Add(-1000 * time.Hour)
+	last := float64(installed.Unix()/60 + 1000*60/5)
+	if err := os.RemoveAll(station.directory); err != nil {
+		t.Fatal(err)
+	}
+	run(t)
+	first, _ := station.last(t)["sequence"].(float64)
+	if first <= last {
+		t.Errorf("number %v after the lost disk's %v", first, last)
+	}
+	run(t)
+	if second := station.last(t)["sequence"]; second != first+1 {
+		t.Errorf("then number %v", second)
 	}
 }
 

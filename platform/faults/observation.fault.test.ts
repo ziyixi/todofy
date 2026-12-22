@@ -1,6 +1,6 @@
 /** What the platform sees of its server while the cluster, Newsletter or Fleet hangs, answers nonsense or is gone. */
 import { createHmac } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RuntimeService } from '@ziyixi/proto/platform/runtime/v1/runtime_service_pb';
 import {
@@ -172,9 +172,12 @@ const reportOf = (body: Uint8Array) =>
     readonly newsletter: { readonly state: string };
   };
 
+/** An observer whose next report is its first; on a new disk the number would be the time's. */
 async function observer(start: (options: object) => Promise<RunningService>, timeScale?: number) {
   const service = await start({});
   const directory = join(service.dataDir, 'observer');
+  await mkdir(directory, { mode: 0o700 });
+  await writeFile(join(directory, 'state.json'), '{"sequence":0}');
   await service.restart({ env: { FLEET_STATE_DIR: directory }, ...(timeScale === undefined ? {} : { timeScale }) });
   return { service, state: () => readFile(join(directory, 'state.json'), 'utf8') };
 }
