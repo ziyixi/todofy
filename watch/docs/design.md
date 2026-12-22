@@ -193,7 +193,8 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
    check's text and this one: they fire when
    their condition becomes true and not again while it stays true, but again after it was false in between (a
    restock after a sell-out is news again, at the very text told before too: the change then shows what differs from the
-   previous check). NumberTrigger's `change_percent` is a share of the notified value. A
+   previous check). NumberTrigger's `change_percent` is a share of the notified value. A change of a number, a day or an
+   availability shows its lines, and the page before, from the check its value before is from. A
    difference is evaluated once: the same text is not recorded again until it changes.
 6. **Confirmation** (D, W): a change of an HTML source waits about a minute for a second fetch. The same text
    confirms it. The page back at its notified state is a flicker: suppressed (`FLICKER`) for AnyChangeTrigger and
