@@ -245,11 +245,15 @@ describe('picking on a page (/new)', () => {
     clickPage(root, 130, 130);
     expect(named(root)?.value).toBe('Lowest rent');
     button(root, '变小了').click();
+    const slow = [...root.querySelectorAll<HTMLElement>('.pick-foot .pick-note')];
+    expect(slow.map(({ hidden, textContent }) => [hidden, textContent])).toEqual([[true, '画面最快每 6 小时看一次。']]);
     clickPage(root, 200, 400);
+    expect(slow[0]?.hidden).toBe(false);
     expect(root.querySelectorAll('.glass-pin')).toHaveLength(2);
     expect(text(root)).toContain('数字，变小了');
     button(root, '明显变了').click();
     button(root, '每天').click();
+    expect(slow[0]?.hidden).toBe(true);
     button(root, '放进任务').click();
     button(root, '开始盯这 2 块').click();
     await until(() => window.location.pathname === '/watches');
@@ -363,6 +367,7 @@ describe('a watch of a picked block', () => {
     expect(text(root)).toContain('数字，选的时候是 4,100 yuan');
     const settings = root.querySelector('.more-settings') ?? root;
     expect(text(settings)).not.toContain('抓取方式');
+    expect(settings.querySelector<HTMLElement>('.pick-note')?.hidden).toBe(true);
     button(settings, '变大了').click();
     button(settings, '保存设置').click();
     await until(() => toasted('已保存'));
@@ -370,6 +375,17 @@ describe('a watch of a picked block', () => {
     expect(stored?.trigger?.number?.direction).toBe(1);
     expect(stored?.source?.block?.fingerprint).toBe('mark of old');
     expect(stored?.notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
+  });
+
+  it('of a picture says how often it is looked at when that is less than was chosen', async () => {
+    const source = { block: { ...FLAT.source.block, kind: PICTURE } };
+    const trigger = { picture: { minChangedPercent: 5 } };
+    const root = await mount(new FakeServer([watch('flat', { ...FLAT, source, trigger })]), '/watches/flat');
+    const settings = root.querySelector('.more-settings') ?? root;
+    const note = settings.querySelector<HTMLElement>('.pick-note');
+    expect(note?.hidden).toBe(false);
+    button(settings, '每 6 小时').click();
+    expect(note?.hidden).toBe(true);
   });
 
   it('shows a changed picture as its two pictures', async () => {

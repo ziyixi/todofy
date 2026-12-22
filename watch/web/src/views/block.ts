@@ -7,7 +7,7 @@ import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../ap
 import type { ViewContext } from '../app.ts';
 import { watchIdOf } from '../format.ts';
 import { conditionOf, KIND_WORDS, missing, triggerOf } from '../picker/conditions.ts';
-import { conditionFields, routineFields } from '../picker/fields.ts';
+import { conditionFields, PaceNote, routineFields } from '../picker/fields.ts';
 import { kindOf } from '../picker/geometry.ts';
 import { maskOf, routineInit, routineOf } from '../picker/picks.ts';
 
@@ -103,6 +103,8 @@ export function blockSettings(
   const kind = kindOf(block);
   let condition = conditionOf(kind, watch.trigger);
   let routine = routineOf(watch);
+  const note = new PaceNote();
+  note.show(routine, [kind]);
   const name = el('input', { maxlength: '80' });
   name.value = watch.displayName;
   name.addEventListener('input', () => {
@@ -156,7 +158,9 @@ export function blockSettings(
       routineFields(routine, (next) => {
         routine = next;
         edited = true;
+        note.show(routine, [kind]);
       }),
+      note.element,
       el('div', { class: 'actions' }, save),
     ),
   );

@@ -33,4 +33,13 @@ as they are. The judging of real and small changes came before, in its own chang
 
 ## After release
 
-The first use on real public pages is done by the thread that built this. Nothing for the owner to do.
+Looked at on the live site on 2026-12-22, the day of the release:
+
+- Three public pages opened in 3 to 15 seconds. Picking, saving, the first checks and the pictures worked, for a text
+  and for a picture.
+- One public site answers HTTP 403 to automated reading that names no contact. Watch names none on purpose, and it does
+  not go around such a refusal.
+- Three texts misled and were changed: a page too slow to open, a page not opened again yet because of Watch's own
+  spacing, and a picture set to every hour although it is looked at every six hours at most.
+
+Nothing for the owner to do.

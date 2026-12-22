@@ -275,10 +275,11 @@ say for long, so a watch keeps what a reader would go by.
   anew 59 of 126 were found, 3 were read with a word more than before, and 64 were left to the owner.
 - **How it is read** (`block-read.ts`). The browser reads it first. When the page's own HTML shows the same text at its
   selector, plain requests read it from then on at the owner's interval; otherwise the browser does, every six hours at
-  most. A plain request cannot tell a redesign from a change, so the browser looks again before a change is confirmed,
-  within a day of any other difference, and every week. These looks take at most half of the day's browser time and
-  fall back to a plain read. A plain request that no longer reads the block hands it back to the browser a minute
-  later; a page that is gone, a challenge page or a rate limit is a failure as for any watch.
+  most (always so for a picture, and the page says so). A plain request cannot tell a redesign from a change, so the
+  browser looks again before a change is confirmed, within a day of any other difference, and every week. These looks
+  take at most half of the day's browser time and fall back to a plain read. A plain request that no longer reads the
+  block hands it back to the browser a minute later; a page that is gone, a challenge page or a rate limit is a failure
+  as for any watch.
 - **A redesign is small.** When the browser finds the block elsewhere with the text it had, the difference the plain
   request saw is suppressed (`FORMAT_ONLY`, "页面改版了，要盯的那一块没变").
 - **A date** (`extract/date.ts`) is the first calendar day of the text; without a year it is the nearest such day.

@@ -13,7 +13,7 @@ import type { CapturePageResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_ser
 import { checkbox, el, fill, kitButton, kitLink, textField, toast } from '@ziyixi/ui-dom';
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
 import type { ViewContext } from '../app.ts';
-import { failureText, hostOf, ms, sharedUrl, watchIdOf, when } from '../format.ts';
+import { hostOf, ms, openFailureText, sharedUrl, watchIdOf, when } from '../format.ts';
 import { fly } from '../picker/crop.ts';
 import type { Routine } from '../picker/fields.ts';
 import { blockAt, shotOf, type Shot } from '../picker/geometry.ts';
@@ -46,7 +46,7 @@ interface Page {
 /** Why there is no picture, and what can be done instead. */
 function refusal(ctx: ViewContext, { uri }: Page, answer: CapturePageResponse): HTMLElement {
   const data = answer.failure === FailureReason.WRONG_CONTENT_TYPE;
-  const why = data ? '这个网址不是网页，是一份数据' : failureText(answer.failure, answer.fetch?.httpStatus ?? 0);
+  const why = data ? '这个网址不是网页，是一份数据' : openFailureText(answer.failure, answer.fetch);
   return el(
     'div',
     { class: 'pick-refusal' },
