@@ -4,8 +4,10 @@
  * the considered roots, the pointers (in any namespace) it started from. Only the namespaces under rolling retention
  * (BACKUP_ROLLING_RETENTION) have one, by rule and with no approval per run (owner 2026-12-14): Storage writes and
  * starts the plan of a second copy and of the code backup itself (copy-retention.ts, code-retention.ts), Mail Hero
- * starts its own through BackupObjects `retire` and the KV store through its batch commit. StorageState's Alarm then
- * runs one bounded step at a time (schedule.ts):
+ * starts its own through BackupObjects `retire` and the KV store through its batch commit. An application's namespace
+ * the owner switched cleanup on for in the console takes the plans its own key creates (committedPlan), each only for
+ * objects in the folder its first root, the copy's pointer, lies in (outsideCopy): everything else the application
+ * keeps there is out of a plan's reach. StorageState's Alarm then runs one bounded step at a time (schedule.ts):
  *
  *   reading   the manifest, checked against its closed schema and bounds (MAX_ENTRIES, MAX_MANIFEST_BYTES, ...)
  *   checking  every considered root still has its stated revision; every entry still has its stated revision, size and
@@ -146,6 +148,19 @@ export interface EntryRow extends Entry, Record<string, SqlStorageValue> {
 
 export function manifestKey(manifestId: string): string {
   return MANIFEST_PREFIX + manifestId + '.json';
+}
+const MANIFEST_KEY = /^\.storage-cleanup\/([a-z0-9][a-z0-9-]{7,63})\.json$/;
+/** The manifest id of the plan a content PUT names in its `key`; null for every other object. */
+export function committedPlan(url: string): string | null {
+  return MANIFEST_KEY.exec(new URL(url).searchParams.get('key') ?? '')?.[1] ?? null;
+}
+/** The run id of a batch an application's own key started (state.ts). */
+export const APP_PLAN = 'app-plan';
+/** Whether an application's plan names an object outside the folder its first root lies in; a root in no folder has none. */
+export function outsideCopy(manifest: Manifest): boolean {
+  const pointer = manifest.roots[0]?.key ?? '';
+  const folder = pointer.slice(0, pointer.lastIndexOf('/') + 1);
+  return folder === '' || manifest.entries.some((entry) => !entry.key.startsWith(folder));
 }
 export function trashKey(manifestId: string, key: string): string {
   return TRASH_PREFIX + manifestId + '/' + key;
@@ -517,6 +532,7 @@ export class Cleanup {
     }
     const manifest = parseManifest(value, batch.namespace, batch.manifest_id);
     if (typeof manifest === 'string') throw new Changed(manifest);
+    if (batch.run_id === APP_PLAN && outsideCopy(manifest)) throw new Changed('entry_outside_copy');
     if (
       requiredRoot !== undefined &&
       !manifest.roots.some((root) => root.namespace === batch.namespace && root.key === requiredRoot) &&

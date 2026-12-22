@@ -20,7 +20,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/`; hourly; manual | Writes Model Router's monthly budget into the D1 row the Worker reads, when the two differ, and reads it back. It does not wait for main's CI and releases nothing: branch CI ran `//model-router:settings_check` ([Deployment](../model-router/docs/deployment.md)) |
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
-| [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
+| [Private operations](../.github/workflows/private-ops.yml) | Manual; `restore-check` on the 3rd and the 18th | Private infrastructure, k3s, publication and verification operations |
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace, the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent), and `host-arm`, which arms root's host agent from the newest signed bundle on `main` (or repairs a locked one) and then dispatches VPS host converge ([Rebuild](rebuild.md#宿主组件收敛)) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
@@ -389,7 +389,7 @@ Secret update or second Home dispatch is required. Private source, configuration
 public artifacts and logs; public logs carry private target names only in the output of a failing private check step
 (see above). Successful publication records its verified identity through GitHub Deployments.
 The main-only `Private operations` workflow remains available for recovery and explicit operating commands. Its one
-schedule (19:41 UTC on the 3rd of each month) runs only `restore-check`, the scratch off-site restore whose marker the
+schedule (09:41 UTC on the 3rd and the 18th of each month) runs only `restore-check`, the scratch off-site restore whose marker the
 private application's `/healthz/backup` probe reads (stale after 35 days); like a dispatch it counts as busy for the
 Private lane.
 Private infrastructure has its own reviewed plan/apply path; public resources keep their existing publication and

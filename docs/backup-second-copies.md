@@ -212,6 +212,11 @@ two weeks in its trash. Only the private application's copy grows by about one b
 10 MB a day is 3.65 GB a year, under 1% of Storage's 500 GB quota). Read `B_app` from each manifest and the namespaces'
 bytes from Storage's console (its scan) to check.
 
+An application that keeps its backups in its own namespace, beside data that stays, retires the old ones itself once
+the owner switched that namespace's cleanup on
+([an app's own backups](../storage/README.md#an-apps-own-backups)); its size then follows its live data and about a
+month of changes, not its age.
+
 ## Rolling retention
 
 Old copies leave every namespace that Storage's `BACKUP_ROLLING_RETENTION` lists by rule, with no approval per run

@@ -265,9 +265,10 @@ restore fills it.
 
 Storage deletes nothing by age and offers no delete route or method. The only way objects leave is a deletion
 manifest in their namespace (`worker/src/cleanup.ts`), and only in a namespace under
-[rolling retention](#rolling-retention), by rule and with no approval per run (owner 2026-12-14): Storage writes it
-from the copy's own layout, or the owning app publishes it where only the app's own mark from its pointers can tell
-what is unreachable. No operation starts a cleanup, so no one approves one, on Home or elsewhere. The manifest is
+[rolling retention](#rolling-retention) or one the owner switched cleanup on for in the console
+([an app's own backups](#an-apps-own-backups)), by rule and with no approval per run (owner 2026-12-14): Storage
+writes it from the copy's own layout, or the owning app publishes it where only the app's own mark from its pointers
+can tell what is unreachable. No operation starts a cleanup, so no one approves one, on Home or elsewhere. The manifest is
 `.storage-cleanup/<manifest id>.json` in the namespace:
 
 | Field | Value |
@@ -287,7 +288,7 @@ A plan starts its batch and switches the namespace's cleanup on; a manifest run 
 none while an object scan runs:
 
 1. It reads the manifest and checks every rule above (`manifest_not_found`, `manifest_invalid`,
-   `manifest_too_large`, `entry_is_root`).
+   `manifest_too_large`, `entry_is_root`; for an app's own plan also `entry_outside_copy`).
 2. It checks that every root still has its stated revision (`root_changed`) and every entry its stated revision, size
    and hash (`entry_changed`). A failure here ends the run with nothing moved.
 3. It moves the entries into `.storage-trash/<manifest id>/<key>` in the same namespace, with Dropbox moves that never
@@ -339,8 +340,23 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   sync lock (receiving any drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it).
 
 The private copy is not listed: the private application's drills restore from Storage's copy too, but its primary
-store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. Neither do
-objects of any other namespace: an app's own namespace keeps everything it writes.
+store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. An app's own
+namespace keeps everything it writes unless the owner switches cleanup on for it.
+
+### An app's own backups
+
+An app that writes its backups into its own namespace, beside data that has to stay, retires the old ones itself. Its
+read-and-write key creates `.storage-cleanup/<manifest id>.json` with an ordinary create-only `PUT`, and Storage starts
+that batch when the owner switched the namespace's cleanup on in the console (off by default, and never switched on by
+Storage). A plan created while the switch is off, while another batch runs or in a namespace under rolling retention
+is one more object and starts nothing; the app plans again later under a new id.
+
+Its first root is the copy's pointer, and every entry must lie in the folder that pointer lies in
+(`entry_outside_copy` otherwise, with nothing moved): originals, records and other copies elsewhere in the namespace
+are out of a plan's reach whatever the app writes in it. The checks, the trash, the grace period and `restore_trash`
+are the same, and switching cleanup off also pauses the purge. The app registers its rule with
+[backup-retention-v1](../contracts/backup-retention-v1/README.md): it keeps the newest 7 complete backups and the one a
+restore check proved.
 
 ## BackupObjects
 
