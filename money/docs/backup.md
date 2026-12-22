@@ -34,8 +34,18 @@ Storage restores the newest copy every month into a scratch database and checks 
 
 ## Restore
 
-A restore fills only an empty store: a new object, before any hand-over or import. Until it is done, hand-overs are
-refused as `unavailable` and the owner API answers `RESTORE_RUNNING`.
+The object restores itself. An empty one looks for the newest backup in its bucket, and on a new account first brings the
+newest copy back from Dropbox; until then hand-overs are refused as `unavailable` and the owner API answers
+`RESTORE_RUNNING`. A restore that failed is tried again every hour, and Home shows `maintenance_mode`. Afterwards the next
+daily hand-over brings the days since the backup, and its answer names any gap.
+
+On a new account whose Storage has no Dropbox connection yet the page opens empty after an hour, and the copy is restored
+whenever it comes, as long as nothing was imported. Hand-overs wait for it up to a week, because the first one would make
+the new ledger one with data. What was added first stays: Home shows `maintenance_mode` with `store_not_empty`, and the
+status names the older backup under `restore`. The call below with that name puts it in place, after a backup of what was
+added ([backup-kit](../../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)).
+
+The call also takes another backup than the newest, before the object has data:
 
 ```sh
 cloudflared access login https://money.ziyixi.science
@@ -44,6 +54,4 @@ cloudflared access curl https://money.ziyixi.science/api/v1/backupStatus:restore
 cloudflared access curl https://money.ziyixi.science/api/v1/backupStatus
 ```
 
-An empty `backup` takes the newest one; `backups/<job start>/` names another. The status shows the parts loaded and, at
-the end, each table's rows against the manifest. A step that fails three times ends the restore as failed; the same call
-resumes it. Afterwards the next daily hand-over brings the days since the backup, and its answer names any gap.
+The status shows the parts loaded and, at the end, each table's rows against the manifest.
