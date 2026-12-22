@@ -30,7 +30,7 @@ import {
   type IncidentName,
   type SwitchName,
 } from '../lib/ops-labels';
-import { nameOf, sourceHash, type Reg } from '../lib/registry';
+import { domainOf, nameOf, sourceHash, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 import { ActionMessage, attempt, ConfirmAction } from './OpsActions';
 import { Button, Card, CardLink, Empty, Parts, Pill, Row, Rows, Section, type CardTone } from './ui';
@@ -263,6 +263,7 @@ export function ItemCard({
 }) {
   const id = itemIdOf(item.name);
   const state = ITEM_STATE[item.state];
+  const domain = domainOf(reg, item.app);
   return (
     <li>
       <CardLink
@@ -277,6 +278,7 @@ export function ItemCard({
         </span>
         <span className="wrap">{item.conclusion ?? reasonLabel(item.code)}</span>
         <span className="small muted">
+          {withApp && domain !== undefined ? `${domain.name} · ` : ''}
           {SEVERITY[item.severity].label}
           {item.conclusion !== null ? ` · ${reasonLabel(item.code)}` : ''} ·{' '}
           <span className="nowrap">{formatTime(item.state_at, now)}</span>

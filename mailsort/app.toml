@@ -106,5 +106,4 @@ namespace = "mailsort-copies"
 by = "self"                    # worker/src/restore.ts: its own restore, monthly, into the scratch object (docs/backup.md)
 
 [platform.switcher]
-group = "daily"
 order = 4

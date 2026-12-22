@@ -79,5 +79,4 @@ namespace = "tasks-copies"
 by = "storage"
 
 [platform.switcher]
-group = "daily"
 order = 1

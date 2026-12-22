@@ -108,5 +108,4 @@ namespace = "todofy-copies"
 by = "storage"
 
 [platform.switcher]
-group = "daily"
 order = 3

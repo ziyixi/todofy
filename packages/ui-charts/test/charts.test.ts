@@ -14,6 +14,7 @@ import {
   timeline,
   type Drawing,
 } from '../src/index.ts';
+import { GROUP_GAP } from '../src/grid.ts';
 import { places } from '../src/map-dots.ts';
 
 /** Paints a drawing on the page; without a layout engine it is 720 px wide. */
@@ -108,6 +109,33 @@ describe('the keyboard', () => {
     expect(cells[3]?.getAttribute('aria-label')).toBe('存储 12/11，重试后成功');
     press(document.activeElement, 'ArrowRight');
     expect(document.activeElement).toBe(cells[3]);
+  });
+
+  it('writes a group’s name once beside its first row, with a gap before the next; without groups nothing moves', () => {
+    const cells = [{ state: 'ok' }] as const;
+    const draw = (groups: readonly (string | undefined)[]) =>
+      paint(
+        matrix({
+          label: '一天',
+          at: ['12/11'],
+          rowHeight: 20,
+          rows: groups.map((group, index) => ({
+            name: `行 ${String(index)}`,
+            cells,
+            ...(group === undefined ? {} : { group }),
+          })),
+        }),
+      ).host;
+    const tops = (host: Element) =>
+      [...host.querySelectorAll('.pc-chart-hit')].map((rect) => Number(rect.getAttribute('y')));
+    const grouped = draw(['邮件', '邮件', '平台']);
+    expect([...grouped.querySelectorAll('.pc-chart-group')].map((node) => node.textContent)).toEqual(['邮件', '平台']);
+    const [first = 0, second = 0, third = 0] = tops(grouped);
+    expect([second - first, third - second]).toEqual([20, 20 + GROUP_GAP]);
+    const plain = draw([undefined, undefined, undefined]);
+    expect(plain.querySelector('.pc-chart-group')).toBeNull();
+    const [a = 0, b = 0, c = 0] = tops(plain);
+    expect([b - a, c - b]).toEqual([20, 20]);
   });
 
   it('keeps the focused mark through a repaint', () => {

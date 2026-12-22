@@ -56,5 +56,4 @@ profile = "owner-app"
 state = "stateless"
 
 [platform.switcher]
-group = "ops"
 order = 5

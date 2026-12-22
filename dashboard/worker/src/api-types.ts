@@ -90,6 +90,7 @@ import type {
 } from '@ziyixi/proto/dashboard/ui/v1/home_view_wire';
 import type { AppDetail, Digest, OpsView } from '@ziyixi/proto/dashboard/ui/v1/ops_view_wire';
 import type {
+  Domain,
   EntryGroup,
   Flow,
   FlowGroup,
@@ -136,6 +137,7 @@ export type {
   CanaryView,
   CloudflareView,
   Digest,
+  Domain,
   Drift,
   DriftCategory,
   DriftFinding,

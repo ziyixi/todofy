@@ -112,5 +112,4 @@ namespace = "mail-hero-copies"
 by = "storage"
 
 [platform.switcher]
-group = "daily"
 order = 2

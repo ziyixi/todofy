@@ -89,5 +89,4 @@ note = "请求日志属 B 级数据，不做第二份"
 by = "self"
 
 [platform.switcher]
-group = "ops"
 order = 3

@@ -356,10 +356,10 @@ class CatalogTests(unittest.TestCase):
         page = {"id": "demo", "group": "apps", "url": "https://demo.example/"}
         services = {"id": "demo-ops", "group": "services", "url": "https://demo.example/"}
         hidden = {"id": "demo-ui", "group": "hidden", "url": "https://demo-ui.example/"}
-        place = block({"group": "research", "order": 2})
+        place = block({"group": "research", "order": 2})  # an older private app.toml: `group` is not read
         self.assertEqual(
             catalog.private_switcher_places(place, [services, page]),
-            [{"entry": "demo", "group": "research", "order": 2}],
+            [{"entry": "demo", "order": 2}],
         )
         self.assertEqual(
             catalog.private_switcher_places(place, [services, hidden])[0]["entry"],
@@ -368,7 +368,7 @@ class CatalogTests(unittest.TestCase):
         # A service without an apps or hidden entry: its one entry with a URL is its page.
         self.assertEqual(
             catalog.private_switcher_places(place, [services, {"id": "demo-jobs", "group": "services", "url": None}]),
-            [{"entry": "demo-ops", "group": "research", "order": 2}],
+            [{"entry": "demo-ops", "order": 2}],
         )
         # No declaration or an opt-out: no place. No entry with a URL, or two pages: refused, unnamed.
         self.assertEqual(catalog.private_switcher_places(None, [page]), [])

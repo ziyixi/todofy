@@ -44,6 +44,27 @@ message Registry {
   repeated RegistryResource resources = 7 [(google.api.field_behavior) = REQUIRED];
   // Every flow.
   repeated Flow flows = 8 [(google.api.field_behavior) = REQUIRED];
+  // The groups the owner manages the apps by, in the order every page shows them.
+  repeated Domain domains = 9 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One of the owner's groups of apps (docs/service-catalog.md "Domains"): what the apps in it do for them.
+message Domain {
+  // work, mail, info, money or platform: the `domain` of the apps' app.toml.
+  string id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "work",
+        "mail",
+        "info",
+        "money",
+        "platform"
+      ]
+    }
+  ];
+  // 中文, at most 12 characters.
+  string name = 2 [(google.api.field_behavior) = REQUIRED];
 }
 
 // A launcher group.
@@ -168,6 +189,19 @@ message RegistryEntry {
   optional string host = 13 [(google.api.field_behavior) = REQUIRED];
   // The entry's Worker scripts.
   repeated string scripts = 14 [(google.api.field_behavior) = REQUIRED];
+  // The owner's group its app is in (Domain.id).
+  string domain = 15 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "work",
+        "mail",
+        "info",
+        "money",
+        "platform"
+      ]
+    }
+  ];
 }
 
 // Which number a tile shows.

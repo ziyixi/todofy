@@ -378,8 +378,7 @@ OPT_OUTS = {
     "third_party_ui": {"switcher"},
 }
 OPT_OUT_NOTE_MAX = 40
-# The switcher's groups in its order (packages/ui-shell/src/apps.ts GROUPS); `order` places an app inside its group.
-SWITCHER_GROUPS = ("daily", "research", "ops")
+# The switcher lists the apps by domain (DOMAINS); `order` places an app inside its domain.
 SWITCHER_ORDER_MAX = 99
 DRILLS = {"storage", "self"}
 # Who copies a backup that already left the account's apps: Storage, for the VPS backup job's (into its R2 bucket).
@@ -455,13 +454,9 @@ def capability(raw: object, name: str, app: str) -> dict:
         job = raw.get("job")
         require(job is None or raw["by"] == "self", f"{field} job")
         return {"opt_out": None, "by": raw["by"], "job": None if job is None else identifier(job, f"{field} job")}
-    fields(raw, {"group", "order"}, {"group", "order"}, field)
-    require(isinstance(raw["group"], str) and raw["group"] in SWITCHER_GROUPS, f"{field} group")
-    return {
-        "opt_out": None,
-        "group": raw["group"],
-        "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order"),
-    }
+    # `group` is the private applications' until their own change drops it; nothing reads it (the domain is the group).
+    fields(raw, {"group", "order"}, {"order"}, field)
+    return {"opt_out": None, "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order")}
 
 
 def platform_block(data: dict, app: str) -> dict | None:
@@ -988,8 +983,8 @@ def _access_rule(state: _Loading, app: str, raw: object) -> dict:
 def _check_coverage(state: _Loading) -> None:
     """The checks across every manifest: switcher places, entries, Access applications, guards and release units."""
     places = [
-        (item["group"], item["order"])
-        for block in state.platform.values()
+        (state.apps[app]["domain"], item["order"])
+        for app, block in state.platform.items()
         if block is not None
         for item in [block["capabilities"].get("switcher")]
         if item is not None and item["opt_out"] is None
@@ -1100,10 +1095,13 @@ def entries_region(catalog: Catalog) -> str:
         "app_only_signals",
         "order",
     )
+    domains = {entry["id"]: app["domain"] for app in catalog.apps.values() for entry in app["entries"]}
     rows = []
     for entry in catalog.entries:
         lines = []
         for key in keys:
+            if key == "group":
+                lines.append(f"    domain: {ts(domains[entry['id']])},\n")
             value = ts(entry[key])
             if isinstance(entry[key], dict) and len(value) > 100:
                 value = "{\n" + "".join(f"      {name}: {ts(item)},\n" for name, item in entry[key].items()) + "    }"
@@ -1337,13 +1335,13 @@ def capability_cell(item: dict | None, kind: str) -> str:
         return f"by {item['by']}" if item.get("by") else f"`{item['namespace']}`"
     if kind == "restore_drill":
         return f"by {item['by']}" + (f" (`{item['job']}`)" if item.get("job") else "")
-    return f"{item['group']} {item['order']}"
+    return str(item["order"])
 
 
 def platform_table_region(catalog: Catalog) -> str:
     """docs/service-catalog.md's coverage table: every public app's declared capabilities, from its `[platform]`."""
     rows = [
-        "| App | Profile | State | Backup | Second copy | Restore drill | Switcher | VPS volume claims |",
+        "| App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for app, block in sorted(catalog.platform.items()):
@@ -1456,7 +1454,7 @@ def second_copy_callers_region(catalog: Catalog) -> str:
 
 def switcher_region(catalog: Catalog) -> str:
     """The app switcher's rows (packages/ui-shell/src/apps.ts APPS): each app that declares `[platform.switcher]`, by
-    group and order, with its page entry's name, icon and accent, and its host label and path in the owner zone."""
+    domain and order, with its page entry's name, icon and accent, and its host label and path in the owner zone."""
     zone = load_profile(catalog.root)["zone"]
     rows = []
     for app, block in catalog.platform.items():
@@ -1477,7 +1475,7 @@ def switcher_region(catalog: Catalog) -> str:
         values = [
             entry["id"],
             entry["name"],
-            item["group"],
+            catalog.apps[app]["domain"],
             entry["icon"],
             entry["accent"],
             host.removesuffix("." + zone),
@@ -1485,7 +1483,8 @@ def switcher_region(catalog: Catalog) -> str:
         ]
         require(all("'" not in v and "\\" not in v for v in values), f"{app}.switcher text")
         line = "  {{ id: '{}', name: '{}', group: '{}', icon: '{}', hue: '{}', host: '{}', path: '{}', order: {} }},"
-        rows.append(((SWITCHER_GROUPS.index(item["group"]), item["order"]), line.format(*values, item["order"])))
+        place = (list(DOMAINS).index(catalog.apps[app]["domain"]), item["order"])
+        rows.append((place, line.format(*values, item["order"])))
     return "\n".join(row for _, row in sorted(rows))
 
 
@@ -1623,9 +1622,15 @@ def private_capability_reports(block: dict | None, entries: list[dict]) -> list[
     return rows
 
 
+def domains_region() -> str:
+    """The domains with their names, in order: the switcher's groups (packages/ui-shell/src/apps.ts GROUPS) and the
+    groups Home's pages show (dashboard/worker/src/registry.ts DOMAINS)."""
+    return "\n".join(f"  {{ id: '{domain}', name: '{name}' }}," for domain, name in DOMAINS.items())
+
+
 def private_switcher_places(block: dict | None, entries: list[dict]) -> list[dict]:
     """A private app's place in the shared app switcher as the private Home catalogue carries it (`switcher`): its
-    `[platform.switcher]` group and order, naming the one page entry of its registration (its `apps` or `hidden` entry
+    `[platform.switcher]` order, naming the one page entry of its registration (its `apps` or `hidden` entry
     with a URL, or a service's one entry with a URL, which Home shows among the services), whose name, icon, accent and
     URL Home makes the row from (dashboard/worker/src/shell-rows.ts), as switcher_region makes a public app's row from
     its app.toml entry. An app without a switcher, or one that opted out, has none. The message names no app: the
@@ -1636,7 +1641,7 @@ def private_switcher_places(block: dict | None, entries: list[dict]) -> list[dic
     linked = [entry for entry in entries if entry.get("url")]
     pages = [entry for entry in linked if entry["group"] in {"apps", "hidden"}] or linked
     require(len(pages) == 1, "private switcher entry")
-    return [{"entry": pages[0]["id"], "group": item["group"], "order": item["order"]}]
+    return [{"entry": pages[0]["id"], "order": item["order"]}]
 
 
 def capability_reports_region(catalog: Catalog) -> str:
@@ -1707,6 +1712,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     registry = (catalog.root / registry_path).read_text()
     registry = replace_region(registry, "entries", entries_region(catalog), "  //")
     registry = replace_region(registry, "workers", workers_region(catalog), "  //")
+    registry = replace_region(registry, "domains", domains_region(), "  //")
     operations_path = "dashboard/worker/src/registry-operations.ts"
     operations = replace_region(
         (catalog.root / operations_path).read_text(), "operations", operations_region(catalog), "  //"
@@ -1716,6 +1722,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         (catalog.root / storage_path).read_text(), "second-copy-callers", second_copy_callers_region(catalog), "#"
     )
     switcher = replace_region((catalog.root / switcher_path).read_text(), "switcher", switcher_region(catalog), "  //")
+    switcher = replace_region(switcher, "domains", domains_region(), "  //")
     home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
     home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")

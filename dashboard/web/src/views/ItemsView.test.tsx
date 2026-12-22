@@ -88,6 +88,40 @@ describe('事项', () => {
     expect(calls.find((call) => call.path.startsWith('/api/v1/opsItems?'))?.path).toMatch(/state=shelved/);
   });
 
+  it('names the group of every item, and asks the API for one group’s, in the state chosen beside it', async () => {
+    freezeClock();
+    const calls = serve({ ...healthy(), inbox: opsInbox({ states: { shelved: 2 } }), items: [itemSummary()] });
+    renderApp('#/items/group/mail');
+    expect(await screen.findByRole('link', { name: 'M-17：邮件 › 收件，需要你处理' })).toHaveTextContent('邮件 · 警告');
+    expect(calls.find((call) => call.path.startsWith('/api/v1/opsItems?'))?.path).toMatch(/domain=mail/);
+    const groups = screen.getByRole('navigation', { name: '按组筛选' });
+    expect(
+      within(groups)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['全部', '#/items'],
+      ['做事', '#/items/group/work'],
+      ['邮件', '#/items/group/mail'],
+      ['信息', '#/items/group/info'],
+      ['钱', '#/items/group/money'],
+      ['平台', '#/items/group/platform'],
+    ]);
+    expect(within(groups).getByRole('link', { name: '邮件' })).toHaveAttribute('aria-current', 'page');
+    // The counts are every group's: none beside the states while one group is shown.
+    const states = screen.getByRole('navigation', { name: '按状态筛选' });
+    expect(within(states).getByRole('link', { name: '已搁置' })).toHaveAttribute(
+      'href',
+      '#/items/group/mail/state/shelved',
+    );
+  });
+
+  it('says so when a group has none', async () => {
+    serve({ ...healthy(), items: [] });
+    renderApp('#/items/group/money');
+    expect(await screen.findByText('钱：没有未关闭的事项。')).toBeInTheDocument();
+  });
+
   it("shows an item in full: the agent's words as plain text, the options with their files, signals and history", async () => {
     freezeClock();
     serve({

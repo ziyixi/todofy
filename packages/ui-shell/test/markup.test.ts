@@ -6,14 +6,14 @@ import { suiteBarHtml } from '../src/markup.ts';
 
 afterEach(() => document.body.replaceChildren());
 
-/** What a switcher shows: its button's label and name, then each group heading and link (text, href, current). */
+/** What a switcher shows: its button's label and name, then each group's name and link (text, href, current). */
 function shape(root: Element) {
   const button = root.querySelector('.pc-switcher-button');
   return {
     label: button?.getAttribute('aria-label'),
     name: button?.querySelector('.pc-switcher-name')?.textContent,
     chip: button?.querySelector('.pc-chip')?.className,
-    groups: [...root.querySelectorAll('.pc-switcher-group')].map((heading) => heading.textContent),
+    groups: [...root.querySelectorAll('ul')].map((list) => list.getAttribute('aria-label')),
     links: [...root.querySelectorAll('a')].map((link) => [
       link.textContent,
       link.getAttribute('href'),
@@ -53,7 +53,7 @@ describe('server-written switcher', () => {
     const extra: ShellApp = {
       id: 'lab',
       name: 'Lab <&> "x"',
-      group: 'research',
+      group: 'money',
       icon: 'globe',
       hue: 'rose',
       host: 'lab',
@@ -62,7 +62,7 @@ describe('server-written switcher', () => {
     const root = document.createElement('div');
     root.innerHTML = switcherHtml({ current: 'lab', here: { hostname: 'storage.example.org' }, extra: [extra] });
     expect(root.querySelector('.pc-switcher-name')?.textContent).toBe('Lab <&> "x"');
-    expect([...root.querySelectorAll('.pc-switcher-group')].map((heading) => heading.textContent)).toContain('研究');
+    expect([...root.querySelectorAll('ul')].map((list) => list.getAttribute('aria-label'))).toContain('钱');
     expect(() => switcherHtml({ current: 'nope', here: { hostname: 'x.example.org' } })).toThrow('unknown app nope');
   });
 });

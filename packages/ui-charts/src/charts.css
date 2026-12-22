@@ -37,6 +37,11 @@
   font-size: 12px;
 }
 
+.pc-chart svg .pc-chart-group {
+  fill: var(--pc-muted);
+  font-size: 11px;
+}
+
 .pc-chart svg .pc-chart-strong {
   fill: var(--pc-fg);
   font-size: 12px;

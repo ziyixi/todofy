@@ -193,7 +193,9 @@ describe('用量 on its first screen', () => {
     await showCloudflare(healthy());
     const ring = section('请求是谁用的');
     expect(ring).toHaveTextContent('712');
-    await userEvent.setup().click(within(ring).getByRole('button', { name: /^邮件 › 摘要，/ }));
+    const user = userEvent.setup();
+    await user.click(within(ring).getByRole('button', { name: '按应用' }));
+    await user.click(within(ring).getByRole('button', { name: /^邮件 › 摘要，/ }));
     const window_ = await screen.findByRole('dialog', { name: '邮件 › 摘要' });
     const workers = within(window_).getByRole('group', { name: '邮件 › 摘要，今天每个 Worker 的请求' });
     expect(
@@ -204,9 +206,20 @@ describe('用量 on its first screen', () => {
     expect(within(window_).getByRole('link', { name: '信号、操作和备份' })).toHaveAttribute('href', '#/apps/todofy');
   });
 
+  it("adds the requests up by group first, in both charts, and opens a group's apps, each leading to its Workers", async () => {
+    await showCloudflare({ ...healthy(), usageHistory: { ...usageHistory(), quota: 'workers_requests' } });
+    expect(await screen.findByRole('group', { name: '每天的请求，按组' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(within(section('请求是谁用的')).getByRole('button', { name: /^邮件，/ }));
+    const group = await screen.findByRole('dialog', { name: '邮件' });
+    await user.click(within(group).getByRole('button', { name: /^邮件 › 摘要/ }));
+    expect(await screen.findByRole('dialog', { name: '邮件 › 摘要' })).toBeInTheDocument();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
   it('opens a day of requests: how many, against its usual, and who made the most', async () => {
     await showCloudflare({ ...healthy(), usageHistory: { ...usageHistory(), quota: 'workers_requests' } });
-    const days = await screen.findByRole('group', { name: '每天的请求，按应用' });
+    const days = await screen.findByRole('group', { name: '每天的请求，按组' });
     await userEvent.setup().click(within(days).getByRole('button', { name: /^9\/28/ }));
     const window_ = await screen.findByRole('dialog', { name: '9月28日（UTC）' });
     expect(window_).toHaveTextContent('这一天 12,000 次请求，平时这个星期几约 3,100 次，偏高。');

@@ -90,7 +90,6 @@ note = "副本存回自己护不住自己，只留 R2"
 by = "self"
 
 [platform.switcher]
-group = "ops"
 order = 4
 
 [[platform.held_credentials]]
