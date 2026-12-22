@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # the checker sits beside this test
 
@@ -62,9 +63,9 @@ class CheckUiTest(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 
-    def check(self, **options: object) -> list[str]:
+    def check(self, **options: Any) -> list[str]:
         with contextlib.redirect_stdout(io.StringIO()):
-            return check_ui.check(self.root, **options)  # type: ignore[arg-type]
+            return check_ui.check(self.root, **options)
 
     def test_a_recorded_tree_passes_and_whitespace_is_no_change(self) -> None:
         self.assertEqual(self.check(), [])
