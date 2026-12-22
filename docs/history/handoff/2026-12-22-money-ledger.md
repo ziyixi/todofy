@@ -11,6 +11,8 @@ Archived: 2026-12-22
   Durable Object. The owner approved the three views and the hand-over by the assistant on 2026-12-22.
 - `money.feed.v1`: the write-only entrypoint `LedgerFeed` takes a range of days with the source's own totals, adds the
   rows up and replaces those days whole or refuses the call. Net worth by day goes the same way.
+- Personal MCP's `ledger_replace_days` and `ledger_replace_net_worth` ([README](../../../personal-mcp/README.md)) call it over
+  the binding `MONEY_FEED`. They hand days over and read nothing back but the app's own check.
 - `money.ui.v1`: the ledger's state, transactions by page, net worth by range and the import of an export file.
 - The daily backup into `money-backups`, its copy into `money-copies`, Storage's monthly drill and the owner's restore, all
   from the shared packages ([backup](../../../money/docs/backup.md)).

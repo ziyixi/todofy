@@ -95,6 +95,13 @@ service = "graph"
 entrypoint = "GraphReviewApi"
 props = { source = "personal-mcp" }
 
+# The money app's LedgerFeed: write-only, for the ledger's daily hand-over alone (worker/src/ledger.ts).
+[[services]]
+binding = "MONEY_FEED"
+service = "money"
+entrypoint = "LedgerFeed"
+props = { source = "personal-mcp" }
+
 [[services]]
 binding = "WATCH"
 service = "watch"

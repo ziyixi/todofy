@@ -12,7 +12,8 @@ Check: owner: check one natural daily hand-over on the page
    `python3 tools/cloud-config/generate.py` and raise the guard in `money/deploy/deploy-vars.mjs` to `'strict'`.
 2. After the first deploy, record the namespace of `MoneyState` as `money-state` in `config/resources.toml` and take
    `money` out of `FIRST_DEPLOY_PENDING` in `tools/service-catalog/inventory.py`.
-3. The hand-over tool in Personal MCP and its `LedgerFeed` binding.
+3. One real hand-over with Personal MCP's `ledger_replace_days` and `ledger_replace_net_worth`, its totals compared on
+   the page. Only then does the assistant's daily finance check get the step that calls them.
 
 ## After release
 

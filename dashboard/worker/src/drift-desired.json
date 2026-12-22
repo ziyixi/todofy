@@ -1229,6 +1229,11 @@
           "source": "config"
         },
         {
+          "name": "MONEY_FEED",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "NOTES",
           "type": "service",
           "source": "config"
