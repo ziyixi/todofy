@@ -16,16 +16,17 @@ Archived: 2026-12-22
   have lost theirs first; now the table is whole up to 256 KiB and is refused over it. Home answers with at most 256
   paths a scope, as its interface says, and marks a longer list `truncated`.
 - A registration over its 32 KiB is refused with a code of its own, `PRIVATE_CATALOG_TOO_LARGE`, in the pull request
-  that pins the private commit and in the Home release. From 75% of the bound Home opens
-  `dashboard`/`private_catalog_near_limit` (`dashboard/worker/src/catalog-size.ts`).
+  that pins the private commit and in the Home release.
 
 ## Remaining
 
-- None.
+- Home's warning before the bound is reached. It follows in a pull request of its own, once `main` pins the private
+  rule for its code.
 
 ## Merge order
 
-- The private rule for `private_catalog_near_limit` comes with the pin of the same pull request.
+- This one moves no pin: the `Private order` run checks a pin with the scripts of the merge base, and those of before
+  this change do not take the new table.
 
 ## Evidence
 

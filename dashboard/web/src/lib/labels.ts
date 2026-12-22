@@ -140,7 +140,6 @@ const SIGNALS: Readonly<Record<string, string>> = {
   guard_shed: '降载中',
   op_paused: '运维暂停中',
   setting_refused: '推上去的新配置没被采用',
-  private_catalog_near_limit: '私有应用的登记信息快放满了',
   status_unavailable: '状态读取失败',
   subscription_rejected: '订阅请求被拒绝',
   source_unavailable: '来源状态读取失败',

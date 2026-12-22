@@ -83,9 +83,8 @@ with `PRIVATE_CATALOG_INVALID`. A registration cannot replace public identities 
 of Home's API. The reconciliation job only reads the registered identities from it.
 
 A registration over the 32 KiB is refused whole with `PRIVATE_CATALOG_TOO_LARGE`, by the pull request that pins the
-private commit and again by the Home release; no row is ever cut to fit. From 75% of the bound Home opens its own item
-`dashboard`/`private_catalog_near_limit` with the `percent` in use (`worker/src/catalog-size.ts`). The answer is to
-move a list that grows with the private tree out of the registration, into a setting of its own as `fix_splits` is
+private commit and again by the Home release; no row is ever cut to fit. The answer is to move a list that grows with
+the private tree out of the registration, into a setting of its own as `fix_splits` is
 ([design §4.3](design.md#43-repository-layout-for-fix-scopes)), not to raise the bound.
 
 The ops agent's policy is no secret of the release: the [Settings](../../docs/ci-cd.md#settings) workflow compiles it

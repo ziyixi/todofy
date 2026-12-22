@@ -170,10 +170,6 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '应用读到了最新推上来的配置，但它自己的检查没通过，所以继续用上一份好的配置，功能照常。',
     '事项的证据里有配置名、原因和对应的提交；改正仓库里的那份配置再合并，几分钟后自动恢复。要靠新代码才认得的配置，等该应用发布后自动恢复。',
   ),
-  private_catalog_near_limit: guide(
-    '私有应用的登记信息已超过上限的四分之三，现在一切照常。超过上限后控制台的发布会被整个拒绝，不会丢掉其中几行。',
-    '把随代码变长的清单从登记信息里拿出来，单独作为一项配置存放，再发布控制台；低于四分之三后自动恢复。',
-  ),
   backup_failed: BACKUP_MISSING,
   second_copy_failed: SECOND_COPY_LATE,
   second_copy_stale: SECOND_COPY_LATE,

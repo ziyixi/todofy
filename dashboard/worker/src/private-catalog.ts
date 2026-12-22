@@ -114,8 +114,6 @@ export interface FixRoot {
 }
 
 export interface HomeCatalog {
-  /** The registration's size in UTF-8 bytes, of PRIVATE_CATALOG_MAX_BYTES (catalog-size.ts); 0 without one. */
-  readonly privateBytes: number;
   readonly registry: RegistryDef;
   readonly desired: DesiredState;
   /** Every capability report Home watches: the public apps' (CAPABILITY_REPORTS), then the registration's. */
@@ -578,7 +576,6 @@ let cachedCatalog: HomeCatalog | undefined;
 export function homeCatalog(raw?: string): HomeCatalog {
   if (raw === undefined || raw === '')
     return {
-      privateBytes: 0,
       registry: REGISTRY,
       desired: DESIRED,
       capabilities: CAPABILITY_REPORTS,
@@ -593,7 +590,6 @@ export function homeCatalog(raw?: string): HomeCatalog {
   if (raw === cachedRaw && cachedCatalog !== undefined) return cachedCatalog;
   const extra = parsePrivateCatalog(raw);
   const catalog = {
-    privateBytes: utf8Bytes(raw),
     registry: mergeRegistry(extra.registry),
     desired: { ...DESIRED, workers: { ...DESIRED.workers, ...extra.desired.workers } },
     capabilities: [...CAPABILITY_REPORTS, ...(extra.capabilities ?? [])],

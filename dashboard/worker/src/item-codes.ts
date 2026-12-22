@@ -12,7 +12,6 @@
 import { CANARY_DISABLED_ITEM, HISTORY_LINES } from './api-types.ts';
 import type { BackupCondition } from './backup.ts';
 import type { CapabilityCondition } from './capability-report.ts';
-import { CATALOG_NEAR_LIMIT_CODE } from './catalog-size.ts';
 import { ACTIONS_CODES } from './github-actions.ts';
 import { GUARD_CODES } from './guardrails/conditions.ts';
 import { ALLOWANCES, PAID_ALLOWANCES, type Allowance } from './limits.ts';
@@ -131,7 +130,6 @@ export const HOME_ITEM_CODES: Readonly<Record<string, readonly string[]>> = Obje
           VERIFY_DUE_CODE,
           RENEWAL_CODE,
           SETTING_REFUSED_CODE,
-          CATALOG_NEAR_LIMIT_CODE,
         ]),
       ],
       ...VERIFYING.map((entry): [string, string[]] => [entry, [VERIFY_DUE_CODE]]),
