@@ -59,6 +59,7 @@ js_library(
         "//packages/planning-ui/src:planning-week_css",
         "//packages/planning-ui/src:review-board_css",
         "//packages/planning-ui/src:review-lanes",
+        "//packages/planning-ui/src:today",
         "//packages/planning-ui/src:styles_css",
         "//packages/planning-ui/src:weekly-goals_css",
         "//packages/planning-ui/src:weekly-review",
