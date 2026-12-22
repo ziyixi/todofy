@@ -202,6 +202,29 @@ test('lists what shows, with its kind and the block around it', async ({ page })
   expect([few.blocks.length, few.truncated]).toEqual([2, true]);
 });
 
+test('knows a date as it is written in English, and not every word before a number', async ({ page }) => {
+  const dates = ['March 18, 2027', '18 March 2027', 'Mar 18', 'Wednesday, September 1st, 2027', 'From 3 May 2027'];
+  const others = ['Decor 12', 'May 2027', 'Marks 4', 'Seats from March 18 on row 12', 'On sale in May'];
+  await serve(page, [...dates, ...others].map((text) => `<p>${text}</p>`).join(''));
+  const call = await open(page);
+  const { blocks } = await call('list', { ...LIMITS, find: null });
+  expect(blocks.filter((block) => block.kind === 'date').map((block) => block.text)).toEqual(dates);
+});
+
+test('finds a date again whose month and weekday are others now', async ({ page }) => {
+  const written = (weekday, month, day) =>
+    `<h2>Visa</h2><dl><dt>Place</dt><dd>Main street office</dd><dt>Earliest</dt>
+     <dd id="day"><b>${weekday}</b>, ${month} ${day}, 2027</dd></dl>`;
+  await serve(page, written('Thursday', 'March', 18));
+  let call = await open(page);
+  const { blocks } = await call('list', { ...LIMITS, find: null });
+  const { print, selector } = blocks.find((block) => block.text === 'Thursday, March 18, 2027');
+  await serve(page, written('Monday', 'January', 4));
+  call = await open(page);
+  const { how, block } = await call('find', print, selector, 0);
+  expect([how, block?.text]).toEqual(['selector', 'Monday, January 4, 2027']);
+});
+
 test('marks the block it finds, and what the block hides', async ({ page }) => {
   await serve(page, '<h2>Seats</h2><p id="seats">12 left <s style="display: none">of 40</s></p><p>Row A</p>');
   const call = await open(page);
