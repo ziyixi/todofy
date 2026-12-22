@@ -22,6 +22,92 @@ type = "none"
 reason = "via_fleet"
 note = "发布记录与运行状态由服务器监控上报"
 
+# The services it calls (docs/service-kit.md), each once: the next observation or request asks again.
+[[dependencies]]
+id = "kubernetes"
+app = "external"
+via = "http"
+name = "KUBERNETES_API_ORIGIN"
+attempt_ms = 8000
+deadline_ms = 8000
+attempts = 1
+
+[[dependencies]]
+id = "newsletter"
+app = "newsletter"
+no_proto = "the engine's machine API is versioned JSON (newsletter/README.md)"
+via = "http"
+name = "NEWSLETTER_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+# Newsletter answers an operation at the latest 150 s after the call arrives (OPS_DEADLINE_SECONDS in
+# newsletter/src/newsletter/notion_sync.py); this stays above it, so the receipt carries its counts. Change the two
+# together.
+[[dependencies]]
+id = "newsletter_ops"
+app = "newsletter"
+no_proto = "the engine's machine API is versioned JSON (newsletter/README.md)"
+via = "http"
+name = "NEWSLETTER_OPS_ORIGIN"
+attempt_ms = 180000
+deadline_ms = 180000
+attempts = 1
+
+# Every other VPS service the daemon reports on: {deployment} in the variable stands for the service's own Deployment.
+[[dependencies]]
+id = "services"
+app = "external"
+via = "http"
+name = "SERVICES_ORIGIN"
+attempt_ms = 3000
+deadline_ms = 3000
+attempts = 1
+
+# The observer reads the status API of the daemon beside it.
+[[dependencies]]
+id = "runtime"
+app = "platform"
+service = "platform.runtime.v1.RuntimeService"
+via = "http"
+name = "PLATFORM_RUNTIME_ORIGIN"
+attempt_ms = 13000
+deadline_ms = 13000
+attempts = 1
+
+# The variable holds the receipt route's whole address; it comes from a Secret.
+[[dependencies]]
+id = "fleet"
+app = "fleet"
+no_proto = "a signed report whose raw bytes are checked (contracts/fleet-report-v1)"
+via = "http"
+name = "FLEET_REPORT_URL"
+attempt_ms = 15000
+deadline_ms = 15000
+attempts = 1
+
+[[dependencies]]
+id = "storage"
+app = "storage"
+service = "storage.objects.v1.ObjectStoreService"
+via = "http"
+name = "STORAGE_ORIGIN"
+attempt_ms = 120000            # one batch is up to 24 MiB
+deadline_ms = 600000
+attempts = 4
+
+[plugins.jobs]
+
+[[jobs]]
+id = "platform-backup"
+title = "服务器数据库每日异地备份"
+schedule = "20 11 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"            # today's copy covers yesterday's
+timeout_minutes = 30
+give_up_hours = 12
+
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
 [platform]
@@ -33,7 +119,8 @@ name = "VPS 发布状态"
 kind = "table"
 where = "volume:platform-state"
 loss = "irreplaceable"
-max_gb = 1
+# The backup job keeps its unfinished copy of each database here, the Newsletter's too (newsletter/app.toml).
+max_gb = 21
 
 [[platform.data]]
 name = "VPS 观测上报状态"

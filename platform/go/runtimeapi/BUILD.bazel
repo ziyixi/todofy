@@ -1,0 +1,12 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:go.bzl", "go_service_library")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_service_library(
+    name = "runtimeapi",
+    importpath = "github.com/ziyixi/todofy/platform/go/runtimeapi",
+    proto = "//proto/platform/runtime/v1",
+)
+
+source_audit_files()

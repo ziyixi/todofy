@@ -3,7 +3,6 @@ package sync
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -13,7 +12,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"time"
@@ -32,8 +30,6 @@ const (
 	MaxRestoreDBBytes  = 8 * 1024 * 1024 * 1024
 )
 
-var reportKeyPattern = regexp.MustCompile(`\A[0-9a-fA-F]{64}\z`)
-
 func init() {
 	if err := gojobkit.DeclareCodes(map[string]string{
 		"manifest_invalid":         "a kv-backup-v1 manifest is malformed",
@@ -46,24 +42,9 @@ func init() {
 	}
 }
 
-// KvStorageKey computes RFC 5869 HKDF-SHA256 matching `storage/deploy/deploy-vars.mjs:kvBackupKey`.
+// KvStorageKey is the Storage application key of the kv-copies namespace.
 func KvStorageKey(reportKey string) (string, error) {
-	if !reportKeyPattern.MatchString(reportKey) {
-		return "", errors.New("report_key_invalid")
-	}
-	keyBytes, err := hex.DecodeString(reportKey)
-	if err != nil {
-		return "", errors.New("report_key_invalid")
-	}
-	extract := hmac.New(sha256.New, make([]byte, 32))
-	extract.Write(keyBytes)
-	prk := extract.Sum(nil)
-
-	expand := hmac.New(sha256.New, prk)
-	expand.Write([]byte(kvBackupInfo))
-	expand.Write([]byte{0x01})
-	okm := expand.Sum(nil)
-	return "sto_" + base64.RawURLEncoding.EncodeToString(okm), nil
+	return gojobkit.StorageKey(reportKey, kvBackupInfo)
 }
 
 func stampKey(nowSec float64) string {

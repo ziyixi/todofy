@@ -1,0 +1,53 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:defs.bzl", "service_test", "vps_service")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+# Synthetic: the key the reports to Fleet are signed with and Storage's key is derived from.
+REPORT_KEY = "a5" * 32
+
+# The production configuration, where a test's program can read it.
+genrule(
+    name = "runtime_config",
+    testonly = True,
+    srcs = ["//platform:k3s/platform/runtime.json"],
+    outs = ["runtime.json"],
+    cmd = "cp $< $@",
+)
+
+vps_service(
+    name = "service",
+    app = "//platform:app.toml",
+    args = ["status-daemon"],
+    binary = "//platform/go/cmd/platform",
+    data_dir = "PLATFORM_STATE_DIR",
+    env = {
+        "FLEET_REPORT_HMAC_KEY": REPORT_KEY,
+        "KUBERNETES_TOKEN_FILE": "platform/faults/testdata/service-account",
+        "NEWSLETTER_MONITOR_TOKEN": "synthetic-newsletter-monitor-token",
+        "PLATFORM_RUNTIME_CONFIG": "platform/faults/runtime.json",
+    },
+    ports = {"http": "PLATFORM_PORT"},
+    protos = [
+        "//proto/platform/ops/v1:ts",
+        "//proto/platform/runtime/v1:ts",
+        "//proto/storage/objects/v1:ts",
+    ],
+)
+
+service_test(
+    name = "fault_test",
+    srcs = [
+        "backup.fault.test.ts",
+        "observation.fault.test.ts",
+        "operations.fault.test.ts",
+    ],
+    data = [
+        "testdata/service-account",
+        ":runtime_config",
+    ],
+    fakes = ["//tools/storage/testing"],
+    service = ":service",
+)
+
+source_audit_files()

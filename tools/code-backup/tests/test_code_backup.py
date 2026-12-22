@@ -398,9 +398,7 @@ class ExportTest(unittest.TestCase):
 class KeyTest(unittest.TestCase):
     def test_the_storage_key_is_storages_derivation(self) -> None:
         # The same synthetic input through storage/deploy/deploy-vars.mjs codeBackupKey.
-        self.assertEqual(backup.storage_key("ab" * 32), EXPECTED_KEY)
-        with self.assertRaises(JobError):
-            backup.storage_key("not hex")
+        self.assertEqual(backup.storage_key("ab" * 32, backup.INFO), EXPECTED_KEY)
 
     def test_ref_names_git_refuses_are_refused(self) -> None:
         self.assertTrue(restore.valid_ref("refs/heads/claude/thread-1"))

@@ -9,12 +9,12 @@ resources:
   - observer.yaml
   - backup.yaml
 configMapGenerator:
-  # The status API compares the running Pod with this ConfigMap (platform/src/personal_cloud/status_daemon/evidence.py).
+  # The status API compares the running Pod with this ConfigMap (platform/go/status/evidence.go).
   - name: platform-release
     envs: [release.properties]
     options:
       disableNameSuffixHash: true
-  # What the status API reports (status_daemon/config.py). A changed file has a new name, so the daemon restarts with it.
+  # What the status API reports (platform/go/status/config.go). A changed file has a new name, so the daemon restarts with it.
   - name: platform-runtime-config
     files: [runtime.json]
 replacements:

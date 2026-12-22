@@ -7,7 +7,7 @@ writes into the new, empty DIR:
 - credentials.json (0600): the installer's private input with random synthetic values. Every token is new, nothing is
   a production value, and every outbound address is a reserved `.invalid` name but the Router's: the node address,
   where clean_host.py serves its stand-in (fake_router.py).
-- storage/: what Storage's `vps-copies` namespace would hold, written by the backup job's own exporter: an older
+- storage/: what Storage's `vps-copies` namespace would hold, written by the platform program's own backup job: an older
   complete backup with other rows, the expected backup, and a newer one without its manifest (incomplete).
 - storage.key (0600): the Storage key derived from the synthetic Fleet key, which the fake Storage requires.
 - expected.json: the expected backup's time and its drill table's row count and digest.
@@ -17,27 +17,30 @@ It prints one JSON line and logs no value.
 """
 
 import argparse
-import datetime as dt
 import json
 import os
 import secrets
 import sqlite3
+import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
+import fake_storage
 import rows
 from node_address import ADDRESS
 from registry import layout_digest
 
 ROOT = Path(__file__).resolve().parents[3]
-# The backup job's own exporter and key derivation, from the platform's source (standard library only).
-sys.path.insert(0, str(ROOT / "platform/src"))
 sys.path.insert(0, str(ROOT / "packages/py-jobkit/src"))
-from personal_cloud.backup.export import MANIFEST, PartStore, prefix_of, run_export  # noqa: E402
-from personal_cloud.backup.upload import storage_key  # noqa: E402
+from jobkit import storage_key  # noqa: E402
 
+# The program of the platform's image (//platform/go/cmd/platform), relative to where Bazel starts this.
+PLATFORM_PROGRAM = Path(os.environ.get("PLATFORM_PROGRAM", "platform")).absolute()
+STORAGE_INFO = "todofy storage vps-backup v1"
+MANIFEST = "/manifest.json"
 EXPECTED_ROWS = 240
 INVALID = ".invalid"
 # Newsletter's pod reaches the host at the node address the installer fixes; the drill's Router listens there.
@@ -106,45 +109,75 @@ def databases(directory: Path, seed: bytes) -> dict[str, Path]:
     return {"newsletter": newsletter, "platform": platform}
 
 
-class WithoutManifest(PartStore):
-    """An interrupted backup: its parts, never its manifest."""
+def platform(
+    arguments: list[str], report_key: str, origin: str, sources: dict[str, Path], **more: str
+) -> subprocess.CompletedProcess:
+    """One run of the platform's program against the Storage at `origin`, with a new record of its jobs."""
+    with tempfile.TemporaryDirectory() as scratch:
+        return subprocess.run(
+            [str(PLATFORM_PROGRAM), *arguments],
+            env={
+                "FLEET_REPORT_HMAC_KEY": report_key,
+                "STORAGE_ORIGIN": origin,
+                "BACKUP_DATABASES": ",".join(f"{name}={path}" for name, path in sources.items()),
+                "PLATFORM_STATE_DIR": scratch,
+                "TMPDIR": scratch,
+                **more,
+            },
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
 
-    def put(self, key: str, data: bytes) -> None:
-        if not key.endswith("/" + MANIFEST):
-            super().put(key, data)
+
+def back_up(storage: fake_storage.Storage, report_key: str, origin: str, sources: dict[str, Path]) -> str:
+    """Runs the backup job and answers its manifest's key. A backup is named by the second it starts in, so the run ends
+    after that second has: the next one is a new and newer backup."""
+    before = set(storage.object_keys())
+    started = time.time()
+    done = platform(["job", "platform-backup", "--now"], report_key, origin, sources)
+    if done.returncode:
+        raise ValueError("backup_failed")
+    time.sleep(max(0.0, int(started) + 2 - time.time()))
+    (manifest,) = [key for key in storage.object_keys() if key.endswith(MANIFEST) and key not in before]
+    return manifest
 
 
-def backups(work: Path, storage: Path, now: dt.datetime) -> dict:
+def backups(work: Path, storage: fake_storage.Storage, report_key: str) -> dict:
     """Three backups in Storage's layout: an older complete one, the expected one, a newer incomplete one."""
-    expected_seed = secrets.token_bytes(16)
-    plan = (
-        ("older", now - dt.timedelta(days=2), secrets.token_bytes(16), PartStore),
-        ("expected", now - dt.timedelta(days=1), expected_seed, PartStore),
-        ("incomplete", now - dt.timedelta(hours=1), secrets.token_bytes(16), WithoutManifest),
-    )
-    with tempfile.TemporaryDirectory(dir=work) as scratch:
-        for name, started, seed, store in plan:
-            sources = databases(Path(scratch) / name, seed)
-            run_export(sources, store(storage), started=started, work=Path(scratch))
+    server = fake_storage.serve(storage, 0)
+    origin = "http://127.0.0.1:" + str(server.server_address[1])
+    seeds = {name: secrets.token_bytes(16) for name in ("older", "expected", "incomplete")}
+    written = {}
+    try:
+        with tempfile.TemporaryDirectory(dir=work) as scratch:
+            for name, seed in seeds.items():
+                written[name] = back_up(storage, report_key, origin, databases(Path(scratch).resolve() / name, seed))
+    finally:
+        server.shutdown()
+        server.server_close()
+    # An interrupted backup has its parts and never its manifest, which is written last.
+    (storage.root / written["incomplete"]).unlink()
     expected = [
-        [rows.encode(value) for value in (row[0], *row)] for row in rows.synthetic(EXPECTED_ROWS, expected_seed)
+        [rows.encode(value) for value in (row[0], *row)] for row in rows.synthetic(EXPECTED_ROWS, seeds["expected"])
     ]
     return {
-        "backup": prefix_of(now - dt.timedelta(days=1)).removeprefix("backups/").rstrip("/"),
+        "backup": written["expected"].removeprefix("backups/").removesuffix(MANIFEST),
         "table": rows.TABLE,
         "rows": len(expected),
         "digest": rows.digest(expected),
     }
 
 
-def images(newsletter: Path, platform: Path, root: Path = ROOT) -> dict:
+def images(newsletter: Path, platform_layout: Path, root: Path = ROOT) -> dict:
     """Each image as the bundle names it: the cloud profile's repository, pinned by its layout's manifest digest."""
     sys.path.insert(0, str(root / "tools/cloud-config"))
     from cloud_profile import image_repository, load_profile
 
     profile = load_profile(root)
     result = {}
-    for service, layout in (("newsletter", newsletter), ("platform", platform)):
+    for service, layout in (("newsletter", newsletter), ("platform", platform_layout)):
         repository = image_repository(profile, service)
         result[service] = {
             "reference": f"{repository}@{layout_digest(layout)}",
@@ -154,18 +187,18 @@ def images(newsletter: Path, platform: Path, root: Path = ROOT) -> dict:
     return result
 
 
-def prepare(work: Path, newsletter: Path, platform: Path, root: Path = ROOT) -> dict:
+def prepare(work: Path, newsletter: Path, platform_layout: Path, root: Path = ROOT) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     if any(work.iterdir()):
         raise ValueError("work_not_empty")
     private = credentials()
     private_write(work / "credentials.json", json.dumps(private, indent=2) + "\n")
-    private_write(work / "storage.key", storage_key(private["fleet_key"]))
-    storage = work / "storage"
-    storage.mkdir()
-    expected = backups(work, storage, dt.datetime.now(dt.UTC).replace(microsecond=0))
+    key = storage_key(private["fleet_key"], STORAGE_INFO)
+    private_write(work / "storage.key", key)
+    (work / "storage").mkdir()
+    expected = backups(work, fake_storage.Storage(work / "storage", key), private["fleet_key"])
     (work / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
-    (work / "images.json").write_text(json.dumps(images(newsletter, platform, root), indent=2) + "\n")
+    (work / "images.json").write_text(json.dumps(images(newsletter, platform_layout, root), indent=2) + "\n")
     return expected
 
 

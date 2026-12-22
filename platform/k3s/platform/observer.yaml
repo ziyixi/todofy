@@ -88,8 +88,12 @@ spec:
                   valueFrom:
                     fieldRef:
                       fieldPath: metadata.namespace
-                - name: FLEET_RUNTIME_URL
-                  value: http://platform-runtime:8080/api/v1/nodeStatus
+                - name: KUBERNETES_API_ORIGIN
+                  value: https://kubernetes.default.svc
+                - name: NEWSLETTER_ORIGIN
+                  value: http://newsletter:8080
+                - name: PLATFORM_RUNTIME_ORIGIN
+                  value: http://platform-runtime:8080
                 - name: FLEET_EXPECTED_DAEMONS
                   value: '["k3s","ssh","cloudflared"]'
                 - name: FLEET_STATE_DIR

@@ -1,6 +1,6 @@
 /**
  * A fake deployment daemon for Home's signed client (src/platform-ops-client.ts) and the operation queue: the
- * operations path as platform/src/personal_cloud/deployment/ops_commands.py serves it, its checks in the daemon's order
+ * operations path as platform/go/ops/commands.go serves it, its checks in the daemon's order
  * (the Access service token at the edge, the operations bearer, a body the codec keeps unchanged, the Ed25519
  * signature of an installed key over the canonical bytes, the ten-minute expiry, no target, the single-use nonce whose
  * same signed fields answer the operation they started, one operation at a time), and its refusals as google.rpc.Status

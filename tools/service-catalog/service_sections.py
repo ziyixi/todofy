@@ -32,7 +32,7 @@ MAX_DEADLINE_MS = 15 * 60 * 1000
 MAX_ATTEMPTS = 8
 
 DEPENDENCY_REQUIRED = {"id", "app", "via", "name", "attempt_ms", "deadline_ms", "attempts"}
-DEPENDENCY_FIELDS = DEPENDENCY_REQUIRED | {"service"}
+DEPENDENCY_FIELDS = DEPENDENCY_REQUIRED | {"service", "no_proto"}
 
 
 class SectionError(ValueError):
@@ -69,8 +69,10 @@ def _dependency(raw: object, where: str) -> dict:
     item = _table(raw, DEPENDENCY_FIELDS, DEPENDENCY_REQUIRED, where)
     _require(item["via"] in ("http", "binding"), f"{where}.via")
     external = item["app"] == EXTERNAL
-    if not external and item["via"] == "http" and "service" not in item:
-        raise SectionError(f"{where}: an app reached over HTTP names its proto service")
+    if not external and item["via"] == "http" and ("service" in item) == ("no_proto" in item):
+        raise SectionError(f"{where}: an app reached over HTTP names its proto service, or says in no_proto why not")
+    if "no_proto" in item:
+        _require(isinstance(item["no_proto"], str) and 0 < len(item["no_proto"]) <= 200, f"{where}.no_proto")
     deadline = _whole(item["deadline_ms"], 1, MAX_DEADLINE_MS, f"{where}.deadline_ms")
     return {
         "id": _match(NAME, item["id"], f"{where}.id"),

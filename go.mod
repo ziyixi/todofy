@@ -21,6 +21,7 @@ require (
 )
 
 require (
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/robfig/cron/v3 v3.0.1
 	modernc.org/sqlite v1.64.0
 )

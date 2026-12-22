@@ -199,6 +199,17 @@ class Sections(unittest.TestCase):
         self.assertIn('OriginVariable: "ROUTER"', source)
         self.assertIn("Attempt:        130000 * time.Millisecond", source)
 
+    def test_a_call_over_http_names_its_proto_service_or_why_it_has_none(self):
+        service = 'service = "modelrouter.inference.v1.ModelService"'
+        http = MANIFEST.replace('via = "binding"', 'via = "http"')
+        without = http.replace(service, 'no_proto = "versioned JSON"')
+        self.assertEqual(service_sections(tomllib.loads(without), "notes")["dependencies"][0]["id"], "router")
+        for text in (http.replace(service, ""), http.replace(service, service + '\nno_proto = "x"')):
+            with self.assertRaisesRegex(SectionError, "names its proto service, or says"):
+                service_sections(tomllib.loads(text), "notes")
+        with self.assertRaisesRegex(SectionError, "no_proto"):
+            service_sections(tomllib.loads(http.replace(service, 'no_proto = ""')), "notes")
+
 
 if __name__ == "__main__":
     unittest.main()

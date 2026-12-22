@@ -327,7 +327,7 @@ def vps_file(root: Path, work: Path, private: dict[str, Any]) -> None:
     with os.fdopen(descriptor, "w") as handle:
         json.dump(value, handle)
     # The installer's modules are another tool's (their bare names would clash here): loaded by name, at run time.
-    sys.path[:0] = [str(root / "tools/vps-bootstrap"), str(root / "platform/src")]
+    sys.path.insert(0, str(root / "tools/vps-bootstrap"))
     sys.modules.pop("config", None)
     installer, bundle = importlib.import_module("config"), importlib.import_module("prepare")
     installer.credentials(path, bundle.allowed_keys(root))

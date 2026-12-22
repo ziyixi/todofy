@@ -82,7 +82,7 @@ def deployment(manifest: dict, app: str) -> dict | None:
     _require(isinstance(raw, dict) and REQUIRED <= set(raw) <= FIELDS, f"{where} fields")
     ports = _table(raw["ports"], NAME, f"{where}.ports")
     _require(bool(ports) and all(type(p) is int and 1024 <= p <= 65535 for p in ports.values()), f"{where}.ports")
-    # Where the status API asks /healthz which release is running (platform/src/personal_cloud/status_daemon/reader.py).
+    # Where the status API asks /healthz which release is running (platform/go/status/business.go).
     _require(next(iter(ports.values())) == 8080, f"{where}.ports (the first is 8080)")
     _require(type(raw["stop_seconds"]) is int and 1 <= raw["stop_seconds"] <= 3600, f"{where}.stop_seconds")
     env = _table(raw.get("env", {}), VARIABLE, f"{where}.env")

@@ -1,0 +1,13 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "fakes",
+    testonly = True,
+    srcs = ["fakes.go"],
+    importpath = "github.com/ziyixi/todofy/platform/go/fakes",
+)
+
+source_audit_files()

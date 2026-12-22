@@ -62,6 +62,7 @@ API_PACKAGES = {
         imports = ["common/wire/v1", "platform/runtime/v1"],
         wire = True,
         python = True,
+        go = True,
     ),
     "fleet/ui/v1": _api(files = ["fleet_ui_service", "history", "node"], imports = ["common/wire/v1", "fleet/telemetry/v1"], wire = True),
     "graph/query/v1": _api(files = ["graph_query_service"], imports = ["common/wire/v1"], wire = True),
@@ -112,12 +113,14 @@ API_PACKAGES = {
         imports = ["common/wire/v1"],
         wire = True,
         python = True,
+        go = True,
     ),
     "platform/runtime/v1": _api(
         files = ["errors", "runtime", "runtime_service"],
         imports = ["common/wire/v1"],
         wire = True,
         python = True,
+        go = True,
     ),
     "prototest/v1": _api(
         files = ["intent", "prototest", "rules"],

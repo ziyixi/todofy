@@ -1,0 +1,12 @@
+load("//packages/go-jobkit/durable:defs.bzl", "go_service_jobs")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_service_jobs(
+    name = "jobs",
+    app = "//platform:app.toml",
+    importpath = "github.com/ziyixi/todofy/platform/go/jobs",
+)
+
+source_audit_files()

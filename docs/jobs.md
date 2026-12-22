@@ -156,7 +156,8 @@ for its own sake. A job has moved when its own retries, locks and catch-up are d
 1. The KV store: the daily backup, then the hourly delta.
 2. Every other scheduled job is declared where it is, without moving: its code takes the time from the declaration, and
    the catalog finds a clock trigger that no declaration names. That makes the page on Home complete.
-3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`.
+3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`. The
+   platform's daily backup ([job.go](../platform/go/backup/job.go)) is on it.
 4. The daily mail keeps its own engine, which already resumes; it only gives its slots (`once_per = "day"`) and its
    record to the framework.
 5. Workers: the next job that has to be changed anyway becomes the first Workflow.

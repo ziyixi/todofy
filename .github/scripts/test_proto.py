@@ -594,18 +594,6 @@ class Users(unittest.TestCase):
         )
         self.assertNotIn("//proto/website/sync/v1:proto", proto_metadata("ops/v1")["deps"])
 
-    def test_vps_python_proto_user_has_independent_source_and_local_dependency(self):
-        platform = REPO / "platform/pyproject.toml"
-        data = tomllib.loads(platform.read_text())
-        self.assertTrue(py_bundled(data))
-        workspace = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["uv"]
-        self.assertEqual(workspace["sources"][PY_PACKAGE], {"workspace": True, "editable": False})
-        self.assertEqual(data["project"]["scripts"]["personal-cloud"], "personal_cloud.__main__:main")
-        self.assertFalse((platform.parent / "wrangler.toml").exists())
-        self.assertTrue(
-            all(source.is_relative_to(platform.parent / "src") for source in py_production_sources(platform))
-        )
-
     def test_website_sync_has_direct_and_shared_descriptor_consumers(self):
         imports = value_importers()
         direct = {app for app, paths in imports.items() if "proto/website/sync/v1/sync.proto" in paths}

@@ -7,7 +7,7 @@
  * VPS_BACKUP_KEY_PREVIOUS holds the key derived from the previous one and admits the same client.
  *
  * The client may only create objects (a batch), stat, list and read them: no replacing PUT, and nothing deletes. It reads
- * so that a new server's installer restores the newest backup (`personal-cloud restore`): the VPS holds that data anyway.
+ * so that a new server's installer restores the newest backup (`platform restore`): the VPS holds that data anyway.
  * A batch that commits a backup's `manifest.json` records the time; ops-v1 reports `vps_backup_age_hours` and the warning
  * `vps_backup_stale` once no backup committed for VPS_STALE_MS (counted from the first time the key was seen, before the
  * first backup).

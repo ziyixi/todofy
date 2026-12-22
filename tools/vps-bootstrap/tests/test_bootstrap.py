@@ -14,7 +14,6 @@ from subprocess import CompletedProcess
 from unittest.mock import patch
 
 import yaml
-from personal_cloud.status_daemon.config import configuration
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 
@@ -84,7 +83,7 @@ class BootstrapTests(unittest.TestCase):
         ]
         self.assertLessEqual(
             {"newsletter", "platform-runtime", "codex-gateway", "kv-store"},
-            {item.key for item in configuration(configured["data"]["runtime.json"]).workloads},
+            {item["workload_key"] for item in json.loads(configured["data"]["runtime.json"])["workloads"]},
         )
 
     def private(self):
@@ -666,7 +665,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         # The rendered CronJob itself is unchanged.
         self.assertEqual(
             backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["args"],
-            ["backup"],
+            ["job", "platform-backup"],
         )
         with self.assertRaisesRegex(config.BootstrapError, "RESTORE_TEMPLATE_MISSING"):
             cluster.restore_job({"items": []}, "personal-cloud")

@@ -311,7 +311,7 @@ operation the registry declares, never with an input the declaration contradicts
 The guard is declared there too, as the operation `shed` of every guard-capable app: Home reaches it through
 `setGuard`, never as a run. A VPS app's operations are declared the same way with method `platform_op` and go through
 the deployment daemon's signed `platform.ops.v1` method
-([its README](../../platform/src/personal_cloud/deployment/README.md#operations-channel)), never through `Ops`.
+([its README](../../platform/go/ops/README.md#operations-channel)), never through `Ops`.
 
 A T1 operation keeps this contract's conditions: it ends by itself or is harmless to repeat; it never stops ingest,
 parsing, webhook intake, delivery or its retries, or real processing (as a shed never does), though while it runs it

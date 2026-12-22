@@ -2,7 +2,10 @@ package gojobkit
 
 import (
 	"bytes"
+	"context"
+	"crypto/hkdf"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -63,8 +66,10 @@ type CleanupManifest struct {
 
 // StorageOptions configures a StorageObjects client.
 type StorageOptions struct {
-	Timeout   time.Duration
-	Attempts  int
+	Timeout  time.Duration
+	Attempts int
+	// Deadline bounds one call with all its attempts and the waits between them; 0 is no bound.
+	Deadline  time.Duration
 	Sleep     func(time.Duration)
 	Transport Transport
 }
@@ -86,6 +91,7 @@ type StorageObjects struct {
 	Key          string
 	Timeout      time.Duration
 	Attempts     int
+	Deadline     time.Duration
 	Sleep        func(time.Duration)
 	Transport    Transport
 	ProvenBackup string
@@ -96,6 +102,26 @@ type StorageObjects struct {
 	ReadBytes    int64
 
 	pending []queuedObject
+}
+
+var reportKeyPattern = regexp.MustCompile(`\A[0-9a-fA-F]{64}\z`)
+
+// StorageKey derives a namespace's application key from the Fleet report key, which a backup job holds anyway, so that no
+// other key is kept (HKDF-SHA256 with an empty salt; storage/deploy/deploy-vars.mjs derives the same). The info string is
+// the namespace's own.
+func StorageKey(reportKey, info string) (string, error) {
+	if !reportKeyPattern.MatchString(reportKey) {
+		return "", NewJobError("report_key_invalid")
+	}
+	secret, err := hex.DecodeString(reportKey)
+	if err != nil {
+		return "", err
+	}
+	key, err := hkdf.Key(sha256.New, secret, nil, info, sha256.Size)
+	if err != nil {
+		return "", err
+	}
+	return "sto_" + base64.RawURLEncoding.EncodeToString(key), nil
 }
 
 // NewStorageObjects constructs a StorageObjects client after checking the origin shape.
@@ -116,6 +142,7 @@ func NewStorageObjects(origin, key string, opts StorageOptions) (*StorageObjects
 		Key:       key,
 		Timeout:   timeout,
 		Attempts:  attempts,
+		Deadline:  opts.Deadline,
 		Sleep:     opts.Sleep,
 		Transport: opts.Transport,
 	}, nil
@@ -130,7 +157,13 @@ func (s *StorageObjects) call(method, path string, body []byte, extraHeaders map
 	if limit <= 0 {
 		limit = 1 << 16
 	}
-	resp, _ := Request(s.Origin+path, RequestOptions{
+	ctx := context.Background()
+	if s.Deadline > 0 {
+		limited, cancel := context.WithTimeout(ctx, s.Deadline)
+		defer cancel()
+		ctx = limited
+	}
+	resp, _ := RequestContext(ctx, s.Origin+path, RequestOptions{
 		Method:    method,
 		Headers:   headers,
 		Body:      body,

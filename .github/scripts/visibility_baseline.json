@@ -57,7 +57,6 @@
     "tools/handoff": 1,
     "tools/hpke-tool": 1,
     "tools/infra-plan-summary": 1,
-    "tools/platform-build": 1,
     "tools/service-catalog": 4,
     "tools/service-kit": 4,
     "tools/vps-bootstrap": 4,

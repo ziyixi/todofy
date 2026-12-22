@@ -466,7 +466,7 @@ describe('labels', () => {
       'not_found',
     ])
       expect(runCodeLabel(code), code).not.toBe(code);
-    // The daemon's receipt (platform/src/personal_cloud/deployment/ops_commands.py) and Newsletter's answers through it.
+    // The daemon's receipt (platform/go/ops/commands.go) and Newsletter's answers through it.
     for (const code of [
       'busy',
       'interrupted',

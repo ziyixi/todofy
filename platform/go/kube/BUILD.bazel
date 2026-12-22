@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "kube",
+    srcs = [
+        "client.go",
+        "objects.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/platform/go/kube",
+    deps = [
+        "//packages/go-jobkit",
+        "//packages/go-service",
+        "//platform/go/declared",
+    ],
+)
+
+go_test(
+    name = "kube_test",
+    srcs = ["client_test.go"],
+    pure = "on",
+    deps = [
+        ":kube",
+        "//platform/go/fakes",
+    ],
+)
+
+source_audit_files()

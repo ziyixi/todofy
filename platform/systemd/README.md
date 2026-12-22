@@ -49,9 +49,8 @@ namespaced `list` of `pods.metrics.k8s.io`; there is no node proxy, kubelet stat
 Without that grant or metrics-server the report simply has no workload usage. No process
 environment, logs, mail, provider credentials or private application volumes are read.
 
-Jeepney 0.9.0 is a [pure Python D-Bus client](https://pypi.org/project/jeepney/)
-with [threading calls and bounded timeouts](https://jeepney.readthedocs.io/en/latest/api/threading.html).
-The adapter uses fixed `GetUnit` and `Properties.Get` calls for LoadState/ActiveState
+The probe (`platform/go/systemd`) uses the D-Bus client [godbus](https://pkg.go.dev/github.com/godbus/dbus/v5) with a
+time limit on every call. It uses fixed `GetUnit` and `Properties.Get` calls for LoadState/ActiveState
 of k3s, cloudflared and ssh. An unreadable bus/unit remains
 unknown. `GetUnit` only observes loaded units, so `NoSuchUnit` also remains unknown;
 it does not prove the unit file is absent. An explicit LoadState=not-found reports missing.
