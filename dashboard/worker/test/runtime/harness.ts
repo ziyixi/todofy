@@ -253,7 +253,7 @@ export interface HarnessOptions {
   /** workerd's DevTools inspector on this port (the CPU test, tools/workerd-cpu); default: none. */
   readonly inspectorPort?: number;
   /**
-   * Binds HomeState's backup bucket (HOME_BACKUPS, local R2 under the persistence directory): its Alarm then backs it up
+   * Binds HomeState's backup bucket (BACKUPS, local R2 under the persistence directory): its Alarm then backs it up
    * in real time (test/runtime/backup.test.ts). Default: no bucket, no backup and no Alarm, as before it was bound.
    */
   readonly backups?: boolean;
@@ -393,7 +393,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           durableObjects: {
             HOME: { className: options.queueProbe === true ? 'HomeQueueProbe' : 'HomeState', useSQLite: true },
           },
-          ...(options.backups === true ? { r2Buckets: { HOME_BACKUPS: 'home-backups' } } : {}),
+          ...(options.backups === true ? { r2Buckets: { BACKUPS: 'home-backups' } } : {}),
           serviceBindings: {
             ...appBindings,
             ...(fakeCopies === null
@@ -441,9 +441,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const base = { ...SYNTHETIC_BINDINGS, ...options.bindings };
   const mf = new Miniflare(configure(base));
   await mf.ready;
+  // Home answers its own host only, and the loopback where the dev bypass signs requests in.
+  const origin = base['DEV_AUTH_BYPASS'] === 'true' ? 'http://127.0.0.1' : `https://${base['PUBLIC_HOST'] ?? ''}`;
   return {
     mf,
-    fetch: (path, init) => readAtOnce(mf.dispatchFetch(`http://127.0.0.1${path}`, init as never)),
+    fetch: (path, init) => readAtOnce(mf.dispatchFetch(`${origin}${path}`, init as never)),
     async scheduled(at) {
       const home = await mf.getWorker('home');
       await home.scheduled({ scheduledTime: at, cron: '*/30 * * * *' });

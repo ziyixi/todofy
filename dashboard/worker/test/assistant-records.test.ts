@@ -65,7 +65,8 @@ function context(records: unknown): ApiContext {
   return {
     request: new Request('https://home.example.com/api/v1/view'),
     env: { ASSISTANT_RECORDS: records } as unknown as Env,
-    at: null,
+    requestId: '0123456789abcdef',
+    now: 0,
   };
 }
 

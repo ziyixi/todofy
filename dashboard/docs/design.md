@@ -42,7 +42,7 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 ## 2. Configuration and observations
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. It
-has no D1 database; its one R2 bucket, `home-backups` (`HOME_BACKUPS`), holds HomeState's own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
+has no D1 database; its one R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
 creates tasks. The website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords
 (§6.1). Fleet projects VPS observations; Home does not
 command a VPS or use business APIs to infer success.

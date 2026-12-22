@@ -542,7 +542,7 @@ function homeOn(
     ACCOUNT_ID: '0'.repeat(32),
     CF_ANALYTICS_TOKEN: '',
     BUILD_SHA: 'unittest',
-    HOME_BACKUPS: bucket.bucket,
+    BACKUPS: bucket.bucket,
     ...(copies ? { BACKUP_COPIES: copies } : {}),
     ...(objects ? { HOME: objects.namespace } : {}),
   } as unknown as Env;

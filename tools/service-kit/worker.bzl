@@ -327,7 +327,7 @@ def worker_deploy(data = {}, deps = [], checks = [], steps = [], worker_name = N
     source_audit_files(patterns = ["*", "test/**"])
     scripts_lint()
 
-def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], data = [], vps = False):
+def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], data = [], vps = False, worker_name = None):
     """`<app>/faults/`: the running Worker with its dependencies mocked, tested by `*.fault.test.ts`.
 
     Args:
@@ -338,6 +338,7 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], dat
       fakes: the app's own fakes of what no plugin knows (a third party's API).
       data: further files the tests read (a contract's fixtures).
       vps: run every test a second time with workerd serving the Worker by itself, as it would on the VPS.
+      worker_name: the Worker's name, when it is not the directory's.
     """
     app = _app()
     runs = {"service": False} | ({"service_vps": True} if vps else {})
@@ -352,7 +353,7 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], dat
             self_hosted = self_hosted,
             vars = {"ACCESS_OWNER": "owner@example.com", "BUILD_SHA": "test", "DEV_AUTH_BYPASS": "true"} | vars,
             web = web,
-            worker = app,
+            worker = worker_name or app,
         )
     ts_source_library(
         name = "support",

@@ -4,6 +4,11 @@ load("//tools/service-kit:worker.bzl", "worker_sources")
 package(default_visibility = ["//dashboard:__subpackages__"])
 
 worker_sources(
+    plugins = [
+        "//packages/backup-copy",
+        "//packages/backup-kit",
+        "//packages/edge-auth",
+    ],
     protos = [
         "//proto/assistant/records/v1:ts",
         "//proto/common/backup/v1:ts",

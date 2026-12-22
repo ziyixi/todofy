@@ -3,6 +3,8 @@
  * changes without a release: the Settings workflow writes the row when main brings another value. Today only the ops
  * policy (`ops_policy`), as the private generator compiles it.
  */
+import { within } from '@ziyixi/worker-kit/dependency';
+import { SETTINGS_WAIT_MS } from './dependencies.ts';
 import { parseOpsPolicy, type PolicyState } from './ops-policy.ts';
 import type { RegistryDef } from './registry-types.ts';
 
@@ -10,10 +12,12 @@ import type { RegistryDef } from './registry-types.ts';
 export const SETTINGS_TTL_MS = 60_000;
 export const SETTINGS_SELECT = 'SELECT body FROM settings WHERE name = ?';
 
-/** The pushed policy's text, or null when there is none to read (no binding, no row, a failed read). */
+/** The pushed policy's text, or null when there is none to read (no binding, no row, a failed or too slow read). */
 export async function pushedPolicy(db: D1Database | undefined): Promise<string | null> {
+  if (db === undefined) return null;
   try {
-    return (await db?.prepare(SETTINGS_SELECT).bind('ops_policy').first<string>('body')) ?? null;
+    const row = db.prepare(SETTINGS_SELECT).bind('ops_policy').first<string>('body');
+    return await within('D1', SETTINGS_WAIT_MS, row);
   } catch {
     return null;
   }

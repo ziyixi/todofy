@@ -367,7 +367,7 @@ profile or state does not need):
 | App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
-| `dashboard` | owner-app | stateful | binding `HOME_BACKUPS` | `home-copies` | by storage | 1 | — |
+| `dashboard` | owner-app | stateful | binding `BACKUPS` | `home-copies` | by storage | 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | 2 | — |
 | `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 | — |

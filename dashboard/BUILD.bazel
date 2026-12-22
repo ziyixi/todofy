@@ -2,7 +2,10 @@ load("@aspect_rules_js//js:defs.bzl", "js_library", "js_run_binary")
 load("//tools/service-kit:worker.bzl", "worker_app")
 
 worker_app(
-    checks = ["//dashboard/web:check"],
+    checks = [
+        "//dashboard/faults:check",
+        "//dashboard/web:check",
+    ],
     operations_test = "//dashboard/worker/test:home-operations.test.ts",
     release = [
         "//.github/actions:private-catalog/action.yml",

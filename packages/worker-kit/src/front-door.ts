@@ -8,14 +8,16 @@
  * - the owner's login (edge-auth, the app's policy): a page load Access let through but this check refused gets the
  *   re-login answer (edge-auth SPEC.md §5.6), any other refusal the app's UNAUTHORIZED, UNAVAILABLE (keys unavailable)
  *   or ACCESS_NOT_CONFIGURED Status;
- * - GET /api/csrf: static compatibility token `1`, without a cookie;
+ * - GET /api/csrf: static compatibility token `1`, without a cookie, unless the app never had one (`csrfToken: false`);
  * - the API's mixin resources outside its prefix (common.backup.v1's `/api/v1/backupStatus` for an API on `/api/v2/`),
  *   when the app has them: as the API below, ahead of the `owner` paths (a retired version's prefix may hold them);
  * - `owner` paths (a retired API version, an OAuth callback), when the app has them;
  * - the API (`/api/v1` or `/api/v1/*`, the app's prefix): every method but GET, HEAD and OPTIONS needs the same-origin
  *   Origin, the custom CSRF header and JSON media type and a body within the limit, checked here before the body is
  *   read; the request then goes to the object with the request ID, whose transcoder answers it (passed on as it is).
- *   This handler stays thin (Workers Free: 10 ms of CPU): the JWT, the CSRF token and one call to the object;
+ *   This handler stays thin (Workers Free: 10 ms of CPU): the JWT, the CSRF token and one call to the object. An API the
+ *   Worker answers itself (`api.answer`) makes the same checks where its transcoder asks for them: an unknown path and a
+ *   wrong method are refused first, and no more of a body is read than its limit;
  * - any other /api path: NOT_FOUND;
  * - POST /__dev/clock?now=<ms> and /__dev/step?now=<ms> when the app has `devClock`, the dev bypass let the request in
  *   and the app's DEV_MANUAL_ALARMS is on (local development and smoke tests; production sets neither);
@@ -23,9 +25,15 @@
  *
  * Every response carries the private headers (no-store, nosniff, no referrer, never framed, the strict CSP); hashed
  * files under /assets/ are cacheable. A refusal is the app's google.rpc.Status body and one log line with the request
- * ID, status and reason only, never a path, query, token or body.
+ * ID, status and reason only (and which check refused a login, a fixed code), never a path, query, token or body.
  */
-import { STRICT_CSP, accessRelogin, withPrivateHeaders, type OwnerAuthentication } from '@ziyixi/edge-auth';
+import {
+  STRICT_CSP,
+  accessRelogin,
+  withPrivateHeaders,
+  type AccessFailureDetail,
+  type OwnerAuthentication,
+} from '@ziyixi/edge-auth';
 import { RpcError, type Code } from '@ziyixi/proto/rpc-status';
 
 /** The reasons the front door answers itself (common/errors/v1; every owner API's reason table holds them). */
@@ -53,6 +61,8 @@ export interface Routed {
   readonly asset?: boolean;
   /** The refusal's reason, for the log line. */
   readonly reason?: string | undefined;
+  /** Which check refused the login, for the log line. */
+  readonly detail?: AccessFailureDetail | undefined;
 }
 
 /** One request, as the app's own routes see it. */
@@ -84,6 +94,39 @@ export interface FetchTarget {
   readonly fetch: (request: Request) => Promise<Response>;
 }
 
+interface ApiPaths {
+  /** The API's path prefix with its trailing slash, e.g. `/api/v2/`; the path without the slash is the API's too. */
+  readonly prefix: string;
+  /**
+   * Resources of a mixin served outside the prefix, e.g. `/api/v1/backupStatus`: the path and its custom methods
+   * (`/api/v1/backupStatus:restoreBackup`) are the API's too, checked and answered the same way.
+   */
+  readonly mixins?: readonly string[];
+}
+
+/** An API that one object answers. */
+export interface ForwardedApi<E> extends ApiPaths {
+  readonly maxBodyBytes: number;
+  /** The object that answers the API. */
+  readonly target: (env: E) => FetchTarget;
+  /** The header that carries the request ID to the object. */
+  readonly requestIdHeader: string;
+  /** Headers the object must never receive from outside (removed before forwarding). */
+  readonly dropHeaders?: readonly string[];
+}
+
+/** An API the Worker answers itself. */
+export interface AnsweredApi<E> extends ApiPaths {
+  /** The answer, its refusals logged; null for a path the API does not have. */
+  readonly answer: (call: ApiCall<E>) => Promise<Response | null>;
+}
+
+/** An API request the Worker answers itself. */
+export interface ApiCall<E> extends Pick<RouteContext<E>, 'request' | 'env' | 'requestId'> {
+  /** The checks of a mutation before its body is read: throws CSRF_FAILED. */
+  readonly authorize: () => Promise<void>;
+}
+
 export interface FrontDoorOptions<E> {
   /** GET /health's `service`. */
   readonly service: string;
@@ -95,22 +138,9 @@ export interface FrontDoorOptions<E> {
   readonly reasons: Readonly<Record<FrontDoorReason, { readonly code: Code; readonly message: string }>>;
   /** The app's Status response for a refusal. */
   readonly errorResponse: (error: RpcError, requestId: string, head: boolean) => Response;
-  readonly api: {
-    /** The API's path prefix with its trailing slash, e.g. `/api/v2/`; the path without the slash is the API's too. */
-    readonly prefix: string;
-    readonly maxBodyBytes: number;
-    /** The object that answers the API. */
-    readonly target: (env: E) => FetchTarget;
-    /** The header that carries the request ID to the object. */
-    readonly requestIdHeader: string;
-    /** Headers the object must never receive from outside (removed before forwarding). */
-    readonly dropHeaders?: readonly string[];
-    /**
-     * Resources of a mixin the object serves outside the prefix, e.g. `/api/v1/backupStatus`: the path and its custom
-     * methods (`/api/v1/backupStatus:restoreBackup`) are the API's too, checked and forwarded the same way.
-     */
-    readonly mixins?: readonly string[];
-  };
+  readonly api: ForwardedApi<E> | AnsweredApi<E>;
+  /** False for an app without GET /api/csrf: its pages never asked for the token. */
+  readonly csrfToken?: false;
   /** The app's files: its assets binding, or one that rewrites its pages (`@ziyixi/ui-shell/inject` shellAssets). */
   readonly assets: (env: E) => { fetch(request: Request): Promise<Response> };
   /** Paths answered before the owner login; undefined when the path is not theirs. */
@@ -137,22 +167,17 @@ export function frontDoorError<E>(
 }
 
 /** The API request forwarded to the object, with the request ID and without the dropped headers. */
-async function forward<E>(
-  options: FrontDoorOptions<E>,
-  request: Request,
-  env: E,
-  requestId: string,
-): Promise<Response> {
+async function forward<E>(api: ForwardedApi<E>, request: Request, env: E, requestId: string): Promise<Response> {
   const headers = new Headers(request.headers);
-  for (const name of options.api.dropHeaders ?? []) headers.delete(name);
-  headers.set(options.api.requestIdHeader, requestId);
+  for (const name of api.dropHeaders ?? []) headers.delete(name);
+  headers.set(api.requestIdHeader, requestId);
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
   const forwarded = new Request(request.url, {
     method: request.method,
     headers,
     ...(hasBody ? { body: await request.arrayBuffer() } : {}),
   });
-  return options.api.target(env).fetch(forwarded);
+  return api.target(env).fetch(forwarded);
 }
 
 async function devControl(clock: DevClock, request: Request, url: URL): Promise<Response> {
@@ -187,11 +212,12 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
     if (auth.failure === 'missing_token' || auth.failure === 'invalid_token') {
       // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
       const relogin = accessRelogin(request, auth, requestId);
-      return relogin === null ? refuse('UNAUTHORIZED') : { response: relogin, reason: 'UNAUTHORIZED' };
+      const refused = relogin === null ? refuse('UNAUTHORIZED') : { response: relogin, reason: 'UNAUTHORIZED' };
+      return { ...refused, detail: auth.detail };
     }
     return refuse(auth.failure === 'keys_unavailable' ? 'UNAVAILABLE' : 'ACCESS_NOT_CONFIGURED');
   }
-  if (url.pathname === '/api/csrf') {
+  if (url.pathname === '/api/csrf' && options.csrfToken !== false) {
     if (request.method !== 'GET') return methodNotAllowed('GET');
     return { response: Response.json({ token: '1' }) };
   }
@@ -220,19 +246,27 @@ async function afterOwner<E>(
   return { response: await options.assets(env).fetch(request), asset: url.pathname.startsWith('/assets/') };
 }
 
-/** An owner API call: CSRF and the body size checked on a mutation, then forwarded to the object. */
+/** An owner API call: answered here, or CSRF and the body size checked on a mutation and then forwarded to the object. */
 async function api<E>(options: FrontDoorOptions<E>, context: RouteContext<E>, bypassed: boolean): Promise<Routed> {
   const { request, env, requestId } = context;
   const refuse = refuser(options, context);
+  const forged = async (): Promise<boolean> => (await options.checkCsrf(request, env, bypassed)) === 'failed';
+  if ('answer' in options.api) {
+    const authorize = async (): Promise<void> => {
+      if (await forged()) throw frontDoorError(options, 'CSRF_FAILED');
+    };
+    const response = await options.api.answer({ request, env, requestId, authorize });
+    return response === null ? refuse('NOT_FOUND') : { response };
+  }
   if (!SAFE.has(request.method)) {
-    if ((await options.checkCsrf(request, env, bypassed)) === 'failed') return refuse('CSRF_FAILED');
+    if (await forged()) return refuse('CSRF_FAILED');
     const length = Number(request.headers.get('content-length') ?? '0');
     if (Number.isFinite(length) && length > options.api.maxBodyBytes)
       return refuse('BAD_REQUEST', 'the request body is too large');
   }
   try {
     // The object logs its own refusals; its answer is passed on as it is.
-    return { response: await forward(options, request, env, requestId) };
+    return { response: await forward(options.api, request, env, requestId) };
   } catch {
     return refuse('UNAVAILABLE');
   }
@@ -264,8 +298,10 @@ export function createFrontDoor<E>(options: FrontDoorOptions<E>): (request: Requ
       routed = fail(frontDoorError(options, 'UNAVAILABLE'));
     }
     if (routed.reason !== undefined) {
-      // One line per refused request: the request ID, status and reason only (never a path, query, token or body).
-      console.log(JSON.stringify({ request_id: requestId, status: routed.response.status, reason: routed.reason }));
+      // One line per refused request: the request ID, status and reason, and the login check that refused it; never a
+      // path, query, token or body. JSON leaves out an absent detail.
+      const { response, reason, detail } = routed;
+      console.log(JSON.stringify({ request_id: requestId, status: response.status, reason, detail }));
     }
     if (request.body !== null && !request.body.locked) await request.body.cancel();
     return finalize(routed.response, routed.asset === true, options.csp ?? STRICT_CSP);
