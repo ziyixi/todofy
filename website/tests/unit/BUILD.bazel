@@ -40,7 +40,11 @@ proto_vitest_test(
     patch_node_fs = False,
     project = "website",
     runner = vitest.vitest_test,
-    tags = ["unit"],
+    # Vitest runs the files on three workers; Bazel counts one CPU a test unless told.
+    tags = [
+        "cpu:3",
+        "unit",
+    ],
     tests = [":" + file for file in glob(["*.test.ts"])],
     deps = [
         "//proto/ops/v1:ts",

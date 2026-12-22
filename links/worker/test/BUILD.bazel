@@ -86,7 +86,11 @@ proto_vitest_test(
     ],
     project = "links/worker",
     runner = vitest.vitest_test,
-    tags = ["unit"],
+    # Vitest runs the files on three workers; Bazel counts one CPU a test unless told.
+    tags = [
+        "cpu:3",
+        "unit",
+    ],
     tests = [":" + file for file in glob(
         ["*.test.ts"],
         exclude = [CONTRACT_TEST],
