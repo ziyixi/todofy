@@ -436,9 +436,10 @@ func TestComparesK3sWithTheImagesPin(t *testing.T) {
 }
 
 func TestALongReportLosesItsOptionalPartsOneByOne(t *testing.T) {
+	at := timestamppb.New(time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)) // The current time's text is not always as long.
 	stage := func(limit int) string {
 		report := &telemetry.HostReport{
-			Version: "fleet-report-v1", HostKey: "vps", Epoch: 1, Sequence: 1, ReceiptId: receiptID(), ObservationTime: timestamppb.Now(),
+			Version: "fleet-report-v1", HostKey: "vps", Epoch: 1, Sequence: 1, ReceiptId: receiptID(), ObservationTime: at,
 			Daemons: systemd.AllDaemons(nil), Cluster: &telemetry.Cluster{State: unknown},
 			Newsletter: &telemetry.Newsletter{State: unavailable, DrainState: unknown},
 			WorkloadInventory: &telemetry.WorkloadInventory{
