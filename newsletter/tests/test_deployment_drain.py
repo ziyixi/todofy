@@ -1,16 +1,13 @@
 """Deployment races and uncertainty use only synthetic local state."""
 
-import argparse
 import asyncio
 import concurrent.futures as futures
 import contextlib
-import copy
 import importlib.resources as resources
 import io
 import json
 import threading
 import types
-import urllib.error as url_error
 
 import fastapi.testclient as testclient
 import pytest
@@ -74,28 +71,20 @@ def drain_history(database):
     }
 
 
-def test_duplicate_begin_freeze_resume_and_stale_key(store):
+def test_admission_closes_once_and_opens_again(store):
     gate = store.deployment
-    original = gate.begin("release-1")
-    assert original["state"] == "draining"
-    assert gate.begin("release-1") == original
-    with pytest.raises(drain.DrainError, match="deployment_conflict"):
-        gate.begin("release-2")
-    frozen = gate.freeze("release-1")
-    assert gate.freeze("release-1") == frozen
-    assert frozen["state"] == "frozen"
-    assert gate.resume("release-1")["state"] == "resumed"
-    assert gate.resume("release-1")["state"] == "resumed"
-    assert gate.begin("release-1")["state"] == "resumed"
+    closed = gate.close_admission()
+    assert closed["state"] == "draining"
+    assert closed["request_key"].startswith(drain.STOP_PREFIX)
+    assert gate.close_admission() == closed
+    gate.reopen_admission()
     assert gate.status()["state"] == "active"
-    gate.begin("release-2")
-    with pytest.raises(drain.DrainError, match="deployment_conflict"):
-        gate.resume("release-1")
-    assert gate.status()["request_key"] == "release-2"
+    gate.reopen_admission()
+    assert gate.close_admission()["request_key"] != closed["request_key"]
 
 
-def test_admission_and_begin_are_atomic_under_concurrency(store):
-    for index in range(12):
+def test_admission_and_closing_are_atomic_under_concurrency(store):
+    for _ in range(12):
         ready = threading.Barrier(2)
         held = threading.Event()
         released = threading.Event()
@@ -110,35 +99,31 @@ def test_admission_and_begin_are_atomic_under_concurrency(store):
         with futures.ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(admit)
             ready.wait(timeout=5)
-            store.deployment.begin(str(index))
+            store.deployment.close_admission()
             assert held.wait(timeout=5)
             with store.deployment.activity("later", required=False) as allowed:
                 assert not allowed
             busy = store.deployment.status()["busy"]
-            if busy:
-                with pytest.raises(drain.DrainError, match="deployment_busy"):
-                    store.deployment.freeze(str(index))
             released.set()
             admitted = pending.result(timeout=5)
             assert busy is admitted
-            store.deployment.freeze(str(index))
-            store.deployment.resume(str(index))
+            assert not store.deployment.status()["busy"]
+            store.deployment.reopen_admission()
 
 
-async def test_queue_stays_frozen_and_worker_resumes(store, tmp_path):
+async def test_queue_waits_for_the_gate_and_worker_resumes(store, tmp_path):
     edition = queued(store)
     background = service_worker(store, tmp_path)
-    store.deployment.begin("release")
+    store.deployment.close_admission()
     assert not await background.step()
     assert store.get(edition["id"])["state"] == "queued"
-    frozen = store.deployment.freeze("release")
-    assert frozen["queued"]["editions"] == 1
-    store.deployment.resume("release")
+    assert store.deployment.status()["queued"]["editions"] == 1
+    store.deployment.reopen_admission()
     assert await background.step()
     assert store.get(edition["id"])["state"] == "ready"
 
 
-async def test_active_worker_finishes_before_freeze(
+async def test_active_worker_finishes_while_admission_is_closed(
     store, tmp_path, monkeypatch
 ):
     edition = queued(store)
@@ -153,13 +138,11 @@ async def test_active_worker_finishes_before_freeze(
     monkeypatch.setattr(background, "prepare", prepare)
     pending = asyncio.create_task(background.step())
     await entered.wait()
-    store.deployment.begin("release")
-    with pytest.raises(drain.DrainError, match="deployment_busy"):
-        store.deployment.freeze("release")
+    assert store.deployment.close_admission()["busy"] is True
     finish.set()
     assert await pending
     assert store.get(edition["id"])["state"] == "failed"
-    assert store.deployment.freeze("release")["busy"] is False
+    assert store.deployment.status()["busy"] is False
 
 
 async def test_send_finishes_then_unknown_is_preserved(store, tmp_path):
@@ -185,14 +168,13 @@ async def test_send_finishes_then_unknown_is_preserved(store, tmp_path):
         )
     )
     await entered.wait()
-    store.deployment.begin("release")
-    with pytest.raises(drain.DrainError, match="deployment_busy"):
-        store.deployment.freeze("release")
+    assert store.deployment.close_admission()["busy"] is True
     finish.set()
     assert (await pending)["delivery_state"] == "unknown"
-    frozen = store.deployment.freeze("release")
-    assert frozen["unknown"]["delivery"] == 1
-    store.deployment.resume("release")
+    finished = store.deployment.status()
+    assert finished["busy"] is False
+    assert finished["unknown"]["delivery"] == 1
+    store.deployment.reopen_admission()
     repeated = await delivery.send_edition(
         store, AmbiguousMail(), approval, real_delivery=False
     )
@@ -202,20 +184,20 @@ async def test_send_finishes_then_unknown_is_preserved(store, tmp_path):
 def test_cancel_requires_exclusive_restart_recovery(store):
     def cancelled():
         with store.deployment.activity("model"):
-            store.deployment.begin("release")
+            store.deployment.close_admission()
             raise asyncio.CancelledError
 
     with pytest.raises(asyncio.CancelledError):
         cancelled()
-    with pytest.raises(drain.DrainError, match="deployment_busy"):
-        store.deployment.freeze("release")
+    assert store.deployment.status()["busy"] is True
     # Production calls recover only while it owns the process lock at startup.
     store.deployment.recover()
-    frozen = store.deployment.freeze("release")
-    assert frozen["unknown"]["interrupted_activities"] == 1
+    recovered = store.deployment.status()
+    assert recovered["busy"] is False
+    assert recovered["unknown"]["interrupted_activities"] == 1
 
 
-def test_resume_preserves_interrupted_history_across_releases_and_restart(
+def test_reopening_preserves_interrupted_history_across_stops_and_restart(
     tmp_path,
 ):
     path = tmp_path / "newsletter.sqlite3"
@@ -229,62 +211,67 @@ def test_resume_preserves_interrupted_history_across_releases_and_restart(
         )
         previous = drain_history(database)
         gate = database.deployment
-        gate.begin("release-1")
-        frozen = gate.freeze("release-1")
-        assert frozen["busy"] is False
-        assert frozen["inflight"]["activities"] == 0
-        assert frozen["unknown"]["interrupted_activities"] == 32
-        assert frozen["unknown"]["delivery"] == 1
-        assert frozen["unknown"]["packets"] == 1
+        closed = gate.close_admission()
+        assert closed["busy"] is False
+        assert closed["inflight"]["activities"] == 0
+        assert closed["unknown"]["interrupted_activities"] == 32
+        assert closed["unknown"]["delivery"] == 1
+        assert closed["unknown"]["packets"] == 1
 
-        resumed = gate.resume("release-1")
-        assert resumed["state"] == "resumed"
-        assert resumed["unknown"] == frozen["unknown"]
+        gate.reopen_admission()
+        reopened = gate.status()
+        assert reopened["state"] == "active"
+        assert reopened["unknown"] == closed["unknown"]
         assert drain_history(database) == previous
-        assert gate.resume("release-1") == resumed
-        assert gate.status()["state"] == "active"
         # Admission allows new local work; no Worker or provider is invoked.
         with gate.activity("new-local-work") as allowed:
             assert allowed
         assert drain_history(database) == previous
 
-        gate.begin("release-2")
-        following = gate.freeze("release-2")
-        assert following["busy"] is False
-        assert following["unknown"] == frozen["unknown"]
+        assert gate.close_admission()["unknown"] == closed["unknown"]
         assert drain_history(database) == previous
 
     with contextlib.closing(storage.Store(path, "mock")) as database:
         database.recover()
         database.deployment.recover()
-        assert drain_history(database) == previous
-        assert database.deployment.freeze("release-2") == following
-        resumed = database.deployment.resume("release-2")
-        assert resumed["unknown"] == frozen["unknown"]
+        database.deployment.reopen_admission()
+        assert database.deployment.status() == reopened
         assert drain_history(database) == previous
 
 
-def test_restart_keeps_gate_and_provider_ledgers_fail_closed(tmp_path):
+def test_restart_keeps_provider_ledgers_fail_closed(tmp_path):
     path = tmp_path / "newsletter.sqlite3"
     with contextlib.closing(storage.Store(path, "mock")) as database:
         edition = queued(database)
         database.finish(edition["id"], delivery_state="submitting")
-        database.deployment.begin("release")
-        with pytest.raises(drain.DrainError, match="deployment_busy"):
-            database.deployment.freeze("release")
+        assert database.deployment.close_admission()["busy"] is True
     with contextlib.closing(storage.Store(path, "mock")) as database:
         database.recover()
         database.deployment.recover()
-        assert database.deployment.status()["state"] == "draining"
-        frozen = database.deployment.freeze("release")
-        assert frozen["unknown"]["delivery"] == 1
-    with contextlib.closing(storage.Store(path, "mock")) as database:
-        assert database.deployment.freeze("release") == frozen
+        # Only the reopening lets work in, not the recovery before it.
         with database.deployment.activity("worker", required=False) as allowed:
             assert not allowed
+        recovered = database.deployment.status()
+        assert recovered["state"] == "draining"
+        assert recovered["busy"] is False
+        assert recovered["unknown"]["delivery"] == 1
 
 
-def test_http_auth_strict_body_and_all_new_admission(tmp_path):
+@pytest.mark.parametrize("state", ["draining", "frozen"])
+def test_a_gate_an_older_version_left_closed_opens_again(store, state):
+    # Releases once closed the gate under a key of their own, and froze it.
+    store.db.execute(
+        "INSERT INTO deployment_drains VALUES ('release',?,'{}')", (state,)
+    )
+    store.db.execute("UPDATE deployment_gate SET request_key='release'")
+    assert store.deployment.closed()
+    store.deployment.reopen_admission()
+    assert store.deployment.status()["state"] == "active"
+    with store.deployment.activity("worker", required=False) as allowed:
+        assert allowed
+
+
+def test_http_auth_and_all_new_admission(tmp_path):
     configuration = settings.Settings(
         data_dir=tmp_path,
         editor_token="e" * 32,
@@ -293,170 +280,40 @@ def test_http_auth_strict_body_and_all_new_admission(tmp_path):
     path = "/internal/deployment/drain"
     auth = {"Authorization": "Bearer " + "s" * 32}
     edit = {"Authorization": "Bearer " + "e" * 32}
+    run = {"request_key": "run", "issue_date": "2026-09-05"}
     with testclient.TestClient(
         application.create_app(configuration, start_worker=False)
     ) as http:
-        assert http.get(path).status_code == 401
-        assert (
-            http.post(path + "/begin", json={}, headers=edit).status_code == 401
-        )
-        assert (
-            http.post(path + "/begin", content="{}", headers=auth).status_code
-            == 415
-        )
-        for body in (
-            {},
-            {"request_key": 1},
-            {"request_key": "a", "extra": True},
-        ):
-            assert (
-                http.post(path + "/begin", json=body, headers=auth).status_code
-                == 400
-            )
-        for body in (
-            '{"request_key":"a","request_key":"b"}',
-            '{"request_key":"é"}',
-        ):
-            assert (
-                http.post(
-                    path + "/begin",
-                    content=body,
-                    headers={**auth, "Content-Type": "application/json"},
-                ).status_code
-                == 400
-            )
-        assert (
-            http.post(
-                path + "/begin",
-                content="x" * 1025,
-                headers={**auth, "Content-Type": "application/json"},
-            ).status_code
-            == 413
-        )
-        assert (
-            http.post(
-                path + "/other", json={"request_key": "a"}, headers=auth
-            ).status_code
-            == 404
-        )
-        assert (
-            http.post(
-                path + "/begin", json={"request_key": "release"}, headers=auth
-            ).json()["state"]
-            == "draining"
-        )
-        new_run = http.post(
-            "/v1/runs",
-            json={"request_key": "run", "issue_date": "2026-09-05"},
-            headers=edit,
-        )
-        assert new_run.status_code == 503
-        assert new_run.json() == {"error": "deployment_draining"}
-        assert new_run.headers["Retry-After"] == "30"
+        assert http.post(path).status_code == 401
+        assert http.post(path, headers=edit).status_code == 401
+        assert http.post("/v1/runs", json=run, headers=edit).is_success
+        closed = http.post(path, headers=auth)
+        assert closed.headers["Cache-Control"] == "no-store"
+        assert closed.json()["state"] == "draining"
+        assert closed.json()["queued"]["collection_runs"] == 1
+        for repeated in (run, {**run, "request_key": "another"}):
+            refused = http.post("/v1/runs", json=repeated, headers=edit)
+            assert refused.status_code == 503
+            assert refused.json() == {"error": "deployment_draining"}
+            assert refused.headers["Retry-After"] == "30"
         assert http.get("/healthz").status_code == 200
-        assert (
-            http.get(path, headers=auth).headers["Cache-Control"] == "no-store"
-        )
-        assert (
-            http.post(
-                path + "/freeze", json={"request_key": "release"}, headers=auth
-            ).json()["state"]
-            == "frozen"
-        )
-        assert (
-            http.post(
-                path + "/resume", json={"request_key": "release"}, headers=auth
-            ).json()["state"]
-            == "resumed"
-        )
-        assert (
-            http.post(
-                "/v1/runs",
-                json={"request_key": "run", "issue_date": "2026-09-05"},
-                headers=edit,
-            ).status_code
-            == 202
-        )
-
-
-def test_cli_poll_timeout_does_not_resume(monkeypatch):
-    invoked = []
-
-    def busy(action, key):
-        invoked.append((action, key))
-        raise url_error.HTTPError(
-            "https://synthetic.invalid",
-            409,
-            "busy",
-            {},
-            io.BytesIO(b'{"error":"deployment_busy"}'),
-        )
-
-    clock = iter((0, 1))
-    monkeypatch.setattr(client, "call", busy)
-    monkeypatch.setattr(client.time, "monotonic", lambda: next(clock))
-    with pytest.raises(TimeoutError, match="remains held"):
-        client.execute(
-            argparse.Namespace(
-                action="freeze", request_key="release", wait=True, timeout=0.5
-            )
-        )
-    assert invoked == [("freeze", "release")]
-
-
-def test_cli_poll_retries_only_busy(monkeypatch):
-    calls = []
-
-    def transient(action, key):
-        calls.append(action)
-        if len(calls) == 1:
-            raise url_error.HTTPError(
-                "https://synthetic.invalid",
-                409,
-                "busy",
-                {},
-                io.BytesIO(b'{"error":"deployment_busy"}'),
-            )
-        return {"version": 1, "state": "frozen"}
-
-    monkeypatch.setattr(client, "call", transient)
-    monkeypatch.setattr(client.time, "sleep", lambda _: None)
-    assert (
-        client.execute(
-            argparse.Namespace(
-                action="freeze", request_key="release", wait=True, timeout=1
-            )
-        )["state"]
-        == "frozen"
-    )
-    assert calls == ["freeze", "freeze"]
 
 
 @pytest.fixture
 def stopping(store, monkeypatch):
     """The stop command against a real gate, on a clock its waits move."""
-    clock = types.SimpleNamespace(now=0.0, waits=[], on_wait=lambda: None)
-
-    def call(action, key):
-        if action == "status":
-            return store.deployment.status()
-        return getattr(store.deployment, action)(key)
+    clock = types.SimpleNamespace(now=0.0, on_wait=lambda: None)
 
     def sleep(seconds):
         clock.now += seconds
-        clock.waits.append(seconds)
         clock.on_wait()
 
-    monkeypatch.setattr(client, "call", call)
+    monkeypatch.setattr(
+        client, "close_admission", store.deployment.close_admission
+    )
     monkeypatch.setattr(client.time, "monotonic", lambda: clock.now)
     monkeypatch.setattr(client.time, "sleep", sleep)
     return clock
-
-
-def stop_arguments(timeout=1680, key=None):
-    return argparse.Namespace(
-        action="stop", request_key=key, wait=False, timeout=timeout
-    )
 
 
 def test_stop_closes_admission_and_waits_for_running_work(store, stopping):
@@ -467,49 +324,23 @@ def test_stop_closes_admission_and_waits_for_running_work(store, stopping):
         if stopping.now >= 900
         else None
     )
-    status = client.execute(stop_arguments())
+    status = client.stop(1680)
     assert (status["state"], status["busy"]) == ("draining", False)
-    assert status["request_key"].startswith(drain.STOP_PREFIX)
     assert stopping.now == 900
     with (
-        pytest.raises(drain.DrainError, match="deployment_draining"),
+        pytest.raises(drain.DrainError),
         store.deployment.activity("admission"),
     ):
         pass
-    store.deployment.reopen_after_stop()
+    store.deployment.reopen_admission()
     assert store.deployment.status()["state"] == "active"
-
-
-def test_stop_keeps_another_operations_gate(store, stopping):
-    store.deployment.begin("release")
-    status = client.execute(stop_arguments())
-    assert (status["request_key"], stopping.waits) == ("release", [])
-    store.deployment.reopen_after_stop()
-    assert store.deployment.status()["request_key"] == "release"
-
-
-def test_stop_closes_a_gate_reopened_while_it_waits(store, stopping):
-    queued(store)
-    store.claim()
-    store.deployment.begin("release")
-
-    def reopen_then_finish():
-        if stopping.now == 2:
-            store.deployment.resume("release")
-        elif stopping.now == 10:
-            store.db.execute("UPDATE editions SET state='ready'")
-
-    stopping.on_wait = reopen_then_finish
-    status = client.execute(stop_arguments())
-    assert status["request_key"].startswith(drain.STOP_PREFIX)
 
 
 def test_stop_leaves_a_lost_activity_to_the_next_process(store, stopping):
     store.db.execute(
         "INSERT INTO deployment_activities VALUES ('lost','worker','uncertain')"
     )
-    status = client.execute(stop_arguments())
-    assert status["busy"] is True
+    assert client.stop(1680)["busy"] is True
     assert stopping.now == client.LEFTOVER_SECONDS
 
 
@@ -517,29 +348,48 @@ def test_stop_gives_up_on_work_that_outlasts_it(store, stopping):
     queued(store)
     store.claim()
     with pytest.raises(TimeoutError, match="outlasted"):
-        client.execute(stop_arguments(timeout=60))
+        client.stop(60)
     assert stopping.now == 60
-    with pytest.raises(ValueError, match="names its own"):
-        client.execute(stop_arguments(key="release"))
+
+
+@pytest.mark.parametrize("timeout", [0, -1, 86401, float("nan")])
+def test_stop_refuses_an_unbounded_wait(store, stopping, timeout):
+    with pytest.raises(ValueError, match="wait"):
+        client.stop(timeout)
+    assert not store.deployment.closed()
 
 
 def test_stop_survives_a_missed_read_but_not_a_dead_service(
     store, stopping, monkeypatch
 ):
-    answers = [OSError(), OSError(), store.deployment.status()]
+    answers = [None, None, store.deployment.close_admission()]
 
-    def flaky(action, key):
-        if action != "status":
-            return store.deployment.begin(key)
-        answer = answers.pop(0) if answers else OSError()
-        if isinstance(answer, OSError):
-            raise answer
+    def flaky():
+        answer = answers.pop(0) if answers else None
+        if answer is None:
+            raise OSError
         return answer
 
-    monkeypatch.setattr(client, "call", flaky)
-    assert client.execute(stop_arguments())["state"] == "draining"
+    monkeypatch.setattr(client, "close_admission", flaky)
+    assert client.stop(1680)["state"] == "draining"
     with pytest.raises(OSError):  # noqa: PT011
-        client.execute(stop_arguments())
+        client.stop(1680)
+
+
+@pytest.fixture
+def answer(monkeypatch):
+    """Let the service answer the stop with one synthetic body."""
+
+    def install(value):
+        opener = types.SimpleNamespace(
+            open=lambda *args, **kwargs: io.BytesIO(json.dumps(value).encode())
+        )
+        monkeypatch.setattr(
+            client.request, "build_opener", lambda *args: opener
+        )
+
+    monkeypatch.setenv("NEWSLETTER_SEND_TOKEN", "synthetic-private-token")
+    return install
 
 
 @pytest.mark.parametrize(
@@ -547,9 +397,8 @@ def test_stop_survives_a_missed_read_but_not_a_dead_service(
     [
         ("version", True),
         ("version", 2),
-        ("request_key", "another-release"),
         ("request_key", None),
-        ("state", "draining"),
+        ("state", "active"),
         ("state", "resumed"),
         ("state", []),
         ("busy", 0),
@@ -557,62 +406,35 @@ def test_stop_survives_a_missed_read_but_not_a_dead_service(
         ("queued", {}),
         ("unknown", []),
         ("inflight", {}),
+        ("content", "Synthetic private body must not be accepted"),
     ],
 )
-def test_wire_freeze_response_rejects_malformed_200(
-    store, monkeypatch, field, bad
-):
-    store.deployment.begin("release")
-    value = store.deployment.freeze("release")
-    value[field] = bad
-    monkeypatch.setenv("NEWSLETTER_SEND_TOKEN", "synthetic-private-token")
-    opener = types.SimpleNamespace(
-        open=lambda *args, **kwargs: io.BytesIO(json.dumps(value).encode())
-    )
-    monkeypatch.setattr(client.request, "build_opener", lambda *args: opener)
-    with pytest.raises(ValueError, match=r"[Dd]eployment|operation|Frozen"):
-        client.call("freeze", "release")
+def test_wire_response_rejects_malformed_200(store, answer, field, bad):
+    value = store.deployment.close_admission()
+    answer(value)
+    assert client.close_admission() == value
+    answer({**value, field: bad})
+    with pytest.raises(ValueError, match=r"[Dd]eployment"):
+        client.close_admission()
 
 
 @pytest.mark.parametrize("section", ["inflight", "unknown", "queued"])
 @pytest.mark.parametrize("count", [-1, True, 1.5, "0"])
 def test_wire_response_requires_nonnegative_integer_counts(
-    store, monkeypatch, section, count
+    store, answer, section, count
 ):
-    store.deployment.begin("release")
-    value = store.deployment.freeze("release")
+    value = store.deployment.close_admission()
     first = next(iter(value[section]))
     value[section][first] = count
-    monkeypatch.setenv("NEWSLETTER_SEND_TOKEN", "synthetic-private-token")
-    opener = types.SimpleNamespace(
-        open=lambda *args, **kwargs: io.BytesIO(json.dumps(value).encode())
-    )
-    monkeypatch.setattr(client.request, "build_opener", lambda *args: opener)
+    answer(value)
     with pytest.raises(ValueError, match="counts"):
-        client.call("freeze", "release")
+        client.close_admission()
 
 
-def test_response_rejects_extra_content_and_resumed_begin(store):
-    assert client.validate_response(store.deployment.status(), "status", None)
-    store.deployment.begin("release")
-    frozen = store.deployment.freeze("release")
-    assert client.validate_response(frozen, "freeze", "release") == frozen
-    value = copy.deepcopy(frozen)
-    value["content"] = "Synthetic private body must not be accepted"
-    with pytest.raises(ValueError, match="response"):
-        client.validate_response(value, "freeze", "release")
-    store.deployment.resume("release")
-    resumed = store.deployment.begin("release")
-    with pytest.raises(ValueError, match="acknowledgement"):
-        client.validate_response(resumed, "begin", "release")
-
-
-def test_freeze_checks_the_attempt_ledger_without_activity(store):
+def test_the_attempt_ledger_counts_without_activity(store):
     store.db.execute("CREATE TABLE workflow_attempts (state TEXT NOT NULL)")
     store.db.execute("INSERT INTO workflow_attempts VALUES ('running')")
-    store.deployment.begin("release")
-    with pytest.raises(drain.DrainError, match="deployment_busy"):
-        store.deployment.freeze("release")
+    assert store.deployment.close_admission()["busy"] is True
 
 
 def test_real_service_reopens_the_gate_its_predecessor_stopped_with(tmp_path):
@@ -622,41 +444,12 @@ def test_real_service_reopens_the_gate_its_predecessor_stopped_with(tmp_path):
         send_token="s" * 32,
     )
     auth = {"Authorization": "Bearer " + "s" * 32}
-    path = "/internal/deployment/drain"
-    body = {"request_key": drain.STOP_PREFIX + "synthetic"}
     with testclient.TestClient(application.create_app(configuration)) as http:
-        begun = http.post(path + "/begin", json=body, headers=auth)
-        assert begun.json()["state"] == "draining"
+        closed = http.post("/internal/deployment/drain", headers=auth)
+        assert closed.json()["state"] == "draining"
+        assert http.app.state.store.deployment.closed()
     with testclient.TestClient(application.create_app(configuration)) as http:
-        assert http.get(path, headers=auth).json()["state"] == "active"
-
-
-def test_real_service_restart_keeps_frozen_gate(tmp_path):
-    configuration = settings.Settings(
-        data_dir=tmp_path,
-        editor_token="e" * 32,
-        send_token="s" * 32,
-    )
-    auth = {"Authorization": "Bearer " + "s" * 32}
-    path = "/internal/deployment/drain"
-    body = {"request_key": "release"}
-    with testclient.TestClient(application.create_app(configuration)) as http:
-        assert (
-            http.post(path + "/begin", json=body, headers=auth).status_code
-            == 200
-        )
-        frozen = http.post(path + "/freeze", json=body, headers=auth).json()
-        assert frozen["state"] == "frozen"
-    with testclient.TestClient(application.create_app(configuration)) as http:
-        assert http.get(path, headers=auth).json()["state"] == "frozen"
-        assert (
-            http.post(path + "/freeze", json=body, headers=auth).json()
-            == frozen
-        )
-        assert (
-            http.post(path + "/resume", json=body, headers=auth).json()["state"]
-            == "resumed"
-        )
+        assert not http.app.state.store.deployment.closed()
 
 
 @pytest.mark.parametrize("cleanup_error", [RuntimeError, TimeoutError])
@@ -679,25 +472,22 @@ async def test_remote_timeout_and_failed_cleanup_hold_outer_worker_activity(
         )
         pending = asyncio.create_task(background.step())
         await fake_router.turn.started.wait()
-        database.deployment.begin("release")
+        database.deployment.close_admission()
         assert await pending
         assert database.get(edition["id"])["state"] == "failed"
         assert not fake_router.closed
         assert database.deployment.status()["inflight"]["activities"] == 1
-        with pytest.raises(drain.DrainError, match="deployment_busy"):
-            database.deployment.freeze("release")
     # Local ownership alone cannot establish that a remote SDK context stopped.
     with contextlib.closing(storage.Store(path, "live")) as database:
         database.recover()
         database.deployment.recover()
-        with pytest.raises(drain.DrainError, match="deployment_busy"):
-            database.deployment.freeze("release")
+        assert database.deployment.status()["busy"] is True
         fake_router.close_error = None
         await database.deployment.confirm_closing(fake_router)
-        frozen = database.deployment.freeze("release")
+        confirmed = database.deployment.status()
         # Its local work had ended; the confirmed Close finishes it.
-        assert frozen["unknown"]["interrupted_activities"] == 0
-        assert frozen["inflight"]["activities"] == 0
+        assert confirmed["unknown"]["interrupted_activities"] == 0
+        assert confirmed["busy"] is False
 
 
 async def test_a_failed_close_is_retried_until_confirmed_without_restart(
@@ -718,17 +508,15 @@ async def test_a_failed_close_is_retried_until_confirmed_without_restart(
             30,
         )
         assert await background.step()
-        database.deployment.begin("release")
-        # A retry that still fails keeps the release waiting.
+        # A retry that still fails keeps a stop waiting.
         await database.deployment.confirm_closing(fake_router)
-        with pytest.raises(drain.DrainError, match="deployment_busy"):
-            database.deployment.freeze("release")
+        assert database.deployment.close_admission()["busy"] is True
         fake_router.close_error = None
         await database.deployment.confirm_closing(fake_router)
         assert fake_router.closed
-        frozen = database.deployment.freeze("release")
-        assert frozen["inflight"]["activities"] == 0
-        assert frozen["unknown"]["interrupted_activities"] == 0
+        confirmed = database.deployment.status()
+        assert confirmed["busy"] is False
+        assert confirmed["unknown"]["interrupted_activities"] == 0
 
 
 async def test_close_retries_leave_running_activities_alone(
@@ -791,12 +579,10 @@ async def test_outer_timeout_during_remote_close_cannot_clear_uncertainty(
         assert await background.step()
         assert database.get(edition["id"])["state"] == "failed"
         assert not fake_router.closed
-        database.deployment.begin("release")
-        with pytest.raises(drain.DrainError, match="deployment_busy"):
-            database.deployment.freeze("release")
+        assert database.deployment.status()["busy"] is True
 
 
-async def test_a_release_stops_batch_waits_and_the_turn_reruns_streamed(
+async def test_a_stop_ends_batch_waits_and_the_turn_reruns_streamed(
     store, tmp_path, fake_router
 ):
     fake_router.batch_polls = None
@@ -806,18 +592,18 @@ async def test_a_release_stops_batch_waits_and_the_turn_reruns_streamed(
         tmp_path, batch=True, batch_patience_seconds=600, poll_seconds=0.01
     )
 
-    async def release_after_first_poll():
+    async def stop_after_first_poll():
         while not fake_router.polls:
             await asyncio.sleep(0.005)
-        store.deployment.begin("release")
+        store.deployment.close_admission()
 
     with store.deployment.activity("worker"):
-        releasing = asyncio.create_task(release_after_first_poll())
+        stopping = asyncio.create_task(stop_after_first_poll())
         text, _, _ = await model.execute("{}", {}, "fixture", workspace)
-        await releasing
-        # Nothing new waits on the queue while the release drains.
+        await stopping
+        # Nothing new waits on the queue once admission is closed.
         await model.execute("{}", {}, "fixture", workspace)
     assert json.loads(text)["review"]["passed"]
     assert [c.batch for c in fake_router.conversations] == [True, False, False]
     assert fake_router.closed
-    assert store.deployment.freeze("release")["busy"] is False
+    assert store.deployment.status()["busy"] is False

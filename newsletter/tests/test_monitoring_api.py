@@ -43,7 +43,7 @@ def configured_monitor(tmp_path):
         yield client, root, snapshot
 
 
-def test_monitor_is_separate_and_frozen_process_remains_healthy(tmp_path):
+def test_monitor_is_separate_and_stopping_process_remains_healthy(tmp_path):
     monitor, editor, send = "m" * 32, "e" * 32, "s" * 32
     config = settings.Settings(
         data_dir=tmp_path,
@@ -54,7 +54,7 @@ def test_monitor_is_separate_and_frozen_process_remains_healthy(tmp_path):
     with clients.TestClient(
         application.create_app(config, start_worker=False)
     ) as client:
-        client.app.state.store.deployment.begin("maintenance-test")
+        client.app.state.store.deployment.close_admission()
         path = "/internal/monitoring/status"
         for token in (None, editor, send):
             headers = {"Authorization": "Bearer " + token} if token else {}
@@ -84,7 +84,7 @@ def test_monitor_is_separate_and_frozen_process_remains_healthy(tmp_path):
             "config_sync": None,
         }
         assert (
-            client.get(
+            client.post(
                 "/internal/deployment/drain", headers=headers
             ).status_code
             == 401

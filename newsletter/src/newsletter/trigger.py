@@ -47,7 +47,7 @@ _RUN_STATES = {
 _MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 _INTERNAL_ORIGIN = "http://newsletter:8080"
 # The exact body of the deployment gate's refusal (newsletter.deployment_api):
-# a release closed admission before the request reserved anything.
+# a stop closed admission before the request reserved anything.
 _GATE_CLOSED = {"error": "deployment_draining"}
 _MAX_ERROR_BYTES = 1024
 _MAX_PAUSE_SECONDS = 60
