@@ -1,6 +1,7 @@
 """Flux's manifests (platform/flux) hold the access and the trust their README states. kubectl only renders them."""
 
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ import yaml
 ROOT = Path(__file__).absolute().parents[2]
 SYSTEM = "flux-system"
 CONTROLLERS = {"source-controller", "kustomize-controller"}
+PLATFORM_IMAGE = "ghcr.io/ziyixi/todofy-platform"
 
 
 def rendered(name: str) -> list[dict]:
@@ -22,6 +24,16 @@ def rendered(name: str) -> list[dict]:
         tree = copytree(ROOT / "flux" / name, Path(directory) / name)
         result = subprocess.run(["kubectl", "kustomize", str(tree)], capture_output=True, text=True, check=True)
     return [item for item in yaml.safe_load_all(result.stdout) if item]
+
+
+def containers(value: object) -> list[dict]:
+    """Every container a manifest starts, init containers too."""
+    if isinstance(value, list):
+        return [found for item in value for found in containers(item)]
+    if not isinstance(value, dict):
+        return []
+    own = [*value.get("initContainers", []), *value.get("containers", [])]
+    return [item for item in own if "image" in item] + [found for item in value.values() for found in containers(item)]
 
 
 class Flux(unittest.TestCase):
@@ -163,6 +175,26 @@ class Flux(unittest.TestCase):
         (policy,) = self.of("ValidatingAdmissionPolicy")
         self.assertEqual(policy["spec"]["failurePolicy"], "Fail")
         self.assertEqual(len(policy["spec"]["validations"]), 3)
+
+    def test_every_workload_of_the_platforms_image_names_a_command_the_program_has(self):
+        program = ROOT.parent / os.environ["PLATFORM_PROGRAM"]
+        answer = subprocess.run([str(program)], capture_output=True, text=True, check=False).stderr
+        commands = set(answer.removeprefix("name one command: ").strip().split(", "))
+        started = {}
+        for path in sorted((ROOT / "k3s/platform").glob("*.yaml")):
+            for item in filter(None, yaml.safe_load_all(path.read_text())):
+                for container in containers(item):
+                    if container["image"].partition(":")[0] in {"platform-release", PLATFORM_IMAGE}:
+                        started[item["metadata"]["name"]] = (container.get("args") or [None])[0]
+        self.assertEqual(
+            started,
+            {
+                "platform-backup": "job",
+                "platform-observer": "observer",
+                "platform-runtime": "status-daemon",
+            },
+        )
+        self.assertLessEqual(set(started.values()), commands)
 
     def test_the_tools_a_private_operation_fetches_stay_pinned(self):
         """The private repository's operations read these two entries by name; no public code does."""
