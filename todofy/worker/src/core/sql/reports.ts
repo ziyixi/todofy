@@ -4,7 +4,9 @@ import type { Query } from './index.ts';
 import { NATIVE_PENDING } from './mailbox.ts';
 
 export const REPORT_WINDOW: Query = {
-  sql: 'SELECT summary FROM summaries WHERE created_at > ? AND created_at <= ? ORDER BY created_at LIMIT ?',
+  sql:
+    'SELECT event_id, created_at, summary FROM summaries WHERE created_at > ? AND created_at <= ?' +
+    ' ORDER BY created_at LIMIT ?',
   indexName: 'summaries_created',
 };
 

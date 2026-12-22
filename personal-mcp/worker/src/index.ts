@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { connectionFor } from './connections.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
+import { newsletterContext, type NewsletterContext } from './newsletter-context.ts';
 import type { NewsletterFeedback } from './newsletter-notes.ts';
 import { PRIVATE_ACTION_SOURCES, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 export { SubscriptionStore } from './store.ts';
@@ -26,8 +27,9 @@ export class PrivateActionBridge extends WorkerEntrypoint<Env, PrivateActionBrid
 
 /**
  * The daily newsletter's notes, through Todofy's hooks host (its only binding, no props): Todofy authenticates the
- * newsletter with its existing Basic credential and relays two calls. `putEdition` stores an edition's headlines after
- * a delivery; `feedback` answers the owner's active feedback before the newsletter freezes a run (newsletter-notes.ts).
+ * newsletter with its existing Basic credential and relays three calls. `putEdition` stores an edition's headlines after
+ * a delivery; `feedback` answers the owner's active feedback before the newsletter freezes a run (newsletter-notes.ts);
+ * `context` answers what falls on the owner's day before it renders an edition (newsletter-context.ts).
  */
 export class NewsletterBridge extends WorkerEntrypoint<Env> {
   async putEdition(input: unknown): Promise<{ issue_date: string; stored: true }> {
@@ -36,6 +38,11 @@ export class NewsletterBridge extends WorkerEntrypoint<Env> {
 
   async feedback(): Promise<{ feedback: NewsletterFeedback[] }> {
     return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).newsletterFeedback();
+  }
+
+  context(): Promise<NewsletterContext> {
+    // The assistant's records of what the owner settled do not exist yet: nothing is settled.
+    return newsletterContext(this.env, () => []);
   }
 }
 

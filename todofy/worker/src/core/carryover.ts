@@ -1,6 +1,7 @@
 /**
  * The morning brief's carryover (runtime/reports.ts): older mail that still awaits a decision.
  */
+import type { ReportMail } from './report-mail.ts';
 
 export const DAY = 86_400;
 
@@ -29,12 +30,6 @@ export function utf8Cut(text: string, maxBytes: number): string {
 /** How many days ago a carried mail arrived (N >= 1: it is older than the 24 h window). */
 export function carriedDays(now: number, createdAt: number): number {
   return Math.max(Math.floor((now - createdAt) / DAY), 1);
-}
-
-/** A carried summary for the recommendation input: `[N 天前] summary` (N >= 1). */
-export function carriedLine(summary: string, now: number, createdAt: number): string {
-  const text = utf8Cut(summary, CARRYOVER_LINE_BYTES);
-  return `[${carriedDays(now, createdAt)} 天前] ${text}`;
 }
 
 export interface CarryoverCandidate {
@@ -80,23 +75,27 @@ export function pickCarried(
 }
 
 /**
- * The carried input lines for the picked rows: taken in `order` (pickCarried's priority) until
- * CARRYOVER_MAX_BYTES, then newest first.
+ * The carried mails for the picked rows: taken in `order` (pickCarried's priority), each summary cut to
+ * CARRYOVER_LINE_BYTES, until CARRYOVER_MAX_BYTES, then newest first.
  */
-export function carriedLines(rows: readonly CarryoverSummaryRow[], order: readonly string[], now: number): string[] {
+export function carriedMails(
+  rows: readonly CarryoverSummaryRow[],
+  order: readonly string[],
+  now: number,
+): ReportMail[] {
   const byId = new Map<string, CarryoverSummaryRow>();
   for (const row of rows) byId.set(row.event_id, row);
-  const kept: [number, string][] = [];
+  const kept: ReportMail[] = [];
   let total = 0;
   for (const eventId of order) {
     const row = byId.get(eventId);
     if (row === undefined) continue;
     const createdAt = Math.trunc(row.created_at);
-    const line = carriedLine(row.summary, now, createdAt);
-    const size = encoder.encode(line).byteLength + 1;
+    const summary = utf8Cut(row.summary, CARRYOVER_LINE_BYTES);
+    const size = encoder.encode(summary).byteLength + 1;
     if (total + size > CARRYOVER_MAX_BYTES) break;
     total += size;
-    kept.push([createdAt, line]);
+    kept.push({ event_id: eventId, summary, created_at: createdAt, age_days: carriedDays(now, createdAt) });
   }
-  return kept.sort((a, b) => b[0] - a[0]).map(([, line]) => line);
+  return kept.sort((a, b) => b.created_at - a.created_at);
 }
