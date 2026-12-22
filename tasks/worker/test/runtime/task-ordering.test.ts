@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { ReorderTasksRequestSchema } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
@@ -70,6 +74,138 @@ describe('task sort_order creation and sibling placement', () => {
     const explicit = await create('Explicit first child', { parent_id: parent.id, sort_order: 0 });
     expect(explicit.sort_order).toBe(0);
   });
+});
+
+describe('the place of a moved task', () => {
+  interface Placed {
+    name: string;
+    id: string;
+    etag: string;
+    sort_order: number;
+  }
+  beforeAll(async () => {
+    await resetOrderingDb(harness.db);
+    await harness.db
+      .prepare("INSERT INTO projects(id,title,created_at,updated_at) VALUES('filed','Synthetic filed',1,1)")
+      .run();
+  });
+  async function answer(response: Response): Promise<Placed> {
+    expect(response.status, await response.clone().text()).toBe(200);
+    return response.json();
+  }
+  const create = async (body: Record<string, unknown>) =>
+    answer(await harness.mutate('POST', `/api/tasks/v1/tasks?request_id=${randomUUID()}`, body));
+  const place = (project: string, extra: Record<string, unknown> = {}) => ({
+    project_id: project,
+    section_id: '',
+    parent_id: '',
+    ...extra,
+  });
+  const send = (task: Placed, fields: Record<string, unknown>, requestId = randomUUID()) =>
+    harness.mutate(
+      'PATCH',
+      `/api/tasks/v1/${task.name}?request_id=${requestId}&etag=${task.etag}&update_mask=${Object.keys(fields).join(',')}`,
+      fields,
+    );
+  const move = async (task: Placed, fields: Record<string, unknown>) => answer(await send(task, fields));
+
+  test('tasks filed from the Inbox one by one, or at once, go after the last one of the project', async () => {
+    await create({ title: 'Synthetic resident', project_id: 'filed' });
+    const places: number[] = [];
+    for (const title of ['Synthetic first', 'Synthetic second'])
+      places.push((await move(await create({ title }), place('filed'))).sort_order);
+    expect(places).toEqual([2, 3]);
+    const both = [await create({ title: 'Synthetic third' }), await create({ title: 'Synthetic fourth' })];
+    const moved = await Promise.all(both.map((task) => move(task, place('filed'))));
+    expect(moved.map((task) => task.sort_order).sort()).toEqual([4, 5]);
+    // A replay answers the place the write gave.
+    const task = await create({ title: 'Synthetic replayed' });
+    const requestId = randomUUID();
+    const first = await answer(await send(task, place('filed'), requestId));
+    expect(first.sort_order).toBe(6);
+    expect(await answer(await send(task, place('filed'), requestId))).toEqual(first);
+    // A move that names its place keeps it, and an edit that moves nothing leaves the place alone.
+    const dropped = await move(await create({ title: 'Synthetic dropped' }), place('filed', { sort_order: 1.5 }));
+    expect(dropped.sort_order).toBe(1.5);
+    expect((await move(dropped, place('filed', { title: 'Synthetic renamed' }))).sort_order).toBe(1.5);
+  });
+
+  test('the Undo of a move gives the old place back, unless it was taken meanwhile', async () => {
+    const [one, two, three] = [
+      await create({ title: 'Synthetic one' }),
+      await create({ title: 'Synthetic two' }),
+      await create({ title: 'Synthetic three' }),
+    ];
+    const away = await move(two, place('filed'));
+    expect(away.sort_order).not.toBe(two.sort_order);
+    expect((await move(away, place(''))).sort_order).toBe(two.sort_order);
+    const last = await move(three, place('filed'));
+    const taker = await create({ title: 'Synthetic taker' });
+    expect(taker.sort_order).toBe(three.sort_order);
+    expect((await move(last, place(''))).sort_order).toBe(taker.sort_order + 1);
+    // Under another task it goes after the children there.
+    await create({ title: 'Synthetic child', parent_id: one.id });
+    expect((await move(taker, { parent_id: one.id })).sort_order).toBe(2);
+  });
+
+  test('0014 numbers the lists that hold a place twice, in the order they show, and no others', () => {
+    const directory = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations');
+    const files = readdirSync(directory)
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
+    const db = new DatabaseSync(':memory:');
+    const run = (file: string) => {
+      db.exec(readFileSync(join(directory, file), 'utf8'));
+    };
+    for (const file of files.filter((name) => name < '0014')) run(file);
+    db.exec("INSERT INTO projects(id,title,created_at,updated_at) VALUES('p','Synthetic',1,1),('q','Synthetic',1,1)");
+    const task = db.prepare(
+      `INSERT INTO tasks(id,title,project_id,parent_id,sort_order,completed,deleted_at,revision,created_at,updated_at)
+      VALUES(?,'Synthetic',?,?,?,?,?,4,1,2)`,
+    );
+    task.run('b', 'p', '', 1, 0, null);
+    task.run('a', 'p', '', 1, 0, null);
+    task.run('done', 'p', '', 1.5, 1, null);
+    task.run('c', 'p', '', 4, 0, null);
+    task.run('gone', 'p', '', 1, 0, 5);
+    task.run('child', 'p', 'a', 1, 0, null);
+    task.run('q1', 'q', '', 0.5, 0, null);
+    task.run('q2', 'q', '', 3, 1, null);
+    task.run('q3', 'q', '', 3, 1, null);
+    run('0014_task_places.sql');
+    expect(
+      db.prepare('SELECT id,sort_order,revision FROM tasks ORDER BY project_id,parent_id,sort_order,id').all(),
+    ).toEqual([
+      { id: 'a', sort_order: 1, revision: 4 },
+      { id: 'gone', sort_order: 1, revision: 4 },
+      { id: 'b', sort_order: 2, revision: 5 },
+      { id: 'done', sort_order: 3, revision: 5 },
+      { id: 'c', sort_order: 4, revision: 4 },
+      { id: 'child', sort_order: 1, revision: 4 },
+      { id: 'q1', sort_order: 0.5, revision: 4 },
+      { id: 'q2', sort_order: 3, revision: 4 },
+      { id: 'q3', sort_order: 3, revision: 4 },
+    ]);
+  });
+});
+
+test('a list by name pages past the longest title', async () => {
+  await resetOrderingDb(harness.db);
+  for (const title of ['一'.repeat(500), '二'.repeat(500)]) {
+    const response = await harness.mutate('POST', `/api/tasks/v1/tasks?request_id=${randomUUID()}`, { title });
+    expect(response.status, await response.clone().text()).toBe(200);
+  }
+  const titles: string[] = [];
+  let token = '';
+  do {
+    const query = new URLSearchParams({ view: 'all', order_by: 'title', page_size: '1', page_token: token });
+    const response = await harness.fetch(`/api/tasks/v1/tasks?${query.toString()}`);
+    expect(response.status, await response.clone().text()).toBe(200);
+    const page = await response.json<{ tasks: { title: string }[]; next_page_token?: string }>();
+    titles.push(...page.tasks.map((task) => task.title.slice(0, 1)));
+    token = page.next_page_token ?? '';
+  } while (token);
+  expect(titles).toEqual(['一', '二']);
 });
 
 describe('batch task reorder', () => {
