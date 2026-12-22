@@ -54,14 +54,6 @@ h2 {
   margin: 1.25rem 0 0.5rem;
 }
 
-/* The header: the shared app bar (the app switcher, three tabs, and 添加 as the page's action on the right). */
-.top {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding-top: env(safe-area-inset-top);
-}
-
 /* 添加 (the kit's primary button) while its page is open. */
 a.add[aria-current='page'] {
   box-shadow:

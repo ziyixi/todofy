@@ -136,24 +136,6 @@ a:focus-visible {
   flex-direction: column;
   min-height: 100dvh;
 }
-.top {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-}
-.tab-count {
-  min-width: 18px;
-  height: 18px;
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--pc-danger);
-  color: var(--pc-on-accent);
-  font-size: var(--pc-text-xs);
-  font-weight: 700;
-  line-height: 18px;
-  text-align: center;
-}
 /* Dense pages: the shared compact density (data-density="compact" on main) sets the body text to 14 px. */
 .main-content {
   width: min(var(--pc-content), 100%);

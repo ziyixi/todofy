@@ -200,7 +200,7 @@ describe('首页', () => {
     expect(screen.getByRole('region', { name: '需要你处理' }).querySelectorAll('article')).toHaveLength(3);
   });
 
-  it('counts no item whose condition recovered: 全部正常 stays, 事项 has no badge, and the cards stay below, quietly', async () => {
+  it('counts no item whose condition recovered: 全部正常 stays, and the cards stay below, quietly', async () => {
     await showHome({
       ...healthy(),
       inbox: opsInbox({
@@ -212,9 +212,6 @@ describe('首页', () => {
     });
     expect(screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ })).toBeInTheDocument();
     expect(screen.queryByText(/件需要你处理/)).toBeNull();
-    expect(
-      within(screen.getByRole('navigation', { name: '视图' })).getByRole('link', { name: '事项' }),
-    ).toBeInTheDocument();
     // Nothing to do, said without hiding the items still listed.
     const needs = screen.getByRole('region', { name: '需要你处理' });
     expect(needs).toHaveTextContent('没有需要你处理的事；条件已恢复的事项列在下面。');
@@ -230,9 +227,6 @@ describe('首页', () => {
     });
     const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ });
     expect(within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-warn')).not.toBeNull();
-    expect(
-      within(screen.getByRole('navigation', { name: '视图' })).getByRole('link', { name: '事项，1 项需关注' }),
-    ).toBeInTheDocument();
   });
 
   it('counts no security item whose condition recovered either: Home closes it by itself, so it waits quietly below', async () => {
@@ -343,8 +337,6 @@ describe('首页', () => {
       'href',
       'https://s.ziyixi.science/_/',
     );
-    // The tab of the apps' pages carries its badge.
-    expect(screen.getByRole('link', { name: '应用，1 项需关注' })).toBeInTheDocument();
     // 首页 spells out the explanation; another tab folds it under 说明.
     expect(
       within(strip)
@@ -369,7 +361,7 @@ describe('首页', () => {
     expect(within(strip).getByRole('link', { name: /^查看/ })).toHaveAttribute('href', '#/apps/todofy');
   });
 
-  it('never says 全部正常 while a tile is 未知 or 需关注: observed items lead, unknown first, with badges', async () => {
+  it('never says 全部正常 while a tile is 未知 or 需关注: observed items lead, unknown first', async () => {
     await showHome(observedOnly());
     expect(screen.queryByText('全部正常')).toBeNull();
     const strip = screen.getByRole('region', { name: '1 项未知 · 1 项需关注' });
@@ -380,7 +372,6 @@ describe('首页', () => {
     ]);
     // An observed item of an entry opens the entry's page.
     expect(within(items[0]!).getByRole('link')).toHaveAttribute('href', '#/apps/todofy');
-    expect(screen.getByRole('link', { name: '首页，2 项需关注' })).toBeInTheDocument();
   });
 
   it('says so when the scheduled checks stopped (C3)', async () => {
@@ -441,7 +432,7 @@ describe('首页', () => {
     // The home view's failure and the inbox's are each said once.
     await waitFor(() =>
       expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
-        expect.stringContaining('无法加载首页数据：服务暂时不可用'),
+        expect.stringContaining('无法加载数据：服务暂时不可用'),
         expect.stringContaining('无法读取事项：服务暂时不可用'),
       ]),
     );

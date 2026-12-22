@@ -43,7 +43,7 @@ describe('流程', () => {
     await user.click(within(flow).getByRole('button', { name: '收起 邮件 → 任务' }));
     expect(within(flow).getByText('Todofy 摘要', { selector: '.stage-pill' })).toHaveClass('stage-dismissed');
     // 首页 lists the flows no more; its app card says the same.
-    await user.click(screen.getByRole('link', { name: '首页' }));
+    await user.click(screen.getAllByRole('link', { name: '总览' })[0]!);
     expect(await screen.findByRole('link', { name: /^邮件 › 摘要：提醒已关闭/ })).toBeInTheDocument();
   });
 

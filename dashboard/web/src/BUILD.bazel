@@ -40,7 +40,6 @@ COMMON_TEST_DEPS = [
     ":src__components__PersonalMcpDetails",
     ":src__components__PlatformKeyPanel",
     ":src__components__QuotaBars",
-    ":src__components__TabBar",
     ":src__components__UsagePanel",
     ":src__components__WebsiteSyncPanel",
     ":src__components__status",
@@ -147,7 +146,6 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__PersonalMcpDetails",
     ":src__components__PlatformKeyPanel",
     ":src__components__QuotaBars",
-    ":src__components__TabBar",
     ":src__components__UsagePanel",
     ":src__components__WebsiteSyncPanel",
     ":src__components__status",
@@ -241,8 +239,6 @@ copied_source_files(
         "components/PersonalMcpDetails.tsx",
         "components/PlatformKeyPanel.tsx",
         "components/QuotaBars.tsx",
-        "components/TabBar.test.tsx",
-        "components/TabBar.tsx",
         "components/UsagePanel.test.tsx",
         "components/UsagePanel.tsx",
         "components/WebsiteSyncPanel.test.tsx",
@@ -715,16 +711,6 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__components__TabBar",
-    srcs = [":components/TabBar.tsx"],
-    deps = [
-        ":src__router",
-        "//dashboard/web:node_modules/lucide-react",
-        "//dashboard/web:node_modules/react",
-    ],
-)
-
-ts_source_library(
     name = "src__components__AppCard",
     srcs = [":components/AppCard.tsx"],
     deps = [
@@ -884,7 +870,6 @@ ts_source_library(
         ":src__components__AttentionActions",
         ":src__components__AttentionStrip",
         ":src__components__OpsCards",
-        ":src__components__TabBar",
         ":src__components__ui",
         ":src__lib__format",
         ":src__router",
@@ -947,7 +932,6 @@ js_library(
         ":src__components__PersonalMcpDetails",
         ":src__components__PlatformKeyPanel",
         ":src__components__QuotaBars",
-        ":src__components__TabBar",
         ":src__components__UsagePanel",
         ":src__components__WebsiteSyncPanel",
         ":src__components__status",
@@ -1077,17 +1061,6 @@ proto_vitest_test(
         "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
     ],
-)
-
-proto_vitest_test(
-    name = "src__components__TabBar_test",
-    config = "//dashboard/web:test_config",
-    data = COMMON_TEST_DATA,
-    project = "dashboard/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":components/TabBar.test.tsx"],
-    deps = COMMON_TEST_DEPS,
 )
 
 proto_vitest_test(
@@ -1418,7 +1391,6 @@ test_suite(
         ":src__components__OpsCards_test",
         ":src__components__PasskeysPanel_test",
         ":src__components__PersonalMcpDetails_test",
-        ":src__components__TabBar_test",
         ":src__components__UsagePanel_test",
         ":src__components__WebsiteSyncPanel_test",
         ":src__components__ui_test",
@@ -1455,7 +1427,6 @@ test_suite(
         ":src__components__OpsCards_test",
         ":src__components__PasskeysPanel_test",
         ":src__components__PersonalMcpDetails_test",
-        ":src__components__TabBar_test",
         ":src__components__UsagePanel_test",
         ":src__components__WebsiteSyncPanel_test",
         ":src__components__ui_test",
