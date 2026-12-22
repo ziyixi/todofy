@@ -367,8 +367,7 @@ events. Home creates no task in Tasks. The former daily task's fields stay in th
 
 Retired on 2026-12-08 at the owner's request: Home sends no mail. (It mailed the owner when the assistant stopped
 reading the brief, the agent missed its rounds or a critical item went unread for two hours, at most three a day.)
-Home's stopped ticks, unread briefs and critical items show in the brief and on Home only. Each release deletes the
-mail's two secrets from the Worker; they stay declared in `app.toml` until one has.
+Home's stopped ticks, unread briefs and critical items show in the brief and on Home only.
 
 ## 6. Owner API and UI
 

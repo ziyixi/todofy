@@ -19,31 +19,16 @@ personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN"
 # PRIVATE_CATALOG*: the private registration's parts (worker/src/private-catalog.ts PRIVATE_CATALOG_CHUNK_NAMES):
 # Cloudflare caps each variable at 5 KB.
 # PLATFORM_OPS_*: worker/src/platform-ops-client.ts's operations bearer and Home's service token (infra/platform.tf).
-# ALERT_MAIL_*, OPS_POLICY_*: retired, the fallback mail's (docs/design.md §5.6) and those of the ops policy, which Home
-# reads from its D1 (§13). Nothing reads or sets them; the next release deletes them from the Worker
-# (.github/actions/release-dashboard), then their names and that step go.
 manual_secrets = [
-  "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
-  "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
-  "OPS_POLICY_10", "OPS_POLICY_11", "OPS_POLICY_12", "OPS_POLICY_13", "OPS_POLICY_14",
-  "OPS_POLICY_15", "OPS_POLICY_16", "OPS_POLICY_17", "OPS_POLICY_18", "OPS_POLICY_19",
-  "OPS_POLICY_20", "OPS_POLICY_21", "OPS_POLICY_22", "OPS_POLICY_23",
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
   "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
-  "ALERT_MAIL_API_KEY", "ALERT_MAIL_FROM",
 ]
 # The private registration's parts: every Home release writes them again from the selected private source
-# (deploy/private-catalog.mjs), so a rebuild needs no vaulted copy; nor of the retired ones.
+# (deploy/private-catalog.mjs), so a rebuild needs no vaulted copy.
 release_secrets = [
-  "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
-  "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
-  "OPS_POLICY_10", "OPS_POLICY_11", "OPS_POLICY_12", "OPS_POLICY_13", "OPS_POLICY_14",
-  "OPS_POLICY_15", "OPS_POLICY_16", "OPS_POLICY_17", "OPS_POLICY_18", "OPS_POLICY_19",
-  "OPS_POLICY_20", "OPS_POLICY_21", "OPS_POLICY_22", "OPS_POLICY_23",
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
-  "ALERT_MAIL_API_KEY", "ALERT_MAIL_FROM",
 ]
 # VAULT_FINGERPRINTS: the owner's offline copy's fingerprints (worker/src/vault-copy.ts), which only the owner's machine
 # writes, from the copy itself: a rebuild writes it again from there, so the copy holds no copy of it.
@@ -51,14 +36,9 @@ owner_machine_secrets = ["VAULT_FINGERPRINTS"]
 derived_secrets = ["VAULT_FINGERPRINTS"]
 optional_secrets = [
   "ACCESS_OWNER_ALIASES",
-  "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
-  "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
-  "OPS_POLICY_10", "OPS_POLICY_11", "OPS_POLICY_12", "OPS_POLICY_13", "OPS_POLICY_14",
-  "OPS_POLICY_15", "OPS_POLICY_16", "OPS_POLICY_17", "OPS_POLICY_18", "OPS_POLICY_19",
-  "OPS_POLICY_20", "OPS_POLICY_21", "OPS_POLICY_22", "OPS_POLICY_23",
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
-  "GITHUB_ACTIONS_TOKEN", "OPS_FIX_GRANT_KEY", "ALERT_MAIL_API_KEY", "ALERT_MAIL_FROM",
+  "GITHUB_ACTIONS_TOKEN", "OPS_FIX_GRANT_KEY",
   "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
 ]
 hosts = ["home"]

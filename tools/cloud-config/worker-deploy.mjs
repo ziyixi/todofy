@@ -121,12 +121,11 @@ const uncommented = (text) =>
 const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undefined ? '' : `\\s*"${value}"`}`, 'm');
 
 const given = (env, from) => typeof env[from] === 'string' && env[from] !== '';
-/** The `secrets` rows' values: required rows always, optional rows (and their group) only when set. */
+/** The `secrets` rows' values: required rows always, optional rows only when set. */
 function personal(secrets, env) {
   const found = {};
   for (const row of secrets) {
-    const rows = row.group === undefined ? [row] : secrets.filter(({ group }) => group === row.group);
-    if ((row.optional || row.clear) && !rows.some(({ from }) => given(env, from))) {
+    if ((row.optional || row.clear) && !given(env, row.from)) {
       if (row.clear) found[row.name] = CLEARED;
       continue;
     }
@@ -283,10 +282,9 @@ function guardRefusal(key, rule) {
  *   optional aliases come from the app's own map, which is then required; false for a Worker without an owner login,
  *   whose secrets are the map's and the `secrets` rows';
  * - secrets: every other personal input, a {name, from, pattern} row like the injected ones. An `optional` row is sent
- *   only when its input is set (absent or empty sends nothing, so a value the map or an earlier deploy put stays); the
- *   optional rows of one `group` are sent all or none: when any is set, each must be valid. A `clear` row (a rotation's
- *   previous key) is optional too, but while its input is absent or empty it is sent as CLEARED, so the value an
- *   earlier deploy put stops working at the next deploy;
+ *   only when its input is set (absent or empty sends nothing, so a value the map or an earlier deploy put stays). A
+ *   `clear` row (a rotation's previous key) is optional too, but while its input is absent or empty it is sent as
+ *   CLEARED, so the value an earlier deploy put stops working at the next deploy;
  * - derived: Worker secrets computed from a checked input by the row's `derive(value)` (a one-way derivation, so the
  *   Worker never holds the input itself), {name, from, pattern, derive}; they are written beside the map's bindings
  *   and never come from a map, so a Worker that borrows its identity (identity_from) may have them too. A `clear`

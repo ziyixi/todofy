@@ -316,11 +316,8 @@ class CompositeActions(unittest.TestCase):
         wrangler = [index for index, run in enumerate(runs) if "wrangler " in run]
         self.assertLess(written, check)
         self.assertLess(check, wrangler[0])
-        # The last one names no file: it deletes the retired secrets, which a deploy keeps, from what now runs.
-        *deploys, retired = wrangler
-        for index in deploys:
+        for index in wrangler:
             self.assertIn('--secrets-file "$RUNNER_TEMP/home-secrets.json"', runs[index])
-        self.assertIn("wrangler secret bulk", runs[retired])
         for index in (written, check):
             self.assertEqual(recipe[index]["working-directory"], ".release-source/dashboard/worker")
         self.assertEqual(recipe[check]["env"], {"PRIVATE_CATALOG_FILE": "${{ runner.temp }}/private-catalog.json"})
