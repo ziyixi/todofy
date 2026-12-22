@@ -157,6 +157,15 @@ describe('how each step stands', () => {
     expect(drills(usual)).toEqual({ state: 'ok', text: '2 / 3 通过' });
   });
 
+  it('waits for the first day of counting before it calls a copy missing, and for the first backup of a new app', () => {
+    expect(copying(model({ firstCountedDay: '' }))).toMatchObject({ state: 'unknown', text: '1 / 2 已经记到' });
+    const { copies } = overviewOf();
+    const fresh = { ...copies[0], drillState: 2, failureReason: 'no_backup', lastPassTime: undefined };
+    expect(drills(model({ copies: [fresh as never] }))).toEqual({ state: 'unknown', text: '0 / 1 通过' });
+    const lost = { ...fresh, lastPassTime: copies[0]?.drillTime };
+    expect(drills(model({ copies: [lost as never] }))).toMatchObject({ state: 'danger' });
+  });
+
   it('names what stops the writes: no connection, an error nothing answered yet, a full quota', () => {
     const settings = overviewOf().settings;
     expect(writing(model({ settings: { ...settings, connected: false } as never }))).toMatchObject({

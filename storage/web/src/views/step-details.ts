@@ -9,6 +9,7 @@ import {
   backupDay,
   drilled,
   GRID_DAYS,
+  isCounted,
   isFresh,
   lastWrite,
   secondCopies,
@@ -18,7 +19,7 @@ import {
 } from '../model.ts';
 import { drillReason, reasonOf } from '../names.ts';
 import { heading, marked, note, notice, rows, type Detail, type Page } from '../page.ts';
-import { scanRunning, scanStopped, writing } from '../standing.ts';
+import { copying, scanRunning, scanStopped, writing } from '../standing.ts';
 
 /** The namespaces with the most bytes in `totals` by name, and what the rest add up to. */
 const TOP = 5;
@@ -96,18 +97,21 @@ export function writeDetail(page: Page): Detail {
 }
 
 export function copiesDetail(page: Page): Detail {
-  const { overview, days, history, now } = page.model;
+  const { overview, days, history, now, firstCounted } = page.model;
   const copies = secondCopies(overview);
+  const { state, title, hint } = copying(page.model);
+  const late = isCounted(firstCounted, now) ? 'warn' : 'unknown';
   const line = (copy: BackupCopy): readonly [Child, ...Child[]] => {
     const last = lastWrite(history, copy.namespace);
     return [
       kitLink(page.name(copy.namespace), () => page.open(`app/${copy.namespace}`)),
-      marked(last > 0 && isFresh(last, now) ? 'ok' : 'warn', last === 0 ? '没有记录' : ago(last, now)),
+      marked(isFresh(last, now) ? 'ok' : late, last === 0 ? '没有记录' : ago(last, now)),
     ];
   };
   return {
     title: '第二副本',
     body: [
+      ...(title === undefined ? [] : [notice(state, title, hint ?? '')]),
       stackedDays(page, days.slice(-GRID_DAYS), new Set(copies.map((copy) => copy.namespace))),
       note('每个应用的备份都在 Dropbox 里再放一份；超过一天半没有新的就算晚了。'),
       rows(copies.map(line)),

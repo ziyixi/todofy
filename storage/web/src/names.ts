@@ -14,6 +14,7 @@ const APPS: Readonly<Record<string, string>> = {
   links: '短链接',
   'mail-hero': '邮件收取',
   mailsort: '邮件分拣',
+  money: '钱的流向',
   newsletter: '每日简报',
   'personal-mcp': '个人 MCP',
   'private-backup': '私有应用',
