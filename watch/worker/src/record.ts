@@ -372,7 +372,7 @@ export function confirmIn(
  */
 function repeatsLast(c: Checked, reason: ChangeRow['small_reason']): boolean {
   if (reason !== 'SELF_CHANGING') return false;
-  const [last] = c.deps.store.changes(c.row.id, 'suppressed', null, 1);
+  const [last] = c.deps.store.changes({ watchId: c.row.id, states: ['suppressed'], limit: 1 });
   if (last?.small_reason !== reason || c.at.now - last.detect_time >= DAY) return false;
   c.deps.store.updateChange(last.id, { repeats: last.repeats + 1, resolve_time: c.at.now });
   return true;

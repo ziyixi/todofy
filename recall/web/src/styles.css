@@ -442,7 +442,8 @@ kbd {
 
 /* The query's words in a title, a snippet or the reader. */
 mark {
-  border-radius: 2px;
+  padding: 0 1px;
+  border-radius: 3px;
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
@@ -792,22 +793,70 @@ button.fold {
 
 /* ---- 搜索 (views/search.ts) ---------------------------------------------------------------------------------------- */
 
+/* One card: the box over its conditions. The ring is the card's, so the box draws none of its own. */
+.search-top {
+  padding: 0;
+  transition: box-shadow 0.15s;
+}
+
+.search-top:has(.search-box :focus-visible) {
+  border-color: var(--accent);
+  box-shadow: var(--pc-ring);
+}
+
+.search-box > .pc-field {
+  --pc-icon: 19px;
+  gap: 12px;
+  min-height: 54px;
+  padding: 0 18px;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  font-size: var(--pc-text-l);
+}
+
+/* The browser's own ✕, quieter. */
+.search-top input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.search-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-height: 48px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--pc-line);
+}
+
 /* The filter chips, and the popover under them: under its chip on a wide screen, a full-width panel on a phone. */
 .filters-wrap {
   position: relative;
+  flex: 1 1 auto;
 }
 
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
 button.filter {
-  min-height: 44px;
-  padding: 0 14px;
+  min-height: 32px;
+  padding: 0 13px;
+  border-color: var(--pc-border);
   border-radius: 999px;
-  color: var(--muted);
+  background: none;
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-s);
+}
+
+button.filter:hover,
+button.filter[aria-expanded='true'] {
+  background: var(--sunken);
 }
 
 .filter.set {
@@ -825,21 +874,34 @@ button.filter {
 }
 
 .filter.set button {
-  min-height: 44px;
+  min-height: 32px;
   border: 0;
   border-radius: 999px;
   background: none;
   color: var(--accent);
+  font-size: var(--pc-text-s);
   font-weight: 600;
 }
 
 .filter.set .filter-value {
-  padding: 0 4px 0 14px;
+  padding: 0 2px 0 13px;
 }
 
 .filter.set .filter-clear {
-  min-width: 44px;
+  min-width: 32px;
   padding: 0;
+}
+
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  button.filter,
+  .filter.set button {
+    min-height: 44px;
+  }
+
+  .filter.set .filter-clear {
+    min-width: 44px;
+  }
 }
 
 .popover {
@@ -881,7 +943,7 @@ button.filter {
   gap: var(--space-2);
 }
 
-/* The results, and beside them on a wide screen the sites read longest; the settings' cards in two columns. */
+/* The results, and beside them on a wide screen their charts; the settings' cards in two columns. */
 .search-board,
 .settings-board {
   display: grid;
@@ -890,32 +952,65 @@ button.filter {
   align-items: start;
 }
 
+.search-charts {
+  display: grid;
+  gap: var(--space-3);
+}
+
 @media (min-width: 960px) {
   .settings-board {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .search-board:has(> .search-sites:not(:empty)) {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  .search-board:has(> .search-charts:not(:empty)) {
+    grid-template-columns: minmax(0, 1fr) 372px;
+  }
+
+  /* The charts stay beside a long list, under the app's bar. */
+  .search-charts {
+    position: sticky;
+    top: 5rem;
   }
 }
 
-.results-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+.found-count {
+  margin: var(--space-1) 2px calc(-1 * var(--space-1));
+  color: var(--muted);
+  font-size: var(--pc-text-s);
+  line-height: 1.25rem;
+}
+
+.found-count > b {
+  margin-right: 2px;
+  color: var(--ink);
+  font-size: var(--pc-text-m);
+}
+
+.found {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--pc-radius-l);
+  background: var(--surface);
+}
+
+/* A day's line over its results. */
+.found h2 {
+  margin: 0;
+  padding: 7px 18px;
+  background: var(--pc-surface-2);
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-xs);
+  font-weight: 650;
+}
+
+.found section + section {
+  border-top: 1px solid var(--pc-line);
 }
 
 .results {
   margin: 0;
   padding: 0;
-  overflow: hidden;
   list-style: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
 }
 
 .result {
@@ -924,39 +1019,59 @@ button.filter {
 }
 
 .result + .result {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--pc-line);
 }
 
-/* A result: one link of one column, so a long title or URL is cut with … and never widens the page. */
+/* A result: one link, its badge, its words and at the right how it was read. A long title or address is cut with …. */
 a.result-link {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  padding: 12px var(--space-3);
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 0 14px;
+  padding: 13px 18px;
   color: inherit;
   text-decoration: none;
 }
 
 a.result-link:hover {
-  background: var(--sunken);
+  background: var(--pc-surface-2);
 }
 
 a.result-link:focus-visible {
   outline-offset: -2px;
 }
 
+.result-link > .badge {
+  width: 34px;
+  height: 34px;
+  margin-top: 2px;
+  border-radius: 10px;
+  font-size: var(--pc-text-m);
+}
+
+.result-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 1px;
+}
+
 .result-title {
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.result-meta {
+.result-link:hover .result-title {
+  color: var(--accent);
+}
+
+.result-url {
   overflow: hidden;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--pc-text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -965,19 +1080,85 @@ a.result-link:focus-visible {
 .snippet {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 14px;
+  margin-top: 4px;
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-s);
+  line-height: 1.55;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
 
-.result-url {
-  overflow: hidden;
+.result-side {
+  display: grid;
+  align-content: center;
+  justify-items: end;
+  gap: 2px;
+  min-width: 104px;
   color: var(--muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
+  font-size: var(--pc-text-xs);
   white-space: nowrap;
+}
+
+.result-when {
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-s);
+}
+
+.result-bar {
+  width: 72px;
+  height: 4px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--pc-track);
+}
+
+.result-bar > i {
+  display: block;
+  width: var(--fill);
+  height: 100%;
+  border-radius: 9px;
+  background: var(--accent);
+}
+
+/* On a phone the figures stand in one line under the words. */
+@media (max-width: 640px) {
+  .search-box > .pc-field {
+    padding: 0 14px;
+  }
+
+  .search-tools {
+    padding: 8px 12px;
+  }
+
+  a.result-link {
+    padding: 12px 14px;
+    gap: 6px 12px;
+  }
+
+  .result-side {
+    display: flex;
+    grid-column: 2;
+    align-items: center;
+    justify-self: start;
+    gap: 10px;
+  }
+
+  .result-when {
+    font-size: inherit;
+  }
+
+  .result-bar {
+    width: 48px;
+    margin-top: 0;
+  }
+}
+
+.found-tail {
+  display: grid;
+  gap: var(--space-2);
 }
 
 button.more-results {

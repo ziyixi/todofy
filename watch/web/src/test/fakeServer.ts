@@ -2,7 +2,7 @@
  * An in-memory stand-in for the Worker's owner API (proto/watch/ui/v1), served by the same shared transcoder the Worker
  * uses, so every request is routed, decoded strictly and answered in the wire JSON profile as in production. Faithful
  * where the UI depends on it: etags (ETAG_MISMATCH with the watch), update masks, CSRF on mutations, AIP-155 replays of
- * CreateWatch (logged under the collection without a watch_id, as the Worker does), the inbox and drawer filters,
+ * CreateWatch (logged under the collection without a watch_id, as the Worker does), the state filter and time range of the changes,
  * acknowledge, and a scripted preview. Every request must be a same-origin /api path. `loseNextResponse` commits the
  * next matching request and then fails its fetch, as a dropped connection would.
  */
@@ -10,7 +10,7 @@ import { expect, vi } from 'vitest';
 import { updatePaths } from '@ziyixi/proto/field-mask';
 import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { clone, create, type MessageInitShape } from '@ziyixi/proto/protobuf';
-import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { EmptySchema, timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, errorDetail, RpcError } from '@ziyixi/proto/rpc-status';
 import { ActivitySchema, type Activity } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { Change_State, ChangeSchema, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
@@ -94,6 +94,14 @@ export function change(watchId: string, id: string, init: MessageInitShape<typeo
     ...init,
   });
 }
+
+const CHANGE_FILTERS: Readonly<Record<string, Change_State>> = {
+  NEW: Change_State.CONFIRMED,
+  CONFIRMED: Change_State.CONFIRMED,
+  PENDING_CONFIRMATION: Change_State.PENDING_CONFIRMATION,
+  SUPPRESSED: Change_State.SUPPRESSED,
+  ACKNOWLEDGED: Change_State.ACKNOWLEDGED,
+};
 
 export class FakeServer {
   readonly calls: Call[] = [];
@@ -225,22 +233,17 @@ export class FakeServer {
       getChange: (request) =>
         Promise.resolve(server.changes.find((item) => item.name === request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND')),
       listChanges: (request) => {
-        const state = /state\s*=\s*(\w+)/.exec(request.filter)?.[1];
-        const wanted =
-          state === 'NEW' || state === 'CONFIRMED'
-            ? Change_State.CONFIRMED
-            : state === 'SUPPRESSED'
-              ? Change_State.SUPPRESSED
-              : state === 'ACKNOWLEDGED'
-                ? Change_State.ACKNOWLEDGED
-                : state === 'PENDING_CONFIRMATION'
-                  ? Change_State.PENDING_CONFIRMATION
-                  : null;
-        const items = server.changes.filter(
-          (item) =>
-            (request.parent === 'watches/-' || item.name.startsWith(`${request.parent}/`)) &&
-            (wanted === null || item.state === wanted),
-        );
+        const [, operator, state = ''] = /^state\s*(!?=)\s*(\w+)$/.exec(request.filter) ?? [];
+        const wanted = CHANGE_FILTERS[state];
+        const items = server.changes.filter(({ name, state: is, detectTime }) => {
+          const at = detectTime === undefined ? 0 : timestampMs(detectTime);
+          return (
+            (request.parent === 'watches/-' || name.startsWith(`${request.parent}/`)) &&
+            (wanted === undefined || (operator === '=' ? is === wanted : is !== wanted)) &&
+            (request.startTime === undefined || at >= timestampMs(request.startTime)) &&
+            (request.endTime === undefined || at < timestampMs(request.endTime))
+          );
+        });
         const from = Number(request.pageToken);
         const next = from + (request.pageSize || items.length);
         return Promise.resolve(

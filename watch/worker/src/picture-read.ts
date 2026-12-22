@@ -98,7 +98,7 @@ export function unlessSelfChanging(
   now: number,
 ): Evaluation {
   if (!evaluation.fired || !readsPicture(config)) return evaluation;
-  const [last] = store.changes(row.id, 'suppressed', null, 1);
+  const [last] = store.changes({ watchId: row.id, states: ['suppressed'], limit: 1 });
   if (last?.small_reason !== 'SELF_CHANGING' || now - last.detect_time >= DAY) return evaluation;
   return { ...evaluation, fired: false, reason: 'SELF_CHANGING', summary: SELF_CHANGING_PICTURE };
 }

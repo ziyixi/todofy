@@ -23,11 +23,14 @@ import {
   FocusSpanSchema,
   PageSchema,
   SearchResultSchema,
+  SearchSummarySchema,
   SiteSchema,
   TextSegmentSchema,
   VisitSchema,
   type Document,
   type Page,
+  type SearchResult,
+  type SearchSummary,
   type Site,
   type Visit,
 } from '@ziyixi/proto/recall/ui/v1/page_pb';
@@ -79,6 +82,21 @@ export function pageId(name: string): string {
     .join('')
     .padEnd(32, '0')
     .slice(0, 32);
+}
+
+/** The results by site, the most first (the Worker also puts the sites past the seventh together). */
+function summaryOf(results: readonly SearchResult[]): SearchSummary {
+  const sites = [...new Set(results.map((result) => result.site))].map((name) => {
+    const own = results.filter((result) => result.site === name);
+    return {
+      site: name,
+      resultCount: own.length,
+      focusSeconds: own.reduce((sum, result) => sum + result.focusSeconds, 0),
+      lastVisitTimes: own.flatMap((result) => result.lastVisitTime ?? []),
+    };
+  });
+  sites.sort((a, b) => b.resultCount - a.resultCount || b.focusSeconds - a.focusSeconds);
+  return create(SearchSummarySchema, { resultCount: results.length, sites });
 }
 
 let uuids = 0;
@@ -325,9 +343,15 @@ export class FakeServer {
           ];
         });
         rows.sort((a, b) => b.last - a.last);
-        const { items, next } = slice(rows.map((row) => row.result).slice(0, 200), 10, request.pageToken);
+        const found = rows.map((row) => row.result).slice(0, 200);
+        const { items, next } = slice(found, 10, request.pageToken);
         return Promise.resolve(
-          create(SearchPagesResponseSchema, { results: items, nextPageToken: next, candidatesCapped: this.capped }),
+          create(SearchPagesResponseSchema, {
+            results: items,
+            nextPageToken: next,
+            candidatesCapped: this.capped,
+            ...(request.pageToken === '' ? { summary: summaryOf(found) } : {}),
+          }),
         );
       },
       getVisit: (request) => Promise.resolve(this.visits.find((item) => item.name === request.name) ?? notFound()),

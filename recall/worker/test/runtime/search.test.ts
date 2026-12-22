@@ -201,6 +201,11 @@ describe('search', () => {
     const third = await h.api.searchPages({ pageSize: 2, pageToken: second.nextPageToken });
     expect([...titles(first), ...titles(second), ...titles(third)]).toEqual(titles(await h.api.searchPages({})));
     expect(third.nextPageToken).toBe('');
+    // The first page alone also counts every result, by site.
+    expect(first.summary?.resultCount).toBe(SEEDS.length);
+    expect(first.summary?.sites[0]).toMatchObject({ site: 'other.example.net', resultCount: 1, focusSeconds: 3600 });
+    expect(first.summary?.sites[0]?.lastVisitTimes).toEqual([ts(DAY0 + 30 * MINUTE)]);
+    expect(second.summary).toBeUndefined();
     expect(reasonOf(await rejection(h.api.searchPages({ query: 'alarm', pageToken: first.nextPageToken })))).toBe(
       'BAD_REQUEST',
     );

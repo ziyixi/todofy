@@ -297,6 +297,16 @@ export interface WatchRow {
   evidence_after?: string;
 }
 
+/** Which changes to read, newest first; what is left out does not narrow them. */
+export interface ChangeQuery {
+  readonly watchId?: string | undefined;
+  readonly states?: readonly ChangeStateName[] | undefined;
+  /** IDs in [from, before): an ID starts with its time (ids.ts changeIdAt). */
+  readonly from?: string | undefined;
+  readonly before?: string | undefined;
+  readonly limit: number;
+}
+
 export interface ChangeRow {
   id: string;
   watch_id: string;
@@ -657,26 +667,22 @@ export class Store extends MeteredStore {
     return count;
   }
 
-  /** A page of changes, newest first: of one watch (or all with null), in one state (or all), before `before`. */
-  changes(watchId: string | null, state: ChangeStateName | null, before: string | null, limit: number): ChangeRow[] {
-    const where: string[] = [];
-    const params: Value[] = [];
-    if (watchId !== null) {
-      where.push('watch_id = ?');
-      params.push(watchId);
-    }
-    if (state !== null) {
-      where.push('state = ?');
-      params.push(state);
-    }
-    if (before !== null) {
-      where.push('id < ?');
-      params.push(before);
-    }
-    const clause = where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`;
+  /** A page of changes, newest first. */
+  changes({ watchId, states, from, before, limit }: ChangeQuery): ChangeRow[] {
+    // Several states are read on the walk by ID (the `+` keeps the index by state out of it): newest first without
+    // sorting, and no further than the page's last row.
+    const place = states === undefined ? '' : states.map(() => '?').join(', ');
+    const bounds: readonly (readonly [sql: string, values: readonly Value[] | undefined])[] = [
+      ['watch_id = ?', watchId === undefined ? undefined : [watchId]],
+      [states?.length === 1 ? 'state = ?' : `+state IN (${place})`, states],
+      ['id >= ?', from === undefined ? undefined : [from]],
+      ['id < ?', before === undefined ? undefined : [before]],
+    ];
+    const used = bounds.filter(([, values]) => values !== undefined);
+    const clause = used.length === 0 ? '' : `WHERE ${used.map(([sql]) => sql).join(' AND ')}`;
     return this.all<ChangeRow & Record<string, SqlStorageValue>>(
       `SELECT * FROM changes ${clause} ORDER BY id DESC LIMIT ?`,
-      ...params,
+      ...used.flatMap(([, values]) => values ?? []),
       limit,
     );
   }

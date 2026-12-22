@@ -3,7 +3,8 @@
  * hints, with nothing searched while one does not parse), Enter, Backspace and the box's own ✕; each chip's popover
  * (presets of the last n days, custom ranges and a single day, the site picker with a typed domain first and the
  * server's prefix filter, Escape and a click outside) and where the focus goes; the URL holding the state; results with
- * marked titles, snippets and their figures; 加载更多, the count and the focus; the caps' lines; no results with a drop
+ * marked titles, snippets and their figures, by day when the newest stand first; the charts of when and where, each a
+ * click from narrowing the search; 加载更多, the count and the focus; the caps' lines; no results with a drop
  * button per chip and the index's reach; the retention window's coverage line; a lone Chinese character, alone or beside other terms; the day's read budget;
  * the sort; the keyboard; back from a page showing the results as they were.
  */
@@ -64,6 +65,8 @@ const chips = (root: HTMLElement) =>
   [...root.querySelectorAll('.filters > *')].map((node) =>
     node.classList.contains('set') ? `[${node.querySelector('.filter-value')?.textContent ?? ''}]` : node.textContent,
   );
+const countLine = (root: HTMLElement) => root.querySelector('.found-count')?.textContent;
+const sortOf = (root: HTMLElement) => root.querySelector<HTMLElement>('.search-tools > .pc-seg');
 const lastSearch = (fake: FakeServer) =>
   fake.searches('/api/v1/pages:search').pop()?.searchParams ?? new URLSearchParams();
 
@@ -78,8 +81,12 @@ describe('before anything is typed', () => {
     const fake = server();
     const root = await open(fake, '/search');
     expect(lastSearch(fake).get('page_type')).toBe('read');
-    expect(root.querySelector('.results-line .meta')?.textContent).toBe('最近读过');
-    expect(root.querySelector<HTMLElement>('.results-line .pc-seg')?.hidden).toBe(true);
+    expect(countLine(root)).toBe('最近读过 2 页');
+    expect(sortOf(root)?.hidden).toBe(true);
+    expect([...root.querySelectorAll('.found h2')].map((node) => node.textContent)).toEqual([
+      '10月9日 周五',
+      '10月8日 周四',
+    ]);
     expect(titles(root)).toEqual(['Durable alarm retries', '持久对象指南']);
     expect(chips(root)).toEqual(['时间 ▾', '网站 ▾', '类型 ▾', '停留 ▾']);
   });
@@ -133,7 +140,7 @@ describe('the box', () => {
   it('keeps the results of one site picked on the chart beside them', async () => {
     const fake = server();
     const root = await open(fake, '/search');
-    const row = root.querySelector<HTMLButtonElement>('.search-sites .pc-chart-rows button');
+    const row = root.querySelector<HTMLButtonElement>('.search-charts .pc-chart-rows button');
     expect(row?.textContent).toContain('docs.example');
     row?.click();
     await settled();
@@ -205,7 +212,7 @@ describe('the box', () => {
     await settled();
     expect(box(root).value).toBe('');
     expect(window.location.search).toBe('');
-    expect(root.querySelector('.results-line .meta')?.textContent).toBe('最近读过');
+    expect(countLine(root)).toBe('最近读过 2 页');
   });
 
   it("searches again when the box's own ✕ empties it", async () => {
@@ -219,9 +226,8 @@ describe('the box', () => {
   });
 });
 
-/** The picker's reads of the sites (the chart beside the results reads the first ten). */
-const pickerReads = (fake: FakeServer) =>
-  fake.searches('/api/v1/sites').filter((url) => url.searchParams.get('page_size') !== '10');
+/** The picker's reads of the sites. */
+const pickerReads = (fake: FakeServer) => fake.searches('/api/v1/sites');
 
 describe('the chips', () => {
   it('sets a time preset of the last n days, today included, and gives the focus back to the chip', async () => {
@@ -441,7 +447,7 @@ describe('the URL', () => {
       min_focus_seconds: '120',
       sort_order: 'recent',
     });
-    expect(root.querySelector('.results-line [aria-pressed="true"]')?.textContent).toBe('最新');
+    expect(sortOf(root)?.querySelector('[aria-pressed="true"]')?.textContent).toBe('最新');
   });
 });
 
@@ -449,14 +455,17 @@ describe('results', () => {
   it('shows each result’s title and snippet with the words marked, its site, date, focus and visits', async () => {
     const root = await open(server(), '/search');
     await submit(root, 'durable');
-    expect(root.querySelector('.results-line .meta')?.textContent).toBe('2 个结果');
+    expect(countLine(root)).toBe('2 个结果');
     const [pr, plain] = [...root.querySelectorAll('.result')];
     expect(pr?.querySelector('.result-title mark')?.textContent).toBe('Durable');
-    expect(pr?.querySelector('.result-meta')?.textContent).toBe('github.com · 今天 13:30 · 停留 10 分 · 3 次');
+    expect(pr?.querySelector('.badge')?.textContent).toBe('G');
+    expect(pr?.querySelector('.result-url')?.textContent).toBe('github.com/example/repo/pull/7');
+    expect(pr?.querySelector('.result-side')?.textContent).toBe('今天 13:30看了 10 分 · 3 次');
     expect(pr?.querySelector('.snippet mark')?.textContent).toBe('durable');
-    // Without a snippet, the URL in small mono.
-    expect(plain?.querySelector('.result-url.mono')?.textContent).toBe('https://news.example/plain');
-    expect(plain?.querySelector('.result-meta')?.textContent).toBe('news.example · 10月7日 · 停留 20 秒 · 3 次');
+    expect(plain?.querySelector('.snippet')).toBeNull();
+    expect(plain?.querySelector('.result-side')?.textContent).toBe('10月7日看了 20 秒 · 3 次');
+    // The best first: one run, not by day.
+    expect(root.querySelector('.found h2')).toBeNull();
     const link = pr?.querySelector<HTMLAnchorElement>('a.result-link');
     expect(link?.getAttribute('href')).toBe(`/pages/${pageId('pr')}?q=durable`);
     link?.click();
@@ -467,7 +476,7 @@ describe('results', () => {
   it('offers 相关 · 最新 with words only', async () => {
     const fake = server();
     const root = await open(fake, '/search?q=durable');
-    const sort = root.querySelector('.results-line .pc-seg');
+    const sort = sortOf(root);
     expect(
       [...(sort?.querySelectorAll('button') ?? [])].map((node) => [
         node.textContent,
@@ -487,21 +496,21 @@ describe('results', () => {
     expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('adds the next ten with 加载更多 and gives the exact count on the last page', async () => {
+  it('adds the next ten with 加载更多, the count being that of all of them from the first', async () => {
     const fake = server();
     fake.pages = Array.from({ length: 15 }, (_, i) =>
       page(`p${String(i)}`, { title: `durable ${String(i)}`, lastVisitTime: timestampFromMs(NOW - i * HOUR) }),
     );
     const root = await open(fake, '/search?q=durable');
     expect(root.querySelectorAll('.result').length).toBe(10);
-    expect(root.querySelector('.results-line .meta')?.textContent).toBe('10+ 个结果');
+    expect(countLine(root)).toBe('15 个结果');
     const more = buttonNamed(root, '加载更多');
     more.click();
     // A second click before the answer asks for nothing more.
     more.click();
     await settled();
     expect(root.querySelectorAll('.result').length).toBe(15);
-    expect(root.querySelector('.results-line .meta')?.textContent).toBe('15 个结果');
+    expect(countLine(root)).toBe('15 个结果');
     expect(() => buttonNamed(root, '加载更多')).toThrow();
     // The focus goes to the first result it added.
     expect(document.activeElement).toBe(root.querySelectorAll('.result-link')[10]);
@@ -524,7 +533,7 @@ describe('results', () => {
     await settled();
     expect(window.location.pathname).toBe('/search');
     expect(root.querySelectorAll('.result').length).toBe(15);
-    expect(root.querySelector('.results-line .meta')?.textContent).toBe('15 个结果');
+    expect(countLine(root)).toBe('15 个结果');
     expect(fake.searches('/api/v1/pages:search').length).toBe(searches);
   });
 
@@ -573,18 +582,53 @@ describe('results', () => {
     expect(root.querySelector('.coverage')).toBeNull();
   });
 
-  it('moves between results with ↓ ↑ and j k, from and back to the box', async () => {
+  it('moves between results with ↓ ↑, from and back to the box; a letter is only a letter', async () => {
     const root = await open(server(), '/search?q=durable');
     const links = [...root.querySelectorAll<HTMLAnchorElement>('.result-link')];
     box(root).focus();
     press('ArrowDown');
     expect(document.activeElement).toBe(links[0]);
-    press('j');
+    press('ArrowDown');
+    expect(document.activeElement).toBe(links[1]);
+    press('ArrowDown');
     expect(document.activeElement).toBe(links[1]);
     press('j');
-    expect(document.activeElement).toBe(links[1]);
     press('k');
+    expect(document.activeElement).toBe(links[1]);
+    press('ArrowUp');
     press('ArrowUp');
     expect(document.activeElement).toBe(box(root));
+  });
+});
+
+describe('the charts beside the results', () => {
+  const panels = (root: HTMLElement) =>
+    [...root.querySelectorAll('.search-charts .pc-panel-title')].map((node) => node.textContent);
+
+  it('narrow the search to the time of a picked column, and give it back with the chip', async () => {
+    const fake = server();
+    const root = await open(fake, '/search?q=durable');
+    expect(panels(root)).toEqual(['什么时候看的', '在哪些网站']);
+    // Three days since the oldest result; the first column is 7 October.
+    const column = root.querySelector('.search-charts svg [role="button"]');
+    column?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settled();
+    expect(chips(root)[0]).toBe('[10月7日]');
+    expect(titles(root)).toEqual(['A durable headline']);
+    buttonNamed(root, '去掉 时间').click();
+    await settled();
+    expect(titles(root)).toEqual(['Durable alarm retries', 'A durable headline']);
+  });
+
+  it('go when a search finds nothing, and come back with the results of back', async () => {
+    const root = await open(server(), '/search?q=durable');
+    root.querySelector<HTMLAnchorElement>('.result-link')?.click();
+    await settled();
+    window.history.back();
+    await settled();
+    await settled();
+    expect(panels(root)).toEqual(['什么时候看的', '在哪些网站']);
+    await submit(root, 'nothing like it');
+    expect(panels(root)).toEqual([]);
   });
 });

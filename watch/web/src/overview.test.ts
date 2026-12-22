@@ -116,14 +116,18 @@ it('opens a page on the day picked, in one window that a pick inside changes', a
   expect(dialogs()).toHaveLength(0);
 });
 
-it('reading a change in the window reads the lists again', async () => {
-  const root = await mount(server(), '/?watch=kettle');
+it('a change shown in a window is read, and the latest changes say so', async () => {
+  const fake = server();
+  const root = await mount(fake, '/');
+  root.querySelector<HTMLButtonElement>('.pc-panel[aria-label="最近的变化"] .pc-chart-rows button')?.click();
   const [window] = dialogs();
   if (window === undefined) throw new Error('no window');
+  // One change, and the way to the rest of its day.
+  expect(window.querySelectorAll('article.change')).toHaveLength(1);
+  await until(() => root.querySelectorAll('.overview .unread').length === 0);
+  expect(fake.mutations(':acknowledge')).toHaveLength(1);
+  button(window, '这天一共 2 处').click();
   await until(() => window.querySelectorAll('article.change').length === 2);
-  button(window, '已读').click();
-  await until(() => (root.textContent ?? '').includes('没有新变化'));
-  expect(root.querySelectorAll('.overview .unread')).toHaveLength(0);
   expect(dialogs()).toHaveLength(1);
 });
 
@@ -153,12 +157,34 @@ it('a day over all pages, and one way of reading', async () => {
   expect(window?.textContent).toContain('这样读取的 3 个页面');
 });
 
-it('still lists the changes when the charts cannot be read', async () => {
+it('leads to every change when the charts cannot be read, and that list stands without its chart', async () => {
   const fake = server();
   fake.activity = null;
   const root = await mount(fake, '/');
-  expect(root.querySelectorAll('article.change')).toHaveLength(1);
   expect(root.querySelector('.overview')).toBeNull();
+  button(root, '看全部变化').click();
+  await until(() => root.querySelectorAll('.pc-record').length === 2);
+  expect(root.querySelector('.pc-panel[aria-label="每天的变化"]')).toBeNull();
+  // A change still opens, on its page's own page.
+  root.querySelector<HTMLButtonElement>('button.pc-record')?.click();
+  await until(() => window.location.pathname === '/watches/kettle');
+});
+
+it('chooses the time of the changes over their chart', async () => {
+  const root = await mount(server(), '/');
+  button(root, '全部变化').click();
+  await until(() => root.querySelector('.pc-range-note')?.textContent?.includes('处变化') === true);
+  expect(window.location.search).toBe('?range=7d');
+  expect(root.querySelector('.pc-range-note')?.textContent).toContain('4 处变化，1 处被过滤');
+  // One column of the week: that day alone.
+  press(mark(root, '9/30'));
+  await until(() => root.querySelectorAll('.pc-record').length === 1);
+  expect(window.location.search).toBe('?range=2026-09-30_2026-09-30');
+  expect(root.querySelector('.pc-record')?.textContent).toContain('Watch news');
+  button(root, '28 天').click();
+  await until(() => root.querySelectorAll('.pc-record').length === 2);
+  button(root, '回到图表').click();
+  await until(() => root.querySelector('.overview') !== null);
 });
 
 it('gives each watch its days in the list, and a day opens its window', async () => {
@@ -171,14 +197,16 @@ it('gives each watch its days in the list, and a day opens its window', async ()
   expect(window?.textContent).toContain('10/1 的变化');
 });
 
-it('counts the checks a day on the health page, which stands without them too', async () => {
+it('counts the checks a day on the health page, and says what cannot be read without them too', async () => {
   const fake = server();
   let root = await mount(fake, '/status');
   expect(root.querySelector('.pc-panel[aria-label="每天检查多少次"]')?.textContent).toContain('从 10/1 开始记录');
   fake.activity = null;
   root = await mount(fake, '/status');
   expect(root.querySelector('.pc-panel[aria-label="每天检查多少次"]')).toBeNull();
-  expect(root.textContent).toContain('失效（连续 3 次失败）（1）');
+  expect(root.querySelector('.pc-panel[aria-label="现在读不到的页面"]')?.textContent).toContain(
+    '网页太慢，没等到它打开完',
+  );
   root = await mount(fake, '/watches');
   expect(root.querySelectorAll('article.watch')).toHaveLength(3);
 });
