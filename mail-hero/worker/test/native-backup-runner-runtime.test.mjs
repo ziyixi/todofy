@@ -246,8 +246,8 @@ test('quota audit: bounded SQLite rows and per-Alarm calls for ordinary snapshot
       }
       assert.equal((await (await h.bucket('BACKUP_STORE')).list({ prefix: 'native-work/' })).objects.length, 0);
       assert.ok(metrics.rows_written + metrics.alarm_writes < (count === 100 ? 200 : 400));
-      // Workers Free: an invocation may make 1,000 subrequests to Cloudflare services (R2 calls and D1 queries), at most
-      // 50 of them D1 queries. A backup tick spends at most 400 of them, and the Alarm a few of its own.
+      // This app's own bounds for one invocation: at most 50 D1 queries, and at most 400 calls (R2 and D1) for a backup
+      // tick beside the few of the Alarm's own.
       assert.ok(metrics.max_alarm_d1_calls <= 50);
       assert.ok(metrics.max_alarm_r2_calls + metrics.max_alarm_d1_calls <= 450);
       t.diagnostic(

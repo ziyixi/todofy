@@ -654,8 +654,8 @@ async function repairPhase(env: Env, deferral?: OpsDeferral): Promise<Maintenanc
   ).run();
   return { jobs, continueSoon: true, nextDelayMS: 1000 };
 }
-/** Three separate Alarm invocations keep each pass within Free D1's query
- * budget. The short phase handoff is durable; alerts are evaluated every 10 minutes. */
+/** Three separate Alarm invocations keep each pass within the 50 D1 queries this
+ * app allows one. The short phase handoff is durable; alerts are evaluated every 10 minutes. */
 export async function runMaintenance(env: Env, deferral?: OpsDeferral): Promise<MaintenancePass> {
   if (env.MAINTENANCE_MODE === 'true') return { jobs: [], continueSoon: false };
   const phase =
