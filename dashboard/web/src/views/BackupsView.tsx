@@ -22,7 +22,7 @@ interface Row {
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** The axis reaches back to the oldest backup shown, within these. */
-const REACH = [3 * DAY_MS, 14 * DAY_MS] as const;
+const REACH = [DAY_MS, 14 * DAY_MS] as const;
 
 const BAND: Readonly<Record<Tone, Colour>> = {
   ok: 'ok-soft',
@@ -216,7 +216,7 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
             name: '过旧或失败',
             value: attention.length === 0 ? '没有' : attention.map(({ entry }) => entry.name).join('、'),
           },
-          ...unlisted.map(({ why, names }) => ({ name: why, value: names.join('、') })),
+          ...unlisted.map(({ why, names }) => ({ name: why, value: `${String(names.length)} 个` })),
         ]}
       />
       <Board>
@@ -247,6 +247,11 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
           total={shown.length}
         />
       </Board>
+      {unlisted.length === 0 ? null : (
+        <p className="small muted">
+          没有画在上面的：{unlisted.map(({ why, names }) => `${why} ${names.join('、')}`).join('；')}。
+        </p>
+      )}
       {row === undefined ? null : <BackupWindow row={row} now={now} onClose={() => setPicked(null)} />}
     </div>
   );
