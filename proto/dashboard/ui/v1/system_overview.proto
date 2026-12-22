@@ -1,0 +1,248 @@
+// 总览, the state of the whole system (dashboard/docs/design.md "The overview"): how each monitored entry stood at every
+// half hour of the last two weeks (status-days.ts, and before it was recorded the inbox's items), and how much went
+// through each app (system-map.ts), from what the tick stored. It calls nothing.
+//
+// (-- api-linter: core::0142::time-field-type=disabled
+//     aip.dev/not-precedent: timestamps are strings, as in the other views. --)
+// (-- api-linter: core::0142::time-field-names=disabled
+//     aip.dev/not-precedent: the other views' names (generated_at, opened_at). --)
+// (-- api-linter: core::0140::prepositions=disabled
+//     aip.dev/not-precedent: the other views' names (last_at). --)
+// (-- api-linter: core::0216::state-field-output-only=disabled
+//     aip.dev/not-precedent: output messages, where REQUIRED means "always written"; OUTPUT_ONLY would let the
+//     wire profile omit a null. --)
+
+syntax = "proto3";
+
+package dashboard.ui.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "SystemOverviewProto";
+option java_package = "science.ziyixi.dashboard.ui.v1";
+option (common.wire.v1.formats) = {
+  name: "Timestamp"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z"
+  description: "RFC 3339 UTC with Z, optional milliseconds."
+};
+option (common.wire.v1.formats) = {
+  name: "Day"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+  description: "A UTC calendar day, YYYY-MM-DD."
+};
+option (common.wire.v1.formats) = {
+  name: "LevelRun"
+  pattern: "[ohwuc-]{0,1536}"
+  description: "One letter per half hour: ok, held, warning, unknown, critical, or - for none known."
+};
+option (common.wire.v1.formats) = {
+  name: "MapStopId"
+  pattern: "[a-z][a-z0-9-]{0,31}"
+  description: "A stop of the system map."
+};
+option (common.wire.v1.formats) = {
+  name: "SignalCode"
+  pattern: "[a-z][a-z0-9_]{0,63}"
+  description: "A signal code: never free text."
+};
+
+// The overview. A singleton (AIP-156), built by HomeState on each read.
+message SystemOverview {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/SystemOverview"
+    pattern: "systemOverview"
+    singular: "systemOverview"
+    plural: "systemOverviews"
+  };
+
+  // Always `systemOverview`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // When HomeState read it.
+  string generated_at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The start of the first half hour of every `levels`.
+  string starts_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Each monitored entry's last two weeks, in the registry's order.
+  repeated EntryHistory entries = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 40
+  ];
+  // The map's stops, column by column.
+  repeated MapStop stops = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 40
+  ];
+  // What flows between them.
+  repeated MapLink links = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 60
+  ];
+  // What every app stands on (the models, the files, the server), beside the map.
+  repeated MapStop base = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 8
+  ];
+  // The month's model cost so far, as Model Router estimates it; null before its first status.
+  ModelSpend spend = 8 [(google.api.field_behavior) = REQUIRED];
+}
+
+// An entry's last two weeks.
+message EntryHistory {
+  // The registry entry's id.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // One letter per half hour from `starts_at` to now.
+  string levels = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "LevelRun"
+  ];
+  // The conditions the inbox recorded in that time, newest first.
+  repeated Episode episodes = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 12
+  ];
+}
+
+// A condition of an entry: an inbox item.
+message Episode {
+  // The signal's code.
+  string code = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "SignalCode"
+  ];
+  // Whether it was critical.
+  bool critical = 2 [(google.api.field_behavior) = REQUIRED];
+  // When it opened.
+  string opened_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it was last seen; null while it lasts.
+  optional string last_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// A place on the map: an app's part of the work, or where its input comes from.
+message MapStop {
+  // Its id.
+  string id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "MapStopId"
+  ];
+  // Its name.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // The entry whose state it shows and which it opens; null for a source outside the system.
+  optional string entry = 3 [(google.api.field_behavior) = REQUIRED];
+  // Its column, 0 to 3; 0 in `base`.
+  int32 column = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Its row, from 0, in halves.
+  double row = 5 [(google.api.field_behavior) = REQUIRED];
+  // What went through it; null when nothing counts it.
+  Throughput throughput = 6 [(google.api.field_behavior) = REQUIRED];
+  // When it last did its work, for one that works once a day; null for any other.
+  optional string last_at = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// How much went through a stop or a link.
+message Throughput {
+  // What it counts, such as 封.
+  string unit = 1 [(google.api.field_behavior) = REQUIRED];
+  // The last 24 hours, or the current amount of a gauge.
+  double last_day = 2 [(google.api.field_behavior) = REQUIRED];
+  // The last seven UTC days, today so far included; the current amount of a gauge.
+  double last_week = 3 [(google.api.field_behavior) = REQUIRED];
+  // Complete UTC days recorded, oldest first, then today so far; none for a gauge.
+  repeated DayAmount days = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 31
+  ];
+  // The last 24 hours by clock hour, oldest first; none for a gauge or a counter that is a rolling sum.
+  repeated HourAmount hours = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 25
+  ];
+}
+
+// A UTC day's amount.
+message DayAmount {
+  // The day.
+  string day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // How much.
+  double value = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A clock hour's amount.
+message HourAmount {
+  // The start of the hour.
+  string starts_at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // How much.
+  double value = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What flows from one stop to another.
+message MapLink {
+  // The stop it leaves.
+  string source = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "MapStopId"
+  ];
+  // The stop it reaches.
+  string target = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "MapStopId"
+  ];
+  // The row it takes across a column between them; null when it needs none.
+  optional double via = 3 [(google.api.field_behavior) = REQUIRED];
+  // The last 24 hours; null when nothing counts it.
+  optional double last_day = 4 [(google.api.field_behavior) = REQUIRED];
+  // The last seven UTC days.
+  optional double last_week = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The month's estimated model cost.
+message ModelSpend {
+  // All providers, in US dollars.
+  double usd = 1 [(google.api.field_behavior) = REQUIRED];
+  // Per provider, the highest first.
+  repeated ProviderSpend providers = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 8
+  ];
+  // When Model Router said so.
+  string read_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+}
+
+// A provider's part of it.
+message ProviderSpend {
+  // The provider, such as `anthropic`.
+  string provider = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "SignalCode"
+  ];
+  // In US dollars.
+  double usd = 2 [(google.api.field_behavior) = REQUIRED];
+}

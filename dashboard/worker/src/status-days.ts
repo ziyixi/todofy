@@ -5,7 +5,9 @@
  *
  * A day holds, per entry, 48 letters (LEVEL_LETTERS; `-` for a slot no tick wrote), how many ticks each reason held, and
  * the highest value each of its status's daily counters reached (`dailyCounts`): what went through the app that day, up
- * to the day's last tick. Entries without a level of their own (link, unmonitored) are left out.
+ * to the day's last tick. The counters the system map draws (system-map.ts tracedCounters) also keep their value at
+ * every slot, so that a rolling 24 hours and each hour's part can be told. Entries without a level of their own (link,
+ * unmonitored) are left out.
  */
 import { LEVEL_RANK, type EntryState, type RollupLevel } from './api-types.ts';
 import type { StatusDoc } from './docs.ts';
@@ -14,7 +16,7 @@ import { DAY_MS, MINUTE_MS, startOfUtcDay, utcDay } from './time.ts';
 
 /** Days kept. */
 export const STATUS_DAYS_KEPT = 90;
-const SLOT_MS = 30 * MINUTE_MS;
+export const SLOT_MS = 30 * MINUTE_MS;
 export const SLOTS_PER_DAY = DAY_MS / SLOT_MS;
 /** An entry's distinct reasons kept per day; later ones count as `other`. */
 export const REASONS_MAX = 6;
@@ -54,6 +56,8 @@ export interface EntryDay {
   readonly reasons: Readonly<Record<string, number>>;
   /** The day's highest value per daily counter; absent before the first status read that day. */
   readonly counts?: Readonly<Record<string, number>>;
+  /** A traced counter's value at each slot up to the last one written; null for a slot without one. */
+  readonly ticks?: Readonly<Record<string, readonly (number | null)[]>>;
 }
 
 /** One stored day: its entries by id. */
@@ -91,14 +95,37 @@ export function withCounts(before: EntryDay, counts: Readonly<Record<string, num
   return { ...before, counts: highest };
 }
 
+/** The entry's day with the `traced` ones of the counters a tick read, each at its slot. */
+export function withTraces(
+  before: EntryDay,
+  slot: number,
+  counts: Readonly<Record<string, number>>,
+  traced: ReadonlySet<string>,
+): EntryDay {
+  const ticks = { ...before.ticks };
+  for (const [name, value] of Object.entries(counts)) {
+    if (!traced.has(name)) continue;
+    const values = [...(ticks[name] ?? [])];
+    while (values.length < slot) values.push(null);
+    values[slot] = value;
+    ticks[name] = values;
+  }
+  return Object.keys(ticks).length === 0 ? before : { ...before, ticks };
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
 /** HomeState's reader and writer of `status_days`. */
 export class StatusDays {
   private readonly sql: SqlStorage;
   private readonly readRows: ReadRows;
+  /** The counters kept slot by slot, by entry. */
+  private readonly traced: Readonly<Record<string, ReadonlySet<string>>>;
 
-  constructor(sql: SqlStorage, readRows: ReadRows) {
+  constructor(sql: SqlStorage, readRows: ReadRows, traced: Readonly<Record<string, ReadonlySet<string>>> = {}) {
     this.sql = sql;
     this.readRows = readRows;
+    this.traced = traced;
   }
 
   /** The tick at `now`: every entry's state into its slot of the day, and its daily counters (`counts`, by entry). */
@@ -114,7 +141,10 @@ export class StatusDays {
       if (level === 'link' || level === 'unmonitored') continue;
       const ticked = withTick(entries[id] ?? NO_DAY, slot, level, reason);
       const read = counts[id];
-      entries[id] = read === undefined || Object.keys(read).length === 0 ? ticked : withCounts(ticked, read);
+      entries[id] =
+        read === undefined || Object.keys(read).length === 0
+          ? ticked
+          : withTraces(withCounts(ticked, read), slot, read, this.traced[id] ?? NONE);
     }
     this.sql.exec(
       'INSERT INTO status_days (day, doc) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET doc = excluded.doc',

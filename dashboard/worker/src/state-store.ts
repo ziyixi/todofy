@@ -59,6 +59,7 @@ import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
 import { MINUTE_MS, PAID_BILLING_ANCHOR_DAY, utcDay } from './time.ts';
 import { STATUS_SCHEMA, StatusDays } from './status-days.ts';
+import { tracedCounters, type SystemMap } from './system-map.ts';
 import { headlineOf, USAGE_SCHEMA, UsageStore, type ForecastDoc } from './usage-history.ts';
 import { fnv1a } from './views.ts';
 
@@ -328,6 +329,9 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** Salted private workflow IDs to declared workflow metadata (private-catalog.ts). */
   protected readonly privateWorkflows: readonly PrivateWorkflowDef[];
 
+  /** The system map 总览 draws (system-map.ts). */
+  protected readonly map: SystemMap;
+
   protected readonly desiredHash: string;
 
   protected readonly probed: readonly (ProbeTarget & { readonly id: string })[];
@@ -342,6 +346,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.capabilities = catalog.capabilities;
     this.releaseUnits = catalog.releaseUnits;
     this.privateWorkflows = catalog.privateWorkflows;
+    this.map = catalog.map;
     this.desiredHash = fnv1a(JSON.stringify(this.desired));
     this.probed = probeTargets(this.registry);
     this.ownedDo = ownedDoNamespaces(this.registry);
@@ -404,7 +409,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.guardrails = guardrails;
     const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;
     this.usageHistory = new UsageStore(ctx.storage.sql, readRows, this.registry);
-    this.statusDays = new StatusDays(ctx.storage.sql, readRows);
+    this.statusDays = new StatusDays(ctx.storage.sql, readRows, tracedCounters(this.map));
     this.home = new OpsHome({
       guardrails,
       registry: guarded,

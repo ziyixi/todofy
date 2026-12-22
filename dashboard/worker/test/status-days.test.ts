@@ -53,6 +53,21 @@ describe('the status history', () => {
     });
   });
 
+  it('keeps a traced counter at every half hour, and only that one', () => {
+    const { sql } = homeStore().storage;
+    const days = new StatusDays(sql, (query, ...values) => sql.exec(query, ...values).toArray() as never, {
+      mail: new Set(['messages_today']),
+    });
+    const tick = (at: number, messages_today: number) => {
+      days.record([state('mail', 'ok')], at, { mail: { messages_today, failures_today: 1 } });
+    };
+    tick(MIDNIGHT + HOUR, 3);
+    tick(MIDNIGHT + 2 * HOUR, 5);
+    const day = days.days('2026-12-01', '2026-12-01')[0]?.entries.mail;
+    expect(day?.counts).toEqual({ messages_today: 5, failures_today: 1 });
+    expect(day?.ticks).toEqual({ messages_today: [null, null, 3, null, 5] });
+  });
+
   it('keeps the worse of two states in one half hour', () => {
     const days = history();
     days.record([state('mail', 'warning', 'queue_old')], MIDNIGHT);

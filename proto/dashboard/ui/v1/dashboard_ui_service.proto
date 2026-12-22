@@ -69,7 +69,9 @@ import "dashboard/ui/v1/guard.proto";
 import "dashboard/ui/v1/home_view.proto";
 import "dashboard/ui/v1/ops_view.proto";
 import "dashboard/ui/v1/registry.proto";
+import "dashboard/ui/v1/release_history.proto";
 import "dashboard/ui/v1/releases_view.proto";
+import "dashboard/ui/v1/system_overview.proto";
 import "dashboard/ui/v1/usage.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
@@ -602,6 +604,22 @@ service DashboardUiService {
     option (google.api.http) = {get: "/api/v1/{name=releasesView}"};
     option (google.api.method_signature) = "name";
   }
+
+  // The releases of the last two weeks (AIP-131, a singleton; dashboard/docs/design.md "Releases"), from the
+  // deploy-state branch as Home last read it. It calls nothing.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetReleaseHistory(GetReleaseHistoryRequest) returns (ReleaseHistory) {
+    option (google.api.http) = {get: "/api/v1/{name=releaseHistory}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // The state of the whole system over two weeks and what went through it (AIP-131, a singleton;
+  // dashboard/docs/design.md "The overview"), from what the tick stored. It calls nothing.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetSystemOverview(GetSystemOverviewRequest) returns (SystemOverview) {
+    option (google.api.http) = {get: "/api/v1/{name=systemOverview}"};
+    option (google.api.method_signature) = "name";
+  }
 }
 
 // The key Home signs platform.ops.v1 requests with (dashboard/docs/design.md "VPS operations"), a singleton
@@ -693,6 +711,24 @@ message GetReleasesViewRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/ReleasesView"
+  ];
+}
+
+// Input of GetReleaseHistory.
+message GetReleaseHistoryRequest {
+  // `releaseHistory`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/ReleaseHistory"
+  ];
+}
+
+// Input of GetSystemOverview.
+message GetSystemOverviewRequest {
+  // `systemOverview`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/SystemOverview"
   ];
 }
 

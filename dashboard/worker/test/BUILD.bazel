@@ -203,11 +203,13 @@ copied_source_files(
         "fixtures/private-catalog.json",
         "raw.d.ts",
         "registry.test.ts",
+        "release-history.test.ts",
         "release-ledger.test.ts",
         "repo-layout.test.ts",
         "restore.test.ts",
         "second-copy.test.ts",
         "status-days.test.ts",
+        "system-overview.test.ts",
         "usage.test.ts",
         "usage-history.test.ts",
         "v2-fixtures.ts",
@@ -730,6 +732,38 @@ proto_vitest_test(
     deps = [
         "//dashboard/worker/src:github-actions",
         "//dashboard/worker/src:infra-changes",
+    ],
+)
+
+proto_vitest_test(
+    name = "release-history_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":wire-conformance.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":release-history.test.ts"],
+    deps = [
+        "//dashboard/worker/src:release-history",
+        "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "system-overview_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":wire-conformance.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":system-overview.test.ts"],
+    deps = [
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:status-days",
+        "//dashboard/worker/src:system-map",
+        "//dashboard/worker/src:system-overview",
+        "//proto/dashboard/ui/v1:ts",
     ],
 )
 
@@ -1285,6 +1319,7 @@ proto_vitest_test(
         "//dashboard/worker/src:drift",
         "//dashboard/worker/src:private-catalog",
         "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:system-map",
     ],
 )
 

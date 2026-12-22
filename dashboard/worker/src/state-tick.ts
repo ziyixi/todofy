@@ -3,7 +3,8 @@
  * probes, digest and inbox) and what the queue runs in Home (op-queue.ts).
  */
 
-import { HomeViews, perApp, STATUS_REFRESH_MS, REFRESH_MIN_MS, CLOUDFLARE_REFRESH_MIN_MS } from './state-views.ts';
+import { HomeOverview } from './state-overview.ts';
+import { perApp, STATUS_REFRESH_MS, REFRESH_MIN_MS, CLOUDFLARE_REFRESH_MIN_MS } from './state-views.ts';
 import { GUARD_APPS, type CanaryRow, QUEUE_RUN_PREFIX, fromRow } from './state-store.ts';
 import type { GuardState, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
@@ -67,7 +68,6 @@ import { entryState, targetOf } from './evaluate.ts';
 import { pollActions, storedActions } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollLayout, storedLayout } from './repo-layout.ts';
-import { pollLedger, storedLedger } from './release-ledger.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import type { Item, Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
@@ -117,7 +117,7 @@ export function recoveredClosable(policy: OpsPolicy | null, lastFull: number | n
   return lastFull !== null && lastFull > Math.max(item.opened_at, item.critical_at ?? 0);
 }
 
-export abstract class HomeTick extends HomeViews {
+export abstract class HomeTick extends HomeOverview {
   /** RequestWebsiteSync's work (also the queue's `website_sync`): sent once under its receipt, an unconfirmed one only read again. */
   protected async websiteRequest(requestId: string, now: number): Promise<WebsiteSyncOutcome> {
     const replay = this.replay(requestId, 'website_sync', now);
@@ -470,17 +470,6 @@ export abstract class HomeTick extends HomeViews {
     const raw = this.doc<unknown>('infra_changes');
     const result = await pollChanges(this.env, storedChanges(raw), now);
     if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('infra_changes', result.doc, now);
-    return result.outcome;
-  }
-
-  /**
-   * The tick's read of the production ledger on the deploy-state branch (release-ledger.ts): at most one request, its
-   * document rewritten only when it changed. Returns the outcome's code for the tick's log.
-   */
-  protected async readLedger(now: number): Promise<string> {
-    const raw = this.doc<unknown>('release_ledger');
-    const result = await pollLedger(this.env, storedLedger(raw), now);
-    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('release_ledger', result.doc, now);
     return result.outcome;
   }
 

@@ -17,6 +17,7 @@ import {
 } from '../src/private-catalog.ts';
 import { resourceRows, workerRows, mergeScripts } from '../src/discovery.ts';
 import { CAPABILITY_REPORTS } from '../src/capability-report.ts';
+import { PUBLIC_MAP } from '../src/system-map.ts';
 
 const raw = JSON.stringify(fixture);
 
@@ -35,6 +36,7 @@ describe('optional private registration', () => {
       shellApps: [],
       fixRoots: {},
       fixSplits: {},
+      map: PUBLIC_MAP,
       releaseUnits: [],
       privateWorkflows: [],
     });
@@ -393,5 +395,22 @@ describe('optional private registration', () => {
     ]) {
       expect(() => parsePrivateCatalog(JSON.stringify({ ...fixture, ...bad }))).toThrow(PRIVATE_CATALOG_ERROR);
     }
+  });
+});
+
+describe("the private apps' part of the system map", () => {
+  const own = fixture.registry.entries[0]?.id ?? '';
+  const withMap = (map: unknown) => JSON.stringify({ ...fixture, map });
+
+  it('joins the public part, and is refused whole when a stop reads an unknown entry', () => {
+    const stop = { id: 'sample', title: '样例', entry: own, column: 2, row: 3 };
+    const link = { source: 'pages', target: 'sample', via: 3 };
+    const { map } = homeCatalog(withMap({ stops: [stop], links: [link], base: [] }));
+    expect(map.stops).toHaveLength(PUBLIC_MAP.stops.length + 1);
+    expect(map.links.at(-1)).toEqual(link);
+    const unknown = { ...stop, reading: { entry: 'nobody', counter: 'runs_today', kind: 'day', unit: '次' } };
+    expect(() => parsePrivateCatalog(withMap({ stops: [unknown], links: [], base: [] }))).toThrow(
+      PRIVATE_CATALOG_ERROR,
+    );
   });
 });
