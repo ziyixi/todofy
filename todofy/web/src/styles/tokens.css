@@ -1,6 +1,5 @@
 /* Todofy's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in main.tsx). Components use
-   only these; tints are derived with color-mix. The page opts in to the shared night scheme (data-color-scheme="auto"
-   in index.html), so the dark values come from the shared tokens as well. */
+   only these; tints are derived with color-mix. */
 :root {
   --bg: var(--pc-bg);
   --surface: var(--pc-surface);
@@ -11,7 +10,7 @@
   --danger: var(--pc-danger);
   --warn: var(--pc-warn);
   --ok: var(--pc-ok);
-  /* Categorical chart colours, each at least 3:1 on --surface in both schemes. */
+  /* Categorical chart colours, each at least 3:1 on --surface. */
   --series-1: var(--pc-series-1);
   --series-2: var(--pc-series-2);
   --series-3: var(--pc-series-3);

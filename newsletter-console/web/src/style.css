@@ -1,6 +1,5 @@
 /* The shared Personal Cloud tokens (warm paper ground, off-white cards, ink text, one ink-blue accent) and the shared
-   app bar; the page opts in to the shared night scheme (data-color-scheme="auto" in index.html), so the dark values
-   come from the shared tokens too. Every state is a shape and a word; colour only reinforces them. Hairlines, no
+   app bar. Every state is a shape and a word; colour only reinforces them. Hairlines, no
    shadows, no gradients. Issue text is set in a serif, everything else in the system's CJK sans with tabular numerals. */
 /* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
    for the same element, and their order decides between them (stylelint no-descending-specificity). */
@@ -31,7 +30,7 @@
   --notice-border: var(--pc-warn-border);
   --serif: var(--pc-font-read);
   --mono: var(--pc-font-mono);
-  /* Mail and chart images are drawn for a white page, so they keep one in both schemes. */
+  /* Mail and chart images are drawn for a white page, so they keep one. */
   --light-content: var(--pc-light-content);
 }
 *,
@@ -1455,7 +1454,7 @@ tbody tr:last-child th {
 .models-list {
   overflow-wrap: anywhere;
 }
-/* One hue in three strengths, then a neutral, so stacked bars read as one family in both schemes. */
+/* One hue in three strengths, then a neutral, so stacked bars read as one family. */
 .usage-chart {
   --s0: var(--pc-series-1);
   --s1: color-mix(in srgb, var(--pc-series-1) 60%, var(--surface));

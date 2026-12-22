@@ -1,6 +1,6 @@
 import { EmptyState, IconButton, MenuButton, TextField, withViewTransition } from '@ziyixi/ui-kit';
 import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
-import { Menu as MenuIcon, Search, SunMoon } from 'lucide-react';
+import { Menu as MenuIcon, Pointer as PointerIcon, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ComponentPage } from './pages/ComponentPage.tsx';
@@ -12,19 +12,12 @@ import { TOKENS, switchStyles } from './tokens.ts';
 
 const SWITCH_STYLES = switchStyles(TOKENS);
 
-export const SCHEMES = [
-  { value: 'auto', label: '跟随系统' },
-  { value: 'day', label: '白天' },
-  { value: 'night', label: '夜间' },
-] as const;
-
 export const POINTERS = [
   { value: 'auto', label: '按设备' },
   { value: 'mouse', label: '鼠标' },
   { value: 'touch', label: '触屏' },
 ] as const;
 
-type Scheme = (typeof SCHEMES)[number]['value'];
 type Pointer = (typeof POINTERS)[number]['value'];
 
 function stored<T extends string>(key: string, allowed: readonly { value: T }[]): T {
@@ -45,12 +38,9 @@ function remember(key: string, value: string): void {
   }
 }
 
-/** The page's scheme and control sizes, on <html> so the whole site (and every pop-up) follows. */
-function applyDisplay(scheme: Scheme, pointer: Pointer): void {
+/** The page's control sizes, on <html> so the whole site (and every pop-up) follows. */
+function applyPointer(pointer: Pointer): void {
   const root = document.documentElement;
-  root.dataset.colorScheme = scheme === 'auto' ? 'auto' : 'light';
-  if (scheme === 'auto') delete root.dataset.scheme;
-  else root.dataset.scheme = scheme;
   if (pointer === 'auto') delete root.dataset.pointer;
   else root.dataset.pointer = pointer;
 }
@@ -131,14 +121,12 @@ function Page({ route }: { route: Route }) {
 interface BarProps {
   navOpen: boolean;
   onNav: () => void;
-  scheme: Scheme;
-  onScheme: (scheme: Scheme) => void;
   pointer: Pointer;
   onPointer: (pointer: Pointer) => void;
 }
 
-/** The shared app bar: the switcher, the narrow screens' table of contents, and the display settings. */
-function Bar({ navOpen, onNav, scheme, onScheme, pointer, onPointer }: BarProps) {
+/** The shared app bar: the switcher, the narrow screens' table of contents, and the control sizes. */
+function Bar({ navOpen, onNav, pointer, onPointer }: BarProps) {
   return (
     <header className="pc-appbar">
       <div className="pc-appbar-inner">
@@ -155,16 +143,9 @@ function Bar({ navOpen, onNav, scheme, onScheme, pointer, onPointer }: BarProps)
           </span>
           <MenuButton
             label="显示设置"
-            icon={<SunMoon />}
+            icon={<PointerIcon />}
             align="end"
             items={[
-              { caption: '配色' },
-              ...SCHEMES.map((option) => ({
-                label: option.label,
-                checked: scheme === option.value,
-                onSelect: () => onScheme(option.value),
-              })),
-              { separator: true },
               { caption: '控件尺寸' },
               ...POINTERS.map((option) => ({
                 label: option.label,
@@ -184,7 +165,6 @@ export function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   const [query, setQuery] = useState('');
   const [navOpen, setNavOpen] = useState(false);
-  const [scheme, setScheme] = useState<Scheme>(() => stored('ui.scheme', SCHEMES));
   const [pointer, setPointer] = useState<Pointer>(() => stored('ui.pointer', POINTERS));
   const main = useRef<HTMLElement>(null);
 
@@ -203,12 +183,8 @@ export function App() {
   useEffect(() => {
     document.title = `${routeTitle(route)} · ${appName('ui')}`;
   }, [route]);
-  useEffect(() => applyDisplay(scheme, pointer), [scheme, pointer]);
+  useEffect(() => applyPointer(pointer), [pointer]);
 
-  const chooseScheme = (value: Scheme) => {
-    setScheme(value);
-    remember('ui.scheme', value);
-  };
   const choosePointer = (value: Pointer) => {
     setPointer(value);
     remember('ui.pointer', value);
@@ -230,8 +206,6 @@ export function App() {
       <Bar
         navOpen={navOpen}
         onNav={() => setNavOpen((current) => !current)}
-        scheme={scheme}
-        onScheme={chooseScheme}
         pointer={pointer}
         onPointer={choosePointer}
       />

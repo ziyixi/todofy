@@ -1,6 +1,5 @@
 /* Only what this app adds to the shared frame: the cards, charts, strips and windows are @ziyixi/ui-charts', the
-   controls @ziyixi/ui-kit's, the colours @ziyixi/ui-tokens' (data-color-scheme="auto" in index.html opts in to the
-   night scheme). Element rules stay out of here: a panel is a section, a step a button, a row a list item. */
+   controls @ziyixi/ui-kit's, the colours @ziyixi/ui-tokens'. Element rules stay out of here: a panel is a section, a step a button, a row a list item. */
 *,
 *::before,
 *::after {

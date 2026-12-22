@@ -123,7 +123,7 @@ describe('the console shell', () => {
     expect(routeOf('#/backup')).toEqual({ page: 'backup' });
   });
 
-  it('follows the system through the shared night scheme, with no colours of its own', () => {
+  it('is light whatever the system is set to, with no colours of its own', () => {
     const css = readFileSync(join(import.meta.dirname, 'style.css'), 'utf8');
     expect(css).not.toContain('prefers-color-scheme');
     expect(css).not.toMatch(/^\s*color-scheme:/m);
@@ -131,8 +131,8 @@ describe('the console shell', () => {
     const own = css.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(own).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
     const page = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
-    expect(page).toContain('<html lang="zh-CN" data-color-scheme="auto">');
-    expect(page).toContain('<meta name="color-scheme" content="light dark" />');
+    expect(page).toContain('<html lang="zh-CN">');
+    expect(page).toContain('<meta name="color-scheme" content="light" />');
   });
 });
 

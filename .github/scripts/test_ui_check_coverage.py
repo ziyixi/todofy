@@ -4,7 +4,7 @@ This is rule UI of tools/rules/rules.toml (what it means, its ledger, how to fix
 
 A package that bundles a web UI (its BUILD.bazel calls `web_package(` or `vite_bundle(`) also calls `ui_check(`
 (tools/bazel/browser/defs.bzl): the built UI in Chromium with a synthetic API, checked by tools/ui-check/ui.spec.mjs
-for axe violations, sideways scroll and errors at 1440 px, 390 px and 390 px dark. Its ui_check.json names the pages
+for axe violations, sideways scroll and errors at 1440 px and 390 px. Its ui_check.json names the pages
 and holds the API answers. Every UI has one, so there is no ledger: a new UI comes with its check.
 
 Standard library only.

@@ -17,7 +17,7 @@ const PAGES: Record<FoundationId, { lead: string; Body: ComponentType }> = {
   shape: { lead: '圆角随面的大小变化；阴影只给浮起来的东西。', Body: Shape },
   glass: { lead: '浮在页面之上的一切都是毛玻璃，并且由组件库自己画。', Body: Glass },
   motion: { lead: '短、轻、有方向；尊重系统的“减少动态效果”。', Body: Motion },
-  modes: { lead: '同一组组件在白天、夜间、鼠标和触屏下的样子。', Body: Modes },
+  modes: { lead: '同一组组件在鼠标和触屏下的样子。', Body: Modes },
   icons: { lead: '一套线条图标，一个意思一个图标。', Body: Icons },
   writing: { lead: '界面上的字和组件一样是设计的一部分。', Body: Writing },
   charts: { lead: '一套图，所有应用共用：同样的坐标、颜色、悬停、点开和键盘操作。', Body: Charts },

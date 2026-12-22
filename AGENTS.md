@@ -17,7 +17,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 让文档跟上代码 | [文档整理](docs/doc-upkeep.md) |
 | 本项目的定时运行：有哪些、漏跑怎么补、每周整理 | [定时运行](docs/scheduled-runs.md)；各部分的手册是[规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
 | 改接口、合同或鉴权 | [proto](proto/README.md)、[contracts](contracts/README.md)、[edge-auth SPEC](packages/edge-auth/SPEC.md) |
-| 改网页界面 | [组件库](packages/ui-kit/README.md)（展示站 [ui](ui/README.md)） |
+| 改网页界面 | [组件库](packages/ui-kit/README.md)、[图表](packages/ui-charts/README.md)（展示站 [ui](ui/README.md)） |
 | 云资源、重建与恢复 | [infra](infra/README.md)、[重建](docs/rebuild.md) |
 | 私有子模块 `private/` | [private/AGENTS.md](private/AGENTS.md)、[private/HANDOFF.md](private/HANDOFF.md)：私有应用的规则与交接只在那里 |
 
@@ -149,7 +149,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   Python 用 `ruff format` [规则 PY-STYLE]，Go 用锁定 SDK 的 `gofmt` 并由 `go_sdk.nogo` 覆盖公开与私有 Go 目标做编译期静态分析 [规则 GO-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的
   区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
 - 颜色是设计令牌：CSS 只用 `@ziyixi/ui-tokens` 的令牌，十六进制、颜色名和颜色函数只在 `packages/ui-tokens/src/tokens.css`；
-  不用 `!important` 抢优先级 [规则 CSS]。
+  不用 `!important` 抢优先级；页面只有浅色，不跟随系统的深色设置（owner 2026-12-22 决定）[规则 CSS]。
 - Python 的 ruff 配置都 `extend` `tools/config/ruff.toml`（Newsletter 保留自己更严的一份；私有仓库 extend 它根目录下
   与之逐字节相同、由测试核对的副本，旧问题记在它自己的台账），不用 `select`/`ignore`
   去掉规则（单条确属有意的写 `# noqa: <code>` 加原因）；带 `requires-python` 的 pyproject 自己写 `target-version`
@@ -160,7 +160,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   （定时、用途、谁盯着）：新增、删除或改定时的同一改动里改它并运行 `python3 .github/scripts/github_workflows.py`，
   Home 按它读运行，失败、超时没跑和被停用都进运维事项。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
   所以 private-check 里测试当真 shell 跑的步骤只用 GNU 与 BSD 工具都认的写法。
-- 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
+- 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440 和 390 查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
 - Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）：功能两端都有 [规则 TASKS-PARITY]，同一界面两端一起改 [规则 TASKS-UI-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]，视图的初始状态不在 onAppear 里设 [规则 MAC-APPEAR-STATE]。
 - 所有界面共用一套设计语言：网页控件出自组件库 `packages/ui-kit`（展示站 `ui/`），不新增浏览器自带的下拉框、日期框、

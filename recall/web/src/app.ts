@@ -11,7 +11,7 @@
  *
  * `/` anywhere focuses the search box. Back returns to where the owner was: each history entry keeps its scroll
  * position and what its view kept of itself (the search's results, the timeline's open session), in memory, and the
- * view draws itself from that instead of asking again. Mobile first, light and dark from the system (the shared tokens), plain DOM (no
+ * view draws itself from that instead of asking again. Mobile first, plain DOM (no
  * framework), and nothing but the page's own API.
  */
 import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb';

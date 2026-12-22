@@ -9,7 +9,7 @@ section numbers are cited from the code. Deployment hosts come from the public c
   and its private backup bucket, no KV, no queue, no cron trigger; one Durable Object whose Alarm runs the daily backup
   ([backup](backup.md)).
 - Owner-defined keys and targets. No click analytics, no last-used time, no link shortening for others.
-- A launcher (`/_/`) that filters as you type, mobile first, usable as a home-screen bookmark; light and dark; no
+- A launcher (`/_/`) that filters as you type, mobile first, usable as a home-screen bookmark; no
   external resources.
 
 ## 2. URLs

@@ -1,6 +1,5 @@
 :root {
-  /* Model Router's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in App.tsx); the page
-     opts in to the shared night scheme (data-color-scheme="auto" in index.html). */
+  /* Model Router's names for the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first in App.tsx). */
   --bg: var(--pc-bg);
   --surface: var(--pc-surface);
   --fg: var(--pc-fg);

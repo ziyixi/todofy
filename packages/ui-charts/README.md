@@ -40,7 +40,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
   line reads point by point as a slider.
 - **A cursor follows the hand.** `columns({ cursor })` draws a line that a pointer, a finger or the arrow keys drag from
   column to column. `onMove` runs for every column on the way, so the page can change while it is dragged.
-- **Colour.** A series takes the slots of `SERIES_ORDER` (seven, checked for colour-blind readers in both schemes); an
+- **Colour.** A series takes the slots of `SERIES_ORDER` (seven, checked for colour-blind readers); an
   eighth part goes into 其他. Status colours (`ok`, `warn`, `danger`) never stand for a series, and a state also differs
   in shape and in words.
 - **Narrow pages.** Columns, grids and lines fit a phone; `flow` scrolls sideways under 540 px, `systemMap` under 720.

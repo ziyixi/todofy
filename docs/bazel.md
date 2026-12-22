@@ -133,7 +133,7 @@ problems; its older findings are frozen per file and audit in `workflow_lint_bas
 
 Each web UI also has a browser check, `ui_check()` (`tools/bazel/browser/defs.bzl`, spec
 `tools/ui-check/ui.spec.mjs`): its built bundle with the synthetic API answers of its `ui_check.json`, every page at
-1440 px, 390 px and 390 px dark, with no serious axe violation, sideways scroll, error or unanswered request
+1440 px and 390 px, with no serious axe violation, sideways scroll, error or unanswered request
 (`tools/bazel/browser/README.md`).
 
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm

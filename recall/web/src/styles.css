@@ -2,9 +2,7 @@
  * The UI's design system (../docs/design.md §8.2) on the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported
  * first in main.ts), under the names it shares with mailsort's UI: warm paper surfaces, one ink-blue accent (recall's
  * violet stays its identity in the app switcher and the icon), hairline borders and no shadow but the segmented
- * control's. The page opts in to the shared night scheme (data-color-scheme="auto" in index.html), so light and dark
- * both come from the shared tokens; every component reads the names below, never a color of its own. No external font
- * or image.
+ * control's. Every component reads the names below, never a color of its own. No external font or image.
  */
 :root {
   --bg: var(--pc-bg);
@@ -530,7 +528,7 @@ button.day-title {
 /* The hour grid: two rows of 12 on a phone, one row of 24 once the grid has room for 24 cells of 24 px and their
    gaps; every cell at least 24 × 32 px (WCAG's minimum target: each hour is also a heading of the list). An empty hour
    is only outlined, inactive, so that a used one never reads as a gap; five fills from a fifth of the accent to the
-   accent, each numeral at least 4.5:1 on its fill, light and dark. */
+   accent, each numeral at least 4.5:1 on its fill. */
 .hours-box {
   container-type: inline-size;
 }

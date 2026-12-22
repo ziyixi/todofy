@@ -8,7 +8,7 @@ export const FOUNDATIONS = [
   { id: 'shape', name: '圆角与阴影' },
   { id: 'glass', name: '毛玻璃与浮层' },
   { id: 'motion', name: '动效' },
-  { id: 'modes', name: '夜间与触屏' },
+  { id: 'modes', name: '鼠标与触屏' },
   { id: 'icons', name: '图标' },
   { id: 'writing', name: '文案' },
   { id: 'charts', name: '图表' },

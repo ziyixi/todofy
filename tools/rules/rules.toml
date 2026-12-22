@@ -88,7 +88,7 @@ fix = "pnpm format (or PRETTIER=write bazel run //<pkg>:lint)"
 
 [[rule]]
 id = "CSS"
-rule = "CSS 只由 Prettier 排版；颜色只用 @ziyixi/ui-tokens 的令牌，不写 !important。"
+rule = "CSS 只由 Prettier 排版；颜色只用 @ziyixi/ui-tokens 的令牌，不写 !important；页面只有浅色，不写 prefers-color-scheme。"
 config = ["tools/css/check.mjs", "packages/ui-tokens/src/tokens.css"]
 check = ["tools/css/check.mjs"]
 ledger = ["tools/css/stylelint_baseline.json"]
@@ -165,7 +165,7 @@ fix = "Point the link at the moved file or heading (git log --follow names a ren
 
 [[rule]]
 id = "UI"
-rule = "每个网页界面都有浏览器检查：构建产物配合成 API，在 1440、390 与 390 深色下没有严重的无障碍问题、横向滚动或报错。"
+rule = "每个网页界面都有浏览器检查：构建产物配合成 API，在 1440 与 390 下没有严重的无障碍问题、横向滚动或报错，系统设成深色时仍是浅色。"
 config = ["tools/ui-check/ui.spec.mjs", "tools/bazel/browser/defs.bzl"]
 check = ["tools/ui-check/ui.spec.mjs", ".github/scripts/test_ui_check_coverage.py"]
 ledger = ["**/ui_check.json"]
