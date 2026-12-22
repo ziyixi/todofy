@@ -31,8 +31,9 @@ An app uses it in one of two ways:
    A kept answer shows before the service has checked the login. After a sign-out elsewhere, or on a computer that was
    only borrowed, somebody else could see it for a moment, and without a network for as long as it is kept. So name only
    states, counts and public text, by reading what the answer holds: never a mail, money, a holding, a task, a private
-   link, or what the owner wrote, read or watches, and never what an editor starts from. A new read is not kept until
-   somebody names it.
+   link, or what the owner wrote, read or watches, and never what an editor starts from. The names given to things of a
+   service, such as a key's or a plan's, may be in such a list; a note may not. A new read is not kept until somebody
+   names it.
 
 4. Call `startQuick` once, when the page has drawn itself, with what makes it read again:
 
