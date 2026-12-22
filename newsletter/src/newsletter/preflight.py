@@ -29,7 +29,6 @@ import model_router_client as models
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
 import newsletter.adapters as adapters
-import newsletter.charts as charts
 import newsletter.content_config as content_config
 import newsletter.diagnostics as diagnostics
 import newsletter.model_client as model_client
@@ -134,27 +133,6 @@ def check_proto_dependency() -> None:
         raise PreflightError("PROTO_SOURCE_INVALID")
     if manifest.get("package_version") != installed.version:
         raise PreflightError("PROTO_VERSION_MISMATCH")
-
-
-def _check_resources() -> None:
-    check_proto_dependency()
-    font = charts.load_font(24)
-    glyphs = [bytes(font.getmask(character)) for character in ("中", "文")]
-    if not all(any(glyph) for glyph in glyphs) or glyphs[0] == glyphs[1]:
-        raise PreflightError("CJK_FONT_UNAVAILABLE")
-    # Exercise CJK fonts, FreeType, and PNG encoding without saving a file.
-    chart = charts.render_chart_png(
-        {
-            "kind": "bar",
-            "metric": "启动检查",
-            "unit": "测试单位",
-            "period": "offline",
-            "points": [{"label": "测试", "decimal_value": "1"}],
-        },
-        True,
-    )
-    if not chart.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise PreflightError("RENDERER_UNAVAILABLE")
 
 
 def _chosen_models(
@@ -402,8 +380,8 @@ async def preflight(
         _check_storage(settings, store)
         checks.append("sqlite_wal_write_and_integrity")
         stage = "RESOURCES"
-        _check_resources()
-        checks.append("proto_cjk_png")
+        check_proto_dependency()
+        checks.append("proto_dependency")
         if settings.editor_backend == "codex":
             stage = "MODEL"
             await _check_model_router_availability(

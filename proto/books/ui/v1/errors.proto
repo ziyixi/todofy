@@ -33,4 +33,6 @@ enum ErrorReason {
   ERROR_REASON_SHELF_CHANGED = 5;
   // FAILED_PRECONDITION (400): the book holds as many marks as it can (2000).
   ERROR_REASON_TOO_MANY_MARKS = 6;
+  // INVALID_ARGUMENT (400): the shelf does not fetch from this address: no public http or https one (Book.source_uri).
+  ERROR_REASON_ADDRESS_REFUSED = 7;
 }

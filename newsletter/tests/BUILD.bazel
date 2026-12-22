@@ -73,12 +73,10 @@ _TESTS = _READERS | {
         config = "//newsletter:pyproject.toml",
         data = group["data"] + glob(["fixtures/**"]) + [
             "conftest.py",
-            "//tools/bazel/python:noto_cjk_font",
         ],
         env = {
             "BAZEL_CHILD_PYTHON": "1",
             "BAZEL_COPY_WORKSPACE": "1",
-            "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         },
         imports = [

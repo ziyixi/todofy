@@ -989,14 +989,14 @@ Every release unit, as generated:
 | `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` |
 | `recall` | `recall-deploy`, generated | `ui` |
 | `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` |
-| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` |
+| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money`, `books` |
 | `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` |
 | `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `newsletter` |
 | `storage` | `storage-deploy`, generated | `ui` |
 | `ui` | `ui-deploy`, generated | — |
 | `money` | `money-deploy`, generated | `storage`, `ui` |
 | `traces` | `traces-deploy`, generated | `storage`, `ui` |
-| `books` | `books-deploy`, generated | `storage`, `ui` |
+| `books` | `books-deploy`, generated | `model-router`, `storage`, `ui` |
 | `piano` | `piano-deploy`, generated | `storage`, `ui` |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable

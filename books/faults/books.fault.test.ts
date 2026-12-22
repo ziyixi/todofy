@@ -4,12 +4,12 @@
  */
 import { Book_Failure, Book_State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
-import { blackhole, expect, expectCall, fail, reply, serviceTest } from '@ziyixi/service-test';
+import { blackhole, expect, expectCall, fail, reply, serviceTest, waitFor } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
-import { addBook, BOOK, bookOf, bring, converter, finish, page, sendFile } from './support.ts';
+import { addBook, BOOK, bookOf, bring, converter, finish, opened, page, sendFile, SIZE } from './support.ts';
 
 const MINUTE = 60_000;
 
@@ -53,7 +53,10 @@ serviceTest('takes the same part and the same file again after R2 failed once', 
   expectCall(binding('BACKUPS'), { method: 'put', key: /originals/ }).willOnce(fail());
   expectCall(binding('FILES'), { method: 'put', key: /c000\.json$/ }).willOnce(fail());
   const service = await start();
-  await expect(addBook(service)).rejects.toThrow();
+  await opened(service);
+  await page(service).createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: SIZE } });
+  // Not the page's fault: a 4xx would keep it from sending the part again.
+  expect(await sendFile(service)).toBe(503);
   expect(await sendFile(service)).toBe(200);
   await page(service).finishUpload({ name: `books/${BOOK}` });
   const { lease } = await converter(service).claimBook({});
@@ -75,6 +78,46 @@ serviceTest('keeps the books, the marks and a running conversion when the machin
   await service.restart();
   await finish(service, lease);
   expect(await bookOf(service)).toMatchObject({ state: Book_State.READY, markCount: 1 });
+});
+
+serviceTest('says that the contents of a book cannot be read while R2 is silent, and reads its text', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const files = test.binding('FILES');
+  expectCall(files, { method: 'get', key: /book\.json$/ }).willRepeatedly(blackhole());
+  const service = await test.start({ timeScale: 0.1 });
+  await addBook(service);
+  await finish(service, (await converter(service).claimBook({})).lease);
+  const parent = `books/${BOOK}`;
+  await expect(page(service).listSections({ parent })).rejects.toMatchObject({ status: { reason: 'UNAVAILABLE' } });
+  const { passages } = await waitFor(async () => {
+    const answer = await page(service).listPassages({ parent });
+    expect(answer.passages).toHaveLength(1);
+    return answer;
+  });
+  expect(passages[0]?.text).toBe('An invented paragraph.');
+});
+
+serviceTest('asks a silent site again, and has the file although the machine died meanwhile', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const file = '%PDF-1.7 from an invented site';
+  const site = test.mockHost('https://papers.example.net', 'GET', '/one.pdf');
+  expectCall(site)
+    .times(2)
+    .willOnce(blackhole())
+    .willRepeatedly(reply({ body: file }));
+  const service = await test.start({ timeScale: 0.05 });
+  await opened(service);
+  await page(service).createBook({
+    bookId: BOOK,
+    book: { title: 'one', sourceUri: 'https://papers.example.net/one.pdf' },
+  });
+  await site.called(1);
+  await service.kill();
+  await service.restart();
+  await service.advanceClock(2 * MINUTE);
+  await waitFor(async () => {
+    expect(await bookOf(service)).toMatchObject({ state: Book_State.WAITING, sizeBytes: file.length });
+  });
 });
 
 serviceTest('opens the page while Home does not say which private apps there are', async ({ binding, start }) => {

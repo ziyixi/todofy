@@ -664,31 +664,6 @@ async def test_symlink_output_rejected(tmp_path, packet):
     assert target.read_text() == "untouched"
 
 
-async def test_mock_explicit_synthetic_chart(tmp_path, packet):
-    packet["content"]["tags"].append("demo-chart")
-    packet["content"]["body"] = "显眼的虚构测试数据：A=12, B=8, C=missing"
-    packet["content"]["sources"][0].update(
-        id="demo", access_scope="dataset", excerpt=packet["content"]["body"]
-    )
-    result = await newsletter_editor.MockEditor().prepare(
-        [packet], "2026-09-05", tmp_path / "job"
-    )
-    assert "MOCK" in result.draft["chart"]["caption"]
-    assert result.draft["chart"]["points"][0]["decimal_value"] == "12"
-    assert "decimal_value" not in result.draft["chart"]["points"][2]
-    contracts.validate_draft(result.draft, [packet])
-
-
-async def test_mock_chart_tag_does_not_invent_numbers(tmp_path, packet):
-    packet["content"]["tags"].append("demo-chart")
-    packet["content"]["sources"][0].update(id="demo", access_scope="dataset")
-    with pytest.raises(newsletter_errors.EditorError) as error:
-        await newsletter_editor.MockEditor().prepare(
-            [packet], "2026-09-05", tmp_path / "job"
-        )
-    assert error.value.code == "invalid_input"
-
-
 EVIDENCE_URL = "https://example.com/evidence"
 INVALID_ANSWER = {"code": 13, "reason": "MODEL_INVALID_ANSWER"}
 

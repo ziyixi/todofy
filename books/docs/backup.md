@@ -33,8 +33,9 @@ Storage restores the newest copy every month into a scratch database and checks 
 
 The object restores itself. An empty one looks for the newest backup in its bucket, and on a new account first brings the
 newest copy back from Dropbox; until then every call answers `RESTORE_RUNNING`. After a restore every book goes back to the
-converter, and opens as soon as its text is there again. A restore that failed is tried again every hour, and Home shows
-`maintenance_mode`.
+converter, and opens as soon as its text is there again. Its revisions go on a hundred higher, so that no device takes a
+newer conversion for one it kept from before. A file that was on its way is sent again from its first part. A restore that
+failed is tried again every hour, and Home shows `maintenance_mode`.
 
 A restore fills only an empty store. To name another backup than the newest, call it before the object has data:
 

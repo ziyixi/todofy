@@ -315,6 +315,17 @@ class NotionJournal:
             "ELSE 'invalid' END) ORDER BY e.rowid LIMIT 20"
         )
 
+    def figures(self, run_id: str) -> list[types.Payload]:
+        """Read the charts frozen beside a run's draft, one per section."""
+        if not run_id or not self.exists("publication_snapshots"):
+            return []
+        rows = self.rows(
+            "SELECT json_extract(body,'$.figures') AS figures "
+            "FROM publication_snapshots WHERE run_id=?",
+            (run_id,),
+        )
+        return json.loads(rows[0]["figures"] or "[]") if rows else []
+
     def is_verification(self, edition_id: str) -> bool:
         """Report whether an edition has an explicit verification receipt."""
         return bool(

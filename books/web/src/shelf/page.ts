@@ -8,7 +8,7 @@ import { fold, FOLDER, isFolder, moveInto, putBefore, putInside, rename, type Fo
 import { daysChart, secondsOf } from './days.ts';
 import { dragging, type Drop } from './drag.ts';
 import { hero } from './hero.ts';
-import { idOf, lastPlace, readable, type Library } from './library.ts';
+import { idOf, lastPlace, type Library } from './library.ts';
 import { bookMenu, newFolder } from './menu.ts';
 import { bookTile, folderTile, type TileActions } from './tiles.ts';
 import { timeWords } from './words.ts';
@@ -37,7 +37,7 @@ export class ShelfPage {
   private readonly library: Library;
   private readonly outbox: Outbox;
   private readonly open: (id: string) => void;
-  private readonly add: () => void;
+  private readonly add: (anchor: HTMLElement) => void;
   private readonly top = el('div');
   private readonly head = el('div', { class: 'folder-head' });
   private readonly grid = el('ul', { class: 'grid', 'aria-label': '书架上的书' });
@@ -50,7 +50,7 @@ export class ShelfPage {
   /** The folder and name the line over it was drawn from. */
   private headKey = '';
 
-  constructor(library: Library, outbox: Outbox, open: (id: string) => void, add: () => void) {
+  constructor(library: Library, outbox: Outbox, open: (id: string) => void, add: (anchor: HTMLElement) => void) {
     this.library = library;
     this.outbox = outbox;
     this.open = open;
@@ -99,12 +99,9 @@ export class ShelfPage {
     const { library, folder } = this;
     if (folder === null) this.inside = null;
     if (library.shelved.length === 0) {
+      const start = kitButton('添加书', () => this.add(start), { kind: 'primary' });
       this.top.replaceChildren(
-        emptyState(
-          '书架还是空的',
-          '把 PDF 拖进这个窗口，或者点一下选文件。转成能翻页的书一般要几分钟。',
-          kitButton('添加书', this.add, { kind: 'primary' }),
-        ),
+        emptyState('书架还是空的', '把 PDF 拖进这个窗口，或者选文件、给一个网址。转成能翻页的书一般要几分钟。', start),
       );
       this.head.hidden = this.grid.hidden = true;
       this.topKey = '';
@@ -115,6 +112,7 @@ export class ShelfPage {
     if (folder === null) this.drawTop(Date.now());
     this.drawFolder(folder);
     const actions: TileActions = {
+      opens: (book) => library.opens(book),
       open: (id) => (id.startsWith(FOLDER) ? this.showFolder(id) : this.open(id)),
       menu: (id, anchor) => {
         const book = library.books.get(id);
@@ -150,7 +148,7 @@ export class ShelfPage {
     this.top.replaceChildren(
       facts(factsOf(library, now)),
       board(
-        current === null || !readable(current)
+        current === null
           ? null
           : panel(
               { title: lastPlace(current) === null ? '可以开始读' : '接着读', span: 7 },

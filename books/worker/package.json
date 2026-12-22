@@ -5,19 +5,22 @@
   "type": "module",
   "description": "Worker \"books\": the shelf and the owner's reading (BooksState, one SQLite Durable Object), its owner API (books.ui.v1) behind Access and the converter's (books.convert.v1).",
   "scripts": {
+    "ai": "node ../../tools/ai/compile.mjs ai/read-page.prompt --ts ai/read-page.ts",
     "postinstall": "node ../../proto/tools/ensure.mjs",
     "typecheck": "bazel test //books/worker:typecheck_tests",
     "lint": "bazel test //books/worker:lint",
     "test": "bazel test //books/worker:unit_tests",
     "test:runtime": "bazel test //books/worker:runtime_tests --nocache_test_results",
     "predev": "node ../../proto/tools/ensure.mjs",
-    "dev": "wrangler dev --config ../wrangler.toml --ip 127.0.0.1 --port 8801 --local-upstream 127.0.0.1:8801",
+    "dev": "pnpm run ai && wrangler dev --config ../wrangler.toml --ip 127.0.0.1 --port 8801 --local-upstream 127.0.0.1:8801",
     "check": "bazel test //books:check"
   },
   "dependencies": {
+    "@ziyixi/ai-kit": "workspace:*",
     "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/backup-kit": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/model-router-client": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/tracing": "workspace:*",

@@ -53,6 +53,22 @@ function response(value: Record<string, unknown> = {}) {
 }
 
 describe('OpenAI Responses adapter', () => {
+  it('sends pictures after the text, as data and at the detail their price is known for', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(response()));
+    const pictures = [{ mimeType: 'image/jpeg', dataBase64: '/9j/AAAA' }];
+    await generateOpenAI(create(GenerateRequestSchema, { model, input: 'Read it.', pictures }), context(fetcher));
+    const body = JSON.parse(fetcher.mock.calls[0]?.[1]?.body as string) as { input: unknown };
+    expect(body.input).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'Read it.' },
+          { type: 'input_image', image_url: 'data:image/jpeg;base64,/9j/AAAA', detail: 'high' },
+        ],
+      },
+    ]);
+  });
+
   it('uses one native Responses call, a shared Router key and the existing flat options', async () => {
     const schema = {
       type: 'object',

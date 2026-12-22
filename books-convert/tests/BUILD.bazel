@@ -10,13 +10,19 @@ py_library(
     srcs = [
         "__init__.py",
         "books.py",
+        "scans.py",
     ],
     imports = [".."],
-    deps = ["@python_deps//pymupdf"],
+    deps = [
+        "//proto:python_runtime",
+        "//proto/books/convert/v1:python",
+        "@python_deps//pymupdf",
+    ],
 )
 
 _MODULES = [
     "test_convert",
+    "test_scan",
     "test_service",
     "test_shelf",
     "test_turn",

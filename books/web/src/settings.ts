@@ -5,9 +5,10 @@ import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { BackupStatus_State, type BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { Book_State, type Book } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { api, backups, errorMessage } from './api.ts';
+import { possible, ROOM } from './kept.ts';
 import { at, idOf, type Library } from './shelf/library.ts';
 import { cover } from './shelf/tiles.ts';
-import { failureWords, sizeWords, stateWords } from './shelf/words.ts';
+import { costWords, failureWords, sizeWords, stateWords } from './shelf/words.ts';
 
 /** Books with a bar of their own; the rest are one bar. */
 const LARGEST = 7;
@@ -37,6 +38,9 @@ function room(books: readonly Book[]): HTMLElement {
     rows: [
       { name: '原来的 PDF', value: sizeWords(book.sizeBytes) },
       { name: '转成的书', value: sizeWords(book.convertedBytes) },
+      ...(book.readPageCount === 0
+        ? []
+        : [{ name: 'AI 认字', value: `${String(book.readPageCount)} 页，${costWords(book.readCostMicrousd)}` }]),
     ],
   }));
   const other = rest.reduce((sum, book) => sum + stored(book), 0);
@@ -67,6 +71,46 @@ function working(books: readonly Book[]): HTMLElement {
   );
 }
 
+/** What reading the scanned books cost; a book with a text of its own asks no model. */
+function reading(books: readonly Book[]): HTMLElement | null {
+  const pages = books.reduce((sum, book) => sum + book.readPageCount, 0);
+  if (pages === 0) return null;
+  const cost = books.reduce((sum, book) => sum + book.readCostMicrousd, 0);
+  return el('p', { class: 'quiet' }, `扫描的书由 AI 认字，认过 ${String(pages)} 页，一共花了 ${costWords(cost)}。`);
+}
+
+/** The books on this device, and how to have the page there as an app. */
+function here(library: Library): HTMLElement {
+  if (!possible()) return el('p', { class: 'quiet' }, '这个浏览器不让网页存文件，没有网络时打不开书。');
+  const { kept } = library;
+  const installed = matchMedia('(display-mode: standalone)').matches;
+  const rows = kept.all.map(({ id, bytes }) => {
+    const title = library.books.get(id)?.title ?? '';
+    return el(
+      'li',
+      {},
+      el('b', {}, title),
+      el('span', { class: 'quiet' }, sizeWords(bytes)),
+      kitButton('拿掉', () => void kept.drop(id), {
+        size: 's',
+        kind: 'quiet',
+        'aria-label': `从这台设备拿掉《${title}》`,
+      }),
+    );
+  });
+  return el(
+    'div',
+    {},
+    el(
+      'p',
+      { class: 'quiet' },
+      `打开过的书会存在这台设备上，存满 ${sizeWords(ROOM)} 就先拿掉最久没看的。`,
+      installed ? '' : '在手机浏览器的分享菜单里选“添加到主屏幕”，它就像一个应用。',
+    ),
+    rows.length === 0 ? null : el('ul', { class: 'plain here' }, ...rows),
+  );
+}
+
 export class SettingsPage {
   readonly root = el('div', { class: 'settings-page' });
   private readonly library: Library;
@@ -92,6 +136,9 @@ export class SettingsPage {
     const { shelved, deleted } = this.library;
     const all = [...shelved, ...deleted];
     const total = all.reduce((sum, book) => sum + stored(book), 0);
+    const { kept } = this.library;
+    const keptNote =
+      kept.all.length === 0 ? {} : { note: `这台设备上有 ${String(kept.all.length)} 本，${sizeWords(kept.bytes)}` };
     this.root.replaceChildren(
       el('h1', {}, '设置'),
       board(
@@ -100,9 +147,10 @@ export class SettingsPage {
           'div',
           { class: 'settings-side' },
           panel({ title: '备份' }, this.backup, this.backupNote),
-          panel({ title: '把 PDF 转成书' }, working(shelved)),
+          panel({ title: '把 PDF 转成书' }, working(shelved), reading(all)),
         ),
-        panel({ title: '删掉的书', note: '删掉 30 天后才会真的清掉' }, this.bin(deleted)),
+        panel({ title: '没有网络也能读', ...keptNote, span: 5 }, here(this.library)),
+        panel({ title: '删掉的书', note: '删掉 30 天后才会真的清掉', span: 7 }, this.bin(deleted)),
       ),
     );
   }

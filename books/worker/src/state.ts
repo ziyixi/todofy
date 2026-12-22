@@ -5,6 +5,7 @@
  * - `fetch(request)`: the owner API (api.ts), the converter's (convert.ts) and the backup's (common.backup.v1) through
  *   the shared transcoder;
  * - `expectPart`, `keepPart`, `original`, `leased`: whether a file may pass between a request and a bucket (files.ts);
+ * - `countReading`: what reading a scanned page cost (pages.ts);
  * - `report()`: what waits and the backup's facts, for the Ops status.
  *
  * Its one Alarm takes a step at a time: the restore of its own data first, then the shelf's chores (chores.ts) and the
@@ -23,6 +24,7 @@ import { shelfBackup } from './backup.ts';
 import { Chores } from './chores.ts';
 import { convertHandlers, leasedBook } from './convert.ts';
 import type { Env } from './env.ts';
+import { fileless } from './fetch.ts';
 import { ALARM_RETRY_MS, ALARM_STEP_MS, BUCKET_WAIT_MS, PART_BYTES } from './limits.ts';
 import { API, booksError, type Reason } from './reasons.ts';
 import { Store, type PartRow } from './store.ts';
@@ -53,16 +55,17 @@ export interface StateReport extends StoreReport {
 
 export class BooksState extends DurableObject<Env> {
   private readonly store: Store;
+  private readonly files: R2Bucket;
   private readonly backup: StoreHost;
   private readonly chores: Chores;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
-    const files = limited('R2', env.FILES, BUCKET_WAIT_MS);
+    this.files = limited('R2', env.FILES, BUCKET_WAIT_MS);
     const backups = limited('R2', env.BACKUPS, BUCKET_WAIT_MS);
     this.backup = shelfBackup(ctx.storage, backups, env.BACKUP_COPIES);
-    this.chores = new Chores(this.store, files, backups, this.transact);
+    this.chores = new Chores(this.store, this.files, backups, this.transact);
     void ctx.blockConcurrencyWhile(async () => {
       this.store.migrate();
       // The first Alarm, and one that was lost: a running object always has its next one set.
@@ -116,7 +119,7 @@ export class BooksState extends DurableObject<Env> {
   /** The owner's own file of a book. */
   original(id: string): Answer<{ readonly title: string; readonly bytes: number; readonly parts: number }> {
     const book = this.store.book(id);
-    if (book === undefined || book.state === State.UPLOADING) return { refused: 'NOT_FOUND' };
+    if (book === undefined || book.state === State.UPLOADING || fileless(book)) return { refused: 'NOT_FOUND' };
     return { ok: { title: book.title, bytes: book.size_bytes, parts: Math.ceil(book.size_bytes / PART_BYTES) } };
   }
 
@@ -124,6 +127,11 @@ export class BooksState extends DurableObject<Env> {
   leased(book: string, lease: string): number | null {
     const held = this.transact(() => leasedBook(this.store, lease, Date.now()));
     return held?.book.id === book ? held.job.revision : null;
+  }
+
+  /** Notes what reading a page of `book` took (pages.ts). */
+  countReading(book: string, pages: number, costMicrousd: number): void {
+    this.store.addReading({ book, pages, cost_microusd: costMicrousd });
   }
 
   report(): StateReport {
@@ -144,7 +152,7 @@ export class BooksState extends DurableObject<Env> {
       store: this.store,
       transact: this.transact,
       backup: this.backup,
-      files: this.env.FILES,
+      files: this.files,
       arm: () => this.arm(Date.now()),
     });
   }

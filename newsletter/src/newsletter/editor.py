@@ -215,42 +215,6 @@ class MockEditor:
             )
         except (KeyError, TypeError):
             raise errors.EditorError("invalid_input") from None
-        demo = packets[0]["content"]
-        if "demo-chart" in demo.get("tags", []):
-            source = next(
-                (
-                    s
-                    for s in demo["sources"]
-                    if s["id"] == "demo" and s["access_scope"] == "dataset"
-                ),
-                None,
-            )
-            markers = ("A=12", "B=8", "C=missing")
-            if source is None or not all(
-                marker in demo["body"] and marker in source["excerpt"]
-                for marker in markers
-            ):
-                raise errors.EditorError("invalid_input")
-            ref = f"{packets[0]['id']}/demo"
-            result.draft["chart"] = {
-                "kind": "bar",
-                "question": "MOCK：三组虚构测试数据如何比较？",
-                "metric": "虚构训练数据",
-                "unit": "测试单位",
-                "period": "无真实时间范围",
-                "caption": "MOCK 假数据：A=12、B=8；C 缺失，不是 0。",
-                "alt_text": "虚构柱状图：A 为 12，B 为 8，C 标记缺失。",
-                "limitations": "仅用于离线布局测试，不描述任何真实事件。",
-                "points": [
-                    {"label": "A", "decimal_value": "12", "citations": [ref]},
-                    {"label": "B", "decimal_value": "8", "citations": [ref]},
-                    {
-                        "label": "C",
-                        "missing_reason": "fixture 明确缺失",
-                        "citations": [ref],
-                    },
-                ],
-            }
         _write_result(workspace, result)
         return result
 

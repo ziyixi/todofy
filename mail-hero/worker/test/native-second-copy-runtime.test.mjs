@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
 import { ROOT, buildWorker, createMiniflare, migrateD1 } from './runtime-harness.mjs';
 import { canonicalJSON } from '../src/backup.ts';
+import { fileKey } from '../src/native-backup-format.ts';
 
 const python = process.env.MAILHERO_TEST_PYTHON ? resolve(ROOT, '../..', process.env.MAILHERO_TEST_PYTHON) : 'python3';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -321,7 +322,7 @@ test(
         const key = file.kind === 'object' ? file.path : two.prefix + file.path;
         const copied = Buffer.from(await (await h.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer());
         assert.equal(hash(copied), file.sha256, key);
-        assert.deepEqual(copied, Buffer.from(await (await backup.get(two.prefix + file.path)).arrayBuffer()));
+        assert.deepEqual(copied, Buffer.from(await (await backup.get(fileKey(two.prefix, file))).arrayBuffer()));
       }
       const status = await h.call('/ops/status');
       assert.equal(status.second_copy.status, 'ok');
@@ -362,8 +363,8 @@ test(
         first.length + second.length + third.length,
       );
 
-      // What the namespace holds is the snapshot as BACKUP_STORE held it: a bundle assembled from it (its directory, and
-      // its object files from objects/) with a receipt whose marker is the copied manifest's restores, paused.
+      // What the namespace holds is the whole snapshot: a bundle assembled from it (its directory, and its object files
+      // from objects/) with a receipt whose marker is the copied manifest's restores, paused.
       const bundle = join(temporary, 'download'),
         entries = [];
       await mkdir(bundle, { mode: 0o700 });

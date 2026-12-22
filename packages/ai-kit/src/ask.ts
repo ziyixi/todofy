@@ -3,6 +3,7 @@ import {
   createModelClient,
   instructions,
   modelRequest,
+  picture,
   type GenerateRequest,
   type Generation,
   type Model,
@@ -22,8 +23,16 @@ import {
   type VarsOf,
 } from './feature.ts';
 
+/** A picture for the model to look at. */
+export interface Picture {
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+}
+
 export interface Question<F extends Feature> {
   readonly vars: VarsOf<F>;
+  /** What the prompt speaks of, at most four JPEG, PNG or WebP files of 1.5 MB together; the Router keeps none. */
+  readonly pictures?: readonly Picture[];
   /** Texts used instead of the declared partials: a prompt the owner saved. */
   readonly replace?: Replacements<F>;
   /** The owner's choice instead of the declared model and effort. */
@@ -61,6 +70,7 @@ export function requestFor<F extends Feature>(feature: F, question: Question<F>)
       outputSchemaJson: isText(feature) ? '' : JSON.stringify(outputSchema(feature, question.vars)),
       instructions: instructions(...system),
       feature: feature.name,
+      pictures: (question.pictures ?? []).map(({ mimeType, bytes }) => picture(mimeType, bytes)),
     },
     Math.max(1000, Math.min(feature.timeoutMs, question.timeoutMs ?? Infinity)),
   );

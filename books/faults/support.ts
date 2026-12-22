@@ -10,6 +10,8 @@ import { expect, waitFor, type RunningService } from '@ziyixi/service-test';
 const TOKEN = 'a-synthetic-token-of-the-converter';
 const machine = { authorization: `Bearer ${TOKEN}` };
 const PDF = new TextEncoder().encode('%PDF-1.7 an invented file');
+/** How many bytes the file has. */
+export const SIZE = PDF.length;
 export const BOOK = 'b-00000000000000000001';
 
 const FILES: Readonly<Record<string, string>> = {
@@ -35,7 +37,7 @@ export async function sendFile(service: RunningService): Promise<number> {
 }
 
 /** Resolves once a new shelf knows that there is no backup of it to restore; with a silent Storage after an hour. */
-async function opened(service: RunningService): Promise<void> {
+export async function opened(service: RunningService): Promise<void> {
   const open = (): Promise<unknown> => waitFor(() => page(service).getShelf({ name: 'shelf' }), { timeout: 3000 });
   await open().catch(async () => {
     await service.advanceClock(61 * 60_000);
@@ -47,7 +49,7 @@ async function opened(service: RunningService): Promise<void> {
 export async function addBook(service: RunningService): Promise<void> {
   const shelf = page(service);
   await opened(service);
-  await shelf.createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: PDF.length } });
+  await shelf.createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: SIZE } });
   expect(await sendFile(service)).toBe(200);
   await shelf.finishUpload({ name: `books/${BOOK}` });
 }
@@ -61,6 +63,14 @@ export async function bring(service: RunningService, lease: string, path: string
   const headers = { ...machine, 'x-lease': lease, 'x-part-sha256': sha256(body) };
   return (await service.fetch(`/api/convert/v1/books/${BOOK}/files/${path}`, { method: 'PUT', headers, body })).status;
 }
+
+/** Sends the picture of the book's only page to be read. */
+export const sendPage = (service: RunningService, lease: string): Promise<Response> =>
+  service.fetch(`/api/convert/v1/books/${BOOK}/pages/1:read`, {
+    method: 'POST',
+    headers: { ...machine, 'x-lease': lease, 'content-type': 'image/jpeg' },
+    body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]),
+  });
 
 /** Brings every file of the book and says it is done. */
 export async function finish(service: RunningService, lease: string): Promise<void> {

@@ -101,7 +101,6 @@ def main(
             "LANG",
             "UV_CACHE_DIR",
             "UV_OFFLINE",
-            "NEWSLETTER_CHART_FONT",
         )
         if key in os.environ
     }

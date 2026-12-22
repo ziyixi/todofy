@@ -48,7 +48,7 @@ Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触
 
 在 Resend Dashboard 的 API Keys 管理或创建 key；不知道旧 key 值时可新建，不要为测试撤销生产 key。确认 Domains 中发件域已验证，给出需要使用的发件地址、收件地址即可。参考：[API keys](https://resend.com/docs/dashboard/api-keys/introduction)、[验证域名](https://resend.com/docs/dashboard/domains/introduction)。
 
-尚未授权投递的独立联调使用 `NEWSLETTER_MAIL=fake`、`NEWSLETTER_ALLOW_SEND=false`，不调用 `/send`，只落地 HTML、纯文本及 PNG。`fake` 是非真实投递后端，不代表可以擅自执行模拟发送。数据库在首次启动绑定投递后端、发件人与收件人，不能把这样的测试数据库直接切成生产 Resend 数据库。
+尚未授权投递的独立联调使用 `NEWSLETTER_MAIL=fake`、`NEWSLETTER_ALLOW_SEND=false`，不调用 `/send`，只落地 HTML 与纯文本。`fake` 是非真实投递后端，不代表可以擅自执行模拟发送。数据库在首次启动绑定投递后端、发件人与收件人，不能把这样的测试数据库直接切成生产 Resend 数据库。
 
 正式部署须创建全新的 live 数据目录，从第一次启动就配置用户批准的最终 Resend 目标；先不启动 cron，只调用触发器 `--wait` 验证采编及冻结预览，最后再执行批准的 `--send`。用户明确授权每日自动发送时可启用独立 cron，否则保持仅准备模式。单次测试与每日投递的授权范围分别记录，不能从「全部测试」推导无限发送。
 
@@ -63,7 +63,7 @@ Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触
 2. **真实连接预检**：启动读取 Router 的配置模型目录、Notion 数据源 schema 和 Todofy public health；不调用模型或发送邮件。账号、schema及本地运行依赖错误拒绝启动；Router、Notion 与 Todofy 的临时故障以degraded状态启动，实际内容和投影仍须单独验收。公开 health 不证明 Todofy Basic Auth 有效，Notion 可读不证明可写，模型目录不证明搜索工具可用；后续真实请求另验。只输出通过/失败，不回显敏感响应。
 3. **少量真实采编**：只发一次 `POST /v1/runs`，服务自行扫描指令目录并冻结快照，真实搜索/打开原文；再把同一幂等键重发，验证没有多次采集。观察各方向的完成/缺口、Notion 投影、总编补查和自足中文成稿；人工逐值核验图表及引用。AI/ML 与其他学科分别检查，Todofy 独立在文末，失败不拖垮公共稿件。不能由测试脚本手工投稿来替代此验收。
 4. **Notion 与服务韧性**：在专用数据库创建有限条材料、核对投影；本地验证重启后仍能取冻结预览、重复请求不多投影或重取 Todofy。Notion 结果不明时先核对，不自动重试；测试记录不自行删除。
-5. **邮件预览**：HTML、纯文本、CID 图像、长标题/长理由、无图、无 head 样式、桌面/手机；内容与最终批准 hash 一致。
+5. **邮件预览**：HTML、纯文本、每条新闻的小图、长标题/长理由、无图、无 head 样式、桌面/手机；内容与最终批准 hash 一致。
 6. **一次真实投递（另行批准）**：核对 Resend 接受/送达状态及实际收件；检查用户使用的 Gmail / Apple Mail / Outlook 与手机。没有使用的客户端或未取得截图的项目明确标未验，不声称全客户端兼容。
 7. **部署验收（确认目标后）**：Bazel OCI 产物、只读根文件系统/非root运行、缺依赖时拒绝启动、持久化目录、TLS/服务鉴权、重启和日志脱敏。由外部调度器触发，服务无 cron；GitHub Actions 没有 newsletter 调度，只有集群内 `newsletter-daily` CronJob 触发。不为联调擅自部署或推送。
 
@@ -73,8 +73,8 @@ Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触
 
 - **题材与层级**：AI/ML、其他科学、世界事务等沿用各自已审 `kind`；每题有独立分类、标题、完整段落和紧邻正文的限制，不重新合并成“今日简讯”，也不把简讯标成深读。暂缓选题留在 publication coverage 中，不能无记录消失。
 - **个人内容单独成块**：Todofy 自成一块，位置由模板决定（纯文本里在最前）；用量小字在全文最后。个人事项不进入公共来源列表，也不因 Todofy 不可用而宣称“没有新事件”。
-- **有图路径**：只有独立审核通过的实际数据才出图。人工逐值对照来源，确认单位、期间、比较口径与缺失值；冻结 HTML 的 `cid:newsletter-chart` 必须与 MIME / Resend 附件 `newsletter-chart` 对应，PNG 字节一致。浏览器预览中的 data URI 不得替代邮件 CID 或混入邮件 HTML。
-- **无图路径**：查持久化 StoryResult 的 chart assessment，区分 `not_present` 与 `blocked`；拒绝图表时保留其 findings / issues。正常无图不等于渲染失败，无图 HTML 不留空 `<img>`、CID 或 PNG 附件，不虚构数字填位，也不在读者正文添加未经证实的省略理由。
+- **有图路径**：只有独立审核通过的实际数据才出图。人工逐值对照来源，确认单位、期间、比较口径与缺失值；图用表格画在所属新闻下面，数字与正文不重复，纯文本里有同样的数字；邮件不带图片附件，HTML 里没有 `<img>`、CID 或 data URI。
+- **无图路径**：查持久化 StoryResult 的 chart assessment，区分 `not_present` 与 `blocked`；拒绝图表时保留其 findings / issues。正常无图不等于渲染失败，无图 HTML 不留空表格，不虚构数字填位，也不在读者正文添加未经证实的省略理由。
 - **页脚与体积**：非缓存输入 = 输入 − 缓存输入；缓存输入、非缓存输入、输出互斥相加为总量，不把缓存再次加到总输入。缺少调用用量必须标为部分统计，Todofy/Gemini 未计入也须说明，不换算成订阅额度百分比。记录最终 HTML 的 UTF-8 字节数（不是字符数）；离线八题代表样张采用 90 KiB 的保守回归预算，但这不是所有内容或 Gmail 客户端永不截断的保证。真实 Gmail 收件另检查完整末尾与图像；客户端不可用时标 `NOT TESTED`。
 
 `tests/test_story_editor.py` 的 `test_degraded_mail_keeps_topic_identity_and_chart_audit` 将上述组合中的批准 / 拒绝 / 未提供图表三种路径串到离线 writer/reviewer、持久化 publication、renderer 和本地 `.eml`，并验证重复模拟请求不产生第二封文件。测试材料、数值及用量均明确为虚构；它不调用供应商、不制造线上图表、不向真实地址发信，不能替代真实采编或 Gmail 收件验收。

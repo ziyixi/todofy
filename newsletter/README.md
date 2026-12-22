@@ -30,7 +30,7 @@ Newsletter 是一个可自托管的私人日报服务。它按你设定的方向
 
 ## 先看看效果
 
-需要 Git、Make 和 **uv 0.14.0**。Linux 还需安装中文字体，例如 Debian/Ubuntu 的 `fonts-noto-cjk`；macOS 可使用系统中文字体，也可通过 `NEWSLETTER_CHART_FONT` 指定字体文件。
+需要 Git、Make 和 **uv 0.14.0**。
 
 在终端运行：
 

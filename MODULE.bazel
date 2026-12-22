@@ -179,16 +179,6 @@ use_repo(
     "python_base_linux_amd64",
 )
 
-http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
-
-http_archive(
-    name = "newsletter_fonts",
-    build_file_content = 'exports_files(["data.tar.xz"],visibility=["//visibility:public"])',
-    sha256 = "4a2515eb6db3978b897fef9709ed0d2b1f4c6c4df4d83d6c4ef65f71f1b1f502",
-    type = "deb",
-    urls = ["https://deb.debian.org/debian/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20220127+repack1-1_all.deb"],
-)
-
 apparmor_archive = use_repo_rule("//platform:apparmor/repository.bzl", "apparmor_archive")
 
 apparmor_archive(
@@ -241,6 +231,8 @@ register_toolchains(
     "//tools/bazel/browser:chromium_mac_arm64_toolchain",
     "//tools/bazel/browser:chromium_linux_amd64_toolchain",
 )
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 http_archive(
     name = "tofu_darwin_arm64",

@@ -415,9 +415,11 @@ jobs:
           name: bazel-plan-${{ needs.changes.outputs.tree }}
       - name: Prepare the isolated browser environment
         if: matrix.cache == 'browser'
-        run: |
-          bazel run //tools/bazel/browser:install_dependencies \
-            "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions"
+        # A package mirror that crawls ends this job, not half an hour of it.
+        timeout-minutes: 10
+        env:
+          BAZEL_GROUP: ${{ matrix.group }}
+        run: python3 tools/bazel/ci/browser_host.py --plan bazel-plan.json --group "$BAZEL_GROUP"
       - name: Run selected leaf checks
         env:
           BAZEL_GROUP: ${{ matrix.group }}

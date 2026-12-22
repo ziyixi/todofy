@@ -43,6 +43,7 @@ import { estimateCostMicrousd, reservedCostMicrousd } from './providers/pricing.
 import { estimateTokens } from './providers/usage.ts';
 import { timedOut } from './providers/common.ts';
 import { Code, RpcError, invalid } from './errors.ts';
+import { pictureTokens, validatePictures } from './pictures.ts';
 import type { Env, ProviderResult } from './types.ts';
 
 /** A conversation's stored settings: its caller, the request that created it and when it expires. */
@@ -121,6 +122,7 @@ export function validateStandaloneGenerate(req: GenerateRequest, app: string): v
     invalid('INVALID_PARAMETER', 'Name a feature <app>.<feature>, in lower case and at most 64 characters.');
   if (!req.input || new TextEncoder().encode(req.input).length > MAX_INPUT_BYTES)
     invalid('INVALID_INPUT', 'Input is empty or exceeds 2 MiB.');
+  validatePictures(req);
 }
 
 /** A registered generation: what settling and finishing it need. */
@@ -391,13 +393,13 @@ const UNCHARGED_CODES: ReadonlySet<number> = new Set([
   Code.RESOURCE_EXHAUSTED,
 ]);
 
-/** The most a call should cost (pricing.ts reservedCostMicrousd), from its text's token estimate and its output cap. */
+/** The most a call should cost (pricing.ts reservedCostMicrousd), from its text's and pictures' tokens and its output cap. */
 function mostMicrousd(effective: GenerateRequest, route: CatalogRoute): number {
   const text = [effective.input, effective.outputSchemaJson, ...effective.instructions.map((block) => block.text)].join(
     '\n',
   );
   const cap = effective.maxOutputTokens || (route.provider === 'anthropic' && effective.conversation ? 64_000 : 16_384);
-  return reservedCostMicrousd(effective.model, estimateTokens(text), cap) ?? 0;
+  return reservedCostMicrousd(effective.model, estimateTokens(text) + pictureTokens(effective), cap) ?? 0;
 }
 
 /**

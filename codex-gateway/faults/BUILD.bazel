@@ -29,7 +29,7 @@ vps_service(
     binary = ":gateway",
     data_dir = "CODEX_HOME",
     env = {"TRACES_TOKEN": "trc_synthetic"},
-    ports = {"http": "CODEX_GATEWAY_PORT"},
+    ports = {"http": "CODEX_GATEWAY_LISTEN_PORT"},
     protos = ["//proto/modelrouter/inference/v1:ts"],
 )
 

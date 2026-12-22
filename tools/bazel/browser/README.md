@@ -32,8 +32,9 @@ Adapters canonicalize declared specs because Playwright discovery skips symlinks
 and put traces/reports in test outputs. Browser profiles are temporary. Shared-port Tasks cases are exclusive and CI
 runs each browser shard with `--local_test_jobs=1`, on its own runner.
 
-Ephemeral Linux CI prepares OS libraries with `bazel run //tools/bazel/browser:install_dependencies` using that same
-locked Playwright CLI. The private check job runs `:install_chromium_dependencies` first when its selected targets
+Ephemeral Linux CI prepares OS libraries with `bazel run //tools/bazel/browser:install_chromium_dependencies`, or with
+`:install_dependencies` (WebKit's too) for a browser group that holds a test tagged `webkit`
+(`tools/bazel/ci/browser_host.py`), using that same locked Playwright CLI. The private check job runs `:install_chromium_dependencies` first when its selected targets
 include a private `*browser_test`. The website release needs only `:install_chromium_dependencies`. These are explicit host
 preparation operators, separate from the pinned browser archives and ordinary checks. They are not installation
 commands for the owner's Chrome or phone. Playwright refreshes every apt source first, and the GitHub-hosted Ubuntu
