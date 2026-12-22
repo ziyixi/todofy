@@ -9,6 +9,7 @@ import {
   ring,
   spark,
   split,
+  textWidth,
   timeline,
   type Drawing,
 } from '../src/index.ts';
@@ -66,6 +67,14 @@ describe('columns', () => {
     const { host } = paint(columns({ label: '次数', at, series: [{ name: '次', values: [1, 0, 2] }] }));
     const ticks = [...host.querySelectorAll('text[text-anchor="end"]')].map((node) => node.textContent);
     expect(ticks).toEqual(['0', '1', '2']);
+  });
+
+  it('keeps the last date clear of the one before it when it moves in from the edge', () => {
+    const days = Array.from({ length: 60 }, (_, index) => `10/${index + 10}`);
+    const { host } = paint(columns({ label: '次数', at: days, series: [{ name: '次', values: days.map(() => 1) }] }));
+    const feet = [...host.querySelectorAll('text[text-anchor="middle"]')].map((node) => Number(node.getAttribute('x')));
+    const gaps = feet.slice(1).map((at, index) => at - (feet[index] ?? 0));
+    expect(Math.min(...gaps)).toBeGreaterThan(textWidth('10/69', 11) + 5);
   });
 });
 
@@ -187,6 +196,7 @@ describe('flow', () => {
     expect(names(host, 'img')).toEqual(['到信 到 要看，3 封', '到信 到 不看，7 封']);
     expect(names(host, 'button')).toEqual(['到信，10 封', '要看，3 封', '不看，7 封', '没来过，0 封']);
     const seen = host.querySelectorAll<SVGElement>('.pc-chart-stop')[1];
+    expect(seen?.textContent).toBe('要看 3');
     seen?.dispatchEvent(new MouseEvent('pointerenter'));
     expect([...host.querySelectorAll<SVGElement>('.pc-chart-ribbon')].map((each) => each.dataset.light)).toEqual([
       'on',
@@ -230,6 +240,13 @@ describe('the other drawings', () => {
     expect(pick).toHaveBeenCalledTimes(2);
   });
 
+  it('reads a row as words with spaces between them', () => {
+    const { host } = paint(
+      bars({ label: '费用', parts: [{ name: '甲', value: 2, text: '$2', sub: '82 次', pick: () => undefined }] }),
+    );
+    expect(host.querySelector('button')?.textContent).toBe('甲 $2 82 次');
+  });
+
   it('bars mark where a value will stand, and warn when it comes close to the limit', () => {
     const parts = [
       { name: '请求', value: 5, text: '50%', fill: 0.5, forecast: 0.7 },
@@ -243,6 +260,17 @@ describe('the other drawings', () => {
         ['95%', true],
       ],
     );
+  });
+
+  it('a name cut short is read whole, not its first half', () => {
+    const name = 'a-service-with-a-very-long-name-that-no-chart-has-the-room-to-write-out-in-full-anywhere';
+    const { host } = paint(
+      matrix({ label: '运行', at: ['12/21'], rows: [{ name, pickName: vi.fn(), cells: [{ state: 'ok' }] }] }),
+    );
+    const mark = host.querySelector('[role="button"]');
+    expect(mark?.getAttribute('aria-label')).toBe(name);
+    expect(mark?.querySelector('text')?.getAttribute('aria-hidden')).toBe('true');
+    expect(mark?.textContent).toMatch(/…$/);
   });
 
   it('split and spark read their parts', () => {

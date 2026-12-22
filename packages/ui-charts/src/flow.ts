@@ -156,8 +156,9 @@ function paint(options: FlowOptions, frame: Frame): void {
       fill: ink(node.colour ?? 'neutral'),
     });
     const label = draw(group, 'text', { x: x + BAR + 8, y: middle + 4, class: 'pc-chart-over' });
-    draw(label, 'tspan', { class: 'pc-chart-strong' }, node.name);
-    draw(label, 'tspan', { dx: 6 }, text);
+    // The space keeps "Contoso" and "5" two words, as in the mark's name.
+    draw(label, 'tspan', { class: 'pc-chart-strong' }, `${node.name} `);
+    draw(label, 'tspan', { dx: 3 }, text);
     frame.marks.add(group, {
       tip: { title: node.name, rows: [{ name: '', value: amount(node.value, node.text) }, ...(node.rows ?? [])] },
       at: [node.column, next(node.column)],

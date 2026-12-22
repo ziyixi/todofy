@@ -1,6 +1,6 @@
 /** The charts and the overview frame for the React pages; the markup is page.ts's. */
 import { Dialog } from '@ziyixi/ui-kit';
-import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { mountChart, type ChartView, type Drawing } from './chart.ts';
 import type { Fact, FigureOptions, LegendItem, PanelOptions, Step } from './page.ts';
 import { ink } from './svg.ts';
@@ -157,11 +157,16 @@ export function Legend({ items }: { items: readonly LegendItem[] }) {
  * Picking inside it changes its content; windows never stack.
  */
 export function Detail({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  // The kit's dialog gives focus back to an HTML element only; what opens a detail is a mark in an SVG.
+  // The kit's dialog gives focus back to an HTML element only; what opens a detail is a mark in an SVG. It is known
+  // before the dialog opens, and takes focus once the dialog is gone: until then the page behind takes none.
+  const opener = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    const opener = document.activeElement;
+    opener.current = document.activeElement;
+  }, []);
+  useEffect(() => {
+    const mark = opener.current;
     return () => {
-      if (opener instanceof SVGElement && opener.isConnected) opener.focus({ preventScroll: true });
+      if (mark instanceof SVGElement && mark.isConnected) mark.focus({ preventScroll: true });
     };
   }, []);
   return (

@@ -11,7 +11,7 @@ import { zoom, zoomIdentity, type D3ZoomEvent, type ZoomTransform } from 'd3-zoo
 import { el } from '@ziyixi/ui-dom';
 import { clock, count, moment, monthDay, PLOT_TOP, valueLines } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
-import { draw, fitText, ink, seriesColour, textWidth, type Colour } from './svg.ts';
+import { draw, ink, rowName, seriesColour, textWidth, type Colour } from './svg.ts';
 import type { Tip } from './tip.ts';
 
 export interface TimelineSeries {
@@ -191,7 +191,7 @@ function paintLanes(options: TimelineOptions, frame: Frame, svg: SVGElement, pla
   lanes.forEach((lane, row) => {
     const middle = place.laneTop + (row + 0.5) * place.laneHeight;
     draw(svg, 'line', { x1: place.left, x2: place.right, y1: middle, y2: middle, class: 'pc-chart-rail' });
-    const name = draw(svg, 'text', { x: 0, y: middle + 4, class: 'pc-chart-name' }, fitText(lane.name, place.left - 8));
+    const name = rowName(svg, lane.name, middle + 4, place.left - 8);
     if (lane.pick !== undefined) {
       frame.marks.add(name, { tip: { title: lane.name }, at: [-1, row + 1], pick: lane.pick });
     }
