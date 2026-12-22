@@ -58,8 +58,11 @@ keeps it), so the last two stay stated, not checked:
 - Admission sees the caller's whole spend and in-flight count. Calls through the `router-v1` Durable Object are counted
   from D1 (running rows not past their time) and admitted one at a time per caller; a private caller's calls on the
   stateless route are counted per isolate, in the order they came (`private-holds.ts`), so a caller spread over several
-  isolates may run more than its limit at once, and its spend is read from a five-minute cache. A private call ends
-  when its caller stops waiting: it keeps its in-flight slot until its own deadline, but its cost is never recorded.
+  isolates may run more than its limit at once, and its spend is read from a five-minute cache. A private call whose
+  caller stops waiting runs on for up to 20 seconds and records its actual cost if the provider answers in that time;
+  else it is recorded once at its reserved amount, an estimate that is never evidence of a breach. A call the runtime
+  ended before that is booked the same way by the isolate's next private request, a minute after the call's deadline;
+  its cost is lost only when the isolate ends first.
 - The bill is at most the Router's estimate (Router estimates ran about 25% above the Console bill in December 2026).
 
 A recorded breach shows in the Router's ops-v1 status, so Home sees it: counters `budget_calls_over_bound_month` and

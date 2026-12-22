@@ -548,6 +548,7 @@ export async function startHarness({
           script: await script(),
           modules: true,
           compatibilityDate: '2026-09-08',
+          compatibilityFlags: ['enable_request_signal'],
           d1Databases: { DB: 'model-router-synthetic' },
           r2Buckets: { REQUEST_BODIES: 'router-synthetic-bodies', BACKUPS: 'router-synthetic-backups' },
           durableObjects: { ENGINE: { className: 'RouterEngine', useSQLite: true } },
