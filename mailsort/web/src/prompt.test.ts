@@ -220,6 +220,35 @@ describe('classification prompt editor', () => {
     expect(server.classificationPrompt.baseText).toBe('合成基础。');
   });
 
+  it('still has the unsaved text after a look at another tab, and reads a saved one again', async () => {
+    const server = savedServer();
+    const root = await open(server);
+    const visit = async (path: string) => {
+      window.history.pushState(null, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await settle();
+    };
+    edit(field(root, 'personal'), '没保存的合成规则。');
+    await visit('/labels');
+    expect(root.querySelector('.prompt-card')).toBeNull();
+    await visit('/settings');
+    expect(field(root, 'personal').value).toBe('没保存的合成规则。');
+    expect(editor(root).textContent).toContain('有未保存的修改。');
+    // It is saved over the text it started from.
+    button(editor(root), '保存').click();
+    await settle();
+    expect(server.classificationPrompt.personalRules).toBe('没保存的合成规则。');
+
+    server.classificationPrompt = create(ClassificationPromptSchema, {
+      ...server.classificationPrompt,
+      personalRules: '另一处保存的合成规则。',
+      etag: 'elsewhere',
+    });
+    await visit('/labels');
+    await visit('/settings');
+    expect(field(root, 'personal').value).toBe('另一处保存的合成规则。');
+  });
+
   it('preserves an unsaved editor instance when the existing mode card reloads settings', async () => {
     const server = savedServer();
     const root = await open(server);

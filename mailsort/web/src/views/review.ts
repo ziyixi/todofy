@@ -32,7 +32,7 @@ function reviewRow(item: ReviewItem, labels: readonly Label[]): HTMLLIElement {
 }
 
 export async function renderReview(ctx: ViewContext): Promise<void> {
-  await frame(ctx.main, '历史待审记录', async (body) => {
+  await frame(ctx, '历史待审记录', async (body) => {
     const [items, labels] = await Promise.all([
       listAll(async (pageToken) => {
         const page = await api.listReviewItems({ pageSize: 50, pageToken });

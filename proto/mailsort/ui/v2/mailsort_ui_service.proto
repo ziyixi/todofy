@@ -673,6 +673,9 @@ message SkipReviewItemRequest {
 message SummarizeMailRequest {
   // The start of the caller's day (local midnight), for the counts of Mail Hero and Todofy; at most 48 hours ago.
   google.protobuf.Timestamp day_start_time = 1 [(google.api.field_behavior) = REQUIRED];
+  // The first moment of arrival counted for `senders`, the start of the caller's 28 days; at most 29 days ago. Absent:
+  // 27 times 24 hours before day_start_time.
+  google.protobuf.Timestamp senders_start_time = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of SummarizeMail.
@@ -681,9 +684,10 @@ message SummarizeMailResponse {
   google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The decided mails by tier, decider and place; mail mailsort skipped is left out.
   repeated MailSeries series = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The 8 senders with the most mails of the last 28 days, most first.
+  // The 8 senders with the most mails since senders_start_time, most first, each counted as InspectMail counts it; a
+  // sender of nothing but mail left in Spam is not named.
   repeated MailSender senders = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Mails waiting for the next batch.
+  // Mails waiting for the next batch, without those of an unread batch: ServiceStatus.unread_classification counts them.
   int32 waiting_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When the newest decision was made; absent before the first.
   google.protobuf.Timestamp decide_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -691,6 +695,8 @@ message SummarizeMailResponse {
   MailIntake intake = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Todofy's counts since day_start_time; absent when it did not answer.
   MailDigest digest = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The mails of waiting_count that came since day_start_time.
+  int32 waiting_today_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of InspectMail. What is left out does not restrict.

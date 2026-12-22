@@ -20,15 +20,13 @@ import {
   MODE_HINTS,
   MODE_NAMES,
   ms,
-  relative,
-  when,
 } from '../format.ts';
 import type { Host, ViewContext } from '../app.ts';
+import { midnight } from '../mail.ts';
 import { replayCard } from './replay.ts';
-import { promptCard } from './prompt.ts';
 import { act, allLabels, frame, labelSelect } from './common.ts';
 import { budgetCard } from './budget.ts';
-import { classifierDetails } from './classifier.ts';
+import { classifierDetails, lostLogin, nextBatchLine } from './classifier.ts';
 
 const MODES: readonly (readonly [Mode, string])[] = [Mode.OFF, Mode.SHADOW, Mode.LIVE].map(
   (mode) => [mode, MODE_NAMES[mode] ?? ''] as const,
@@ -101,19 +99,20 @@ function modeCard(
       return;
     await act((requestId) => setMode(settings, mode, requestId), `已切到${MODE_NAMES[mode] ?? ''}`, after);
   };
-  const effective = MODE_NAMES[settings.effectiveMode] ?? '—';
-  const line =
-    settings.effectiveMode !== settings.mode
-      ? `受部署上限限制，按${effective}运行`
-      : readOnly(settings, status)
-        ? 'Gmail 只读授权，还不会写入：在本机运行 mint-token.mjs --scope modify'
-        : (MODE_HINTS[settings.mode] ?? '');
-  const warn = settings.effectiveMode === settings.mode && readOnly(settings, status);
+  const limited = settings.effectiveMode !== settings.mode;
+  const problem =
+    lostLogin(status) ??
+    (!limited && readOnly(settings, status)
+      ? 'Gmail 只读授权，还不会写入：在本机运行 mint-token.mjs --scope modify'
+      : null);
+  const line = limited
+    ? `受部署上限限制，按${MODE_NAMES[settings.effectiveMode] ?? '—'}运行`
+    : (MODE_HINTS[settings.mode] ?? '');
   return card(
     '模式',
     '',
     segmented('模式', MODES, settings.mode, (mode) => void choose(mode)),
-    el('p', { class: warn ? 'hint warn' : 'hint' }, line),
+    el('p', { class: problem === null ? 'hint' : 'hint warn' }, problem ?? line),
   );
 }
 
@@ -308,13 +307,7 @@ function intervalCard(
       '自动分类只补最近 48 小时的 Inbox 未分类邮件，已读也处理；已归档和更早的邮件不自动回扫。',
     ),
     el('p', { class: 'hint' }, 'Gmail 维护检查仍每 5 分钟运行。积压批次、失败重试和额度等待沿用各自的时间。'),
-    el(
-      'p',
-      { class: 'hint' },
-      next === undefined
-        ? '下批判断时间尚未提供'
-        : `下批判断最早在 ${relative(next, ctx.host.now())}（${when(next)}）。`,
-    ),
+    nextBatchLine(status, next, ctx.host.now()),
   );
 }
 
@@ -376,7 +369,7 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
   const clear = () => {
     result.replaceChildren();
   };
-  // The custom range: a day and a time (00:00 when left empty) at each end.
+  // The custom range: a day and a time at each end. Without a time it is the whole day, the last one too.
   const chosen = { startDay: '', startTime: '', endDay: '', endTime: '', label: '' };
   const pick = (key: keyof typeof chosen) => (value: string) => {
     chosen[key] = value;
@@ -396,6 +389,8 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
     end('结束', 'endDay', 'endTime'),
   );
   const moment = (day: string, time: string) => (day === '' ? NaN : Date.parse(`${day}T${time || '00:00'}`));
+  const lastMoment = (day: string, time: string) =>
+    day === '' || time !== '' ? moment(day, time) : midnight(moment(day, ''), -1);
   const label = labelSelect(labels, '', '全部分级', pick('label'));
   const paintRanges = () => {
     ranges.replaceChildren(
@@ -414,8 +409,9 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
       return [to - CLOCK_SLACK - SPANS[range], to];
     }
     const from = moment(chosen.startDay, chosen.startTime);
-    const to = moment(chosen.endDay, chosen.endTime);
-    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return '请选择开始和结束时间';
+    const to = lastMoment(chosen.endDay, chosen.endTime);
+    if (!Number.isFinite(from) || !Number.isFinite(to)) return '请选择开始和结束时间';
+    if (to <= from) return '结束时间要晚于开始时间';
     if (to - from > RANGE_MAX) return '最多 31 天';
     return [from, to];
   };
@@ -476,8 +472,9 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
 }
 
 export async function renderSettings(ctx: ViewContext): Promise<void> {
-  const prompt = promptCard();
-  const reload: () => Promise<void> = await frame(ctx.main, '设置', async (body) => {
+  const prompt = ctx.prompt();
+  prompt.show();
+  const reload: () => Promise<void> = await frame(ctx, '设置', async (body) => {
     // The header's status (its grant) only adds a line: without it the page still works.
     const [settings, labels, status] = await Promise.all([
       api.getSettings({ name: 'settings' }),
@@ -489,7 +486,7 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
       providerCard(settings, status, ctx, () => reload()),
       intervalCard(settings, status, ctx, () => reload()),
       ...(status === null ? [] : [budgetCard(status, ctx.host.now())]),
-      prompt,
+      prompt.box,
       undoCard(labels, ctx.host),
       await replayCard(labels),
     );

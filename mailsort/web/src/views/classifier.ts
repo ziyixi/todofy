@@ -1,15 +1,57 @@
-/** The selected classifier's status, shared by settings and overview. */
-import { ClassificationProvider, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
+/** The selected classifier's status, shared by settings and overview, and what keeps mail from being sorted at all. */
+import type { Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import {
+  ClassificationProvider,
+  Mode,
+  ServiceStatus_AuthState,
+  type ServiceStatus,
+} from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { el } from '@ziyixi/ui-dom';
 import {
   classificationProvider,
   classificationProviderName,
   classifierErrorMessage,
+  MODE_HINTS,
+  ms,
   relative,
   when,
 } from '../format.ts';
 
 type Classifier = NonNullable<ServiceStatus['classifier']>;
+
+/** Gmail refuses the login, or never had one: what the owner does about it. Null while the login works. */
+export function lostLogin(status: ServiceStatus | null): string | null {
+  const state = status?.authState;
+  if (state !== ServiceStatus_AuthState.FAILED && state !== ServiceStatus_AuthState.NOT_CONFIGURED) return null;
+  const what = state === ServiceStatus_AuthState.FAILED ? 'Gmail 授权失效' : 'Gmail 未授权';
+  return `${what}，新邮件不会分拣：在本机运行 mint-token.mjs --scope modify`;
+}
+
+const isOff = (status: ServiceStatus | null): boolean => status?.effectiveMode === Mode.OFF;
+
+/** What the window 分拣 says first: why nothing is sorted and the one step that changes it, or that 影子 only looks. */
+export function sortingNote(status: ServiceStatus | null): HTMLElement | null {
+  const problem = lostLogin(status) ?? (isOff(status) ? '已关闭，新邮件不会分拣：在“分拣设置”里切换模式' : null);
+  if (problem !== null) return el('p', { class: 'hint warn' }, problem);
+  return status?.effectiveMode === Mode.SHADOW ? el('p', { class: 'hint' }, `影子：${MODE_HINTS[Mode.SHADOW]}`) : null;
+}
+
+/**
+ * When the model may decide next. A time that has passed only means that nothing waited then; with the login lost or
+ * the mode off there is no next batch to speak of.
+ */
+export function nextBatchLine(
+  status: ServiceStatus | null,
+  next: Timestamp | undefined,
+  now: number,
+): HTMLElement | null {
+  if (lostLogin(status) !== null || isOff(status)) return null;
+  let text = '下批判断时间尚未提供';
+  if (next !== undefined)
+    text =
+      (ms(next) ?? 0) > now ? `下批判断最早在 ${relative(next, now)}（${when(next)}）。` : '现在有新邮件就会判断。';
+  return el('p', { class: 'hint' }, text);
+}
 
 /** What an older service that reports no classifier says while Claude is selected: its budget's facts and model. */
 function legacyFacts(status: ServiceStatus | null, selected: ClassificationProvider) {
@@ -71,11 +113,7 @@ export function classifierDetails(
       interval > 0 ? `自动分类间隔 ${String(interval)} 分钟，可在设置中调整。` : '自动分类间隔尚未提供',
     ),
     el('p', { class: 'hint' }, '范围：最近 48 小时的 Inbox 未分类邮件，不区分已读、未读。'),
-    el(
-      'p',
-      { class: 'hint' },
-      next === undefined ? '下批判断时间尚未提供' : `下批判断最早在 ${relative(next, now)}（${when(next)}）。`,
-    ),
+    nextBatchLine(status, next, now),
     classifier?.lastSuccessTime === undefined
       ? null
       : el('p', { class: 'meta' }, `最近成功 ${when(classifier.lastSuccessTime)}`),

@@ -4,7 +4,7 @@
  */
 import type { SummarizeMailResponse } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import { MailPlace } from '@ziyixi/proto/mailsort/ui/v2/overview_pb';
-import { Mode, ServiceStatus_AuthState, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
+import { Mode, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import {
   board,
@@ -23,7 +23,7 @@ import {
   type Fact,
   type Step,
 } from '@ziyixi/ui-charts';
-import { fill } from '@ziyixi/ui-dom';
+import { fill, onShownAgain } from '@ziyixi/ui-dom';
 import { APPS, appUrl } from '@ziyixi/ui-shell';
 import { api } from '../api.ts';
 import type { ViewContext } from '../app.ts';
@@ -43,7 +43,7 @@ import {
   type PlaceId,
   type Selection,
 } from '../mail.ts';
-import { classifierDetails } from './classifier.ts';
+import { classifierDetails, lostLogin, sortingNote } from './classifier.ts';
 import { frame } from './common.ts';
 import { HOURS, letters, mailWindow, openAddressed, senderBars, type OpenMail } from './mail-detail.ts';
 
@@ -62,11 +62,13 @@ interface Page {
 
 const today = ({ days }: Page): number => days.at(-1) ?? 0;
 const todays = (page: Page): HourOfMail[] => between(page.hours, today(page), Infinity);
+/** Sorted already or not: what still waits since yesterday, or in a batch of old mail, did not come today. */
+const cameToday = (page: Page): number => total(todays(page)) + page.mail.waitingTodayCount;
 
 function factLine(page: Page): HTMLElement {
   const { mail, now } = page;
   const { intake, digest, decideTime } = mail;
-  const line: Fact[] = [{ name: '今天到信', value: letters(total(todays(page)) + mail.waitingCount) }];
+  const line: Fact[] = [{ name: '今天到信', value: letters(cameToday(page)) }];
   if (digest !== undefined) {
     line.push({ name: '摘要', value: `${count(digest.summarizedCount)} / ${count(digest.receivedCount)}` });
     line.push({ name: '成了任务', value: letters(digest.taskCount) });
@@ -101,17 +103,18 @@ function summarizing({ digest }: SummarizeMailResponse): Standing {
   return { text: seconds < 120 ? `中位 ${String(seconds)} 秒` : `中位 ${String(Math.round(seconds / 60))} 分钟` };
 }
 
-const GRANT_LOST: ReadonlySet<ServiceStatus_AuthState> = new Set([
-  ServiceStatus_AuthState.FAILED,
-  ServiceStatus_AuthState.NOT_CONFIGURED,
-]);
+/** New mail that waits, else what is left of the owner's batch of old unread mail (分级's 批量分级). */
+function waitingText(mail: SummarizeMailResponse, status: ServiceStatus | null): string {
+  if (mail.waitingCount > 0) return `${letters(mail.waitingCount)}等下一批`;
+  const left = status?.unreadClassification?.pendingCount ?? 0;
+  return left > 0 ? `批量分级还剩 ${letters(left)}` : '都分好了';
+}
 
 function sorting({ mail, status }: Page): Standing {
-  if (status !== null && GRANT_LOST.has(status.authState)) return { text: 'Gmail 授权失效', state: 'danger' };
+  if (lostLogin(status) !== null) return { text: 'Gmail 授权失效', state: 'danger' };
   if (status?.effectiveMode === Mode.OFF) return { text: '已关闭', state: 'idle' };
   const failing = status !== null && (status.classifier?.lastErrorCode ?? '') !== '';
-  const text = mail.waitingCount === 0 ? '都分好了' : `${letters(mail.waitingCount)}等下一批`;
-  return { text, state: failing ? 'warn' : 'ok' };
+  return { text: waitingText(mail, status), state: failing ? 'warn' : 'ok' };
 }
 
 /** The report is made every morning; one older than this was missed. */
@@ -158,12 +161,13 @@ function openStop(page: Page, ids: readonly string[], span: Selection): void {
 }
 
 /** Before the day's first letter, as at night, seven days say more than an empty box. */
-const quiet = (page: Page): boolean => total(todays(page)) + page.mail.waitingCount === 0;
+const quiet = (page: Page): boolean => cameToday(page) === 0;
 
 function pathsPanel(page: Page, week = quiet(page)): HTMLElement {
   const span: Selection = week ? { week } : { day: today(page) };
   const from = week ? (page.days.at(-7) ?? 0) : today(page);
-  const paths = pathsOf(between(page.hours, from, Infinity), page.mail.waitingCount);
+  const { waitingCount, waitingTodayCount } = page.mail;
+  const paths = pathsOf(between(page.hours, from, Infinity), week ? waitingCount : waitingTodayCount);
   const title = week ? '近 7 天的信去了哪' : '今天的信去了哪';
   const aside = segmented('范围', [[false, '今天'] as const, [true, '近 7 天'] as const], week, (next) => {
     const fresh = pathsPanel(page, next);
@@ -238,15 +242,31 @@ function sendersPanel({ mail, pick }: Page): HTMLElement {
 export async function renderOverview(ctx: ViewContext): Promise<void> {
   ctx.main.classList.add('wide');
   ctx.onLeave(() => ctx.main.classList.remove('wide'));
-  await frame(ctx.main, '总览', async (body) => {
+  let read = () => Promise.resolve();
+  ctx.onLeave(
+    onShownAgain(() => {
+      ctx.refreshStatus();
+      void read();
+    }, ctx.host.now),
+  );
+  let closeWindow = () => {};
+  read = await frame(ctx, '总览', async (body) => {
     const now = ctx.host.now();
     const days = lastDays(now, DAYS);
     const [mail, status] = await Promise.all([
-      api.summarizeMail({ dayStartTime: timestampFromMs(days.at(-1) ?? now) }),
+      api.summarizeMail({
+        dayStartTime: timestampFromMs(days.at(-1) ?? now),
+        sendersStartTime: timestampFromMs(days[0] ?? now),
+      }),
       // The bar says it when the status cannot be read; the mail is worth showing without it.
       ctx.status().catch(() => null),
     ]);
-    const pick = mailWindow({ now, days }, ctx.onLeave);
+    // Read again behind an open window: the address still names it, and it opens again with the new numbers.
+    closeWindow();
+    const pick = mailWindow({ now, days }, (close) => {
+      closeWindow = close;
+      ctx.onLeave(close);
+    });
     const page: Page = {
       now,
       days,
@@ -254,7 +274,7 @@ export async function renderOverview(ctx: ViewContext): Promise<void> {
       mail,
       status,
       pick,
-      openClassifier: () => ctx.onLeave(openDetail('分拣', classifierDetails(status, now)).close),
+      openClassifier: () => ctx.onLeave(openDetail('分拣', sortingNote(status), classifierDetails(status, now)).close),
     };
     fill(
       body,

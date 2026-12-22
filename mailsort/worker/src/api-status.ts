@@ -129,13 +129,20 @@ export async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
 
 /** The caller's midnight is at most a day and a daylight saving hour ago; more than two is a wrong clock. */
 const DAY_START_MAX_MS = 2 * DAY;
+/** 28 local days fit in 29 whole ones; the days before today, for a caller that does not name the first. */
+const SENDERS_MAX_MS = 29 * DAY;
+const DAYS_BEFORE_MS = 27 * DAY;
 
 /** SummarizeMail: the overview, with Mail Hero's and Todofy's counts of the caller's day when they answer. */
 export async function summarizeMail(request: SummarizeMailRequest, ctx: ApiContext): Promise<SummarizeMailResponse> {
   const start = request.dayStartTime;
   const ago = start === undefined ? NaN : ctx.now - timestampMs(start);
   if (start === undefined || !(ago >= 0 && ago <= DAY_START_MAX_MS)) bad('day_start_time is not a recent midnight');
-  return mailSummary(ctx.store, ctx.now, await neighbourCounts(ctx.env, start));
+  const dayStart = timestampMs(start);
+  const sendersStart =
+    request.sendersStartTime === undefined ? dayStart - DAYS_BEFORE_MS : timestampMs(request.sendersStartTime);
+  if (sendersStart > dayStart || ctx.now - sendersStart > SENDERS_MAX_MS) bad('senders_start_time is out of range');
+  return mailSummary(ctx.store, ctx.now, { dayStart, sendersStart }, await neighbourCounts(ctx.env, start));
 }
 
 /**
