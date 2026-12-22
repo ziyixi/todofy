@@ -436,8 +436,8 @@ NEWSLETTER_URL = "https://news.old.test/"
 
     def test_managed_ids_allow_only_known_addresses_and_public_nonzero_provider_ids(self):
         root = self.fixture()
-        tunnel = "cloudflare_zero_trust_tunnel_cloudflared.platform"
-        config = "cloudflare_zero_trust_tunnel_cloudflared_config.platform"
+        tunnel = "cloudflare_zero_trust_tunnel_cloudflared.platform_services"
+        config = "cloudflare_zero_trust_tunnel_cloudflared_config.platform_services"
         shared_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
         inventory = (
             RESOURCE + '[managed_ids]\n"' + tunnel + '" = "' + shared_id + '"\n"' + config + '" = "' + shared_id + '"\n'
