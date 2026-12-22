@@ -75,6 +75,12 @@
         "model-router": "1a74a843-2cdb-4a7d-a0fc-b9e4fe212808"
       }
     },
+    "money": {
+      "state": "none"
+    },
+    "newsletter": {
+      "state": "none"
+    },
     "newsletter-console": {
       "kind": "worker",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51000941409",
