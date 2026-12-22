@@ -16,6 +16,7 @@ import {
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
@@ -137,6 +138,36 @@ serviceTest('serves the page without the switcher while Home is silent', async (
   expect(await answer.text()).toContain('<div id="root">');
 });
 
+serviceTest(
+  'passes the Mail page on to a program that has all of the page, and only what the page asks',
+  async (context) => {
+    const { getMailItem } = context.mock('todofy', MailService);
+    expectCall(getMailItem).willOnce(reply(MAIL)).willRepeatedly(blackhole());
+    const service = await start(context, 0.1);
+    const over = (access: string) =>
+      service.client(MailService, { binding: { entrypoint: 'TasksApi', props: { access } } });
+    expect(await over('read').getMailItem({ name: MAIL.name })).toMatchObject({ title: MAIL.title });
+    await expect(over('read').getMailItem({ name: MAIL.name })).rejects.toMatchObject({
+      status: { reason: 'UNAVAILABLE' },
+    });
+    await expect(over('mcp').getMailItem({ name: MAIL.name })).rejects.toMatchObject({
+      status: { reason: 'NOT_FOUND' },
+    });
+    await expect(over('read-write').dismissMailItems({ eventIds: [MAIL.id] })).rejects.toMatchObject({
+      status: { reason: 'NOT_FOUND' },
+    });
+  },
+);
+
 loginFaults('/api/tasks/v1/catalog', mailCounts);
+programsFaults(
+  'TasksApi',
+  TasksUiService,
+  {
+    read: (api) => api.getCatalog({ name: 'catalog' }),
+    change: (api) => api.createLabel({ requestId: crypto.randomUUID(), label: { title: 'Synthetic' } }),
+  },
+  mailCounts,
+);
 statusFaults('tasks', ['DB'], mailCounts);
 backupFaults({ others: mailCounts });

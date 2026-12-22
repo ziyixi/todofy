@@ -37,6 +37,8 @@ function afterTaskWrite(request: Request, response: Response | undefined, env: E
   if (!ctx || request.method === 'GET' || request.method === 'HEAD' || !response?.ok) return;
   if (/^\/api\/tasks\/v1\/tasks(?:$|[/:])/.test(new URL(request.url).pathname)) ctx.waitUntil(remindersChanged(env));
 }
+const rpcError = (error: unknown): RpcError =>
+  error instanceof RpcError ? error : new RpcError(Code.INTERNAL, 'INTERNAL', 'Unexpected Tasks error');
 /** Where an authenticated owner request goes: its id, the build it answers for and the Worker's execution context. */
 interface OwnerRoute {
   requestId: string;
@@ -93,13 +95,7 @@ export async function ownerRequest(request: Request, env: Env, ctx?: ExecutionCo
     };
     return await ownerRoute(request, context, { requestId, build, ctx });
   } catch (error) {
-    return secure(
-      api.errorResponse(
-        error instanceof RpcError ? error : new RpcError(Code.INTERNAL, 'INTERNAL', 'Unexpected Tasks error'),
-        requestId,
-      ),
-      build,
-    );
+    return secure(api.errorResponse(rpcError(error), requestId), build);
   }
 }
 /**
@@ -121,6 +117,11 @@ export async function serviceRequest(
     internal: true,
     methods,
   };
+  // The Mail page's part of Todofy's API, for a binding that has all of the page's.
+  if (methods === null && new URL(request.url).pathname.startsWith('/api/mail/'))
+    return mailRequest(request, env, requestId).catch((error: unknown) =>
+      api.errorResponse(rpcError(error), requestId),
+    );
   const result = await api.handle(request, context, requestId);
   afterTaskWrite(request, result?.response, env, ctx);
   return result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId);

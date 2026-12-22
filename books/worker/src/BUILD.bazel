@@ -5,6 +5,7 @@ package(default_visibility = ["//books:__subpackages__"])
 worker_sources(
     plugins = [
         "//books/assistant",
+        "//books/programs",
         "//books/worker/ai:read-page",
         "//packages/backup-copy",
         "//packages/backup-kit",

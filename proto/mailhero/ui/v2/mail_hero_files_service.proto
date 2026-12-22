@@ -1,0 +1,58 @@
+// The two downloads of a message, which the page links to beside the API of mail_hero_ui_service.proto, behind the same
+// login. mail-hero/worker/src/owner.ts answers them; the shared transcoder does not. Errors are the same
+// google.rpc.Status, with HTTP 410 for content that is gone (CONTENT_DELETED, RAW_EXPIRED, ATTACHMENT_OMITTED).
+//
+// buf lint and api-linter hold every answer for a message of its own at an address of a resource. A file is neither, and
+// these are the addresses the page has always used.
+// (-- api-linter: core::0127::resource-name-extraction=disabled
+//     aip.dev/not-precedent: the address the page has always used. --)
+// (-- api-linter: core::0136::http-uri-suffix=disabled
+//     aip.dev/not-precedent: the address the page has always used. --)
+// (-- api-linter: core::0136::response-message-name=disabled
+//     aip.dev/not-precedent: the answer is a file. --)
+
+syntax = "proto3";
+
+package mailhero.ui.v2;
+
+import "common/file/v1/file.proto";
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "MailHeroFilesServiceProto";
+option java_package = "science.ziyixi.mailhero.ui.v2";
+
+// What came with a mail, as it came.
+service MailHeroFilesService {
+  option (google.api.default_host) = "mail-hero.ziyixi.science";
+
+  // The whole mail, `message/rfc822`; Message.raw_download_uri is its address.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DownloadRawMessage(DownloadRawMessageRequest) returns (common.file.v1.File) {
+    option (google.api.http) = {get: "/api/v2/messages/{message}/raw"};
+  }
+
+  // The stored copy of an attachment, under its own content type; Attachment.download_uri is its address.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DownloadAttachment(DownloadAttachmentRequest) returns (common.file.v1.File) {
+    option (google.api.http) = {get: "/api/v2/messages/{message}/attachments/{part_id}"};
+  }
+}
+
+// Input of DownloadRawMessage.
+message DownloadRawMessageRequest {
+  // `{message}` of `messages/{message}`.
+  string message = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Input of DownloadAttachment.
+message DownloadAttachmentRequest {
+  // `{message}` of `messages/{message}`.
+  string message = 1 [(google.api.field_behavior) = REQUIRED];
+  // Attachment.part_id.
+  string part_id = 2 [(google.api.field_behavior) = REQUIRED];
+}

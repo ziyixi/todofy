@@ -133,3 +133,22 @@ it('refuses in the words it has over HTTP, before the app is asked', () =>
       'find_methods',
     );
   }));
+
+it('reads a file that is text, and says where any other is fetched or sent', () =>
+  withEntry(async (entry) => {
+    const { key } = await entry.program({ changeApps: ['piano'] });
+    const { json, use } = agent(entry, key);
+    const [read, send] = ['DownloadFiles', 'UploadPart'].map((name) => `piano.ui.v1.PianoFilesService.${name}`);
+    expect(await use('read', { method: read, input: { piece: 'a-text' } })).toEqual({
+      isError: false,
+      text: 'an invented file',
+    });
+    const other = await use('read', { method: read, input: { piece: 'a-picture' } });
+    expect(other.text).toMatch(/application\/pdf.*GET http.*\/call\/piano\/files\/\{piece\}/);
+    const described = (await json('describe_method', { method: send })) as { call_with: string };
+    expect(described.call_with).toMatch(/^PUT http.*\/call\/piano\/upload\/\{piece\}\/\{part\} .*x-part-sha256/);
+    const input = { piece: 'a-text', part: 0 };
+    const refused = await use('change', { method: send, input, idempotency_key: 'number-1' });
+    expect(refused).toMatchObject({ isError: true });
+    expect(refused.text).toContain('Nothing was done');
+  }));

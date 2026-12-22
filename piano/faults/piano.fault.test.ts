@@ -3,13 +3,25 @@
  * days of the Worker's own clock. The piece is invented.
  */
 import { Stroke_Color as Color } from '@ziyixi/proto/piano/ui/v1/notes_pb';
+import { PianoUiService } from '@ziyixi/proto/piano/ui/v1/piano_ui_service_pb';
 import { Piece_State as State } from '@ziyixi/proto/piano/ui/v1/score_pb';
-import { blackhole, callReal, eventually, expect, expectCall, fail, reply, serviceTest } from '@ziyixi/service-test';
+import {
+  blackhole,
+  callReal,
+  eventually,
+  expect,
+  expectCall,
+  fail,
+  reply,
+  serviceTest,
+  waitFor,
+} from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programFilesFaults, programsFaults } from '@ziyixi/service-test/programs';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
-import { addPiece, download, FILE, makePlace, page, PIECE, sendFile } from './support.ts';
+import { addPiece, download, FILE, makePlace, page, PIECE, piece, pieceId, sendFile } from './support.ts';
 
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
@@ -101,6 +113,28 @@ serviceTest('takes no change that does not come from its own page', async ({ sta
 backupFaults({ fill: addPiece });
 loginFaults('https://piano.ziyixi.science/', ({ binding }) => {
   expectCall(binding('SHELL')).willRepeatedly(reply([]));
+});
+programsFaults(
+  'PianoApi',
+  PianoUiService,
+  {
+    ready: (service) => waitFor(() => page(service).getShelf({ name: 'shelf' }), { timeout: 3000 }),
+    read: (api) => api.getShelf({ name: 'shelf' }),
+    change: (api) => api.createPiece({ pieceId, piece }),
+  },
+  ({ binding }) => {
+    fakeBackupCopies(binding('BACKUP_COPIES'));
+  },
+);
+programFilesFaults('PianoApi', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const service = await test.start();
+  await makePlace(service);
+  const files = async () => {
+    await page(service).finishUpload({ name: PIECE });
+    return { [`/files/${pieceId}`]: FILE };
+  };
+  return { service, part: { path: `/upload/${pieceId}/0`, content: FILE }, files };
 });
 statusFaults('piano', [], ({ binding }) => {
   fakeBackupCopies(binding('BACKUP_COPIES'));

@@ -9,19 +9,19 @@ import { expect, waitFor, type RunningService } from '@ziyixi/service-test';
 
 const TOKEN = 'a-synthetic-token-of-the-converter';
 const machine = { authorization: `Bearer ${TOKEN}` };
-const PDF = new TextEncoder().encode('%PDF-1.7 an invented file');
+export const PDF = '%PDF-1.7 an invented file';
 /** How many bytes the file has. */
 export const SIZE = PDF.length;
 export const BOOK = 'b-00000000000000000001';
 
-const FILES: Readonly<Record<string, string>> = {
+export const FILES: Readonly<Record<string, string>> = {
   'c000.json': '["<p id=\\"b0\\">An invented paragraph.</p>"]',
   'find.json': '[[0, "b0", 1, "An invented paragraph."]]',
   'cover.webp': 'a picture',
   'book.json': '{"v":1}',
 };
 
-const sha256 = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
 export const page = (service: RunningService): HttpClient<ShapeOf<typeof BooksUiService>> =>
   service.client(BooksUiService);

@@ -725,6 +725,13 @@ class CatalogTests(unittest.TestCase):
         self.assertIn('binding = "PROGRAMS_DEMO"', region(programs, "programs", frozenset({"personal"})))
         with self.assertRaises(catalog.CatalogError):
             region(programs, "programs")
+        # The app's only Worker may have a name of its own, as Home's `home`.
+        manifest = DEMO.replace('worker = "demo"', 'worker = "other"') + plugin
+        root = self.fixture(manifest, CONFIG.replace('name = "demo"', 'name = "other"'))
+        self.assertIn(
+            'binding = "ASSISTANT_DEMO"\nservice = "other"\n',
+            catalog.plugin_bindings_region(catalog.load_catalog(root), "assistant"),
+        )
 
     def test_a_status_none_declares_why_it_is_not_monitored(self):
         """Not monitored is declared, never a silent default: a reason Home knows and a short Chinese note."""

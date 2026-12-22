@@ -160,7 +160,7 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
 });
 
 describe('the entrypoints other Workers bind', () => {
-  it('are Ops and Mail: no ops digest on Ops, and none of the entrypoints retired on 2026-10-21', () => {
+  it('are Ops, Mail and the API: no ops digest on Ops, and none of the entrypoints retired on 2026-10-21', () => {
     const methods = new Set<string>();
     let level: unknown = Ops.prototype;
     while (level instanceof WorkerEntrypoint) {
@@ -169,7 +169,7 @@ describe('the entrypoints other Workers bind', () => {
     }
     expect([...methods].sort()).toEqual(['canaryResult', 'getOpRun', 'runOp', 'setGuard', 'status']);
     const named = Object.keys(entrypoints).filter((name) => name !== 'default');
-    expect(named.sort()).toEqual(['Mail', 'Ops']);
+    expect(named.sort()).toEqual(['Mail', 'Ops', 'TodofyUiApi']);
     expect(entrypoints.Mail).toBe(Mail);
     expect(entrypoints.Ops).toBe(Ops);
   });

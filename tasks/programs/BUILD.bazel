@@ -1,0 +1,19 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/programs:defs.bzl", "programs_api")
+
+programs_api(
+    # What the Mail page asks of Todofy, and Tasks passes on (tasks/worker/src/mail-proxy.ts).
+    only = {
+        "//proto/todofy/mail/v1": [
+            "ListMailItems",
+            "GetMailItem",
+            "DeleteMailSummaries",
+        ],
+    },
+    protos = [
+        "//proto/tasks/ui/v1",
+        "//proto/todofy/mail/v1",
+    ],
+)
+
+source_audit_files(patterns = ["**"])

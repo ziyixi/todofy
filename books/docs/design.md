@@ -113,8 +113,9 @@ not come (`web/src/again.ts`): a browser shows a picture that failed once as a b
 
 - `books.ui.v1`, for the owner behind Access: the shelf, books, reading, marks and the search. The shelf's order has one
   version; a change made on an older one is refused, and the page shows the newer order.
-- The same API without its writes, for the owner's assistant: the entrypoint `BooksApi`, which only a binding reaches and
-  which lets nothing but `GET` through. [`assistant/tools.toml`](../assistant/tools.toml) names the methods that are its
+- The same API and the files over a binding: the entrypoint `BooksApi`, which has no address. The entry programs call
+  ([`programs/BUILD.bazel`](../programs/BUILD.bazel)) may do with it what the page can; the binding of the owner's
+  assistant lets nothing but `GET` through. [`assistant/tools.toml`](../assistant/tools.toml) names the methods that are its
   tools: the books, a book's headings, its text from letter to letter or by the words it holds, the marks with their
   notes, and the days that were read. Each answer is a page (`worker/src/lists.ts`): at most 24,000 letters of text, so
   that a book is read as far as a question needs.

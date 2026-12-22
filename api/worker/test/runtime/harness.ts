@@ -1,9 +1,10 @@
 /**
  * The Worker "api" in workerd: its real SQLite ApiState and bucket, stand-ins of the page's files and of Storage's
- * BackupObjects, and in the place of Watch and Links one invented app that says which request it got, or answers as the
+ * BackupObjects, and in the place of Watch, Links and Piano one invented app that says which request it got, or answers as the
  * test wants. The owner is signed in by the dev bypass; a program has a key as in production. No network.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
@@ -39,6 +40,10 @@ export class App extends WorkerEntrypoint {
     if (wanted === 'broken') return new Response('oh no', { status: 500 })
     if (wanted === 'busy') return Response.json({ code: 8 }, { status: 429, headers: { 'retry-after': '7' } })
     if (wanted === 'throws') throw new Error('an invented failure')
+    if (pathname.startsWith('/files/')) return new Response('an invented file', { headers: {
+      'content-type': pathname.endsWith('text') ? 'text/plain' : 'application/pdf',
+      'content-disposition': 'attachment; filename="a.pdf"',
+    } })
     return Response.json({
       calls, access: this.ctx.props.access, verb: request.method, path: pathname, query: Object.fromEntries(searchParams),
       body: await request.text(), headers: Object.fromEntries(request.headers),
@@ -56,7 +61,13 @@ async function workers(): Promise<V4WorkerOptions[]> {
     helper('api', await bundled('test/runtime/test-worker.ts'), {
       durableObjects: { API_STATE: { className: 'ApiState', useSQLite: true } },
       r2Buckets: { BACKUPS: 'api-backups' },
-      serviceBindings: { ASSETS: 'assets', BACKUP_COPIES: copies, PROGRAMS_LINKS: app, PROGRAMS_WATCH: app },
+      serviceBindings: {
+        ASSETS: 'assets',
+        BACKUP_COPIES: copies,
+        PROGRAMS_LINKS: app,
+        PROGRAMS_PIANO: app,
+        PROGRAMS_WATCH: app,
+      },
       bindings: { BUILD_SHA: 'test', DEV_AUTH_BYPASS: 'true', PUBLIC_HOST: 'api.example.com' },
       outboundService: () => new Response(null, { status: 599 }),
     }),
@@ -122,6 +133,29 @@ export class Entry {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  }
+
+  /** A program's call that sends a file, named by the SHA-256 it is told. */
+  send(key: string, url: string, number: string, content: string, sha256?: string): Promise<Response> {
+    const headers = {
+      authorization: `Bearer ${key}`,
+      'idempotency-key': number,
+      ...(sha256 === undefined ? {} : { 'x-part-sha256': sha256 }),
+    };
+    return this.fetch(url, { method: 'PUT', headers, body: content });
+  }
+
+  /** The status of a call that says how long its file is and then sends none of it, as one refused unread gets it. */
+  async announce(key: string, url: string, sha256: string, bytes: number): Promise<number | undefined> {
+    const headers = { authorization: `Bearer ${key}`, 'x-part-sha256': sha256, 'content-length': bytes };
+    const at = new URL(url, String(await this.mf.ready)).href;
+    return new Promise((resolve, reject) => {
+      const sent = httpRequest(at, { method: 'PUT', headers }, (answer) => {
+        resolve(answer.statusCode);
+        sent.destroy();
+      });
+      sent.on('error', reject).flushHeaders();
     });
   }
 
