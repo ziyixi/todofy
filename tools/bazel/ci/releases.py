@@ -35,6 +35,8 @@ GATE = "CI gate"
 PRIVATE_CHECK = "Private Bazel / Build and test pinned private sources"
 PRIVATE_PLAN = "Private Bazel / Plan and check private targets"
 PRIVATE_SHARDS = "Private Bazel / Test private targets shard "
+# ci.yml's job of one group of the plan.
+GROUP_JOB = "Bazel ({group})"
 
 # Reuse rule on main pushes. `tree`, the default, reuses a green branch run of the same code tree (a squash merge keeps
 # the branch's tree); `sha`, the rollback, reuses only an exact-SHA green branch run, exactly as before tree reuse.
@@ -59,8 +61,9 @@ REUSE_LOOKUP_FAILED = "REUSE_LOOKUP_FAILED"
 # The one machine-readable log line per baseline step (`metrics.py reuse` aggregates it from public logs): public
 # commit and tree IDs, a run ID, the scope and a reason code; never a branch name, URL or token.
 SHADOW_PREFIX = "REUSE_SHADOW "
-# Incremental branch plans: a branch push's nearest first-parent ancestors (not on main) whose code tree has a green
-# branch run; plan.py then checks only the leaves affected both since the base and since that commit.
+# Incremental branch plans: a branch push's nearest first-parent ancestor (not on main) whose run proved a leaf. The
+# run may be red, or cancelled by this push: each group that passed there counts, and plan.py drops its leaves whose
+# inputs are the same here.
 INCREMENTAL_DEPTH = 20
 INCREMENTAL_COMMITS = 12
 INCREMENTAL_PREFIX = "INCREMENTAL "
@@ -460,20 +463,22 @@ def passed_jobs(jobs: list[dict]) -> set[str]:
     return {job["name"] for job in jobs if job["status"] == "completed" and job["conclusion"] == "success"}
 
 
-def green_branch_runs(
+def branch_runs(
     repository: str,
     run_id: str,
     tree: str,
     get: Callable[[str], dict],
     *,
     limit: int = REUSE_CANDIDATES,
+    green: bool = True,
 ) -> list[dict]:
     """Green branch push runs of this workflow whose head commit has this code tree, newest first.
 
     A `bazel-plan-<tree>` artifact only nominates a run: a branch runs its own ci.yml, so its artifact and job names
     prove nothing. GitHub's run record must show this workflow, a push, success and a branch other than main, its
     head commit must really have this tree (so it ran this same ci.yml), and its latest `CI gate` must have passed.
-    Only the newest `limit` nominated runs are read.
+    Only the newest `limit` nominated runs are read. Without `green` the run may also be red, cancelled or unfinished:
+    `passed` then names the jobs that proved something.
     """
     workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
     name = f"bazel-plan-{tree}"
@@ -502,14 +507,14 @@ def green_branch_runs(
             str(run["id"]) == candidate
             and run["workflow_id"] == workflow
             and run["event"] == "push"
-            and run["conclusion"] == "success"
+            and (run["conclusion"] == "success" or not green)
             and run["head_branch"] not in (None, "main")
         ):
             continue
         if tree_of(repository, run["head_sha"], get) != tree:
             continue
         passed = passed_jobs(run_jobs(repository, candidate, get))
-        if GATE not in passed:
+        if green and GATE not in passed:
             continue
         runs.append(
             {
@@ -518,6 +523,8 @@ def green_branch_runs(
                 "head_sha": run["head_sha"],
                 "plan_artifact": plan_artifact,
                 "private_check": PRIVATE_CHECK in passed,
+                "green": run["conclusion"] == "success" and GATE in passed,
+                "passed": passed,
             }
         )
     return runs
@@ -573,7 +580,7 @@ def reuse_decision(
     try:
         if not OBJECT_ID.fullmatch(tree):
             return not_reused(REUSE_LOOKUP_FAILED)
-        runs = green_branch_runs(repository, run_id, tree, get)
+        runs = branch_runs(repository, run_id, tree, get)
         other_base = None
         for run in runs:
             plan = branch_plan(repository, run["plan_artifact"], download)
@@ -648,7 +655,7 @@ def merged_heads(
     """The merged pull requests' heads with a green branch run and its push plan, in the order of `commits`.
 
     Each commit's pull request comes from GitHub's record of the merge (merge_commit_sha is that very commit); its head
-    tree's green branch runs are proven as for full scope (green_branch_runs), and the first with a readable push plan
+    tree's green branch runs are proven as for full scope (branch_runs), and the first with a readable push plan
     of that tree is kept, once its head commit is local. A failed read ends the lookup with the heads found so far:
     each of them stands alone, so a partial list only saves less.
     """
@@ -661,7 +668,7 @@ def merged_heads(
                 continue
             head = pull["head"]["sha"]
             tree = tree_of(repository, head, get)
-            for run in green_branch_runs(repository, run_id, tree, get):
+            for run in branch_runs(repository, run_id, tree, get):
                 try:
                     document = plan.verified_document(branch_plan(repository, run["plan_artifact"], download))
                 except (ValueError, KeyError, zipfile.BadZipFile):
@@ -785,37 +792,57 @@ def branch_ancestors(env: Mapping[str, str]) -> list[str]:
     ).stdout.split()
 
 
-def verified_ancestor(
-    env: Mapping[str, str], get: Callable[[str], dict], download: Callable[[str], bytes]
-) -> tuple[str, str]:
-    """A branch push's verified ancestor for an incremental plan, or ("", reason) for a full one.
+def passed_plan(document: dict, passed: set[str]) -> dict:
+    """A run's plan with only the groups whose job passed: what the run proved (plan.checked_leaves)."""
+    groups = {
+        group: members for group, members in document["groups"].items() if GROUP_JOB.format(group=group) in passed
+    }
+    return {**document, "groups": groups}
 
-    The candidates are the nearest INCREMENTAL_COMMITS of branch_ancestors. The first whose code tree has a green
-    branch run (green_branch_runs: this workflow, a push, success, its `CI gate` passed) with a readable push plan of
-    that tree is returned. That run proved every leaf its own base affected, so a leaf whose inputs are the same here
-    as at that commit needs no new run, and one whose inputs are the same here as at this push's base is main's to
-    check, as for any branch run. Any failed lookup means a full plan.
+
+def earlier_runs(
+    env: Mapping[str, str], get: Callable[[str], dict], download: Callable[[str], bytes]
+) -> tuple[dict | None, str]:
+    """A branch push's earlier runs for an incremental plan, or (None, reason) for a full plan.
+
+    The candidates are the runs of this workflow (branch_runs) at the nearest INCREMENTAL_COMMITS of branch_ancestors,
+    with a readable push plan of that commit's tree. `nearest` is the first that proved a leaf, however it ended: a
+    group's job passes only when each of its leaves did, and the plan also names the leaves it left out because the run
+    before it had proved them, so one commit stands for the whole branch. `green` is the first whose `CI gate` passed,
+    or None: only that one passed the clean VPS drill it needed. A failed lookup ends the search with what it found.
     """
     if env.get("GITHUB_EVENT_NAME") != "push" or main_push(env):
-        return "", "NOT_BRANCH_PUSH"
+        return None, "NOT_BRANCH_PUSH"
+    repository = env["GITHUB_REPOSITORY"]
+    commits: list[str] = []
+    nearest = None
+    line = ""
     try:
         commits = branch_ancestors(env)
         for commit in commits[:INCREMENTAL_COMMITS]:
             tree = source_tree(commit)
             if not tree:
                 continue
-            for run in green_branch_runs(env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, get):
+            for run in branch_runs(repository, env["GITHUB_RUN_ID"], tree, get, green=nearest is not None):
                 try:
-                    document = plan.verified_document(
-                        branch_plan(env["GITHUB_REPOSITORY"], run["plan_artifact"], download)
-                    )
+                    document = plan.verified_document(branch_plan(repository, run["plan_artifact"], download))
                 except (ValueError, KeyError, zipfile.BadZipFile):
                     continue
-                if document["tree"] == tree:
-                    return commit, f"run={run['id']}"
-    except Exception:  # noqa: BLE001 - a failed lookup only means a full plan, never a failed run.
-        return "", "LOOKUP_FAILED"
-    return "", "NO_GREEN_ANCESTOR" if commits else "NO_BRANCH_ANCESTOR"
+                proven = passed_plan(document, run["passed"])
+                if document["tree"] != tree:
+                    continue
+                found = {"head": commit, "run_id": run["id"], "plan": proven}
+                if nearest is None and plan.checked_leaves(proven):
+                    nearest = found
+                    line = f"run={run['id']} groups={len(proven['groups'])}/{len(document['groups'])}"
+                if run["green"]:
+                    return {"nearest": nearest or found, "green": found}, f"{line or 'run=' + run['id']} green={commit}"
+    except Exception:  # noqa: BLE001 - a failed lookup only means more to run, never a failed run.
+        if nearest is None:
+            return None, "LOOKUP_FAILED"
+    if nearest is None:
+        return None, "NO_PROVEN_ANCESTOR" if commits else "NO_BRANCH_ANCESTOR"
+    return {"nearest": nearest, "green": None}, f"{line} green=none"
 
 
 def private_tests_passed(jobs: list[dict]) -> bool:
@@ -1197,9 +1224,13 @@ def main(argv: list[str] | None = None) -> None:
             # Only the Changes baseline decides the fast lane; its other outputs keep their values and order.
             reason = fast_lane(os.environ, values, shadow, documents, args.repository_cache_hit or "")
             print(fast_lane_line(reason), flush=True)
-            # A branch push also names its verified ancestor, for an incremental plan (empty: a full plan).
-            ancestor, why = verified_ancestor(os.environ, *bounded_reads())
-            print(incremental_line(ancestor, why), flush=True)
+            # A branch push also writes its earlier runs for an incremental plan, to the same file, which only a main
+            # push's reuse has written, and names the green one, whose run passed the clean VPS drill.
+            earlier, why = earlier_runs(os.environ, *bounded_reads())
+            print(incremental_line(earlier["nearest"]["head"] if earlier else "", why), flush=True)
+            if earlier:
+                args.verified_plan.write_text(json.dumps(earlier, indent=2) + "\n", encoding="utf-8")
+            ancestor = earlier["green"]["head"] if earlier and earlier["green"] else ""
             values = {**values, "fast_lane": str(not reason).lower(), "verified_ancestor": ancestor}
         if args.private_ancestor:
             ancestor, why = private_ancestor(os.environ, bounded_reads()[0])

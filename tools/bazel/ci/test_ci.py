@@ -68,7 +68,8 @@ class GroupsTest(unittest.TestCase):
                 "manual",
             )
         }
-        groups = plan.target_groups(xml, labels)
+        with patch.object(plan, "SHARD_SECONDS", 1):
+            groups = plan.target_groups(xml, labels, {})
         self.assertEqual(set(groups), set(plan.GROUPS))
         self.assertEqual(groups["cpu"], ["//a:cpu"])
         self.assertEqual(groups["check"], ["//a:check", "//a:go"])
@@ -115,9 +116,25 @@ class GroupsTest(unittest.TestCase):
             "workerd-4": ["//a:w3"],
         }
         for seconds in ({}, {"//b:other": 40}, {label: 9 for label in labels}):
-            with self.subTest(seconds=seconds):
+            with self.subTest(seconds=seconds), patch.object(plan, "SHARD_SECONDS", 1):
                 self.assertEqual(plan.pack(reversed(labels), plan.WORKERD_SHARDS, seconds), expected)
         self.assertEqual(plan.pack(["//a:w0"], plan.WORKERD_SHARDS, {}), {"workerd-1": ["//a:w0"]})
+
+    def test_a_small_selection_takes_no_more_shards_than_its_recorded_time_fills(self):
+        full = plan.SHARD_SECONDS
+        for weights, shards in (
+            ([10, 10, 10], 1),
+            ([full], 1),
+            ([full, 1], 2),
+            ([full, full, 1], 3),
+            ([full] * 9, 4),
+            ([5 * full], 1),  # one leaf cannot be split
+        ):
+            seconds = {f"//a:w{index}": weight for index, weight in enumerate(weights)}
+            with self.subTest(weights=weights):
+                groups = plan.pack(seconds, plan.WORKERD_SHARDS, seconds)
+                self.assertEqual(list(groups), list(plan.WORKERD_SHARDS[:shards]))
+                self.assertEqual(sorted(label for group in groups.values() for label in group), sorted(seconds))
 
     def test_recorded_times_are_packed_longest_first(self):
         seconds = {
@@ -148,10 +165,9 @@ class GroupsTest(unittest.TestCase):
         self.assertEqual(plan.weights(["//a:new", "//a:x"], seconds), {"//a:new": 20, "//a:x": 10})
         self.assertEqual(plan.weights(["//a:new"], {}), {"//a:new": 1})
         # Weighing 20, the new test ties y and sorts first; at 1 it would follow x onto the second shard.
-        self.assertEqual(
-            plan.pack(["//a:new", "//a:x", "//a:y"], ("one", "two"), seconds),
-            {"one": ["//a:new", "//a:x"], "two": ["//a:y"]},
-        )
+        with patch.object(plan, "SHARD_SECONDS", 1):
+            groups = plan.pack(["//a:new", "//a:x", "//a:y"], ("one", "two"), seconds)
+        self.assertEqual(groups, {"one": ["//a:new", "//a:x"], "two": ["//a:y"]})
 
     def test_packing_ignores_query_order_and_keeps_shard_names_and_cache(self):
         seconds = {f"//a:t{index}": 5 + (index * 37) % 101 for index in range(20)}
@@ -1417,8 +1433,7 @@ class VerifiedPlanTest(unittest.TestCase):
             {
                 "container": ["//platform:image_test"],
                 "cpu": ["//tasks:bound_test"],
-                "node-1": ["//tasks:clock_test"],
-                "node-2": ["//tasks:new_test"],
+                "node-1": ["//tasks:clock_test", "//tasks:new_test"],
             },
         )
         # Releases and main_always come from main's own selection, never from the branch plan.
@@ -1825,16 +1840,27 @@ class RepositoryCacheTest(unittest.TestCase):
 
 
 class IncrementalPlanTest(unittest.TestCase):
-    """A branch push with a verified ancestor runs only the leaves affected both since its base and since that
-    ancestor; releases, recipes and main_always keep the full selection, so main may still reuse the plan."""
+    """A branch push with an earlier run drops the leaves that run proved whose inputs are the same here; releases,
+    recipes and main_always keep the full selection, so main may still reuse the plan."""
 
-    ANCESTOR = "a" * 40
+    NEAREST = "a" * 40
+    GREEN = "9" * 40
     BASE = VerifiedPlanTest.BASE
     TREE = VerifiedPlanTest.TREE
     CATALOG = VerifiedPlanTest.CATALOG
     RECIPES = VerifiedPlanTest.RECIPES
+    # The groups of a run that checked every leaf of VerifiedPlanTest.
+    EVERY: ClassVar[dict[str, list[str]]] = {
+        "container": ["//platform:image_test"],
+        "cpu": ["//tasks:bound_test"],
+        "node-1": ["//tasks:clock_test", "//tasks:unit_test"],
+        "workerd-1": ["//tasks:runtime_test"],
+    }
 
-    def run_plan(self, *extra, since=None, raised=None):
+    def run_plan(self, groups=None, *, since=(), raised=None, green="nearest", **document):
+        """The plan of a push whose nearest run passed these groups; no groups means no earlier run. That run is green
+        too, unless `green` names another commit or none. `since` maps a commit to what changed since it."""
+        since = since if isinstance(since, dict) else {self.NEAREST: since}
         selected = {
             "//tasks:unit_test",
             "//tasks:clock_test",
@@ -1845,16 +1871,23 @@ class IncrementalPlanTest(unittest.TestCase):
             "//platform:release",
         }
 
-        def affected(base, *args, **kwargs):
+        def affected(base, *args, candidates, before):
             if base == self.BASE:
                 return set(selected), "native TD"
             if raised is not None:
                 raise raised
-            return set(since), "native TD"
+            return set(since.get(base, ())) & candidates, "native TD"
 
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "plan.json"
-            argv = ["plan.py", "--base", self.BASE, "--release-input-query", "--output", str(output), *extra]
+            argv = ["plan.py", "--base", self.BASE, "--release-input-query", "--output", str(output)]
+            if groups is not None:
+                earlier = Path(temporary) / "verified-plan.json"
+                proven = VerifiedPlanTest().branch_plan(tree="e" * 40, groups=groups, **document)
+                nearest = {"head": self.NEAREST, "run_id": "71", "plan": proven}
+                other = green and {**nearest, "head": green, "run_id": "70"}
+                earlier.write_text(json.dumps({"nearest": nearest, "green": nearest if green == "nearest" else other}))
+                argv += ["--earlier-runs", str(earlier)]
             with (
                 patch.object(sys, "argv", argv),
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
@@ -1877,78 +1910,131 @@ class IncrementalPlanTest(unittest.TestCase):
                 plan.main()
             return json.loads(output.read_text()), compared, before, stdout.getvalue()
 
-    def test_only_leaves_affected_since_the_ancestor_run_and_the_full_releases(self):
+    def test_only_leaves_changed_since_the_earlier_run_and_the_full_releases(self):
         full, _, _, _ = self.run_plan()
+        self.assertEqual((full["proven"], full["unproven_releases"]), ([], full["releases"]))
         # Main's merge touched the clock test and the platform image; the branch's own changes touched the rest.
-        result, compared, before, _ = self.run_plan(
-            "--verified-ancestor",
-            self.ANCESTOR,
-            since={"//tasks:clock_test", "//platform:image_test", "//platform:release"},
+        result, compared, before, stdout = self.run_plan(
+            self.EVERY, since={"//tasks:clock_test", "//platform:image_test", "//platform:release"}
         )
-        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE, self.ANCESTOR])
-        # The ancestor comparison covers the test leaves and the affected releases at that commit; the releases keep
-        # the full selection, and the ones changed since then are named apart.
-        self.assertEqual(
-            compared.call_args_list[1].kwargs["candidates"],
-            {label for label, _, _ in VerifiedPlanTest.LEAVES} | {"//platform:release", "//tasks:release"},
-        )
-        self.assertEqual(full["unproven_releases"], full["releases"])
-        self.assertEqual([item["app"] for item in result["unproven_releases"]], ["platform"])
-        self.assertEqual(before.call_args_list[1].args[0], self.ANCESTOR)
-        self.assertIs(before.call_args_list[1].args[3], True)
+        # One comparison for the leaves that run proved and the releases it knew. All exist at its commit, so no
+        # baseline query runs there.
+        every = {label for labels in self.EVERY.values() for label in labels}
+        known = every | {"//platform:release", "//tasks:release"}
+        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE, self.NEAREST])
+        self.assertEqual(compared.call_args_list[1].kwargs, {"candidates": known, "before": known})
+        self.assertEqual([call.args[0] for call in before.call_args_list], [self.BASE])
         self.assertEqual(result["groups"], {"container": ["//platform:image_test"], "node-1": ["//tasks:clock_test"]})
+        self.assertEqual(result["proven"], ["//tasks:bound_test", "//tasks:runtime_test", "//tasks:unit_test"])
+        # The releases keep the full selection; the ones changed since the green run are named apart for the drill.
+        self.assertEqual([item["app"] for item in result["unproven_releases"]], ["platform"])
         self.assertEqual(
             {key: result[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
             {key: full[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
         )
-        self.assertEqual(result["selector"], "native TD; " + plan.INCREMENTAL_NOTE.format(ancestor=self.ANCESTOR))
-        # Nothing affected since the ancestor: no check group, the releases unchanged.
-        empty, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since=set())
+        self.assertEqual(result["selector"], "native TD; " + plan.INCREMENTAL_NOTE.format(ancestor=self.NEAREST))
+        self.assertIn(
+            f"INCREMENTAL_REUSE head={self.NEAREST} known=7 unchanged=4 comparison=compared", stdout.splitlines()
+        )
+        # Nothing changed since that run: no check group, the releases unchanged.
+        empty, _, _, _ = self.run_plan(self.EVERY)
         self.assertEqual((empty["groups"], empty["releases"]), ({}, full["releases"]))
-        self.assertEqual(empty["unproven_releases"], [])
+        self.assertEqual((empty["proven"], empty["unproven_releases"]), (sorted(every), []))
 
-    def test_main_reuses_an_incremental_plan_in_full_scope_with_every_main_always_leaf(self):
+    def test_a_red_or_cancelled_run_proves_its_passed_groups_and_no_release(self):
+        # releases.py left out the groups that did not pass; no green run before it.
+        result, compared, _, _ = self.run_plan({"node-1": self.EVERY["node-1"]}, green=None)
+        self.assertEqual(compared.call_args_list[1].kwargs["candidates"], {"//tasks:clock_test", "//tasks:unit_test"})
+        self.assertEqual(result["groups"], {group: labels for group, labels in self.EVERY.items() if group != "node-1"})
+        self.assertEqual(result["proven"], self.EVERY["node-1"])
+        self.assertEqual(result["unproven_releases"], result["releases"])
+
+    def test_the_releases_compare_with_the_green_run_before_a_red_one(self):
+        result, compared, _, stdout = self.run_plan(
+            {"node-1": self.EVERY["node-1"]},
+            green=self.GREEN,
+            since={self.NEAREST: {"//tasks:clock_test"}, self.GREEN: {"//tasks:release"}},
+        )
+        self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE, self.NEAREST, self.GREEN])
+        self.assertEqual(compared.call_args_list[2].kwargs["candidates"], {"//platform:release", "//tasks:release"})
+        self.assertEqual(result["proven"], ["//tasks:unit_test"])
+        self.assertEqual([item["app"] for item in result["unproven_releases"]], ["tasks"])
+        self.assertEqual(
+            [line for line in stdout.splitlines() if line.startswith("INCREMENTAL_REUSE ")],
+            [
+                f"INCREMENTAL_REUSE head={self.NEAREST} known=2 unchanged=1 comparison=compared",
+                f"INCREMENTAL_REUSE head={self.GREEN} known=2 unchanged=1 comparison=compared",
+            ],
+        )
+
+    def test_a_release_the_green_run_did_not_know_stays_unproven(self):
+        catalog = [item for item in VerifiedPlanTest().branch_plan()["release_catalog"] if item["app"] != "tasks"]
+        result, _, _, _ = self.run_plan(self.EVERY, release_catalog=catalog)
+        self.assertEqual([item["app"] for item in result["unproven_releases"]], ["tasks"])
+
+    def test_what_a_run_left_out_as_proven_counts_for_the_next_push(self):
+        # The second push ran one test and left out three; the third push builds on the second alone.
+        second = {"node-1": ["//tasks:clock_test"]}
+        left_out = ["//platform:image_test", "//tasks:runtime_test", "//tasks:unit_test"]
+        result, _, _, _ = self.run_plan(second, since={"//tasks:runtime_test"}, proven=left_out)
+        self.assertEqual(result["groups"], {"cpu": ["//tasks:bound_test"], "workerd-1": ["//tasks:runtime_test"]})
+        self.assertEqual(result["proven"], ["//platform:image_test", "//tasks:clock_test", "//tasks:unit_test"])
+
+    def test_main_reuses_an_incremental_plan_with_every_main_always_leaf(self):
         full, _, _, _ = self.run_plan()
-        # The last push touched one test. The runner-dependent leaves passed at the ancestor, so no group has them.
-        branch, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since={"//tasks:unit_test"})
+        # The last push touched one test. The runner-dependent leaves passed before it, so no group has them.
+        branch, _, _, _ = self.run_plan(self.EVERY, since={"//tasks:unit_test"})
         self.assertEqual(branch["groups"], {"node-1": ["//tasks:unit_test"]})
         self.assertEqual(branch["main_always_groups"], full["main_always_groups"])
+        always = {
+            "container": ["//platform:image_test"],
+            "cpu": ["//tasks:bound_test"],
+            "node-1": ["//tasks:clock_test"],
+        }
         for verified in (branch, full):
             result, _, _, _ = VerifiedPlanTest().run_plan(verified, "--verified-scope", "full")
-            self.assertEqual(
-                result["groups"],
-                {
-                    "container": ["//platform:image_test"],
-                    "cpu": ["//tasks:bound_test"],
-                    "node-1": ["//tasks:clock_test"],
-                },
-            )
+            self.assertEqual(result["groups"], always)
             self.assertEqual(result["releases"], full["releases"])
-
-    def test_a_failed_ancestor_comparison_runs_every_affected_leaf(self):
-        full, _, _, _ = self.run_plan()
-        result, _, _, stdout = self.run_plan(
-            "--verified-ancestor", self.ANCESTOR, raised=subprocess.CalledProcessError(1, "target-determinator")
+        # Another base: main plans for itself and drops the leaf this run checked and the ones it left out as proven.
+        every = {label for labels in self.EVERY.values() for label in labels}
+        self.assertEqual(
+            plan.unproven_leaves(every | {"//tasks:release"}, branch, self.TREE, branch["main_always"]),
+            {*(label for labels in always.values() for label in labels), "//tasks:release"},
         )
-        self.assertEqual(result["groups"], full["groups"])
-        self.assertEqual(result["unproven_releases"], full["releases"])
-        self.assertEqual(result["selector"], "native TD")
-        self.assertIn(plan.INCREMENTAL_FALLBACK, stdout)
 
-    def test_the_ancestor_takes_a_commit_for_a_branch_push_plan_only(self):
-        for extra in (
-            ["--base", self.BASE, "--release-input-query", "--verified-ancestor", "HEAD~1"],
-            ["--release-input-query", "--verified-ancestor", self.ANCESTOR],
-            ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--verified-ancestor", self.ANCESTOR],
-        ):
-            with (
-                self.subTest(extra=extra),
-                patch.object(sys, "argv", ["plan.py", "--output", "/dev/null", *extra]),
-                contextlib.redirect_stderr(io.StringIO()),
-                self.assertRaises(SystemExit) as stopped,
-            ):
-                plan.main()
-            self.assertEqual(stopped.exception.code, 2)
+    def test_a_failed_comparison_runs_every_affected_leaf(self):
+        full, _, _, _ = self.run_plan()
+        result, _, _, stdout = self.run_plan(self.EVERY, raised=subprocess.CalledProcessError(1, "target-determinator"))
+        self.assertEqual(
+            (result["groups"], result["proven"], result["unproven_releases"]), (full["groups"], [], full["releases"])
+        )
+        self.assertIn(f"INCREMENTAL_REUSE head={self.NEAREST} known=7 unchanged=0 comparison=failed", stdout)
+
+    def test_the_earlier_runs_are_checked_and_belong_to_a_branch_push_plan_only(self):
+        good = {"head": self.NEAREST, "run_id": "71", "plan": VerifiedPlanTest().branch_plan()}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "earlier.json"
+            for name, document in {
+                "a list": [good],
+                "no nearest": {"nearest": None, "green": good},
+                "no green key": {"nearest": good},
+                "short head": {"nearest": {**good, "head": "a" * 12}, "green": None},
+                "run not numeric": {"nearest": good, "green": {**good, "run_id": "run"}},
+                "not a push plan": {"nearest": {**good, "plan": {"tree": self.TREE}}, "green": None},
+            }.items():
+                path.write_text(json.dumps(document))
+                with self.subTest(case=name), self.assertRaises(ValueError):
+                    plan.earlier_runs(path)
+            for extra in (["--base", self.BASE], ["--base", self.BASE, "--release-input-query", "--app", "tasks"]):
+                argv = ["plan.py", "--output", "/dev/null", *extra, "--earlier-runs", str(path)]
+                with (
+                    self.subTest(extra=extra),
+                    patch.object(sys, "argv", argv),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as stopped,
+                ):
+                    plan.main()
+                self.assertEqual(stopped.exception.code, 2)
 
 
 class MergedPlanTest(unittest.TestCase):
@@ -2066,8 +2152,20 @@ class MergedPlanTest(unittest.TestCase):
             ],
         )
 
+    def test_what_a_head_run_left_out_as_proven_drops_too(self):
+        [newer, _] = self.heads()
+        newer["plan"]["groups"] = {"node-1": ["//tasks:unit_test"]}
+        newer["plan"]["proven"] = ["//tasks:bound_test", "//tasks:runtime_test"]
+        result, _, _, stdout = self.run_plan([newer])
+        # The bound test is a main_always leaf: main reruns it.
+        self.assertEqual(
+            result["groups"],
+            {"container": ["//platform:image_test"], "cpu": ["//tasks:bound_test"], "node-1": ["//tasks:clock_test"]},
+        )
+        self.assertIn(f"MERGED_REUSE head={self.NEWER} run=71 proven=2 dropped=2 comparison=compared", stdout)
+
     def test_a_failed_comparison_or_nothing_proven_keeps_the_leaves(self):
-        full = {"container", "cpu", "node-1", "node-2", "workerd-1"}
+        full = {"container", "cpu", "node-1", "workerd-1"}
         result, compared, _, stdout = self.run_plan(
             self.heads(), raised=subprocess.CalledProcessError(1, "target-determinator")
         )
@@ -2120,8 +2218,8 @@ class MergedPlanTest(unittest.TestCase):
                     "--release-input-query",
                     "--merged-plans",
                     str(path),
-                    "--verified-ancestor",
-                    "a" * 40,
+                    "--earlier-runs",
+                    str(path),
                 ],
             ):
                 with (

@@ -27,8 +27,8 @@ from releases import (
     artifact_name,
     baseline_outputs,
     bounded_reads,
+    branch_runs,
     github_get,
-    green_branch_runs,
     job_name,
     outputs,
     recipe_checks,
@@ -775,7 +775,7 @@ class GreenBranchRunTests(unittest.TestCase):
         world.add(int(CURRENT))
         world.add(60, name="bazel-plan-" + OTHER_TREE)
         world.runs[CURRENT] = {"workflow_id": 7}
-        runs = green_branch_runs(REPOSITORY, CURRENT, TREE, world.get, limit=20)
+        runs = branch_runs(REPOSITORY, CURRENT, TREE, world.get, limit=20)
         self.assertEqual([run["id"] for run in runs], ["50"])
         self.assertEqual(
             runs[0],
@@ -785,6 +785,8 @@ class GreenBranchRunTests(unittest.TestCase):
                 "head_sha": "50".rjust(40, "a"),
                 "plan_artifact": "1050",
                 "private_check": True,
+                "green": True,
+                "passed": {"CI gate", "Private Bazel / Build and test pinned private sources"},
             },
         )
         read = world.read_runs()
@@ -795,18 +797,36 @@ class GreenBranchRunTests(unittest.TestCase):
         # The tree is re-read from the commit, never taken from the artifact name.
         self.assertIn(f"/repos/{REPOSITORY}/git/commits/" + "51".rjust(40, "a"), world.paths)
 
+    def test_a_red_or_cancelled_run_is_a_candidate_only_when_asked_and_names_its_passed_jobs(self):
+        world = World()
+        world.add(50, conclusion="failure", gate="failure")
+        world.add(51, conclusion="cancelled", gate="cancelled", private="cancelled")
+        world.add(52, conclusion=None, gate="skipped", private="skipped")
+        # Still not proven: another workflow, main, another tree and a dispatch.
+        world.add(53, workflow=8)
+        world.add(54, listed_branch="feature/x", branch="main")
+        world.add(55, tree=OTHER_TREE)
+        world.add(56, event="workflow_dispatch")
+        self.assertEqual(branch_runs(REPOSITORY, CURRENT, TREE, world.get, limit=20), [])
+        runs = branch_runs(REPOSITORY, CURRENT, TREE, world.get, limit=20, green=False)
+        self.assertEqual(
+            {run["id"]: run["passed"] for run in runs},
+            {"50": {"Private Bazel / Build and test pinned private sources"}, "51": set(), "52": set()},
+        )
+        self.assertFalse(any(run["green"] for run in runs))
+
     def test_the_newest_five_nominations_bound_the_reads(self):
         world = World()
         for run_id in range(10, 17):
             world.add(run_id, created_at=f"2026-12-01T00:00:{run_id:02d}Z")
-        runs = green_branch_runs(REPOSITORY, CURRENT, TREE, world.get)
+        runs = branch_runs(REPOSITORY, CURRENT, TREE, world.get)
         self.assertEqual([run["id"] for run in runs], ["16", "15", "14", "13", "12"])
         self.assertEqual(sorted(set(world.read_runs()) - {CURRENT}), ["12", "13", "14", "15", "16"])
 
     def test_a_run_whose_private_check_did_not_pass_is_still_a_candidate_without_it(self):
         world = World()
         world.add(50, private="skipped")
-        [run] = green_branch_runs(REPOSITORY, CURRENT, TREE, world.get)
+        [run] = branch_runs(REPOSITORY, CURRENT, TREE, world.get)
         self.assertFalse(run["private_check"])
 
 
@@ -1966,6 +1986,28 @@ class FastLaneTests(unittest.TestCase):
                 self.assertEqual(lines[0] == "REUSE_FAST_LANE=true", fast == "true")
                 self.assertEqual(stdout.count("REUSE_SHADOW "), 1)
 
+    def test_a_branch_push_writes_its_earlier_runs_and_names_the_green_one(self):
+        nearest = {"head": "1" * 40, "run_id": "71", "plan": plan(groups={"python": ["//a:two_test"]})}
+        green = {**nearest, "head": "2" * 40}
+        for found, output, line in (
+            (
+                ({"nearest": nearest, "green": green}, "run=71"),
+                "2" * 40,
+                "INCREMENTAL ancestor=" + "1" * 40 + " run=71",
+            ),
+            (({"nearest": nearest, "green": None}, "run=71"), "", "INCREMENTAL ancestor=" + "1" * 40 + " run=71"),
+            ((None, "NO_PROVEN_ANCESTOR"), "", "INCREMENTAL none reason=NO_PROVEN_ANCESTOR"),
+        ):
+            with (
+                self.subTest(output=output, line=line),
+                mock.patch.object(releases, "earlier_runs", return_value=found) as looked,
+            ):
+                written, stdout, verified = self.run_main(BRANCH_PUSH, releases.not_reused("NOT_MAIN_PUSH"), None)
+                looked.assert_called_once_with(os.environ, "get", "download")
+                self.assertEqual(written[-1], "verified_ancestor=" + output)
+                self.assertEqual(verified, found[0])
+                self.assertIn(line, stdout.splitlines())
+
     def test_only_the_changes_baseline_decides_the_fast_lane(self):
         """private-prep runs the baseline without --verified-plan: no fast_lane output and no line, as before."""
         with tempfile.TemporaryDirectory() as directory:
@@ -2035,14 +2077,25 @@ class FastLaneTests(unittest.TestCase):
         self.assertIn("INCREMENTAL none reason=LOOKUP_FAILED", result.stdout.splitlines())
 
 
-class VerifiedAncestorTests(unittest.TestCase):
-    """A branch push names the nearest first-parent ancestor, off main, whose tree has a green run with a push plan."""
+class EarlierRunTests(unittest.TestCase):
+    """A branch push names its nearest first-parent ancestors off main: whose run proved a leaf, and whose is green."""
 
     COMMITS: ClassVar[list[str]] = ["1" * 40, "2" * 40, "3" * 40, "4" * 40, "5" * 40]
+    GROUPS: ClassVar[dict[str, list[str]]] = {"node-1": ["//a:one_test"], "python": ["//a:two_test"]}
 
-    def find(self, env=BRANCH_PUSH, *, green=None, documents=None, commits=None, runs_error=None):
-        green = green or {}
-        documents = documents or {}
+    @staticmethod
+    def tree(commit):
+        return "c" + commit[1:]
+
+    def document(self, commit, **changes):
+        shape = {"check_roots": [], "release_catalog": [], "recipes": [], "groups": self.GROUPS}
+        return plan(**{"tree": self.tree(commit), **shape, **changes})
+
+    def find(self, env=BRANCH_PUSH, *, passed=None, documents=None, commits=None, fails_at=None):
+        """`passed` names the groups whose job passed in a commit's run (a run that passed all of them is green), and
+        `documents` that run's plan, its usual one unless given. Reading the commit `fails_at` fails."""
+        passed = {self.tree(commit): groups for commit, groups in (passed or {}).items()}
+        documents = {self.tree(commit): document for commit, document in (documents or {}).items()}
         listed = "\n".join(self.COMMITS if commits is None else commits) + "\n"
 
         def git(command, **kwargs):
@@ -2060,69 +2113,105 @@ class VerifiedAncestorTests(unittest.TestCase):
             )
             return subprocess.CompletedProcess(command, 0, stdout=listed, stderr="")
 
-        def runs(repository, run_id, tree, get):
+        def runs(repository, run_id, tree, get, *, green):
             self.assertEqual((repository, run_id, get), (REPOSITORY, CURRENT, "get"))
-            if runs_error is not None:
-                raise runs_error
-            return [{"id": tree[:2], "plan_artifact": "artifact-" + tree[:2]}] if tree in green else []
+            if fails_at is not None and tree == self.tree(fails_at):
+                raise urllib.error.URLError("down")
+            if tree not in passed:
+                return []
+            whole = set(passed[tree]) == set(self.GROUPS)
+            if green and not whole:
+                return []
+            jobs = {f"Bazel ({group})" for group in passed[tree]} | {"Changes"}
+            return [{"id": tree[-2:], "plan_artifact": tree, "green": whole, "passed": jobs}]
+
+        def read(repository, artifact, download):
+            return documents.get(artifact) or self.document(artifact.replace("c", artifact[1], 1))
 
         with (
             mock.patch.object(releases.subprocess, "run", side_effect=git),
-            mock.patch.object(releases, "source_tree", side_effect=lambda commit: "c" + commit[1:]),
-            mock.patch.object(releases, "green_branch_runs", side_effect=runs) as listed_runs,
-            mock.patch.object(
-                releases, "branch_plan", side_effect=lambda repository, artifact, download: documents[artifact]
-            ),
+            mock.patch.object(releases, "source_tree", side_effect=self.tree),
+            mock.patch.object(releases, "branch_runs", side_effect=runs) as listed_runs,
+            mock.patch.object(releases, "branch_plan", side_effect=read),
         ):
-            found = releases.verified_ancestor(
+            found = releases.earlier_runs(
                 {**env, "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_RUN_ID": CURRENT}, "get", "download"
             )
-        return found, listed_runs
+        return found, [(call.args[2], call.kwargs["green"]) for call in listed_runs.call_args_list]
 
-    def test_the_nearest_green_ancestor_with_a_push_plan(self):
-        second = "c" + "2" * 39
-        third = "c" + "3" * 39
-        (commit, reason), listed = self.find(
-            green={second, third},
-            documents={
-                "artifact-c2": {"not": "a plan"},
-                "artifact-c3": plan(tree=third, check_roots=[], release_catalog=[], recipes=[]),
-            },
+    def run_of(self, commit, groups=None):
+        document = self.document(commit) if groups is None else self.document(commit, groups=groups)
+        return {"head": commit, "run_id": commit[-2:], "plan": document}
+
+    def test_a_green_run_nearest_stands_for_both(self):
+        first = self.COMMITS[0]
+        (earlier, reason), read = self.find(passed={first: ["node-1", "python"]})
+        self.assertEqual(earlier, {"nearest": self.run_of(first), "green": self.run_of(first)})
+        self.assertEqual(reason, f"run=11 groups=2/2 green={first}")
+        self.assertEqual(read, [(self.tree(first), False)])
+
+    def test_a_red_or_cancelled_run_counts_with_its_passed_groups_only(self):
+        first, second, third, fourth = self.COMMITS[:4]
+        (earlier, reason), read = self.find(
+            # The first run was cancelled before a group ended, and the second has no push plan.
+            passed={first: [], second: ["python"], third: ["python"], fourth: ["node-1", "python"]},
+            documents={second: {"not": "a plan"}},
         )
-        self.assertEqual((commit, reason), ("3" * 40, "run=c3"))
-        self.assertEqual([call.args[2] for call in listed.call_args_list], ["c" + "1" * 39, second, third])
+        self.assertEqual(
+            earlier, {"nearest": self.run_of(third, {"python": ["//a:two_test"]}), "green": self.run_of(fourth)}
+        )
+        self.assertEqual(reason, f"run=33 groups=1/2 green={fourth}")
+        # Once a run proved a leaf, only a green one is still looked for.
+        self.assertEqual(read, [(self.tree(commit), commit == fourth) for commit in (first, second, third, fourth)])
 
-    def test_no_ancestor_means_a_full_plan(self):
-        third = "c" + "3" * 39
+    def test_no_green_run_leaves_the_releases_unproven(self):
+        first = self.COMMITS[0]
+        (earlier, reason), _ = self.find(passed={first: ["python"]})
+        self.assertEqual((earlier["nearest"]["head"], earlier["green"]), (first, None))
+        self.assertEqual(reason, "run=11 groups=1/2 green=none")
+
+    def test_a_run_that_passed_nothing_still_names_what_the_run_before_it_proved(self):
+        first = self.COMMITS[0]
+        document = self.document(first, proven=["//a:three_test"])
+        (earlier, reason), _ = self.find(passed={first: []}, documents={first: document})
+        self.assertEqual(earlier["nearest"]["plan"]["groups"], {})
+        self.assertEqual(earlier["nearest"]["plan"]["proven"], ["//a:three_test"])
+        self.assertEqual(reason, "run=11 groups=0/2 green=none")
+
+    def test_no_earlier_run_means_a_full_plan(self):
+        third = self.COMMITS[2]
         cases = {
-            "main push": ({"env": MAIN_PUSH}, ("", "NOT_BRANCH_PUSH")),
-            "dispatch": ({"env": {**BRANCH_PUSH, "GITHUB_EVENT_NAME": "workflow_dispatch"}}, ("", "NOT_BRANCH_PUSH")),
-            "first push": ({"commits": []}, ("", "NO_BRANCH_ANCESTOR")),
-            "none green": ({}, ("", "NO_GREEN_ANCESTOR")),
+            "main push": ({"env": MAIN_PUSH}, "NOT_BRANCH_PUSH"),
+            "dispatch": ({"env": {**BRANCH_PUSH, "GITHUB_EVENT_NAME": "workflow_dispatch"}}, "NOT_BRANCH_PUSH"),
+            "first push": ({"commits": []}, "NO_BRANCH_ANCESTOR"),
+            "no run": ({}, "NO_PROVEN_ANCESTOR"),
             "another tree's plan": (
-                {
-                    "green": {third},
-                    "documents": {"artifact-c3": plan(tree="e" * 40, check_roots=[], release_catalog=[], recipes=[])},
-                },
-                ("", "NO_GREEN_ANCESTOR"),
+                {"passed": {third: ["python"]}, "documents": {third: self.document(third, tree="e" * 40)}},
+                "NO_PROVEN_ANCESTOR",
             ),
-            "lookup failed": ({"runs_error": urllib.error.URLError("down")}, ("", "LOOKUP_FAILED")),
+            "lookup failed": ({"fails_at": self.COMMITS[1]}, "LOOKUP_FAILED"),
         }
-        for name, (arguments, expected) in cases.items():
+        for name, (arguments, reason) in cases.items():
             with self.subTest(case=name):
                 found, _ = self.find(**arguments)
-                self.assertEqual(found, expected)
+                self.assertEqual(found, (None, reason))
+
+    def test_a_lookup_that_fails_later_keeps_the_nearest_run(self):
+        first, second = self.COMMITS[:2]
+        (earlier, _), _ = self.find(passed={first: ["python"]}, fails_at=second)
+        self.assertEqual((earlier["nearest"]["head"], earlier["green"]), (first, None))
 
     def test_only_the_nearest_ancestors_are_read(self):
         limit = releases.INCREMENTAL_COMMITS
         commits = [f"{index:040x}" for index in range(1, limit + 2)]
-        for index, expected in ((limit - 1, (commits[limit - 1], "run=c0")), (limit, ("", "NO_GREEN_ANCESTOR"))):
-            tree = "c" + commits[index][1:]
-            document = plan(tree=tree, check_roots=[], release_catalog=[], recipes=[])
-            found, listed = self.find(green={tree}, documents={"artifact-c0": document}, commits=commits)
+        for index, expected in ((limit - 1, True), (limit, False)):
+            commit = commits[index]
+            (earlier, _), read = self.find(
+                passed={commit: ["python"]}, documents={commit: self.document(commit)}, commits=commits
+            )
             with self.subTest(ancestor=index + 1):
-                self.assertEqual(found, expected)
-                self.assertEqual(listed.call_count, limit)
+                self.assertEqual(earlier is not None, expected)
+                self.assertEqual(len(read), limit)
 
 
 class PrivateAncestorTests(unittest.TestCase):
@@ -2327,7 +2416,7 @@ class MergedScopeTests(unittest.TestCase):
         fetches = []
         with (
             mock.patch.object(releases, "tree_of", side_effect=lambda repository, head, get_: "c" + head[1:]),
-            mock.patch.object(releases, "green_branch_runs", side_effect=runs),
+            mock.patch.object(releases, "branch_runs", side_effect=runs),
             mock.patch.object(
                 releases, "branch_plan", side_effect=lambda repository, artifact, download: documents[artifact]
             ),
