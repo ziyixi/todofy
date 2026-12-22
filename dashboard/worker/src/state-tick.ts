@@ -23,7 +23,7 @@ import {
   type CanaryRecord,
 } from './canary.ts';
 import { analyticsConfigured, canaryEnabled, canaryHour } from './config.ts';
-import { finalizeItems, itemKey } from './digest.ts';
+import { configurationDrift, finalizeItems, itemKey } from './digest.ts';
 import { backupVerifyOutcome, startBackupVerify } from './backup-verify.ts';
 import { backupOverview } from './backup-overview.ts';
 import { backupStatusView, restoreUnfinished } from './restore.ts';
@@ -50,8 +50,10 @@ import { mergeScripts, withLiveInventory, type CfScriptsDoc } from './discovery.
 import {
   advanceRun,
   attemptsExhausted,
+  comparesAgain,
   completedDoc,
   configurationFindings,
+  driftContinues,
   driftPlan,
   failedDoc,
   newDriftRun,
@@ -502,7 +504,8 @@ export abstract class HomeTick extends HomeOverview {
   }
 
   /**
-   * The day's drift check: started by the first tick at or after DRIFT_UTC_HOUR, or an explicit refresh.
+   * The day's drift check: started by the first tick at or after DRIFT_UTC_HOUR, by any tick while the last one's
+   * differences stand (comparesAgain), or an explicit refresh; the Alarm goes on with it (continueDrift).
    * Each invocation advances ≤ DRIFT_CALLS_PER_TICK read-only GETs until complete or DRIFT_MAX_ATTEMPTS
    * attempts failed. A changed desired state discards old partial reads once. Logs carry codes and counts only.
    */
@@ -514,12 +517,23 @@ export abstract class HomeTick extends HomeOverview {
       doc.desired_hash !== this.desiredHash || (pending !== null && pending.desired_hash !== this.desiredHash);
     if (contextChanged) {
       recheck ||= doc.checked_at !== null || doc.last_run_day !== null || pending !== null;
-      // Keep the last completed result and audit cursor while replacing the obsolete scheduling context.
-      doc = { ...doc, desired_hash: this.desiredHash, last_run_day: null, running_day: null };
+      // Keep the last completed result and audit cursor while replacing the obsolete scheduling context, an attempt that
+      // failed under it included.
+      doc = {
+        ...doc,
+        desired_hash: this.desiredHash,
+        last_run_day: null,
+        running_day: null,
+        continue_at: null,
+        last_error: null,
+        last_error_step: null,
+        last_error_at: null,
+      };
       this.putDoc('drift', doc, now);
       this.deleteDoc('drift_run');
       pending = null;
     }
+    recheck ||= comparesAgain(doc);
     let plan = driftPlan(now, pending, doc, configured, recheck);
     if (plan.kind === 'abandon') {
       // A run of an earlier day did not finish: that day failed, unless it already completed or gave up (failedDoc).
@@ -565,6 +579,30 @@ export abstract class HomeTick extends HomeOverview {
     return { outcome, calls: result.calls };
   }
 
+  /** When the Alarm goes on with the drift check a tick or a refresh began; Infinity when it has none to go on with. */
+  protected driftDue(now: number): number {
+    return driftContinues(this.doc<DriftDoc>('drift'), now);
+  }
+
+  /** The Alarm's step of the drift check; the one that completes it rebuilds the digest, as a refresh does. */
+  protected async continueDrift(now: number): Promise<void> {
+    try {
+      const { outcome } = await this.runDrift(now);
+      if (outcome === 'ok' || outcome === 'drift') this.rebuildDigest(now, {});
+    } catch {
+      // Never expected (every remote failure is a code): the next tick goes on with it, not an Alarm a second later.
+      console.log(JSON.stringify({ event: 'drift', outcome: 'exception' }));
+      this.putDoc('drift', { ...storedDrift(this.doc<DriftDoc>('drift')), continue_at: null }, now);
+    }
+  }
+
+  /** The digest rebuilt between ticks from data read since, with `stamp` in the meta document. */
+  private rebuildDigest(now: number, stamp: Partial<MetaDoc>): void {
+    this.runDigest(now, (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at);
+    const current = this.doc<MetaDoc>('meta') ?? NO_META;
+    this.putDoc('meta', { ...current, ...stamp, rev: (current.rev ?? 0) + 1 }, now);
+  }
+
   /** Where a step of the drift run leaves the day (written), and the outcome the tick logs. */
   private settleDrift(doc: DriftDoc, result: AdvanceResult, now: number): { doc: DriftDoc; outcome: string } {
     let outcome: string;
@@ -584,7 +622,7 @@ export abstract class HomeTick extends HomeOverview {
     } else {
       doc =
         result.error === null
-          ? { ...doc, running_day: result.run.day }
+          ? { ...doc, running_day: result.run.day, continue_at: now }
           : failedDoc(doc, result.run, result.error, now, false);
       this.putDoc('drift_run', result.run, now);
       outcome = result.error === null ? 'running' : `retry:${result.error.code}`;
@@ -706,7 +744,10 @@ export abstract class HomeTick extends HomeOverview {
    */
   protected runDigest(now: number, lastTickAt: number | null): { items: number } {
     const list = this.digestCandidates(now, lastTickAt, true);
-    const firstSeen = this.syncSince(list.map(itemKey), now);
+    // Differences that wait for a new comparison keep when they were first seen: they may be back in a minute.
+    const { configured, doc: drift, awaited } = this.driftInput();
+    const waiting = configured && awaited ? configurationDrift(drift) : null;
+    const firstSeen = this.syncSince([...list, ...(waiting === null ? [] : [waiting])].map(itemKey), now);
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
     // Records the attention episodes of this tick's conditions (the strip's sequence).
     const { resolved, observed } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
@@ -829,10 +870,7 @@ export abstract class HomeTick extends HomeOverview {
     const min = scope === 'home' ? REFRESH_MIN_MS : CLOUDFLARE_REFRESH_MIN_MS;
     if (last != null && now - last < min && now >= last) return false;
     if (!(await (scope === 'home' ? this.refreshHome(now) : this.refreshCloudflare(now)))) return false;
-    this.runDigest(now, meta.last_tick_at);
-    const current = this.doc<MetaDoc>('meta') ?? NO_META;
-    const stamp = scope === 'home' ? { last_refresh_home_at: now } : { last_refresh_cloudflare_at: now };
-    this.putDoc('meta', { ...current, ...stamp, rev: (current.rev ?? 0) + 1 }, now);
+    this.rebuildDigest(now, scope === 'home' ? { last_refresh_home_at: now } : { last_refresh_cloudflare_at: now });
     console.log(JSON.stringify({ event: 'v2_refresh', scope }));
     return true;
   }

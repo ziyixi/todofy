@@ -1,6 +1,6 @@
 /**
  * The configuration drift check in workerd (docs/design-v2.md §10): the real HomeState runs the day's check
- * across cron ticks against a fake Cloudflare API built from the bundled desired state (synthetic ids and
+ * across cron ticks and Alarms (option queueProbe: at pinned instants; else the ticks alone) against a fake Cloudflare API built from the bundled desired state (synthetic ids and
  * values), stores the result, shows it on GetCloudflareView and lists it as a digest item on GetOpsView.
  * Names only: no value, id or token reaches a view or the digest.
  */
@@ -56,6 +56,30 @@ async function view<T>(harness: FlowHarness, name: 'home' | 'flows' | 'cloudflar
 
 function driftRequests(harness: FlowHarness): number {
   return harness.cloudflare.requests.splice(0).length;
+}
+
+const SECOND = 1000;
+/** Runs the Alarms after the tick at `at`, a second apart as the object arms them, until the check has made its steps. */
+async function alarms(harness: FlowHarness, at: number): Promise<number> {
+  const home = await harness.queue();
+  for (let step = 1; step <= LATER_STEPS; step++) await home.probeAlarm(at + step * SECOND);
+  return at + LATER_STEPS * SECOND;
+}
+
+/** As if a release of Home had changed the desired state: the stored result was compared with an older one. */
+async function release(harness: FlowHarness): Promise<void> {
+  await (
+    await harness.queue()
+  ).probeSelect(
+    "UPDATE state SET doc = json_set(doc, '$.desired_hash', 'older', '$.compared_hash', 'older') WHERE key = 'drift'",
+  );
+}
+
+/** Where the difference is reported: the Cloudflare view's strip and the ops view's digest. */
+async function reported(harness: FlowHarness): Promise<{ strip: boolean; digest: string | null }> {
+  const strip = (await view<CloudflareView>(harness, 'cloudflare')).attention.items;
+  const digest = (await view<OpsView>(harness, 'ops')).digest.items.find((item) => item.code === 'config_drift');
+  return { strip: strip.some((item) => item.code === 'config_drift'), digest: digest?.since ?? null };
 }
 
 describe('the daily drift check', () => {
@@ -211,6 +235,110 @@ describe('the daily drift check', () => {
     for (const text of [JSON.stringify(cloudflare), JSON.stringify(ops)]) expect(text).not.toContain('192.0.2.1');
     // No id of the API answers (account, zone, script tags, binding ids) reaches the drift panel.
     expect(JSON.stringify(cloudflare.drift)).not.toMatch(/[0-9a-f]{32}/);
+  });
+
+  it('goes on in the Alarm a second after each step, so a check ends within a minute of the tick that began it', async () => {
+    h = await startFlows({ queueProbe: true });
+    const start = driftHour(1);
+    await h.tick(start);
+    expect(driftRequests(h)).toBe(FIRST_CALLS);
+    const home = await h.queue();
+    for (let step = 1; step <= LATER_STEPS; step++) {
+      h.outboundLog.splice(0);
+      await home.probeAlarm(start + step * SECOND);
+      // One step an Alarm and nothing else in it.
+      expect(h.outboundLog).toHaveLength(step < LATER_STEPS ? DRIFT_CALLS_PER_TICK : LAST_WORKERS * SCRIPT_STEP_CALLS);
+      expect(driftRequests(h)).toBe(h.outboundLog.length);
+    }
+    expect(LATER_STEPS * SECOND).toBeLessThan(MIN);
+    expect((await view<CloudflareView>(h, 'cloudflare')).drift).toMatchObject({
+      status: 'ok',
+      in_progress: false,
+      checked_at: new Date(start + LATER_STEPS * SECOND).toISOString(),
+    });
+    await home.probeAlarm(start + MIN);
+    expect(driftRequests(h)).toBe(0);
+  });
+
+  it("leaves a failed step to the next tick, and an Alarm that comes late to the tick's own step", async () => {
+    h = await startFlows({ queueProbe: true });
+    const start = driftHour(1);
+    await h.tick(start);
+    h.cloudflare.tweaks = { fail: { path: /\/settings$/, status: 500 } };
+    const home = await h.queue();
+    await home.probeAlarm(start + SECOND);
+    expect(driftRequests(h)).toBeGreaterThan(FIRST_CALLS);
+    await home.probeAlarm(start + 2 * SECOND);
+    expect(driftRequests(h)).toBe(0);
+    h.cloudflare.tweaks = {};
+    await h.tick(start + 30 * MIN);
+    expect(driftRequests(h)).toBe(DRIFT_CALLS_PER_TICK);
+    await home.probeAlarm(start + 61 * MIN);
+    expect(driftRequests(h)).toBe(0);
+    await h.tick(start + 62 * MIN);
+    expect(driftRequests(h)).toBe(DRIFT_CALLS_PER_TICK);
+  });
+
+  it('does not report the result from before a release while it compares again, and reports what still differs', async () => {
+    h = await startFlows({ queueProbe: true });
+    h.cloudflare.tweaks = { extraScripts: ['synthetic-orphan'] };
+    const start = driftHour(0);
+    await h.tick(start);
+    const found = await alarms(h, start);
+    const since = new Date(found).toISOString();
+    expect(await reported(h)).toEqual({ strip: true, digest: since });
+
+    await release(h);
+    const next = start + 30 * MIN;
+    await h.tick(next);
+    expect((await view<CloudflareView>(h, 'cloudflare')).drift).toMatchObject({
+      outdated: true,
+      in_progress: true,
+      checked_at: since,
+    });
+    expect(await reported(h)).toEqual({ strip: false, digest: null });
+    // The difference is still there: a real one is back as soon as the comparison ends, with the time it was first seen.
+    await alarms(h, next);
+    expect((await view<CloudflareView>(h, 'cloudflare')).drift).not.toHaveProperty('outdated');
+    expect(await reported(h)).toEqual({ strip: true, digest: since });
+  });
+
+  it('reports the older result again when the comparison after a release fails', async () => {
+    h = await startFlows({ queueProbe: true });
+    h.cloudflare.tweaks = { extraScripts: ['synthetic-orphan'] };
+    const start = driftHour(1);
+    await h.tick(start);
+    await alarms(h, start);
+    await release(h);
+    h.cloudflare.tweaks = { fail: { path: /\/workers\/scripts$/, status: 500 } };
+    await h.tick(start + 30 * MIN);
+    expect((await view<CloudflareView>(h, 'cloudflare')).drift).toMatchObject({
+      outdated: true,
+      last_error: 'http_500',
+    });
+    expect(await reported(h)).toMatchObject({ strip: true, digest: expect.any(String) as string });
+  });
+
+  it('compares again at the next tick while differences stand, so an app released later clears its own', async () => {
+    h = await startFlows({ queueProbe: true });
+    h.cloudflare.tweaks = { bindings: { 'mail-hero': { RECEIVE_ADDRESS: null } } };
+    const start = driftHour(1);
+    await h.tick(start);
+    await alarms(h, start);
+    expect((await reported(h)).strip).toBe(true);
+    // Not released yet: the next tick finds the same, and the row never leaves the strip.
+    await h.tick(start + 30 * MIN);
+    expect((await reported(h)).strip).toBe(true);
+    await alarms(h, start + 30 * MIN);
+    expect((await reported(h)).strip).toBe(true);
+    h.cloudflare.tweaks = {};
+    await h.tick(start + 60 * MIN);
+    await alarms(h, start + 60 * MIN);
+    expect(await reported(h)).toEqual({ strip: false, digest: null });
+    // Without differences the day is done.
+    driftRequests(h);
+    await h.tick(start + 90 * MIN);
+    expect(driftRequests(h)).toBe(0);
   });
 
   it('advances drift after the scope interval even when a recent cron already refreshed usage', async () => {
