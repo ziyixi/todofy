@@ -75,9 +75,8 @@ values are written by this generator.
 
 Every deploy wrapper reads only its own Worker's manifest: `worker-secrets.mjs` loads `secrets/<worker>.json` for a
 plain Worker name (`[a-z][a-z0-9-]{0,63}`) and refuses any other name, and Todofy's `deploy_vars.py` reads its two.
-`tools/cloud-release/control.py` reads the manifest from the release source, falling back to the shared
-`worker-secrets.json` of a source older than the manifests (an app's last_good tree that reconcile still checks or
-repairs); remove that fallback once every app has released after the change.
+`tools/cloud-release/control.py` reads the manifest from the release source; a source without the Worker's manifest
+stops its release, check or repair with `WORKER_SECRETS_UNDECLARED`.
 
 The existing app deploy wrappers accept `<APP>_WORKER_SECRETS` JSON, reject undeclared bindings, merge the
 map with their validated personal inputs, and write an exclusive file with mode 0600. Personal inputs take
