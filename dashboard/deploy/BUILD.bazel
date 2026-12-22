@@ -1,7 +1,8 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("//tools/bundle-size:defs.bzl", "bundle_size_test")
 
 package(default_visibility = ["//dashboard:__subpackages__"])
 
@@ -100,15 +101,10 @@ test_suite(
     ],
 )
 
-js_test(
+bundle_size_test(
     name = "bundle_size_test",
-    args = ["$(rootpath //dashboard:worker_bundle)"],
-    data = [
-        ":source_bundle_size_mjs",
-        "//dashboard:worker_bundle",
-    ],
-    entry_point = "bundle-size.mjs",
-    preserve_symlinks_main = False,
+    app = "dashboard",
+    bundle = "//dashboard:worker_bundle",
 )
 
 # The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
@@ -143,12 +139,6 @@ js_library(
 js_library(
     name = "source_worker_secret_size_mjs",
     srcs = ["worker-secret-size.mjs"],
-)
-
-js_library(
-    name = "source_bundle_size_mjs",
-    srcs = ["bundle-size.mjs"],
-    deps = ["//tools/bundle-size:library"],
 )
 
 source_audit_files(patterns = [

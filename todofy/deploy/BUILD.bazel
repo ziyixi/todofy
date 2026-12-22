@@ -1,7 +1,7 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("//tools/bundle-size:defs.bzl", "bundle_size_test")
 
 package(default_visibility = ["//todofy:__subpackages__"])
 
@@ -26,38 +26,16 @@ test_suite(
     ],
 )
 
-js_test(
+bundle_size_test(
     name = "bundle_size_test",
-    args = [
-        "$(rootpath //todofy/gateway:bundle)",
-        "Todofy gateway",
-    ],
-    data = [
-        ":source_bundle_size_mjs",
-        "//todofy/gateway:bundle",
-    ],
-    entry_point = "bundle-size.mjs",
-    preserve_symlinks_main = False,
+    app = "todofy-gateway",
+    bundle = "//todofy/gateway:bundle",
 )
 
-js_test(
+bundle_size_test(
     name = "core_bundle_size_test",
-    args = [
-        "$(rootpath //todofy:worker_bundle)",
-        "Todofy core",
-    ],
-    data = [
-        ":source_bundle_size_mjs",
-        "//todofy:worker_bundle",
-    ],
-    entry_point = "bundle-size.mjs",
-    preserve_symlinks_main = False,
-)
-
-js_library(
-    name = "source_bundle_size_mjs",
-    srcs = ["bundle-size.mjs"],
-    deps = ["//tools/bundle-size:library"],
+    app = "todofy-core",
+    bundle = "//todofy:worker_bundle",
 )
 
 source_audit_files(patterns = [

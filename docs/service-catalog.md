@@ -575,7 +575,7 @@ upper snake case, `cf-api-token` the deploy token, `required` the preflight's an
 `<name>.json` the recipe writes. A unit with no action of its own gets the standard one
 (`ci_jobs.standard_action`, first line `GENERATED_ACTION`): one Worker at `<app>/wrangler.toml` with `worker/` and
 `deploy/deploy-vars.mjs`, the owner's identity from Home's secrets, the Worker's secrets map, and worker-deploy's
-literal inputs from the app's files (bundle-size check, D1, assets, `/` when a whole-host Access application gates it).
+literal inputs from the app's files (D1, assets, `/` when a whole-host Access application gates it).
 Regenerating rewrites an action that starts with that line; remove the line to keep the action by hand.
 
 Six lists outside the apps' directories name the apps, each with its other members kept by hand: the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every

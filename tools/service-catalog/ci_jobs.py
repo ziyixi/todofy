@@ -453,7 +453,6 @@ def standard_action(catalog: Catalog, unit: str) -> str:
         f"        worker: {script}",
         "        worker-directory: worker",
         "        tools-directory: deploy",
-        f"        bundle-size: {flag[(app / 'deploy/bundle-size.mjs').is_file()]}",
         f"        d1: {flag[bool(config.get('d1_databases'))]}",
         f"        assets: {flag['assets' in config]}",
         "        production: 'true'",

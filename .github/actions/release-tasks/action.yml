@@ -42,7 +42,6 @@ runs:
         worker: tasks
         worker-directory: worker
         tools-directory: deploy
-        bundle-size: 'true'
         d1: 'true'
         assets: 'true'
         production: 'true'

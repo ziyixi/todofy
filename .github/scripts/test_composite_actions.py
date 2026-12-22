@@ -237,7 +237,6 @@ class CompositeActions(unittest.TestCase):
             "worker",
             "worker-directory",
             "tools-directory",
-            "bundle-size",
             "d1",
             "assets",
             "production",
@@ -262,14 +261,13 @@ class CompositeActions(unittest.TestCase):
                     self.assertEqual(path.parent.name, "release-" + app)
                     for name in literal:
                         self.assertNotIn("${{", values[name])
-                    for name in ("bundle-size", "d1", "assets", "production"):
+                    for name in ("d1", "assets", "production"):
                         self.assertIn(values[name], {"true", "false"})
                     config = tomllib.loads((ROOT / app / "wrangler.toml").read_text())
                     tools = ROOT / app / values["tools-directory"]
                     self.assertEqual(values["worker"], config["name"])
                     self.assertTrue((ROOT / app / values["worker-directory"]).is_dir())
                     self.assertTrue((tools / "deploy-vars.mjs").is_file())
-                    self.assertEqual(values["bundle-size"] == "true", (tools / "bundle-size.mjs").is_file())
                     self.assertEqual(values["d1"] == "true", bool(config.get("d1_databases")))
                     self.assertEqual(values["assets"] == "true", "assets" in config)
                     self.assertTrue(values["cf-api-token"].startswith("${{ inputs."))

@@ -1677,16 +1677,6 @@ class Workflow(unittest.TestCase):
                     & set(wrangler_commands(step["run"]))
                 )
 
-    def test_links_holds_the_bundle_it_dry_runs_to_its_budget(self):
-        """Links checks and Links deploy measure the dry run's bundle (deploy/bundle-size.mjs) in the step that writes
-        it."""
-        for job in ("links-deploy",):
-            [dry] = [s for s in steps(self.jobs[job]) if "--dry-run" in s["run"] and "deploy-vars.mjs exec" in s["run"]]
-            with self.subTest(job=job):
-                self.assertIn('--outdir "$RUNNER_TEMP/links-bundle"', dry["run"])
-                self.assertIn('node ../deploy/bundle-size.mjs "$RUNNER_TEMP/links-bundle"', dry["run"])
-                self.assertLess(dry["run"].index("--outdir"), dry["run"].index("bundle-size.mjs"))
-
     def test_watch_deploy_reads_the_dashboard_owner_without_a_csrf_secret(self):
         """The watch app's owner addresses come from the dashboard's secrets (no WATCH_ACCESS_OWNER* secret exists); its
         owner values are read only where the secrets file is written; no CSRF secret is required."""
@@ -1739,16 +1729,6 @@ class Workflow(unittest.TestCase):
                     & set(wrangler_commands(step["run"]))
                 )
 
-    def test_watch_holds_the_bundle_it_dry_runs_to_its_budget(self):
-        """Watch checks and Watch deploy measure the dry run's bundle (deploy/bundle-size.mjs) in the step that writes
-        it."""
-        for job in ("watch-deploy",):
-            [dry] = [s for s in steps(self.jobs[job]) if "--dry-run" in s["run"] and "deploy-vars.mjs exec" in s["run"]]
-            with self.subTest(job=job):
-                self.assertIn('--outdir "$RUNNER_TEMP/watch-bundle"', dry["run"])
-                self.assertIn('node ../deploy/bundle-size.mjs "$RUNNER_TEMP/watch-bundle"', dry["run"])
-                self.assertLess(dry["run"].index("--outdir"), dry["run"].index("bundle-size.mjs"))
-
     def test_fleet_has_dedicated_secrets_readonly_probes_and_guarded_deploy(self):
         job = self.jobs["fleet-deploy"]
         deploy_steps = steps(job)
@@ -1774,9 +1754,6 @@ class Workflow(unittest.TestCase):
         self.assertIn('access.sh" / /api/v1/fleetStatus', runs)
         self.assertNotIn("--remote", runs)
         self.assertNotIn("--var", runs)
-        for name in ("fleet-deploy",):
-            [dry] = [step for step in steps(self.jobs[name]) if "--dry-run" in step["run"]]
-            self.assertIn('node ../deploy/bundle-size.mjs "$RUNNER_TEMP/fleet-bundle"', dry["run"])
         # Deploy releases Fleet and Home from green commits only; CI releases nothing.
         self.assertIn("fleet-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
         self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))

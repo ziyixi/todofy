@@ -1335,7 +1335,6 @@ class CiJobsTests(unittest.TestCase):
             *(f"{app}/worker/package.json" for app in ("links", "model-router", "newsletter-console", "watch")),
             "links/deploy/deploy-vars.mjs",
             "newsletter-console/deploy/deploy-vars.mjs",
-            "watch/deploy/bundle-size.mjs",
             "watch/deploy/deploy-vars.mjs",
             "watch/web/package.json",
         ):
@@ -1360,7 +1359,6 @@ class CiJobsTests(unittest.TestCase):
             "        filters: 'watch-worker... watch-web...'",
             "        WATCH_ACCESS_OWNER: ${{ inputs.dashboard-access-owner }}",
             "        WATCH_WORKER_SECRETS: ${{ inputs.watch-worker-secrets }}",
-            "        bundle-size: 'true'",
             "        d1: 'false'",
             "        assets: 'true'",
             "        access-paths: /",

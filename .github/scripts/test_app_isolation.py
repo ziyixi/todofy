@@ -357,7 +357,7 @@ class AppIsolation(unittest.TestCase):
                 self.assertNotRegex((REPO / name).read_text(errors="ignore"), r"mail_hero|mail-hero")
 
     def test_only_tests_and_scripts_import_a_tool(self):
-        """The apps' CPU tests and bundle-size checks do import tools/ (the scan sees them), and each target exists."""
+        """The apps' CPU tests and web build checks do import tools/ (the scan sees them), and each target exists."""
         importers = {
             str(name): [target for target in targets if target.is_relative_to(REPO / TOOLS)]
             for name, targets in self.script_imports.items()
@@ -365,10 +365,9 @@ class AppIsolation(unittest.TestCase):
         for name in (
             "mail-hero/worker/test/cpu/native-ops-cpu.test.mjs",
             "dashboard/worker/test/runtime/cpu.test.ts",
-            "mail-hero/deploy/bundle-size.mjs",
-            "dashboard/deploy/bundle-size.mjs",
+            "mail-hero/web/scripts/js-budget.mjs",
+            "dashboard/web/scripts/check-dist.mjs",
             "watch/worker/test/runtime/cpu.test.ts",
-            "watch/deploy/bundle-size.mjs",
             "storage/web/scripts/finish-dist.mjs",
             "watch/web/scripts/finish-dist.mjs",
         ):
@@ -507,7 +506,7 @@ class Rules(unittest.TestCase):
             ("watch", "watch/worker/src/a.ts", "contracts/ops-v1/ops-v1.ts"): None,
             ("watch", "watch/worker/src/a.ts", "packages/edge-auth/src/index.ts"): None,
             ("watch", "watch/worker/test/a.test.ts", "tools/workerd-cpu/workerd-cpu.mts"): None,
-            ("watch", "watch/deploy/bundle-size.mjs", "tools/bundle-size/bundle-size.mjs"): None,
+            ("watch", "watch/web/scripts/js-budget.mjs", "tools/bundle-size/bundle-size.mjs"): None,
             (
                 "watch",
                 "watch/worker/src/a.ts",
