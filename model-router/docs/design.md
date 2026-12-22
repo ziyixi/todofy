@@ -42,7 +42,7 @@ Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用�
 私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1、Sol 6.2 与 Claude Haiku 5.5，并读取目录公布的预留费率。
 第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：可用 OpenAI Luna/Terra 或 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
 不存正文。它的额度与其他调用方一样写在 `budget.json`（见下节“月度预算”），另有一道让路线：全账户本月的 Anthropic 记录
-估价到 `yield_anthropic_usd`（基础 $8，2026-12 月 $95）即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
+估价到 `yield_anthropic_usd`（基础 $85，2026-12 月 $95）即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
 把余量留给其他应用。
 两个私有调用方都可以把 Claude 或 OpenAI API 生成攒成私有批处理（见下文），按半价记账。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
@@ -67,7 +67,7 @@ UTC 月与生效额度，复用准入时的月度读数，包含已登记的批�
 
 owner 的模型预算是每月一个总额，唯一的声明在 `worker/src/budget.json`，改额度只改这一处：
 
-- `providers`：每家供应商的月度停止线（基础 OpenAI $100、Anthropic $10、Gemini $5；2026-12 月 Anthropic $115、OpenAI $60）。当前 UTC 月该供应商已记录的估价
+- `providers`：每家供应商的月度停止线（基础 Anthropic $100、OpenAI $15、Gemini $5；2026-12 月 Anthropic $115、OpenAI $60）。当前 UTC 月该供应商已记录的估价
   到线即停接新调用，答 `MODEL_SPEND_LIMIT`。三家各算各的，各有一个部分索引（迁移 0005、0006、0008）。
 - `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、Newsletter 和两个私有调用方）各有月度上限
   `cap_usd`、在途上限 `inflight` 和单次调用的估价上界 `per_call_usd`。调用方本月在三家的记录估价合计到上限即停
