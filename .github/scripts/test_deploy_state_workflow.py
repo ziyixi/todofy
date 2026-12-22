@@ -335,6 +335,22 @@ class DeployWorkflow(unittest.TestCase):
         self.assertEqual(attest["subject-digest"], "${{ steps.push.outputs.digest }}")
         self.assertEqual(attest["push-to-registry"], "true")
 
+    def test_the_removal_check_reads_the_file_that_declares_the_unit_to_flux(self):
+        steps = workflow_data(REPO / ".github/actions/deploy-flux/action.yml")["runs"]["steps"]
+        (script,) = (step["run"] for step in steps if step.get("name", "").startswith("Refuse to delete an object"))
+        choice = [line.strip() for line in script.splitlines() if "declared=" in line]
+        self.assertIn('--kustomization-file "$declared"', script)
+        for unit in VPS_UNITS:
+            with self.subTest(unit=unit):
+                chosen = subprocess.run(
+                    ["bash", "-euc", "\n".join([f"UNIT={unit}", *choice, 'printf %s "$declared"'])],
+                    cwd=REPO,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout
+                self.assertIn(f"\nkind: Kustomization\nmetadata:\n  name: {unit}\n", (REPO / chosen).read_text())
+
     def test_the_record_names_each_controlled_units_release_and_holds_home_for_the_private_lane(self):
         """The record job's outputs are release_plan's, per controlled unit; Home also needs its private source
         released, and a failed read of that counts as pending (Home stays due)."""

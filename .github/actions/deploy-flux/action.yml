@@ -77,9 +77,11 @@ runs:
         fi
         mkdir "$RUNNER_TEMP/flux/running"
         "$RUNNER_TEMP/flux/flux" pull artifact "oci://$name:release-$UNIT" --output "$RUNNER_TEMP/flux/running"
+        # Flux's own file of the service: written from its app.toml, or the platform's, written by hand.
+        declared="platform/flux/releases/$UNIT.yaml"
+        [ -f "$declared" ] || declared=platform/flux/releases/releases.yaml
         render() {
-          "$RUNNER_TEMP/flux/flux" build kustomization "$UNIT" --path "$1" --dry-run \
-            --kustomization-file platform/flux/releases/releases.yaml
+          "$RUNNER_TEMP/flux/flux" build kustomization "$UNIT" --path "$1" --dry-run --kustomization-file "$declared"
         }
         render "$RUNNER_TEMP/flux/running" > "$RUNNER_TEMP/flux/running.yaml"
         render "released/platform/k3s/$UNIT" > "$RUNNER_TEMP/flux/next.yaml"
