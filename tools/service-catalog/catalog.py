@@ -1413,7 +1413,7 @@ def data_table_region(catalog: Catalog) -> str:
 
 def store_limits_region(catalog: Catalog) -> str:
     """The size each public app's D1 database and R2 bucket may reach (dashboard/worker/src/store-limits.ts), in GB, by
-    the name Home's registry knows it by: a database's row there is `<database name>-db`, a bucket's matches its name."""
+    the name Home's registry knows it by: a database's row there is `<database name>-db`, a bucket's is its name."""
     limits = {}
     for app, block in catalog.platform.items():
         resources = configured_stores(app_worker_configs(catalog, app), [])
