@@ -604,8 +604,10 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 
 ## Traces
 
-Sources: `traces/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports an unfinished
-restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call of the `TracesState` object. An object that does not answer fails the call, which Home reads as an
+Sources: `traces/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an export can be verified
+(`ingest_not_configured`), whether exports still arrive (`ingest_silent`), whether closed days reach the archive
+(`archive_late`), an unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second
+copy, from one call of the `TracesState` object. An object that does not answer fails the call, which Home reads as an
 unreachable app. Counters are the requests and failed requests of the last day, the archived days, the backup's and the
 second copy's (§3l); no capabilities yet. `setGuard` is refused with `invalid_input`. Home binds the entrypoint as
 `TRACES_OPS`. No request's name or ID leaves through it.

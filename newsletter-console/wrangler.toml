@@ -24,8 +24,13 @@ enabled = true
 [observability.logs]
 enabled = true
 invocation_logs = false
+
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
 [observability.traces]
-enabled = false
+enabled = true
+destinations = ["traces"]
+persist = false
 
 # Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
 # into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.

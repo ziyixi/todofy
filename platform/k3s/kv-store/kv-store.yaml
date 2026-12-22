@@ -89,6 +89,8 @@ spec:
               value: /tmp
             - name: KV_STORAGE_ORIGIN
               value: https://storage.ziyixi.science
+            - name: TRACES_ORIGIN
+              value: https://traces.ziyixi.science
             - name: KV_STORE_RELEASE_REQUEST_ID
               value: pending
             - name: KV_DERIVED_NAMESPACES
@@ -212,6 +214,8 @@ spec:
                   value: /tmp
                 - name: KV_STORAGE_ORIGIN
                   value: https://storage.ziyixi.science
+                - name: TRACES_ORIGIN
+                  value: https://traces.ziyixi.science
                 - name: FLEET_REPORT_HMAC_KEY
                   valueFrom:
                     secretKeyRef:
@@ -300,6 +304,8 @@ spec:
                   value: /tmp
                 - name: KV_STORAGE_ORIGIN
                   value: https://storage.ziyixi.science
+                - name: TRACES_ORIGIN
+                  value: https://traces.ziyixi.science
                 - name: FLEET_REPORT_HMAC_KEY
                   valueFrom:
                     secretKeyRef:

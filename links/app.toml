@@ -79,6 +79,7 @@ attempts = 1
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
+[plugins.tracing]
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
 [[operations]]

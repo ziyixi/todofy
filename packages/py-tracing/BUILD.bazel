@@ -1,0 +1,94 @@
+load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "ruff_test")
+
+package(default_visibility = ["//packages/py-tracing:__subpackages__"])
+
+# `ziyixi_tracing`: request tracing of the Python services on the OpenTelemetry SDK. A service that builds its own image
+# puts it beside its sources; Newsletter's image installs the wheel.
+alias(
+    name = "py-tracing",
+    actual = "//packages/py-tracing/src/ziyixi_tracing:package",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "library",
+    actual = "//packages/py-tracing/src/ziyixi_tracing:package",
+    visibility = ["//visibility:public"],
+)
+
+py_package(
+    name = "wheel_files",
+    packages = ["packages/py-tracing/src"],
+    tags = ["manual"],
+    deps = ["//packages/py-tracing/src/ziyixi_tracing:package"],
+)
+
+py_wheel(
+    name = "wheel",
+    distribution = "ziyixi-tracing",
+    python_requires = ">=3.14",
+    requires = ["opentelemetry-sdk"],
+    stamp = 0,
+    strip_path_prefixes = ["packages/py-tracing/src"],
+    tags = ["manual"],
+    version = "0.1.0",
+    visibility = ["//visibility:public"],
+    deps = [":wheel_files"],
+)
+
+filegroup(
+    name = "python_lint_inputs",
+    srcs = [
+        "//packages/py-tracing/src/ziyixi_tracing:python_sources",
+        "//packages/py-tracing/tests:python_sources",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ruff_test(
+    name = "ruff_check_test",
+    command = "check",
+    config = "//:pyproject.toml",
+    data = [
+        "//:cloud_profile_inputs",
+        "//packages/py-tracing:python_lint_inputs",
+    ],
+    paths = [
+        "packages/py-tracing/src",
+        "packages/py-tracing/tests",
+    ],
+)
+
+ruff_test(
+    name = "ruff_format_test",
+    command = "format",
+    config = "//:pyproject.toml",
+    data = [
+        "//:cloud_profile_inputs",
+        "//packages/py-tracing:python_lint_inputs",
+    ],
+    paths = [
+        "packages/py-tracing/src",
+        "packages/py-tracing/tests",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":ruff_check_test",
+        ":ruff_format_test",
+        "//packages/py-tracing/tests:check",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = [
+        "//packages/py-tracing/src/ziyixi_tracing:source_audit_files",
+        "//packages/py-tracing/tests:source_audit_files",
+    ],
+)

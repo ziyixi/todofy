@@ -13,6 +13,7 @@
  * rows after the last key stored, so each row is read once, and one written behind the cursor waits for the next day.
  */
 import {
+  type AroundStep,
   BACKUP_STEP_BYTES,
   type BackupJob,
   backupJob,
@@ -44,6 +45,7 @@ export interface D1BackupConfig {
   readonly tables: readonly D1Table[];
   /** The section's member with the change marks, and how one is read. */
   readonly changes: { readonly field: string; readonly read: (db: D1Database) => Promise<unknown> };
+  readonly around?: AroundStep;
 }
 
 interface Cursor {
@@ -169,5 +171,6 @@ export function d1Backup(db: D1Database, config: D1BackupConfig): BackupJob {
     },
     manifest: (job, now) => manifestOf(db, config, job, now),
     parts: (job) => (job.tables ?? []).flatMap((table) => table.parts),
+    around: config.around,
   });
 }

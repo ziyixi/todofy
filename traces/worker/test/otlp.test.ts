@@ -1,4 +1,5 @@
 /** Reading an export (src/otlp.ts): what is kept, and that nothing else is. Invented values only. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MAX_SPANS, readExport } from '../src/otlp.ts';
 import { hexId, otlpExport, otlpSpan, stepOf, traceId } from './spans.ts';
@@ -90,5 +91,38 @@ describe('an export', () => {
       expect(readExport(body)).toEqual([]);
     const many = Array.from({ length: MAX_SPANS + 5 }, (_, id) => ({ trace: 1, id: id + 1, start: START }));
     expect(readExport(otlpExport('a-service', many))).toHaveLength(MAX_SPANS);
+  });
+
+  it('reads what the Go services on the VPS send, byte for byte their own export', () => {
+    const file = new URL('../../../packages/go-tracing/testdata/export.json', import.meta.url);
+    const common = { trace: 'ab000000000000000000000000000001', service: 'kv-store', entry: '', target: '' };
+    expect(readExport(JSON.parse(readFileSync(decodeURIComponent(file.pathname), 'utf8')))).toEqual([
+      {
+        ...common,
+        id: '0000000000000001',
+        parent: '',
+        name: 'POST.v1.blobs.digest',
+        start: 1797000000123.4568,
+        ms: 42,
+        failed: true,
+        http: 503,
+        step: '',
+        work: [],
+        links: [common.trace],
+      },
+      {
+        ...common,
+        id: '0000000000000002',
+        parent: '0000000000000001',
+        name: 'backup.upload',
+        start: 1797000000123.4568,
+        ms: 1,
+        failed: false,
+        http: 0,
+        step: 'backup.upload',
+        work: ['backup-20261222'],
+        links: [],
+      },
+    ]);
   });
 });

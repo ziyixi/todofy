@@ -40,6 +40,7 @@ import {
   type StartedRestore,
 } from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { step } from '@ziyixi/tracing';
 import { SCHEMA_VERSION } from './store.ts';
 
 export const BACKUP_FORMAT = 'money-backup-v1';
@@ -58,6 +59,7 @@ const job = sqlBackup({
   excluded: { tables: EXCLUDED_TABLES, meta_keys: EXCLUDED_META },
   order: 'key',
   rowFilters: { meta: `key NOT IN (${EXCLUDED_META.map((key) => `'${key}'`).join(',')})` },
+  around: (name, id, run) => step(`backup.${name}`, [`money-${id}`], run),
 });
 const restore = sqlRestore(job);
 

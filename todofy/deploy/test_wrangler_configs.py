@@ -54,7 +54,9 @@ def test_the_top_level_is_production(worker: str) -> None:
     assert config["name"] == {"core": "todofy-core", "gateway": "todofy"}[worker]
     assert "env" not in config and "keep_vars" not in config
     assert config["workers_dev"] is False and config["preview_urls"] is False
-    assert config["observability"] == {"enabled": True}
+    # Its spans go to our own trace store and nowhere else; the core's half is the service check's to require.
+    traces = {"enabled": True, "destinations": ["traces"], "persist": False}
+    assert config["observability"] == {"enabled": True, "traces": traces}
     assert not [name for name in config["vars"] if name.startswith("DEV_")]
     assert all(isinstance(value, str) for value in config["vars"].values())
     assert re.fullmatch(r"[a-f0-9]{32}", config["account_id"])

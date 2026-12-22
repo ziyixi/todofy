@@ -4,6 +4,7 @@
  * setAlarm. No cron trigger and no D1; private R2 holds the page evidence and the daily backups (backup.ts). The named
  * entrypoint Ops answers the dashboard (ops-v1).
  */
+import '@ziyixi/tracing/worker';
 import type { Env } from './env.ts';
 import { handleRequest } from './http.ts';
 

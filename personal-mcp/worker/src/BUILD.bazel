@@ -12,7 +12,10 @@ assistant_catalog(
 )
 
 worker_sources(
-    plugins = ["//packages/backup-copy"],
+    plugins = [
+        "//packages/backup-copy",
+        "//packages/tracing",
+    ],
     protos = [
         "//proto/assistant/records/v1:ts",
         "//proto/assistant/tools/v1:ts",

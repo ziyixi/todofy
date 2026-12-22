@@ -1,0 +1,88 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:plugin.bzl", "service_plugin")
+
+package(default_visibility = ["//packages/go-tracing:__subpackages__"])
+
+# Request tracing of the Go services on the OpenTelemetry SDK, public like go-jobkit: private services use it too.
+go_library(
+    name = "go-tracing",
+    srcs = [
+        "export.go",
+        "tracing.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/packages/go-tracing",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//packages/go-jobkit",
+        "//packages/go-service",
+        "@io_opentelemetry_go_contrib_instrumentation_net_http_otelhttp//:otelhttp",
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel//codes",
+        "@io_opentelemetry_go_otel//propagation",
+        "@io_opentelemetry_go_otel_metric//noop",
+        "@io_opentelemetry_go_otel_sdk//resource",
+        "@io_opentelemetry_go_otel_sdk//trace",
+        "@io_opentelemetry_go_otel_trace//:trace",
+    ],
+)
+
+# The plugin `tracing` of a Go program: `plugins = ["//packages/go-tracing"]` (docs/service-plugins.md).
+service_plugin(
+    name = "go-tracing",
+    fakes = "//tools/traces/testing",
+    needs = {
+        "plugin": "tracing",
+        "dependencies": [{
+            "app": "traces",
+            "service": "opentelemetry.proto.collector.trace.v1.TraceService",
+            "via": "http",
+            "name": "TRACES_ORIGIN",
+            "attempts": 1,
+        }],
+    },
+    visibility = ["//visibility:public"],
+    without_proto = "spans and their context are OpenTelemetry's own: OTLP and the W3C traceparent header",
+)
+
+go_test(
+    name = "go_tracing_test",
+    srcs = ["tracing_test.go"],
+    data = ["testdata/export.json"],
+    embed = [":go-tracing"],
+    deps = [
+        "//packages/go-jobkit",
+        "//packages/go-service",
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel//codes",
+        "@io_opentelemetry_go_otel_sdk//resource",
+        "@io_opentelemetry_go_otel_sdk//trace",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest",
+        "@io_opentelemetry_go_otel_trace//:trace",
+        "@io_opentelemetry_go_otel_trace//noop",
+    ],
+)
+
+# One process's export as the store reads it: the store's test (//traces/worker/test) holds the other half, and the
+# Python services write the same bytes.
+exports_files(
+    ["testdata/export.json"],
+    visibility = ["//packages/py-tracing/tests:__pkg__"],
+)
+
+js_library(
+    name = "export-data",
+    srcs = ["testdata/export.json"],
+    visibility = ["//traces/worker/test:__pkg__"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":go_tracing_test"],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(patterns = ["*", "testdata/**"])

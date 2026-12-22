@@ -1,6 +1,7 @@
 /** Mail Hero's jobs: a delivery's attempts and its durable retry policy (network, 429 and 5xx retries, the route-class
  * grace, auth and route blocks with their automatic rechecks, and the retry windows), the Alarm's maintenance passes,
  * and the entry points of the pipeline modules it runs (parsing, delivery creation, content deletion, payloads). */
+import { inject, step } from '@ziyixi/tracing';
 import type { Env, Job } from './types.ts';
 import { sha256, decryptCredential, validateTarget } from './security.ts';
 import { RAW_KEY } from './ingest.ts';
@@ -275,6 +276,8 @@ async function send(
     },
     Math.min(timeoutMS, 120_000),
   );
+  // The receiver is another Worker behind a public name, where the runtime does not carry the trace on.
+  inject(request.headers);
   try {
     const response = await fetch(request.target, {
       method: 'POST',
@@ -481,7 +484,10 @@ async function deliverJob(env: Env, eventID: string, attempts = 0, sendHeld = fa
 /** One job. `sendHeld`: pause_sending's hold (the coordinator's), which a delivery obeys as it obeys FORCE_SEND_PAUSED. */
 export async function runJob(env: Env, job: Job, attempts = 0, sendHeld = false): Promise<number | null> {
   if (env.MAINTENANCE_MODE === 'true') return Date.now() + DAY;
-  return job.type === 'parse' ? parseJob(env, job.key, attempts) : deliverJob(env, job.eventID, attempts, sendHeld);
+  // Each run is an Alarm of its own: the mail's and the event's IDs are what join it to the runs before it.
+  if (job.type === 'parse')
+    return step('mail.parse', [RAW_KEY.exec(job.key)?.[1] ?? ''], () => parseJob(env, job.key, attempts));
+  return step('mail.deliver', [job.eventID], () => deliverJob(env, job.eventID, attempts, sendHeld));
 }
 
 /** A maintenance pass's result: the jobs to schedule, and when the next pass runs. */

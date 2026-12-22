@@ -3,7 +3,10 @@ load("//tools/service-kit:worker.bzl", "worker_sources")
 package(default_visibility = ["//tasks:__subpackages__"])
 
 worker_sources(
-    plugins = ["//packages/backup-copy"],
+    plugins = [
+        "//packages/backup-copy",
+        "//packages/tracing",
+    ],
     protos = [
         "//proto/tasks/inbox/v1:ts",
         "//proto/tasks/ui/v1:ts",

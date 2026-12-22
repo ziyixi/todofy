@@ -4,6 +4,7 @@
  * The core has no public routes; the TypeScript gateway (`todofy`) calls the object's RPC methods
  * through its COORDINATOR binding.
  */
+import '@ziyixi/tracing/worker';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type { Env } from './env.ts';
 import { notFound } from './runtime/http.ts';

@@ -6,6 +6,7 @@ worker_sources(
     plugins = [
         "//mailsort/worker/ai:classify",
         "//packages/backup-copy",
+        "//packages/tracing",
     ],
     protos = [
         "//proto/common/backup/v1:ts",

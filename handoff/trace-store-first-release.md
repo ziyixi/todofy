@@ -17,8 +17,7 @@ Check: owner: none; an agent records the namespace and reads the release's desti
 
 ## After release
 
-- Until a service turns tracing on, the store is empty. The three signals about its exports (none can be verified, none
-  arrives any more, a closed day waits for the archive) come with the first service that sends, together with their
-  rules in the private ops policy.
+- Until a service turns tracing on, the store is empty and its status quiet: `ingest_silent` counts from the first
+  export.
 - The first daily backup (01:17 UTC) and its copy: no `backup_stale` or `second_copy_stale` on Home after four days, and
   the app in Storage's next monthly drill. Watch's next drill also reads its shared files for the first time.

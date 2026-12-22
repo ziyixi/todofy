@@ -1,0 +1,5 @@
+load("//tools/service-kit:defs.bzl", "service_fakes")
+
+# The trace store's fake for the fault tests of the VPS services: `import { fakeTraces } from
+# '@ziyixi/service-test/traces'`.
+service_fakes()

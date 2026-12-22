@@ -33,6 +33,19 @@ attempt_ms = 20000
 deadline_ms = 25000
 attempts = 3
 
+# Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
+[[dependencies]]
+id = "traces"
+app = "traces"
+service = "opentelemetry.proto.collector.trace.v1.TraceService"
+via = "http"
+name = "TRACES_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[plugins.tracing]
+
 # What runs on a schedule (docs/service-catalog.md "Jobs"), on the job framework (docs/jobs.md).
 [plugins.jobs]
 

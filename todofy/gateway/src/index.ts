@@ -5,6 +5,7 @@
  * checks credentials and serves assets, and hands everything that touches D1, mail payloads
  * or Gemini to the TodofyCore object (30 s per invocation). See docs/gateway-contract.md.
  */
+import '@ziyixi/tracing/worker';
 import { coordinator } from './coordinator.ts';
 import { csv, variable, type Env } from './env.ts';
 import { handleHooks } from './hooks.ts';

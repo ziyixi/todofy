@@ -32,6 +32,7 @@ plugin to the apps in this repository whose app.toml names it.
 | `notifications` | [`packages/notify-kit`](../packages/notify-kit/README.md) | Reminders for the owner, each one task in Tasks |
 | `backup` | [`packages/backup-kit`](../packages/backup-kit/README.md) | A daily backup of its rows into its own bucket, restorable |
 | `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
+| `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求 |
 
 ## Write one
 
@@ -72,7 +73,7 @@ is then a dict or a generated JSON file. An app may use such a plugin more than 
 | --- | --- |
 | `plugin` | The id in `[plugins.<id>]`; the only required field |
 | `dependencies` | `app`, and `service`, `via` or `name` where they matter. The app's `attempt_ms` and `deadline_ms` may be longer than the plugin's, not shorter; `attempts` is equal |
-| `resources` | `{"kind", "name"}`: `database`, `files`, `key_value`, `queue`, `single_instance`, `service` (with `entrypoint`), `var` or `secret`. Kinds are named for their use, not for Cloudflare's product |
+| `resources` | `{"kind", "name"}`: `database`, `files`, `key_value`, `queue`, `single_instance`, `service` (with `entrypoint`), `span_export`, `var` or `secret`. Kinds are named for their use, not for Cloudflare's product |
 | `access` | The kind of `[[access]]` the app must have, such as `owner` |
 | `exports` | Classes the release bundle must export |
 | `platform` | Platform capabilities the app must have declared, such as `backup` |

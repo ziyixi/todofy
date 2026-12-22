@@ -10,6 +10,7 @@ packages:
   - "packages/planning-ui"
   - "packages/query-kit"
   - "packages/task-dates"
+  - "packages/tracing"
   - "packages/ui-charts"
   - "packages/ui-dom"
   - "packages/ui-kit"
