@@ -98,6 +98,7 @@ filegroup(
     srcs = APP_TEST_DATA,
     visibility = [
         "//contracts:__subpackages__",
+        "//infra/tests:__pkg__",
         "//tools/new-app:__pkg__",
     ],
 )

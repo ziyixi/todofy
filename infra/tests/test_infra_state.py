@@ -12,10 +12,10 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import stat
 import sys
 import tempfile
-import textwrap
 import unittest
 from pathlib import Path
 from typing import Any
@@ -147,44 +147,36 @@ def synthetic_configs():
         yield
 
 
-FAKE_TOFU = textwrap.dedent('''\
-    #!{python}
-    """Fake tofu: records calls, prints sentinels, serves the plan fixture."""
-    import json, os, sys
-    args = sys.argv[1:]
-    record = os.environ["FAKE_RECORD"]
-    with open(record, "a") as handle:
-        handle.write(json.dumps({{"args": args, "env": {{k: v for k, v in os.environ.items()
-                                  if k.startswith(("TF_", "AWS_", "CLOUDFLARE_", "INFRA_"))}}}}) + "\\n")
-    if args[:1] == ["version"]:
-        print(json.dumps({{"terraform_version": os.environ.get("FAKE_VERSION", "1.13.12")}}))
-        sys.exit(0)
-    if args[:1] != ["show"]:
-        print("raw output " + os.environ.get("TF_VAR_state_passphrase", "") + " " + {email!r})
-    if args[:1] == ["init"]:
-        sys.exit(int(os.environ.get("FAKE_INIT_EXIT", "0")))
-    if args[:1] == ["plan"]:
-        out = [a.split("=", 1)[1] for a in args if a.startswith("-out=")][0]
-        with open(out, "w") as handle:
-            handle.write("encrypted plan")
-        if os.environ.get("FAKE_PLAN_ERROR"):
-            print("Error: Invalid value for variable \\"x\\" " + {email!r} + " " + {account!r})
-            sys.exit(1)
-        name = os.path.basename(out).split(".")[0]
-        sys.exit(int(os.environ.get("FAKE_PLAN_EXIT_" + name.upper(), os.environ.get("FAKE_PLAN_EXIT", "0"))))
-    if args[:2] == ["show", "-json"]:
-        name = os.path.basename(args[-1]).split(".")[0]
-        fixture = os.environ.get("FAKE_PLAN_" + name.upper()) or os.environ["FAKE_PLAN"]
-        sys.stdout.write(open(fixture).read())
-        sys.exit(0)
-    if args[:1] == ["apply"]:
-        if "-json" in args:
-            print(json.dumps({{"@module": "tofu.ui", "type": "version", "ui": "1.2"}}))
-            for diagnostic in json.loads(os.environ.get("FAKE_APPLY_DIAGNOSTICS", "[]")):
-                print(json.dumps(diagnostic))
-        sys.exit(int(os.environ.get("FAKE_APPLY_EXIT", "0")))
-    sys.exit(9)
-''')
+# A shell script: a command runs tofu three to six times, and starting Python for each took most of the suite's time.
+# FAKE_* variables choose its answers, per plan name (`apply` in -out=<dir>/apply.tfplan) where the name ends in one.
+FAKE_TOFU = """\
+#!/bin/sh
+{ printf '%s\\n' "$@"; printf '\\035'; export -p; printf '\\036'; } >>"$FAKE_RECORD"
+named() { base=${1##*/}; base=$(printf %s "${base%%.*}" | tr a-z A-Z); eval "found=\\${$2_$base:-}"; }
+[ "$1" = show ] || [ "$1" = version ] || echo "raw output $TF_VAR_state_passphrase EMAIL"
+case "$1" in
+version) printf '{"terraform_version": "%s"}\\n' "${FAKE_VERSION:-1.13.12}" ;;
+init) exit "${FAKE_INIT_EXIT:-0}" ;;
+plan)
+  for arg; do case $arg in -out=*) out=${arg#-out=} ;; esac; done
+  echo "encrypted plan" >"$out"
+  if [ -n "${FAKE_PLAN_ERROR:-}" ]; then echo 'Error: Invalid value for variable "x" EMAIL ACCOUNT'; exit 1; fi
+  named "$out" FAKE_PLAN_EXIT
+  exit "${found:-${FAKE_PLAN_EXIT:-0}}" ;;
+show)
+  [ "$2" = -json ] || exit 9
+  for arg; do file=$arg; done
+  named "$file" FAKE_PLAN
+  exec cat "${found:-$FAKE_PLAN}" ;;
+apply)
+  case " $* " in
+  *" -json "*) printf '%s\\n' '{"@module": "tofu.ui", "type": "version", "ui": "1.2"}' "${FAKE_APPLY_DIAGNOSTIC:-}" ;;
+  esac
+  exit "${FAKE_APPLY_EXIT:-0}" ;;
+*) exit 9 ;;
+esac
+""".replace("EMAIL", SENTINEL_EMAIL).replace("ACCOUNT", ACCOUNT)
+RECORDED = ("TF_", "AWS_", "CLOUDFLARE_", "INFRA_")
 
 
 class FakeTofu:
@@ -195,9 +187,9 @@ class FakeTofu:
         bin_dir = root / "bin"
         bin_dir.mkdir()
         tofu = bin_dir / "tofu"
-        tofu.write_text(FAKE_TOFU.format(python=sys.executable, email=SENTINEL_EMAIL, account=ACCOUNT))
+        tofu.write_text(FAKE_TOFU)
         tofu.chmod(tofu.stat().st_mode | stat.S_IEXEC)
-        self.record = root / "calls.jsonl"
+        self.record = root / "calls"
         self.env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "FAKE_RECORD": str(self.record),
@@ -212,7 +204,12 @@ class FakeTofu:
     def calls(self):
         if not self.record.exists():
             return []
-        return [json.loads(line) for line in self.record.read_text().splitlines()]
+        calls = []
+        for call in self.record.read_text().split("\x1e")[:-1]:
+            args, exported = call.split("\x1d")
+            pairs = [word.split("=", 1) for word in shlex.split(exported) if "=" in word]
+            calls.append({"args": args.splitlines(), "env": {k: v for k, v in pairs if k.startswith(RECORDED)}})
+        return calls
 
 
 def existing_parent(root: Path) -> Path:
@@ -1369,7 +1366,7 @@ class ApplyCommand(InfraTestCase):
             },
         }
         code, out, err, calls, _, _ = self.run_apply(
-            self.imports(), extra_env={"FAKE_APPLY_EXIT": "1", "FAKE_APPLY_DIAGNOSTICS": json.dumps([diagnostic])}
+            self.imports(), extra_env={"FAKE_APPLY_EXIT": "1", "FAKE_APPLY_DIAGNOSTIC": json.dumps(diagnostic)}
         )
         self.assertEqual(code, 1)
         self.assertIn("tofu apply failed", err)
