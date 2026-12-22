@@ -29,6 +29,7 @@ source_audit_files(
         "//platform/go/observer:source_audit_files",
         "//platform/go/ops:source_audit_files",
         "//platform/go/opsapi:source_audit_files",
+        "//platform/go/reach:source_audit_files",
         "//platform/go/runtimeapi:source_audit_files",
         "//platform/go/status:source_audit_files",
         "//platform/go/systemd:source_audit_files",
