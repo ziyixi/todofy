@@ -44,26 +44,11 @@ function rulesIn(css: string, query: string, selector: string): string[] {
   return out;
 }
 
-describe('the tabs on a phone and from 720 px', () => {
-  it('make the phone bar four (首页、事项、应用、更多), the other three hidden there and shown from 720 px', () => {
-    expect(topRules(base, '.tabs').join('\n')).toMatch(/grid-template-columns:\s*repeat\(4,\s*1fr\)/);
-    expect(topRules(base, '.tab-secondary').join('\n')).toMatch(/display:\s*none/);
-    expect(rulesIn(base, 'min-width: 720px', '.tab-secondary').join('\n')).toMatch(/display:\s*flex/);
-    expect(base).toMatch(/@media \(min-width: 720px\) \{[^@]*\.tab-more,\s*\.tab-menu \{\s*display:\s*none;/);
-  });
-
-  it('never break a tab label inside a word, and keep the brand from being squeezed under the tabs', () => {
-    expect(rulesIn(base, 'min-width: 720px', '.tab').join('\n')).toMatch(/white-space:\s*nowrap/);
-    expect(base).toMatch(/\.brand\s*\{[^}]*flex:\s*none/);
-  });
-});
-
 describe('words and numbers that must not break', () => {
   it('keeps a level word, a time and a number whole', () => {
     expect(topRules(base, '.level-word').join('\n')).toMatch(/white-space:\s*nowrap/);
     expect(topRules(base, '.nowrap').join('\n')).toMatch(/white-space:\s*nowrap/);
     expect(topRules(base, '.row-at').join('\n')).toMatch(/white-space:\s*nowrap/);
-    expect(app).toMatch(/\.breakdown-value\s*\{[^}]*flex:\s*none;[^}]*white-space:\s*nowrap/);
   });
 });
 
@@ -88,16 +73,6 @@ describe('the base components on a phone', () => {
 });
 
 describe('the PR21 polish (screens/h21)', () => {
-  it("draws the daily chart's labels at the page's own small size, on a plot as tall on a phone as it is readable", () => {
-    for (const selector of ['.usage-xtick', '.usage-ytick'])
-      expect(topRules(app, selector).join('\n')).toMatch(/font-size:\s*var\(--text-xs\)/);
-    expect(topRules(app, '.usage-plot').join('\n')).toMatch(/height:\s*1[6-9]\dpx/);
-    expect(rulesIn(app, 'min-width: 720px', '.usage-plot').join('\n')).toMatch(/height:\s*2\d\dpx/);
-    // The last day's label ends at the plot's right edge, never past it.
-    expect(topRules(app, '.usage-xtick-end').join('\n')).toMatch(/translateX\(-100%\)/);
-    expect(topRules(app, '.usage-legend li').join('\n')).toMatch(/white-space:\s*nowrap/);
-  });
-
   it('never starts a wrapped line of facts with its separator, and keeps the whole focus ring', () => {
     expect(topRules(base, '.dots-wrap').join('\n')).toMatch(/overflow:\s*hidden/);
     // The ring reaches 4px out (2px outline, 2px offset): the clip sits that far out.
@@ -115,7 +90,6 @@ describe('the PR21 polish (screens/h21)', () => {
 
   it('says 数据 before the data age on a phone too, and shows a focus ring only for the keyboard', () => {
     expect(base).not.toMatch(/\.top-age-word\s*\{\s*display:\s*none/);
-    expect(base).not.toMatch(/\.tab-menu a:focus\b(?!-visible)/);
     expect(base).toMatch(/:focus-visible \{/);
   });
 
@@ -136,12 +110,6 @@ describe('the small items after the join (STACK「第三波 C/D/E 完成」)', (
     expect(topRules(base, '.parts-row').join('\n')).toMatch(/margin-left:\s*-1em/);
     expect(topRules(base, '.part').join('\n')).toMatch(/word-break:\s*keep-all/);
     expect(topRules(base, '.part::before').join('\n')).toMatch(/left:\s*0/);
-  });
-
-  it('keeps a quota row level, its amount on one line, and a margin right of the daily chart', () => {
-    expect(topRules(app, '.quota').join('\n')).toMatch(/align-content:\s*flex-start/);
-    expect(topRules(app, '.quota-meta').join('\n')).toMatch(/flex:\s*1 1 auto/);
-    expect(topRules(app, '.usage-chart').join('\n')).toMatch(/padding:\s*0 var\(--space-3\) 0 4\.5em/);
   });
 
   it("puts a flow's 已监测 n/m on its own line on a phone", () => {

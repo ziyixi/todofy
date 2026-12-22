@@ -621,6 +621,7 @@ describe('retired page cache', () => {
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()).toEqual([
       { name: 'clients' },
       { name: 'metadata' },
+      { name: 'namespace_days' },
       { name: 'namespaces' },
       { name: 'recent_failures' },
       { name: 'usage_daily' },

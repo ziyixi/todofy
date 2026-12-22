@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { APPS, GROUPS, appName, appUrl, mountAppSwitcher } from '../src/index.ts';
+import { APPS, GROUPS, appName, mountAppSwitcher } from '../src/index.ts';
+import { switcherRows } from '../src/suite.ts';
 
 function setup(current = 'watch', extra = undefined as Parameters<typeof mountAppSwitcher>[1]['extra']) {
   const slot = document.createElement('div');
@@ -24,26 +25,28 @@ afterEach(() => {
 
 describe('app switcher', () => {
   it('names the current app on a closed button that controls the list', () => {
-    const { button, menu } = setup('watch');
-    expect(button.textContent).toBe('网页监视');
-    expect(button.getAttribute('aria-label')).toBe('网页监视，切换应用');
+    const { button, menu } = setup('links');
+    expect(button.textContent).toBe('短链接');
+    expect(button.getAttribute('aria-label')).toBe('短链接，切换应用');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     expect(button.getAttribute('aria-controls')).toBe(menu.id);
     expect(menu.hidden).toBe(true);
-    expect(button.querySelector('.pc-chip')?.className).toBe('pc-chip pc-hue-blue');
+    expect(button.querySelector('.pc-chip')?.className).toBe('pc-chip pc-hue-slate');
   });
 
-  it('lists every app by group, links each to its page and marks only the current one', () => {
-    const { menu, links } = setup('fleet');
+  it('lists the suites and the apps outside them by group, and marks only the one this page is in', () => {
+    const { button, menu, links } = setup('fleet');
+    const rows = switcherRows(APPS, location);
     const headings = [...menu.querySelectorAll('h2')].map((heading) => heading.textContent);
     expect(headings).toEqual(
-      GROUPS.filter((group) => APPS.some((app) => app.group === group.id)).map((group) => group.name),
+      GROUPS.filter((group) => rows.some((row) => row.group === group.id)).map((group) => group.name),
     );
-    expect(links().map((link) => link.getAttribute('href'))).toEqual(
-      GROUPS.flatMap((group) => APPS.filter((app) => app.group === group.id)).map((app) => appUrl(app, location)),
+    expect(links().map((link) => [link.textContent, link.getAttribute('href')])).toEqual(
+      rows.map((row) => [row.name, row.href]),
     );
     const current = links().filter((link) => link.getAttribute('aria-current') === 'page');
-    expect(current.map((link) => link.textContent)).toEqual(['服务器']);
+    expect(current.map((link) => link.textContent)).toEqual(['个人控制台']);
+    expect(button.textContent).toBe('个人控制台');
   });
 
   it('opens on click with focus on the current app, and closes on a second click', () => {
@@ -51,7 +54,7 @@ describe('app switcher', () => {
     button.click();
     expect(menu.hidden).toBe(false);
     expect(button.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(links().find((link) => link.textContent === '浏览记录'));
+    expect(document.activeElement).toBe(links().find((link) => link.textContent === '阅读'));
     button.click();
     expect(menu.hidden).toBe(true);
   });
