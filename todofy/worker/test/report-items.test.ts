@@ -95,7 +95,7 @@ describe('recommended items', () => {
     expect(answers).toHaveLength(7);
     for (const answer of answers) {
       const items = JSON.parse(answer) as DailyPick[];
-      const shown = Array.from({ length: 4 }, (_, index) => mail(`e${String(index)}`, 0));
+      const shown = Array.from({ length: 7 }, (_, index) => mail(`e${String(index)}`, 0));
       const read = readRecommendations(items, 10, shown);
       expect(read).toHaveLength(items.length);
       items.forEach((item, index) => {

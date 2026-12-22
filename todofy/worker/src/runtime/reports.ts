@@ -98,24 +98,48 @@ function precomputeOffset(value: string): number | null {
   return precomputeOffset(DEFAULT_PRECOMPUTE_UTC);
 }
 
-export async function carryoverMails(env: Env, windowStart: number, now: number): Promise<ReportMail[]> {
+/** The mails of what the last list still has ahead; a list that cannot be read costs only this part. */
+async function mailsAhead(env: Env, topN: number, now: number): Promise<string[]> {
+  try {
+    const last = await env.DB.prepare(sql.LAST_LIST.sql).bind(topN).first<{ payload_json: string }>();
+    return last === null ? [] : carry.aheadMails(last.payload_json, now);
+  } catch (error) {
+    console.log(JSON.stringify({ report: RECOMMENDATION, ahead: 'failed', error: errorName(error) }));
+    return [];
+  }
+}
+
+/** The older mails of a list. A repeated attempt (`retry`) reads only those behind dated items, to ask for less. */
+export async function carryoverMails(input: {
+  readonly env: Env;
+  readonly topN: number;
+  readonly windowStart: number;
+  readonly now: number;
+  readonly retry: boolean;
+}): Promise<ReportMail[]> {
+  const { env, topN, windowStart, now, retry } = input;
   const days = Math.min(integer(env, 'REPORT_CARRYOVER_DAYS', carry.DEFAULT_CARRYOVER_DAYS), carry.MAX_CARRYOVER_DAYS);
   if (days <= 0) return [];
   try {
-    const candidates = await env.DB.prepare(sql.CARRYOVER_CANDIDATES.sql)
-      .bind(now - days * DAY, windowStart, carry.MAX_CANDIDATES)
-      .all<carry.CarryoverCandidate>();
-    const order = carry.pickCarried(candidates.results, now);
+    const ahead = await mailsAhead(env, topN, now);
+    const candidates = retry
+      ? []
+      : (
+          await env.DB.prepare(sql.CARRYOVER_CANDIDATES.sql)
+            .bind(now - days * DAY, windowStart, carry.MAX_CANDIDATES)
+            .all<carry.CarryoverCandidate>()
+        ).results;
+    const order = [...new Set([...ahead, ...carry.pickCarried(candidates, now)])].slice(0, carry.CARRYOVER_MAX_ROWS);
     if (order.length === 0) {
       console.log(JSON.stringify({ report: RECOMMENDATION, carryover: 0 }));
       return [];
     }
     const ids = [...order, ...Array<string>(carry.CARRYOVER_MAX_ROWS - order.length).fill('')];
     const rows = await env.DB.prepare(sql.CARRYOVER_SUMMARIES.sql)
-      .bind(carry.CARRYOVER_READ_CHARS, ...ids)
+      .bind(carry.CARRYOVER_READ_CHARS, ...ids, windowStart)
       .all<carry.CarryoverSummaryRow>();
     const carried = carry.carriedMails(rows.results, order, now);
-    console.log(JSON.stringify({ report: RECOMMENDATION, carryover: carried.length }));
+    console.log(JSON.stringify({ report: RECOMMENDATION, carryover: carried.length, ahead: ahead.length }));
     return carried;
   } catch (error) {
     console.log(JSON.stringify({ report: RECOMMENDATION, carryover: 'failed', error: errorName(error) }));
@@ -231,8 +255,9 @@ export async function computeReport(input: {
   const fresh = windowRows.map((row): ReportMail => ({ ...row, age_days: 0 }));
   const stamps: ReportStamps = { computed_at: stamp(now), window_start: stamp(start), window_end: stamp(now) };
   let carried: ReportMail[] = [];
-  if (kind === RECOMMENDATION && coordinator.reportFailures(kind, topN, stamps.computed_at.slice(0, 10)) === 0) {
-    carried = await carryoverMails(env, start, now);
+  if (kind === RECOMMENDATION) {
+    const retry = coordinator.reportFailures(kind, topN, stamps.computed_at.slice(0, 10)) > 0;
+    carried = await carryoverMails({ env, topN, windowStart: start, now, retry });
   }
   let answer: ReportAnswer | null = null;
   let modelName = '';
