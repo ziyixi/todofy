@@ -4,14 +4,8 @@
  * The selected engine classifies a bounded batch in one request. Historical learning and replay remain readable.
  * Existing write gates and Gmail request limits apply to every step.
  */
-import { AiError, outageWaitMs } from '@ziyixi/ai-kit';
-import { classify } from '../ai/classify.ts';
-import {
-  classifyEmails,
-  type ClassificationAnswer,
-  type ClassificationEmail as ClaudeEmail,
-  type ClassificationItem as ClaudeItem,
-} from './classification-model.ts';
+import { ClassificationError, classifyEmails, type ClassificationBatchResult } from './classification-model.ts';
+import type { ClassificationEmail as ClaudeEmail, ClassificationItem as ClaudeItem } from './classification-result.ts';
 import { readClassificationPrompt } from './classification-prompt.ts';
 import { comparisonModel, recordComparison } from './comparison.ts';
 import { modelRouterBinding, modeCeiling, type Env, type ModeName } from './env.ts';
@@ -32,6 +26,7 @@ import {
   ALARM_BACKLOG_MS,
   ALARM_IDLE_MS,
   ALARM_SUBREQUESTS,
+  BAD_ANSWER_ATTEMPTS_MAX,
   CONFIGURATION_RETRY_MS,
   DAILY_DECISION_LIMIT,
   DAY,
@@ -41,6 +36,9 @@ import {
   MINUTE,
   MAIL_ATTEMPTS_MAX,
   MAIL_SUBREQUESTS,
+  MODEL_DEFER_BASE_MS,
+  MODEL_DEFER_MAX_MS,
+  QUOTA_WAIT_MS,
   RECENT_CLASSIFICATION_AGE_MS,
   RESYNC_MAX,
   SPAM_RESCUE_MAX,
@@ -125,10 +123,10 @@ async function compareBatch(pass: Pass, batch: Batch, model: string, primary: re
       { basePrompt: batch.prompt.baseText, personalRules: batch.prompt.personalRules },
       { ...pass.settings, classificationModel: model },
     );
-    other = answer.output.items;
+    other = answer.items;
     usage = answer.usage;
   } catch (error) {
-    if (error instanceof AiError) usage = error.usage;
+    if (error instanceof ClassificationError) usage = error.usage;
   }
   try {
     transact(() => {
@@ -846,7 +844,7 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
   const { store, budget, transact, provider } = ctx;
   const at = deps.now();
   const prompt = readClassificationPrompt(store);
-  let answer: ClassificationAnswer | null = null;
+  let answer: ClassificationBatchResult | null = null;
   let hold: number | null = null;
   try {
     budget.left--;
@@ -881,14 +879,14 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
     const compareWith = provider === 'claude' ? comparisonModel(deps.env.COMPARISON_MODEL) : '';
     if (compareWith !== '' && budget.has(1)) {
       budget.left--;
-      await compareBatch(pass, { at, emails, prompt }, compareWith, recorded.output.items);
+      await compareBatch(pass, { at, emails, prompt }, compareWith, recorded.items);
     }
   } catch (error) {
     hold = modelFailed(pass, prepared, error, at, month);
   }
   if (answer === null) return hold;
   let stopped = false;
-  for (const item of answer.output.items) {
+  for (const item of answer.items) {
     const original = prepared.find((value) => value.read.id === item.id);
     if (original === undefined) continue;
     const outcome = await applyClassification(ctx, original, item, answer.model, !stopped);
@@ -914,10 +912,8 @@ function modelFailed(
 ): number | null {
   const { ctx, tally } = pass;
   const { store, transact, provider } = ctx;
-  const failure = error instanceof AiError ? error : null;
-  const errorCode = `${provider}_${failure?.code ?? 'unexpected'}`;
-  // The provider's stop and the Router's monthly cap for this caller both last the UTC month.
-  const spendLimited = provider === 'claude' && failure?.code === 'spend_limit';
+  const failure = error instanceof ClassificationError ? error : null;
+  const errorCode = failure?.code ?? `${provider}_unexpected`;
   transact(() => {
     if (provider === 'claude' && failure?.usage !== undefined) {
       store.addClaudeUsage(utcDay(at), failure.usage);
@@ -925,11 +921,11 @@ function modelFailed(
     }
     store.pushError(errorCode);
     recordModelError(store, provider, errorCode, failure?.refusal, at);
-    if (spendLimited) store.setMeta('claude_limited_month', month);
+    if (provider === 'claude' && failure?.spendLimited === true) store.setMeta('claude_limited_month', month);
     // Content and timeouts are charged to each mail; an unexpected local error too, with the ordinary cap.
     if (failure !== null && failure.kind !== 'content' && failure.kind !== 'timeout') return;
     for (const item of prepared) {
-      if (item.attempts + 1 >= classify.attempts[failure?.kind === 'content' ? 'content' : 'timeout']) {
+      if (item.attempts + 1 >= (failure?.kind === 'content' ? BAD_ANSWER_ATTEMPTS_MAX : MAIL_ATTEMPTS_MAX)) {
         recordDecision(store, item.read, item.gathered, at, {
           outcome: 'unsure',
           label: null,
@@ -945,16 +941,23 @@ function modelFailed(
     }
   });
   tally.code = errorCode;
-  if (spendLimited) tally.deferred = deferModel(store, nextUtcMonth(at), at, transact);
+  if (provider === 'claude' && failure?.spendLimited === true)
+    tally.deferred = deferModel(store, nextUtcMonth(at), at, transact);
   // A configuration fix comes from the owner: try hourly, or at once after a settings save (api.ts).
   else if (failure?.kind === 'configuration') return at + CONFIGURATION_RETRY_MS;
   else if (failure?.kind === 'infrastructure') {
-    // An outage or capacity limit is nobody's mail: the whole pass waits.
+    // An outage or capacity limit is nobody's mail: the whole pass waits, 5 minutes doubling to an hour.
     const deferrals = Number(store.getMeta('model_deferrals') ?? 0) + 1;
+    const backoff = Math.min(MODEL_DEFER_BASE_MS * 2 ** (deferrals - 1), MODEL_DEFER_MAX_MS);
     transact(() => {
       store.setMeta('model_deferrals', String(deferrals));
     });
-    tally.deferred = deferModel(store, at + outageWaitMs(failure, deferrals), at, transact);
+    tally.deferred = deferModel(
+      store,
+      at + Math.max(failure.retryAfterMs, backoff, failure.quota ? QUOTA_WAIT_MS : 0),
+      at,
+      transact,
+    );
   }
   return null;
 }

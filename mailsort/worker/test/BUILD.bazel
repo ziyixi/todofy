@@ -41,7 +41,6 @@ COMMON_TEST_DATA_2 = [
     "//mailsort/worker:backup_copy_types_link",
     "//mailsort/worker:backup_kit_types_link",
     "//mailsort/worker:ops_kit_types_link",
-    "//mailsort/worker:ai_kit_types_link",
     "//mailsort/worker:model_router_client_types_link",
     ":test_support",
 ]
@@ -54,7 +53,6 @@ COMMON_TEST_DATA_3 = [
     "//mailsort/worker:backup_copy_types_link",
     "//mailsort/worker:backup_kit_types_link",
     "//mailsort/worker:ops_kit_types_link",
-    "//mailsort/worker:ai_kit_types_link",
     "//mailsort/worker:model_router_client_types_link",
     ":test_support",
 ]
@@ -230,12 +228,6 @@ workspace_link(
 )
 
 workspace_link(
-    name = "ai_kit_link",
-    src = "//packages/ai-kit:pkg",
-    project = "mailsort/worker",
-)
-
-workspace_link(
     name = "classification-model_test_model_router_client_link",
     src = "//packages/model-router-client:pkg",
     project = "mailsort/worker",
@@ -248,7 +240,6 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
-        ":ai_kit_link",
         ":classification-model_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -299,7 +290,6 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
-        ":ai_kit_link",
         ":core_test_model_router_client_link",
         ":fakes/fake-gmail.ts",
         ":fakes/fixtures.ts",
@@ -313,6 +303,7 @@ proto_vitest_test(
     tests = [":core.test.ts"],
     deps = [
         "//mailsort/worker/src:auth",
+        "//mailsort/worker/src:classification-result",
         "//mailsort/worker/src:comparison",
         "//mailsort/worker/src:feedback",
         "//mailsort/worker/src:gmail",
@@ -368,7 +359,6 @@ proto_vitest_test(
         ":backup_kit_link",
         ":ops_kit_link",
         ":worker_kit_link",
-        ":ai_kit_link",
         ":op-runs_test_model_router_client_link",
         "//mailsort:config",
         "//mailsort/worker:node_modules/smol-toml",
@@ -405,7 +395,6 @@ proto_vitest_test(
         ":backup_kit_link",
         ":ops_kit_link",
         ":worker_kit_link",
-        ":ai_kit_link",
         ":ops-golden_test_model_router_client_link",
         "//contracts:ops-v1/fixtures/OpsStatus/mailsort-backup-stale.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/mailsort-degraded.json_data",
@@ -464,7 +453,6 @@ proto_vitest_test(
         ":backup_kit_link",
         ":ops_kit_link",
         ":worker_kit_link",
-        ":ai_kit_link",
         ":replay_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -498,7 +486,6 @@ proto_vitest_test(
         ":backup_kit_link",
         ":ops_kit_link",
         ":worker_kit_link",
-        ":ai_kit_link",
         ":settings_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -601,8 +588,7 @@ workerd_vitest_test(
         "//mailsort/worker:backup_copy_types_link",
         "//mailsort/worker:backup_kit_types_link",
         "//mailsort/worker:ops_kit_types_link",
-        "//mailsort/worker:ai_kit_types_link",
-    "//mailsort/worker:model_router_client_types_link",
+        "//mailsort/worker:model_router_client_types_link",
         "//mailsort/worker:wrangler",
     ],
     env = {"BAZEL_WRANGLER": "$(rootpath //mailsort/worker:wrangler)"},
@@ -631,8 +617,7 @@ workerd_vitest_test(
         "//mailsort/worker:backup_copy_types_link",
         "//mailsort/worker:backup_kit_types_link",
         "//mailsort/worker:ops_kit_types_link",
-        "//mailsort/worker:ai_kit_types_link",
-    "//mailsort/worker:model_router_client_types_link",
+        "//mailsort/worker:model_router_client_types_link",
         "//tools/worker-test:lib",
         "//tools/workerd-cpu:lib",
     ],

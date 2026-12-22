@@ -4,9 +4,18 @@
  * them as the metrics of the provider's signal (ops-status.ts), so a reader tells a Router or provider outage that
  * passes from a request or an answer that needs a change. Codes and numbers only: never a message.
  */
-import type { Refusal } from '@ziyixi/ai-kit';
 import type { ClassificationProviderName } from './settings.ts';
 import type { Store } from './store.ts';
+
+/** How the request failed (ClassificationError.refusal). */
+export interface Refusal {
+  /** The Router's reason, e.g. `MODEL_UNAVAILABLE`; empty when it gave none. */
+  readonly reason: string;
+  /** google.rpc.Code: 14 (UNAVAILABLE) for a transport failure. */
+  readonly rpcCode: number;
+  /** The HTTP status when the Router answered with one instead of a result. */
+  readonly httpStatus?: number;
+}
 
 interface Stored extends Partial<Refusal> {
   /** The safe code this belongs to: another code in `<provider>_error` makes it out of date. */

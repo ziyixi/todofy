@@ -1,5 +1,5 @@
 /**
- * What an entry's card says about it (首页's apps, 应用): its level as a word and its one number or reason, from the
+ * What an entry's card says about it (应用): its level as a word and its one number or reason, from the
  * home view's EntryState. Never a made-up green: an entry without a state is 未知, an unmonitored one 未接入监控.
  */
 import type {
@@ -92,12 +92,16 @@ export function selfState(entry: RegistryEntry, view: ShellFields | undefined): 
   return { id: entry.id, ...verdict, checked_at: tick, consecutive_failures: 0, top_signals: [], metric: null };
 }
 
-/** The entries' states as the home view gives them, with Home's own (selfState); undefined while it loads. */
+/**
+ * The entries' states as the home view gives them, with Home's own (selfState); undefined while it loads, none (every
+ * card 未知) when it cannot be read.
+ */
 export function entryStates(
   entries: readonly RegistryEntry[],
   view: (ShellFields & { readonly entries: readonly EntryState[] }) | undefined,
+  failed = false,
 ): EntryState[] | undefined {
-  if (view === undefined) return undefined;
+  if (view === undefined) return failed ? [] : undefined;
   const self = entries.find((entry) => entry.status_type === 'self');
   const own = self === undefined ? undefined : selfState(self, view);
   return own === undefined ? [...view.entries] : [...view.entries, own];

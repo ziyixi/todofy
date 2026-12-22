@@ -31,6 +31,11 @@ preview_urls = false
 # it before every deploy). vars.PUBLIC_HOST names the same host.
 routes = [{ pattern = "sort.ziyixi.science", custom_domain = true }]
 
+[[rules]]
+type = "Text"
+globs = ["**/*.txt"]
+fallthrough = false
+
 # The Worker's own log lines (a refusal: request ID, status, reason; an alarm: counts and a code) are kept; the
 # invocation logs, which record every request's URL, are off, and so are traces. Nothing logs a subject, a sender, an
 # address or a label name.

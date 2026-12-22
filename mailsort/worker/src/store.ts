@@ -880,7 +880,7 @@ export class Store extends MeteredStore {
     usage: {
       readonly inputTokens: number;
       readonly outputTokens: number;
-      readonly thinkingTokens?: number | null;
+      readonly thinkingTokens: number | null;
       readonly costMicros: number;
       readonly cacheWriteTokens: number;
       readonly cacheReadTokens: number;
@@ -895,7 +895,7 @@ export class Store extends MeteredStore {
       day,
       usage.inputTokens,
       usage.outputTokens,
-      usage.thinkingTokens ?? null,
+      usage.thinkingTokens,
       usage.costMicros,
       usage.cacheWriteTokens,
       usage.cacheReadTokens,

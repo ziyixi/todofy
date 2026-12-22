@@ -1,6 +1,6 @@
 /**
  * Direct unit tests on Node's SQLite (./fakes/sql.ts) and FakeGmail for the core worker modules:
- * auth.ts, http.ts, reasons.ts, classification-model.ts, label-identity.ts, feedback.ts, session.ts, and writes.ts.
+ * auth.ts, http.ts, reasons.ts, classification-result.ts, label-identity.ts, feedback.ts, session.ts, and writes.ts.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,7 +12,7 @@ import {
   JWKS_TTL_MS,
   NBF_LEEWAY_SECONDS,
 } from '../src/auth.ts';
-import { coversBatch, type ClassificationItem } from '../src/classification-model.ts';
+import { classificationItems, type ClassificationItem } from '../src/classification-result.ts';
 import { COMPARISON_KEY, comparisonCounters, comparisonModel, recordComparison } from '../src/comparison.ts';
 import type { Env } from '../src/env.ts';
 import { applyFeedback, setCurrentLabels, setVerdict, withdrawVerdict } from '../src/feedback.ts';
@@ -87,7 +87,7 @@ function seedPriorityStore(): { store: Store; gmail: FakeGmail } {
   return { store, gmail };
 }
 
-describe('reasons.ts and classification-model.ts', () => {
+describe('reasons.ts and classification-result.ts', () => {
   it('maps error reasons, localizes known codes, and builds error responses with custom headers and HEAD support', async () => {
     expect(isReason('ETAG_MISMATCH')).toBe(true);
     expect(isReason('NOT_A_REASON')).toBe(false);
@@ -113,20 +113,63 @@ describe('reasons.ts and classification-model.ts', () => {
     expect(await headResp.text()).toBe('');
   });
 
-  it('accepts an answer only when it covers the batch exactly, each mail once and with a short reason', () => {
+  it('validates structured classification items strictly against the expected message IDs', () => {
     const ids = new Set(['m1', 'm2']);
-    const item = (id: string, reason = 'ok') => ({ id, bucket: 'P1' as const, reason });
-    expect(coversBatch([item('m1'), item('m2', 'x'.repeat(1000))], ids)).toBe(true);
-    for (const items of [
+    const valid = {
+      items: [
+        { id: 'm1', bucket: 'P1', reason: 'Urgent invoice' },
+        { id: 'm2', bucket: 'P4', reason: 'Marketing digest' },
+      ],
+    };
+    expect(classificationItems(valid, ids)).toEqual(valid.items);
+
+    for (const invalid of [
+      null,
       [],
-      [item('m1')],
-      [item('m1'), item('m1')],
-      [item('m1'), item('m3')],
-      [item('m1'), item('m2'), item('m2')],
-      [item('m1'), item('m2', '   ')],
-      [item('m1'), item('m2', 'x'.repeat(1001))],
-    ])
-      expect(coversBatch(items, ids)).toBe(false);
+      {},
+      { items: [], extra: 1 },
+      { items: 'not-array' },
+      { items: [{ id: 'm1', bucket: 'P1', reason: 'Only one' }] },
+      { items: [null, { id: 'm2', bucket: 'P4', reason: 'ok' }] },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: 'ok', extra: true },
+          { id: 'm2', bucket: 'P4', reason: 'ok' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: 'dup' },
+          { id: 'm1', bucket: 'P4', reason: 'dup' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: 'ok' },
+          { id: 'm3', bucket: 'P4', reason: 'unknown id' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P5', reason: 'bad bucket' },
+          { id: 'm2', bucket: 'P4', reason: 'ok' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: '   ' },
+          { id: 'm2', bucket: 'P4', reason: 'ok' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: 'x'.repeat(1001) },
+          { id: 'm2', bucket: 'P4', reason: 'ok' },
+        ],
+      },
+    ]) {
+      expect(classificationItems(invalid, ids)).toBeNull();
+    }
   });
 });
 

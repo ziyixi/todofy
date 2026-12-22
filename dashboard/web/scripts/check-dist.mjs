@@ -8,10 +8,10 @@ import { jsBudgetProblem, jsSize } from '../../../tools/bundle-size/bundle-size.
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 
-// Strings that look like URLs but are never requested: XML namespace identifiers (React DOM, SVG)
+// Strings that look like URLs but are never requested: XML namespace identifiers (React DOM, SVG, D3's elements)
 // and React's production error-decoder link, which only appears inside thrown error messages.
 const INERT = [
-  /^http:\/\/www\.w3\.org\/(?:1998\/Math\/MathML|1999\/xlink|2000\/svg|XML\/1998\/namespace)$/,
+  /^http:\/\/www\.w3\.org\/(?:1998\/Math\/MathML|1999\/xhtml|1999\/xlink|2000\/svg|2000\/xmlns\/|XML\/1998\/namespace)$/,
   /^https:\/\/react\.dev\/errors\/$/,
 ];
 

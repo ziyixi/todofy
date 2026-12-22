@@ -88,14 +88,25 @@ export const REPLAY_CASES_MAX = 200;
 // ---- read and model failures (the shared Model Router error contract, ../../docs/design.md §4) -----------------------
 
 /**
- * A mail whose Gmail read failed (403, unavailable), or whose model call timed out or gave a bad answer, waits
- * RETRY_BASE_MS, doubling per failure up to RETRY_MAX_MS, and is given up after MAIL_ATTEMPTS_MAX tries
- * (5+10+20+40+80+160 minutes, about five hours), or for a model call the declared ai.attempts (../ai). The backoff is per mail, and a mail that already failed is retried alone (pipeline.ts runPass), so one mail
+ * A mail whose Gmail read failed (403, unavailable), or whose model call timed out, waits RETRY_BASE_MS, doubling per
+ * failure up to RETRY_MAX_MS, and is given up after MAIL_ATTEMPTS_MAX tries: 5+10+20+40+80+160 minutes, about five
+ * hours. The backoff is per mail, and a mail that already failed is retried alone (pipeline.ts runPass), so one mail
  * never holds up or fails the mail behind it.
  */
 export const RETRY_BASE_MS = 5 * MINUTE;
 export const RETRY_MAX_MS = 6 * HOUR;
 export const MAIL_ATTEMPTS_MAX = 7;
+/** A content-dependent refusal (an invalid request or answer, a refusal, the output limit): a few tries only. */
+export const BAD_ANSWER_ATTEMPTS_MAX = 3;
+/**
+ * An outage or capacity limit (unavailable, busy, maintenance, rate limit, quota, a transport failure) is nobody's
+ * mail: the whole model pass waits, without attempts, MODEL_DEFER_BASE_MS doubling per consecutive deferred pass up to
+ * MODEL_DEFER_MAX_MS, or the Router's Retry-After when longer; a quota at least QUOTA_WAIT_MS. Success resets it, and a
+ * long outage only delays mail.
+ */
+export const MODEL_DEFER_BASE_MS = 5 * MINUTE;
+export const MODEL_DEFER_MAX_MS = HOUR;
+export const QUOTA_WAIT_MS = HOUR;
 /** A configuration failure (auth, not configured, not allowed) is retried this often until a settings save. */
 export const CONFIGURATION_RETRY_MS = HOUR;
 

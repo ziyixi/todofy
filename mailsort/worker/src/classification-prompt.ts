@@ -2,8 +2,8 @@
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { ClassificationPromptSchema, type ClassificationPrompt } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
-import { classify } from '../ai/classify.ts';
 import { newEtag } from './ids.ts';
+import { PERSONAL_RULES, PRIORITY_PROMPT } from './priority-prompt.ts';
 import type { Store } from './store.ts';
 
 export const CLASSIFICATION_PROMPT_MAX_BYTES = 12 * 1024;
@@ -19,7 +19,7 @@ export interface PromptValue {
 export function readClassificationPrompt(store: Store): PromptValue {
   const saved = store.getMeta(META_KEY);
   return saved === null
-    ? { baseText: classify.partials.base, personalRules: classify.partials.rules, etag: 'initial' }
+    ? { baseText: PRIORITY_PROMPT, personalRules: PERSONAL_RULES, etag: 'initial' }
     : (JSON.parse(saved) as PromptValue);
 }
 
