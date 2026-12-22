@@ -1,0 +1,168 @@
+// The owner's books and how the shelf holds them.
+
+syntax = "proto3";
+
+package books.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "LibraryProto";
+option java_package = "science.ziyixi.books.ui.v1";
+
+// The shelf: every book, and the order and folders the owner put them in. A singleton (AIP-156), `shelf`.
+message Shelf {
+  option (google.api.resource) = {
+    type: "books.ziyixi.science/Shelf"
+    pattern: "shelf"
+    singular: "shelf"
+    plural: "shelves"
+  };
+
+  // Always `shelf`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Books and folders from left to right; every book that is not deleted stands in it exactly once. At most 1000.
+  repeated ShelfItem items = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Every book the items name, then the deleted ones.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: read with the shelf in one call, so the page opens with one API request. --)
+  repeated Book books = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Changes with every change of the items; an update that names an older one is ABORTED.
+  string etag = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// One place on the shelf: a book, or a folder.
+message ShelfItem {
+  // The book that stands here; empty for a folder.
+  string book = 1 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.resource_reference).type = "books.ziyixi.science/Book"
+  ];
+  // The folder that stands here; unset for a book.
+  Folder folder = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// A folder of books.
+message Folder {
+  // Names it across changes: 1 to 40 characters of a-z, 0-9 and `-`, chosen by the page that made it.
+  string folder_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Its name, 1 to 60 UTF-16 code units.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // The books in it, in their order.
+  repeated string books = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.resource_reference).type = "books.ziyixi.science/Book"
+  ];
+}
+
+// A book: the file the owner gave, and the text made of it.
+message Book {
+  option (google.api.resource) = {
+    type: "books.ziyixi.science/Book"
+    pattern: "books/{book}"
+    singular: "book"
+    plural: "books"
+  };
+
+  // Where a book is on its way from a file to a text.
+  enum State {
+    // Never sent.
+    STATE_UNSPECIFIED = 0;
+    // Its file is still on its way here.
+    STATE_UPLOADING = 1;
+    // The file is here and waits for the converter.
+    STATE_WAITING = 2;
+    // The converter works on it.
+    STATE_CONVERTING = 3;
+    // It can be read.
+    STATE_READY = 4;
+    // It could not be converted: `failure` says why.
+    STATE_FAILED = 5;
+  }
+
+  // Why a book could not be converted.
+  enum Failure {
+    // It did not fail.
+    FAILURE_UNSPECIFIED = 0;
+    // The file is no PDF, or too broken to open.
+    FAILURE_NOT_A_PDF = 1;
+    // The file opens only with a password.
+    FAILURE_LOCKED = 2;
+    // The pages are pictures: they have no text to take out.
+    FAILURE_PICTURES_ONLY = 3;
+    // The file has too many pages, or more than the converter can hold.
+    FAILURE_TOO_LARGE = 4;
+    // The converter gave up on it three times.
+    FAILURE_CONVERTER = 5;
+  }
+
+  // `books/{book}`: 8 to 40 characters of a-z, 0-9 and `-`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Its title, 1 to 300 UTF-16 code units: the file's until the owner writes another.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // Who wrote it, at most 300 UTF-16 code units; empty when nobody said.
+  string author = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The language most of it is written in, such as `en` or `zh`; empty until it is converted.
+  string language_code = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where it is on its way to a text.
+  State state = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How far the upload or the conversion is, 0 to 100.
+  int32 progress_percent = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why it failed, in state FAILED.
+  Failure failure = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The size of the owner's file in bytes, at most 536870912 (512 MiB).
+  int32 size_bytes = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+  // How many bytes of the file each part holds, the last one less: parts are numbered from 0.
+  int32 part_size_bytes = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The parts that are here, in order, while the file is on its way.
+  repeated int32 uploaded_parts = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many pages the file has.
+  int32 page_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many letters the text has: places and marks count from its first.
+  int32 letter_count = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Counts the conversions: the converted files are under `/files/{book}/{revision}/`. 0 until the first.
+  int32 revision = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The size of the converted files in bytes.
+  int32 converted_bytes = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The cover's width in pixels; 0 without a cover.
+  int32 cover_width = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The cover's height in pixels; 0 without a cover.
+  int32 cover_height = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where the owner read last, on any device; unset for a book never opened.
+  Place place = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many marks it has.
+  int32 mark_count = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it was added.
+  google.protobuf.Timestamp create_time = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When its title, author or state last changed.
+  google.protobuf.Timestamp update_time = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it was deleted; unset while it stands on the shelf.
+  google.protobuf.Timestamp delete_time = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When a deleted book is gone for good.
+  google.protobuf.Timestamp purge_time = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A place in a book: the first letter of the page that was open.
+message Place {
+  // The id of its paragraph in the converted text, at most 40 UTF-16 code units.
+  string block = 1 [(google.api.field_behavior) = REQUIRED];
+  // The letter within the paragraph, from 0.
+  int32 offset = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Its chapter, from 0.
+  int32 chapter = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Its page in the file, from 1.
+  int32 page = 4 [(google.api.field_behavior) = OPTIONAL];
+  // How many letters of the book come before it.
+  int32 letter = 5 [(google.api.field_behavior) = OPTIONAL];
+  // The book's last page was open.
+  bool finished = 6 [(google.api.field_behavior) = OPTIONAL];
+  // The device it was open on, as the page names it, 1 to 40 UTF-16 code units.
+  string device = 7 [(google.api.field_behavior) = REQUIRED];
+  // When the page was turned to.
+  google.protobuf.Timestamp read_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

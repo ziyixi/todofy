@@ -22,6 +22,7 @@ DO_KEYS = {
     "SubscriptionStore": "personal-mcp-subscriptions",
     "TaskJobs": "tasks-jobs",
     "LinksBackup": "links-backup",
+    "BooksState": "books-state",
     "MoneyState": "money-state",
     "TracesState": "traces-state",
 }

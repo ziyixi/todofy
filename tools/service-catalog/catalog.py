@@ -29,9 +29,11 @@ REPO = (
 )
 sys.path.insert(0, str(REPO / "tools" / "cloud-config"))
 from cloud_profile import (  # noqa: E402
+    SHARED_PACKAGE,
     ProfileError,
     connection_key,
     connection_vars,
+    image_package,
     image_repository,
     load_profile,
     worker_secret_specs,
@@ -775,9 +777,10 @@ def _manifest(manifest: Path, profile: dict, *, bootstrap: bool) -> tuple[str, d
     if data["target"] == "vps":
         require(not data.get("workers") and not data.get("access"), f"{app}.vps resources")
         if bootstrap:
-            data = {**data, "image": image_repository(profile, app)}
+            data = {**data, "image": image_repository(profile, image_package(manifest.parent.parent, app))}
         else:
-            require(data.get("image") == image_repository(profile, app), f"{app}.image")
+            packages = {image_repository(profile, app), image_repository(profile, SHARED_PACKAGE)}
+            require(data.get("image") in packages, f"{app}.image")
     else:
         require("image" not in data and bool(data.get("workers")), f"{app}.workers")
     require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")

@@ -52,6 +52,7 @@ resource "cloudflare_zero_trust_access_policy" "github_owner" {
 locals {
   owner_apps = {
     # BEGIN service-catalog owner
+    "books"              = { name = "books", domain = "books.ziyixi.science", more = [], session = "24h" }
     "home"               = { name = "Home", domain = "home.ziyixi.science", more = [], session = "24h" }
     "fleet"              = { name = "Fleet", domain = "fleet.ziyixi.science", more = [], session = "24h" }
     "links"              = { name = "links", domain = "s.ziyixi.science/_/*", more = ["s.ziyixi.science/_"], session = "168h" }
@@ -410,6 +411,41 @@ resource "cloudflare_zero_trust_access_application" "storage_machine" {
   options_preflight_bypass    = false
   session_duration            = "24h"
   policies                    = [{ id = cloudflare_zero_trust_access_policy.storage_machine.id, precedence = 1 }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# The reading app's converter on the VPS: its API carries a token of its own on every request, which the Worker checks
+# before anything else. The page, the books and the owner's API stay under the owner application.
+resource "cloudflare_zero_trust_access_policy" "books_convert" {
+  account_id = var.account_id
+  name       = "books converter only"
+  decision   = "bypass"
+  include    = [{ everyone = {} }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_application" "books_convert" {
+  account_id = var.account_id
+  name       = "books converter"
+  type       = "self_hosted"
+  domain     = "books.${local.platform_zone}/api/convert/v1"
+  destinations = [
+    { type = "public", uri = "books.${local.platform_zone}/api/convert/v1" },
+  ]
+  allow_authenticate_via_warp = false
+  app_launcher_visible        = false
+  auto_redirect_to_identity   = false
+  enable_binding_cookie       = false
+  http_only_cookie_attribute  = true
+  options_preflight_bypass    = false
+  session_duration            = "24h"
+  policies                    = [{ id = cloudflare_zero_trust_access_policy.books_convert.id, precedence = 1 }]
 
   lifecycle {
     prevent_destroy = true

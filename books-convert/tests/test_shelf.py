@@ -1,0 +1,110 @@
+"""The client: the token both sides derive, and what it does with each answer."""
+
+import hashlib
+import json
+import tempfile
+import unittest
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
+
+from books_convert.shelf import LeaseLost, Shelf, ShelfError, convert_token
+
+BOOK = pb.ClaimBookResponse(book_id="b-0123456789", lease="lease-1", part_count=2, size_bytes=9)
+
+
+def refusal(status: int, reason: str) -> httpx.Response:
+    return httpx.Response(status, json={"error": {"code": status, "details": [{"reason": reason}]}})
+
+
+class ShelfTest(unittest.TestCase):
+    def shelf(self, *answers: httpx.Response | Exception | Callable[[httpx.Request], httpx.Response]) -> Shelf:
+        """A shelf that gives these answers in turn."""
+        self.asked: list[httpx.Request] = []
+        self.waited: list[float] = []
+        left = list(answers)
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            self.asked.append(request)
+            following = left.pop(0)
+            if isinstance(following, Exception):
+                raise following
+            return following(request) if callable(following) else following
+
+        shelf = Shelf(
+            "https://shelf.test", ["old", "new"], transport=httpx.MockTransport(answer), sleep=self.waited.append
+        )
+        self.addCleanup(shelf.close)
+        return shelf
+
+    def test_the_token_is_the_one_the_release_derives(self) -> None:
+        # books/deploy/test/deploy-vars.test.mjs holds the same pair.
+        self.assertEqual(convert_token("ab" * 32), "bkc_jn6Vcbd6Xx25ymWTF5hcWqm9kgdiB31zRrrjEmaNkFs")
+        with self.assertRaises(ShelfError):
+            convert_token("ab")
+
+    def test_a_claim_answers_a_book_or_none(self) -> None:
+        shelf = self.shelf(
+            httpx.Response(200, json={"book_id": "b-0123456789", "lease": "lease-1", "part_count": 2, "size_bytes": 9}),
+            httpx.Response(200, json={}),
+        )
+        self.assertEqual(shelf.claim(), BOOK)
+        self.assertIsNone(shelf.claim())
+        self.assertEqual(self.asked[0].url.path, "/api/convert/v1/books:claim")
+        self.assertEqual(self.asked[0].headers["authorization"], "Bearer old")
+        self.assertNotIn("python", self.asked[0].headers["user-agent"])
+
+    def test_a_claim_is_not_repeated(self) -> None:
+        shelf = self.shelf(httpx.ConnectError("away"))
+        with self.assertRaises(ShelfError) as caught:
+            shelf.claim()
+        self.assertEqual((caught.exception.code, len(self.asked)), ("UNREACHABLE", 1))
+
+    def test_the_other_token_is_tried_and_kept(self) -> None:
+        shelf = self.shelf(refusal(401, "UNAUTHORIZED"), httpx.Response(200, json={}), httpx.Response(200, json={}))
+        shelf.claim()
+        shelf.claim()
+        self.assertEqual([r.headers["authorization"][7:] for r in self.asked], ["old", "new", "new"])
+
+    def test_no_token_opens_it(self) -> None:
+        with self.assertRaises(ShelfError) as caught:
+            self.shelf(refusal(401, "UNAUTHORIZED"), refusal(401, "UNAUTHORIZED")).claim()
+        self.assertEqual(caught.exception.code, "UNAUTHORIZED")
+
+    def test_a_shelf_that_is_away_is_asked_again(self) -> None:
+        shelf = self.shelf(httpx.ReadTimeout("slow"), refusal(503, "RESTORE_RUNNING"), httpx.Response(200, json={}))
+        shelf.report("lease-1", 140)
+        self.assertEqual(json.loads(self.asked[-1].content), {"lease": "lease-1", "progress_percent": 100})
+        self.assertEqual(self.waited, [1.0, 3.0])
+
+    def test_it_gives_up_with_the_reason(self) -> None:
+        shelf = self.shelf(*[refusal(503, "RESTORE_RUNNING")] * 5)
+        with self.assertRaises(ShelfError) as caught:
+            shelf.report("lease-1", 1)
+        self.assertEqual((caught.exception.code, len(self.waited)), ("RESTORE_RUNNING", 4))
+
+    def test_a_lost_lease_and_a_refusal_are_final(self) -> None:
+        with self.assertRaises(LeaseLost):
+            self.shelf(refusal(409, "LEASE_LOST")).report("lease-1", 1)
+        with self.assertRaises(ShelfError) as caught:
+            self.shelf(refusal(400, "<b>no reason</b>")).report("lease-1", 1)
+        self.assertEqual(caught.exception.code, "HTTP_400")
+
+    def test_files_travel_with_their_lease_and_digest(self) -> None:
+        shelf = self.shelf(
+            httpx.Response(200, content=b"first"), httpx.Response(200, content=b"last"), httpx.Response(200)
+        )
+        self.assertEqual(b"".join(shelf.parts(BOOK)), b"firstlast")
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "p1.webp").write_bytes(b"picture")
+            shelf.put(BOOK, "p/1.webp", Path(folder) / "p1.webp")
+        paths = [r.url.path.removeprefix("/api/convert/v1/books/b-0123456789/") for r in self.asked]
+        self.assertEqual(paths, ["parts/0", "parts/1", "files/p/1.webp"])
+        self.assertEqual({r.headers["x-lease"] for r in self.asked}, {"lease-1"})
+        self.assertEqual(self.asked[-1].headers["x-part-sha256"], hashlib.sha256(b"picture").hexdigest())
+
+
+if __name__ == "__main__":
+    unittest.main()

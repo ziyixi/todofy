@@ -789,6 +789,12 @@ class Images(unittest.TestCase):
             self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
             lookup.assert_called_once_with("owner/cloud-platform", "service-" + S2)
             self.assertEqual(checked, [("Owner/Cloud", f"ghcr.io/owner/cloud-platform@{digest}", S2)])
+            # A service whose app.toml names the platform's package has its own tags there.
+            lookup.reset_mock()
+            self.assertEqual(find("books-convert", S1), f"ghcr.io/owner/cloud-platform@{digest}")
+            lookup.assert_called_once_with("owner/cloud-platform", "books-convert-" + S1)
+            self.assertTrue(desired.pinned(f"ghcr.io/owner/cloud-platform@{digest}", "books-convert"))
+            self.assertFalse(desired.pinned(f"ghcr.io/owner/cloud-platform@{digest}", "newsletter"))
             refused = desired.registry_images("owner/cloud", lambda *_: False)
             with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNVERIFIED"):
                 refused("platform", S2)

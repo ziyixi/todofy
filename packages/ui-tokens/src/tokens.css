@@ -140,6 +140,49 @@
   --pc-recall-options-warn-soft: #fbf0df;
   --pc-recall-options-danger: #b42318;
 
+  /* Reading a book (the books app): the papers a reader can choose with the ink on each, the colours of a marked line,
+     the parts of a printed program, and the strip and map that show a whole book. --pc-read-rule and --pc-read-tint are
+     the same brown on every paper. */
+  --pc-read-white: #fdfdfb;
+  --pc-read-white-ink: #24272b;
+  --pc-read-warm: #f7f1e4;
+  --pc-read-warm-ink: #2b2620;
+  --pc-read-straw: #f1e6cb;
+  --pc-read-straw-ink: #33291b;
+  --pc-read-leaf: #e6eedd;
+  --pc-read-leaf-ink: #25301f;
+  --pc-read-rule: rgb(107 100 88 / 40%);
+  --pc-read-hairline: rgb(107 100 88 / 28%);
+  --pc-read-tint: rgb(107 100 88 / 9%);
+  --pc-read-aside: rgb(43 92 138 / 7%);
+  --pc-read-select: rgb(43 92 138 / 25%);
+  --pc-read-found: #f6dfa6;
+  --pc-read-flash: #f0b93c;
+  --pc-read-amber: #e9b949;
+  --pc-read-green: #8fbf8a;
+  --pc-read-blue: #8db4dc;
+  --pc-read-rose: #e59a94;
+  --pc-read-noted: #a04a22;
+  --pc-read-code-comment: #5f5c43;
+  --pc-read-code-keyword: #8a3b52;
+  --pc-read-code-type: #73540c;
+  --pc-read-code-string: #38613a;
+  --pc-read-code-number: #8f4019;
+  --pc-read-done: #8aa9c6;
+  --pc-read-hill: #ecc970;
+  --pc-read-hit: #b0503f;
+  --pc-read-board: rgb(252 251 248 / 97%);
+  --pc-read-shade: rgb(60 48 26 / 28%);
+  --pc-read-spine: linear-gradient(
+    90deg,
+    rgb(60 48 26 / 22%),
+    rgb(60 48 26 / 0%) 3.5%,
+    rgb(255 255 255 / 25%) 5%,
+    rgb(255 255 255 / 0%) 9%
+  );
+  --pc-read-edge: inset 0 0 0 1px rgb(60 48 26 / 8%);
+  --pc-read-shadow: 0 1px 2px rgb(60 48 26 / 10%), 0 8px 24px rgb(60 48 26 / 12%);
+
   /* Type. */
   --pc-font-sans:
     -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC',

@@ -976,7 +976,7 @@ standard one, which `catalog.py` writes from the app's files
 | --- | --- | --- | --- |
 | `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
 | `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
 | `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
 | `website-relay` | `website-relay-deploy`, generated | `ui` | standard, generated |
@@ -992,6 +992,7 @@ standard one, which `catalog.py` writes from the app's files
 | `ui` | `ui-deploy`, generated | — | standard, generated |
 | `money` | `money-deploy`, generated | `storage`, `ui` | standard, generated |
 | `traces` | `traces-deploy`, generated | `storage`, `ui` | [`release-traces`](../.github/actions/release-traces/action.yml) |
+| `books` | `books-deploy`, generated | `storage`, `ui` | [`release-books`](../.github/actions/release-books/action.yml) |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
 `KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.

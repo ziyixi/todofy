@@ -158,6 +158,11 @@ entrypoint = "Ops"
 binding = "TRACES_OPS"
 service = "traces"
 entrypoint = "Ops"
+
+[[services]]
+binding = "BOOKS"
+service = "books"
+entrypoint = "Ops"
 # END service-catalog ops-bindings
 
 # The assistant's schedule registry and the owner's agreements (assistant.records.v1), read for their two pages only.

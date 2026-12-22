@@ -1,0 +1,151 @@
+// What the owner did in one book: where they are, what they marked, and what they read when.
+
+syntax = "proto3";
+
+package books.ui.v1;
+
+import "books/ui/v1/library.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ReadingProto";
+option java_package = "science.ziyixi.books.ui.v1";
+
+// The owner's reading of one book. A singleton of the book (AIP-156).
+message Reading {
+  option (google.api.resource) = {
+    type: "books.ziyixi.science/Reading"
+    pattern: "books/{book}/reading"
+    singular: "reading"
+    plural: "readings"
+  };
+
+  // `books/{book}/reading`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The last place on each device, the newest first.
+  repeated Place places = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Every mark, in the book's order.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: read with the reading in one call, so a book opens with one API request. --)
+  repeated Mark marks = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The stretches of the book that were open long enough to be read, in the book's order, none touching another.
+  repeated Stretch stretches = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A stretch of a book's letters, `end_letter` not included.
+message Stretch {
+  // The first letter.
+  int32 start_letter = 1 [(google.api.field_behavior) = REQUIRED];
+  // The letter after the last one.
+  int32 end_letter = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A highlighted passage, with the owner's note when they wrote one.
+message Mark {
+  option (google.api.resource) = {
+    type: "books.ziyixi.science/Mark"
+    pattern: "books/{book}/marks/{mark}"
+    singular: "mark"
+    plural: "marks"
+  };
+
+  // The colour of the highlight.
+  enum Color {
+    // Never sent.
+    COLOR_UNSPECIFIED = 0;
+    // Yellow.
+    COLOR_AMBER = 1;
+    // Green.
+    COLOR_GREEN = 2;
+    // Blue.
+    COLOR_BLUE = 3;
+    // Red.
+    COLOR_ROSE = 4;
+  }
+
+  // `books/{book}/marks/{mark}`: the page chooses `{mark}`, 8 to 40 characters of a-z, 0-9 and `-`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The paragraph the passage starts in, at most 40 UTF-16 code units.
+  string start_block = 2 [(google.api.field_behavior) = REQUIRED];
+  // The letter within it, from 0.
+  int32 start_offset = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The paragraph the passage ends in, at most 40 UTF-16 code units.
+  string end_block = 4 [(google.api.field_behavior) = REQUIRED];
+  // The letter within it after the last one.
+  int32 end_offset = 5 [(google.api.field_behavior) = OPTIONAL];
+  // Its chapter, from 0.
+  int32 chapter = 6 [(google.api.field_behavior) = OPTIONAL];
+  // Its page in the file, from 1.
+  int32 page = 7 [(google.api.field_behavior) = OPTIONAL];
+  // How many letters of the book come before it.
+  int32 letter = 8 [(google.api.field_behavior) = OPTIONAL];
+  // The passage's words, at most 4000 UTF-16 code units: a new conversion finds the passage by them.
+  string quote = 9 [(google.api.field_behavior) = REQUIRED];
+  // The owner's note, at most 8000 UTF-16 code units; empty without one.
+  string note = 10 [(google.api.field_behavior) = OPTIONAL];
+  // Its colour.
+  Color color = 11 [(google.api.field_behavior) = REQUIRED];
+  // When it was made.
+  google.protobuf.Timestamp create_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When its colour or note last changed.
+  google.protobuf.Timestamp update_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// What was read of one book on one day.
+message ReadingDay {
+  // The day on the reader's calendar, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The book.
+  string book = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "books.ziyixi.science/Book"
+  ];
+  // How long its pages were open, in seconds.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: a duration in whole seconds; the wire JSON profile has no google.protobuf.Duration.
+  //     --)
+  int32 read_seconds = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many letters were read.
+  int32 letter_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The passages of one book that hold the words searched for.
+message BookMatches {
+  // The book.
+  string book = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "books.ziyixi.science/Book"
+  ];
+  // How many paragraphs hold them; 500 stands for 500 or more.
+  int32 match_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The first of them, at most 6.
+  repeated PassageMatch matches = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where every counted one is: the letters of the book before it, in order.
+  repeated int32 letters = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A paragraph that holds the words searched for.
+message PassageMatch {
+  // The paragraph's id in the converted text.
+  string block = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The letter within it where the words start, from 0.
+  int32 offset = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its chapter, from 0.
+  int32 chapter = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its page in the file, from 1.
+  int32 page = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many letters of the book come before the words.
+  int32 letter = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The words before the match.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: names the side of the match the words stand on. --)
+  string text_before = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The match as the book writes it.
+  string text = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The words after it.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: names the side of the match the words stand on. --)
+  string text_after = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

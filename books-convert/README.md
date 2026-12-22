@@ -1,0 +1,51 @@
+# books-convert
+
+Turns a PDF of the [shelf](../books/README.md) into text a reader can lay out again: headings, paragraphs, lists, code,
+tables, formulas, notes and pictures, without the page's size, columns, running heads and line breaks. It is a Python
+program on the VPS that keeps nothing: the shelf holds every book, its queue and its files.
+
+## How a book gets here
+
+Every 30 seconds the program asks the shelf for the book that has waited longest
+([`books.convert.v1`](../proto/books/convert/v1/books_convert_service.proto)), reads its file, converts it, sends the
+files back and says that it is done. Nothing calls the program; its one port answers `/healthz`. While it works it
+tells the shelf how far it is, which also keeps the book its own. When it stops half way, the shelf gives the book out
+again ten minutes later, three times at most. A file that cannot be converted (locked, damaged, only pictures, too long)
+ends with a reason from the shelf's list, which the owner reads there.
+
+The conversion runs in a process of its own with a limit on memory (`apart.py`): a file made to break the PDF library
+ends that process, not the service. No network is needed for it, no model is asked, and nothing of a book is logged.
+
+| Path | What it does |
+| --- | --- |
+| `src/books_convert/__main__.py` | `serve`, `identity` and `probe` |
+| `turn.py`, `shelf.py` | One book from the claim to the last file; the calls to the shelf |
+| `apart.py`, `write.py`, `files.py` | The process of its own, and the files it leaves |
+| `book.py`, `survey.py`, `stitch.py` | What is true of the whole book: its text size, running heads, chapters, text that goes on over a page |
+| `page.py`, `columns.py`, `flow.py` | One page: columns and reading order, then headings, paragraphs, lists and notes |
+| `tables.py`, `code.py`, `formulas.py`, `shapes.py` | What is not running text. A formula and a figure become a picture, with the formula's letters beside it for the search |
+| `read.py`, `glyphs.py`, `letters.py`, `styles.py` | What the file says about its letters, put right |
+
+The files a book becomes, and which elements they may hold, are in the
+[shelf's design](../books/docs/design.md#converted-files); a new element is added here and in the shelf's `clean.ts`
+together.
+
+## Limits
+
+A page without a text layer stays a picture of the page. A scan of a whole book is refused, because reading pictures
+takes a model. On the service's one core and 1.75 GiB, a book of 883 pages takes about a minute, and the largest one
+measured, 3,251 pages and 7,282 files, seven and a half minutes and 0.75 GiB.
+
+## Working on it
+
+```sh
+bazel test //books-convert:check
+```
+
+`tests/` makes its own PDFs; `faults/` runs the service against a shelf that is slow, wrong or gone
+([service kit](../docs/service-kit.md)); `container_test` runs `identity` and `probe` in the finished image, and `probe`
+converts a page. [app.toml](app.toml) is the one place that says how it runs on the VPS, and its release goes the way of
+[every service there](../docs/service-kit.md#releasing-to-the-vps).
+
+PDFs are read with [PyMuPDF](https://pymupdf.readthedocs.io/), which is under the AGPL-3.0; this program's source is
+public in this repository, as that licence asks of a service.

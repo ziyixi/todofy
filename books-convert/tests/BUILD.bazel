@@ -1,0 +1,50 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//books-convert:__subpackages__"])
+
+py_library(
+    name = "books",
+    testonly = True,
+    srcs = [
+        "__init__.py",
+        "books.py",
+    ],
+    imports = [".."],
+    deps = ["@python_deps//pymupdf"],
+)
+
+_MODULES = [
+    "test_convert",
+    "test_service",
+    "test_shelf",
+    "test_turn",
+]
+
+[
+    unittest_test(
+        name = module,
+        size = "small",
+        srcs = [module + ".py"],
+        imports = [".."],
+        modules = ["tests." + module],
+        deps = [
+            ":books",
+            "//books-convert/src/books_convert:library",
+        ],
+    )
+    for module in _MODULES
+]
+
+test_suite(
+    name = "tests",
+    tests = [":" + module for module in _MODULES],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(["*.py"]),
+)
+
+source_audit_files()

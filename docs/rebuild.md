@@ -114,7 +114,7 @@ gh run list --workflow ci.yml -R "$cloud_repo"
 gh run watch <本次 run ID> --exit-status -R "$cloud_repo"
 ```
 
-成功结果：Newsletter、Platform、Codex gateway 和 KV store 四个镜像已发布，run artifact 中有 `vps-bootstrap-<完整 SHA>`。
+成功结果：每个 VPS 服务的镜像都已发布，run artifact 中有 `vps-bootstrap-<完整 SHA>`。
 全部 Worker、网站与 VPS 服务由这次 CI 成功后的 **Deploy** 运行发布（`gh run list --workflow deploy.yml -R "$cloud_repo"`，日志每个发布一行 `DEPLOY_RELEASE`）；
 Home 要等私有应用的固定版本发布后才发布，由 Private lane 或之后的 Deploy 运行完成。
 `VPS_DEPLOY_ENABLED=false` 时服务器部署等待一次性安装。
@@ -124,6 +124,7 @@ Home 要等私有应用的固定版本发布后才发布，由 Private lane 或�
 
 全新仓库首次创建的四个 GHCR 镜像默认私有。在 GitHub 的 **Packages** 分别打开
 `<仓库名>-newsletter`、`<仓库名>-platform`、`<仓库名>-codex-gateway` 和 `<仓库名>-kv-store`，进入 **Package settings → Change visibility → Public**。
+其余 VPS 服务的镜像放在 platform 的包里（[原因](service-kit.md#releasing-to-the-vps)），不用再开。
 这一步每个包只做一次；已有公开包跳过。安装器和 k3s 使用匿名拉取，不配置 registry 密钥。
 公开前确认镜像只包含代码与依赖；私有文件由第 3 步单独传给 VPS。
 [GitHub 的默认可见性说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)。
@@ -261,8 +262,8 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 所以新账户上 Deploy 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
 1. 先发占位：`home`（入口 `HomeApi`、`OpsAgentApi`、`ShellApps`）、`mail-hero`（入口 `MailIntake`、`Ops`）、`personal-mcp`（入口 `AssistantRecords`、`NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
-2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `links` → `money` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `home` → `personal-mcp`。
-   互相绑定的 `fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
+2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `money` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `home` → `personal-mcp`。
+   互相绑定的 `books`、`fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
 
 各应用的数据和恢复能力（`[platform]` 声明，`//tools/service-catalog:completeness_test` 逐项核对实现）：
 
@@ -276,6 +277,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `ui` | Cloudflare | 无 | — | — | — |
 | `website-relay` | Cloudflare | 无 | — | — | — |
 | `website` | Cloudflare | 无 | — | — | — |
+| `books` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `books-copies` | Storage 每月 |
 | `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
 | `money` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `money-copies` | Storage 每月 |
 | `todofy` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `todofy-copies` | Storage 每月 |
@@ -286,6 +288,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `watch` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `watch-copies` | 自带 |
 | `dashboard` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `home-copies` | Storage 每月 |
 | `personal-mcp` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `personal-mcp-copies` | 自带 |
+| `books-convert` | VPS | 无 | — | — | — |
 | `codex-gateway` | VPS | 无：只存 Codex 登录，丢了重新登录即可；卷 `newsletter-auth` | — | — | — |
 | `kv-store` | VPS | 有；卷 `kv-store-data` | VPS 作业 `kv-store-backup` | Storage 的 R2 桶（`kv-copies/`） | Storage 每月 |
 | `newsletter` | VPS | 有；卷 `newsletter-config`、`newsletter-data` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |

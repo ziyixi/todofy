@@ -119,7 +119,7 @@ elif args.service == "codex-gateway":
         ],
         source=(root / "codex-gateway/tests/image_probe.py").read_bytes(),
     )
-else:  # a Go program: goservice.Main answers `identity`, and the program its own `probe`
+else:  # the program answers `identity` (goservice.Main does for a Go one) and its own `probe`
     identity = json.loads(
         subprocess.check_output(
             [

@@ -4,7 +4,7 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["dashboard", "links", "mailsort", "money", "personal-mcp", "storage", "tasks", "traces", "watch"],
+      "apps": ["books", "dashboard", "links", "mailsort", "money", "personal-mcp", "storage", "tasks", "traces", "watch"],
       "source": "packages/backup-kit/src/job.ts",
       "function": "applyRetention",
       "keep": 30,
@@ -86,6 +86,7 @@
       "id": "storage-copy",
       "place": "copy",
       "apps": [
+        "books",
         "dashboard",
         "links",
         "mailsort",
@@ -135,6 +136,10 @@
     }
   ],
   "other_deleters": [
+    {
+      "path": "books/worker/src/files.ts",
+      "reason": "deletes a book's own file 35 days after the book is gone for good, when no kept backup names it, and converted files, which are in none"
+    },
     {
       "path": "mail-hero/worker/src/deletion-journal.ts",
       "reason": "moves old deletion records into their archive, never a backup copy"

@@ -6,7 +6,8 @@
   "description": "An app's daily backup in its own private bucket: the job, its second copy, the check, the restore and its drills, and what Home hears of them, compiled into each app.",
   "exports": {
     ".": "./src/index.ts",
-    "./host": "./src/host.ts"
+    "./host": "./src/host.ts",
+    "./store": "./src/store.ts"
   },
   "dependencies": {
     "@ziyixi/backup-copy": "workspace:*",

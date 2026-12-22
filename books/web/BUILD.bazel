@@ -1,0 +1,51 @@
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//books/web:vite/package_json.bzl", vite = "bin")
+load("//tools/bazel:js.bzl", "workspace_runtime_links")
+load("//tools/bazel:web.bzl", "web_package")
+load("//tools/bazel/browser:defs.bzl", "ui_check")
+
+package(default_visibility = ["//books:__subpackages__"])
+
+npm_link_all_packages(name = "node_modules")
+
+web_package(
+    app = "books",
+    kits = ["owner-client"],
+    npm = [
+        "@types/d3-array",
+        "@types/d3-scale",
+        "@types/d3-selection",
+        "@types/d3-shape",
+        "@ziyixi/ui-charts",
+        "@ziyixi/ui-dom",
+        "@ziyixi/ui-kit",
+        "d3-array",
+        "d3-scale",
+        "d3-selection",
+        "d3-shape",
+    ],
+    postbuild = "//books/web/scripts:finish-dist.mjs",
+    protos = [
+        "//proto/common/backup/v1:ts",
+        "//proto/common/errors/v1:ts",
+        "//proto/books/ui/v1:ts",
+        "//proto/ts:field-mask",
+        "//proto/ts:http-client",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+    ],
+    vite = vite.vite_binary,
+)
+
+# The charts' own packages (D3), for the tests that draw a page.
+workspace_runtime_links(
+    name = "ui_charts_links",
+    src = "//packages/ui-charts:pkg",
+    exclude = ["@ziyixi/ui-kit"],
+)
+
+# The built UI in Chromium with a synthetic API (ui_check.json): axe, sideways scroll, errors (rule UI).
+ui_check()

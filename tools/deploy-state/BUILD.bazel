@@ -35,6 +35,7 @@ py_library(
     deps = [
         ":state",
         "//tools/bazel/ci:planner",
+        "//tools/cloud-config:cloud_profile",
         "//tools/cloud-release:api",
         "//tools/cloud-release:deployments",
     ],

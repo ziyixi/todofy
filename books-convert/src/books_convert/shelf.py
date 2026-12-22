@@ -1,0 +1,154 @@
+"""The shelf's interface as the converter calls it: messages as wire JSON (proto/books/convert/v1), files as bytes.
+
+A call that did not arrive, or that the shelf could not answer just now, is sent again a bounded number of times: every
+one of them but ClaimBook means the same the second time, and a claim whose answer was lost ends with its lease.
+"""
+
+import base64
+import hashlib
+import hmac
+import re
+import time
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
+from typing import Any
+
+import httpx
+from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
+from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
+
+from books_convert.limits import limit, wait
+
+PREFIX = "/api/convert/v1/"
+# The shelf's release derives the same token (books/deploy/deploy-vars.mjs) and gives the Worker its digest only.
+INFO = b"todofy books convert v1"
+REPORT_KEY = re.compile(r"[0-9a-fA-F]{64}")
+WAITS = (wait(1), wait(3), wait(9), wait(27))
+_ROUTES = {binding.request: (binding.path_template, binding.response) for binding in pb.HTTP_BINDINGS}
+
+
+class ShelfError(Exception):
+    """A call failed; `code` is safe for a log."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class LeaseLost(ShelfError):
+    """The book is another converter's by now, or gone: whatever was made of it is thrown away."""
+
+
+def convert_token(report_key: str) -> str:
+    """HKDF-SHA256 (RFC 5869, empty salt) of the hex Fleet report key, as the converter's token."""
+    if REPORT_KEY.fullmatch(report_key) is None:
+        raise ShelfError("REPORT_KEY_INVALID")
+    prk = hmac.new(b"\0" * 32, bytes.fromhex(report_key), hashlib.sha256).digest()
+    okm = hmac.new(prk, INFO + b"\x01", hashlib.sha256).digest()
+    return "bkc_" + base64.urlsafe_b64encode(okm).decode().rstrip("=")
+
+
+def _reason(answer: httpx.Response) -> str:
+    """The shelf's reason for a refusal: ErrorInfo.reason, or the bare status."""
+    try:
+        details = answer.json()["error"]["details"]
+        found = next(item["reason"] for item in details if "reason" in item)
+    except (ValueError, KeyError, TypeError, StopIteration):
+        found = None
+    known = isinstance(found, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", found)
+    return found if known else f"HTTP_{answer.status_code}"
+
+
+class Shelf:
+    """The shelf at `origin`. `tokens` are tried in turn: while the report key changes, the older one still opens it."""
+
+    def __init__(
+        self,
+        origin: str,
+        tokens: Sequence[str],
+        *,
+        transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._tokens, self._sleep = list(tokens), sleep
+        self._http = httpx.Client(
+            base_url=origin,
+            transport=transport,
+            timeout=httpx.Timeout(limit(60), connect=limit(10)),
+            # Cloudflare turns away the names that HTTP libraries give themselves.
+            headers={"user-agent": "todofy-books-convert/1"},
+        )
+
+    def close(self) -> None:
+        """Let go of the connections."""
+        self._http.close()
+
+    def _once(self, method: str, path: str, headers: dict[str, str], body: bytes | None) -> httpx.Response:
+        for token in list(self._tokens):
+            answer = self._http.request(
+                method, PREFIX + path, content=body, headers={**headers, "authorization": f"Bearer {token}"}
+            )
+            if answer.status_code != 401:
+                # The one that opened it goes first from now on.
+                self._tokens.sort(key=lambda other: other != token)
+                return answer
+        raise ShelfError("UNAUTHORIZED")
+
+    def _send(
+        self, method: str, path: str, *, headers: dict[str, str], body: bytes | None = None, tries: int = 5
+    ) -> bytes:
+        code = "UNREACHABLE"
+        for pause in (*WAITS[: tries - 1], None):
+            try:
+                answer = self._once(method, path, headers, body)
+            except httpx.TransportError:
+                code = "UNREACHABLE"
+            else:
+                if answer.is_success:
+                    return answer.content
+                code = _reason(answer)
+                if code == "LEASE_LOST":
+                    raise LeaseLost(code)
+                if answer.status_code < 500 and answer.status_code != 429:
+                    raise ShelfError(code)
+            if pause is not None:
+                self._sleep(pause)
+        raise ShelfError(code)
+
+    def _call(self, request: Any, *, tries: int = 5) -> Any:
+        path, response = _ROUTES[type(request)]
+        body = httpx.Request("POST", "http://shelf", json=to_wire(request)).content
+        headers = {"content-type": "application/json"}
+        raw = self._send("POST", path.removeprefix(PREFIX), headers=headers, body=body, tries=tries)
+        try:
+            return from_wire(response, httpx.Response(200, content=raw).json()).message
+        except (ValueError, WireJsonError):
+            raise ShelfError("ANSWER_INVALID") from None
+
+    def claim(self) -> pb.ClaimBookResponse | None:
+        """The book that waits longest, now the caller's; None when none waits."""
+        taken = self._call(pb.ClaimBookRequest(), tries=1)
+        return taken if taken.book_id and taken.lease else None
+
+    def report(self, lease: str, percent: int) -> None:
+        """Say how far the book is, which also keeps it the caller's."""
+        self._call(pb.ReportProgressRequest(lease=lease, progress_percent=min(100, max(0, percent))))
+
+    def finish(self, facts: pb.FinishBookRequest) -> None:
+        """Say that every file of the book is there."""
+        self._call(facts)
+
+    def fail(self, lease: str, cause: pb.FailBookRequest_Cause) -> None:
+        """Say that the book cannot be converted, or not now."""
+        self._call(pb.FailBookRequest(lease=lease, cause=cause))
+
+    def parts(self, book: pb.ClaimBookResponse) -> Iterator[bytes]:
+        """The owner's file, part by part."""
+        for number in range(book.part_count):
+            yield self._send("GET", f"books/{book.book_id}/parts/{number}", headers={"x-lease": book.lease})
+
+    def put(self, book: pb.ClaimBookResponse, path: str, file: Path) -> None:
+        """Hand over one converted file."""
+        body = file.read_bytes()
+        headers = {"x-lease": book.lease, "x-part-sha256": hashlib.sha256(body).hexdigest()}
+        self._send("PUT", f"books/{book.book_id}/files/{path}", headers=headers, body=body)
