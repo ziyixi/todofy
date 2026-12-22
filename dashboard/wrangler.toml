@@ -136,6 +136,12 @@ service = "ui"
 entrypoint = "Ops"
 # END service-catalog ops-bindings
 
+# The assistant's schedule registry and the owner's agreements (assistant.records.v1), read for their two pages only.
+[[services]]
+binding = "ASSISTANT_RECORDS"
+service = "personal-mcp"
+entrypoint = "AssistantRecords"
+
 # The website relay's own sync contract (proto/website/sync/v1): its evidence and the owner's sync requests.
 [[services]]
 binding = "WEBSITE_SYNC"

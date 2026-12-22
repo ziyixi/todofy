@@ -6,7 +6,7 @@
 import tokens from '@ziyixi/ui-tokens/tokens.css';
 import shell from '@ziyixi/ui-shell/shell.css';
 import kit from '@ziyixi/ui-kit/kit.css';
-import { switcherHtml } from '@ziyixi/ui-shell/markup';
+import { suiteBarHtml } from '@ziyixi/ui-shell/markup';
 import type { ShellApp } from '@ziyixi/ui-shell/rows';
 
 const OWN_STYLE = String.raw`
@@ -18,7 +18,6 @@ const OWN_STYLE = String.raw`
 *,*::before,*::after{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:var(--pc-text-m)/1.6 var(--pc-font-sans);
 font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
-.top{position:sticky;top:0;z-index:10}
 main{width:min(var(--pc-content),100%);margin:0 auto;padding:24px var(--pc-space-4) 48px}
 h1,h2,h3,p,dl,dd,ul{margin:0}ul{padding:0;list-style:none}
 h1{font-size:var(--pc-text-xl);font-weight:700}h2{font-size:1.05rem;font-weight:700}h3{font-size:.95rem;font-weight:600}
@@ -105,12 +104,10 @@ const STYLE = tokens + shell + kit + OWN_STYLE;
  */
 export function page(hostname: string, extra: readonly ShellApp[] = []): string {
   return `<!doctype html>
-<html lang="zh-CN" data-color-scheme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>概览 · 存储</title>
+<html lang="zh-CN" data-color-scheme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>存储 · 个人控制台</title>
 <meta name="color-scheme" content="light dark"><meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17191c" media="(prefers-color-scheme: dark)"><style>${STYLE}</style><script src="/assets/storage.js" defer></script></head><body>
-<header class="pc-appbar top"><div class="pc-appbar-inner">${switcherHtml({ current: 'storage', here: { hostname }, extra })}
-<nav class="pc-tabs tabs" aria-label="视图"><a class="pc-tab" href="#overview">概览</a><a class="pc-tab" href="#keys">密钥</a><a class="pc-tab" href="#activity">活动</a></nav>
-<div class="pc-appbar-end"><span id="updated" class="muted"></span><button id="refresh" type="button">刷新</button></div></div></header>
+${suiteBarHtml({ current: 'storage', here: { hostname }, extra, route: '/#overview', end: '<span id="updated" class="muted"></span><button id="refresh" type="button">刷新</button>' })}
 <main><div class="page-head"><h1 id="view-title">概览</h1>
 <p class="muted">应用用命名空间密钥读写独立的 Dropbox 应用文件夹。断开连接或撤销密钥都不会删除文件。</p></div>
 <p id="status" role="status" aria-live="polite"></p>
@@ -393,8 +390,8 @@ function renderFooter(){byId('footer').replaceChildren('版本 ',h('code',{text:
 function route(){const view=['overview','keys','activity'].includes(location.hash.slice(1))?location.hash.slice(1):'overview';
 for(const el of document.querySelectorAll('[data-view]'))el.hidden=el.dataset.view!==view;
 document.querySelector('.page-head .muted').hidden=view!=='overview';
-for(const a of document.querySelectorAll('.tabs a')){if(a.getAttribute('href')==='#'+view){a.setAttribute('aria-current','page');
-byId('view-title').textContent=a.textContent;document.title=a.textContent+' · 存储';}else a.removeAttribute('aria-current');}
+for(const a of document.querySelectorAll('.pc-subtab')){if(a.getAttribute('href')==='/#'+view){a.setAttribute('aria-current','page');
+byId('view-title').textContent=a.textContent;document.title=(view==='overview'?'':a.textContent+' · ')+'存储 · 个人控制台';}else a.removeAttribute('aria-current');}
 if(state&&view==='overview')renderTrend();}
 // The shared switcher is a <details> that opens and closes by itself; Escape and a press outside close it too.
 const switcher=document.querySelector('details.pc-switcher');

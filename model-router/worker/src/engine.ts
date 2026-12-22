@@ -5,7 +5,7 @@
  * bounded batch per step once no job is copying; once that is done too, it runs the monthly restore drill (backup.ts
  * drillTurn) a page per step.
  */
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, waitUntil } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
@@ -31,7 +31,7 @@ import {
   RequestRecordSchema,
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp } from './store.ts';
+import { Store, DAY, CONTENT_DAYS, millis, pendingPrivateCost, timestamp } from './store.ts';
 import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, providerStop } from './budget.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
@@ -76,6 +76,7 @@ import {
   beginGeneration,
   completeGeneration,
   errorOf,
+  estimated,
   executeGeneration,
   historyKey,
   readHistory,
@@ -234,10 +235,55 @@ async function privateCallerPause(env: Env): Promise<CallerPause | null> {
 const privateHolds = new PrivateHolds();
 
 /**
- * One request's spend hooks on the private route for `app`: the account's estimates and the caller's own, synced per
- * isolate, plus the reservations of the batches still being submitted before it.
+ * Books the calls whose requests the runtime ended before they recorded their own cost: each once, as a cancelled call
+ * at the most it should cost, marked as an estimate. A request has 30 seconds after its caller left (LEFT_GRACE_MS), so
+ * this is for one that needed longer.
  */
-function privateSpendHooks(store: Store, app: string): SpendHooks {
+async function bookAbandoned(store: Store): Promise<void> {
+  for (let hold = privateHolds.abandoned(); hold; hold = privateHolds.abandoned()) {
+    const { app, provider, until, most, trace } = hold;
+    const started = millis(trace.startedAt);
+    const recorded = await store.finishPrivate(
+      create(RequestRecordSchema, {
+        ...trace,
+        generation: estimated(trace.generation ?? create(GenerationSchema), most),
+        state: 'cancelled',
+        completedAt: timestamp(until),
+        durationMs: until - started,
+      }),
+      true,
+    );
+    const month = new Date(started).toISOString().slice(0, 7);
+    for (const key of [provider, `${app}:${provider}`]) addSpend(key, month, most, recorded);
+  }
+}
+
+/** How long a generation whose caller left may still wait for its answer, of the 30 seconds the runtime leaves it. */
+const LEFT_GRACE_MS = 20_000;
+
+/**
+ * A generation's controller that aborts it LEFT_GRACE_MS after its caller left: an answer until then is recorded with
+ * its actual usage, and the abort leaves time to record the reserved amount before the runtime ends the request.
+ */
+function untilLeft(caller: AbortSignal): AbortController {
+  const controller = new AbortController();
+  caller.addEventListener(
+    'abort',
+    () => {
+      setTimeout(() => {
+        controller.abort(new DOMException('The caller left.', 'AbortError'));
+      }, LEFT_GRACE_MS);
+    },
+    { once: true },
+  );
+  return controller;
+}
+
+/**
+ * One request's spend hooks on the private route for `app`: the account's estimates and the caller's own, synced per
+ * isolate, plus the reservations of the batches still being submitted before it. `caller` aborts once the caller left.
+ */
+function privateSpendHooks(store: Store, app: string, caller: AbortSignal): SpendHooks {
   let own: Hold | undefined;
   return {
     readMonthCost: async (provider, started, monthSuffix) => {
@@ -286,12 +332,15 @@ function privateSpendHooks(store: Store, app: string): SpendHooks {
           privateSpend.set(key, { ...cache, costMicrousd: Math.max(0, cache.costMicrousd + delta) });
       }
     },
+    books: () => own === undefined || privateHolds.book(own),
+    gone: () => caller.aborted,
   };
 }
 
 /**
  * Stateless worker entrypoint for the private callers (catalog.ts privateCaller): no Durable Object wall-clock
  * duration, no stored content, the monthly API spend limits plus each caller's own stops, and pause_background_callers.
+ * The runtime ends a request once its caller has gone; waitUntil holds it for up to 30 seconds more, to record its cost.
  */
 export async function handlePrivateInference(request: Request, env: Env, app: string): Promise<Response> {
   if (!allowsPrivateRoute(request, app))
@@ -307,7 +356,7 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
   const held = request.method === 'POST' ? pausedCall(request, app, await privateCallerPause(env)) : null;
   if (held) return modelApi.errorResponse(held, crypto.randomUUID(), false);
   const store = new Store(env);
-  const hooks = privateSpendHooks(store, app);
+  const hooks = privateSpendHooks(store, app, request.signal);
   const notAllowed = () => Promise.reject(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Not allowed.'));
   const target: ModelEngine = {
     environment: env,
@@ -315,7 +364,7 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
       validateStandaloneGenerate(req, caller);
       return executeGeneration(
         { effective: req, req, context: undefined, app: caller, env, store, spendHooks: hooks },
-        new AbortController(),
+        untilLeft(request.signal),
       );
     },
     embed: (req, caller) => embedTexts(req, caller, env, store),
@@ -326,8 +375,11 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
     getBatch: (name, caller) => readBatch(name, caller, env, store, hooks),
     cancelBatch: (name, caller) => cancelBatch(name, caller, env, store, hooks),
   };
-  const result = await modelApi.handle(request, { engine: target, app, owner: false }, crypto.randomUUID());
-  return result?.response ?? new Response(null, { status: 404 });
+  const work = bookAbandoned(store).then(() =>
+    modelApi.handle(request, { engine: target, app, owner: false }, crypto.randomUUID()),
+  );
+  waitUntil(work.catch(() => undefined));
+  return (await work)?.response ?? new Response(null, { status: 404 });
 }
 
 /**
@@ -619,6 +671,9 @@ export class RouterEngine extends DurableObject<Env> {
         for (const key of [`${provider}_unrecorded:${monthSuffix}`, `caller_unrecorded:${app}:${monthSuffix}`])
           await this.ctx.storage.put(key, ((await this.ctx.storage.get<number>(key)) ?? 0) + cost);
       },
+      // The object's calls run on after their caller left, and no other request books them.
+      books: () => true,
+      gone: () => false,
     };
   }
   /** Historical filters apply only to the chart. Read the current limits through the same hooks as admission. */

@@ -89,10 +89,12 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   私有仓库自己的提交标题和分支名同样只用泛称。
 - 邮件、网页、附件、链接和响应均不可信。只用合成 fixture；日志只记 ID、状态、计数与安全错误码。
 - 区分本地检查、上传部署、公开 HTTP、消费者持久接管、外部业务成功与恢复验收；未做的检查不得写“通过”。
-- 账户是 owner 授权的 Workers Paid（2026-11-24 起，含量按订阅账期计），各应用仍按 Workers Free 级的轻量预算设计，
-  目标低成本。例外：Home 每轮巡检的出站调用按 Paid 设计（owner 2026-12-10 决定；每轮 ≤60、刷新 ≤32），但调用其他
-  Worker 每轮仍 ≤30 次（Cloudflare 每个请求最多 32 次 Worker 调用）。未经 owner 明确授权不引入新的收费产品。
-  含量和免费额度按账户共享，预算提醒不是账单硬上限。
+- 账户是 owner 授权的 Workers Paid（2026-11-24 起，含量按订阅账期计）。新设计按 Paid 的限额做，不再为 Workers Free
+  的限额（每请求 10 ms CPU、50 次子请求、每账户 5 个 cron 等）拆步骤或加代码（owner 2026-12-21 决定，取代原来的
+  Free 级预算规则）。代码里现有的更小上限是各应用自己的成本与安全边界：要改到它时按 Paid 重新定，不为改数字单独返工。
+  目标仍是低成本：用量留在账户含量内，未经 owner 明确授权不引入新的收费产品；含量和免费额度按账户共享，预算提醒
+  不是账单硬上限。Home 每轮巡检的出站调用 ≤60、刷新 ≤32，其中调用其他 Worker 每轮 ≤30 次（Cloudflare 每个请求最多
+  32 次 Worker 调用）。
 - 不修改根域现有 MX/TXT/DKIM、专用收信设置、源邮箱转发或仓库外资源来完成无关工作。
 
 ## 服务隔离与共享代码
@@ -256,7 +258,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 ## 应用入口与补充约束
 
-- Mail Hero：[AGENTS](mail-hero/AGENTS.md)、[运行与恢复](mail-hero/docs/cloudflare-setup.md)；其 Free 级预算、有界读取、
+- Mail Hero：[AGENTS](mail-hero/AGENTS.md)、[运行与恢复](mail-hero/docs/cloudflare-setup.md)；其有界读取、
   合成数据和隐私规则也适用于 Home。接管不能替代 Todofy 业务成功，清理不删除待处理数据来腾空间。
 - Todofy：[开发约束](todofy/docs/dev-notes.md)、[网关合同](todofy/docs/gateway-contract.md)、[发布](todofy/docs/ci-cd.md)。
 - Home：[架构约束](docs/architecture.md#home)、[设计](dashboard/docs/design.md)、[当前视图](dashboard/docs/design-v2.md)、
@@ -283,7 +285,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   与 2026-12-13 只限 `mail-hero-copies`、`kv-copies` 的做法）：`BACKUP_ROLLING_RETENTION` 列出除私有应用外的每个第二副本、
   `kv-copies`、`vps-copies` 与 `code-copies`。标准布局的由 Storage 自己出清单：保留最新 7 份完整备份和月度演练已证明的那份，
   只删比它更旧、且已过 2 天宽限的；代码备份同样由 Storage 出清单，另外不删仍被留下的运行清单引用的文件；Mail Hero 与
-  KV 存储由所属应用按各自规则出清单（最新 7 份及演练已证明版本）；检查、回收站和宽限期不变。不在名单里的命名空间什么都不删；
+  KV 存储由所属应用按各自规则出清单（最新 7 份及演练已证明版本）；检查、回收站和宽限期不变。应用写在自己命名空间里的备份，只在 owner
+  于 Storage 控制台打开该命名空间的清理开关后，由应用按同样规则出清单，且只能清理备份指针所在目录里的文件。其余命名空间什么都不删；
   Home 上没有逐次批准的清理操作，只留 owner 在 Home 上把回收站里的一批移回的 `restore_trash`。
 
 长期边界与实现导航见 [architecture](docs/architecture.md)；迁移与回退背景见 [history](docs/history.md)。

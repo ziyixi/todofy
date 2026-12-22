@@ -7,6 +7,8 @@ const navigation = navigationFromConfig();
 
 export default defineConfig({
   plugins: [react()],
+  // One React for the page and the shared packages' components.
+  resolve: { dedupe: ['react', 'react-dom'] },
   // Public navigation (Home, Fleet, Model Router), declared in ../wrangler.toml, never written in UI source.
   define: {
     'import.meta.env.VITE_HOME_URL': JSON.stringify(navigation.HOME_URL),

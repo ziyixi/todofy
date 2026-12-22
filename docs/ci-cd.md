@@ -21,7 +21,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
-| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace, the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent), and `host-arm`, which arms root's host agent from the newest signed bundle on `main` (or repairs a locked one) and then dispatches VPS host converge ([Rebuild](rebuild.md#宿主组件收敛)) |
+| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent), and `host-arm`, which arms root's host agent from the newest signed bundle on `main` (or repairs a locked one) and then dispatches VPS host converge ([Rebuild](rebuild.md#宿主组件收敛)) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
@@ -71,6 +71,7 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
+| Install or change Flux, or add a service it releases | Edit [platform/flux](../platform/flux/README.md), then Private administration `k3s-plan` and `k3s-apply` with `manifests` naming the directory |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, optionally with `force_home`; nothing releases or deploys |
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
@@ -276,9 +277,8 @@ stays in a runner file that the step keeps for the sealed failure output (below)
 plan job uploads a new index), not only the failed shard.
 
 Private Bazel output never reaches the public log. Bazel names private targets even when everything passes, so the
-build, the tests and the pinned rollback drill write their output to a runner file that the step deletes: a passing step
-prints none of it (the drill only its own fixed-code notices and warnings, `<PREFIX>_ROLLBACK_DRILL_<CODE>`), a failing
-one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
+build and the tests write their output to a runner file that the step deletes: a passing step prints none of it, a
+failing one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
 last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
 artifact `private-failure-logs-<job>-<index>-<attempt>` (`<job>-order` in the order run), kept 3 days. Its keys are derived from the pinned private
 checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
@@ -421,8 +421,8 @@ platform checks, the ops policy gate (with the base's Home and catalogue script)
 (`plan.py --changed-from <the branch's commit>`) keeps only the tests whose inputs differ both from the base's (the
 private change) and from the branch's commit's (its public half): any other test has the inputs that the branch's own
 run or `main` already tested. When the public half decides no private test differently, the run plans nothing and
-ends with the plan job's checks. It skips the fix-run gate, the on-main pin job and the rollback drill, which judge
-the branch's own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
+ends with the plan job's checks. It skips the fix-run gate and the on-main pin job, which judge the branch's
+own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
 did.
 
 Merge every private PR with
@@ -521,11 +521,12 @@ release_required=<b> attempt=<n>`:
   Deploy run that has not reached those jobs does not hold the lane back. A host converge in flight on `main` defers it
   too: Deploy's `VPS host converge` job (listed and not completed) or a run of the converge-only dispatch
   (`vps-host-converge.yml`), read from the plain run listing ([Host converge and the private
-  lock](#host-converge-and-the-private-lock)). It is the only deferral.
+  lock](#host-converge-and-the-private-lock)). It is `admit`'s only deferral.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
 
 On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink and CI's permissions and
-secrets, only on `main`, only when the plan selected a release and only in the attempt `admit` decided in. Once it
+secrets, only on `main`, only when the plan selected a release (or a deferred one is owed, below) and only in the
+attempt `admit` decided in. Once it
 holds the private release lock it first requires the source to still be on `main` and forward of the newest release
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
 the next lane run releases from its own newest green source. A verified release then records what each private
@@ -574,6 +575,12 @@ on `main` also picks it up. To repeat a run, dispatch the lane on `main` or use 
 Never use `Re-run failed jobs` on a lane run: it keeps the earlier `admit` answer, so the release and Home's deploy are
 skipped and `Private lane settled` fails. A red CI run does not start the lane; fix it by re-running its failed jobs,
 and its success starts the lane again.
+
+**A private application the release left alone.** The private release may keep one application on its running release
+while that application is busy, and release the others. Its record then says `deferred`, and the lane run settles. The
+daily run and a dispatch on `main` release what is owed, however far `main` has moved on and whatever their plan
+selects; the release asks again whether the application is still busy, and defers it again if so. A run after CI does
+not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
 
 **Recovery keeps Home's registry and policy with the release.** Home generates its registration and compiled ops policy
 from the newest released private source, and Home deploys from the lane whenever the pinned source is not released
@@ -793,7 +800,7 @@ has another tree, so its Worker archives never fit and main builds them. Prepare
 `REUSE_SHADOW` line names the run); a `full` decision whose branch run passed Private Bazel marks the pinned private
 revision verified (the same tree pins the same gitlink, and the same base gives the same cumulative diff), as an
 exact-SHA green run already did. Private Bazel on `main` then runs verified: it checks the pin (reachable, and
-moved only forward) and does not repeat the private tests, the rollback drill, the compiled ops policy check or the
+moved only forward) and does not repeat the private tests, the compiled ops policy check or the
 private Workers' binding check. It plans nothing either, since only the Private lane reads whether the release inputs
 changed: the lane's call passes `release: true` and gets that comparison alone. This is the one change on the private side; `sha` mode restores exact-SHA-only private
 verification. The private release, Home's private publication, observer access and production verification run as
@@ -942,11 +949,15 @@ failed check (a recipe check included) fails the run, so Deploy folds none of it
   can release there ([The VPS rollout](../tools/deploy-state/README.md#the-vps-rollout)). The signing job checks that
   `main`'s CI passed at the source and that no newer verified release superseded it. Deploy then asks the daemon for the
   same release and records the verified receipt. The platform release goes on the ledger after Fleet, Model Router, the
-  observer access and the tunnel secret; the Codex gateway's and the KV store's after Fleet. While `VPS_DEPLOY_ENABLED`
-  (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and
-  releases nothing there. One VPS release runs at a time (`vps-production`), and the daemon itself continues a release
-  it holds. After a platform release, the run's host converge job follows in the same group ([Host
-  converge](#host-converge)).
+  observer access and the tunnel secret. While `VPS_DEPLOY_ENABLED` (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is
+  not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there. One of the daemon's releases
+  runs at a time (`vps-production`), and the daemon itself continues a release it holds. After a platform release, the
+  run's host converge job follows in the same group ([Host converge](#host-converge)).
+
+  The Codex gateway and the KV store take no part in that: after Fleet, each one's job pushes and attests its manifests
+  at the source commit, [Flux](../platform/flux/README.md) applies them by itself, and the job waits for the running Pod
+  and records the same kind of receipt ([flux-release](../tools/flux-release/README.md); groups
+  `codex-gateway-production` and `kv-store-production`).
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 - The private application (`private`) should run the newest folded green commit and runs the one the
   [Private lane](#private-lane) last settled. While it is behind, Deploy starts the lane on `main`, after its own VPS

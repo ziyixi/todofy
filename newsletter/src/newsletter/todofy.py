@@ -1,12 +1,11 @@
-"""Fetch private, opt-in Todofy digests, never public research packets.
+"""Fetch the owner's private digest, never public research packets.
 
-Todofy's authenticated /api/recommendation and /api/summary GET endpoints run
-its own LLM against the last 24 hours of persisted event summaries. They are
-read-only with respect to tasks, but NOT free database reads. Neither exposes
-raw event records, individual timestamps, nor Todoist completion state. Fetch
-one endpoint only; retain complete selected explanations and never auto-retry.
-Recommendation fetches up to ten candidates for conservative local selection;
-the configured top count limits displayed items, never forces the list to fill.
+Recommendation mode, the normal one, builds the reminders of the day from two
+reads through Todofy's hooks host: /api/recommendation, what Todofy's own model
+found in the mail of the last 24 hours (NOT a free database read), and
+/api/newsletter/context, the owner's dated tasks. reminders.py then chooses by
+date. Each is read once, never retried, and either may be missing: the digest
+says so. Summary mode shows /api/summary as one text.
 """
 
 from __future__ import annotations
@@ -15,24 +14,34 @@ import asyncio
 from collections.abc import Callable
 import datetime
 import json
+import logging
 import math
 import re
-from typing import cast, Protocol
+from typing import Protocol
 import urllib.parse as parse
 import zoneinfo
 
 import httpx
 
 import newsletter.contracts as contracts
-import newsletter.personal as personal
+import newsletter.reminders as reminders
 import newsletter.types as types
 
+_LOGGER = logging.getLogger(__name__)
 _MAX_RESPONSE_BYTES = 128 * 1024
 _MAX_SUMMARY_CHARS = 12_000
+_CANDIDATES = 10
+_CONTEXT_SECONDS = 8
+# The digest carries this beside its public fields: the keys of the reminders
+# it shows, which the worker stores apart (the digest message has no field).
+REMINDER_KEYS = "reminder_keys"
 _LIMITATIONS = (
     "来自 Todofy 最近 24 小时入库事件的上游模型概述；"
     "不是 Todoist 的当前任务清单，"
     "也不代表事项已经完成。上游未提供逐条事件时间或原文核验链接。"
+)
+_REMINDER_LIMITATIONS = (
+    "按日期从最近的邮件和任务清单里选出；没列出的不代表已经办完。"
 )
 _MESSAGES = {
     "todofy_disabled": "尚未启用 Todofy；此处保留你的事件概述位置。",
@@ -84,6 +93,11 @@ def _base(
     }
 
 
+def printed(digest: types.Payload) -> types.Payload:
+    """The digest as the edition prints and stores it, without the keys."""
+    return {k: v for k, v in digest.items() if k != REMINDER_KEYS}
+
+
 def unavailable_digest(
     code: str = "todofy_unavailable", fetched_at: str = ""
 ) -> types.Payload:
@@ -107,49 +121,63 @@ class DisabledTodofy:
 
 
 class FakeTodofy:
-    """Supply fictional, offline examples deterministic for an issue date."""
+    """Supply fictional, offline reminders deterministic for an issue date."""
 
     async def fetch(self, issue_date: str) -> types.Payload:
         """Return date-validated data without contacting Todofy."""
-        _date(issue_date)
+        today = _date(issue_date)
+        chosen = reminders.select(
+            [
+                reminders.Reminder(
+                    keys=("todo.tasks.demo-1",),
+                    kind="todo",
+                    title="回复研究讨论的时间",
+                    label="回复讨论时间",
+                    detail="演示任务，当天截止",
+                    day=today,
+                    owned=True,
+                ),
+                reminders.Reminder(
+                    keys=("event.todofy.demo-2",),
+                    kind="event",
+                    title="示例餐厅午餐",
+                    label="示例餐厅午餐",
+                    detail="演示预订，两人",
+                    day=today,
+                    time="12:30",
+                ),
+                reminders.Reminder(
+                    keys=("account.todofy.demo-3",),
+                    kind="account",
+                    title="示例平台新建了访问令牌",
+                    label="示例平台 新令牌",
+                    detail="演示通知",
+                ),
+                reminders.Reminder(
+                    keys=("event.todofy.demo-4",),
+                    kind="event",
+                    title="示例书店取书",
+                    label="示例书店取书",
+                    detail="演示预约",
+                    day=today + datetime.timedelta(days=3),
+                    time="15:00",
+                ),
+            ],
+            (),
+            today,
+            5,
+        )
         result = _base("current", f"{issue_date}T12:00:00+00:00", fixture=True)
         result.update(
-            summary=(
-                "3 条演示事件：先回应研究讨论邀请，再检查简报预览；"
-                "服务维护通知只需知悉。这些不是真实账户记录。"
-            ),
-            task_count=3,
-            items=[
-                {
-                    "rank": 1,
-                    "title": "需回应 · 研究讨论时间待确认",
-                    "detail": (
-                        "演示会议邀请提供了两个候选时段，但尚未确认你的空闲时间。"
-                        "可先对照日历回复合适时段；这不表示会议已经排定。"
-                    ),
-                },
-                {
-                    "rank": 2,
-                    "title": "待处理 · 简报预览需要验收",
-                    "detail": (
-                        "演示项目通知提到移动端排版和中文图表已经可以预览。"
-                        "下一步是检查阅读体验与事件信息是否完整，暂不触发正式邮件。"
-                    ),
-                },
-                {
-                    "rank": 3,
-                    "title": "仅知悉 · 例行服务维护通知",
-                    "detail": (
-                        "演示通知说明夜间可能有短时不可用；没有给出需要你执行的操作。"
-                        "若不影响计划中的任务，可以保留为背景信息。"
-                    ),
-                },
-            ],
+            title="今天",
+            items=chosen.items,
+            source_label="演示数据",
             limitations=(
                 "演示数据，用于检查个人栏目样式；"
-                "未连接 Todofy、Todoist 或任何模型。"
+                "未连接 Todofy、任务或任何模型。"
             ),
         )
+        result[REMINDER_KEYS] = chosen.keys
         return result
 
 
@@ -208,14 +236,17 @@ def _invalid_constant(_: str) -> None:
     raise ValueError
 
 
-def _decode(data: bytes, fetched_at: str, mode: str, top: int) -> types.Payload:
+def _object(data: bytes) -> types.Payload:
     body = json.loads(
         data, object_pairs_hook=_unique_object, parse_constant=_invalid_constant
     )
     if not isinstance(body, dict):
         raise ValueError
-    if mode == "recommendation":
-        return _decode_recommendation(body, fetched_at, top)
+    return body
+
+
+def _decode_summary(data: bytes, fetched_at: str) -> types.Payload:
+    body = _object(data)
     count, window, summary = (
         body.get("task_count"),
         body.get("time_window_hours"),
@@ -248,28 +279,10 @@ def _decode(data: bytes, fetched_at: str, mode: str, top: int) -> types.Payload:
     return result
 
 
-def _carryover(body: types.Payload) -> tuple[str, str]:
-    """Name the window, including older mail tasks Todofy says are still open.
-
-    Their reasons then usually start with "（N 天前）".
-    """
-    carried = body.get("carryover_count", 0)
-    if type(carried) is not int or not 0 <= carried <= 1_000_000:
-        raise ValueError
-    if not carried:
-        return "近 24 小时", ""
-    return f"近 24 小时及 {carried} 条仍未完成的旧任务", (
-        f" 另带入 {carried} 条此前入库、Todofy 取数时在 Todoist 中"
-        "仍未完成的邮件任务，其说明通常以“（N 天前）”开头；"
-        "之后是否已完成请以 Todoist 为准。"
-    )
-
-
-def _decode_recommendation(
-    body: types.Payload, fetched_at: str, top: int
-) -> types.Payload:
+def _tasks(body: types.Payload) -> list[types.Payload]:
+    """The recommendation's items by rank; raise ValueError on a bad answer."""
     tasks, count = body.get("tasks"), body.get("task_count")
-    if not isinstance(tasks, list) or len(tasks) > personal.CANDIDATE_LIMIT:
+    if not isinstance(tasks, list) or len(tasks) > _CANDIDATES:
         raise ValueError
     if "task_count" in body and (
         type(count) is not int or not 0 <= count <= 1_000_000
@@ -277,21 +290,19 @@ def _decode_recommendation(
         raise ValueError
     if count == 0 and tasks:
         raise ValueError
-    window, carried_note = _carryover(body)
-    items: list[types.PersonalItem] = []
-    ranks = set()
+    ranked: dict[int, types.Payload] = {}
     for index, task in enumerate(tasks, 1):
         if not isinstance(task, dict):
             raise ValueError
         rank = task.get("rank", 0)
         if type(rank) is not int or rank < 0 or rank > 100:
             raise ValueError
-        rank = rank or index
-        if rank in ranks:
+        if (rank or index) in ranked:
             raise ValueError
-        ranks.add(rank)
-        title, detail = task.get("title"), task.get("reason")
-        for text, limit in ((title, 500), (detail, 4000)):
+        for text, limit in (
+            (task.get("title"), 500),
+            (task.get("reason"), 4000),
+        ):
             if (
                 not isinstance(text, str)
                 or not text.strip()
@@ -302,54 +313,52 @@ def _decode_recommendation(
                 )
             ):
                 raise ValueError
-        # The loop above validates both values before normalizing them.
-        items.append(
-            {
-                "rank": rank,
-                "title": cast(str, title).strip(),
-                "detail": cast(str, detail).strip(),
-            }
-        )
-    selection = personal.select_personal_items(items, top)
-    result = _base("current" if items or count else "empty", fetched_at)
-    summary = (
-        f"从 Todofy 的 {selection.candidates} 条候选中保留 "
-        f"{len(selection.items)} 条，"
-        "按风险与行动线索保守排序，保留具体说明；不为凑数补齐。"
-        if items
-        else "Todofy 本次没有返回重点事件；这不代表没有未完成任务。"
+        ranked[rank or index] = task
+    return [ranked[rank] for rank in sorted(ranked)]
+
+
+def _reminder_digest(
+    report: types.Payload | None,
+    context: reminders.Context | None,
+    today: datetime.date,
+    fetched_at: str,
+    top: int,
+) -> types.Payload:
+    """The day's reminders from whatever could be read."""
+    mail = reminders.from_report(_tasks(report)) if report else []
+    chosen = reminders.select(
+        [*(context.tasks if context else ()), *mail],
+        context.mutes if context else (),
+        today,
+        top,
     )
-    if selection.routine_omitted or selection.duplicates_omitted:
-        summary += (
-            f" 已略去 {selection.routine_omitted} 条明确例行通知、"
-            f"{selection.duplicates_omitted} 条完全重复候选；"
-            "这不表示账单已支付。"
-        )
-    if selection.limit_omitted:
-        summary += f" 另有 {selection.limit_omitted} 条候选超过展示上限。"
-    if selection.risk_limit_omitted:
-        summary += (
-            f" 其中 {selection.risk_limit_omitted} 条含风险提示，"
-            "请到 Todofy 核对。"
-        )
+    notes = []
+    if report is None:
+        notes.append("今天没读到邮件里的事项。")
+    if context is None:
+        notes.append("今天没读到任务清单。")
+    if chosen.omitted:
+        notes.append(f"另有 {chosen.omitted} 条没列出，见任务和邮件。")
+    if not chosen.items:
+        notes.insert(0, "没有要提醒的事。")
+    result = _base("current" if chosen.items else "empty", fetched_at)
     result.update(
-        items=selection.items,
-        summary=summary,
-        source_label=f"Todofy · {window}候选本地精选（最多 {top} 条）",
-        limitations=(
-            _LIMITATIONS
-            + carried_note
-            + " 本栏目为上游候选的本地保守筛选，并非全部事件。"
-            "没有原始账单或真实 autopay 状态，不推断所有账户自动还款；"
-            "例行账单可查看通知不会被改写成还款指令。未知事项保留，"
-            "但无法恢复上游遗漏的异常或保证没有重要遗漏。"
-        ),
+        title="今天",
+        summary="".join(notes),
+        items=chosen.items,
+        source_label="邮件与任务清单",
+        limitations=_REMINDER_LIMITATIONS,
     )
-    if count is not None:
-        result["task_count"] = count
-    else:
-        result["limitations"] += " 上游未提供本次查询的入库事件总数。"
+    result[REMINDER_KEYS] = chosen.keys
     return result
+
+
+class _UnreadableError(Exception):
+    """A read that failed for a reason with a finite public code."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class Todofy:
@@ -381,11 +390,7 @@ class Todofy:
             or not 0 < timeout <= 60
         ):
             raise ValueError("Invalid Todofy timeout")
-        self._url = origin + (
-            f"/api/recommendation?top={personal.CANDIDATE_LIMIT}"
-            if mode == "recommendation"
-            else "/api/summary"
-        )
+        self._origin = origin
         self._mode, self._top = mode, top
         self._auth = httpx.BasicAuth(username, password)
         self._zone = zoneinfo.ZoneInfo(time_zone)
@@ -404,49 +409,100 @@ class Todofy:
             return unavailable_digest(
                 "todofy_historical_unavailable", fetched_at
             )
-        try:
-            async with asyncio.timeout(self._timeout):
-                async with (
-                    httpx.AsyncClient(
-                        auth=self._auth,
-                        transport=self._transport,
-                        timeout=self._timeout,
-                        follow_redirects=False,
-                        trust_env=False,
-                        headers={"Accept": "application/json"},
-                    ) as client,
-                    client.stream("GET", self._url) as response,
-                ):
-                    if response.status_code in {401, 403}:
-                        return unavailable_digest(
-                            "todofy_auth_failed", fetched_at
-                        )
-                    if response.status_code != 200:
-                        return unavailable_digest(
-                            "todofy_unavailable", fetched_at
-                        )
-                    if (
-                        response.headers.get("content-type", "")
-                        .split(";", 1)[0]
-                        .strip()
-                        != "application/json"
-                    ):
-                        return unavailable_digest(
-                            "todofy_invalid_response", fetched_at
-                        )
-                    content = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        if len(content) + len(chunk) > _MAX_RESPONSE_BYTES:
-                            return unavailable_digest(
-                                "todofy_invalid_response", fetched_at
-                            )
-                        content.extend(chunk)
-            result = _decode(bytes(content), fetched_at, self._mode, self._top)
-            contracts.validate_personal_digest(result)
+        async with httpx.AsyncClient(
+            auth=self._auth,
+            transport=self._transport,
+            timeout=self._timeout,
+            follow_redirects=False,
+            trust_env=False,
+            headers={"Accept": "application/json"},
+        ) as client:
+            try:
+                result = (
+                    await self._reminders(client, requested, fetched_at)
+                    if self._mode == "recommendation"
+                    else _decode_summary(
+                        await self._read(client, "/api/summary", self._timeout),
+                        fetched_at,
+                    )
+                )
+                contracts.validate_personal_digest(printed(result))
+            except _UnreadableError as exc:
+                return unavailable_digest(exc.code, fetched_at)
+            except (ValueError, UnicodeError, RecursionError):
+                return unavailable_digest("todofy_invalid_response", fetched_at)
             return result
+
+    async def _read(
+        self, client: httpx.AsyncClient, path: str, seconds: float
+    ) -> bytes:
+        """One bounded GET; raise _UnreadableError instead of any detail."""
+        try:
+            async with (
+                asyncio.timeout(seconds),
+                client.stream("GET", self._origin + path) as response,
+            ):
+                if response.status_code in {401, 403}:
+                    raise _UnreadableError("todofy_auth_failed")
+                if response.status_code != 200:
+                    raise _UnreadableError("todofy_unavailable")
+                kind = response.headers.get("content-type", "")
+                if kind.split(";", 1)[0].strip() != "application/json":
+                    raise _UnreadableError("todofy_invalid_response")
+                content = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(content) + len(chunk) > _MAX_RESPONSE_BYTES:
+                        raise _UnreadableError("todofy_invalid_response")
+                    content.extend(chunk)
+                return bytes(content)
         except (httpx.TimeoutException, TimeoutError):
-            return unavailable_digest("todofy_timeout", fetched_at)
+            raise _UnreadableError("todofy_timeout") from None
         except httpx.HTTPError:
-            return unavailable_digest("todofy_unavailable", fetched_at)
-        except (ValueError, UnicodeError, RecursionError):
-            return unavailable_digest("todofy_invalid_response", fetched_at)
+            raise _UnreadableError("todofy_unavailable") from None
+
+    async def _context(
+        self, client: httpx.AsyncClient, today: datetime.date
+    ) -> reminders.Context | None:
+        """The dated tasks, or None: an older Todofy has no such route."""
+        try:
+            data = await self._read(
+                client,
+                "/api/newsletter/context",
+                min(self._timeout, _CONTEXT_SECONDS),
+            )
+            return reminders.from_context(_object(data), today)
+        except (_UnreadableError, ValueError, UnicodeError, RecursionError):
+            _LOGGER.warning("reminder_context_unavailable")
+            return None
+
+    async def _report(self, client: httpx.AsyncClient) -> types.Payload:
+        body = _object(
+            await self._read(
+                client,
+                f"/api/recommendation?top={_CANDIDATES}",
+                self._timeout,
+            )
+        )
+        _tasks(body)
+        return body
+
+    async def _reminders(
+        self, client: httpx.AsyncClient, today: datetime.date, fetched_at: str
+    ) -> types.Payload:
+        read, context = await asyncio.gather(
+            self._report(client),
+            self._context(client, today),
+            return_exceptions=True,
+        )
+        if isinstance(context, BaseException):
+            raise context
+        report: types.Payload | None = None
+        if not isinstance(read, BaseException):
+            report = read
+        elif context is None or not isinstance(
+            read, (_UnreadableError, ValueError, UnicodeError, RecursionError)
+        ):
+            raise read
+        else:
+            _LOGGER.warning("reminder_report_unavailable")
+        return _reminder_digest(report, context, today, fetched_at, self._top)

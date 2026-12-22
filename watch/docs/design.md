@@ -377,8 +377,8 @@ or Dots acceptance result. Current acceptance runs the complete Bazel facade. Or
 
 `web/`: plain DOM and TypeScript (no framework), Chinese, mobile first, light and dark from the system (the shared
 `@ziyixi/ui-tokens`), no external font, script or image, and nothing but its own API through the shared typed client.
-The header is the shared app bar (`@ziyixi/ui-shell`): the app switcher, the tabs 变化, 监视 and 运行, and 添加 as the
-page's action on the right.
+The header is the 阅读 suite's bar (`@ziyixi/ui-shell`): under its 网页监视 tab the pages 变化, 监视 and 运行, and 添加 as
+the page's action on the right.
 
 - `/`: the inbox of new changes across watches (已读 acknowledges) and the suppressed drawer: each suppressed change
   with its reason and "忽略这一行" per line, which adds the line to the watch's ignored lines (dropped from both sides

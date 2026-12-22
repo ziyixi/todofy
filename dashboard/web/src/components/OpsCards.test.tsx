@@ -15,8 +15,8 @@ import {
   type Call,
 } from '../test/harness';
 
-/** 首页's inbox: what needs the owner, the agent's work, the changes in effect and the switches. */
-describe('首页 inbox', () => {
+/** 事项's own cards: what needs the owner, the agent's work, the changes in effect and the switches. */
+describe('事项 inbox', () => {
   it('lists what needs the owner as cards, the incidents first, each with one primary action', async () => {
     freezeClock();
     serve({
@@ -43,7 +43,7 @@ describe('首页 inbox', () => {
         ],
       }),
     });
-    renderApp();
+    renderApp('#/items');
     const needs = await screen.findByRole('region', { name: '需要你处理' });
     const cards = within(needs).getAllByRole('article');
     expect(cards.map((card) => card.getAttribute('aria-labelledby'))).toEqual([
@@ -71,8 +71,6 @@ describe('首页 inbox', () => {
       'href',
       '#/usage',
     );
-    // The 事项 tab counts them.
-    expect(screen.getByRole('link', { name: '事项，3 项需关注' })).toHaveAttribute('href', '#/items');
   });
 
   it('lists the items whose condition recovered after the others, quietly: no severity, no approval, and what Home does with them', async () => {
@@ -103,7 +101,7 @@ describe('首页 inbox', () => {
         ],
       }),
     });
-    renderApp();
+    renderApp('#/items');
     const needs = await screen.findByRole('region', { name: '需要你处理' });
     const recovered = within(needs).getByRole('region', { name: '条件已恢复' });
     const live = within(needs)
@@ -125,7 +123,6 @@ describe('首页 inbox', () => {
       'href',
       '#/items/M-19',
     );
-    expect(screen.getByRole('link', { name: '事项，2 项需关注' })).toHaveAttribute('href', '#/items');
   });
 
   it('keeps a recovered item among those waiting while Home has no policy it can use: nothing closes it then', async () => {
@@ -146,7 +143,7 @@ describe('首页 inbox', () => {
         ],
       }),
     });
-    renderApp();
+    renderApp('#/items');
     const needs = await screen.findByRole('region', { name: '需要你处理' });
     expect(within(needs).queryByRole('region', { name: '条件已恢复' })).toBeNull();
     const card = within(needs).getByRole('article');
@@ -156,12 +153,12 @@ describe('首页 inbox', () => {
     expect(within(card).getByRole('button', { name: '我已处理' })).toBeInTheDocument();
   });
 
-  it("says so when nothing needs the owner, and shows the assistant's last read and the last round", async () => {
+  it("has no empty box when nothing needs the owner, and shows the assistant's last read and the last round", async () => {
     freezeClock();
     serve(healthy());
-    renderApp();
-    expect(await screen.findByText('没有需要你处理的事。')).toBeInTheDocument();
-    const status = screen.getByLabelText('运维状态');
+    renderApp('#/items');
+    const status = await screen.findByLabelText('运维状态');
+    expect(screen.queryByRole('region', { name: '需要你处理' })).toBeNull();
     expect(status).toHaveTextContent('助理上次读取：3小时前');
     expect(status).toHaveTextContent('上一轮运维：正常结束');
     expect(screen.queryByRole('region', { name: '生效中的改动' })).toBeNull();
@@ -214,7 +211,7 @@ describe('首页 inbox', () => {
       },
     );
     const user = userEvent.setup();
-    renderApp();
+    renderApp('#/items');
     const changes = await screen.findByRole('region', { name: '生效中的改动' });
     const rows = within(changes).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('邮件 › 收件 · 延后后台任务 · 到');
@@ -272,7 +269,7 @@ describe('首页 inbox', () => {
         ],
       }),
     });
-    const view = renderApp();
+    const view = renderApp('#/items');
     const line = await screen.findByRole('region', { name: '通行密钥' });
     const rows = within(line).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('「手机」验证：批准方案（M-17 · plan-synthetic-1）');
@@ -281,7 +278,7 @@ describe('首页 inbox', () => {
     expect(within(line).getByRole('link', { name: '管理通行密钥 →' })).toHaveAttribute('href', '#/apps/home');
     view.unmount();
     serve({ ...healthy(), inbox: opsInbox() });
-    renderApp();
+    renderApp('#/items');
     await screen.findByRole('group', { name: 'Agent 模式' });
     expect(screen.queryByRole('region', { name: '通行密钥' })).toBeNull();
   });
@@ -309,7 +306,7 @@ describe('首页 inbox', () => {
         ],
       }),
     });
-    renderApp();
+    renderApp('#/items');
     const changes = await screen.findByRole('region', { name: '生效中的改动' });
     expect(
       within(changes)
@@ -354,7 +351,7 @@ describe('首页 inbox', () => {
         ],
       }),
     });
-    renderApp();
+    renderApp('#/items');
     const timeline = await screen.findByRole('region', { name: 'Agent 最近处理的' });
     expect(
       within(timeline)
@@ -378,7 +375,7 @@ describe('首页 inbox', () => {
       return json({ ops_switch: opsSwitch('agent_mode', { value: 'off', stored: 'off' }) });
     });
     const user = userEvent.setup();
-    renderApp();
+    renderApp('#/items');
     const agent = await screen.findByRole('group', { name: 'Agent 模式' });
     expect(within(agent).getByRole('button', { name: '允许 T1' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(within(agent).getByRole('button', { name: '关闭' }));
@@ -417,7 +414,7 @@ describe('首页 inbox', () => {
       },
     );
     const user = userEvent.setup();
-    renderApp();
+    renderApp('#/items');
     const command = await screen.findByRole('group', { name: 'MCP 指挥' });
     expect(within(command).getByRole('button', { name: '允许' })).toBeDisabled();
     expect(command).toHaveTextContent('/ops-owner 用完了上限：清除后才能调高。');
@@ -433,7 +430,7 @@ describe('首页 inbox', () => {
     expect(JSON.parse(set[0]?.body ?? '{}')).toMatchObject({ value: 'allow_t1', proof: SECRET });
   });
 
-  it('reads the inbox once on every tab, so a page loaded on 应用、用量、备份 or 流程 has the 事项 badge too', async () => {
+  it('reads the inbox once on every tab', async () => {
     freezeClock();
     const inbox = opsInbox({
       needs_owner: [itemSummary(), itemSummary({ name: 'opsItems/M-18' })],
@@ -450,12 +447,12 @@ describe('首页 inbox', () => {
     for (const hash of ['#/apps', '#/apps/todofy', '#/usage', '#/backups', '#/flows']) {
       const calls = serve({ ...healthy(), inbox }, () => apiError(404, 'not_found'));
       const { unmount } = renderApp(hash);
-      const nav = await screen.findByRole('navigation', { name: '视图' });
-      expect(await within(nav).findByRole('link', { name: '事项，3 项需关注' }), hash).toBeInTheDocument();
-      expect(
-        calls.filter((call) => call.path === '/api/v1/opsInbox'),
-        hash,
-      ).toHaveLength(1);
+      await waitFor(() =>
+        expect(
+          calls.filter((call) => call.path === '/api/v1/opsInbox'),
+          hash,
+        ).toHaveLength(1),
+      );
       unmount();
     }
   });

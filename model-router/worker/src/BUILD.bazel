@@ -227,7 +227,10 @@ ts_source_library(
 ts_source_library(
     name = "private-holds",
     srcs = [":private-holds.ts"],
-    deps = [":module_group_2"],
+    deps = [
+        ":module_group_2",
+        "//proto/modelrouter/inference/v1:ts",
+    ],
 )
 
 ts_source_library(

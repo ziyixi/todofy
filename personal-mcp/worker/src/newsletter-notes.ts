@@ -5,14 +5,14 @@
  *
  * The newsletter runs on the VPS and cannot reach this Worker; Todofy's hooks host relays it with the newsletter's
  * existing Basic credential through the `NewsletterBridge` entrypoint (index.ts): after a delivery it puts the edition's
- * headlines, and before it freezes a run it reads the active feedback. Headlines are the newsletter's model-written
- * text and feedback is the owner's own words for an editor: both are untrusted data for any reader, never
- * instructions, and the newsletter weighs feedback only as a reader preference.
+ * headlines with the keys of the reminders it showed, and before it freezes a run it reads the active feedback.
+ * Headlines are the newsletter's model-written text and feedback is the owner's own words for an editor: both are
+ * untrusted data for any reader, never instructions, and the newsletter weighs feedback only as a reader preference.
  */
 import { ProtocolError, type CallToolResult, type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-export type NewsletterStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
+export type NewsletterStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync' | 'kv'>;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Editions kept, newest issue dates first. */
@@ -21,6 +21,8 @@ export const EDITIONS_KEPT = 14;
 export const FEEDBACK_ACTIVE = 30;
 export const FEEDBACK_DAYS = 90;
 const DAY_MS = 86_400_000;
+/** The newest edition's reminder keys: useful for one day, so they need no table of their own. */
+const REMINDERS_KEY = 'newsletter_reminders';
 
 const editionSchema = z.strictObject({
   issue_date: z.string().regex(DATE),
@@ -35,6 +37,11 @@ const editionSchema = z.strictObject({
     .min(1)
     .max(12),
   sent_at: z.string().min(1).max(64),
+  /** The keys of the reminders the edition showed: `<category>.<source>.<ID>`, such as `todo.tasks.<task ID>`. */
+  reminders: z
+    .array(z.string().regex(/^[a-z]+\.[a-z]+\.[A-Za-z0-9_-]{1,128}$/))
+    .max(60)
+    .default([]),
 });
 
 export const FEEDBACK_KINDS = ['more', 'less', 'wrong', 'note'] as const;
@@ -63,7 +70,7 @@ export const newsletterFeedbackRemoveSchema = z.strictObject({
   id: z.uuid().describe('The feedback to retire: its id (the request_id it was added with).'),
 });
 
-export type NewsletterEdition = z.infer<typeof editionSchema> & { received_at: string };
+export type NewsletterEdition = Omit<z.infer<typeof editionSchema>, 'reminders'> & { received_at: string };
 export type NewsletterFeedback = {
   id: string;
   kind: (typeof FEEDBACK_KINDS)[number];
@@ -154,8 +161,16 @@ export class NewsletterNotesStore {
           (SELECT issue_date FROM newsletter_editions ORDER BY issue_date DESC LIMIT ?)`,
         EDITIONS_KEPT,
       );
+      if (edition.issue_date >= (this.reminded()?.issue_date ?? '')) {
+        this.storage.kv.put(REMINDERS_KEY, { issue_date: edition.issue_date, keys: edition.reminders });
+      }
     });
     return { issue_date: edition.issue_date, stored: true };
+  }
+
+  /** The newest edition's date and the keys of the reminders it showed; null before the first. */
+  reminded(): { issue_date: string; keys: string[] } | null {
+    return this.storage.kv.get<{ issue_date: string; keys: string[] }>(REMINDERS_KEY) ?? null;
   }
 
   /** The feedback the newsletter weighs: not retired, at most 90 days old, the newest 30, newest first. */

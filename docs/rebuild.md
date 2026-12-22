@@ -165,11 +165,16 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 
 首次 main SHA 必须与安装包一致。成功结果：这次 CI 成功后的 Deploy 运行里 **VPS deploy** 显示 ready，daemon 核对两个实际 digest，Fleet 收到新鲜观测，Home 显示相同状态。
 KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false）：要启用时设为 true，再运行
-`-f app=kv-store`。已有集群先运行 Private administration 的 `k3s-enable-kv-store`，登记它的卷和工作负载。
+`-f app=kv-store`。启用前先运行 Private administration 的 `k3s-enable-kv-store`（登记它的卷和工作负载），再按下一段装上 Flux：
+KV store 由 Flux 发布，没有 Flux 时它的发布任务等 20 分钟后失败。
+
+[Flux](../platform/flux/README.md) 也由 Private administration 装上：`k3s-apply` 依次应用 `platform/flux/controllers` 与
+`platform/flux/releases`，之后由它接管的服务自己取 Deploy 已发布的版本，不用再触发。安装包不含 Codex gateway：装好 Flux 之前，
+它在 Fleet 与 Home 上显示缺失，Model Router 的发布也等它。
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)，重建的主机由此
 带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 Deploy 的 Observer workload access job 在它发布的
-每个 VPS 发布（成对的平台发布，以及 Codex gateway、KV store 各自的发布）之前应用它（两者都由后续变更接入），主机上没有
+每个平台发布之前应用它（两者都由后续变更接入），主机上没有
 任何步骤。
 
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。
@@ -344,7 +349,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 （只导出绑定用到的入口、一律回 503，随后被它自己的发布覆盖，见 [发布配方](../tools/cloud-release/README.md)），
 所以新账户上 Deploy 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
-1. 先发占位：`home`（入口 `HomeApi`、`OpsAgentApi`、`ShellApps`）、`personal-mcp`（入口 `NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
+1. 先发占位：`home`（入口 `HomeApi`、`OpsAgentApi`、`ShellApps`）、`personal-mcp`（入口 `AssistantRecords`、`NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
 2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `links` → `mail-hero` → `mailsort` → `todofy-core` → `todofy` → `tasks` → `watch` → `home` → `personal-mcp`。
    互相绑定的 `fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`newsletter-console`、`personal-mcp`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`ui`、`watch` 靠占位打开循环。
 

@@ -1,0 +1,57 @@
+/** When a scheduled task is due: a five-field cron expression read in its IANA zone (croner), as instants. */
+import { Cron } from 'croner';
+
+export interface Schedule {
+  readonly cron: string;
+  readonly zone: string;
+}
+
+/** Due times one read walks at most: an hourly task's month. */
+export const DUE_TIMES_MAX = 750;
+const PREFIX = /^CRON_TZ=(\S+)\s+/;
+const jobs = new Map<string, Cron>();
+
+function job({ cron, zone }: Schedule): Cron {
+  const key = `${zone} ${cron}`;
+  let found = jobs.get(key);
+  if (found === undefined) {
+    found = new Cron(cron, { timezone: zone, mode: '5-part' });
+    jobs.set(key, found);
+  }
+  return found;
+}
+
+/** `CRON_TZ=<zone> <five fields>`, or five fields in UTC; null when it is not one, or is never due. */
+export function parseSchedule(expression: string): Schedule | null {
+  const zone = PREFIX.exec(expression)?.[1] ?? 'UTC';
+  const schedule = { cron: expression.replace(PREFIX, '').trim().split(/\s+/).join(' '), zone };
+  try {
+    return nextDue(schedule, 0) === null ? null : schedule;
+  } catch {
+    return null;
+  }
+}
+
+/** The first due time after `after`. */
+export function nextDue(schedule: Schedule, after: number): number | null {
+  return job(schedule).nextRun(new Date(after))?.valueOf() ?? null;
+}
+
+/** The last due time at or before `until`. */
+export function lastDue(schedule: Schedule, until: number): number | null {
+  return (
+    job(schedule)
+      .previousRuns(1, new Date(until + 1))[0]
+      ?.valueOf() ?? null
+  );
+}
+
+/** The due times after `after` and at or before `until`, oldest first; past DUE_TIMES_MAX of them, the newest. */
+export function dueBetween(schedule: Schedule, after: number, until: number): number[] {
+  const times: number[] = [];
+  for (let at = lastDue(schedule, until); at !== null && at > after; at = lastDue(schedule, at - 1)) {
+    times.push(at);
+    if (times.length === DUE_TIMES_MAX) break;
+  }
+  return times.reverse();
+}

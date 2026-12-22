@@ -18,13 +18,12 @@ describe('refresh', () => {
       },
     });
     renderApp();
-    await screen.findByRole('link', { name: /^邮件 › 收件：/ });
+    await screen.findByRole('region', { name: '整个系统现在怎么转' });
     const button = screen.getByRole('button', { name: '刷新' });
     await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
     // Still focusable, with the data age and the wait in its description; no wall-clock time with seconds.
     expect(button).not.toBeDisabled();
     expect(button).toHaveAccessibleDescription(/^数据 ?29分钟前 8 分钟后可再次刷新$/);
-    expect(screen.getByText('29分钟前')).toBeInTheDocument();
     await userEvent.setup().click(button);
     expect(screen.getByText('8 分钟后可再次刷新。')).toHaveAttribute('role', 'status');
     expect(calls.map((call) => call.path)).not.toContain(PATHS.refreshHome);
@@ -75,10 +74,10 @@ describe('refresh', () => {
     vi.setSystemTime(NOW);
     const calls = serve(healthy());
     renderApp('#/usage');
-    await screen.findByRole('heading', { name: '账户额度' });
+    await screen.findByRole('region', { name: '明细' });
     // 用量's history is read with its view, on the same interval.
     const history = () => calls.filter((call) => call.path.startsWith(PATHS.usageHistory)).length;
-    // The inbox is read once for the 事项 badge; off 首页 and 事项 it is never polled.
+    // The inbox is read once for the 事项 badge; off 事项 it is never polled.
     const inbox = () => calls.filter((call) => call.path === PATHS.inbox).length;
     const views = () =>
       calls
@@ -100,7 +99,7 @@ describe('refresh', () => {
     expect(inbox()).toBe(1);
   });
 
-  it('polls the inbox on 首页 and 事项, and reads a stale one again when the owner comes back to them', async () => {
+  it('polls the inbox on 事项, and reads a stale one again when the owner comes back to it', async () => {
     vi.useFakeTimers({
       toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
       shouldAdvanceTime: true,
@@ -112,7 +111,7 @@ describe('refresh', () => {
     await waitFor(() => expect(inbox()).toBe(1));
     await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS + 1_000));
     await waitFor(() => expect(inbox()).toBe(2));
-    // Away on 用量 for over a minute: nothing; back on 首页 the stale inbox is read once.
+    // Away on 用量 for over a minute: nothing; back on 事项 the stale inbox is read once.
     act(() => {
       window.history.pushState(null, '', '#/usage');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -120,7 +119,7 @@ describe('refresh', () => {
     await act(() => vi.advanceTimersByTimeAsync(90_000));
     expect(inbox()).toBe(2);
     act(() => {
-      window.history.pushState(null, '', '#/');
+      window.history.pushState(null, '', '#/items');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     await waitFor(() => expect(inbox()).toBe(3));
@@ -139,12 +138,12 @@ describe('refresh', () => {
       if (fail) throw new TypeError('redirect');
       return json(scenario.home);
     });
-    renderApp();
-    await screen.findByRole('link', { name: /^邮件 › 收件：/ });
+    renderApp('#/apps');
+    await screen.findByRole('link', { name: /^邮件 › 收件，/ });
     fail = true;
     await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS + 1_000));
     const alert = (await screen.findByText(/自动更新失败/)).closest('[role="alert"]');
     expect(alert).toHaveTextContent('自动更新失败：无法连接个人控制台，或登录已过期，请刷新页面。下面显示的是');
-    expect(screen.getByRole('link', { name: /^邮件 › 收件：/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^邮件 › 收件，/ })).toBeInTheDocument();
   });
 });

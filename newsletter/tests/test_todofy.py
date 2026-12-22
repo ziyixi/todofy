@@ -2,7 +2,6 @@
 
 import asyncio
 import base64
-import copy
 import datetime
 import json
 
@@ -52,6 +51,40 @@ def recommendation():
     }
 
 
+MEETING = {
+    "key": "todo.tasks.task-1",
+    "title": "示例项目例会",
+    "kind": "timed",
+    "day": TODAY,
+    "time": "15:00",
+}
+
+
+def context(*tasks):
+    return {
+        "version": 1,
+        "as_of": "2026-09-05T18:00:00Z",
+        "day": TODAY,
+        "today": {"tasks": list(tasks)},
+        "agreements": [],
+        "unavailable": [],
+    }
+
+
+def answer(request, report, notes):
+    """Answer the two reads; None stands for a source that is down."""
+    value = notes if request.url.path.endswith("/context") else report
+    return (
+        httpx.Response(503)
+        if value is None
+        else httpx.Response(200, json=value)
+    )
+
+
+def valid(result):
+    contracts.validate_personal_digest(todofy.printed(result))
+
+
 @pytest.fixture(autouse=True)
 def forbid_http_network(monkeypatch):
     async def forbidden(*args, **kwargs):
@@ -62,34 +95,97 @@ def forbid_http_network(monkeypatch):
     )
 
 
-async def test_fetches_ten_candidates_once_preserves_selected_full_reasons():
+async def test_reads_the_report_and_the_context_once_each():
     calls = []
 
     def handler(request):
         calls.append(request)
         assert request.method == "GET"
-        assert (
-            str(request.url)
-            == "https://todofy.example.org/api/recommendation?top=10"
-        )
         expected_auth = base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
         assert request.headers["Authorization"] == f"Basic {expected_auth}"
         assert request.headers["Accept"] == "application/json"
-        return httpx.Response(200, json=recommendation())
+        return answer(request, recommendation(), context(MEETING))
 
     result = await adapter(handler).fetch(TODAY)
-    assert len(calls) == 1
+    assert sorted(str(request.url) for request in calls) == [
+        "https://todofy.example.org/api/newsletter/context",
+        "https://todofy.example.org/api/recommendation?top=10",
+    ]
     assert result["state"] == "current"
-    assert result["task_count"] == 7
-    assert (
-        result["items"][0]["detail"] == recommendation()["tasks"][0]["reason"]
-    )
+    assert result["title"] == "今天"
+    assert result["summary"] == ""
+    assert result["items"] == [
+        {
+            "rank": 1,
+            "title": "15:00｜示例项目例会",
+            "detail": "任务清单",
+        },
+        {
+            "rank": 2,
+            "title": "要办｜确认会议安排",
+            "detail": (
+                "邀请有两个候选时段。尚未确认你的时间，请对照日历后回复。"
+                " 不是已安排的会议。"
+            ),
+        },
+        {
+            "rank": 3,
+            "title": "要办｜项目验收",
+            "detail": "预览可以检查，但正式邮件还没有发送。",
+        },
+    ]
+    assert result[todofy.REMINDER_KEYS] == ["todo.tasks.task-1"]
     assert result["fetched_at"] == INSTANT.isoformat()
-    assert result["time_window_hours"] == 24
-    assert "并非全部事件" in result["limitations"]
-    assert "不代表事项已经完成" in result["limitations"]
+    assert "不代表已经办完" in result["limitations"]
     assert not result["is_fixture"]
     assert PASSWORD not in json.dumps(result)
+    valid(result)
+
+
+async def test_either_source_may_be_missing_and_the_digest_says_so():
+    without_tasks = await adapter(
+        lambda request: answer(request, recommendation(), None)
+    ).fetch(TODAY)
+    assert without_tasks["summary"] == "今天没读到任务清单。"
+    assert [entry["title"] for entry in without_tasks["items"]] == [
+        "要办｜确认会议安排",
+        "要办｜项目验收",
+    ]
+    without_mail = await adapter(
+        lambda request: answer(request, None, context(MEETING))
+    ).fetch(TODAY)
+    assert without_mail["state"] == "current"
+    assert without_mail["summary"] == "今天没读到邮件里的事项。"
+    assert len(without_mail["items"]) == 1
+    valid(without_tasks)
+    valid(without_mail)
+
+
+async def test_a_context_that_does_not_fit_is_left_out(caplog):
+    for value in (
+        context(MEETING) | {"day": "2026-09-04"},
+        context(MEETING) | {"version": 2},
+        {"day": TODAY},
+        [],
+    ):
+        result = await adapter(
+            lambda request, value=value: answer(
+                request, recommendation(), value
+            )
+        ).fetch(TODAY)
+        assert result["summary"] == "今天没读到任务清单。"
+        assert len(result["items"]) == 2
+    assert MEETING["title"] not in caplog.text
+
+
+async def test_nothing_to_say_is_not_a_failure():
+    result = await adapter(
+        lambda request: answer(request, {"tasks": []}, context())
+    ).fetch(TODAY)
+    assert result["state"] == "empty"
+    assert result["summary"] == "没有要提醒的事。"
+    assert result["items"] == []
+    valid(result)
 
 
 async def test_summary_is_opt_in_and_only_one_call():
@@ -140,60 +236,6 @@ async def test_empty_summary_is_success_not_upstream_obsolete_alarm():
     assert "不代表没有未完成任务" in result["summary"]
 
 
-async def test_empty_recommendations_unknown_total_not_fabricated_zero():
-    result = await adapter(
-        lambda _: httpx.Response(200, json={"tasks": []})
-    ).fetch(TODAY)
-    assert result["state"] == "empty"
-    assert "task_count" not in result
-    assert "未提供" in result["limitations"]
-
-
-async def test_recommendation_known_empty_zero():
-    result = await adapter(
-        lambda _: httpx.Response(200, json={"tasks": [], "task_count": 0})
-    ).fetch(TODAY)
-    assert result["state"] == "empty"
-    assert result["task_count"] == 0
-
-
-async def test_plain_24_hour_recommendation_keeps_its_caption():
-    for extra in ({}, {"new_count": 7, "carryover_count": 0}):
-        result = await adapter(
-            lambda _, extra=extra: httpx.Response(
-                200, json=recommendation() | extra
-            )
-        ).fetch(TODAY)
-        assert result["state"] == "current"
-        assert result["source_label"].startswith("Todofy · 近 24 小时候选")
-        assert "仍未完成" not in result["source_label"]
-        assert "天前" not in result["limitations"]
-
-
-async def test_carried_over_tasks_are_named_in_caption_and_limitations():
-    payload = recommendation() | {"new_count": 4, "carryover_count": 3}
-    result = await adapter(lambda _: httpx.Response(200, json=payload)).fetch(
-        TODAY
-    )
-    assert result["state"] == "current"
-    assert result["task_count"] == 7
-    assert result["source_label"] == (
-        "Todofy · 近 24 小时及 3 条仍未完成的旧任务候选本地精选（最多 5 条）"
-    )
-    assert "另带入 3 条此前入库" in result["limitations"]
-    assert "（N 天前）" in result["limitations"]
-    assert "最近 24 小时" in result["limitations"]
-
-
-async def test_missing_rank_is_stable_position_and_response_order_by_rank():
-    payload = recommendation()
-    payload["tasks"][0].pop("rank")
-    result = await adapter(lambda _: httpx.Response(200, json=payload)).fetch(
-        TODAY
-    )
-    assert [item["rank"] for item in result["items"]] == [1, 2]
-
-
 @pytest.mark.parametrize(
     "status,code",
     [
@@ -216,7 +258,7 @@ async def test_failures_have_one_attempt_no_body_leak_or_redirect(status, code):
         )
 
     result = await adapter(handler).fetch(TODAY)
-    assert len(calls) == 1
+    assert len(calls) == 2  # One per route.
     assert result["state"] == "unavailable"
     assert result["error_code"] == code
     assert "task_count" not in result
@@ -233,9 +275,6 @@ async def test_failures_have_one_attempt_no_body_leak_or_redirect(status, code):
         {"tasks": [{}]},
         {"tasks": [], "task_count": True},
         {"tasks": [], "task_count": -1},
-        {"tasks": [], "carryover_count": True},
-        {"tasks": [], "carryover_count": -1},
-        {"tasks": [], "carryover_count": "3"},
         {"tasks": [{"title": "Title only", "reason": ""}]},
         {"tasks": [{"rank": True, "title": "title", "reason": "detail"}]},
         {"tasks": [{"title": "t", "reason": "d"}] * 11},
@@ -322,7 +361,7 @@ async def test_wall_timeout_bounds_slow_stream_and_does_not_retry():
 
     result = await adapter(handler, timeout=0.005).fetch(TODAY)
     assert result["error_code"] == "todofy_timeout"
-    assert len(calls) == 1
+    assert len(calls) == 2  # One per route.
 
 
 async def test_cancellation_propagates():
@@ -358,7 +397,7 @@ async def test_issue_date_uses_configured_timezone():
         clock=lambda: datetime.datetime(2026, 9, 6, 1, 0, tzinfo=datetime.UTC),
     )
     assert (await backend.fetch(TODAY))["state"] == "empty"
-    assert len(seen) == 1
+    assert len(seen) == 2
 
 
 @pytest.mark.parametrize(
@@ -425,14 +464,14 @@ async def test_fakes_and_disabled_are_offline_and_honest():
     first = await todofy.FakeTodofy().fetch(TODAY)
     assert first == await todofy.FakeTodofy().fetch(TODAY)
     assert first["is_fixture"]
-    assert len(first["items"]) == 3
-    assert all(len(item["detail"]) > 35 for item in first["items"])
-    assert (
-        "不是真实" in first["summary"]
-        or "不是从你的账户读取" in first["summary"]
-    )
+    assert [entry["title"] for entry in first["items"]] == [
+        "12:30｜示例餐厅午餐",
+        "今天｜回复研究讨论的时间",
+        "账号｜●示例平台 新令牌",
+        "9/8 周二｜15:00 示例书店取书",
+    ]
     assert "未连接" in first["limitations"]
-    contracts.validate_personal_digest(first)
+    valid(first)
     contracts.validate_personal_digest(disabled)
 
 
@@ -450,8 +489,7 @@ def test_unknown_exception_text_cannot_become_visible_error_code():
     assert PASSWORD not in str(result)
 
 
-async def test_top_limits_display_after_filtering_not_the_candidate_request():
-    calls = []
+async def test_top_limits_what_is_shown_not_what_is_asked_for():
     payload = {
         "tasks": [
             {
@@ -459,100 +497,27 @@ async def test_top_limits_display_after_filtering_not_the_candidate_request():
                 "title": "信用卡账单已出",
                 "reason": "电子账单可查看。",
             },
+            {"rank": 4, "title": "确认会议安排", "reason": "请回复候选时段。"},
             {
                 "rank": 2,
-                "title": "普通项目记录",
-                "reason": "这里是尚待判断的具体说明。",
-            },
-            {
-                "rank": 3,
                 "title": "AutoPay failed",
                 "reason": "Payment was declined; bank review needed.",
             },
-            {"rank": 4, "title": "确认会议安排", "reason": "请回复候选时段。"},
+            {"rank": 5, "title": "待取件", "reason": "请领取包裹。"},
         ],
         "task_count": 23,
     }
 
-    def handler(request):
-        calls.append(request)
-        assert request.url.params["top"] == "10"
-        return httpx.Response(200, json=payload)
-
-    result = await adapter(handler, top=2).fetch(TODAY)
-    assert len(calls) == 1
-    assert [item["title"] for item in result["items"]] == [
-        "AutoPay failed",
-        "确认会议安排",
-    ]
-    assert [item["rank"] for item in result["items"]] == [1, 2]
-    assert (
-        result["task_count"] == 23
-    )  # Original ingress count, not selected count.
-    assert result["items"][0]["detail"] == payload["tasks"][2]["reason"]
-    assert "1 条明确例行通知" in result["summary"]
-    assert "1 条候选超过展示上限" in result["summary"]
-    contracts.validate_personal_digest(result)
-
-
-async def test_routine_candidates_add_no_filler_or_paid_bill_claims():
-    payload = {
-        "tasks": [
-            {
-                "rank": 1,
-                "title": "Statement available",
-                "reason": "Your monthly statement is ready.",
-            },
-            {
-                "rank": 2,
-                "title": "信用卡账单提醒",
-                "reason": "已启用自动还款。",
-            },
-        ],
-        "task_count": 8,
-    }
-    result = await adapter(lambda _: httpx.Response(200, json=payload)).fetch(
-        TODAY
-    )
-    assert result["state"] == "current"
-    assert result["items"] == []
-    assert result["task_count"] == 8
-    assert "保留 0 条" in result["summary"]
-    assert "这不表示账单已支付" in result["summary"]
-    assert "不推断所有账户自动还款" in result["limitations"]
-    assert "没有新的入库事件" not in result["summary"]
-    contracts.validate_personal_digest(result)
-
-
-async def test_nonempty_upstream_can_yield_zero_selected_items():
     result = await adapter(
-        lambda _: httpx.Response(200, json={"tasks": [], "task_count": 12})
+        lambda request: answer(request, payload, context()), top=2
     ).fetch(TODAY)
-    assert result["state"] == "current"
-    assert result["items"] == [] and result["task_count"] == 12
-    assert "不代表没有未完成任务" in result["summary"]
-    contracts.validate_personal_digest(result)
-
-
-async def test_risk_candidates_exceeding_cap_are_counted_not_silently_hidden():
-    tasks = [
-        {
-            "rank": i,
-            "title": f"安全告警 {i}",
-            "reason": f"测试账户 {i} 检测到异常登录。",
-        }
-        for i in range(1, 4)
+    # The report's own ranks decide; the routine statement takes no place.
+    assert [entry["title"] for entry in result["items"]] == [
+        "要办｜AutoPay failed",
+        "要办｜确认会议安排",
     ]
-    result = await adapter(
-        lambda _: httpx.Response(200, json={"tasks": tasks}), top=1
-    ).fetch(TODAY)
-    assert len(result["items"]) == 1
-    assert "2 条含风险提示" in result["summary"]
-    assert "task_count" not in result
-
-
-def item(title, detail, rank=1):
-    return {"rank": rank, "title": title, "detail": detail}
+    assert result["summary"] == "另有 1 条没列出，见任务和邮件。"
+    valid(result)
 
 
 @pytest.mark.parametrize(
@@ -571,15 +536,8 @@ def item(title, detail, rank=1):
         ("Monthly bill", "Automatic payment has been scheduled."),
     ],
 )
-def test_routine_notices_do_not_manufacture_payment_actions_or_fill_slots(
-    title, detail
-):
-    original = item(title, detail)
-    assert personal.item_priority(original) == "routine"
-    selected = personal.select_personal_items([original], 5)
-    assert selected.items == []
-    assert selected.routine_omitted == 1
-    assert original == item(title, detail)
+def test_routine_notices_take_no_place(title, detail):
+    assert personal.is_routine(f"{title}\n{detail}")
 
 
 @pytest.mark.parametrize(
@@ -607,10 +565,9 @@ def test_routine_notices_do_not_manufacture_payment_actions_or_fill_slots(
     ],
 )
 def test_autopay_and_statement_terms_never_suppress_an_exception(detail):
-    candidate = item("Credit card statement available / 信用卡账单已出", detail)
-    selected = personal.select_personal_items([candidate], 1)
-    assert personal.item_priority(candidate) == "risk"
-    assert selected.items == [candidate]
+    assert not personal.is_routine(
+        f"Credit card statement available / 信用卡账单已出\n{detail}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -643,98 +600,14 @@ def test_autopay_and_statement_terms_never_suppress_an_exception(detail):
         ),
         ("信用卡账单已出", "已开通自动还款；另一张卡本期也有还款要求。"),
         ("会议信息", "请回复两个候选时段。"),
+        ("Payment settings", "Autopay information without a status."),
+        (
+            "Statement available",
+            "Autopay is enabled. No overdue balance was reported.",
+        ),
     ],
 )
 def test_unknown_manual_deadline_or_nonroutine_document_is_retained(
     title, detail
 ):
-    candidate = item(title, detail)
-    assert personal.item_priority(candidate) != "routine"
-    assert personal.select_personal_items([candidate], 5).items == [candidate]
-
-
-def test_unknown_autopay_word_alone_is_not_confirmation():
-    candidate = item(
-        "Payment settings", "Autopay information is provided without a status."
-    )
-    assert personal.item_priority(candidate) == "unknown"
-    assert personal.select_personal_items([candidate], 1).items == [candidate]
-
-
-@pytest.mark.parametrize(
-    "detail", ["Your parcel is ready for pickup.", "快递柜待取件，请领取包裹。"]
-)
-def test_concrete_pickup_action_precedes_unclassified_notice(detail):
-    candidates = [
-        item("普通通知", "没有具体行动要求。", 1),
-        item("Parcel", detail, 9),
-    ]
-    selected = personal.select_personal_items(candidates, 1)
-    assert selected.items[0]["title"] == "Parcel"
-    assert selected.items[0]["detail"] == detail
-
-
-def test_separate_cards_do_not_inherit_each_others_autopay():
-    candidates = [
-        item("Card A statement available", "Autopay is enabled.", 1),
-        item(
-            "Card B statement available",
-            "Payment due tomorrow; autopay unknown.",
-            2,
-        ),
-    ]
-    selected = personal.select_personal_items(candidates, 5)
-    assert [entry["title"] for entry in selected.items] == [
-        candidates[1]["title"]
-    ]
-    assert selected.items[0]["detail"] == candidates[1]["detail"]
-
-
-def test_risk_then_action_then_unknown_is_stable_and_does_not_mutate():
-    candidates = [
-        item(
-            "Unclassified event",
-            "Needs context, not a known routine notice.",
-            1,
-        ),
-        item("Meeting", "Please reply with a time.", 2),
-        item("Bank notice", "Autopay failed.", 9),
-        item("Other security alert", "Review suspicious activity.", 10),
-    ]
-    before = copy.deepcopy(candidates)
-    first = personal.select_personal_items(candidates, 3)
-    assert first == personal.select_personal_items(candidates, 3)
-    assert [entry["title"] for entry in first.items] == [
-        "Bank notice",
-        "Other security alert",
-        "Meeting",
-    ]
-    assert [entry["rank"] for entry in first.items] == [1, 2, 3]
-    assert candidates == before
-    assert first.limit_omitted == 1
-
-
-def test_only_exact_duplicates_are_removed_not_similar_risk_alerts():
-    first = item("Security alert", "Account A reported an unknown login.", 1)
-    exact_duplicate = {**first, "rank": 2}
-    distinct = item("Security alert", "Account B reported an unknown login.", 3)
-    selected = personal.select_personal_items(
-        [first, exact_duplicate, distinct], 5
-    )
-    assert len(selected.items) == 2
-    assert selected.duplicates_omitted == 1
-    assert selected.items[1]["detail"] == distinct["detail"]
-
-
-@pytest.mark.parametrize("limit", [0, 11, True])
-def test_invalid_selection_limits_fail_closed(limit):
-    with pytest.raises(ValueError, match="Invalid personal selection limit"):
-        personal.select_personal_items([], limit)
-
-
-def test_negated_risk_is_kept_without_verified_resolution():
-    candidate = item(
-        "Statement available",
-        "Autopay is enabled. No overdue balance was reported.",
-    )
-    assert personal.select_personal_items([candidate], 1).items == [candidate]
+    assert not personal.is_routine(f"{title}\n{detail}")

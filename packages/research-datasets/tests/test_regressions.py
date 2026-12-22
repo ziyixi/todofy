@@ -255,6 +255,37 @@ class ContractRegressionTest(unittest.TestCase):
             )
             self.assertIn("operating_cash_flow_value", explicit.columns)
 
+    def test_release_limitations_with_every_statement_mode(self) -> None:
+        document = {
+            "cik": fixture.CIK_A,
+            "accession": "test-fixture",
+            "document_id": "test-1",
+            "accepted_at": fixture.SESSIONS[2] + "T11:00:00Z",
+        }
+        objects, _ = fixture._build_synthetic_bundle(extra_families={"release_documents": [document]})
+        with fixture.SyntheticDatasetServer(objects) as server, tempfile.TemporaryDirectory() as tmp:
+            ds = _load(server, tmp)
+            for mode in ("derived", "legacy", "none"):
+                with self.subTest(mode=mode):
+                    options = {
+                        "start": fixture.SESSIONS[4],
+                        "end": fixture.SESSIONS[12],
+                        "horizons": (1, 5),
+                        "time_policy": "public_reconstructed",
+                        "allow_static_universe": True,
+                        "include_extra": False,
+                        "fundamentals": mode,
+                    }
+                    # The fixture has no default extractor. Naming one yields release columns.
+                    empty = ds.panel(["AAPL"], include_release=True, **options)
+                    full = ds.panel(["AAPL"], include_release="example", **options)
+                    self.assertNotIn("release_extraction_status", empty)
+                    self.assertIn("release_extraction_status", full)
+                    note = research_datasets.RELEASE_LIMITATION
+                    self.assertNotIn(note, empty.attrs["provenance"]["limitations"])
+                    self.assertEqual(full.attrs["provenance"]["limitations"].count(note), 1)
+                    pd.testing.assert_frame_equal(empty, full[empty.columns], check_exact=True)
+
     def test_panel_fundamentals_are_lean_unless_provenance_columns(self) -> None:
         objects, _ = fixture._build_synthetic_bundle()
         with (

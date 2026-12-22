@@ -131,6 +131,7 @@ js_library(
 copied_source_files(
     name = "types_srcs",
     srcs = [
+        "assistant-records.test.ts",
         "attention-rollup.test.ts",
         "attention-state.test.ts",
         "backup.test.ts",
@@ -203,10 +204,13 @@ copied_source_files(
         "fixtures/private-catalog.json",
         "raw.d.ts",
         "registry.test.ts",
+        "release-history.test.ts",
         "release-ledger.test.ts",
         "repo-layout.test.ts",
         "restore.test.ts",
         "second-copy.test.ts",
+        "status-days.test.ts",
+        "system-overview.test.ts",
         "usage.test.ts",
         "usage-history.test.ts",
         "v2-fixtures.ts",
@@ -669,6 +673,33 @@ workspace_link(
 )
 
 proto_vitest_test(
+    name = "assistant-records_test",
+    config = "//dashboard/worker:test_config",
+    data = [
+        ":backup_copy_link",
+        ":backup_kit_link",
+        ":ops_kit_link",
+        ":ui_shell_link",
+        ":cloudflare-workers.ts",
+        ":wire-conformance.ts",
+        "//dashboard/worker:node_modules/vitest",
+        "//dashboard/worker:package_json",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":assistant-records.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api",
+        "//dashboard/worker/src:module_group_18",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
     name = "http_test",
     config = "//dashboard/worker:test_config",
     data = [
@@ -729,6 +760,38 @@ proto_vitest_test(
     deps = [
         "//dashboard/worker/src:github-actions",
         "//dashboard/worker/src:infra-changes",
+    ],
+)
+
+proto_vitest_test(
+    name = "release-history_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":wire-conformance.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":release-history.test.ts"],
+    deps = [
+        "//dashboard/worker/src:release-history",
+        "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "system-overview_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":wire-conformance.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":system-overview.test.ts"],
+    deps = [
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:status-days",
+        "//dashboard/worker/src:system-map",
+        "//dashboard/worker/src:system-overview",
+        "//proto/dashboard/ui/v1:ts",
     ],
 )
 
@@ -1284,6 +1347,7 @@ proto_vitest_test(
         "//dashboard/worker/src:drift",
         "//dashboard/worker/src:private-catalog",
         "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:system-map",
     ],
 )
 
@@ -1469,6 +1533,22 @@ proto_vitest_test(
         "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:usage-history",
+    ],
+)
+
+proto_vitest_test(
+    name = "status-days_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":backup-fixture.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":status-days.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:status-days",
     ],
 )
 

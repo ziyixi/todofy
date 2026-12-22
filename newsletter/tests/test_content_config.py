@@ -450,7 +450,18 @@ def test_authored_selection_budget_outlasts_slow_model_turns():
     )
     (selection,) = [n for n in definition.nodes if n.type == "selection"]
     assert selection.on_error == "stop"
-    assert selection.params == {"max_tasks": 8, "timeout_seconds": 420}
+    assert selection.params == {"max_tasks": 12, "timeout_seconds": 420}
+
+
+def test_authored_budgets_ask_for_many_short_items_and_no_deep_read():
+    source = pathlib.Path(__file__).resolve().parents[1] / "content-config"
+    snapshot = content_config.build_directory(source, "a" * 40)
+    assert snapshot["editorial"] == {
+        "max_public_items": 11,
+        "max_research_items": 2,
+        "max_deep": 0,
+        "max_research_candidates": 12,
+    }
 
 
 def test_authored_story_budgets_outlast_medium_effort_turns():

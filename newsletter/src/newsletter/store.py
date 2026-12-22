@@ -89,6 +89,9 @@ class Store:
             "                editor_result TEXT NOT NULL, required_packets "
             "TEXT NOT NULL,\n"
             "                projection_required INTEGER NOT NULL DEFAULT 1);\n"
+            "            CREATE TABLE IF NOT EXISTS edition_reminders (\n"
+            "                edition_id TEXT PRIMARY KEY, keys TEXT NOT "
+            "NULL);\n"
             "        "
         )
         with self.transaction():
@@ -459,6 +462,28 @@ class Store:
                 raise StoreError("not_found", "Edition not found")
             # Only this store writes edition records, after boundary validation.
             return cast(types.EditionRecord, json.loads(row[0]))
+
+    def save_reminders(self, edition_id: str, keys: list[str]) -> None:
+        """Keep the IDs of the reminders an edition shows, without their text.
+
+        The public edition message has no field for them; the delivery hands
+        them to the owner's assistant so that it does not repeat them.
+        """
+        with self.transaction():
+            self.db.execute(
+                "INSERT INTO edition_reminders (edition_id,keys) VALUES (?,?) "
+                "ON CONFLICT(edition_id) DO UPDATE SET keys=excluded.keys",
+                (edition_id, contracts.canonical_json(keys)),
+            )
+
+    def reminders(self, edition_id: str) -> list[str]:
+        """The keys saved for an edition; none for one without reminders."""
+        with self.lock:
+            row = self.db.execute(
+                "SELECT keys FROM edition_reminders WHERE edition_id=?",
+                (edition_id,),
+            ).fetchone()
+        return cast(list[str], json.loads(row[0])) if row else []
 
     def _write(self, edition: types.EditionRecord) -> None:
         edition["updated_at"] = now()

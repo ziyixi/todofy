@@ -638,7 +638,6 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read # the storage rollback drill pulls a pinned private image
 
   # The public half first: the pinned private commit must pass with the merge base's public files before its private
   # pull request merges, since from then on every other branch checks it with main's (docs/ci-cd.md).
@@ -656,7 +655,6 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read # private-check.yml's jobs declare it for the rollback drill, which the order run skips
 
   gate:
     name: CI gate
@@ -832,14 +830,12 @@ jobs:
 
   vps-bootstrap-bundle:
     name: VPS bootstrap bundle
-    needs: [changes, newsletter-deploy, platform-image, codex-gateway-image, kv-store-image, gate]
+    needs: [changes, newsletter-deploy, platform-image, gate]
     if: >-
       ${{ !cancelled() && needs.gate.result == 'success'
       && needs.changes.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.newsletter-deploy.result == 'success' && needs.platform-image.result == 'success'
-      && (needs.codex-gateway-image.result == 'success' || needs.changes.outputs.codex_gateway_deploy != 'true')
-      && (needs.kv-store-image.result == 'success' || needs.changes.outputs.kv_store_deploy != 'true') }}
+      && needs.newsletter-deploy.result == 'success' && needs.platform-image.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -860,8 +856,6 @@ jobs:
         with:
           newsletter-image: ${{ needs.newsletter-deploy.outputs.image }}
           platform-image: ${{ needs.platform-image.outputs.image }}
-          codex-gateway-image: ${{ needs.codex-gateway-image.outputs.image }}
-          kv-store-image: ${{ needs.kv-store-image.outputs.image }}
 
   # The bundle tar package-vps packed, published without Bazel or Docker as the one uncompressed layer of the tag
   # vps-bundle-<sha> in the public platform package (entrypoint: the host agent it carries), with build provenance for

@@ -486,52 +486,56 @@ class Select(unittest.TestCase):
                 self.assertEqual(self.select(environment, api), PROCEEDS)
                 self.assertTrue(api.read(f"/compare/{SOURCE}...{NEWER}"))
 
-    def test_a_deferred_release_schedules_catchup_on_schedule_and_dispatch_only(self):
-        deferred_record = private_record(5, SOURCE)
-        deferred_record["payload"]["deferred"] = True
-        api = FakeApi(records=[deferred_record])
-        self.assertEqual(self.select(workflow_run(), api)["release_deferred"], "false")
-        self.assertEqual(self.select(schedule(), api)["release_deferred"], "true")
-        self.assertEqual(self.select(dispatch(), api)["release_deferred"], "true")
-        # Admit and settle both treat a skipped same-SHA plan with release_deferred=true as requiring release.
-        admitted = private_lane.admit(
-            {
-                "GITHUB_REPOSITORY": REPOSITORY,
-                "GITHUB_SHA": SOURCE,
-                "GITHUB_REF": "refs/heads/main",
-                "GITHUB_RUN_ATTEMPT": "1",
-                "LANE_SOURCE": SOURCE,
-                "LANE_PLAN_RESULT": "skipped",
-                "LANE_RELEASE_REQUIRED": "",
-                "LANE_RELEASE_DEFERRED": "true",
-                "LANE_SHADOW_BASE": SOURCE,
-            },
-            FakeApi(),
-        )
-        self.assertEqual(admitted, {"go": "true", "reason": "ready", "attempt": "1", "release_required": "true"})
-        settled = private_lane.settle(
-            {
-                "reason": "ready",
-                "sha": SOURCE,
-                "source": SOURCE,
-                "plan_result": "skipped",
-                "release_required": "",
-                "release_deferred": "true",
-                "shadow_base": SOURCE,
-                "admit_result": "success",
-                "admit_go": "true",
-                "release_result": "success",
-                "gitlink": A4,
-                "home_revision": A4,
-                "home_result": "success",
-                "home_used": A4,
-                "redeploy": "false",
-                "home_reason": "current",
-                "artifact_result": "skipped",
-                "deploy_result": "skipped",
-            }
-        )
-        self.assertEqual(settled, "PRIVATE_LANE_SETTLED release=true redeploy=false home=current")
+    def test_a_deferred_release_catches_up_on_schedule_and_dispatch_only_however_far_main_moved(self):
+        # Deferred at the source itself (nothing to plan), or before main moved on to a source whose own plan selects no
+        # release: the daily run and a dispatch release what is owed either way.
+        for parent, plan in ((SOURCE, ("skipped", "")), (P3, ("success", "false"))):
+            with self.subTest(parent=parent[:1]):
+                deferred_record = private_record(5, parent)
+                deferred_record["payload"]["deferred"] = True
+                api = FakeApi(records=[deferred_record])
+                for environment, expected in ((workflow_run(), "false"), (schedule(), "true"), (dispatch(), "true")):
+                    values = self.select(environment, api)
+                    self.assertEqual((values["released_parent"], values["release_deferred"]), (parent, expected))
+                verdicts = {}
+                for owed in ("true", "false"):
+                    verdicts[owed] = private_lane.admit(
+                        {
+                            "GITHUB_REPOSITORY": REPOSITORY,
+                            "GITHUB_SHA": SOURCE,
+                            "GITHUB_REF": "refs/heads/main",
+                            "GITHUB_RUN_ATTEMPT": "1",
+                            "LANE_SOURCE": SOURCE,
+                            "LANE_PLAN_RESULT": plan[0],
+                            "LANE_RELEASE_REQUIRED": plan[1],
+                            "LANE_RELEASE_DEFERRED": owed,
+                            "LANE_SHADOW_BASE": parent,
+                        },
+                        FakeApi(),
+                    )
+                admitted = {"go": "true", "reason": "ready", "attempt": "1"}
+                self.assertEqual(verdicts["true"], {**admitted, "release_required": "true"})
+                self.assertEqual(verdicts["false"], {**admitted, "release_required": "false"})
+                settled = settlement(
+                    plan_result=plan[0],
+                    release_required=plan[1],
+                    release_deferred="true",
+                    shadow_base=parent,
+                    home_revision=A4,
+                    redeploy="false",
+                    home_reason="current",
+                    artifact_result="skipped",
+                    deploy_result="skipped",
+                )
+                self.assertEqual(
+                    private_lane.settle(settled), "PRIVATE_LANE_SETTLED release=true redeploy=false home=current"
+                )
+                # The owed release has to have run: a run that skipped it does not settle.
+                with self.assertRaises(private_lane.Refused):
+                    private_lane.settle({**settled, "release_result": "skipped"})
+        # Nothing deferred: no run releases without its plan.
+        api = FakeApi(records=[private_record(5, P3)])
+        self.assertEqual({self.select(run, api)["release_deferred"] for run in (schedule(), dispatch())}, {"false"})
 
     def test_a_source_older_than_what_is_released_is_superseded(self):
         # A release of a newer commit (a re-run of an old run, or the newer commit's own run): never put an older pin

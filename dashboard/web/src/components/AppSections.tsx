@@ -543,13 +543,16 @@ function resourceUse(row: ResourceRow): string {
     case 'do':
       return `请求 ${formatNumber(row.requests ?? 0)} · 读 ${formatNumber(row.rows_read ?? 0)} 行`;
     case 'r2':
-      return `A 类 ${formatNumber(row.class_a ?? 0)} · B 类 ${formatNumber(row.class_b ?? 0)}`;
+      return `本月 A 类 ${formatNumber(row.class_a ?? 0)} · B 类 ${formatNumber(row.class_b ?? 0)}`;
   }
 }
 
 const KIND: Readonly<Record<ResourceRow['kind'], string>> = { d1: 'D1', do: 'Durable Objects', r2: 'R2' };
 
-/** 用量: today's (UTC) requests, errors and CPU of the app's Workers, and its storage resources (the whole account is 用量's). */
+/**
+ * 用量: today's (UTC) requests, errors and CPU of the app's Workers, and its storage resources: D1's and Durable
+ * Objects' reads and writes today, R2's operations this month (the whole account is 用量's).
+ */
 export function UsageSection({
   reg,
   entry,
@@ -566,7 +569,7 @@ export function UsageSection({
     <Section
       id="app-usage"
       title="用量"
-      note="今天（UTC）的数字。"
+      note="今天（UTC）的数字；R2 的操作按月计，是本月的。"
       aside={
         <a href={routeHash(first === undefined ? { view: 'usage' } : { view: 'usage', script: first })}>
           在「用量」查看 →
@@ -600,7 +603,7 @@ export function UsageSection({
       {resources.length > 0 ? (
         <Table
           caption="存储"
-          columns={[{ label: '存储' }, { label: '大小', num: true }, { label: '今天', num: true }]}
+          columns={[{ label: '存储' }, { label: '大小', num: true }, { label: '用了多少', num: true }]}
           rows={resources.map((row) => ({
             key: `${row.kind}:${row.id}`,
             cells: [

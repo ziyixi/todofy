@@ -174,11 +174,14 @@
       "groupSlug": "lint-minor-patch"
     },
     {
-      "description": "TypeScript together: TypeScript 7 in the pnpm catalog (@typescript/native) and in MODULE.bazel, and the TypeScript 6.0 API that the catalog's typescript alias gives typescript-eslint and Next.js.",
+      "description": "TypeScript together: TypeScript 7 in the pnpm catalog (@typescript/native) and in MODULE.bazel, and the TypeScript 6.0 API that the catalog's typescript alias gives typescript-eslint and Next.js. rules_ts refuses a TypeScript it does not list, so the pull request stays red until the weekly run extends the patch beside its single_version_override.",
       "matchPackageNames": ["typescript", "@typescript/typescript6"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "TypeScript",
-      "groupSlug": "typescript"
+      "groupSlug": "typescript",
+      "automerge": false,
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Majors never merge by themselves; the weekly run reads the changelog and does them.",
@@ -335,6 +338,15 @@
       "addLabels": ["deps:auto"]
     },
     {
+      "description": "Flux's vendored install, its two image digests and the Private administration apply move together (platform/flux/README.md); the weekly run does them.",
+      "matchFileNames": ["platform/flux/**"],
+      "groupName": "Flux",
+      "groupSlug": "flux",
+      "automerge": false,
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "Host bootstrap tool pins in platform/versions.json carry SHA-256 checksums that Renovate cannot recompute; the weekly run updates checksums and verifies Clean VPS drill.",
       "matchFileNames": ["platform/versions.json"],
       "groupName": "VPS host binaries",
@@ -372,9 +384,9 @@
       "enabled": false
     },
     {
-      "description": "Renovate cannot run bazel mod deps here: no lock file maintenance for the module lock.",
+      "description": "No lock file maintenance for the module lock (Renovate cannot run bazel mod deps here) or for infra's provider lock (the provider moves only with a zero-diff plan). All managers share one lock-file-maintenance branch, which waits for approval as soon as one of them does.",
       "matchUpdateTypes": ["lockFileMaintenance"],
-      "matchManagers": ["bazel-module", "bazelisk"],
+      "matchManagers": ["bazel-module", "bazelisk", "terraform"],
       "enabled": false
     }
   ]

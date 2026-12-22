@@ -21,9 +21,9 @@ reads only behind an experimental option; once both support it, drop the alias. 
 up to 7.0.2: the patch beside its `single_version_override` in `MODULE.bazel` adds the pinned version, and goes with the
 first rules_ts release that has it.
 
-`peerDependencyRules` in `pnpm-workspace.yaml` is the only place a locked package may sit outside a peer range, each
-line with its reason: the ESLint plugins whose releases still stop at ESLint 9. An upgrade that makes a line
-unnecessary removes it.
+The `:peer` lines under `overrides` in `pnpm-workspace.yaml` are the only place a locked package may sit outside the
+peer range its plugin declares, with the reason beside them: the ESLint plugins whose releases still stop at ESLint 9.
+An upgrade that makes a line unnecessary removes it.
 
 The installable `packages/research-datasets` library supports notebook consumers on Python 3.11 and later.
 Its package metadata declares minimum compatible dependency versions; repository builds and tests still use

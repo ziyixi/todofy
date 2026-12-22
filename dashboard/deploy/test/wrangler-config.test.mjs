@@ -50,7 +50,7 @@ test('the Durable Object, its backup bucket, the Ops service bindings, its secon
   assert.deepEqual(config.r2_buckets, [{ binding: 'HOME_BACKUPS', bucket_name: 'home-backups' }]);
   // Each app's Ops binding is generated from its app.toml (tools/service-catalog/catalog.py, region `ops-bindings`):
   // its own Worker's Ops, or Fleet's adapter for a VPS app; each binding once. The catalog's check holds the list.
-  const ops = config.services.slice(0, -2);
+  const ops = config.services.slice(0, -3);
   assert.ok(ops.length > 0);
   assert.equal(new Set(ops.map((service) => service.binding)).size, ops.length);
   for (const service of ops) {
@@ -64,7 +64,9 @@ test('the Durable Object, its backup bucket, the Ops service bindings, its secon
     });
     if (vps) assert.match(service.props.app, /^[a-z][a-z0-9-]*$/);
   }
-  assert.deepEqual(config.services.slice(-2), [
+  assert.deepEqual(config.services.slice(-3), [
+    // Personal MCP's read-only records of the assistant, for its two pages.
+    { binding: 'ASSISTANT_RECORDS', service: 'personal-mcp', entrypoint: 'AssistantRecords' },
     { binding: 'WEBSITE_SYNC', service: 'ziyixi-notion-publish', entrypoint: 'WebsiteSync' },
     // Storage's create-only BackupObjects: HomeState's backup's second copy (docs/backup.md "Second copy").
     {
