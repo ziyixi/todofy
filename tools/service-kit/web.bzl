@@ -16,7 +16,7 @@ _TESTS = ["**/*.test.ts", "**/*.test.tsx"]
 # What tests share.
 _TEST_SUPPORT = ["setup.ts", "test/**"]
 
-def web_sources(vitest, protos = [], deps = [], kits = []):
+def web_sources(vitest, protos = [], deps = [], test_deps = [], kits = []):
     """`<app>/web/src/`: every source file as one library, `:lib`, and every test in one target, `:test/unit_test`.
 
     One target of each kind: any page imports most of the others, so the files rerun together anyway, and a target of its
@@ -26,6 +26,7 @@ def web_sources(vitest, protos = [], deps = [], kits = []):
       vitest: the web package's `vitest.vitest_test`.
       protos: the proto libraries the sources and the tests import.
       deps: what else they import from outside `<app>/web` (the Worker's `:web_types`, a contract's fixtures).
+      test_deps: what only the tests import from outside this directory (`<app>/web/test`'s setup and helpers).
       kits: workspace packages that import `@ziyixi/proto` (`owner-client`), as in web_package.
     """
     app = native.package_name().split("/")[0]
@@ -52,7 +53,7 @@ def web_sources(vitest, protos = [], deps = [], kits = []):
         # Several unit tests share a CI runner.
         args = ["--maxWorkers=2"],
         config = web + ":test_config",
-        data = native.glob(_TEST_SUPPORT, allow_empty = True, exclude = _TESTS) + packages + [
+        data = native.glob(_TEST_SUPPORT, allow_empty = True, exclude = _TESTS) + test_deps + packages + [
             # What a package imports from beside itself: the testing library Vitest, ui-charts its own D3.
             "//:node_modules/vitest",
             web + ":application_sources",
