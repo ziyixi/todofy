@@ -76,6 +76,60 @@ class SmallBook(unittest.TestCase):
         self.assertEqual([row[3] for row in found if "wonderful" in row[3]].__len__(), 1)
 
 
+class RuledTitles(unittest.TestCase):
+    """A rule above a chapter's title is an ornament, also when it is as wide as the table below."""
+
+    def test_the_title_and_the_caption_stay_out_of_the_table(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            books.ruled_titles(path)
+            written = convert(path).written
+        self.assertEqual([title for _, title, *_ in written.contents], ["The Keeper's Book", "1 Boats", "2 Lamps"])
+        tables = [row for chapter in written.chapters for row in chapter.rows if 'class="tb"' in row]
+        self.assertEqual([table.count("<tr>") for table in tables], [3, 3])
+        self.assertIn("<figcaption>Table 1: The boats.</figcaption>", tables[0])
+
+
+class RuledPages(unittest.TestCase):
+    """What stands between the rule under the running head and a table of the same width is no table."""
+
+    rows: list[str]
+    tables: list[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            books.ruled_pages(path)
+            cls.rows = [row for chapter in convert(path).written.chapters for row in chapter.rows]
+        cls.tables = [row for row in cls.rows if 'class="tb"' in row]
+
+    def test_the_text_above_a_table_stays_text(self) -> None:
+        self.assertEqual([table.count("<tr>") for table in self.tables], [3] * 6 + [8])
+        self.assertEqual(sum(row.startswith("<p") and "the window and the river" in row for row in self.rows), 6)
+
+    def test_a_listing_between_rules_is_code(self) -> None:
+        listings = [row for row in self.rows if row.startswith("<pre")]
+        self.assertEqual(len(listings), 1)
+        self.assertIn("light(boats);", listings[0])
+
+    def test_tinted_cells_are_the_columns(self) -> None:
+        self.assertIn("<tr><td>Oar</td><td>1</td></tr>", self.tables[-1])
+        self.assertIn("<tr><td>Rope of hemp</td><td>3</td></tr>", self.tables[-1])
+
+
+class Catalogue(unittest.TestCase):
+    """Rules at one place of every page may also be a table's."""
+
+    def test_a_table_at_the_top_of_every_page_keeps_its_head(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            books.catalogue(path)
+            rows = [row for chapter in convert(path).written.chapters for row in chapter.rows]
+        tables = [row for row in rows if 'class="tb"' in row]
+        self.assertEqual([table.count("<th>") for table in tables], [2] * 6)
+
+
 class Facts(unittest.TestCase):
     """What a file says of itself is not always about the book."""
 

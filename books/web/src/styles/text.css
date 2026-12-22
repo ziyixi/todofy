@@ -113,6 +113,12 @@
   padding-top: 1.2em;
 }
 
+/* What stands before it, a title page's words or a part's title, keeps a page of its own. */
+.text > h1:not(:first-child) {
+  padding-top: 1.2em;
+  break-before: column;
+}
+
 /* ---- lists and links ---- */
 .text :is(ul, ol) {
   margin: 0.6em 0;
@@ -128,6 +134,12 @@
   color: var(--pc-accent-fg);
   text-decoration-color: var(--pc-read-rule);
   text-underline-offset: 3px;
+}
+
+/* Raised and lowered letters leave the lines at one distance. */
+.text :is(sup, sub) {
+  font-size: 0.72em;
+  line-height: 0;
 }
 
 .text a.fr {
