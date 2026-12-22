@@ -11,6 +11,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 接手进行中的工作 | [HANDOFF](HANDOFF.md)，再读 [handoff/](handoff/) 里相关的文件 |
 | 找文档、判断事实该写在哪里 | [文档导航](docs/README.md) |
 | 理解服务边界与数据流 | [架构](docs/architecture.md)、[服务目录](docs/service-catalog.md) |
+| 新建或改造服务、写故障测试 | [服务框架](docs/service-kit.md)；几个服务共用的功能是[插件](docs/service-plugins.md) |
 | 构建、检查与发布 | [Bazel](docs/bazel.md)、[CI/CD](docs/ci-cd.md) |
 | 查机器检查的规则与修法 | [tools/rules/rules.toml](tools/rules/rules.toml) |
 | 依赖与升级 | [依赖管理](docs/dependencies.md)、[依赖升级](docs/dependency-upgrades.md) |

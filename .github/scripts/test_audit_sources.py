@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from typing import ClassVar
 
+from build_text import build_text
+
 ROOT = Path(__file__).absolute().parents[2]
 SCRIPTS = Path(__file__).absolute().parent
 AUDIT = re.compile(r'"//([^:"]*):source_audit_files"')
@@ -48,9 +50,7 @@ def audited(package):
         if current in found:
             continue
         found.add(current)
-        build = ROOT / current / "BUILD.bazel"
-        if build.is_file():
-            pending += [label for label in AUDIT.findall(build.read_text()) if label != current]
+        pending += [label for label in AUDIT.findall(build_text(current)) if label != current]
     return found
 
 

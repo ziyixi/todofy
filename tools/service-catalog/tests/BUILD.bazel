@@ -78,6 +78,22 @@ unittest_test(
     ],
 )
 
+# The service half of an app.toml and what a plugin asks of the app that uses it.
+unittest_test(
+    name = "test_service_check",
+    srcs = ["test_service_check.py"],
+    data = ["//tools/service-catalog:python_sources"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_service_check"],
+    deps = [
+        "//tools/service-catalog:catalog",
+        "//tools/service-catalog:completeness",
+    ],
+)
+
 # The rebuild order (docs/rebuild.md): every binding in the repository's wrangler configurations is satisfied when its
 # caller deploys on a fresh account, synthetic graphs show the cycle and Durable Object rules, and the doc's generated
 # plan is current.
@@ -152,6 +168,7 @@ test_suite(
         ":test_inventory",
         ":test_model_callers",
         ":test_rebuild_order",
+        ":test_service_check",
     ],
 )
 

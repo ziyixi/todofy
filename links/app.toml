@@ -54,6 +54,29 @@ name = "links"
 paths = ["/_/*", "/_"]
 session = "168h"
 
+# The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
+# (faults/) take them from here.
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.second_copy]
+
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
 [[operations]]
 # ops.catalog.v1 (worker/src/ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md 3i): the daily backup's job, now.

@@ -4,7 +4,8 @@ This is rule LINT-COVERAGE of tools/rules/rules.toml (what it means, its ledger,
 
 A file is linted when an `eslint.config.js` (or `.mjs`) sits in its directory or in one above it, below the repository
 root. That config is one call of a tools/config/eslint.mjs preset, and the package's Bazel lint test runs it
-(`worker_package`, `web_package`, `package_lint` or a direct `eslint_test`).
+(`worker_package`, `web_package`, `package_lint` or a direct `eslint_test`). Fault tests and the fakes of a plugin have
+no config of their own: the macros of tools/service-kit (LINTING_MACRO) lint their files with the kit's.
 
 Ratchet. lint_coverage_baseline.json lists the directories that still hold files outside every config. A file outside
 every config in any other directory fails: put the code under an app's or a package's lint, or give its directory an
@@ -38,6 +39,8 @@ CONFIGS = ("eslint.config.js", "eslint.config.mjs")
 PRESET = "tools/config/eslint.mjs"
 # The website keeps Next.js's own ESLint configuration and installs its own ESLint.
 OWN_ESLINT = ("website",)
+# A BUILD.bazel with one of these calls lints its directory's files (tools/service-kit/defs.bzl).
+LINTING_MACRO = re.compile(r"^(?:service_fakes|service_test|worker_faults)\(", re.MULTILINE)
 IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]""")
 ESLINT_PACKAGE = re.compile(
     r"^(eslint|typescript-eslint|@eslint/.+|@typescript-eslint/.+|eslint-(plugin|config)-.+|"
@@ -62,8 +65,11 @@ def source_files(root: Path = REPO) -> list[PurePosixPath]:
 
 
 def linted(path: PurePosixPath, root: Path = REPO) -> bool:
-    """Whether a config sits in the file's directory or one above it, below the root."""
+    """Whether a config sits in the file's directory or one above it, below the root, or the kit's macros lint it."""
     directory = path.parent
+    build = root / directory / "BUILD.bazel"
+    if build.is_file() and LINTING_MACRO.search(build.read_text(encoding="utf-8")):
+        return True
     while directory != PurePosixPath("."):
         if any((root / directory / name).is_file() for name in CONFIGS):
             return True
@@ -164,6 +170,8 @@ class LintCoverageTest(unittest.TestCase):
                 "app/worker/src/deep/x.ts": "",
                 "app/deploy/release.mjs": "",
                 "app/deploy/test/release.test.mjs": "",
+                "app/faults/BUILD.bazel": "worker_faults()\n",
+                "app/faults/app.fault.test.ts": "",
                 "root.mjs": "",
             }
             for name, text in files.items():

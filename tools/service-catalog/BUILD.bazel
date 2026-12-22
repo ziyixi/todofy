@@ -11,10 +11,19 @@ py_library(
         "catalog.py",
         "ci_jobs.py",
         "rebuild_order.py",
+        "service_sections.py",
         "stores.py",
     ],
     imports = ["."],
     deps = ["//tools/cloud-config:cloud_profile"],
+)
+
+# Compiles one app.toml's service sections for tools/service-kit's rules.
+py_binary(
+    name = "service_sections",
+    srcs = ["service_sections.py"],
+    legacy_create_init = False,
+    main = "service_sections.py",
 )
 
 py_binary(
@@ -33,6 +42,16 @@ py_binary(
     legacy_create_init = False,
     main = "rebuild_order.py",
     deps = [":catalog"],
+)
+
+# Holds one app to what its platform profile and its plugins need, while the app is built (tools/service-kit/plugin.bzl).
+py_binary(
+    name = "service_check",
+    srcs = ["service_check.py"],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "service_check.py",
+    deps = [":completeness"],
 )
 
 py_library(

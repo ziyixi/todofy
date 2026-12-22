@@ -59,6 +59,9 @@ export const PURGE_AFTER_MS = 30 * 86_400_000;
 /** A request_id is answered with its first response for this long (AIP-155). */
 export const REQUEST_ID_TTL_MS = 86_400_000;
 
+/** How long a redirect waits for its D1 read before it answers 503 (the read takes milliseconds). */
+export const RESOLVE_MS = 5000;
+
 /** The longest path after the key that a redirect passes through (characters, as received). */
 export const REST_MAX = 1024;
 /** The longest URL a redirect sends. */

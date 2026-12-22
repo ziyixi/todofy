@@ -11,7 +11,8 @@
  * then the stream it creates from), never held whole. A create that finds the key there already (REVISION_CONFLICT)
  * reads its metadata: the same size and content hash is that object copied before; anything else is `copy_conflict`,
  * which ends the job and never overwrites. A step that failed (R2, Storage or the network) is tried again RETRY_MS
- * later from the object it stopped at, whose metadata it reads first, so a create that landed is not sent again;
+ * later from the object it stopped at, whose metadata it reads first, so a create that landed is not sent again; a call
+ * Storage does not answer in CALL_MS (limits.ts) is such a failure;
  * MAX_ERRORS in a row end the job with `storage_error`. An object marked `shared` (one more backups name, copied once)
  * that the last complete copy's manifest also named is already there and is skipped without a call. An object may have
  * a `target`, its key in the namespace when that is not its key in the bucket (Mail Hero's object files, which each
@@ -31,6 +32,7 @@
  * newer backup exists (its retention deleted it) is left for the newer one. Logs carry prefixes, counts and codes only.
  */
 import { BLOCK_BYTES, contentHash, contentHashOf } from './content-hash.ts';
+import { limited } from './limits.ts';
 
 /** The state's key in the object's key-value storage. */
 export const COPY_KEY = 'second_copy';
@@ -619,7 +621,7 @@ export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Pr
   if (job.next_at > now) return job.next_at;
   job.steps += 1;
   try {
-    const outcome = await copyStep(state, job, { ...deps, copies }, bucket);
+    const outcome = await copyStep(state, job, { ...deps, copies: limited(copies) }, bucket);
     job.errors = 0;
     if (outcome === 'more') job.next_at = now + CONTINUE_MS;
     else {

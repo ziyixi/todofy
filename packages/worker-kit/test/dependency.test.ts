@@ -1,0 +1,76 @@
+/** The limit on a dependency's answer (src/dependency.ts). */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DependencyTimeout, outbound, within } from '../src/dependency.ts';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+it('answers what the call answers, and leaves no timer behind', async () => {
+  await expect(within('D1', 5000, Promise.resolve(7))).resolves.toBe(7);
+  await expect(within('D1', 5000, Promise.reject(new Error('gone')))).rejects.toThrow('gone');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('gives up on a call that never answers', async () => {
+  const waiting = within('D1', 5000, new Promise(() => undefined));
+  const refused = expect(waiting).rejects.toThrow(new DependencyTimeout('D1', 5000));
+  await vi.advanceTimersByTimeAsync(5000);
+  await refused;
+});
+
+describe('outbound', () => {
+  const limits = { attemptMs: 40, deadlineMs: 2000, attempts: 3 };
+  const request = (method = 'GET') => new Request('https://storage.test/x', { method });
+  const silent = (sent: Request): Promise<Response> =>
+    new Promise((_, reject) => {
+      sent.signal.addEventListener('abort', () => {
+        reject(new Error('aborted'));
+      });
+    });
+
+  beforeEach(() => vi.useRealTimers());
+
+  it('asks again after a silent attempt and a 503, and answers the first real answer', async () => {
+    const upstream = vi
+      .fn<(sent: Request) => Promise<Response>>()
+      .mockImplementationOnce(silent)
+      .mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'retry-after': '0' } }))
+      .mockResolvedValueOnce(new Response('ok'));
+    const answer = await outbound('Storage', { fetch: upstream }, limits).fetch(request());
+    expect([answer.status, await answer.text(), upstream.mock.calls.length]).toEqual([200, 'ok', 3]);
+  });
+
+  it('sends a write once, unless its caller says it may run twice', async () => {
+    const upstream = vi.fn(() => Promise.resolve(new Response(null, { status: 503 })));
+    const storage = outbound('Storage', { fetch: upstream }, limits);
+    expect((await storage.fetch(request('POST'))).status).toBe(503);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    await outbound('Storage', { fetch: upstream }, limits, { repeatable: () => true }).fetch(request('POST'));
+    expect(upstream).toHaveBeenCalledTimes(4);
+  });
+
+  it('gives up at the deadline, whatever is left of the attempts', async () => {
+    const upstream = vi.fn(silent);
+    const storage = outbound('Storage', { fetch: upstream }, { ...limits, deadlineMs: 60 });
+    await expect(storage.fetch(request())).rejects.toThrow();
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends with the request it was made for, and does not ask again', async () => {
+    const caller = new AbortController();
+    const upstream = vi.fn(silent);
+    const storage = outbound('Storage', { fetch: upstream }, { attemptMs: 60_000, deadlineMs: 60_000, attempts: 3 });
+    const answer = storage.fetch(new Request('https://storage.test/x', { signal: caller.signal }));
+    caller.abort();
+    await expect(answer).rejects.toThrow('aborted');
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands each attempt to `send`, which may add a header', async () => {
+    const upstream = vi.fn((sent: Request) => Promise.resolve(new Response(sent.headers.get('traceparent'))));
+    const traced = outbound('Storage', { fetch: upstream }, limits, {
+      send: (sent, call) => call(new Request(sent, { headers: { traceparent: 'here' } })),
+    });
+    expect(await (await traced.fetch(request())).text()).toBe('here');
+  });
+});
