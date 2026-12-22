@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -119,51 +118,6 @@ func TestReadsTheDailyRun(t *testing.T) {
 		services.Set(dailyPath, answer)
 		if run := monitor(t).DailyRun(context.Background()); run != nil {
 			t.Errorf("%v: run %v", answer, run)
-		}
-	}
-}
-
-func TestAnOperationCountsOrSaysWhyNot(t *testing.T) {
-	counts := `"checked":2,"confirmed":1,"absent":1,"retried":0,"conflict":0,"unavailable":0,"remaining":1`
-	refuse := func(status int, body string) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(status)
-			_, _ = w.Write([]byte(body))
-		}
-	}
-	services := fakes.Serve(t, map[string]any{})
-	operator, err := newsletter.OpenOperator("operations-token")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const route = "operations /internal/ops/notion/retry"
-	for body, want := range map[string]error{
-		`{"version":1,` + counts + `}`:                                nil,
-		`{"version":2,` + counts + `}`:                                newsletter.ErrInvalidAnswer,
-		`{"version":1}`:                                               newsletter.ErrInvalidAnswer,
-		strings.Replace(`{"version":1,`+counts+`}`, "2", "100001", 1): newsletter.ErrInvalidAnswer,
-		"{": newsletter.ErrUnavailable,
-	} {
-		services.Set(route, body)
-		counted, err := operator.Run(context.Background(), "/internal/ops/notion/retry")
-		if err != want || (want == nil && (counted["checked"] != 2 || len(counted) != len(newsletter.Counters))) {
-			t.Errorf("%s: %v, %v", body, counted, err)
-		}
-	}
-	for want, answer := range map[error]http.HandlerFunc{
-		newsletter.ErrUnauthorized:   refuse(401, `{"error":"unauthorized"}`),
-		newsletter.ErrNotionDisabled: refuse(409, `{"error":"notion_disabled"}`),
-		newsletter.ErrDraining:       refuse(503, `{"error":"deployment_draining"}`),
-		newsletter.ErrUnavailable:    refuse(503, `{"error":"something else"}`),
-	} {
-		services.Set(route, answer)
-		before := len(services.Asked())
-		if _, err := operator.Run(context.Background(), "/internal/ops/notion/retry"); err != want {
-			t.Errorf("%v: %v", want, err)
-		}
-		// The engine may have done it: no answer is a reason to ask again.
-		if asked := len(services.Asked()) - before; asked != 1 {
-			t.Errorf("%v: asked %d times", want, asked)
 		}
 	}
 }

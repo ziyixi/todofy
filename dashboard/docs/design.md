@@ -750,10 +750,9 @@ The apps declare their runtime operations in `app.toml` `[[operations]]` ([servi
 the catalog generates them into `REGISTRY.operations` (`registry-operations.ts`, region `operations`), and `registry-check.ts`
 validates them again with the IDL's own formats (ops.catalog.v1's `Code`, `RunOpInput.via`) and ops-v1's guard bound
 (`OPS_LIMITS.guardMaxAheadSeconds`). Each row names its entry, id, Chinese title and description, method (`run_op`,
-`set_guard`, `home` or `platform_op`), tier, undo, timed bound, target kind, the app's own per-UTC-day limit, the
+`set_guard` or `home`), tier, undo, timed bound, target kind, the app's own per-UTC-day limit, the
 callers it accepts, per-run cost caps and the signals a run causes. Every guarded entry declares `shed`, reached through
-`setGuard` (§5.3); a VPS app's operations go through the deployment daemon's signed method (`platform_op`, §17); the
-others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and its budgets are unchanged.
+`setGuard` (§5.3); the others are ops.catalog.v1 runs. The VPS apps declare none (§17). GetRegistry does not serve them, so the UI and its budgets are unchanged.
 
 | Entry | Operations |
 | --- | --- |
@@ -767,7 +766,6 @@ others are ops.catalog.v1 runs. GetRegistry does not serve them, so the UI and i
 | Recall | `archive_sync_now` (T1, idempotent, once a UTC day); `pause_capture` (T2, expires, 12 h) |
 | Mailsort | `backup_now` (T1, idempotent, once a UTC day); `mode_off`, `mode_live` (T2, manual; `mode_live` `owner_home` only) |
 | Storage | `scan_sizes` (T1, idempotent, once a UTC day); `restore_trash` (T2, manual, target `manifest`, `owner_home` only), over Home's `STORAGE` binding |
-| Newsletter | `newsletter_notion_reconcile` (T1, idempotent); `newsletter_notion_retry` (T2, manual), through the deployment daemon (§17), only on a batch of unknown Notion writes alone |
 | Home | `refresh`, `website_sync` (T1, idempotent); `canary_run` (T1, idempotent, three a UTC day apart from the owner's manual runs, its model spend capped); `usage_window` (T1, expires, 72 h); `backup_verify` (T1, idempotent, once a UTC day); `switch_quota_plan` (T2, manual, `owner_home` only) |
 
 Home's own operations are method `home`, on Home's own entry only (status `self`): its existing code paths, which no
@@ -976,7 +974,7 @@ put back only when its declaration names the status mode that shows it (`effect_
 `sorting_off`). Each status Home reads settles it: one taken after the run ended whose mode is false marks the run
 undone, whether another operation or the owner in the app put it back, so it leaves Home's list and the brief at the
 app's next read; switched off again there, it is the owner's own change. Any other manual run (`mode_live`,
-`restore_trash`, `newsletter_notion_retry`, `switch_quota_plan`) leaves nothing to put back and is never listed.
+`restore_trash`, `switch_quota_plan`) leaves nothing to put back and is never listed.
 
 **The agent's view and the verification.** `/ops`'s ops_item_get lists the item's newest runs (four) with how the queue
 left them and their verdict (`guardrails/verify.ts`): a verification waits for the run to end and for Home to read the
@@ -997,8 +995,7 @@ call leaves, so a lost answer (a timeout, an unreachable app, an unreadable answ
 again, with the same run id and input, only when the app answers that it has no such run (at most three sends; the
 apps' runs are idempotent per run id); a run the app held and no longer knows is `lost`. `RunOpInput.via` is the
 connection's (`agent`, `owner_mcp`, `owner_home`), its `reason` a closed code (`agent_rule`, `owner_approval`,
-`owner_command`, `owner_undo`), never a rule's id. A VPS app's operation is the deployment daemon's (§17): RunOperation
-and GetOperation through Home's signed client, on the same schedule and with the same rules for a lost answer.
+`owner_command`, `owner_undo`), never a rule's id.
 
 ops-v1's guard and Home's own operations are HomeState's code. A shed is the app's override until the run's end, applied
 through the guard's own setGuard path like the owner's OverrideGuard (one the call did not apply is removed again, and
@@ -1107,54 +1104,10 @@ waiting for the app, none while the policy offers a reserved app none. Nothing c
 
 ## 17. VPS operations
 
-The VPS applications have no `Ops` entrypoint Home binds; Newsletter's operations (§12) go through the deployment
-daemon's signed method instead, `platform.ops.v1` ([proto](../../proto/platform/ops/v1/ops_command_service.proto);
-[the daemon's side](../../platform/go/ops/README.md#operations-channel)), which calls the
-engine's own route ([both are off](../../newsletter/docs/archive.md#已停用的两个运维操作)). Only the operation queue (§15)
-calls it, from the Alarm.
-
-**The key.** `worker/src/platform-ops-key.ts`: HomeState makes an Ed25519 pair with WebCrypto on first use (the owner's
-first read of its public key, or the first signed request) and keeps it in one row of `platform_ops_key`. The private
-key never leaves the object: the backup leaves the table out and a restore never fills it (schema version 4,
-[backup](backup.md)), nothing serves or logs it, and the owner API answers the public part only: GetPlatformOpsKey
-(`GET /api/v1/platformOpsKey`: the key id, `home_` and 12 hex digits of the public key's SHA-256, the raw public key in
-unpadded base64url and when it was made). Home's own page (应用 › 个人控制台) shows them under VPS 运维签名, whose button
-copies the key as the one JSON entry the daemon's installed keys take. A new key in place of this one
-(RotatePlatformOpsKey, the section's 更换密钥) is an action only Home takes, with a passkey proof for exactly the stored
-key (purpose `rotate_platform_ops_key` with its `key_id`, §18): the proof is spent and the row replaced in one
-transaction, after the new pair is made, so a page that showed an older key replaces nothing; a repeated `request_id`
-answers the key the first request made. The old key signs nothing more, and the daemon refuses Home
-(`signature_invalid`) until the owner installs the new public key and removes the old one.
-
-**The client.** `worker/src/platform-ops-client.ts` sends a request only for an operation the registry declares with
-`platform_op`, and only with all of the channel's settings: `PLATFORM_OPS_ORIGIN` (the runtime host, written by
-tools/cloud-config), the operations bearer `PLATFORM_OPS_TOKEN` and Home's service token for the operations path's
-Access application (`PLATFORM_OPS_ACCESS_CLIENT_ID`, `PLATFORM_OPS_ACCESS_CLIENT_SECRET`), optional manual Worker
-secrets; without them every run ends `not_configured` and nothing is sent. RunOperation carries the operation's id,
-empty parameters (no target, until or verdict: the engine settles each write by its sync key), the run's id without
-`op-` as its nonce, an expiry five minutes ahead in whole seconds, the key id and the Ed25519 signature of those fields
-in canonical JSON (sorted keys, no whitespace); the body is checked with the IDL's rules first, so the daemon's codec
-never rewrites it. The daemon's operation id is the nonce: GetOperation reads it back, and a send again (signed afresh,
-the same nonce) after a lost answer is the same operation, refused `nonce_reused` if the first one landed. Its state,
-code and counts are the run's receipt in the ledger. A call has a 10 s deadline, an 8 KiB answer bound and never
-follows a redirect; the daemon's refusals are closed codes (`unauthorized`, `signature_invalid`, `request_expired`,
-`nonce_reused`, `not_found`), the edge's page or login redirect `access_denied`, anything else `unavailable`.
-
-**What may run.** The read-back (`newsletter_notion_reconcile`, T1) runs under a policy rule like any T1 operation, the
-forced retry (`newsletter_notion_retry`, T2) only once the owner approved its proposal. Unknown delivery, packet and
-workflow-attempt outcomes are never handled automatically, so a rule that names either operation (to run, to propose or
-in its plan) applies only to an item that proves it holds unknown Notion writes alone: Fleet's
-`newsletter_side_effect_unknown` with `notion` above 0 and `delivery` 0 (`worker/src/ops-policy.ts`
-`NOTION_REPLICA_OPS`). Newsletter writes nothing to Notion since 2026-12-09 and Fleet no longer reports `notion`, so
-no item does and neither operation is offered. Any other item, one with a delivery or packet among it or one an older Fleet does not classify,
-matches the policy's next rule or none, and so reaches the owner; an owner's question never offers them.
-
-**Bounds.** Each request is one of the Alarm's four calls (§15); a tick makes none. Tests: `platform-ops-key.test.ts`
-(RFC 8032's first vector, known signatures of the daemon's canonical bytes by a synthetic key), `platform-ops-client.test.ts`
-and `op-queue.test.ts` against a fake daemon (`test/platform-daemon.ts`, the daemon's checks), `guardrails.test.ts`
-(both operations through the guardrails, the queue and the fake daemon, in `guardrails-owner-cases.ts`) and the
-workerd suite (a run signed by workerd's own WebCrypto and checked by the fake daemon). No test reaches a real daemon,
-Access application or Notion.
+Home starts no operation of a VPS application. Their work is Kubernetes' (a CronJob runs a job again, a Deployment
+restarts a program), and none of them has an `Ops` entrypoint Home could bind. Newsletter's two Notion operations went
+through a signed method of the platform service until its Notion copy was retired; the channel left with them
+([proto's retired messages](../../proto/README.md)), and HomeState drops the table that held its signing key.
 
 ## 18. Passkeys
 
@@ -1193,7 +1146,6 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
   | `switch`: setting a switch to a value | `setting`, `value` |
   | `clear_incident`: clearing one of the guardrails' incidents | `incident` |
   | `remove_passkey`: removing a passkey | `passkey` |
-  | `rotate_platform_ops_key`: replacing the VPS operations signing key (§17) | `key_id`, the key in place |
   | `register_passkey`: registering another passkey | none |
   | `quota_plan`: switching the active quota plan (§19) | `value`, the plan |
   | `guard_clear`: clearing an app's shed (OverrideGuard, level `normal`) | `app` |
@@ -1202,16 +1154,16 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
 
   StartPasskeyAssertion issues a challenge only for a purpose its action can take now: HomeState asks the guardrails
   (an option the owner may approve with that purpose, a switch going up with no incident holding it, an open incident,
-  an undoable change in effect, an item whose close or shelve takes a proof), the guard (an app whose status was seen
-  with the capability) and the signing key (the key in place), and the passkeys judge their own (a registration in the
-  window that takes a proof; a removal of a registered passkey, never the only one). Otherwise it answers
-  `purpose_closed`, or `last_passkey`, and no proof waits for an action that could not take it.
+  an undoable change in effect, an item whose close or shelve takes a proof) and the guard (an app whose status was seen
+  with the capability), and the passkeys judge their own (a registration in the window that takes a proof; a removal of
+  a registered passkey, never the only one). Otherwise it answers `purpose_closed`, or `last_passkey`, and no proof
+  waits for an action that could not take it.
 
   VerifyPasskeyAssertion spends the challenge on the first answer that names it, a refused one included, checks the
   signature with the registered key and records the sign count, then answers a proof: 32 random bytes, valid once for
   2 minutes. HomeState keeps challenges and proofs only as hashes.
-- **The proof's consumer** is the action the purpose names (the guardrails on Home's pages, §19; the VPS signing key,
-  §17). It hashes the proof before its transaction (`hashProof`) and, inside it, calls
+- **The proof's consumer** is the action the purpose names (the guardrails on Home's pages, §19). It hashes the proof
+  before its transaction (`hashProof`) and, inside it, calls
   `consumeProof(hash, purpose, now)` with the purpose built from what the action acts on, never from the proof; the
   answer is `ok` or `proof_unknown`, `proof_expired`, `proof_used` or `purpose_mismatch`, and the first check spends the
   proof, a mismatched one too. A proof of a passkey removed since is unknown.
@@ -1286,7 +1238,7 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   failure or a Worker's error rate; on Home's own page its own conditions, the strip's items of the source
   `dashboard`); 用量 (today's requests, errors and CPU of its Workers, and its storage resources); 历史事项 (its items
   in any state, newest first, as 事项's lines); 备份; and what the registry says about it (with Access and the flows it takes
-  part in). Home's own page adds the passkeys and the VPS signing key, the 网站同步 page the website sync.
+  part in). Home's own page adds the passkeys, the 网站同步 page the website sync.
 - **流程** (`#/flows`): every flow on one map, by group, a line a flow and a card a stage with its own fact and how it
   stands (部分接入 only in place of 正常, when Home sees fewer than half of its stages); beside it how long ago each flow
   last went through, how long the canary took and which stages were busiest today. A stage or a flow opens one window

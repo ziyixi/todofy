@@ -212,8 +212,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(keyed[("model-router", "restore_drill")], ("model-router", "restore_drill_age_hours"))
         self.assertEqual(keyed[("storage", "restore_drill")], ("storage", "drill_storage_age_hours"))
         # A VPS backup job's evidence is Storage's, under the name Storage keeps that job's copy by (the platform
-        # backup's `vps`, the KV store's `kv`), for each app it backs up, under the app's status entry or first entry.
-        for source, name in (("newsletter", "vps"), ("platform-runtime", "vps"), ("kv-store", "kv")):
+        # backup's `vps`, the KV store's `kv`), for the app it backs up, under the app's status entry or first entry.
+        for source, name in (("newsletter", "vps"), ("kv-store", "kv")):
             self.assertEqual(keyed[(source, "backup")], ("storage", f"{name}_backup_age_hours"))
             self.assertEqual(keyed[(source, "second_copy")], ("storage", f"{name}_copy_age_hours"))
             self.assertEqual(keyed[(source, "restore_drill")], ("storage", f"drill_{name}_age_hours"))
@@ -827,36 +827,14 @@ guard = false
             with self.subTest(change=change), self.assertRaises(catalog.CatalogError):
                 self.vps(change=change)
 
-    def test_a_vps_apps_operations_go_through_the_deployment_daemon(self):
-        """A VPS app whose status Fleet provides declares the daemon's operations (`platform_op`), with nothing the
-        daemon takes no part in, and names its own test as an operation run does; any other entry never declares one."""
-        daemon = self.OPERATION.replace('method = "run_op"', 'method = "platform_op"')
-        test = 'operations_test = "newsletter/tests/test_op_catalog_declared.py"\n'
-        loaded = self.vps(daemon, test)
-        self.assertEqual(
-            [(op["entry"], op["id"], op["method"]) for op in loaded.operations],
-            [("newsletter", "sync_now", "platform_op")],
-        )
-        self.assertEqual(
-            self.vps(daemon.replace('tier = "T1"', 'tier = "T2"').replace('"idempotent"', '"manual"'), test).operations[
-                0
-            ]["tier"],
-            "T2",
-        )
-        with self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
-            self.vps(daemon)
-        for change in ('target = "folder"\n', "per_utc_day = 1\n", 'via = ["agent", "owner_home"]\n'):
-            with self.subTest(change=change), self.assertRaisesRegex(catalog.CatalogError, "daemon parameters"):
-                self.vps(daemon + change, test)
-        with self.assertRaisesRegex(catalog.CatalogError, "daemon parameters"):
-            self.vps(daemon.replace('undo = "idempotent"', 'undo = "expires"\nuntil_max_hours = 4'), test)
-        # An entry without Fleet's status: one Home will bind, or Home's own.
-        for status in (NONE, 'type = "self"'):
-            with self.subTest(status=status), self.assertRaisesRegex(catalog.CatalogError, "VPS entry"):
-                catalog.load_catalog(self.operations_fixture(daemon, status=status))
-        # And a run over an Ops binding never on Fleet's view of a VPS app.
+    def test_a_vps_app_declares_no_operation(self):
+        """Home has no command path to the VPS: an operation run needs an Ops binding, which Fleet's view of a VPS app
+        is not, and no other method reaches one."""
+        test = 'operations_test = "newsletter/tests/test_ops_catalog.py"\n'
         with self.assertRaisesRegex(catalog.CatalogError, "Ops entry"):
             self.vps(self.OPERATION, test)
+        with self.assertRaises(catalog.CatalogError):
+            self.vps(self.OPERATION.replace('method = "run_op"', 'method = "platform_op"'), test)
 
     def test_duplicate_configs_entry_positions_and_names_are_refused(self):
         root = self.fixture()
@@ -1132,12 +1110,6 @@ guard = false
                     source = (catalog.REPO / loaded.apps["dashboard"]["operations_test"]).read_text(encoding="utf-8")
                     self.assertIn("app.toml", source)
                     self.assertIn("HOME_OPERATIONS", source)
-                elif op["method"] == "platform_op":
-                    # The deployment daemon's: the engine's test compares the manifest with the routes the daemon calls.
-                    self.assertEqual(op["entry"], "newsletter")
-                    source = (catalog.REPO / loaded.apps["newsletter"]["operations_test"]).read_text(encoding="utf-8")
-                    self.assertIn("app.toml", source)
-                    self.assertIn("ops_api.OPERATIONS", source)
                 else:
                     # An entry's id need not be its app's directory (website's notion-publish).
                     app = next(

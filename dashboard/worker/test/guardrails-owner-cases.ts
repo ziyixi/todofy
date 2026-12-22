@@ -1,13 +1,11 @@
 /**
- * The guardrails tests of the owner on Home, Newsletter's Notion operations and the owner's commands. guardrails.test.ts
- * registers them, so its check that the guardrails answered every refusal code counts their answers too.
+ * The guardrails tests of the owner on Home and the owner's commands. guardrails.test.ts registers them, so its check
+ * that the guardrails answered every refusal code counts their answers too.
  */
 import { describe, expect, it } from 'vitest';
 import { cappedUntil, parseCommand } from '../src/guardrails/command.ts';
 import type { Item } from '../src/items/schema.ts';
 import type { PasskeyPurpose } from '../src/passkeys.ts';
-import { platformOps } from '../src/platform-ops-client.ts';
-import { PlatformOpsKey } from '../src/platform-ops-key.ts';
 import {
   audit,
   checkIn,
@@ -20,11 +18,9 @@ import {
   ROUND,
   setSwitches,
   switches,
-  TEST_REGISTRY,
   type Harness,
 } from './guardrails-fixture.ts';
 import { at, listAt, type JsonObject } from './ops-policy-fixture.ts';
-import { CONFIG, FakeDaemon } from './platform-daemon.ts';
 import {
   approval,
   approve,
@@ -38,9 +34,7 @@ import {
   homeOnly,
   homeShed,
   pause,
-  planOf,
   policyOf,
-  queueOf,
   queueStep,
   raise,
   raised,
@@ -55,7 +49,7 @@ import {
   turn,
 } from './guardrails-steps.ts';
 
-/** The owner on Home, Newsletter's Notion operations and the owner's commands. */
+/** The owner on Home and the owner's commands. */
 export function ownerCases(): void {
   // ---- 4.2 #7: the owner on Home --------------------------------------------------------------------------------
 
@@ -260,145 +254,6 @@ export function ownerCases(): void {
       expect(code(await undo(2, 'op-home-made'))).toBe('change_not_found');
       expect(code(await undo(3, 'not a change'))).toBe('invalid_input');
       expect(code(await undo(4, 'op-home-made', undefined, 'ops_owner'))).toBe('connection_not_allowed');
-    });
-  });
-
-  // ---- DESIGN 4.1: Newsletter's two Notion operations --------------------------------------------------------
-
-  describe("Newsletter's Notion operations", () => {
-    const SIGNAL = 'newsletter_side_effect_unknown';
-    /** Unknown Notion writes alone, as Fleet reports them; one that has a delivery among them; one an older Fleet sent. */
-    const NOTION_ONLY = { count: 3, delivery: 0, notion: 3 };
-    const WITH_DELIVERY = { count: 3, delivery: 1, notion: 2 };
-    const UNCLASSIFIED = { count: 3 };
-    /** The synthetic policy with both operations and, for the item, the read-back (or the retry's proposal) before the owner's rule. */
-    const notionPolicy =
-      (proposal: boolean) =>
-      (value: JsonObject): void => {
-        listAt(value, 'ops').push(
-          {
-            agent_per_day: 5,
-            app: 'newsletter',
-            effects: [],
-            op: 'newsletter_notion_reconcile',
-            tier: 'T1',
-            undo: 'idempotent',
-          },
-          {
-            agent_per_day: 4,
-            app: 'newsletter',
-            effects: [],
-            op: 'newsletter_notion_retry',
-            tier: 'T2',
-            undo: 'manual',
-          },
-        );
-        const disposition = proposal
-          ? {
-              hint: 'Synthetic: retry the replica writes.',
-              kind: 't2_proposal',
-              max_attempts: 3,
-              op: 'newsletter_notion_retry',
-            }
-          : {
-              kind: 't1_op',
-              max_attempts: 3,
-              op: 'newsletter_notion_reconcile',
-              then: { hint: 'Synthetic: read the replica.', plan: 'code_change' },
-              verify: { expect: 'cleared' },
-            };
-        listAt(value, 'rules').push(
-          {
-            app: 'newsletter',
-            disposition,
-            id: 'R-newsletter-41',
-            security: false,
-            signals: [SIGNAL],
-            source: 'newsletter',
-          },
-          {
-            app: 'newsletter',
-            disposition: { hint: 'Synthetic: the owner checks the records.', kind: 'needs_owner', plan: 'owner_only' },
-            id: 'R-newsletter-42',
-            security: false,
-            signals: [SIGNAL],
-            source: 'newsletter',
-          },
-        );
-      };
-
-    /** One step of the operation queue on `h`'s ledger through Home's real signed client to a fake daemon holding the key. */
-    async function daemonOf(h: Harness): Promise<{ daemon: FakeDaemon; step: (now: number) => Promise<void> }> {
-      let clock = ROUND;
-      const daemon = new FakeDaemon(() => clock);
-      const key = new PlatformOpsKey(h.store.storage);
-      const made = await key.current(ROUND);
-      await daemon.install(made.key_id, made.public_key);
-      const platform = platformOps({ config: CONFIG, signer: key, registry: TEST_REGISTRY, fetcher: daemon.fetch });
-      const queue = queueOf(h, { platform });
-      return {
-        daemon,
-        step: async (now) => {
-          clock = now;
-          await queue.step(now);
-        },
-      };
-    }
-
-    it('runs the read-back only on a batch of Notion writes alone, with no parameter, signed to the daemon', async () => {
-      const h = await ready(notionPolicy(false));
-      const lease = await checkIn(h);
-      const notion = newItem(h, SIGNAL, { app: 'newsletter', metrics: NOTION_ONLY });
-      const readBack = { rule: 'R-newsletter-41', op: 'newsletter_notion_reconcile' };
-      expect(await run(h, lease, notion, readBack)).toMatchObject({ ok: true, kind: 'run' });
-      // No verdict, target or until: the engine settles each write by its sync key.
-      expect(h.readRows('SELECT app, op, tier, target, until, params, state FROM ops_runs')).toEqual([
-        {
-          app: 'newsletter',
-          op: 'newsletter_notion_reconcile',
-          tier: 'T1',
-          target: null,
-          until: null,
-          params: '{}',
-          state: 'queued',
-        },
-      ]);
-      const { daemon, step } = await daemonOf(h);
-      await step(ROUND + 2 * MINUTE);
-      expect(daemon.runs()).toMatchObject([{ op_id: 'newsletter_notion_reconcile', params: {} }]);
-      expect(daemon.operations.size).toBe(1);
-      // A batch with a delivery among it, or one that does not say, matches the owner's rule instead: no operation runs.
-      for (const [object, metrics] of [
-        ['with-delivery', WITH_DELIVERY],
-        ['unclassified', UNCLASSIFIED],
-      ] as const) {
-        const other = newItem(h, SIGNAL, { app: 'newsletter', object, metrics });
-        for (const rule of ['R-newsletter-41', 'R-newsletter-42'])
-          expect(code(await run(h, lease, other, { ...readBack, rule })), object).toBe('rule_mismatch');
-      }
-      expect(runIds(h)).toHaveLength(1);
-    });
-
-    it('runs the forced retry only once the owner approved its proposal, and never on a batch with a delivery', async () => {
-      const h = await ready(notionPolicy(true));
-      const lease = await checkIn(h);
-      const notion = newItem(h, SIGNAL, { app: 'newsletter', metrics: NOTION_ONLY });
-      const option = { type: 'runtime_op', op: 'newsletter_notion_retry', target: 'newsletter', params: {} };
-      const retry = { rule: 'R-newsletter-41', op: 'newsletter_notion_retry', plan: draft(option, [{}]) };
-      expect(await run(h, lease, notion, retry)).toMatchObject({ ok: true, kind: 'proposal' });
-      const { daemon, step } = await daemonOf(h);
-      await step(ROUND + 2 * MINUTE);
-      expect(daemon.received).toEqual([]);
-      const other = newItem(h, SIGNAL, { app: 'newsletter', object: 'with-delivery', metrics: WITH_DELIVERY });
-      expect(code(await run(h, lease, other, retry))).toBe('rule_mismatch');
-      await end(h, lease, ROUND + 3 * MINUTE);
-      expect(planOf(fresh(h, notion.number)).recommendation).toMatchObject(option);
-      expect(code(await approve(h, notion, 1))).toBe('ok');
-      expect(h.readRows("SELECT via, op, tier, params, state FROM ops_runs WHERE kind = 'run'")).toEqual([
-        { via: 'ops_owner', op: 'newsletter_notion_retry', tier: 'T2', params: '{}', state: 'queued' },
-      ]);
-      await step(ROUND + HOUR + MINUTE);
-      expect(daemon.runs()).toMatchObject([{ op_id: 'newsletter_notion_retry', params: {} }]);
     });
   });
 

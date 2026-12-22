@@ -1,5 +1,7 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { MailEvent_State } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
+import { isShort, type Span } from '@ziyixi/ui-charts';
 import { useRef } from 'react';
 import { todofy } from './client';
 import { iso, mailEventName, type MailEvent } from './types';
@@ -13,6 +15,7 @@ export const keys = {
   events: ['events'] as const,
   eventList: (filter: string) => ['events', 'list', filter] as const,
   eventDays: (timeZone: string) => ['events', 'days', timeZone] as const,
+  eventHours: (span: Span | null) => ['events', 'hours', span] as const,
   event: (id: string) => ['event', id] as const,
   legacyText: (name: string) => ['legacy-text', name] as const,
   reports: ['reports'] as const,
@@ -47,6 +50,21 @@ export function useEventDays() {
   return useQuery({
     queryKey: keys.eventDays(timeZone),
     queryFn: () => todofy.summarizeMailEvents({ timeZone }),
+    staleTime: 60_000,
+  });
+}
+
+/** How many events each hour of a short stretch received, by how they stand now. */
+export function useEventHours(span: Span | null) {
+  return useQuery({
+    queryKey: keys.eventHours(span),
+    queryFn: isShort(span)
+      ? () =>
+          todofy.summarizeMailEvents({
+            hoursStartTime: timestampFromMs(span[0]),
+            hoursEndTime: timestampFromMs(span[1]),
+          })
+      : skipToken,
     staleTime: 60_000,
   });
 }

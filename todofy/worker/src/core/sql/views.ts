@@ -83,6 +83,16 @@ export const EVENT_DAYS: Query = {
   sortAllowed: true,
 };
 
+/** The events of a short stretch by hour, counted from its start, and by state. */
+export const EVENT_HOURS: Query = {
+  sql:
+    'SELECT CAST((created_at - ?) / 3600 AS INTEGER) AS hour, state, count(*) AS n FROM mail_events' +
+    ` WHERE source_id = ? AND created_at >= ? AND created_at < ? AND ${REAL_MAIL}` +
+    ' GROUP BY hour, state ORDER BY hour',
+  indexName: 'mail_events_recent',
+  sortAllowed: true,
+};
+
 export const TIMELINE: Query = {
   sql: 'SELECT at, from_state, to_state, error_code, actor FROM event_transitions WHERE event_id = ? ORDER BY at, id LIMIT ?',
   indexName: 'event_transitions_event',

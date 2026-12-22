@@ -4,7 +4,10 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { create } from '@ziyixi/proto/protobuf';
 import { DeliveryAttemptSchema } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
-import { ListDeliveriesResponseSchema } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
+import {
+  ListDeliveriesResponseSchema,
+  SummarizeDeliveriesResponseSchema,
+} from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { timestamp } from '../api/client';
 import { installFakeServer } from '../test/fakeServer';
 import { delivery, renderAt } from '../test/fixtures';
@@ -71,6 +74,24 @@ it('reads the last thirty days, narrows them to a state, and says what became of
     ),
   );
   expect(fake.callsOf('listDeliveries')[0]?.['filter']).toMatch(/^create_time >= /);
+});
+
+it('has the hours of a short stretch counted for it, whatever state the list is narrowed to', async () => {
+  const fake = installFakeServer();
+  fake.answer.summarizeDeliveries = ({ hoursStartTime }) =>
+    create(SummarizeDeliveriesResponseSchema, {
+      hours: hoursStartTime === undefined ? [] : [{ startTime: hoursStartTime, deliveredCount: 120, waitingCount: 3 }],
+    });
+  renderAt(<DeliveriesPage />, '/deliveries?status=failed&range=2026-11-01T01_2026-11-01T04');
+  await waitFor(() => expect(screen.getByText('这段时间').textContent).toBe('这段时间 123 次'));
+  expect(screen.getAllByText('还在等').map(({ textContent }) => textContent)).toContain('还在等 3 次');
+  expect(fake.callsOf('summarizeDeliveries')).toContainEqual(
+    expect.objectContaining({
+      filter: '',
+      hoursStartTime: timestamp('2026-11-01T08:00:00Z'),
+      hoursEndTime: timestamp('2026-11-01T13:00:00Z'),
+    }),
+  );
 });
 
 it('names a line by its target and letter, and keeps the opaque id for the window it opens', async () => {

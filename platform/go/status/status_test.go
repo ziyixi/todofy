@@ -165,7 +165,7 @@ func states(workload fakes.Object) [4]any {
 func TestEveryApplicationRunsWhatWasReleased(t *testing.T) {
 	node := healthy(t)
 	code, answer := node.get(t, "/api/v1/nodeStatus")
-	if code != http.StatusOK || answer["state"] != "ready" || answer["node_key"] != "vps" || answer["ops_channel"] != nil {
+	if code != http.StatusOK || answer["state"] != "ready" || answer["node_key"] != "vps" {
 		t.Errorf("%d %v", code, answer)
 	}
 	want := map[string][4]any{
@@ -377,18 +377,6 @@ func TestRefusesWhatItDoesNotKnow(t *testing.T) {
 	}
 	if asked := node.Asked(); len(asked) != 0 {
 		t.Errorf("observed for a refused request: %v", asked)
-	}
-}
-
-func TestSaysThatTheOperationsChannelIsOff(t *testing.T) {
-	node := healthy(t)
-	node.service.OpsChannelInvalid()
-	if _, answer := node.get(t, "/api/v1/nodeStatus"); answer["ops_channel"] != "invalid" {
-		t.Errorf("answer %v", answer)
-	}
-	if code, answer := node.get(t, "/healthz"); code != http.StatusOK || answer["service"] != itself || answer["source_sha"] != sha ||
-		answer["release_request_id"] != requestID {
-		t.Errorf("health %d %v", code, answer)
 	}
 }
 

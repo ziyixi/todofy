@@ -160,6 +160,14 @@ message MessageDay {
   int32 message_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
+// The messages received in one hour.
+message MessageHour {
+  // When the hour begins.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many.
+  int32 message_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // A mailbox of a parsed address header.
 message Address {
   // The address, as the header gave it.

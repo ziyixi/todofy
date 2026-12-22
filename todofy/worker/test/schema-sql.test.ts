@@ -257,6 +257,23 @@ describe('migrations and query plans', () => {
     expect(days('+0 seconds', 86_400)).toMatchObject([{ day: '1970-01-02', n: 1 }]);
   });
 
+  it('counts the hours from the start of the stretch, by state', () => {
+    const start = 86_400 + 1800;
+    for (const [id, state, at] of [
+      ['before', 'complete', start - 1],
+      ['first', 'complete', start],
+      ['same', 'pending', start + 3599],
+      ['next', 'complete', start + 3600],
+      ['after', 'complete', start + 7200],
+    ] as const)
+      insertEvent(db, id, state, { created_at: at });
+    expect(db.prepare(viewsSql.EVENT_HOURS.sql).all(start, SOURCE, start, start + 7200)).toEqual([
+      { hour: 0, state: 'complete', n: 1 },
+      { hour: 0, state: 'pending', n: 1 },
+      { hour: 1, state: 'complete', n: 1 },
+    ]);
+  });
+
   it("names a listed letter by its summary, and by the mail's own subject before there is one", () => {
     insertEvent(db, 'raw', 'pending', { created_at: 1, payload: '{"message":{"subject":"The letter itself"}}' });
     const row = db.prepare(viewsSql.RECENT_PAGE.sql).get(SOURCE, 2 ** 52, '', -1, 10);

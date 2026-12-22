@@ -30,8 +30,6 @@ const (
 // Service holds one observation for a while, so that many readers cost the cluster one.
 type Service struct {
 	reader *reader
-	// opsChannel is "invalid" when the operations settings were refused (NodeStatus.ops_channel).
-	opsChannel *string
 
 	lock  sync.Mutex
 	value *runtime.NodeStatus
@@ -59,12 +57,6 @@ func Open() (*Service, error) {
 	return &Service{reader: &reader{config: config, cluster: cluster, applications: applications, now: time.Now}}, nil
 }
 
-// OpsChannelInvalid makes the node's status say that the operations channel is off because its settings were refused.
-func (s *Service) OpsChannelInvalid() {
-	invalid := "invalid"
-	s.opsChannel = &invalid
-}
-
 // Mux serves the runtime API. Only the cluster network and Cloudflare Access reach it.
 func (s *Service) Mux() *goservice.Mux {
 	mux := goservice.NewMux(goservice.Options{
@@ -86,7 +78,6 @@ func (s *Service) observed(ctx context.Context) *runtime.NodeStatus {
 	defer s.lock.Unlock()
 	if s.value == nil || time.Since(s.read) >= freshness {
 		s.value = s.reader.collect(context.WithoutCancel(ctx))
-		s.value.OpsChannel = s.opsChannel
 		s.read = time.Now()
 	}
 	return s.value

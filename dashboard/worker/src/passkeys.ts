@@ -76,7 +76,6 @@ const REGISTER_PROVED = '["register","proof"]';
 const PASSKEY_NAME = /^passkeys\/([A-Za-z0-9_-]{2,340})$/;
 const FINGERPRINT = /^[0-9a-f]{16,64}$/; // as items/schema.ts checks a plan option's
 const PROOF = /^[A-Za-z0-9_-]{43}$/;
-const PLATFORM_OPS_KEY_ID = /^home_[0-9a-f]{12}$/; // as platform-ops-key.ts keyIdOf makes one
 
 export const PASSKEY_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS passkeys (
@@ -121,8 +120,6 @@ export type PasskeyPurpose =
   | { readonly kind: 'clear_incident'; readonly incident: string }
   /** The removal of a passkey (`passkeys/<credential ID>`). */
   | { readonly kind: 'remove_passkey'; readonly passkey: string }
-  /** A new VPS operations signing key in place of the one with this id (platform-ops-key.ts). */
-  | { readonly kind: 'rotate_platform_ops_key'; readonly key_id: string }
   /** Another passkey's registration (StartPasskeyRegistration). */
   | { readonly kind: 'register_passkey' }
   /** A switch of the active quota plan to `value` (`free`, `paid`). */
@@ -163,7 +160,7 @@ export type PasskeyOutcome<T extends object> =
 
 /**
  * The check of the owner's passkey by an action on Home that needs it (guardrails/gate.ts: Home's approvals, a switch
- * raised, an incident cleared; platform-ops-key.ts: a new VPS signing key): it takes the proof from its request, hashes
+ * raised, an incident cleared): it takes the proof from its request, hashes
  * it before its transaction (hashProof: WebCrypto is asynchronous) and,
  * inside the transaction, calls consumeProof with the purpose built from what the action acts on, never from the proof.
  * `ok`, or a ProofRefusal it answers as its own refusal. A proof is spent by its first check, a mismatched one too.
@@ -334,7 +331,6 @@ const PURPOSE_FIELDS: Readonly<Record<PasskeyPurpose['kind'], readonly (readonly
   ],
   clear_incident: [['incident', isCode]],
   remove_passkey: [['passkey', matches(PASSKEY_NAME)]],
-  rotate_platform_ops_key: [['key_id', matches(PLATFORM_OPS_KEY_ID)]],
   register_passkey: [],
   quota_plan: [['value', isCode]],
   guard_clear: [['app', isSource]],

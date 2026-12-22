@@ -63,7 +63,6 @@ PYTHON_PACKAGES = {
     "todofy.ui.v1": True,
     "todofy.mail.v1": True,
     "platform.runtime.v1": True,
-    "platform.ops.v1": True,
     "fleet.telemetry.v1": True,
     "common.errors.v1": True,
     "newsletter.ui.v1": True,

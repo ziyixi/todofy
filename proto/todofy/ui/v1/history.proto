@@ -12,6 +12,7 @@ package todofy.ui.v1;
 
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
 import "todofy/ui/v1/status.proto";
 
 option java_multiple_files = true;
@@ -66,4 +67,16 @@ message MailEventDay {
   int32 ignored_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Those among all of them that need the owner (MailEvent.attention).
   int32 attention_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The mail events received in one hour, by the state they are in now.
+message MailEventHour {
+  // When the hour begins.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The unfinished ones, failed_summary among them.
+  ActiveCounts active_counts = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // complete.
+  int32 complete_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // ignored.
+  int32 ignored_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

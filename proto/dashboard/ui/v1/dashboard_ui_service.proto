@@ -48,7 +48,7 @@
 // not redeploy the other apps.
 //
 // (-- api-linter: core::0142::time-field-type=disabled
-//     aip.dev/not-precedent: timestamps are strings, as in the views (AppBackup, PlatformOpsKey). --)
+//     aip.dev/not-precedent: timestamps are strings, as in the views (AppBackup). --)
 // (-- api-linter: core::0142::time-field-names=disabled
 //     aip.dev/not-precedent: the views' names (status_at, created_at). --)
 // (-- api-linter: core::0140::prepositions=disabled
@@ -97,16 +97,6 @@ option (common.wire.v1.formats) = {
   name: "Timestamp"
   pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z"
   description: "RFC 3339 UTC with Z, optional milliseconds."
-};
-option (common.wire.v1.formats) = {
-  name: "PlatformOpsKeyId"
-  pattern: "home_[0-9a-f]{12}"
-  description: "The id of Home's operations signing key: home_ and the first 12 hex digits of its public key's SHA-256."
-};
-option (common.wire.v1.formats) = {
-  name: "Ed25519PublicKey"
-  pattern: "[A-Za-z0-9_-]{43}"
-  description: "A raw 32-byte Ed25519 public key in unpadded base64url (RFC 4648 section 5)."
 };
 option (common.wire.v1.formats) = {
   name: "Day"
@@ -391,32 +381,6 @@ service DashboardUiService {
     option (google.api.method_signature) = "name,plan";
   }
 
-  // The key Home signs the deployment daemon's operations method with (AIP-131, a singleton; platform.ops.v1,
-  // dashboard/docs/design.md "VPS operations"): its id and raw public key, for the owner to install on the VPS.
-  // The first read makes the key; its private part never leaves HomeState, and no backup holds it.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetPlatformOpsKey(GetPlatformOpsKeyRequest) returns (PlatformOpsKey) {
-    option (google.api.http) = {get: "/api/v1/{name=platformOpsKey}"};
-    option (google.api.method_signature) = "name";
-  }
-
-  // Makes a new key in place of the current one (AIP-136): an action only Home takes, with a proof of the owner's
-  // passkey for replacing exactly that key (purpose `rotate_platform_ops_key` with its `key_id`; PASSKEY_REQUIRED
-  // otherwise, with ErrorInfo's metadata `code`). The old key signs nothing more: the daemon refuses Home's requests
-  // until the owner installs the new public key on the VPS. Takes a `request_id`.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a state method of the singleton answers the singleton. --)
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc RotatePlatformOpsKey(RotatePlatformOpsKeyRequest) returns (PlatformOpsKey) {
-    option (google.api.http) = {
-      post: "/api/v1/{name=platformOpsKey}:rotate"
-      body: "*"
-    };
-    option (google.api.method_signature) = "name";
-  }
-
   // The owner's passkeys (AIP-131, a singleton; dashboard/docs/design.md "Passkeys"): the registered ones and the
   // registration window. A passkey is what Home-only actions take instead of a plain Access login. The ceremonies
   // below take no `request_id`: each answers a single-use challenge, so a repeated answer is refused
@@ -678,35 +642,6 @@ service DashboardUiService {
   }
 }
 
-// The key Home signs platform.ops.v1 requests with (dashboard/docs/design.md "VPS operations"), a singleton
-// (AIP-156): its public part only. The owner installs `public_key` under `key_id` among the daemon's keys.
-message PlatformOpsKey {
-  option (google.api.resource) = {
-    type: "home.ziyixi.science/PlatformOpsKey"
-    pattern: "platformOpsKey"
-    singular: "platformOpsKey"
-    plural: "platformOpsKeys"
-  };
-
-  // Always `platformOpsKey`.
-  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The key's id, which every signed request names.
-  string key_id = 2 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).format = "PlatformOpsKeyId"
-  ];
-  // The raw Ed25519 public key.
-  string public_key = 3 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).format = "Ed25519PublicKey"
-  ];
-  // When HomeState made the key.
-  string created_at = 4 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-}
-
 // Every backup Home can see, a singleton (AIP-156): one entry for Home's own and one for each registry entry whose
 // ops-v1 status Home reads, in the registry's order. Codes and times only; what an app does not report is null.
 message BackupOverview {
@@ -873,34 +808,6 @@ message GetRequestWorkRequest {
   ];
   // When the request started; one older than two weeks is found only with it.
   google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];
-}
-
-// Input of GetPlatformOpsKey.
-message GetPlatformOpsKeyRequest {
-  // `platformOpsKey`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/PlatformOpsKey"
-  ];
-}
-
-// Input of RotatePlatformOpsKey.
-message RotatePlatformOpsKeyRequest {
-  // `platformOpsKey`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/PlatformOpsKey"
-  ];
-  // A passkey proof for replacing exactly the current key; a proof for a key replaced since replaces nothing.
-  optional string proof = 2 [
-    (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field).format = "PasskeySecret"
-  ];
-  // The idempotency key (AIP-155); required here: a repeated request answers the key the first one made.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
 }
 
 // Input of RequestWebsiteSync; one UUID per owner action, retained across transport retries.
@@ -1206,6 +1113,10 @@ message Passkey {
 // union (a common.wire.v1 discriminator): //proto:check's type check relates every package's wire types to JSON, and
 // a union here multiplied its cost.
 message PasskeyPurpose {
+  // The id of the retired VPS operations signing key.
+  reserved 9;
+  reserved "key_id";
+
   // Which action.
   PasskeyPurposeKind kind = 1 [
     (google.api.field_behavior) = REQUIRED,
@@ -1237,11 +1148,6 @@ message PasskeyPurpose {
         "owner_cap"
       ]
     }
-  ];
-  // `rotate_platform_ops_key`: the id of the VPS operations signing key to replace (the current one).
-  optional string key_id = 9 [
-    (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field).format = "PlatformOpsKeyId"
   ];
   // `guard_clear`: the app whose shed the guard override clears.
   optional string app = 10 [
@@ -2905,6 +2811,9 @@ message EndUsageWindowResponse {
 
 // The action a passkey's proof is for (PasskeyPurpose.kind).
 enum PasskeyPurposeKind {
+  reserved 6;
+  reserved "PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY";
+
   // Never sent.
   PASSKEY_PURPOSE_KIND_UNSPECIFIED = 0;
   // Approving an item's plan option on Home.
@@ -2917,8 +2826,6 @@ enum PasskeyPurposeKind {
   PASSKEY_PURPOSE_KIND_REMOVE_PASSKEY = 4;
   // Clearing one of the guardrails' incidents (an ops-round call outside its windows, a cap used up).
   PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT = 5;
-  // Replacing Home's VPS operations signing key (RotatePlatformOpsKey).
-  PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY = 6;
   // Registering another passkey (StartPasskeyRegistration).
   PASSKEY_PURPOSE_KIND_REGISTER_PASSKEY = 7;
   // Switching the active quota plan (SwitchQuotaPlan).

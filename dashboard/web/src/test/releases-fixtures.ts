@@ -76,7 +76,7 @@ export function releasesView(overrides: Partial<ReleasesView> = {}): ReleasesVie
     },
     switches: [
       { name: 'TODOFY_PROCESSING_PAUSED', drift: true, value: 'true', expected: 'false', digest_only: false },
-      { name: 'PLATFORM_OPS_PUBLIC_KEYS', drift: false, value: null, expected: null, digest_only: true },
+      { name: 'PUBLIC_KEYS_EXAMPLE', drift: false, value: null, expected: null, digest_only: true },
       { name: 'VPS_DEPLOY_ENABLED', drift: false, value: 'true', expected: null, digest_only: false },
     ],
     ...overrides,

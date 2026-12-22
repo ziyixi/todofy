@@ -22,12 +22,11 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
   `attention_occurrences`, `ops_items`, `ops_audit`, the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
   `ops_fix_locks`, the usage history's `usage_days` and `usage_windows` ([usage history](design.md#20-usage-history)) and
   the status history's `status_days` ([status history](design.md#21-status-history)), with each row's rowid (schema
-  version 7; a version-1 backup restores with the inbox empty, a version-2 one with the guardrails' tables empty, one
+  version 8; a version-1 backup restores with the inbox empty, a version-2 one with the guardrails' tables empty, one
   before version 6 with no usage history, which starts again from the next day, and one before version 7 with no status
   history). A table added later is backed up without a change to the backup;
   `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the guardrails' one-time decision tokens
-  (`ops_tokens`), which a restore must not bring back; the private key Home signs the VPS operations method with
-  (`platform_ops_key`); and the owner's passkeys, `passkeys` and `passkey_challenges`
+  (`ops_tokens`), which a restore must not bring back, and the owner's passkeys, `passkeys` and `passkey_challenges`
   ([passkeys](design.md#18-passkeys)), so that a restore of an older backup never brings back a passkey the owner
   removed after it; none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
   `_cf_*` tables, among them the KV, which holds only this job's, a verification's, the second copy's and a restore's
@@ -100,9 +99,8 @@ loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/bac
 
 - **What.** The backup as it is: the parts its manifest names, in its order, then the manifest, each under its key in
   the bucket (`backups/<job start>/...`). The tables a backup leaves out (`EXCLUDED_TABLES`: the guardrails' one-time
-  tokens `ops_tokens`, the VPS operations signing key `platform_ops_key`, and the owner's `passkeys` and
-  `passkey_challenges`) are in no copy, so none of them reaches Dropbox, and `latest.json` is not copied. A copy is
-  complete only once its manifest is there.
+  tokens `ops_tokens` and the owner's `passkeys` and `passkey_challenges`) are in no copy, so none of them reaches
+  Dropbox, and `latest.json` is not copied. A copy is complete only once its manifest is there.
 - **When.** After a backup completes, the Alarm starts a copy job; its steps follow a second apart, each after a
   verification step due then and never in an invocation of the queue's. It waits while a
   backup job runs, and while a restore is unfinished the Alarm takes only the restore's step. The first tick after the
@@ -237,10 +235,6 @@ and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release
   running); the lost store may have sent or ended them after the backup. The restore ends each of them `lost`
   (`restored`), so the queue never continues one (design.md §15): one an app may still run is read on that app's own
   page, and the agent's next round sees it lost. A change lost before it was ever sent is no longer listed in effect.
-- **The VPS signing key.** No backup holds it, so the restored store makes a new one on its first use, and the daemon
-  refuses its requests (`signature_invalid`) until the owner installs the new public key: copy it from 应用 › 个人控制台
-  (VPS 运维签名) into `PLATFORM_OPS_PUBLIC_KEYS` (and the private bootstrap input), remove the lost store's key, and
-  restart `platform-runtime` ([setup](setup.md)).
 
 Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
 guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup
@@ -262,7 +256,6 @@ their states and its audit (a decision after the backup is gone; the next tick p
   are gone.
 - The apps' own data, which stays in each app and its own backups.
 - Access, the Worker secrets and the private catalogue, which the normal release supplies.
-- The VPS signing key: a new one, whose public key goes onto the VPS again (above).
 - The owner's passkeys, which the owner registers again (step 5).
 
 ## Restore drill

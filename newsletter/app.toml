@@ -4,8 +4,6 @@ id = "newsletter"
 domain = "info"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-newsletter"
-# The test that holds the `[[operations]]` below equal to the routes that run them (newsletter/src/newsletter/ops_api.py).
-operations_test = "newsletter/tests/test_op_catalog_declared.py"
 
 [[entries]]
 id = "newsletter"
@@ -35,27 +33,6 @@ type = "ops_v1"
 provider = "fleet"
 binding = "NEWSLETTER"
 guard = false
-
-# The two operations of the signed channel between Home and the VPS (platform.ops.v1): the deployment daemon calls the
-# route of the same id here. They settled uncertain writes to Notion, which Newsletter stopped writing to on 2026-12-09,
-# so both only answer notion_disabled; they go with the channel.
-[[operations]]
-id = "newsletter_notion_reconcile"
-title = "回读核对 Notion"
-description = "Newsletter 从 2026-12-09 起不再写 Notion，这个操作现在什么都不做，只回答未启用。"
-method = "platform_op"
-tier = "T1"
-undo = "idempotent"
-cost = { source_requests = 0, model_microusd = 0 }
-
-[[operations]]
-id = "newsletter_notion_retry"
-title = "强制重试 Notion 写入"
-description = "Newsletter 从 2026-12-09 起不再写 Notion，这个操作现在什么都不做，只回答未启用。"
-method = "platform_op"
-tier = "T2"
-undo = "manual"
-cost = { source_requests = 0, model_microusd = 0 }
 
 # The applications it asks (docs/service-kit.md), each with its longest limits (tests/test_dependencies_declared.py).
 [[dependencies]]

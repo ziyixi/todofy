@@ -9,7 +9,7 @@ import { select } from 'd3-selection';
 import { area, line } from 'd3-shape';
 import { zoom, zoomIdentity, type D3ZoomEvent, type ZoomTransform } from 'd3-zoom';
 import { el } from '@ziyixi/ui-dom';
-import { clock, count, moment, monthDay, PLOT_TOP, valueLines } from './axis.ts';
+import { clock, count, moment, monthDay, PLOT_TOP, valueLines, valueTicks } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
 import { rowTops } from './grid.ts';
 import { draw, ink, rowName, seriesColour, textWidth, type Colour } from './svg.ts';
@@ -120,8 +120,10 @@ function endValue(series: TimelineSeries, lines: TimelineLines): string {
 }
 
 /** The value scale of the lines, and what they read in the tip. */
+const valuesOf = (lines: TimelineLines) => lines.series.flatMap(({ values }) => values.filter((each) => each !== null));
+
 function valueScale(lines: TimelineLines, plotBottom: number): ScaleLinear<number, number> {
-  const values = lines.series.flatMap((each) => each.values.filter((value) => value !== null));
+  const values = valuesOf(lines);
   const low = lines.start === 'lowest' ? (min(values) ?? 0) : 0;
   const top = lines.max ?? max(values) ?? 1;
   const scale = scaleLinear([low, top === low ? low + 1 : top], [plotBottom, PLOT_TOP]);
@@ -376,7 +378,8 @@ function paintContent(options: TimelineOptions, frame: Frame, picture: Picture, 
   const y = lines === undefined ? null : valueScale(lines, place.plotBottom);
   if (lines !== undefined && y !== null) {
     const { left, right } = place;
-    valueLines(content, { ticks: y.ticks(3), y, left, right, format: lines.format ?? count });
+    const ticks = valueTicks(y, valuesOf(lines));
+    valueLines(content, { ticks, y, left, right, format: lines.format ?? count });
   }
   timeLines(content, options, x, place);
   paintLanes(options, frame, content, place);

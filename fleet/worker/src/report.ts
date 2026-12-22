@@ -135,12 +135,8 @@ function resourceCodes(report: Report): string[] {
 }
 
 function runtimeCodes({ runtime }: Report): string[] {
-  const codes: string[] = [];
   const workloads = runtime?.workloads ?? [];
-  if (!workloads.length || workloads.some((item) => !releaseReady(item))) codes.push('deployment_pending');
-  // The daemon refused its operations settings at startup and serves with that channel off.
-  if (runtime?.ops_channel === 'invalid') codes.push('ops_channel_invalid');
-  return codes;
+  return !workloads.length || workloads.some((item) => !releaseReady(item)) ? ['deployment_pending'] : [];
 }
 
 function workloadCodes(report: Report): string[] {

@@ -32,14 +32,11 @@ import { ITEM_SCHEMA, type InboxPolicy } from './items/schema.ts';
 import { recordAudit } from './items/audit.ts';
 import { PASSKEY_SCHEMA, passkeyConfig, Passkeys, type PasskeyAuditEvent, type PasskeyPurpose } from './passkeys.ts';
 import { ItemStore } from './items/store.ts';
-import { homeCredentials, type ReportedCredential } from './vault-copy.ts';
 import { Guardrails } from './guardrails/gate.ts';
 import { withSelftestOps } from './guardrails/selftest.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
-import { PLATFORM_OPS_KEY_SCHEMA, PlatformOpsKey } from './platform-ops-key.ts';
-import { platformOps } from './platform-ops-client.ts';
 import { Switches } from './guardrails/switches.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type StoredReport } from './ops-calls.ts';
 import { OpsHome } from './ops-home.ts';
@@ -206,7 +203,8 @@ export const SCHEMA = [
   ATTENTION_SCHEMA,
   ...ITEM_SCHEMA,
   ...GUARD_SCHEMA,
-  PLATFORM_OPS_KEY_SCHEMA,
+  // The private key of the retired signed operations channel to the VPS: nothing signs with it any more.
+  'DROP TABLE IF EXISTS platform_ops_key',
   ...PASSKEY_SCHEMA,
   ...USAGE_SCHEMA,
   ...STATUS_SCHEMA,
@@ -236,7 +234,6 @@ type RequestMethod =
   | 'dismiss_attention'
   | 'restore_attention'
   | 'website_sync'
-  | 'rotate_platform_ops_key'
   | 'add_usage_window'
   | 'end_usage_window';
 
@@ -305,17 +302,11 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The operation queue the Alarm runs (op-queue.ts), with its ledger. */
   protected readonly queue: OpQueue;
 
-  /** The key Home signs the VPS operations method with (platform-ops-key.ts); never in a backup. */
-  protected readonly platformKey: PlatformOpsKey;
-
   /** OpsAgentApi's and OpsReportApi's calls (ops-calls.ts) on the guardrails, the only writer of the inbox through them. */
   protected readonly calls: OpsCalls;
 
   /** The ops policy in force, null before the first serialized call (loadPolicy). */
   protected policyState: PolicyState | null = null;
-
-  /** The fingerprints of the credentials Home holds for the offline copy (vault-copy.ts); fixed per instance. */
-  protected homeCredentials: readonly ReportedCredential[] = [];
 
   private policyBounds: InboxPolicy | null = null;
 
@@ -387,7 +378,6 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.attentionState = new AttentionState(ctx.storage, readRows);
     this.inbox = new ItemStore(ctx.storage, readRows, () => this.policyBounds);
     this.guardSwitches = new Switches(docs);
-    this.platformKey = new PlatformOpsKey(ctx.storage);
     this.backup = homeBackup(ctx.storage, this.env);
     this.queue = new OpQueue({
       storage: ctx.storage,
@@ -397,8 +387,6 @@ export abstract class HomeStore extends DurableObject<Env> {
       inbox: this.inbox,
       status: (app) => this.statusDoc(app).status,
       home: this.homeOperations(),
-      // The deployment daemon's signed method, with this object's key and Home's service token (platform-ops-client.ts).
-      platform: platformOps({ config: env, signer: this.platformKey, registry: this.registry }),
       policy: () => this.policyState ?? POLICY_MISSING,
       switches: this.guardSwitches,
     });
@@ -476,16 +464,12 @@ export abstract class HomeStore extends DurableObject<Env> {
       }
       return Promise.resolve();
     });
-    // Hashes only: no storage, no outbound call; a fingerprint that cannot be computed reports none.
-    void ctx.blockConcurrencyWhile(async () => {
-      this.homeCredentials = await homeCredentials(env).catch(() => []);
-    });
   }
 
   /**
    * Whether the action `purpose` names could take the owner's passkey proof now (the passkeys ask before they issue a
-   * challenge, passkeys.ts PasskeyHooks): an app's shed clearable by the guard override; the stored VPS signing key; a
-   * quota plan (always); the guardrails' purposes as they judge them (gate.ts purposeOpen).
+   * challenge, passkeys.ts PasskeyHooks): an app's shed clearable by the guard override; a quota plan (always); the
+   * guardrails' purposes as they judge them (gate.ts purposeOpen).
    */
   private purposeOpen(purpose: PasskeyPurpose, now: number): boolean {
     switch (purpose.kind) {
@@ -493,8 +477,6 @@ export abstract class HomeStore extends DurableObject<Env> {
         const app = GUARD_APPS.find((entry) => entry === purpose.app);
         return app !== undefined && this.canGuard(app) && this.statusDoc(app).status !== null;
       }
-      case 'rotate_platform_ops_key':
-        return this.platformKey.stored()?.key_id === purpose.key_id;
       default:
         return this.guardrails.purposeOpen(purpose, now);
     }

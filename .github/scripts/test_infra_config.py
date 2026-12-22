@@ -579,12 +579,6 @@ class MatchesTheApps(unittest.TestCase):
                 ),
                 (
                     "runtime",
-                    "^/api/ops/v1/",
-                    "http://platform-runtime.personal-cloud.svc.cluster.local:8080",
-                    "cloudflare_zero_trust_access_application.platform_ops.aud",
-                ),
-                (
-                    "runtime",
                     None,
                     "http://platform-runtime.personal-cloud.svc.cluster.local:8080",
                     'cloudflare_zero_trust_access_application.platform_machine["runtime"].aud',
@@ -709,42 +703,6 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("sensitive = true", handoff)
         self.assertIn('cloudflare_zero_trust_access_application.owner["tasks"].aud', handoff)
         self.assertNotIn("client_", (INFRA / "outputs.tf").read_text())
-
-    def test_home_platform_operations_identity_is_limited_to_the_operations_path(self):
-        """Home's own service token reaches only the deployment daemon's operations path: a path application with a
-        non-identity policy for that token, and a tunnel rule to the daemon that requires this application's audience,
-        before the daemon's catch-all (which keeps the release credential's application)."""
-        code = (INFRA / "platform.tf").read_text()
-        application = re.search(
-            r'resource "cloudflare_zero_trust_access_application" "platform_ops" \{(.*?)^\}',
-            code,
-            re.DOTALL | re.MULTILINE,
-        ).group(1)
-        policy = re.search(
-            r'resource "cloudflare_zero_trust_access_policy" "platform_ops" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
-        ).group(1)
-        handoff = re.search(r'^output "platform_ops_bootstrap" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE).group(1)
-        self.assertIn('domain                     = "${local.platform_runtime_hostname}/api/ops/v1/*"', application)
-        self.assertEqual(
-            re.findall(r'uri = "([^"]+)"', application), ["${local.platform_runtime_hostname}/api/ops/v1/*"]
-        )
-        self.assertIn('decision   = "non_identity"', policy)
-        self.assertIn("token_id = cloudflare_zero_trust_access_service_token.platform_ops.id", policy)
-        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["platform_ops"])
-        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.platform_ops.id"), 1)
-        for other in ("platform_deploy", "codex_gateway", "owner", "bypass"):
-            self.assertNotIn(other, application + policy)
-        self.assertIn("sensitive = true", handoff)
-        self.assertNotIn("platform_ops", (INFRA / "outputs.tf").read_text())
-        ingress = re.search(r"ingress = \[\n(.*?)^    \]", code, re.DOTALL | re.MULTILINE).group(1)
-        rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.DOTALL | re.MULTILINE)
-        [ops] = [rule for rule in rules if 'path     = "^/api/ops/v1/"' in rule]
-        self.assertIn("hostname = local.platform_runtime_hostname", ops)
-        self.assertIn('service  = "http://platform-runtime.personal-cloud.svc.cluster.local:8080"', ops)
-        self.assertIn("required  = true", ops)
-        self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.platform_ops.aud]", ops)
-        self.assertIn("team_name = local.platform_access_team", ops)
-        self.assertEqual(code.count("cloudflare_zero_trust_access_application.platform_ops.aud"), 2)
 
     def test_k3s_transport_has_its_own_access_identity_and_preserves_http_routes(self):
         """The Kubernetes API's TCP route is gated by its own application (its own token's policy first, the deployment

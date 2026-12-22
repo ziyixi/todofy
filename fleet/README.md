@@ -111,8 +111,6 @@ observer 读到上次运行为何结束时名字带上原因、值是退出码�
 清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
 由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、KV 存储、私有应用、
 未归属）算在服务器（Fleet）自己的状态上。
-平台服务启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供状态接口，运行时快照带
-`ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
 主机上的 k3s 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报 `current`/`outdated`/`unknown`），服务器（Fleet）的
 状态出现 `host_component_outdated`（警告）。k3s 由[官方升级镜像](../platform/flux/README.md#k3s)随平台发布升级，升级后下一轮报告即消失，
 Fleet 从不自动升级。

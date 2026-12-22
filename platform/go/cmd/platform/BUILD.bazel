@@ -20,7 +20,6 @@ go_library(
         "//platform/go/declared",
         "//platform/go/jobs",
         "//platform/go/observer",
-        "//platform/go/ops",
         "//platform/go/reach",
         "//platform/go/status",
         "//platform/go/systemd",

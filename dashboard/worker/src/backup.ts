@@ -51,7 +51,6 @@ import { ScheduledJob } from '@ziyixi/worker-jobs';
 import type { OpsSeverity } from './api-types.ts';
 import { GUARD_EXCLUDED_TABLES } from './guardrails/schema.ts';
 import { JOBS } from './jobs.ts';
-import { PLATFORM_OPS_KEY_TABLES } from './platform-ops-key.ts';
 import { PASSKEY_TABLES } from './passkeys.ts';
 
 export { type BackupStorage } from '@ziyixi/backup-kit';
@@ -62,27 +61,22 @@ export const BACKUP_FORMAT = 'home-backup-v1';
  * HomeState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). 2: the
  * incident inbox's ops_items and ops_audit (items/schema.ts); a version-1 backup restores with them empty. 3: the
  * guardrails' ops_rounds, ops_runs, ops_requests and ops_fix_locks (guardrails/schema.ts); an older backup restores
- * with them empty. 4: the signing key of the VPS operations method, platform_ops_key (platform-ops-key.ts), which a
- * backup leaves out; an older backup restores as before. 5: the passkeys' passkeys and passkey_challenges
- * (passkeys.ts), which a backup leaves out too; an older backup restores as before. 6: the usage history's usage_days
+ * with them empty. 4: the signing key of the former operations channel to the VPS, which a backup left out; an older
+ * backup restores as before. 5: the passkeys' passkeys and passkey_challenges (passkeys.ts), which a backup leaves out
+ * too; an older backup restores as before. 6: the usage history's usage_days
  * and usage_windows (usage-history.ts); an older backup restores with them empty, and the history starts again from
- * the next day. 7: the status history's status_days (status-days.ts); an older backup restores with it empty.
+ * the next day. 7: the status history's status_days (status-days.ts); an older backup restores with it empty. 8: that
+ * signing key's table is gone; an older backup restores as before.
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 /** The Alarm's next step comes this soon while something is due. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
 /**
- * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens; the private key
- * Home signs the VPS operations method with (platform-ops-key.ts), which never leaves this object, so a restored store
- * makes a key of its own, whose public key the owner installs on the VPS again; and the owner's passkeys and their
- * challenges (passkeys.ts). A restored store has no passkey, so one the owner removed after the backup never comes
- * back; the owner registers again in a registration window (docs/backup.md).
+ * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens, and the owner's
+ * passkeys and their challenges (passkeys.ts). A restored store has no passkey, so one the owner removed after the
+ * backup never comes back; the owner registers again in a registration window (docs/backup.md).
  */
-export const EXCLUDED_TABLES: readonly string[] = [
-  ...GUARD_EXCLUDED_TABLES,
-  ...PLATFORM_OPS_KEY_TABLES,
-  ...PASSKEY_TABLES,
-];
+export const EXCLUDED_TABLES: readonly string[] = [...GUARD_EXCLUDED_TABLES, ...PASSKEY_TABLES];
 
 export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,

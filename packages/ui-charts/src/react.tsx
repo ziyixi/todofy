@@ -192,7 +192,7 @@ export interface DayHistoryProps {
   /** How many the chosen time holds, in words. */
   found?: string | undefined;
   bins: HistoryBins;
-  /** The hours of a short stretch, once every record of it is here. */
+  /** The hours of a short stretch, once they are counted. */
   hours?: HistoryBins | null;
   height: number;
   /** Stable, or the chart is painted again with every render. */
