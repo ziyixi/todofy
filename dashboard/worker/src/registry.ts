@@ -29,6 +29,7 @@ import {
   CHANGES_CALLS_PER_TICK,
   DRIFT_CALLS_PER_TICK,
   LAYOUT_CALLS_PER_TICK,
+  SETTINGS_CALLS_PER_TICK,
   RELEASES_CALLS_PER_TICK,
   VIEW_BODY_BUDGET,
   VIEW_BODY_PER_SOURCE,
@@ -890,10 +891,10 @@ export const REGISTRY: RegistryDef = {
 
 /**
  * Signals every ops_v1 entry may emit that belong to the platform rather than a stage: reachability
- * (`status_unavailable`), the guard (`guard_shed`) and an operation's timed pause (`op_paused`, contracts/ops-v1
- * IMPLEMENTATION.md §1), shown on the app's card and its page.
+ * (`status_unavailable`), the guard (`guard_shed`), an operation's timed pause (`op_paused`, contracts/ops-v1
+ * IMPLEMENTATION.md §1) and a pushed setting it refuses (`setting_refused`), shown on the app's card and its page.
  */
-export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed', 'op_paused'];
+export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed', 'op_paused', 'setting_refused'];
 
 // ---- lookups ----------------------------------------------------------------------------------------
 
@@ -973,7 +974,7 @@ export function ownedDoNamespaces(registry: RegistryDef = REGISTRY): ReadonlyMap
  * setGuard per guarded entry, two canary calls per canary, the drift check's read-only calls (at most
  * DRIFT_CALLS_PER_TICK), the GitHub Actions read (at most ACTIONS_CALLS_PER_TICK), the CI and infrastructure merges'
  * read (at most CHANGES_CALLS_PER_TICK), the repository layout's read (at most LAYOUT_CALLS_PER_TICK), the production
- * ledger's read (at most RELEASES_CALLS_PER_TICK).
+ * ledger's read (at most RELEASES_CALLS_PER_TICK), and one service's refused settings (SETTINGS_CALLS_PER_TICK).
  */
 export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
@@ -989,6 +990,7 @@ export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
     ACTIONS_CALLS_PER_TICK +
     CHANGES_CALLS_PER_TICK +
     LAYOUT_CALLS_PER_TICK +
+    SETTINGS_CALLS_PER_TICK +
     RELEASES_CALLS_PER_TICK
   );
 }
@@ -1000,12 +1002,12 @@ export function outboundPerRefresh(registry: RegistryDef = REGISTRY): number {
 
 /**
  * Calls of one tick into other Workers through service bindings, within MAX_WORKER_CALLS: status() per ops_v1 entry (and
- * the relay's getSyncStatus), setGuard per guarded entry, the canary's two. Probes, GraphQL, drift and GitHub are fetches.
+ * the relay's getSyncStatus), one's listSettings, setGuard per guarded entry, the canary's two. Probes, GraphQL, drift and GitHub are fetches.
  */
 export function workerCallsPerTick(registry: RegistryDef = REGISTRY): number {
   const guarded = registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
   const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
-  return statusCalls(registry) + guarded + 2 * canaries;
+  return statusCalls(registry) + SETTINGS_CALLS_PER_TICK + guarded + 2 * canaries;
 }
 
 /** Calls of one owner refresh into other Workers: the status reads. */

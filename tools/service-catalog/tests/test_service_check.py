@@ -127,7 +127,7 @@ class Sections(unittest.TestCase):
             self.assertNotIn("ecret-", str(caught.exception))
 
     def test_a_worker_declares_every_service_binding_or_none(self):
-        router = {"dependencies": [], "plugins": {}, "settings": []}
+        router = {"dependencies": [], "plugins": {}}
         config = {"name": "notes", "services": [{"binding": "ROUTER", "service": "model-router"}]}
         configs = {"notes": [config], "model-router": [{"name": "model-router"}]}
         sections = {"notes": service_sections(tomllib.loads(MANIFEST), "notes"), "model-router": router}

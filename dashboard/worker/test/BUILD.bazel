@@ -9,6 +9,7 @@ COMMON_TEST_DATA = [
     ":backup_copy_link",
     ":backup_kit_link",
     ":ops_kit_link",
+    ":settings_kit_link",
     ":ui_shell_link",
     "//dashboard/worker:package_json",
     ":cloudflare-workers.ts",
@@ -19,6 +20,7 @@ COMMON_TEST_DATA_2 = [
     ":backup_copy_link",
     ":backup_kit_link",
     ":ops_kit_link",
+    ":settings_kit_link",
     ":ui_shell_link",
     "//dashboard/worker:package_json",
     ":cloudflare-workers.ts",
@@ -44,6 +46,7 @@ COMMON_TEST_DATA_3 = [
     ":backup_copy_link",
     ":backup_kit_link",
     ":ops_kit_link",
+    ":settings_kit_link",
     ":ui_shell_link",
     ":contract.ts",
     ":drift-fixture.ts",
@@ -63,6 +66,7 @@ COMMON_TEST_DATA_4 = [
     ":backup_copy_link",
     ":backup_kit_link",
     ":ops_kit_link",
+    ":settings_kit_link",
     ":ui_shell_link",
     ":contract.ts",
     ":drift-fixture.ts",
@@ -281,6 +285,13 @@ workspace_link(
     project = "dashboard/worker",
 )
 
+# @ziyixi/settings-kit likewise: the pushed ops policy (src/settings.ts), which state.ts imports.
+workspace_link(
+    name = "settings_kit_link",
+    src = "//packages/settings-kit:pkg",
+    project = "dashboard/worker",
+)
+
 # @ziyixi/ui-shell likewise: the page's switcher rows (src/http.ts, src/shell-apps.ts), loaded through the Worker.
 workspace_link(
     name = "ui_shell_link",
@@ -354,6 +365,24 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "refused-settings_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":fixtures/model-router-ok.json",
+        ":items-fixture.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":refused-settings.test.ts"],
+    deps = [
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:module_group_18",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
     name = "backup-verify_test",
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA + [":backup-fixture.ts"],
@@ -374,6 +403,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":cloudflare-workers.ts",
@@ -512,6 +542,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":cloudflare-workers.ts",
@@ -559,6 +590,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":cloudflare-workers.ts",
@@ -638,6 +670,7 @@ proto_vitest_test(
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:guard",
         "//dashboard/worker/src:usage",
+        "//proto/common/settings/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
@@ -683,6 +716,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
         ":cloudflare-workers.ts",
         ":wire-conformance.ts",
@@ -710,6 +744,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":cloudflare-workers.ts",
@@ -930,6 +965,7 @@ proto_vitest_test(
     data = COMMON_TEST_DATA + [
         ":backup-fixture.ts",
         ":fixtures/ops-policy.json",
+        ":home-fixture.ts",
         ":items-fixture.ts",
         ":ops-policy-fixture.ts",
         ":raw.d.ts",
@@ -1180,6 +1216,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":cloudflare-workers.ts",
@@ -1278,6 +1315,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":cloudflare-workers.ts",
@@ -1350,6 +1388,7 @@ proto_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":cloudflare-workers.ts",
@@ -1781,6 +1820,7 @@ workerd_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":contract.ts",
@@ -1912,6 +1952,7 @@ workerd_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":contract.ts",
@@ -2004,6 +2045,7 @@ workerd_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":contract.ts",
@@ -2030,6 +2072,7 @@ workerd_vitest_test(
         ":backup_copy_link",
         ":backup_kit_link",
         ":ops_kit_link",
+        ":settings_kit_link",
         ":ui_shell_link",
     ":ui_shell_link",
         ":contract.ts",

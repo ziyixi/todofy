@@ -129,6 +129,7 @@ ts_source_library(
     deps = [
         ":errors",
         ":module_group_2",
+        "//packages/settings-kit:lib",
     ],
 )
 

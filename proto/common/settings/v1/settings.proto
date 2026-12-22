@@ -37,8 +37,7 @@ option (common.wire.v1.formats) = {
 service SettingsService {
   option (google.api.default_host) = "settings.ziyixi.science";
 
-  // Every setting the service declares, by name. It answers from what the service holds and fetches nothing, so asking
-  // does not make the service take a newer version.
+  // Every setting the service declares, by name, as a call that arrives now would find it.
   rpc ListSettings(ListSettingsRequest) returns (ListSettingsResponse) {
     option (google.api.http) = {get: "/api/v1/settings"};
     option (google.api.method_signature) = "";

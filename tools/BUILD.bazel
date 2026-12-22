@@ -110,6 +110,7 @@ filegroup(
     name = "repository_test_data",
     srcs = [
         "//:python_repository_test_data",
+        "//dashboard/deploy:retire-secrets.py",
         "//dashboard/worker/src:catalog_inputs",
         "//infra:config",
         "//newsletter:python_sources",

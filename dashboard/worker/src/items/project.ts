@@ -73,14 +73,16 @@ export type Resolved = (app: string, code: string) => boolean;
 export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'> & {
   readonly since?: string | null;
   readonly observed?: NonNullable<AttentionItem['observed']>;
+  /** What the item names beside its numbers (refused-settings.ts). */
+  readonly ids?: Readonly<Record<string, string>>;
 };
 
 const key = (app: string, code: string): string => `${app}:${code}`;
 
-/** What an item keeps of a condition: its metrics, and its producer's `since` when it has one. */
+/** What an item keeps of a condition: its metrics and ids, and its producer's `since` when it has one. */
 export function evidenceOf(condition: InboxCondition): Evidence {
   const times = typeof condition.since === 'string' ? { since: condition.since } : {};
-  return checkEvidence({ codes: [], metrics: condition.metrics, times, ids: {} }) ?? NO_EVIDENCE;
+  return checkEvidence({ codes: [], metrics: condition.metrics, times, ids: condition.ids ?? {} }) ?? NO_EVIDENCE;
 }
 
 const RANK: Readonly<Record<OpsSeverity, number>> = { critical: 0, warning: 1, info: 2 };

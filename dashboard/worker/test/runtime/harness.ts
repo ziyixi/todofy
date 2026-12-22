@@ -58,7 +58,6 @@ export async function fixture(path: string): Promise<unknown> {
 /** src/ops-policy.ts's text form of the compiled policy. */
 interface PolicyText {
   readonly canonicalJson: (value: unknown) => string;
-  readonly splitOpsPolicy: (raw: string) => Record<string, string>;
 }
 
 /**
@@ -70,13 +69,13 @@ async function policyText(): Promise<PolicyText> {
 }
 
 /**
- * OPS_POLICY's secrets for a synthetic policy the agent may act under once the owner raised its mode on Home
+ * A synthetic policy (option `policy`) the agent may act under once the owner raised its mode on Home
  * (storeAgentMode): test/fixtures/ops-policy.json (none of its values is the private policy's), approved, listing Home's
  * own operations too, compiled as the generator writes it (test/ops-policy-fixture.ts). The operation queue sends the
  * agent's runs only while the agent may act.
  */
-export async function agentPolicyBindings(): Promise<Record<string, string>> {
-  const { canonicalJson, splitOpsPolicy } = await policyText();
+export async function agentPolicy(): Promise<string> {
+  const { canonicalJson } = await policyText();
   const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<
     string,
     unknown
@@ -96,16 +95,16 @@ export async function agentPolicyBindings(): Promise<Record<string, string>> {
     until_max_hours: 72,
   });
   const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
-  return splitOpsPolicy(canonicalJson({ ...value, sha256 }));
+  return canonicalJson({ ...value, sha256 });
 }
 
 /**
- * OPS_POLICY's secrets for OpsAgentApi's suite (runtime/ops-agent.test.ts): the fixture's synthetic policy as `status`,
+ * The policy (option `policy`) of OpsAgentApi's suite (runtime/ops-agent.test.ts): the fixture's synthetic policy as `status`,
  * its ops rounds and fix runs open all day (two slots of twelve hours: the entrypoints take the wall clock), both
  * switches read-only by default.
  */
-export async function opsAgentPolicyBindings(status: 'draft' | 'approved'): Promise<Record<string, string>> {
-  const { canonicalJson, splitOpsPolicy } = await policyText();
+export async function opsAgentPolicy(status: 'draft' | 'approved'): Promise<string> {
+  const { canonicalJson } = await policyText();
   const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<
     string,
     unknown
@@ -118,7 +117,17 @@ export async function opsAgentPolicyBindings(status: 'draft' | 'approved'): Prom
   value.policy.windows = { ...value.policy.windows, ops_round: allDay, fix_run: allDay };
   value.policy.defaults = { agent_mode: 'read_only', mcp_command: 'read_only' };
   const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
-  return splitOpsPolicy(canonicalJson({ ...value, sha256 }));
+  return canonicalJson({ ...value, sha256 });
+}
+
+/** Home's D1 after its migrations, holding the row the Settings workflow writes (src/settings.ts). */
+async function pushPolicy(db: Awaited<ReturnType<Miniflare['getD1Database']>>, policy: string): Promise<void> {
+  await db
+    .prepare(
+      'CREATE TABLE settings (name TEXT PRIMARY KEY, body TEXT NOT NULL, revision TEXT NOT NULL, updated_ms INTEGER NOT NULL)',
+    )
+    .run();
+  await db.prepare("INSERT INTO settings VALUES ('ops_policy', ?, 'synthetic', 0)").bind(policy).run();
 }
 
 /**
@@ -232,6 +241,8 @@ export type Outbound = (request: Request) => Response | Promise<Response>;
 export interface HarnessOptions {
   /** Vars and secrets of "home" on top of the synthetic defaults. */
   readonly bindings?: Record<string, string>;
+  /** The compiled ops policy in Home's D1, as the Settings workflow writes it; default: no D1. */
+  readonly policy?: string;
   /** Every outbound fetch of "home" (GraphQL, Access certs); default: 599 so nothing leaves the test. */
   readonly outbound?: Outbound;
   /** Directory of the Durable Object storage, kept after dispose (a later harness reopens it); default: a temp dir removed on dispose. */
@@ -388,6 +399,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           durableObjects: {
             HOME: { className: options.queueProbe === true ? 'HomeQueueProbe' : 'HomeState', useSQLite: true },
           },
+          ...(options.policy === undefined ? {} : { d1Databases: { DB: 'home' } }),
           ...(options.backups === true ? { r2Buckets: { HOME_BACKUPS: 'home-backups' } } : {}),
           serviceBindings: {
             ...appBindings,
@@ -455,6 +467,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const base = { ...SYNTHETIC_BINDINGS, ...options.bindings };
   const mf = new Miniflare(configure(base));
   await mf.ready;
+  if (options.policy !== undefined) await pushPolicy(await mf.getD1Database('DB', 'home'), options.policy);
   const stub = (app: StubApp) => mf.getWorker(app);
   return {
     mf,

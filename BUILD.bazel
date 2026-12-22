@@ -152,6 +152,7 @@ AUDIT_ROOTS = [
     "//packages/py-jobkit",
     "//packages/query-kit",
     "//packages/research-datasets",
+    "//packages/settings-kit",
     "//packages/task-dates",
     "//packages/ui-charts",
     "//packages/ui-dom",

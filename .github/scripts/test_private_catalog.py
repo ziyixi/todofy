@@ -295,13 +295,13 @@ class PrivateCatalogue(unittest.TestCase):
         )
         # The generator is generator-root's, and runs only from the revision the first step selected.
         self.assertEqual(
-            sequence[-2]["run"],
+            sequence[-1]["run"],
             'python3 "$PRIVATE_CATALOG_GENERATOR/.github/scripts/private_catalog.py" generate \\\n'
             '  --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT" '
             '--revision "$PRIVATE_CATALOG_REVISION"\n',
         )
         self.assertEqual(
-            sequence[-2]["env"],
+            sequence[-1]["env"],
             {
                 "PRIVATE_CATALOG_GENERATOR": "${{ inputs.generator-root }}",
                 "PRIVATE_CATALOG_SOURCE": "${{ inputs.source-root }}",
@@ -311,23 +311,8 @@ class PrivateCatalogue(unittest.TestCase):
         )
         self.assertEqual(action["inputs"]["generator-root"]["required"], "true")
         self.assertNotIn("default", action["inputs"]["generator-root"])
-        # The compiled ops policy, only when asked, from the revision the catalogue step just compared with the gitlink.
-        policy = sequence[-1]
-        self.assertNotIn("if", policy)
-        self.assertEqual(
-            policy["run"],
-            'if [ -n "$OPS_POLICY_OUTPUT" ]; then\n'
-            '  python3 "$OPS_POLICY_SOURCE/private/ops/generate.py" generate --output "$OPS_POLICY_OUTPUT"\n'
-            "fi\n",
-        )
-        self.assertEqual(
-            policy["env"],
-            {
-                "OPS_POLICY_SOURCE": "${{ inputs.source-root }}",
-                "OPS_POLICY_OUTPUT": "${{ inputs.ops-policy-file }}",
-            },
-        )
-        self.assertEqual(action["inputs"]["ops-policy-file"]["default"], "")
+        # Home's release carries no policy: the Settings workflow writes it to Home's D1.
+        self.assertNotIn("ops/generate.py", str(action))
         text = str(action)
         for forbidden in (
             "upload-artifact",
@@ -342,7 +327,7 @@ class PrivateCatalogue(unittest.TestCase):
     def test_the_generate_step_runs_the_generator_roots_own_generator(self):
         """An older parent's generator, not the checkout the action runs in, writes the catalogue that parent's Home
         reads; it gets the same command line."""
-        step = workflow_data(ROOT / ".github/actions/private-catalog/action.yml")["runs"]["steps"][-2]
+        step = workflow_data(ROOT / ".github/actions/private-catalog/action.yml")["runs"]["steps"][-1]
         with tempfile.TemporaryDirectory() as directory:
             older, calls = Path(directory) / "older-parent", Path(directory) / "calls.json"
             generator = older / ".github/scripts/private_catalog.py"

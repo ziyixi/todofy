@@ -857,34 +857,28 @@ class Home(unittest.TestCase):
                 private_lane.home_plan(revision, before, False)
             self.assertEqual(str(caught.exception), private_lane.HOME_INVALID)
 
-    def write(self, directory, side, catalogue, policy):
-        for name, content in zip(private_lane.HOME_FILES[side], (catalogue, policy), strict=True):
-            path = Path(directory) / name
-            path.write_bytes(content)
-            path.chmod(0o600)
+    def write(self, directory, side, catalogue):
+        path = Path(directory) / private_lane.HOME_FILES[side]
+        path.write_bytes(catalogue)
+        path.chmod(0o600)
 
-    def test_the_comparison_is_by_digest_of_both_the_catalogue_and_the_policy(self):
+    def test_the_comparison_is_by_digest_of_the_catalogue(self):
         for lane, home, redeploy in (
-            ((b"catalogue", b"policy"), (b"catalogue", b"policy"), False),
-            ((b"catalogue-2", b"policy"), (b"catalogue", b"policy"), True),
-            ((b"catalogue", b"policy-2"), (b"catalogue", b"policy"), True),
-            # The files are compared separately, not as one stream.
-            ((b"catalogue", b"policy"), (b"catalog", b"uepolicy"), True),
+            (b"catalogue", b"catalogue", False),
+            (b"catalogue-2", b"catalogue", True),
         ):
             with self.subTest(lane=lane, home=home), tempfile.TemporaryDirectory() as directory:
-                self.write(directory, "r", *lane)
-                self.write(directory, "h", *home)
+                self.write(directory, "r", lane)
+                self.write(directory, "h", home)
                 self.assertEqual(private_lane.home_compare(A4, A3, False, directory), redeploy)
 
     def test_missing_or_linked_inputs_fail_closed_and_no_comparison_reads_none(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.write(directory, "r", b"catalogue", b"policy")
+            self.write(directory, "r", b"catalogue")
             with self.assertRaises(Refused):
                 private_lane.home_compare(A4, A3, False, directory)
-            self.write(directory, "h", b"catalogue", b"policy")
-            link = Path(directory) / private_lane.HOME_FILES["h"][1]
-            link.unlink()
-            link.symlink_to(Path(directory) / private_lane.HOME_FILES["r"][1])
+            link = Path(directory) / private_lane.HOME_FILES["h"]
+            link.symlink_to(Path(directory) / private_lane.HOME_FILES["r"])
             with self.assertRaises(Refused):
                 private_lane.home_compare(A4, A3, False, directory)
         # Without a comparison nothing is read.
@@ -924,8 +918,7 @@ class HomeRevision(unittest.TestCase):
     def run_home(self, environment, files):
         with tempfile.TemporaryDirectory() as directory:
             for side, content in files.items():
-                for name in private_lane.HOME_FILES[side]:
-                    (Path(directory) / name).write_bytes(content)
+                (Path(directory) / private_lane.HOME_FILES[side]).write_bytes(content)
             results = []
             for operation in ("home-plan", "home-compare"):
                 output = Path(directory) / ("output-" + operation)
@@ -949,13 +942,13 @@ class HomeRevision(unittest.TestCase):
             "LANE_HOME_OWED": "false",
             "LANE_FORCE_HOME": "false",
         }
-        plan, compare = self.run_home(environment, {"r": b"new-policy", "h": b"old-policy"})
+        plan, compare = self.run_home(environment, {"r": b"new", "h": b"old"})
         self.assertEqual(plan, (0, "", f"compare=true\nrevision={A4}\n"))
         self.assertEqual(
             compare, (0, "PRIVATE_LANE_HOME redeploy=true reason=digest\n", "redeploy=true\nreason=digest\n")
         )
         # The same inputs: nothing to redeploy.
-        _, compare = self.run_home(environment, {"r": b"policy", "h": b"policy"})
+        _, compare = self.run_home(environment, {"r": b"same", "h": b"same"})
         self.assertEqual(compare[2], "redeploy=false\nreason=current\n")
         # Without a release R is the released commit; Home already runs it.
         plan, compare = self.run_home({**environment, "LANE_RELEASE_RESULT": "skipped"}, {})
@@ -964,10 +957,10 @@ class HomeRevision(unittest.TestCase):
         # An owed deploy needs no comparison.
         plan, compare = self.run_home({**environment, "LANE_RELEASE_RESULT": "skipped", "LANE_HOME_OWED": "true"}, {})
         self.assertEqual((plan[2], compare[2]), (f"compare=false\nrevision={A3}\n", "redeploy=true\nreason=owed\n"))
-        # Without a release, a Home that runs another private commit than the released one compares both sets of
-        # inputs and names the digest.
+        # Without a release, a Home that runs another private commit than the released one compares both catalogues
+        # and names the digest.
         behind = {**environment, "LANE_RELEASE_RESULT": "skipped", "LANE_HOME_REVISION": OLDER, "LANE_HOME_BEFORE": A3}
-        plan, compare = self.run_home(behind, {"r": b"older-policy", "h": b"policy"})
+        plan, compare = self.run_home(behind, {"r": b"older", "h": b"newer"})
         self.assertEqual(plan, (0, "", f"compare=true\nrevision={OLDER}\n"))
         self.assertEqual(
             compare, (0, "PRIVATE_LANE_HOME redeploy=true reason=digest\n", "redeploy=true\nreason=digest\n")

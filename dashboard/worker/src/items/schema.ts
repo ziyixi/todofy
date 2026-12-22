@@ -227,7 +227,7 @@ export interface Item {
 export const NO_EVIDENCE: Evidence = { codes: [], metrics: {}, times: {}, ids: {} };
 
 /**
- * What the inbox reads of the ops policy (OPS_POLICY, ../ops-policy.ts inboxPolicy): its time bounds, its rules'
+ * What the inbox reads of the ops policy (../ops-policy.ts inboxPolicy): its time bounds, its rules'
  * harmless validity and when a condition opens its item. The public code holds none of these values. Without a valid
  * policy the store has none (null): it then deletes no row, records no attempt or expectation, decides no harmless
  * verdict, shelving or approval, and opens every item at its condition's first sighting.

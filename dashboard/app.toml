@@ -18,7 +18,8 @@ config = "dashboard/wrangler.toml"
 # optional GitHub secrets DASHBOARD_ALERT_MAIL_API_KEY and DASHBOARD_ALERT_MAIL_FROM; declared only, nothing reads them.
 personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN", "GITHUB_ACTIONS_TOKEN",
   "OPS_FIX_GRANT_KEY", "ALERT_MAIL_API_KEY", "ALERT_MAIL_FROM"]
-# The ops policy's parts (worker/src/ops-policy.ts OPS_POLICY_CHUNK_NAMES) and the private registration's
+# OPS_POLICY_00 to OPS_POLICY_23: retired; nothing writes or reads them and the Home release deletes them
+# (deploy/retire-secrets.py). They stay declared until that release ran. The private registration's parts
 # (worker/src/private-catalog.ts PRIVATE_CATALOG_CHUNK_NAMES): Cloudflare caps each variable at 5 KB.
 # PLATFORM_OPS_*: worker/src/platform-ops-client.ts's operations bearer and Home's service token (infra/platform.tf).
 manual_secrets = [
@@ -31,8 +32,8 @@ manual_secrets = [
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
   "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
 ]
-# The ops policy's and the private registration's parts: every Home release writes them again from the selected private
-# source (deploy/ops-policy.mjs, deploy/private-catalog.mjs), so a rebuild needs no vaulted copy.
+# The private registration's parts: every Home release writes them again from the selected private source
+# (deploy/private-catalog.mjs), so a rebuild needs no vaulted copy; nor of the retired policy parts.
 release_secrets = [
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
   "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
@@ -86,6 +87,9 @@ worker = "home"
 name = "Home"
 paths = [""]
 session = "24h"
+
+# The framework's plugins it uses (docs/service-plugins.md): the ops policy (worker/src/settings.ts).
+[plugins.settings]
 
 # Home's own operations (docs/service-catalog.md "Operations"): its existing code paths, which its operation queue runs
 # from the Alarm (worker/src/op-queue.ts HOME_OPERATIONS, docs/design.md §15). No binding reaches them.

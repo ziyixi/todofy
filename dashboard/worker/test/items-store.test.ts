@@ -31,6 +31,7 @@ import { OUT_OF_WINDOW_CODE } from '../src/guardrails/conditions.ts';
 import { INCIDENTS_KEY } from '../src/guardrails/switches.ts';
 import { parseOpsPolicy, POLICY_INVALID_CODE } from '../src/ops-policy.ts';
 import { REGISTRY } from '../src/registry.ts';
+import { ACCEPTED_POLICY_KEY } from '../src/settings.ts';
 import { recoveredClosable } from '../src/state.ts';
 import { closeStores, homeStore, MemoryBucket, type SqliteStore } from './backup-fixture.ts';
 import { home } from './home-fixture.ts';
@@ -833,7 +834,6 @@ describe('HomeState', () => {
       active: 1,
       evidence: JSON.stringify({ codes: [], metrics: { missing: 0 }, times: {}, ids: {} }),
     });
-    expect(logs).toContain(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));
     expect(logs.join('\n')).not.toContain(POLICY_RAW.slice(0, 40));
     await home(store, undefined, POLICY_RAW).tick(NOW + 60 * 60_000);
     expect(policyItem()).toMatchObject({ state: 'new', active: 0 });
@@ -897,7 +897,7 @@ describe('HomeState', () => {
       .run(BRIEF_READS_KEY, JSON.stringify({ last_read_at: recovery + 1, last_full_at: recovery + 1 }), recovery + 1);
     await home(store, undefined, POLICY_RAW).tick(recovery + RECOVERED_CLOSE_MS + 30 * 60_000);
     expect(own()).toEqual({ state: 'closed', active: 0, reason: 'recovered' });
-    // Without a policy nothing closes.
+    // Without a policy, nor one HomeState kept, nothing closes.
     const other = homeStore();
     other.database
       .prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)')
@@ -908,6 +908,7 @@ describe('HomeState', () => {
     other.database
       .prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)')
       .run(BRIEF_READS_KEY, JSON.stringify({ last_read_at: recovery + 1, last_full_at: recovery + 1 }), recovery + 1);
+    other.kv.delete(ACCEPTED_POLICY_KEY);
     await home(other).tick(recovery + RECOVERED_CLOSE_MS + 30 * 60_000);
     expect(
       other.database

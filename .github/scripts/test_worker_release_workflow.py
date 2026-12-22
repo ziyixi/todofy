@@ -47,7 +47,6 @@ class WorkerReleaseWorkflow(unittest.TestCase):
                 "generator-root": ".release-source",
                 "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
                 "output-file": "${{ runner.temp }}/private-catalog.json",
-                "ops-policy-file": "${{ runner.temp }}/ops-policy.json",
                 # A release reads the newest released private source at the source prepare selected (inputs.source_sha
                 # is empty for reconcile's repairs); a repair restores its receipt's private commit, else that source's
                 # gitlink.
@@ -60,11 +59,10 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         self.assertLess(recipe.index(preflight), recipe.index(generate))
         self.assertLess(recipe.index(generate), recipe.index(release))
         self.assertEqual(release["with"]["private-catalog-file"], "${{ runner.temp }}/private-catalog.json")
-        self.assertEqual(release["with"]["ops-policy-file"], "${{ runner.temp }}/ops-policy.json")
         self.assertEqual(cleanup["if"], "always() && inputs.app == 'dashboard'")
-        self.assertEqual(cleanup["run"], 'rm -f "$RUNNER_TEMP/private-catalog.json" "$RUNNER_TEMP/ops-policy.json"')
+        self.assertEqual(cleanup["run"], 'rm -f "$RUNNER_TEMP/private-catalog.json"')
         self.assertNotIn("secrets.PRIVATE_CATALOG", self.release_text)
-        self.assertNotIn("secrets.OPS_POLICY", self.release_text)
+        self.assertNotIn("ops-policy", self.release_text)
         for app in APPS:
             block = self.releases[app + "-deploy"]
             for name in ("Read the selected private revision", "Remove the generated private registration"):

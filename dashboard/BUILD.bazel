@@ -13,6 +13,7 @@ filegroup(
         "//.github/actions:private-checkout/action.yml",
         "//.github/scripts:private_catalog.py",
         "//.github/scripts:private_source.py",
+        "//dashboard/deploy:retire-secrets.py",
         "//dashboard/deploy:source_deploy_vars_mjs",
     ],
     tags = [
@@ -67,7 +68,6 @@ worker_artifact(
     bundle_visibility = ["//dashboard:__subpackages__"],
     tool = "//dashboard/worker:wrangler",
     tools = [
-        ":ops_policy_cli",
         ":private_catalog_cli",
     ],
     visibility = ["//visibility:public"],
@@ -100,7 +100,6 @@ js_run_binary(
         "//dashboard/deploy:source_ops_policy_mjs",
         "//dashboard/worker:proto_types_link",
         "//dashboard/worker/src:lib",
-        "//tools/cloud-config/secrets:home",
     ],
     outs = ["tools/ops-policy.mjs"],
     args = [

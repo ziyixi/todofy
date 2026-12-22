@@ -1517,7 +1517,7 @@ class CiJobsTests(unittest.TestCase):
         self.assertEqual(ci_jobs.release_input("required"), "${{ steps.preflight.outputs.required }}")
         self.assertEqual(ci_jobs.release_input("cf-api-token"), "${{ secrets.CF_DEPLOY_TOKEN }}")
         self.assertEqual(ci_jobs.release_input("demo-worker-secrets"), "${{ secrets.DEMO_WORKER_SECRETS }}")
-        self.assertEqual(ci_jobs.release_input("ops-policy-file"), "${{ runner.temp }}/ops-policy.json")
+        self.assertEqual(ci_jobs.release_input("private-catalog-file"), "${{ runner.temp }}/private-catalog.json")
         loaded = catalog.load_catalog()
         steps = ci_jobs.release_steps_region(loaded)
         for unit in ci_jobs.released_units(loaded):

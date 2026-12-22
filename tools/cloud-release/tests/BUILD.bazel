@@ -121,6 +121,21 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_home_retirement_test",
+    srcs = ["test_home_retirement.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/cloud-release:python_sources",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_home_retirement"],
+    deps = ["//tools/cloud-release:api"],
+)
+
+unittest_test(
     name = "test_artifact_test",
     srcs = ["test_artifact.py"],
     imports = [
@@ -145,6 +160,7 @@ test_suite(
         ":test_placeholders_test",
         ":test_release_test",
         ":test_vps_record_test",
+        ":test_home_retirement_test",
         ":test_website_retirement_test",
         ":test_worker_release_test",
         ":test_worker_rollback_test",

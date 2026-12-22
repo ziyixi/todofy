@@ -5,26 +5,16 @@
  * returns the same way, and HomeState's ticks count. Synthetic statuses and synthetic policies only (items-fixture.ts,
  * the policy fixture).
  */
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
-import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Env } from '../src/env.ts';
 import { OUT_OF_WINDOW_CODE } from '../src/guardrails/conditions.ts';
 import { INCIDENTS_KEY } from '../src/guardrails/switches.ts';
 import { projectItems, type InboxCondition } from '../src/items/project.ts';
 import type { InboxPolicy } from '../src/items/schema.ts';
 import { ItemStore, SIGHTINGS_KEY, SIGHTINGS_MAX, type Sighting } from '../src/items/store.ts';
-import {
-  inboxPolicy,
-  OPS_POLICY_ERROR,
-  parseOpsPolicy,
-  POLICY_MISSING,
-  splitOpsPolicy,
-  type OpsPolicy,
-} from '../src/ops-policy.ts';
+import { inboxPolicy, OPS_POLICY_ERROR, parseOpsPolicy, POLICY_MISSING, type OpsPolicy } from '../src/ops-policy.ts';
 import { REGISTRY } from '../src/registry.ts';
-import { HomeState } from '../src/state.ts';
 import { closeStores, homeStore, type SqliteStore } from './backup-fixture.ts';
+import { home } from './home-fixture.ts';
 import { bounds, NOW } from './items-fixture.ts';
 import { at, edited, POLICY_RAW, type Json, type JsonObject } from './ops-policy-fixture.ts';
 
@@ -240,30 +230,6 @@ describe("the policy's debounce", () => {
 });
 
 describe('HomeState', () => {
-  function home(store: SqliteStore, policy: string): HomeState {
-    const storage = {
-      ...store.storage,
-      getAlarm: () => Promise.resolve(null),
-      setAlarm: () => Promise.resolve(),
-      deleteAlarm: () => Promise.resolve(),
-    } as unknown as DurableObjectStorage;
-    const ctx = {
-      storage,
-      id: { equals: () => true },
-      blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn(),
-    } as unknown as DurableObjectState;
-    const env = {
-      ACCOUNT_ID: '0'.repeat(32),
-      CF_ANALYTICS_TOKEN: '',
-      BUILD_SHA: 'unittest',
-      CANARY_ENABLED: 'false',
-      HOME: { idFromName: () => ({}) },
-      MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
-      ...splitOpsPolicy(policy),
-    } as unknown as Env;
-    return new HomeState(ctx, env);
-  }
-
   it("counts its ticks' sightings, and opens a code the policy gives no ticks at once", async () => {
     vi.stubGlobal('fetch', () =>
       Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })),
@@ -281,10 +247,10 @@ describe('HomeState', () => {
     });
     const rows = () =>
       store.database.prepare('SELECT app, code, first_seen, opened_at FROM ops_items ORDER BY app, code').all();
-    await home(store, policy).tick(NOW);
+    await home(store, undefined, policy).tick(NOW);
     // Home's own incident opens at once; Mail Hero's degraded status waits for the next tick.
     expect(rows()).toEqual([{ app: 'dashboard', code: OUT_OF_WINDOW_CODE, first_seen: NOW, opened_at: NOW }]);
-    await home(store, policy).tick(NOW + TICK);
+    await home(store, undefined, policy).tick(NOW + TICK);
     expect(rows()).toEqual(
       expect.arrayContaining([
         { app: 'mail-hero', code: 'endpoint_blocked', first_seen: NOW, opened_at: NOW + TICK },

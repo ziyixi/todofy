@@ -17,7 +17,7 @@
  *   every count; the brief names it only (ops-calls.ts).
  *
  * The rules and operations join the loaded policy and the guardrails' registry in memory only (withSelftest,
- * withSelftestOps): the compiled OPS_POLICY and its hash are unchanged, and no app sees them.
+ * withSelftestOps): the compiled policy and its hash are unchanged, and no app sees them.
  */
 import { SELFTEST_CODE, type Item } from '../items/schema.ts';
 import type { OpsPolicy, PolicyOp, PolicyRule, PolicyState } from '../ops-policy.ts';

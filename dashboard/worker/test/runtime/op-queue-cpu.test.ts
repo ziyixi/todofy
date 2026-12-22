@@ -18,14 +18,7 @@ import {
   type Isolate,
   type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
-import {
-  agentPolicyBindings,
-  fixture,
-  startHarness,
-  storeAgentMode,
-  type Harness,
-  type QueueProbe,
-} from './harness.ts';
+import { agentPolicy, fixture, startHarness, storeAgentMode, type Harness, type QueueProbe } from './harness.ts';
 
 /** The isolate's first Alarm, in reference milliseconds: as the tick's first (cpu.test.ts). */
 const COLD_BOUND_MS = 2 * FREE_CPU_MS;
@@ -68,7 +61,7 @@ const row = (fields: Record<string, unknown>): Record<string, unknown> => ({
 
 async function startIsolate(): Promise<QueueIsolate> {
   // A policy the agent may act under, its mode raised below, so that its runs are sent (src/op-queue.ts).
-  const h = await startHarness({ inspectorPort: 0, queueProbe: true, bindings: await agentPolicyBindings() });
+  const h = await startHarness({ inspectorPort: 0, queueProbe: true, policy: await agentPolicy() });
   try {
     const status = {
       ...((await fixture('OpsStatus/mail-hero-ok.json')) as Record<string, unknown>),

@@ -349,12 +349,12 @@ describe('the registry', () => {
     // A private catalog's probes join every refresh and tick: keep room for the most entries Home accepts, one probe each.
     expect(outboundPerRefresh() + PRIVATE_CATALOG_ENTRIES_MAX).toBeLessThanOrEqual(MAX_OUTBOUND_PER_REFRESH);
     // Those, GraphQL, each guarded entry's setGuard, one canary's 2 calls, 12 drift calls, at most 6 GitHub Actions reads
-    // (the one in turn and the 5 failing workflows read least recently), 1 read of the CI and infrastructure merges and 1
-    // of the repository layout.
-    expect(outboundPerTick()).toBe(outboundPerRefresh() + 1 + guarded.length + 2 + 12 + 6 + 1 + 1 + 1);
+    // (the one in turn and the 5 failing workflows read least recently), 1 read of the CI and infrastructure merges, 1
+    // of the repository layout, 1 of the production ledger and 1 service's refused settings.
+    expect(outboundPerTick()).toBe(outboundPerRefresh() + 1 + guarded.length + 2 + 12 + 6 + 1 + 1 + 1 + 1);
     expect(outboundPerTick() + PRIVATE_CATALOG_ENTRIES_MAX).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
-    // Into other Workers: the status reads, setGuard and the canary's 2. Cloudflare runs at most 32 Workers for one request.
-    expect(workerCallsPerTick()).toBe(ops.length + 1 + guarded.length + 2);
+    // Into other Workers: the status reads, one listSettings, setGuard and the canary's 2. Cloudflare runs at most 32 Workers for one request.
+    expect(workerCallsPerTick()).toBe(ops.length + 1 + 1 + guarded.length + 2);
     expect(workerCallsPerTick()).toBeLessThanOrEqual(MAX_WORKER_CALLS);
     expect(MAX_WORKER_CALLS).toBeLessThan(32);
   });

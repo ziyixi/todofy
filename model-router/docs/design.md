@@ -85,8 +85,8 @@ Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`setting
 调用方的月度估价都不超过 `cap + inflight × per_call`。`budget.test.ts` 用合同导出的用例检查 `budget.ts` 的 `admit`。
 改数值只需要 `//model-router:settings_check`：`budget_gate_test` 由 Lean 证明各调用方的上界之和不超过 `total_usd`，`months`
 里每个月按它自己的额度各证一次；`settings.test.ts` 用 Worker 自己的读取函数读这个文件，并核对它恰好列出 Router 接受的
-调用方。写入 D1 前 `tools/push-settings.ts` 再用同一个读取函数检查一次；Worker 读到坏的一行时沿用上一份好的，没有上一份的
-isolate 拒绝调用（`MODEL_STORAGE_UNAVAILABLE`）。任何一个月的总额都不能超过代码里的 `TOTAL_CEILING_USD`（150 美元）。
+调用方。写入 D1 前 `tools/push-settings.ts` 再用同一个读取函数检查一次；Worker 读到坏的一行时沿用上一份好的；上一份
+也存在同一张表里（`budget:accepted`），新起的 isolate 读得到，从没有过一份好的才拒绝调用（`MODEL_STORAGE_UNAVAILABLE`）。任何一个月的总额都不能超过代码里的 `TOTAL_CEILING_USD`（150 美元）。
 
 在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用（多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
 
@@ -242,7 +242,8 @@ Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`�
 `anthropic_spend_80`（warning）在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`（warning）
 列出已到停止线的供应商；`caller_spend_limit`（warning）数本月记录估价已到 `budget.json` 月度上限的调用方；`provider_auth_failed`（critical）在某家 API 一天内、
 上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short`（warning）在 Newsletter 机器令牌
-（含轮换期间的上一枚）短于 32 个字符时出现。
+（含轮换期间的上一枚）短于 32 个字符时出现；`setting_refused`（warning）在最新推上来的预算没被采用时出现，
+Router 继续用上一份，Home 再问一次 `listSettings`，把是哪个版本、为什么写进事项。
 
 ## 备份
 

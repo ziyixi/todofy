@@ -5,6 +5,14 @@ load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 package(default_visibility = ["//dashboard:__subpackages__"])
 
+exports_files(
+    ["retire-secrets.py"],
+    visibility = [
+        "//dashboard:__subpackages__",
+        "//tools:__pkg__",
+    ],
+)
+
 tsx.tsx_test(
     name = "deploy-vars_test",
     args = [
@@ -137,7 +145,6 @@ js_library(
 js_library(
     name = "source_ops_policy_mjs",
     srcs = ["ops-policy.mjs"],
-    deps = [":source_worker_secret_size_mjs"],
 )
 
 js_library(
