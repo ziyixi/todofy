@@ -13,7 +13,7 @@ import { assertUniqueTranslationLanguages } from "../../../src/lib/content/trans
 import { convertNotionBlocks } from "../notion/convert";
 import { createMediaResolver } from "../notion/media";
 import { fetchBlockTree, queryAllDataSourcePages } from "../notion/pagination";
-import type { NotionClientLike } from "../notion/types";
+import type { NotionBlockNode, NotionClientLike } from "../notion/types";
 import { emptyWithdrawalFingerprint, isWithdrawnPage } from "../notion/withdrawal";
 import type { PreparedSource, SourceContext } from "../types";
 
@@ -160,9 +160,13 @@ async function syncOnce(
   const warnings: string[] = [];
   const posts: Post[] = [];
   const media = new Map<string, PreparedSource["media"][number]>();
+  const privateIds = new Set(
+    [options.dataSourceId, ...collected.pages.map((page) => page.id)].map((id) => id.toLowerCase()),
+  );
 
   for (const page of collected.pages) {
     const tree = await fetchBlockTree(client, page.id);
+    collectBlockIds(tree, privateIds);
     const converted = await convertNotionBlocks(tree, {
       publicPageSlugs,
       warnings,
@@ -188,6 +192,7 @@ async function syncOnce(
     });
   }
   posts.sort(comparePostsNewestFirst);
+  assertNoNotionIds(posts, privateIds);
 
   const previousPublishedKeys = options.previousPublishedKeys ?? [];
   const withdrawalFingerprint =
@@ -216,6 +221,28 @@ async function syncOnce(
       },
     },
   };
+}
+
+function collectBlockIds(nodes: NotionBlockNode[], ids: Set<string>): void {
+  for (const node of nodes) {
+    if (typeof node.block.id === "string") ids.add(node.block.id.toLowerCase());
+    collectBlockIds(node.children, ids);
+  }
+}
+
+const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/g;
+
+/** Any other UUID an article shows is its content; the IDs of this Notion source are private. */
+function assertNoNotionIds(posts: Post[], ids: ReadonlySet<string>): void {
+  for (const post of posts) {
+    const shown = JSON.stringify(post).toLowerCase().match(UUID) ?? [];
+    if (shown.some((id) => ids.has(id))) {
+      throw new ContentError(
+        "PRIVATE_NOTION_ID",
+        `Post ${post.slug} contains the ID of a private Notion page, block or data source.`,
+      );
+    }
+  }
 }
 
 export function validateDataSourceSchema(

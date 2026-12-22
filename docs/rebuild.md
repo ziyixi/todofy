@@ -401,10 +401,16 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
 [重建计划](#rebuild-plan)表里有账户外副本的应用，最新完整备份另有一份经 Storage 写到 Dropbox 的副本
-（[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬：Home、Tasks、Personal MCP、Links、
-Mailsort、Watch 首次复制前各查一次自己的命名空间，桶里没有最新完整副本时自动把它拉回空桶（同样的键，清单最后写，
-没有 `latest.json` 时补上指向它的一份；[拉回](backup-second-copies.md#pull-back-on-a-new-account)），owner 只需按各应用手册
-启动恢复。旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
+（[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬，顺序是：
+1. 先按 [Storage 手册](../storage/docs/backup.md#step-by-step)恢复 Storage，再在它的控制台连接 Dropbox（没有 Storage 备份就直接连接）。
+   在此之前各应用和 VPS 作业的调用只会被拒绝，不影响 Storage 恢复；第 5 步的 VPS 恢复也要等连接好之后再做。
+2. Home、Tasks、Personal MCP、Links、Mailsort、Watch 首次复制前各查自己的命名空间；Storage 还没恢复或没连接 Dropbox 时每小时
+   再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。连接后一小时内，桶里没有的
+   最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
+   [拉回](backup-second-copies.md#pull-back-on-a-new-account)）。
+3. owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
+
+旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
 `backups/<job start>/` 下载进新桶再恢复。Mail Hero 保留最新 7 份完整快照、第 7 份所在日的全部快照和最近一次演练通过的快照。
 对象文件在命名空间根目录的 `objects/` 下只存一次。把 `snapshots-v2/<日期>/<ID>/`
 和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是原快照，再按

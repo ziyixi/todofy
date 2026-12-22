@@ -518,7 +518,7 @@ def test_topic_semantics_survive_publication_independently_of_brief_or_deep(
         )
 
 
-def test_twelve_briefs_keep_individual_titles_and_limitations():
+def test_twelve_briefs_keep_titles_limitations_and_sit_by_subject():
     values = [
         publication.result(
             i,
@@ -541,13 +541,84 @@ def test_twelve_briefs_keep_individual_titles_and_limitations():
     assert all(
         s["disposition"] == "brief" for s in built["coverage"]["stories"]
     )
-    for section, value in zip(built["draft"]["sections"], values, strict=True):
+    # The lead stays first; a subject's later story joins its earlier one.
+    order = [1, 2, 10, 3, 11, 4, 12, 5, 6, 7, 8, 9]
+    for section, position in zip(
+        built["draft"]["sections"], order, strict=True
+    ):
+        value = values[position - 1]
         assert section == {
             "kind": value["content"]["kind"],
             "heading": value["content"]["title"],
             "paragraphs": value["content"]["paragraphs"],
             "limitations": value["content"]["limitations"],
         }
+
+
+def small_chart(number, **changes):
+    return {
+        "kind": "bar",
+        "question": f"虚构对比 {number}",
+        "metric": "虚构指标",
+        "unit": "%",
+        "period": "2026 年",
+        "caption": "仅供测试。",
+        "alt_text": "虚构两组对比",
+        "limitations": "",
+        "points": [
+            {
+                "label": label,
+                "decimal_value": value,
+                "citations": [f"packet-{number}/original"],
+            }
+            for label, value in (("甲", "1"), ("乙", "2"))
+        ],
+        **changes,
+    }
+
+
+def assemble_charts(charts):
+    return newsletter_workflow_publication.assemble(
+        "run-1",
+        publication.DAY,
+        [publication.task(i) for i in charts],
+        [
+            publication.result(
+                i,
+                content=publication.story(
+                    i, kind="ai_ml" if i % 2 else "world", chart=chart
+                ),
+            )
+            for i, chart in charts.items()
+        ],
+    )
+
+
+def test_each_chart_stays_with_its_own_story_beside_the_draft():
+    built = assemble_charts({i: small_chart(i) for i in range(1, 7)})
+    assert "chart" not in built["draft"]
+    headings = [s["heading"] for s in built["draft"]["sections"]]
+    numbers = [int(heading.split()[-1]) for heading in headings]
+    assert numbers == [1, 2, 4, 6, 3, 5]
+    # Only the four stories ranked highest keep a chart, each in its place.
+    assert [
+        (numbers[item["section"]], item["chart"]["question"])
+        for item in built["figures"]
+    ] == [(n, f"虚构对比 {n}") for n in (1, 2, 4, 3)]
+    assert pipeline.adopted_packets({"sections": []}, built["figures"]) == [
+        f"packet-{n}" for n in (1, 2, 3, 4)
+    ]
+
+
+def test_an_undrawable_chart_leaves_its_story_and_its_place_to_others():
+    charts = {i: small_chart(i) for i in range(1, 6)}
+    charts[1]["question"] = "长" * 61
+    charts[2]["points"].append({"label": "丙", "missing_reason": "未公布"})
+    built = assemble_charts(charts)
+    assert len(built["draft"]["sections"]) == 5
+    assert sorted(item["chart"]["question"] for item in built["figures"]) == [
+        f"虚构对比 {n}" for n in (3, 4, 5)
+    ]
 
 
 def test_no_approved_public_content_is_explicit_error_not_empty_success():
@@ -773,6 +844,31 @@ def test_frozen_ledger_reconstruction_ignores_late_deep_result(
     assert repository.get_publication("run-1")["draft"]["title"] == "每日简报"
 
 
+def test_worker_renders_the_charts_frozen_with_the_publication(
+    repository, tmp_path
+):
+    task = publication.task()
+    value = publication.result(content=publication.story(chart=small_chart(1)))
+    repository.save_plan("run-1", publication.DAY, [task])
+    repository.save("run-1", task, "brief", value, issue_date=publication.DAY)
+    built = newsletter_workflow_publication.assemble(
+        "run-1", publication.DAY, [task], repository.results("run-1")
+    )
+    repository.record_publication("run-1", publication.DAY, [task], built)
+    worker = newsletter_worker.Worker(
+        repository.store,
+        editor.MockEditor(),
+        adapters.DisabledNotion(),
+        tmp_path / "jobs",
+        10,
+    )
+    assert worker.frozen_figures({"run_id": "run-1"}) == [
+        {"section": 0, "chart": small_chart(1)}
+    ]
+    assert worker.frozen_figures({"run_id": "unknown"}) == []
+    assert worker.frozen_figures(None) == []
+
+
 def test_fake_pass_or_unrecorded_approved_text_cannot_be_frozen(repository):
     repository.save_plan("run-1", publication.DAY, [publication.task()])
     built = newsletter_workflow_publication.assemble(
@@ -990,6 +1086,43 @@ def test_brief_watch_and_deferred_priorities_survive_next_day_history(
     assert [
         p["priority"] for p in repository.pending_history(NEXT_DAY, limit=2)
     ] == [1, 2]
+
+
+def test_older_briefs_never_push_out_the_topics_deferred_yesterday(repository):
+    days = [f"2026-09-{day:02}" for day in range(1, 13)]
+    for day, issue_date in enumerate(days):
+        # Two briefs a day rank above the two topics that did not make it.
+        tasks = [
+            publication.task(day * 10 + place, priority=place)
+            for place in range(1, 5)
+        ]
+        values = [publication.result(day * 10 + place) for place in (1, 2)]
+        repository.save_plan(issue_date, issue_date, tasks)
+        for task, value in zip(tasks, values, strict=False):
+            repository.save(
+                issue_date, task, "brief", value, issue_date=issue_date
+            )
+        built = newsletter_workflow_publication.assemble(
+            issue_date, issue_date, tasks, values
+        )
+        repository.record_publication(issue_date, issue_date, tasks, built)
+        publication.delivery_receipt(
+            repository, issue_date, built, issue_date=issue_date
+        )
+    assert "另有 2 个入选选题暂未刊出，已保留" in built["draft"]["introduction"]
+    pending = repository.pending_history("2026-09-13")
+    assert [
+        (item["issue_date"], item["priority"], item["disposition"])
+        for item in pending[:4]
+    ] == [
+        ("2026-09-12", 1, "brief"),
+        ("2026-09-12", 2, "brief"),
+        ("2026-09-12", 3, "deferred"),
+        ("2026-09-12", 4, "deferred"),
+    ]
+    # Thirty places hold the last week; older topics leave together.
+    assert len(pending) == 30
+    assert {item["issue_date"] for item in pending} == set(days[-8:])
 
 
 @pytest.mark.parametrize(

@@ -304,7 +304,7 @@ def editorial_limits(
         raise errors.EditorError("invalid_input")
     limits = EditorialLimits(**{key: values[key] for key in keys})
     if not (
-        1 <= limits.max_public_items <= 8
+        1 <= limits.max_public_items <= contracts.MAX_SECTIONS
         and 0 <= limits.max_research_items <= limits.max_public_items
         and 0 <= limits.max_deep <= min(2, limits.max_public_items)
         and 0 <= limits.max_research_candidates <= 60
@@ -787,7 +787,9 @@ def parse_discovery(
         if candidate["published_at"]:
             contracts.validate_issue_date(candidate["published_at"])
             if candidate["published_at"] > issue_date:
-                raise errors.EditorError("invalid_output")
+                # An outlet ahead of Los Angeles, or a coming journal issue.
+                # Only the date is unusable, not the direction's other finds.
+                candidate["published_at"] = ""
         if candidate["doi"] and not sources.normalize_doi(candidate["doi"]):
             raise errors.EditorError("invalid_output")
         candidate["doi"] = sources.normalize_doi(candidate["doi"])

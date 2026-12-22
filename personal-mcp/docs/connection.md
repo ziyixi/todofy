@@ -91,11 +91,10 @@ preference. Both tables are in the backup (schema 5).
 
 `run_report` (`worker/src/run-reports.ts`) is how an unattended scheduled Claude session tells the owner what it
 changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrade run,
-[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md); `rules_audit`, the weekly rules audit,
-[docs/rules-audit.md](../../docs/rules-audit.md); `ci_health`, the weekly CI health run,
-[docs/ci-health.md](../../docs/ci-health.md); `branch_hygiene`, the weekly branch and pull request hygiene run,
-[docs/branch-hygiene.md](../../docs/branch-hygiene.md); `security_recheck`, the monthly security recheck, whose
-runbook is private), `day` is the run's day
+[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md); `weekly_upkeep`, the weekly upkeep of branches, CI,
+rules and documents, [docs/scheduled-runs.md](../../docs/scheduled-runs.md#the-weekly-upkeep); `rules_audit`,
+`ci_health` and `branch_hygiene`, a run of one of its runbooks alone; `security_recheck`, the monthly security recheck,
+whose runbook is private), `day` is the run's day
 and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
 for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
 morning brief relays the reports left since its `since`, by default the last 24 hours; the owner approves nothing

@@ -24,7 +24,7 @@ import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 MAX_PACKET_BYTES = 1024 * 1024
-MAX_PACKETS = 32
+MAX_PACKETS = 64
 MAX_SOURCES = 32
 MAX_CHART_POINTS = 32
 MAX_SECTIONS = 12
@@ -40,7 +40,9 @@ SECTION_KINDS = (
     "technology",
     "health",
 )
-CHART_KINDS = ("bar", "line")
+# bar compares sizes, line follows one measure over time, share splits a whole
+# and steps shows how a process runs; steps carries no numbers.
+CHART_KINDS = ("bar", "line", "share", "steps")
 IDENTIFIER_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
 _IDENTIFIER = re.compile(IDENTIFIER_PATTERN + r"\Z")
 _DECIMAL = re.compile(
@@ -438,10 +440,14 @@ def _validate_chart(chart: editorial_pb2.Chart, known: set[str]) -> None:
     _text(chart.limitations, "chart.limitations", 4000, required=False)
     if not 1 <= len(chart.points) <= MAX_CHART_POINTS:
         _fail("INVALID_ARGUMENT", "Invalid chart point count")
-    has_value = False
+    has_value = chart.kind == "steps"
     for point in chart.points:
         _text(point.label, "chart.point.label", 120, single_line=True)
         _citations(point.citations, known)
+        if chart.kind == "steps":
+            if point.WhichOneof("observation") or not point.citations:
+                _fail("INVALID_ARGUMENT", "A step row needs only a citation")
+            continue
         if point.WhichOneof("observation") == "decimal_value":
             validate_decimal(point.decimal_value)
             if not point.citations:

@@ -91,7 +91,8 @@ isolate 拒绝调用（`MODEL_STORAGE_UNAVAILABLE`）。任何一个月的总额
 在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用（多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
 供应商没报用量（或没有价格）的调用按该次请求的预留额度计入供应商和调用方的估价（参数错误、授权和限额拒绝这类没开始
 计费的除外）；读不到本月账本时拒绝新请求（`UNAVAILABLE`，`MODEL_STORAGE_UNAVAILABLE`），私有路由的新 isolate 也不按零
-放行。估价不等于账单：在途调用仍可能产生差额，Console 的月度花费上限仍是账单硬上限。
+放行。私有路由的 isolate 每 5 分钟从 D1 重读估价，别的 isolate 已结算的批次随之按实际费用计；它攒在内存里的用量约 10 秒内
+写回 D1，不等下一次调用。估价不等于账单：在途调用仍可能产生差额，Console 的月度花费上限仍是账单硬上限。
 
 合同证明的上界依赖两条 Router 自己能核对的前提，在结算时检查（`budget.ts` 的 `callOverBound` 与 `premiseReport`）：
 普通调用（经 DO 或私有无状态路由）结算后的估价超过调用方的 `per_call_usd`，或私有批处理结算后的估价超过它请求记录里
@@ -198,8 +199,8 @@ OpenAI 适配器固定请求 Standard，缓存沿用官方默认的 30 分钟。
 见[官方缓存计价](https://developers.openai.com/api/docs/guides/prompt-caching)。估价缺失不改变推理成功状态，
 调用方也不能把它当作模型内容错误；预算仍在下一次调用前按各自已知账本检查。
 
-费率集中在 `worker/src/providers/pricing.ts`，注明官方来源和核对日期。Google Flash 3.8 当前优惠价到
-2026-12-31，届时更新这份小表；不增加自动计价服务。
+费率集中在 `worker/src/providers/pricing.ts`，注明官方来源和核对日期。供应商写明生效日期的新价提前写进这份小表，
+到日自动换用：Google Flash 3.8 的优惠价到 2026-12-31，2027-01-01（UTC）起按正式价，是原来的两倍。不增加自动计价服务。
 
 ### Anthropic estimate
 
