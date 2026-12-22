@@ -266,8 +266,11 @@ async function restoreIntoNewNamespace() {
   return { copy: restoreTarget, manifest, restoredAt };
 }
 
+const LONG = { timeout: 300_000 };
+
 describe('backup and restore of the real WatchState', () => {
-  it('backs up at the daily slot, restores into a new namespace, and nothing old acts again', async () => {
+  // The whole rehearsal starts a process for each of the owner's commands: past two minutes on a busy runner.
+  it('backs up at the daily slot, restores into a new namespace, and nothing old acts again', LONG, async () => {
     const { open, cursor, source } = await backUpADayOfStore();
     const { copy, manifest, restoredAt } = await restoreIntoNewNamespace();
 

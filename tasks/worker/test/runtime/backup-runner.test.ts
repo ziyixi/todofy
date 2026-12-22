@@ -535,7 +535,10 @@ test('without the binding a stored manual job ends its run backup_unconfigured, 
   expect(store.state).toMatchObject({ status: 'ok', last_key: prefix, last_backup_at: at + 4000, job: null });
 });
 
-test("the jobs object runs the first backup from Home's status, Ops reports it, and it restores", async () => {
+// The whole rehearsal starts a process for each of the owner's commands: past two minutes on a busy runner.
+const LONG = { timeout: 300_000 };
+
+test("the jobs object runs the first backup from Home's status, Ops reports it, and it restores", LONG, async () => {
   const jobs = await harness.mf.getWorker('tasks-jobs');
   const before = (await (await jobs.fetch('https://jobs.internal/')).json()) as { backup: unknown };
   expect(before.backup).toEqual({ status: 'never', last_backup_at: null, since: null });

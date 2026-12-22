@@ -159,7 +159,10 @@ const run = (files: string, ...args: string[]) =>
     { encoding: 'utf8' },
   );
 
-it('backs a filled store up, restores it through the owner call into a new environment and resumes its work', async () => {
+// The whole rehearsal starts a process for each of the owner's commands: past two minutes on a busy runner.
+const LONG = { timeout: 300_000 };
+
+it('backs a filled store up, restores it through the owner call into a new environment and goes on', LONG, async () => {
   const [rootA, rootB, work] = [await temporary(), await temporary(), await temporary()];
   const [filesA, filesB] = [join(work, 'a'), join(work, 'b')];
   const received: unknown[] = [];
