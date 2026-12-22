@@ -10,17 +10,22 @@ production bundle in one workerd, bound to one another as their `wrangler.toml` 
    drill does what [the runbook](../../docs/rebuild.md) tells a person, each step once, until every app serves again.
 4. **The comparison.** Every row of every D1 database and Durable Object and every R2 object of the old account must be in
    the new one. What does not come back is named in the app's file with the reason; anything else fails the drill, and so
-   does a name on that list that did come back.
+   does a name on that list that did come back. The rows are read before `works()` uses the app, which may then change
+   them.
 
-Nothing leaves the machine: a request to a host that no fake answers is refused and logged. All data is invented.
+Nothing leaves the machine: a request to a host that no fake answers is refused and logged. A service that outlives the
+account besides Dropbox, such as a webhook's receiver, is the app's own (`outside` in its file). All data is invented.
 
 `report.json` in the test's outputs says for each app which copy it came back from, how old that was, how long the owner
-and the app needed (in the account's time) and what was gone; `new-account.log` is what the Workers logged.
+and the app needed (in the account's time) and what was gone; `old-account.log` and `new-account.log` are what the
+Workers logged.
 
 ## Files
 
-- `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only.
-- `src/cloud.ts`: the account; `src/dropbox.ts`: Dropbox; `src/state.ts`: what an account holds.
+- `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only;
+  `REBUILD_WORKERS=storage,home,money` also runs only these Workers, which takes seconds while an app's file is written.
+- `src/cloud.ts`: the account; `src/dropbox.ts`: Dropbox; `src/outside.ts`: the servers of the origins outside;
+  `src/state.ts`: what an account holds.
 - `apps/<app>.ts`: one app (`AppRebuild` in `src/account.ts`): how its data gets in, the owner's step, what shows that it
   works, and what may be lost.
 
