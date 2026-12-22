@@ -228,10 +228,13 @@ the policy again (one a newer guarded path touches is left out until the next re
 directory of the app's name or a layout read within two days. An item of a private registration entry gets its app's
 directory instead, as the private catalogue names it (`fix_roots`, `private/<dir>`, from the parent's
 `.github/scripts/private_catalog.py`): whole when no guarded path touches it, nothing when one covers it, otherwise the
-split the parent wrote into the same catalogue (`fix_splits`, at most 256 paths, from the private checkout's tracked
-files and its ops policy's guarded paths, `tools/service-catalog/fix_splits.py`, whose port of the path semantics
-answers the same shared cases as `rules.ts`), each path checked against the policy again as a public split is
-(`repo-layout.ts` `privateFixScope`); without a split, nothing Home approves itself, since Home reads no private tree.
+split the parent wrote, each path checked against the policy again as a public split is (`repo-layout.ts`
+`privateFixScope`, at most 256 of them, `truncated` past that); without a split, nothing Home approves itself, since
+Home reads no private tree. The splits are a setting of their own, `fix_splits` (`worker/src/fix-splits.ts`), which
+reaches Home as the policy does (§13): `tools/service-catalog/fix_splits.py` writes every app directory's, whole, from
+the private checkout's tracked files and its ops policy's guarded paths, and its port of the path semantics answers the
+same shared cases as `rules.ts`. The table grows with the private tree, so it is no part of the private registration,
+whose bound is 32 KiB; over its own bound of 256 KiB it is refused, never cut.
 It is information only: approval still checks the scope the plan names, and the fix
 run's gate and the merged-commit check still refuse a guarded file. An approval by the policy also needs every path of
 the scope under a top-level directory of the last fresh read or a private entry's directory, so a scope that names no
@@ -805,8 +808,9 @@ outbound calls are unchanged; the workerd suite also calls it over real service 
 
 The ops agent's policy lives in the private submodule; Home reads only its compiled form (`worker/src/ops-policy.ts`),
 so the public code holds none of its schedules, caps, thresholds or lists. The pull request gate of the private check
-compiles the pinned private revision's policy and checks it with Home's own parser and registry
-(`deploy/ops-policy.mjs`, bundled by Bazel; `OPS_POLICY_INVALID`, nothing printed).
+compiles the pinned private revision's policy and checks it with Home's own parser and registry, and with it the
+private apps' split directories (§4.3; `deploy/ops-policy.mjs`, bundled by Bazel; `OPS_POLICY_INVALID`,
+`FIX_SPLITS_INVALID`, `PRIVATE_CATALOG_INVALID` or `PRIVATE_CATALOG_TOO_LARGE`, nothing else printed).
 
 **Delivery.** When `main` moves the pin, [Settings](../../docs/ci-cd.md#settings) compiles the pinned commit's policy
 and writes the text into the row `ops_policy` of Home's D1 table `settings` (`migrations/0001_settings.sql`,
@@ -816,8 +820,10 @@ the same parser and registry, and keeps the version it accepted in its own stora
 that is missing, cannot be read or is refused changes nothing, also for an instance that starts then, so a policy that
 needs a newer Home waits for that Home; until then Home's own item `dashboard`/`setting_refused` names the reason and
 the commit. Another service's signal `setting_refused` opens the same item under that service, and Home asks its
-`listSettings` for them, one service a tick (`worker/src/refused-settings.ts`). The table holds nothing else and has no backup: the repository holds it, and the
-hourly run writes it again. A Home release carries no policy.
+`listSettings` for them, one service a tick (`worker/src/refused-settings.ts`). The workflow writes the row
+`fix_splits` (§4.3) beside it from the same commit, which Home reads, keeps and reports alike; one item names both. The
+table holds nothing else and has no backup: the repository holds it, and the hourly run writes it again. A Home release
+carries neither.
 
 **Reading.** One compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
 most 256 KiB (`OPS_POLICY_MAX_BYTES`), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any

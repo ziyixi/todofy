@@ -1,12 +1,12 @@
-"""The private app directories' splits for Home's private catalogue (fix_splits.py), on a synthetic checkout."""
+"""The private app directories' splits, a setting of Home (fix_splits.py), on a synthetic checkout."""
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import fix_splits
@@ -48,6 +48,8 @@ class PathSemanticsTest(unittest.TestCase):
 
 
 FILES = (
+    "app.toml",
+    "synth/app.toml",
     "synth/BUILD.bazel",
     "synth/README.md",
     "synth/deploy/job.py",
@@ -56,74 +58,67 @@ FILES = (
     "synth/gateway/src/rules.mjs",
     "synth/gateway/test/query.test.mjs",
     "synth/web/src/App.tsx",
-    "other/README.md",
+    "other/app.toml",
+    "whole/app.toml",
     "whole/a.py",
+    "loose/deploy/job.py",
 )
 GUARDED = (
     "**/deploy/**",
+    "private/synth/app.toml",
     "private/synth/BUILD.bazel",
     "private/synth/gateway/src/index.mjs",
     "private/whole/**",
 )
-ROOTS = (
-    {"entry": "other", "root": "private/other"},
-    {"entry": "synth", "root": "private/synth"},
-    {"entry": "synth-ops", "root": "private/synth"},
-    {"entry": "whole", "root": "private/whole"},
-)
 
 
 class SplitTest(unittest.TestCase):
-    def test_a_touched_directory_is_split_into_its_untouched_files_and_directories(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = checkout(directory, list(FILES), list(GUARDED))
-            rows = fix_splits.private_fix_splits(root, list(ROOTS))
-        # One row per touched root; an untouched or wholly guarded one has none, since Home decides those itself.
-        self.assertEqual(
-            rows,
-            [
-                {
-                    "root": "private/synth",
-                    "paths": [
-                        "private/synth/README.md",
-                        "private/synth/gateway/src/query.mjs",
-                        "private/synth/gateway/src/rules.mjs",
-                        "private/synth/gateway/test",
-                        "private/synth/web",
-                    ],
-                    "truncated": False,
-                }
-            ],
+    def run_cli(self, root: Path, output: Path) -> subprocess.CompletedProcess[str]:
+        command = [sys.executable, str(ROOT / "tools/service-catalog/fix_splits.py")]
+        return subprocess.run(
+            [*command, "--private", str(root), "--output", str(output)], capture_output=True, text=True, check=False
         )
 
-    def test_splits_are_cut_per_root_and_in_all(self):
-        files = [f"synth/src/m{index:03}.py" for index in range(300)] + ["synth/src/secret.py"]
-        files += [f"next/src/m{index:03}.py" for index in range(200)] + ["next/src/secret.py"]
-        guarded = ["private/synth/src/secret.py", "private/next/src/secret.py"]
-        roots = [{"entry": "synth", "root": "private/synth"}, {"entry": "next", "root": "private/next"}]
+    def test_a_touched_app_directory_is_split_into_its_untouched_files_and_directories(self):
         with tempfile.TemporaryDirectory() as directory:
-            rows = fix_splits.private_fix_splits(checkout(directory, files, guarded), roots)
-        # Roots in order: the first keeps its 200 paths, the second what is left of the total, cut short.
-        self.assertEqual(
-            [(row["root"], len(row["paths"]), row["truncated"]) for row in rows],
-            [("private/next", 200, False), ("private/synth", fix_splits.SPLITS_TOTAL_MAX - 200, True)],
-        )
-        self.assertEqual(rows[1]["paths"], sorted(rows[1]["paths"]))
-        self.assertNotIn("private/synth/src/secret.py", rows[1]["paths"])
+            root, output = checkout(directory, list(FILES), list(GUARDED)), Path(directory) / "splits.json"
+            done = self.run_cli(root, output)
+            self.assertEqual((done.returncode, done.stdout + done.stderr), (0, ""))
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            text = output.read_text()
+        # One row per touched app directory, its paths from there; an untouched or wholly guarded one has none, since
+        # Home decides those itself, and neither has a directory without an app.
+        paths = ["README.md", "gateway/src/query.mjs", "gateway/src/rules.mjs", "gateway/test", "web"]
+        self.assertEqual(text, json.dumps({"splits": {"private/synth": paths}, "version": 1}, separators=(",", ":")))
 
-    def test_nothing_is_split_without_a_policy_or_a_file_list(self):
+    def test_a_split_is_whole_however_long_it_is(self):
+        files = ["synth/app.toml", "synth/src/secret.py", *(f"synth/src/m{index:04}.py" for index in range(900))]
         with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(fix_splits.private_fix_splits(checkout(directory, list(FILES), None), list(ROOTS)), [])
-        with tempfile.TemporaryDirectory() as directory:
+            root = checkout(directory, files, ["private/synth/app.toml", "private/synth/src/secret.py"])
+            self.assertEqual(
+                fix_splits.private_fix_splits(root),
+                {"private/synth": [f"src/m{index:04}.py" for index in range(900)]},
+            )
+
+    def test_a_table_over_the_bound_or_without_its_sources_fails_with_one_code_and_no_file(self):
+        def refused(root: Path, output: Path) -> None:
+            done = self.run_cli(root, output)
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", "FIX_SPLITS_FAILED\n"))
+            self.assertFalse(output.exists())
+
+        long = "n" * 200
+        files = ["synth/app.toml", *(f"synth/{long}{index:04}.py" for index in range(1300))]
+        for name, tracked, guarded in (
+            ("large", files, ["private/synth/app.toml"]),
+            ("no policy", list(FILES), None),
+            ("bad policy", list(FILES), [7]),
+        ):
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                refused(checkout(directory, tracked, guarded), Path(directory) / "splits.json")
+        with self.subTest("no repository"), tempfile.TemporaryDirectory() as directory:
             root = checkout(directory, list(FILES), list(GUARDED))
-            (root / fix_splits.POLICY).write_text('{"home_only": {"guarded_paths": [7]}}')
-            self.assertEqual(fix_splits.private_fix_splits(root, list(ROOTS)), [])
-        with tempfile.TemporaryDirectory() as directory:
-            root = checkout(directory, list(FILES), list(GUARDED))
-            failed = subprocess.CompletedProcess([], 128, b"", b"")
-            with mock.patch.object(fix_splits.subprocess, "run", return_value=failed):
-                self.assertEqual(fix_splits.private_fix_splits(root, list(ROOTS)), [])
-        self.assertEqual(fix_splits.private_fix_splits(Path("/nonexistent"), []), [])
+            shutil.rmtree(root / ".git")
+            refused(root, Path(directory) / "splits.json")
 
 
 if __name__ == "__main__":

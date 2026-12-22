@@ -3,7 +3,6 @@ import { RegistrySchema } from '@ziyixi/proto/dashboard/ui/v1/registry_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { CAPABILITY_REPORTS, REPORTED_CAPABILITIES, type CapabilityReport } from './capability-report.ts';
 import { DESIRED, type DesiredState } from './drift.ts';
-import { isScopePath } from './items/schema.ts';
 import { validateRegistry } from './registry-check.ts';
 import { registryView } from './registry-view.ts';
 import { OWNER_ZONE, REGISTRY } from './registry.ts';
@@ -15,6 +14,8 @@ import { shellRows, type ShellRow } from './shell-rows.ts';
 import { PUBLIC_MAP, isMapPart, joinMap, type SystemMap } from './system-map.ts';
 
 export const PRIVATE_CATALOG_ERROR = 'PRIVATE_CATALOG_INVALID';
+/** A registration over PRIVATE_CATALOG_MAX_BYTES: refused whole, never cut. */
+export const PRIVATE_CATALOG_TOO_LARGE = 'PRIVATE_CATALOG_TOO_LARGE';
 /** One part's bound, in UTF-8 bytes: below Cloudflare's 5 KB per variable however its KB is counted (as the ops policy's). */
 export const PRIVATE_CATALOG_CHUNK_BYTES = 4096;
 /**
@@ -84,13 +85,6 @@ export interface PrivateCatalog {
    */
   readonly fix_roots?: readonly FixRoot[];
   /**
-   * Each of those directories that a guarded path of the private ops policy touches without covering it, split around
-   * them as repo-layout.ts splitTree splits a public one (the parent's tools/service-catalog/fix_splits.py): Home reads
-   * no private tree, so the parent does it when it writes the catalogue. fixScopeOf checks each path against the policy
-   * again when it serves one.
-   */
-  readonly fix_splits?: readonly FixSplit[];
-  /**
    * The private apps' stops and links on the system map (system-map.ts), each reading one of the registration's or the
    * public entries, which the parent's .github/scripts/private_catalog.py adds.
    */
@@ -119,17 +113,6 @@ export interface FixRoot {
   readonly root: string;
 }
 
-/** A private app directory's split: its paths no guarded path touched when the parent wrote it, sorted. */
-export interface FixSplit {
-  readonly root: string;
-  readonly paths: readonly string[];
-  /** More paths exist than listed. */
-  readonly truncated: boolean;
-}
-
-/** Paths per split (the agent's FixScope.paths max_items). */
-export const PRIVATE_FIX_SPLIT_MAX = 256;
-
 export interface HomeCatalog {
   readonly registry: RegistryDef;
   readonly desired: DesiredState;
@@ -141,8 +124,6 @@ export interface HomeCatalog {
   readonly callerNames: Readonly<Record<string, string>>;
   /** The registration entries' app directories (`private/<dir>`) by entry id; none without a registration. */
   readonly fixRoots: Readonly<Record<string, string>>;
-  /** Those directories' splits by directory; none without a registration or for a directory not split. */
-  readonly fixSplits: Readonly<Record<string, Omit<FixSplit, 'root'>>>;
   /** The system map: the public part, joined by the registration's. */
   readonly map: SystemMap;
   /** Every declared scheduled job: the public apps' (DECLARED_JOBS), then the registration's. */
@@ -258,24 +239,6 @@ function checkFixRoots(roots: unknown, entryIds: ReadonlySet<unknown>): void {
     requireCatalog(entryIds.has(row.entry) && typeof row.root === 'string' && FIX_ROOT.test(row.root));
   }
   requireCatalog(new Set(roots.map((row: Record<string, unknown>) => row.entry)).size === roots.length);
-}
-
-/** The directories' splits: each of a directory `fix_roots` names, once, with distinct paths under it. */
-function checkFixSplits(splits: unknown, roots: ReadonlySet<unknown>): void {
-  requireCatalog(Array.isArray(splits) && splits.length <= PRIVATE_CATALOG_ENTRIES_MAX);
-  for (const row of splits) {
-    fields(row, ['root', 'paths', 'truncated']);
-    const { root, paths } = row;
-    requireCatalog(
-      roots.has(root) &&
-        typeof row.truncated === 'boolean' &&
-        Array.isArray(paths) &&
-        paths.length <= PRIVATE_FIX_SPLIT_MAX &&
-        paths.every((path) => isScopePath(path) && path.startsWith(`${String(root)}/`)) &&
-        new Set(paths).size === paths.length,
-    );
-  }
-  requireCatalog(new Set(splits.map((row: Record<string, unknown>) => row.root)).size === splits.length);
 }
 
 /** The Model Router's private callers: each once, of an entry of the registration. */
@@ -456,10 +419,12 @@ function checkDesired(desired: unknown, scripts: readonly unknown[]): void {
   );
 }
 
+const utf8Bytes = (text: string): number => new TextEncoder().encode(text).byteLength;
+
 /** Validates the attachment before merging; diagnostics never contain supplied values. */
 export function parsePrivateCatalog(raw: string): PrivateCatalog {
+  if (utf8Bytes(raw) > PRIVATE_CATALOG_MAX_BYTES) throw new Error(PRIVATE_CATALOG_TOO_LARGE);
   try {
-    requireCatalog(new TextEncoder().encode(raw).byteLength <= PRIVATE_CATALOG_MAX_BYTES);
     const value: unknown = JSON.parse(raw);
     fields(
       value,
@@ -468,7 +433,6 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
         'capabilities',
         'switcher',
         'fix_roots',
-        'fix_splits',
         'map',
         'callers',
         'jobs',
@@ -498,11 +462,6 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     if (value.switcher !== undefined)
       requireCatalog(privateShellRows(value.switcher, registration.entries) !== undefined);
     if (value.fix_roots !== undefined) checkFixRoots(value.fix_roots, entryIds);
-    if (value.fix_splits !== undefined)
-      checkFixSplits(
-        value.fix_splits,
-        new Set(Array.isArray(value.fix_roots) ? value.fix_roots.map((row: Record<string, unknown>) => row.root) : []),
-      );
     if (value.map !== undefined)
       requireCatalog(
         isMapPart(value.map, new Set([...REGISTRY.entries.map((entry): unknown => entry.id), ...entryIds.values()])),
@@ -562,7 +521,7 @@ function utf8Size(codePoint: number): number {
 /**
  * The registration as its secrets: parts of at most PRIVATE_CATALOG_CHUNK_BYTES, cut between characters, then
  * PRIVATE_CATALOG_UNUSED for every name left, so no older part survives the deploy. Throws PRIVATE_CATALOG_INVALID for
- * an empty text or one over PRIVATE_CATALOG_MAX_BYTES.
+ * an empty text and PRIVATE_CATALOG_TOO_LARGE for one that does not fit the parts.
  */
 export function splitPrivateCatalog(raw: string): Record<PrivateCatalogChunkName, string> {
   const parts: string[] = [];
@@ -579,7 +538,8 @@ export function splitPrivateCatalog(raw: string): Record<PrivateCatalogChunkName
     bytes += size;
   }
   if (part !== '') parts.push(part);
-  requireCatalog(parts.length >= 1 && parts.length <= PRIVATE_CATALOG_CHUNK_NAMES.length);
+  requireCatalog(parts.length >= 1);
+  if (parts.length > PRIVATE_CATALOG_CHUNK_NAMES.length) throw new Error(PRIVATE_CATALOG_TOO_LARGE);
   return Object.fromEntries(
     PRIVATE_CATALOG_CHUNK_NAMES.map((name, index) => [name, parts[index] ?? PRIVATE_CATALOG_UNUSED]),
   ) as Record<PrivateCatalogChunkName, string>;
@@ -603,7 +563,7 @@ export function joinPrivateCatalog(
       ended = true;
       continue;
     }
-    requireCatalog(!ended && typeof value === 'string' && new TextEncoder().encode(value).byteLength <= partBytes);
+    requireCatalog(!ended && typeof value === 'string' && utf8Bytes(value) <= partBytes);
     parts.push(value);
   }
   return parts.length === 0 ? undefined : parts.join('');
@@ -622,7 +582,6 @@ export function homeCatalog(raw?: string): HomeCatalog {
       shellApps: [],
       callerNames: {},
       fixRoots: {},
-      fixSplits: {},
       map: PUBLIC_MAP,
       jobs: DECLARED_JOBS,
       releaseUnits: [],
@@ -637,9 +596,6 @@ export function homeCatalog(raw?: string): HomeCatalog {
     shellApps: privateShellRows(extra.switcher ?? [], extra.registry.entries) ?? [],
     callerNames: callerNames(extra),
     fixRoots: Object.fromEntries((extra.fix_roots ?? []).map((row) => [row.entry, row.root])),
-    fixSplits: Object.fromEntries(
-      (extra.fix_splits ?? []).map((row) => [row.root, { paths: row.paths, truncated: row.truncated }]),
-    ),
     map: joinMap(extra.map),
     jobs: [...DECLARED_JOBS, ...(extra.jobs ?? [])],
     releaseUnits: extra.release_units ?? [],

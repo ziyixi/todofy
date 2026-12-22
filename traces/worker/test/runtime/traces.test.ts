@@ -89,6 +89,19 @@ describe('an export', () => {
     expect(await h.opsStatus()).toMatchObject({ counters: { requests_24h: 2, failed_requests_24h: 0 } });
   });
 
+  it('counts the failed calls of a long step that arrived before it and after it', async () => {
+    const call = (id: number, error: boolean) => ({ trace: 5, id, parent: 9, start: NOON - 9000 + id, error });
+    const step = { trace: 5, id: 9, start: NOON - 9000, ms: 8000, attributes: stepOf('job.slow') };
+    const counts = async () => (await h.listRequests({})).requests.map((row) => [row.name, row.failed_call_count]);
+    await h.send(otlpExport('watch', [call(1, true), call(2, false)]));
+    await h.send(otlpExport('watch', [call(3, true), step]));
+    expect(await counts()).toEqual([['job.slow', 2]]);
+    const late = otlpExport('watch', [call(4, true)]);
+    await h.send(late);
+    await h.send(late);
+    expect(await counts()).toEqual([['job.slow', 3]]);
+  });
+
   it('is listed for its step, and for its run too when only that failed', async () => {
     const run = (trace: number, failed: 'run' | 'step') => [
       { trace, id: trace, start: NOON - trace, ms: 30, error: true },
