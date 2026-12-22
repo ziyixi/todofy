@@ -1026,7 +1026,7 @@ standard one, which `catalog.py` writes from the app's files
 | --- | --- | --- | --- |
 | `mail-hero` | `mail-hero-deploy`, generated | `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
 | `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
 | `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
 | `website-relay` | `website-relay-deploy`, generated | `ui` | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
@@ -1040,6 +1040,7 @@ standard one, which `catalog.py` writes from the app's files
 | `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `platform` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
 | `storage` | `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
 | `ui` | `ui-deploy`, generated | — | standard, generated |
+| `money` | `money-deploy`, generated | `storage`, `ui` | standard, generated |
 <!-- END service-catalog release-table -->
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway and the
 KV store each release independently; the KV store's release also needs the repository variable

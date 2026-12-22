@@ -299,6 +299,7 @@ profile or state does not need):
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | daily 2 | — |
 | `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | daily 4 | — |
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | ops 3 | — |
+| `money` | service | stateful | binding `BACKUPS` | `money-copies` | by storage | — | — |
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
 | `newsletter-console` | owner-app | stateless | — | — | — | daily 5 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |

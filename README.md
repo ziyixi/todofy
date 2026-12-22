@@ -124,6 +124,7 @@ flowchart TB
 | [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
 | [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |
 | [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
+| [money](money/README.md) | 钱的流向 | 钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图 | Cloudflare |
 | [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；Notion 为异步备份 | VPS（k3s） |
 | [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与 Notion 备份 | Cloudflare |
 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | ChatGPT 私有工具与事件订阅 | Cloudflare |

@@ -252,6 +252,8 @@ const SIGNALS: Readonly<Record<string, string>> = {
   upload_over_budget: '今日写入额度已用完，上传顺延',
   reads_over_budget: '今日读取额度已用完，变更 feed 已暂停',
   no_device: '尚无浏览器上传',
+  // money
+  ledger_stale: '超过两天没有收到新账',
   // storage
   provider_not_connected: 'Dropbox 尚未连接',
   provider_connection_invalid: 'Dropbox 授权已失效',

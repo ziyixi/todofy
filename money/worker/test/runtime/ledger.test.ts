@@ -1,0 +1,290 @@
+/**
+ * The ledger end to end in workerd: the hand-over over its service binding, the owner's reads and import over HTTP, and
+ * what Home sees. Every merchant, account and amount is invented.
+ */
+import { randomUUID } from 'node:crypto';
+import type * as feed from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
+import { ErrorCode, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { reasonOf, rejection, startHarness, type Harness } from './harness.ts';
+
+const DAY = 86_400_000;
+const TODAY = Date.now();
+/** The UTC day `count` days ago. */
+const ago = (count: number) => new Date(TODAY - count * DAY).toISOString().slice(0, 10);
+
+const spend = (key: string, day: string, cents: number, change: Partial<feed.LedgerTransaction> = {}) =>
+  ({
+    key,
+    day,
+    merchant: 'Example Grocer',
+    amount_cents: cents,
+    kind: 'spending',
+    category: 'Groceries',
+    parent_category: 'Food',
+    account: 'Example Checking',
+    ...change,
+  }) satisfies feed.LedgerTransaction;
+
+/** A call whose totals agree with its rows. */
+function days(start: string, end: string, transactions: feed.LedgerTransaction[]): feed.ReplaceLedgerDaysRequest {
+  const sum = (kind: feed.LedgerTransaction_Kind) =>
+    transactions.filter((row) => row.kind === kind).reduce((total, row) => total + row.amount_cents, 0);
+  return {
+    start_day: start,
+    end_day: end,
+    transactions,
+    totals: {
+      transaction_count: transactions.length,
+      income_cents: 0 - sum('income'),
+      spending_cents: sum('spending'),
+    },
+  };
+}
+
+let h: Harness;
+beforeEach(async () => {
+  h = await startHarness();
+});
+afterEach(async () => {
+  await h.dispose();
+});
+
+const all = async () =>
+  (await h.api.searchTransactions({ startDay: '2020-01-01', endDay: ago(0) })).transactions.map((row) => [
+    row.day,
+    row.amountCents,
+  ]);
+
+describe('the hand-over', () => {
+  it('replaces its days as a whole, however often they are sent', async () => {
+    const first = days(ago(9), ago(0), [
+      spend('a', ago(9), 1000),
+      spend('b', ago(1), 2000, { pending: true }),
+      spend('pay', ago(5), -300_000, { kind: 'income', category: 'Paycheck', parent_category: '' }),
+      spend('move', ago(5), 50_000, { kind: 'transfer', category: '', parent_category: '' }),
+    ]);
+    expect(await h.replace(first)).toEqual({ transaction_count: 4, missing_range: null });
+    expect(await h.replace(first)).toEqual({ transaction_count: 4, missing_range: null });
+    expect(await all()).toEqual([
+      [ago(9), 1000],
+      [ago(5), 50_000],
+      [ago(5), -300_000],
+      [ago(1), 2000],
+    ]);
+    // The bank settled one under another identifier and amount: nothing of the old one stays.
+    await h.replace(days(ago(3), ago(0), [spend('b-settled', ago(1), 2150)]));
+    expect((await all()).at(-1)).toEqual([ago(1), 2150]);
+    expect((await h.api.getLedger({ name: 'ledger' })).transactionCount).toBe(4);
+  });
+
+  it('moves a transaction the bank dated anew from a day outside the range', async () => {
+    await h.replace(days(ago(20), ago(11), [spend('a', ago(11), 1000)]));
+    await h.replace(days(ago(10), ago(0), [spend('a', ago(10), 1000)]));
+    expect(await all()).toEqual([[ago(10), 1000]]);
+  });
+
+  it('tells which days are missing, newest first', async () => {
+    await h.replace(days(ago(40), ago(38), []));
+    await h.replace(days(ago(30), ago(28), []));
+    expect(await h.replace(days(ago(9), ago(0), []))).toEqual({
+      transaction_count: 0,
+      missing_range: { start_day: ago(27), end_day: ago(10) },
+    });
+    expect((await h.api.getLedger({ name: 'ledger' })).missingRanges).toMatchObject([
+      { startDay: ago(37), endDay: ago(31) },
+      { startDay: ago(27), endDay: ago(10) },
+    ]);
+    expect((await h.replace(days(ago(27), ago(10), []))).missing_range).toEqual({
+      start_day: ago(37),
+      end_day: ago(31),
+    });
+  });
+
+  it('refuses a call that does not add up, keeps what it had and tells the owner why', async () => {
+    const good = days(ago(9), ago(0), [spend('a', ago(2), 1000), spend('b', ago(1), 2000)]);
+    await h.replace(good);
+    const totals = good.totals;
+    const refused: [unknown, string][] = [
+      [{ ...good, totals: { ...totals, transaction_count: 3 } }, 'count_differs'],
+      [{ ...good, totals: { ...totals, income_cents: 1 } }, 'income_differs'],
+      [{ ...good, totals: { ...totals, spending_cents: 3001 } }, 'spending_differs'],
+      [days(ago(9), ago(0), [spend('a', ago(2), 1), spend('a', ago(1), 1)]), 'duplicate_key'],
+      [days(ago(9), ago(0), [spend('a', ago(12), 1)]), 'day_outside_range'],
+      [days(ago(0), ago(9), []), 'invalid_input'],
+      [days(ago(93), ago(0), []), 'invalid_input'],
+      [{ ...good, account_number: 'x' }, 'invalid_input'],
+      [{}, 'invalid_input'],
+    ];
+    for (const [input, code] of refused) {
+      expect(await rejection(h.replace(input)), code).toMatchObject({ message: `replace: ${code}` });
+      const ledger = await h.api.getLedger({ name: 'ledger' });
+      expect(ledger.refusal?.code, code).toBe(ErrorCode[code.toUpperCase() as keyof typeof ErrorCode]);
+    }
+    expect(await all()).toEqual([
+      [ago(2), 1000],
+      [ago(1), 2000],
+    ]);
+    await h.replace(good);
+    expect((await h.api.getLedger({ name: 'ledger' })).refusal).toBeUndefined();
+  });
+
+  it('refuses a read that lost most of the days it held', async () => {
+    const rows = Array.from({ length: 20 }, (_, index) => spend(`k${String(index)}`, ago(1), 100));
+    await h.replace(days(ago(9), ago(0), rows));
+    expect(await rejection(h.replace(days(ago(9), ago(0), rows.slice(0, 9))))).toMatchObject({
+      message: 'replace: too_few',
+    });
+    expect((await h.replace(days(ago(9), ago(0), rows.slice(0, 10)))).transaction_count).toBe(10);
+  });
+
+  it('takes the largest call, and nothing from a source it does not know', async () => {
+    const rows = Array.from({ length: 500 }, (_, index) => spend(`k${String(index)}`, ago(index % 90), index));
+    expect((await h.replace(days(ago(92), ago(0), rows))).transaction_count).toBe(500);
+    expect(await rejection(h.replace(days(ago(9), ago(0), []), true))).toMatchObject({
+      message: 'other: invalid_input',
+    });
+    expect((await h.api.getLedger({ name: 'ledger' })).refusal).toBeUndefined();
+  });
+});
+
+describe('the net worth', () => {
+  const worth = (day: string, assets: number, debts: number) => ({ day, assets_cents: assets, debts_cents: debts });
+  const read = async () =>
+    (await h.api.queryNetWorth({ name: 'ledger', startDay: ago(3660), endDay: ago(0) })).netWorthDays.map((row) => [
+      row.day,
+      row.assetsCents,
+      row.debtsCents,
+    ]);
+
+  it('is replaced by range too, from some of its days', async () => {
+    const months = [worth(ago(60), 900_000, 5_000), worth(ago(90), 800_000, 0)];
+    expect(await h.replaceNetWorth({ start_day: ago(3660), end_day: ago(31), net_worth_days: months })).toEqual({
+      day_count: 2,
+    });
+    const days = { start_day: ago(30), end_day: ago(0), net_worth_days: [worth(ago(1), 1_000_000, 4_000)] };
+    await h.replaceNetWorth(days);
+    await h.replaceNetWorth({ ...days, net_worth_days: [worth(ago(1), 1_000_100, 4_000), worth(ago(0), -5, 0)] });
+    expect(await read()).toEqual([
+      [ago(90), 800_000, 0],
+      [ago(60), 900_000, 5_000],
+      [ago(1), 1_000_100, 4_000],
+      [ago(0), -5, 0],
+    ]);
+  });
+
+  it('is refused whole when a day is outside, twice there, empty or owed less than nothing', async () => {
+    const days = (...rows: object[]) => ({ start_day: ago(9), end_day: ago(0), net_worth_days: rows });
+    const refused: [object, string][] = [
+      [days(worth(ago(10), 1, 0)), 'day_outside_range'],
+      [days(worth(ago(1), 1, 0), worth(ago(1), 2, 0)), 'duplicate_key'],
+      [days(), 'invalid_input'],
+      [days(worth(ago(1), 1, -1)), 'invalid_input'],
+      [days({ day: ago(1), assets_cents: null, debts_cents: 0 }), 'invalid_input'],
+    ];
+    for (const [input, code] of refused)
+      expect(await rejection(h.replaceNetWorth(input)), code).toMatchObject({ message: `worth: ${code}` });
+    expect(await read()).toEqual([]);
+    const tooLong = h.api.queryNetWorth({ name: 'ledger', startDay: ago(3661), endDay: ago(0) });
+    expect(reasonOf(await rejection(tooLong))).toBe('BAD_REQUEST');
+  });
+});
+
+describe("the owner's ledger", () => {
+  it('is empty, then says how far it reaches and when it was last given', async () => {
+    const empty = await h.api.getLedger({ name: 'ledger' });
+    expect(empty).toMatchObject({ startDay: '', endDay: '', transactionCount: 0, stale: false, missingRanges: [] });
+    expect(empty.feedTime).toBeUndefined();
+    // Filled gaps alone say nothing about the daily hand-over.
+    await h.replace(days(ago(30), ago(20), []));
+    expect((await h.api.getLedger({ name: 'ledger' })).feedTime).toBeUndefined();
+    await h.replace(days(ago(19), ago(1), [spend('a', ago(2), 1000)]));
+    const ledger = await h.api.getLedger({ name: 'ledger' });
+    expect(ledger).toMatchObject({ startDay: ago(30), endDay: ago(1), transactionCount: 1, stale: false });
+    expect(Number(ledger.feedTime?.seconds)).toBeGreaterThan(TODAY / 1000 - 60);
+  });
+
+  it('pages through the days, oldest first', async () => {
+    await h.replace(
+      days(
+        ago(9),
+        ago(0),
+        Array.from({ length: 7 }, (_, index) => spend(`k${String(index)}`, ago(index % 3), index + 1)),
+      ),
+    );
+    const seen: number[] = [];
+    let pageToken = '';
+    do {
+      const page = await h.api.searchTransactions({ startDay: ago(1), endDay: ago(0), pageSize: 2, pageToken });
+      expect(page.transactions.length).toBeLessThanOrEqual(2);
+      seen.push(...page.transactions.map((row) => row.amountCents));
+      pageToken = page.nextPageToken;
+    } while (pageToken !== '');
+    expect(seen).toEqual([2, 5, 1, 4, 7]);
+    const { nextPageToken } = await h.api.searchTransactions({ startDay: ago(9), endDay: ago(0), pageSize: 2 });
+    const other = h.api.searchTransactions({ startDay: ago(8), endDay: ago(0), pageToken: nextPageToken });
+    expect(reasonOf(await rejection(other))).toBe('BAD_REQUEST');
+  });
+
+  const row = (day: string, amountCents: number) => ({
+    day,
+    merchant: 'Example Cafe',
+    amountCents,
+    kind: Kind.SPENDING,
+    category: 'Restaurants',
+    parentCategory: '',
+    account: 'Example Card',
+    pending: false,
+    excluded: false,
+  });
+
+  it('imports a range of an export file once per request ID', async () => {
+    const input = {
+      name: 'ledger',
+      startDay: ago(400),
+      endDay: ago(100),
+      transactions: [row(ago(400), 450), row(ago(100), 450), row(ago(100), 450)],
+      requestId: randomUUID(),
+    };
+    expect(await h.api.importLedger(input)).toMatchObject({
+      startDay: ago(400),
+      endDay: ago(100),
+      transactionCount: 3,
+    });
+    await h.replace(days(ago(120), ago(90), [spend('a', ago(95), 1000)]));
+    // The repeat changes nothing: the hand-over since then stays.
+    expect((await h.api.importLedger(input)).transactionCount).toBe(3);
+    expect(await all()).toEqual([
+      [ago(400), 450],
+      [ago(95), 1000],
+    ]);
+    const reused = h.api.importLedger({ ...input, startDay: ago(399), transactions: [] });
+    expect(reasonOf(await rejection(reused))).toBe('BAD_REQUEST');
+  });
+
+  it('refuses an import outside its days, over its size or of a range that is none', async () => {
+    const input = (change: object) =>
+      h.api.importLedger({ name: 'ledger', startDay: ago(9), endDay: ago(0), transactions: [], ...change });
+    const reasons: [object, string][] = [
+      [{ transactions: [row(ago(10), 1)] }, 'DAY_OUTSIDE_RANGE'],
+      [{ transactions: Array.from({ length: 2001 }, () => row(ago(1), 1)) }, 'TOO_MANY_TRANSACTIONS'],
+      [{ transactions: [{ ...row(ago(1), 1), merchant: '' }] }, 'BAD_REQUEST'],
+      [{ startDay: ago(367) }, 'BAD_REQUEST'],
+      [{ startDay: 'yesterday' }, 'BAD_REQUEST'],
+    ];
+    for (const [change, reason] of reasons) expect(reasonOf(await rejection(input(change))), reason).toBe(reason);
+    expect(await input({ transactions: Array.from({ length: 2000 }, () => row(ago(1), 1)) })).toMatchObject({
+      transactionCount: 2000,
+    });
+  });
+});
+
+describe('what leaves the app', () => {
+  it('tells Home its state only, and logs no merchant, account or amount', async () => {
+    await h.replace(days(ago(9), ago(0), [spend('a', ago(2), 123_456)]));
+    await rejection(h.replace(days(ago(9), ago(0), [spend('a', ago(12), 123_456)])));
+    const status = await h.opsStatus();
+    expect(status).toMatchObject({ app: 'money', signals: [{ code: 'access_not_configured' }], counters: {} });
+    expect(JSON.stringify([status, h.logs])).not.toMatch(/Example|123_?456/);
+  });
+});

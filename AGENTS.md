@@ -33,6 +33,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | mail-hero | [AGENTS](mail-hero/AGENTS.md) | 固定地址收件、归档与 webhook 投递 |
 | mailsort | [AGENTS](mailsort/AGENTS.md) | Gmail 按阅读时效分级与归档 |
 | model-router | [AGENTS](model-router/AGENTS.md) | 模型调用、请求记录与月度预算 |
+| money | [AGENTS](money/AGENTS.md) | 钱的流向：收账、对账与流向图 |
 | newsletter | [AGENTS](newsletter/AGENTS.md) | 每日简报引擎，VPS 容器 |
 | newsletter-console | [AGENTS](newsletter-console/AGENTS.md) | 每日简报的只读控制台 |
 | personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | Claude 与 ChatGPT 的私人工具、工作记录和运维连接 |

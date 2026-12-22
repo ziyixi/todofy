@@ -30,6 +30,7 @@ packages:
   - "mailsort/worker"
   - "model-router/web"
   - "model-router/worker"
+  - "money/worker"
   - "newsletter-console/web"
   - "newsletter-console/worker"
   - "personal-mcp/worker"

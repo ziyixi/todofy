@@ -368,6 +368,20 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: [],
     order: 4,
   },
+  {
+    id: 'money',
+    name: '钱的流向',
+    description: '钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图',
+    group: 'services',
+    icon: 'database',
+    accent: 'teal',
+    url: null,
+    access: true,
+    status: { type: 'ops_v1', binding: 'MONEY', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured', 'maintenance_mode', 'ledger_stale', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    order: 37,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -408,6 +422,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'newsletter-console', entry: 'newsletter-console', role: '每日简报的只读控制台' },
   { script: 'storage', entry: 'storage', role: '共享文件存储' },
   { script: 'ui', entry: 'ui', role: '组件库' },
+  { script: 'money', entry: 'money', role: '收账、对账与流向图' },
   // END service-catalog workers
 ];
 
@@ -478,6 +493,15 @@ const RESOURCES: readonly ResourceDef[] = [
     script: 'storage',
     match: RESOURCE_IDENTITIES['storage-state'] ?? null,
     todo: '首次 Storage 发布后记录 DO namespace',
+  },
+  {
+    id: 'money-state',
+    kind: 'do',
+    name: 'MoneyState',
+    entry: 'money',
+    script: 'money',
+    match: RESOURCE_IDENTITIES['money-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
   },
   {
     id: 'personal-mcp-subscriptions',
@@ -597,6 +621,8 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'home-backups', kind: 'r2', name: 'Home 备份', entry: 'home', match: 'home-backups' },
   // StorageState's own daily backups (storage/wrangler.toml STORAGE_BACKUPS), created by "Infra apply" before Storage bound it.
   { id: 'storage-backups', kind: 'r2', name: 'Storage 备份', entry: 'storage', match: 'storage-backups' },
+  // MoneyState's own daily backups (money/wrangler.toml BACKUPS), created by "Infra apply" before money bound it.
+  { id: 'money-backups', kind: 'r2', name: '钱的流向备份', entry: 'money', match: 'money-backups' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },
 ];

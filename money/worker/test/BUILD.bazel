@@ -1,0 +1,226 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//money/worker:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "workerd_vitest_test", "workspace_link")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//money:__subpackages__"])
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//money:__subpackages__"],
+)
+
+copied_source_files(
+    name = "types_srcs",
+    srcs = [
+        "days.test.ts",
+        "http.test.ts",
+        "ledger.test.ts",
+        "ops-status.test.ts",
+    ],
+)
+
+copied_source_files(
+    name = "runtime_types_srcs",
+    srcs = glob(["runtime/**/*.ts"]),
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(
+        ["**/*.ts"],
+        allow_empty = True,
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+js_library(
+    name = "source_runtime_tsconfig_json",
+    srcs = ["runtime/tsconfig.json"],
+)
+
+copied_source_files(
+    name = "lint_data",
+    srcs = ["runtime/tsconfig.json"],
+)
+
+# Every test helper is the workerd suite's own (runtime_helpers).
+js_library(name = "test_support")
+
+js_library(
+    name = "runtime_helpers",
+    srcs = [
+        ":runtime/harness.ts",
+        ":runtime/test-worker.ts",
+        ":runtime/tsconfig.json",
+    ],
+    # The harness bundles src/index.ts, which imports the shared kits: their links must be in every runtime test's inputs.
+    data = [
+        "//money/worker:backup_copy_types_link",
+        "//money/worker:backup_kit_types_link",
+        "//money/worker:ops_kit_types_link",
+        "//money/worker:worker_kit_types_link",
+    ],
+    types = [":runtime/harness.ts"],
+    deps = ["//tools/worker-test:lib"],
+)
+
+workerd_vitest_test(
+    name = "runtime_ledger_test",
+    project = "money/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/ledger.test.ts"],
+    deps = [
+        "//proto/money/feed/v1:ts",
+        "//proto/money/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:http-transcoder",
+    ],
+)
+
+workerd_vitest_test(
+    name = "runtime_backup_test",
+    project = "money/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/backup.test.ts"],
+    deps = [
+        "//proto/common/backup/v1:ts",
+        "//proto/money/feed/v1:ts",
+        "//proto/money/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:http-transcoder",
+    ],
+)
+
+# store.ts, http.ts and reasons.ts build on @ziyixi/worker-kit.
+workspace_link(
+    name = "worker_kit_link",
+    src = "//packages/worker-kit:pkg",
+    project = "money/worker",
+)
+
+proto_vitest_test(
+    name = "days_test",
+    config = "//money/worker:test_config",
+    data = [
+        "//money/worker:node_modules/vitest",
+        "//money/worker:package_json",
+    ],
+    project = "money/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":days.test.ts"],
+    deps = ["//money/worker/src:days"],
+)
+
+proto_vitest_test(
+    name = "ledger_test",
+    config = "//money/worker:test_config",
+    data = [
+        "//money/worker:node_modules/vitest",
+        "//money/worker:package_json",
+    ],
+    project = "money/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ledger.test.ts"],
+    deps = [
+        "//money/worker/src:ledger",
+        "//proto/money/feed/v1:ts",
+    ],
+)
+
+workspace_link(
+    name = "http_test_edge_auth_link",
+    src = "//packages/edge-auth:pkg",
+    project = "money/worker",
+)
+
+proto_vitest_test(
+    name = "http_test",
+    config = "//money/worker:test_config",
+    data = [
+        ":http_test_edge_auth_link",
+        ":worker_kit_link",
+        "//money/worker:node_modules/vitest",
+        "//money/worker:package_json",
+    ],
+    project = "money/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":http.test.ts"],
+    deps = [
+        "//money/worker/src:env_state",
+        "//money/worker/src:http",
+    ],
+)
+
+workspace_link(
+    name = "ops-status_test_edge_auth_link",
+    src = "//packages/edge-auth:pkg",
+    project = "money/worker",
+)
+
+workspace_link(
+    name = "ops-status_test_ops_kit_link",
+    src = "//packages/ops-kit:pkg",
+    project = "money/worker",
+)
+
+workspace_link(
+    name = "ops-status_test_backup_copy_link",
+    src = "//packages/backup-copy:pkg",
+    project = "money/worker",
+)
+
+workspace_link(
+    name = "ops-status_test_backup_kit_link",
+    src = "//packages/backup-kit:pkg",
+    project = "money/worker",
+)
+
+proto_vitest_test(
+    name = "ops-status_test",
+    config = "//money/worker:test_config",
+    data = [
+        ":ops-status_test_backup_copy_link",
+        ":ops-status_test_backup_kit_link",
+        ":ops-status_test_edge_auth_link",
+        ":ops-status_test_ops_kit_link",
+        ":worker_kit_link",
+        "//money/worker:node_modules/vitest",
+        "//money/worker:package_json",
+        "//tools/worker-test:lib",
+    ],
+    project = "money/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-status.test.ts"],
+    deps = [
+        "//money/worker/src:auth",
+        "//money/worker/src:env_state",
+        "//money/worker/src:ops_status",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)
+
+test_suite(name = "check")
+
+test_suite(
+    name = "runtime_tests",
+    tags = ["workerd"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+)

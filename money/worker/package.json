@@ -1,0 +1,34 @@
+{
+  "name": "money-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Worker \"money\": the ledger the assistant hands over (MoneyState, one SQLite Durable Object) and its owner API (money.ui.v1) behind Access.",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //money/worker:typecheck_tests",
+    "lint": "bazel test //money/worker:lint",
+    "test": "bazel test //money/worker:unit_tests",
+    "test:runtime": "bazel test //money/worker:runtime_tests --nocache_test_results",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "wrangler dev --config ../wrangler.toml --ip 127.0.0.1 --port 8800 --local-upstream 127.0.0.1:8800",
+    "check": "bazel test //money:check"
+  },
+  "dependencies": {
+    "@ziyixi/backup-copy": "workspace:*",
+    "@ziyixi/backup-kit": "workspace:*",
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

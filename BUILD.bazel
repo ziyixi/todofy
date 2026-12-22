@@ -115,6 +115,7 @@ APP_ROOTS = [
     "//mail-hero",
     "//mailsort",
     "//model-router",
+    "//money",
     "//newsletter",
     "//newsletter-console",
     "//personal-mcp",

@@ -1,0 +1,63 @@
+version = 1
+id = "money"
+target = "cloudflare"
+
+# Every cross-cutting feature reads this file (docs/service-catalog.md): Home's tile and
+# status (the entry), the app switcher ([platform.switcher]), the release (the Worker), and the platform completeness
+# check ([platform]). Edit it here; `python3 tools/service-catalog/catalog.py` then rewrites what follows from it.
+[[workers]]
+config = "money/wrangler.toml"
+# The owner is Home's owner: the deploy takes ACCESS_OWNER and ACCESS_OWNER_ALIASES from Home's map and Home's identity
+# secrets, so the app has no GitHub secret of its own until it declares one (then drop identity_from).
+personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]
+manual_secrets = []
+optional_secrets = ["ACCESS_OWNER_ALIASES"]
+identity_from = "home"
+hosts = ["money"]
+entry = "money"
+role = "收账、对账与流向图"
+position = 37
+
+[[entries]]
+id = "money"
+name = "钱的流向"
+description = "钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图"
+# A service without a link until the page is built; then `apps`, with url_path = "/" and its line in the switcher.
+group = "services"
+icon = "database"
+accent = "teal"
+access = true
+# Every code its Ops status reports (worker/src/ops-status.ts).
+app_only_signals = ["access_not_configured", "maintenance_mode", "ledger_stale", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
+order = 37
+worker = "money"
+position = 38
+[entries.status]
+# The Ops entrypoint (worker/src/ops.ts), which Home's binding reads: its configuration, the hand-over's age and the
+# backup, never an amount, a merchant or an account.
+type = "ops_v1"
+binding = "MONEY"
+guard = false
+
+[[access]]
+key = "money"
+kind = "owner"
+worker = "money"
+name = "money"
+paths = [""]
+session = "24h"
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds the ledger the assistant hands
+# over and the years the owner imported once. A service until its page is built; then an owner-app.
+[platform]
+profile = "service"
+state = "stateful"
+
+[platform.backup]
+binding = "BACKUPS"
+
+[platform.second_copy]
+namespace = "money-copies"
+
+[platform.restore_drill]
+by = "storage"

@@ -1,0 +1,84 @@
+/** The checks of a range of transactions (src/ledger.ts). Synthetic amounts only. */
+import { LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { describe, expect, it } from 'vitest';
+import { entryProblem, feedStale, totalsProblem, validRange, type Entry } from '../src/ledger.ts';
+
+const NOW = Date.parse('2026-12-22T03:00:00Z');
+const RANGE = { start: '2026-12-01', end: '2026-12-22' };
+const entry = (change: Partial<Entry> = {}): Entry => ({
+  day: '2026-12-05',
+  merchant: 'Example Grocer',
+  amountCents: 1250,
+  kind: Kind.SPENDING,
+  category: 'Groceries',
+  parentCategory: '',
+  account: 'Example Checking',
+  pending: false,
+  excluded: false,
+  ...change,
+});
+
+describe('a range', () => {
+  it('holds real days in order, at most its limit, up to tomorrow in UTC', () => {
+    expect(validRange(RANGE, 93, NOW)).toBe(true);
+    expect(validRange({ start: '2026-12-23', end: '2026-12-23' }, 93, NOW)).toBe(true);
+    expect(validRange({ start: '2026-12-01', end: '2026-12-24' }, 93, NOW)).toBe(false);
+    expect(validRange({ start: '2026-12-02', end: '2026-12-01' }, 93, NOW)).toBe(false);
+    expect(validRange({ start: '2026-02-30', end: '2026-03-01' }, 93, NOW)).toBe(false);
+    expect(validRange({ start: '2026-09-21', end: '2026-12-22' }, 93, NOW)).toBe(true);
+    expect(validRange({ start: '2026-09-20', end: '2026-12-22' }, 93, NOW)).toBe(false);
+  });
+});
+
+describe('a transaction', () => {
+  it('has a day of the range, a merchant, an account and a kind', () => {
+    expect(entryProblem(entry(), RANGE)).toBeNull();
+    expect(entryProblem(entry({ amountCents: 0, category: '' }), RANGE)).toBeNull();
+    expect(entryProblem(entry({ day: '2026-11-30' }), RANGE)).toBe('outside');
+    expect(entryProblem(entry({ day: '2026-12-32' }), RANGE)).toBe('invalid');
+    expect(entryProblem(entry({ merchant: ' ' }), RANGE)).toBe('invalid');
+    expect(entryProblem(entry({ merchant: 'x'.repeat(201) }), RANGE)).toBe('invalid');
+    expect(entryProblem(entry({ account: '' }), RANGE)).toBe('invalid');
+    expect(entryProblem(entry({ category: 'x'.repeat(81) }), RANGE)).toBe('invalid');
+    expect(entryProblem(entry({ kind: Kind.UNSPECIFIED }), RANGE)).toBe('invalid');
+  });
+});
+
+describe('the totals', () => {
+  const rows = [
+    entry(),
+    entry({ amountCents: -250 }),
+    entry({ kind: Kind.INCOME, amountCents: -300_000 }),
+    entry({ kind: Kind.TRANSFER, amountCents: 50_000 }),
+    entry({ amountCents: 9_900, excluded: true }),
+    entry({ kind: Kind.INCOME, amountCents: -700, excluded: true }),
+  ];
+  const problem = (incomeCents: number, spendingCents: number, transactionCount = rows.length) =>
+    totalsProblem(rows, { transactionCount, incomeCents, spendingCents });
+
+  it('agree with the rows with or without the excluded ones, and never with half of each', () => {
+    expect(problem(300_700, 10_900)).toBeNull();
+    expect(problem(300_000, 1_000)).toBeNull();
+    expect(problem(300_700, 1_000)).toBe('spending_differs');
+    expect(problem(300_000, 10_900)).toBe('spending_differs');
+  });
+
+  it('name what differs first', () => {
+    expect(problem(300_700, 10_900, 5)).toBe('count_differs');
+    expect(problem(300_701, 10_900)).toBe('income_differs');
+    expect(problem(300_700, 10_901)).toBe('spending_differs');
+  });
+
+  it('of an empty range are zero', () => {
+    expect(totalsProblem([], { transactionCount: 0, incomeCents: 0, spendingCents: 0 })).toBeNull();
+    expect(totalsProblem([], { transactionCount: 0, incomeCents: 1, spendingCents: 0 })).toBe('income_differs');
+  });
+});
+
+describe('a late hand-over', () => {
+  it('is one that worked before and missed two daily runs', () => {
+    expect(feedStale(null, NOW)).toBe(false);
+    expect(feedStale(NOW - 49 * 3_600_000, NOW)).toBe(false);
+    expect(feedStale(NOW - 51 * 3_600_000, NOW)).toBe(true);
+  });
+});

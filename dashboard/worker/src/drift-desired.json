@@ -226,6 +226,11 @@
           "source": "config"
         },
         {
+          "name": "MONEY",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "NEWSLETTER",
           "type": "service",
           "source": "config"
@@ -986,6 +991,60 @@
         {
           "name": "SHELL",
           "type": "service",
+          "source": "config"
+        }
+      ],
+      "personal": []
+    },
+    "money": {
+      "config": "money/wrangler.toml",
+      "workers_dev": false,
+      "preview_urls": false,
+      "custom_domains": [
+        "money.ziyixi.science"
+      ],
+      "routes": [],
+      "crons": [],
+      "bindings": [
+        {
+          "name": "ACCESS_ISSUER",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "ACCESS_OWNER",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "ACCESS_OWNER_ALIASES",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
+        },
+        {
+          "name": "BACKUPS",
+          "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "BUILD_SHA",
+          "type": "plain_text",
+          "source": "deploy"
+        },
+        {
+          "name": "MONEY",
+          "type": "durable_object_namespace",
+          "source": "config"
+        },
+        {
+          "name": "PUBLIC_HOST",
+          "type": "plain_text",
           "source": "config"
         }
       ],
