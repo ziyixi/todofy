@@ -1,14 +1,15 @@
 /**
  * Capture after ten seconds of foreground focus, then once a minute while the visit continues. A failed or empty
  * attempt can run again on the next tick. Reads run outside the state queue so they do not delay focus events.
- * Only successful outbox writes update the visit's snapshot hash. Private pages and visible password fields are
- * excluded before taking screenshots, and their document and focus are checked again before anything is queued.
+ * Only successful outbox writes update the visit's snapshot hash. Private pages and visible password fields, in the page
+ * or in a frame inside it, are excluded before taking screenshots, and their document and focus are checked again before
+ * anything is queued.
  */
 import type { IngestItem } from '@ziyixi/proto/recall/ingest/v1/ingest_wire';
-import { scrubText } from '../../shared/scrub.ts';
+import { scrubText, scrubTitle } from '../../shared/scrub.ts';
 import { cutText, cutUtf8, DOCUMENT_MAX_BYTES } from '../../shared/url.ts';
 import type { Context } from './context.ts';
-import { captureViewport, executeFile, getTab, probePage, readInstalledPage } from './browser.ts';
+import { captureViewport, executeFile, getTab, probePage, readInstalledPage, sensitiveFrame } from './browser.ts';
 import { getVisit, queueItem, saveVisit } from './db.ts';
 import { loadFocus } from './focus.ts';
 import { CAPTURE_FOCUS_MS, CAPTURE_INTERVAL_MS, CAPTURE_STORAGE_MAX_BYTES } from './limits.ts';
@@ -135,7 +136,10 @@ async function sameDesktopFocus(ctx: Context, job: CaptureJob): Promise<boolean>
 async function readPage(ctx: Context, job: CaptureJob): Promise<PageText | null> {
   if (!ctx.mobile) {
     const value = await executeFile(ctx, job.tabId, 'capture.js', job.documentId);
-    return isPageText(value) ? value : null;
+    if (!isPageText(value)) return null;
+    if (value.hasPasswordField) return value;
+    const sensitive = await sensitiveFrame(ctx, job.tabId);
+    return { ...value, hasPasswordField: sensitive === true, unreadFrame: sensitive === null };
   }
   const probe = await probePage(ctx, job.tabId, job.documentId);
   if (probe === null || !probe.visible) return null;
@@ -161,7 +165,7 @@ async function allowedPage(ctx: Context, job: CaptureJob, text: PageText): Promi
   return page?.pageId === job.page.pageId && page.level === 'record';
 }
 
-/** Text remains useful when screenshot capture or encoding fails. */
+/** Text remains useful when screenshot capture or encoding fails, or a frame's fields are unknown (no screenshot then). */
 export async function readTab(ctx: Context, job: CaptureJob): Promise<ReadOutcome> {
   let text: PageText | null;
   try {
@@ -172,13 +176,15 @@ export async function readTab(ctx: Context, job: CaptureJob): Promise<ReadOutcom
       : { kind: 'failed' };
   }
   if (text === null) return { kind: 'failed' };
-  if (!(await allowedPage(ctx, job, text)) || !(await sameFocus(ctx, job))) return { kind: 'text', text };
+  if (text.unreadFrame === true || !(await allowedPage(ctx, job, text)) || !(await sameFocus(ctx, job)))
+    return { kind: 'text', text };
   try {
     const png = await captureViewport(ctx, job.windowId, job.tabId);
     if (!(await sameFocus(ctx, job))) return { kind: 'text', text };
     // An in-page sign-in dialog may have appeared without a navigation while Chrome captured the viewport.
     const after = await readPage(ctx, job);
-    if (after === null || !(await allowedPage(ctx, job, after))) return { kind: 'text', text };
+    if (after === null || after.unreadFrame === true || !(await allowedPage(ctx, job, after)))
+      return { kind: 'text', text };
     const screenshot = await compressScreenshot(png);
     return screenshot === null ? { kind: 'text', text, screenshotFailed: true } : { kind: 'text', text, screenshot };
   } catch {
@@ -204,7 +210,7 @@ function documentItem(capture: {
       page_id: job.page.pageId,
       url: job.page.url,
       ...(job.page.urlTruncated ? { url_truncated: true } : {}),
-      title: cutText(scrubText(text.title)),
+      title: cutText(scrubTitle(text.title, job.page.url)),
       description: cutText(scrubText(text.description)),
       capture_time: isoTime(at),
       text: body.text,

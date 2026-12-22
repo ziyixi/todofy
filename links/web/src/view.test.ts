@@ -199,6 +199,28 @@ describe('the launcher', () => {
     await until(() => !row(root, 'gh').textContent.includes('已删除'));
   });
 
+  it('shows the current link after a refused delete or restore, and the next try works', async () => {
+    const server = new FakeServer([link('gh', { description: 'old' })]);
+    const { root } = await mount(server);
+    // The phone edits the link while this list is open.
+    server.links.set('gh', link('gh', { description: 'phone', etag: 'etag-phone', revisionId: '2' }));
+    button(row(root, 'gh'), '删除').click();
+    await until(() => document.querySelector('#toast')?.textContent.includes('已在别处修改') === true);
+    expect(row(root, 'gh').textContent).toContain('phone');
+    expect(server.links.get('gh')?.deleteTime).toBeUndefined();
+    (root.querySelector('.pc-check input') as HTMLInputElement).click();
+    button(row(root, 'gh'), '删除').click();
+    await until(() => row(root, 'gh').textContent.includes('已删除'));
+    // The phone restores and deletes it again.
+    const deleteTime = timestampFromMs(NOW);
+    server.links.set('gh', link('gh', { description: 'again', etag: 'etag-again', revisionId: '4', deleteTime }));
+    button(row(root, 'gh'), '恢复').click();
+    await until(() => row(root, 'gh').textContent.includes('again'));
+    button(row(root, 'gh'), '恢复').click();
+    await until(() => !row(root, 'gh').textContent.includes('已删除'));
+    expect(server.links.get('gh')?.deleteTime).toBeUndefined();
+  });
+
   it('offers to restore a deleted key instead of creating it', async () => {
     const server = new FakeServer([link('gh', { deleteTime: timestampFromMs(NOW) })]);
     const { root } = await mount(server);
