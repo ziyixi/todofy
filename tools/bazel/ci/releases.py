@@ -223,7 +223,7 @@ def select(
     recipes: Sequence[dict] = (),
     release_all: bool = False,
 ) -> list[Release]:
-    """Keep independent releases; Newsletter and Platform still roll out together.
+    """The releases of the affected units, each on its own.
 
     On a push, a changed shared recipe really releases only its canary (recipe_checks() checks its other users), and
     the Release-All trailer releases every Worker. A dispatch names its releases and ignores both."""
@@ -896,11 +896,23 @@ def private_ancestor(env: Mapping[str, str], get: Callable[[str], dict]) -> tupl
     return "", "NO_GREEN_ANCESTOR" if commits else "NO_BRANCH_ANCESTOR"
 
 
+def planned_since(number: int, head: str, main: str, base: str) -> bool:
+    """Whether a merged pull request left main at the base or before it. Its run planned from the commit where it left,
+    so only then did it plan every private leaf that changed since the base: one that left later never looked at what
+    main had changed until then, although its head has those inputs too. No base, no head: nothing to rely on."""
+    if not base or not fetch_pull_head(number, head):
+        return False
+    left = subprocess.run(["git", "merge-base", main, head], capture_output=True, text=True, check=False).stdout.strip()
+    ancestor = ["git", "merge-base", "--is-ancestor", left, base]
+    return bool(left) and subprocess.run(ancestor, capture_output=True, check=False).returncode == 0
+
+
 def private_merged(env: Mapping[str, str], values: Mapping[str, str], get: Callable[[str], dict]) -> list[str]:
     """The heads of the pull requests merged into main since the base whose runs passed their private tests, nearest
-    first: Private Bazel's plan drops the private leaves whose inputs one of them already had, as merged scope does for
-    the public ones (merged_heads). Tree mode only, and nothing when the private sources are already verified. A failed
-    read ends the lookup with the heads found so far."""
+    first: Private Bazel's plan drops the private leaves whose inputs one of them already had. The public plans name
+    the leaves they checked (merged_heads); a private one cannot, so only a run that planned from the base or before it
+    counts (planned_since). Tree mode only, and nothing when the private sources are already verified. A failed read
+    ends the lookup with the heads found so far."""
     if not main_push(env) or reuse_mode(env) != "tree" or values["private_verified"] == "true":
         return []
     repository = env["GITHUB_REPOSITORY"]
@@ -912,8 +924,12 @@ def private_merged(env: Mapping[str, str], values: Mapping[str, str], get: Calla
         workflow = get(f"/repos/{repository}/actions/runs/{env['GITHUB_RUN_ID']}")["workflow_id"]
         for commit in commits:
             pull = merged_pull(commit, get(f"/repos/{repository}/commits/{commit}/pulls"))
-            if pull is not None and private_test_run(repository, workflow, pull["head"]["sha"], get):
-                heads.append(pull["head"]["sha"])
+            if pull is None:
+                continue
+            head = pull["head"]["sha"]
+            planned = planned_since(pull["number"], head, env["GITHUB_SHA"], values["base"])
+            if planned and private_test_run(repository, workflow, head, get):
+                heads.append(head)
     except Exception:  # noqa: BLE001 - a failed lookup only means fewer reused leaves, never a failed run.
         outcome = "LOOKUP_FAILED"
     print(f"{PRIVATE_MERGED_PREFIX}commits={len(commits)} heads={len(heads)} lookup={outcome}", flush=True)
