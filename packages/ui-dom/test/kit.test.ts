@@ -279,6 +279,17 @@ describe('confirm', () => {
     await expect(scrim).resolves.toBe(false);
   });
 
+  it('keeps asking when a press inside it is let go on the scrim', async () => {
+    const answer = confirmDialog({ title: '删除“水壶价格”？' });
+    const dialog = document.querySelector('dialog')!;
+    dialog.querySelector('h2')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(dialog.isConnected).toBe(true);
+    dialog.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await expect(answer).resolves.toBe(false);
+  });
+
   it('splits a one-sentence message into its question and what follows', async () => {
     const yes = confirmMessage('断开 Dropbox？之后的新记录不再上传。', { confirmLabel: '断开', danger: true });
     expect(document.querySelector('.pc-dialog-title')?.textContent).toBe('断开 Dropbox？');

@@ -357,6 +357,7 @@ js_library(
     srcs = [":components/Dialog.tsx"],
     deps = [
         ":src__phone",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -1053,6 +1054,7 @@ js_library(
         "//proto/tasks/ui/v1:ts",
         "//proto/todofy/mail/v1:ts",
         "//proto/ts:http-client",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
