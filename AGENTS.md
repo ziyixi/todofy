@@ -286,7 +286,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   与 2026-12-13 只限 `mail-hero-copies`、`kv-copies` 的做法）：`BACKUP_ROLLING_RETENTION` 列出除私有应用外的每个第二副本、
   `kv-copies`、`vps-copies` 与 `code-copies`。标准布局的由 Storage 自己出清单：保留最新 7 份完整备份和月度演练已证明的那份，
   只删比它更旧、且已过 2 天宽限的；代码备份同样由 Storage 出清单，另外不删仍被留下的运行清单引用的文件；Mail Hero 与
-  KV 存储由所属应用按各自规则出清单（最新 7 份及演练已证明版本）；检查、回收站和宽限期不变。不在名单里的命名空间什么都不删；
+  KV 存储由所属应用按各自规则出清单（最新 7 份及演练已证明版本）；检查、回收站和宽限期不变。应用写在自己命名空间里的备份，只在 owner
+  于 Storage 控制台打开该命名空间的清理开关后，由应用按同样规则出清单，且只能清理备份指针所在目录里的文件。其余命名空间什么都不删；
   Home 上没有逐次批准的清理操作，只留 owner 在 Home 上把回收站里的一批移回的 `restore_trash`。
 
 长期边界与实现导航见 [architecture](docs/architecture.md)；迁移与回退背景见 [history](docs/history.md)。

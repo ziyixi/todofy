@@ -72,13 +72,17 @@ class Worker:
         """Fetch optional private enrichment without failing the edition."""
         try:
             async with asyncio.timeout(50):
-                digest = await self.todofy.fetch(edition["issue_date"])
+                fetched = await self.todofy.fetch(edition["issue_date"])
+            digest = newsletter_todofy.printed(fetched)
             contracts.validate_personal_digest(digest)
             result = contracts.to_dict(
                 contracts.parse_message(digest, editorial_pb2.PersonalDigest)
             )
             if not edition["is_fixture"] and result["is_fixture"]:
                 return newsletter_todofy.unavailable_digest()
+            self.store.save_reminders(
+                edition["id"], fetched.get(newsletter_todofy.REMINDER_KEYS, [])
+            )
             return result
         except asyncio.CancelledError:
             raise

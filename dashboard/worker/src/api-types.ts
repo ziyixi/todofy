@@ -390,10 +390,10 @@ export const LAYOUT_CALLS_PER_TICK = 1;
 export const RELEASES_CALLS_PER_TICK = 1;
 /**
  * The same read when the owner opens 发布 and the tree was last read over LEDGER_VIEW_FRESH_MS ago: at most this many
- * requests, the tree and then each of the four ledger files whose blob changed (LEDGER_FILES; a test holds the two
+ * requests, the tree and then each of the five ledger files whose blob changed (LEDGER_FILES; a test holds the two
  * together). One request a tick alone kept the page up to two hours behind a branch that changes every few minutes.
  */
-export const RELEASES_CALLS_PER_VIEW = 5;
+export const RELEASES_CALLS_PER_VIEW = 6;
 /** A day's check stops after this many failed attempts (one per tick); the next day starts over. */
 export const DRIFT_MAX_ATTEMPTS = 3;
 /** Findings kept per check (the Cloudflare view lists idl.ts DRIFT_VIEW_FINDINGS_MAX of them; the counts stay complete). */
@@ -411,7 +411,7 @@ export const LEVEL_RANK: Readonly<Record<RollupLevel, number>> = {
 };
 
 /**
- * The four mini bars of 首页 (Q3 keeps four, next to the four flow lines). `ai_neurons` replaced `do_requests` on
+ * The home view's four quota rows (Q3 keeps four, next to the four flow lines). `ai_neurons` replaced `do_requests` on
  * 2026-09-30 as the least informative of the four: the same 100,000-a-day allowance as `workers_requests` and driven
  * by the same app traffic, while the Workers AI headroom (a hard daily cap the guard does not act on) was otherwise
  * only on the Cloudflare view, where DO requests stay.
@@ -422,7 +422,7 @@ export const HOME_QUOTA_IDS: readonly QuotaResource[] = [
   'ai_neurons',
   'r2_storage',
 ];
-/** The four mini bars of 首页 under Workers Paid (bounded by HOME_QUOTA_MAX = 4). */
+/** The home view's four quota rows under Workers Paid (bounded by HOME_QUOTA_MAX = 4). */
 export const PAID_HOME_QUOTA_IDS: readonly QuotaResource[] = [
   'workers_requests',
   'workers_cpu_ms',

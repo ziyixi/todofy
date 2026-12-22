@@ -108,7 +108,7 @@ function paint(options: ColumnsOptions, frame: Frame): void {
   const reach = options.max ?? Math.max(max(totals) ?? 0, reference?.value ?? 0);
   const y = scaleLinear([0, reach || 1], [bottom, top]);
   if (options.max === undefined && axis) y.nice(3);
-  const whole = totals.every(Number.isInteger) && reach >= 2;
+  const whole = totals.every(Number.isInteger);
   const ticks = axis ? y.ticks(3).filter((tick) => !whole || Number.isInteger(tick)) : [];
   const left = axis ? Math.max(24, ...ticks.map((tick) => textWidth(format(tick), 11) + 8)) : 0;
   const x = scaleBand(

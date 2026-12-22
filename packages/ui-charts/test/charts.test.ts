@@ -9,10 +9,12 @@ import {
   ring,
   spark,
   split,
+  systemMap,
   textWidth,
   timeline,
   type Drawing,
 } from '../src/index.ts';
+import { places } from '../src/map-dots.ts';
 
 /** Paints a drawing on the page; without a layout engine it is 720 px wide. */
 function paint(drawing: Drawing) {
@@ -49,6 +51,11 @@ describe('columns', () => {
     ]);
     expect(host.querySelectorAll('.pc-chart-gap')).toHaveLength(1);
     expect(host.querySelector('.pc-chart-paper')?.getAttribute('aria-label')).toBe('每天多少封');
+  });
+
+  it('never names half of a whole thing on its axis', () => {
+    const { host } = paint(columns({ label: '次数', at, series: [{ name: '次', values: [0, 1, 0] }] }));
+    expect([...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent)).toEqual(['0', '1']);
   });
 
   it('opens a day, by a click or by Enter, and dims the days around the open one', () => {
@@ -153,6 +160,25 @@ describe('timeline', () => {
     expect(reader?.getAttribute('aria-valuetext')).toBe('25，负载 50%，在跑 采集');
     press(reader, 'ArrowDown');
     expect(document.activeElement?.getAttribute('aria-label')).toBe('采集，20 分');
+  });
+
+  it('starts its value axis at 0, or by the lowest value for one that does not stand on 0', () => {
+    const lines = { at: [0, 100], series: [{ name: '净值', values: [98, 104] }] };
+    const axis = (host: Element) =>
+      [...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent);
+    expect(axis(paint(timeline({ ...options, lines })).host)[0]).toBe('0');
+    const low = axis(paint(timeline({ ...options, lines: { ...lines, start: 'lowest' } })).host);
+    expect(low[0]).toBe('98');
+    const below = { at: [0, 100], start: 'lowest' as const, series: [{ name: '差', values: [-4, 2] }] };
+    expect(axis(paint(timeline({ ...options, lines: below })).host)).toContain('0');
+  });
+
+  it('names fewer moments when their labels would touch', () => {
+    const from = Date.parse('2026-12-20T12:00:00Z');
+    const { host } = paint(
+      timeline({ label: '一次上线', from, to: from + 17 * 60_000, lanes: [{ name: '检查', runs: [] }] }),
+    );
+    expect(host.querySelectorAll('text[text-anchor="middle"]').length).toBeLessThanOrEqual(5);
   });
 
   it('zooms with its buttons, keeps the zoom through an update, and leaves out runs outside the window', () => {
@@ -285,6 +311,87 @@ describe('flow', () => {
       expect(grains(host)).toEqual([]);
       expect(time.pending()).toBe(0);
     });
+  });
+});
+
+describe('systemMap', () => {
+  const pick = vi.fn();
+  const map = (mail: 'ok' | 'danger') =>
+    systemMap({
+      label: '系统',
+      stops: [
+        { id: 'box', name: '邮箱', text: '', column: 0, row: 0 },
+        { id: 'web', name: '网页', text: '', column: 0, row: 1 },
+        { id: 'mail', name: '收件', text: '37 封', column: 1, row: 0, state: mail, word: '正常', pick },
+        { id: 'tasks', name: '任务', text: '5 个', column: 2, row: 0.5, state: 'ok', word: '正常' },
+      ],
+      routes: [
+        { from: 'box', to: 'mail', width: 6, text: '37 封', busy: 1 },
+        { from: 'mail', to: 'tasks', width: 4, text: '5 个', busy: 0.2 },
+        { from: 'web', to: 'tasks', via: 1, width: 2, text: null },
+      ],
+    });
+  const lines = (host: Element) => [...host.querySelectorAll<SVGElement>('.pc-map-line')];
+  const motion = (less: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: less }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('names stops and lines, lights the way through a stop, and opens the one that can be opened', () => {
+    const { host } = paint(map('ok'));
+    expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('收件 37 封，正常');
+    expect(names(host)).toEqual([
+      '邮箱 到 收件，经过 37 封',
+      '收件 到 任务，经过 5 个',
+      '网页 到 任务，经过 没有计数',
+      '邮箱',
+      '网页',
+      '任务 5 个，正常',
+    ]);
+    const mail = host.querySelector('button');
+    mail?.dispatchEvent(new MouseEvent('pointerenter'));
+    expect(lines(host).map((line) => line.dataset.light)).toEqual(['on', 'on', 'off']);
+    mail?.dispatchEvent(new MouseEvent('click'));
+    expect(pick).toHaveBeenCalledOnce();
+  });
+
+  it('sends dots along what is busy, more of them the busier, and none where nothing moves or is counted', () => {
+    motion(false);
+    const dots = (busy?: number) => {
+      const stops = [
+        { id: 'a', name: '甲', text: '', column: 0, row: 0 },
+        { id: 'b', name: '乙', text: '', column: 1, row: 1, state: 'ok' as const },
+      ];
+      const routes = [{ from: 'a', to: 'b', width: 4, text: '3 个', ...(busy === undefined ? {} : { busy }) }];
+      return paint(systemMap({ label: '系统', stops, routes })).host.querySelectorAll('.pc-map-dot').length;
+    };
+    expect([dots(), dots(0)]).toEqual([0, 0]);
+    expect(dots(0.2)).toBeGreaterThan(0);
+    expect(dots(1)).toBeGreaterThan(dots(0.2));
+  });
+
+  it('holds everything at a broken stop, and moves nothing for who asked for less motion', () => {
+    motion(false);
+    const broken = paint(map('danger')).host;
+    expect(lines(broken).map((line) => line.dataset.stopped)).toEqual(['', '', undefined]);
+    expect(broken.querySelector('.pc-map-dot')).toBeNull();
+    motion(true);
+    expect(paint(map('ok')).host.querySelector('.pc-map-dot')).toBeNull();
+  });
+
+  it('moves a dot along the curve it draws, from end to end', () => {
+    const way = places([
+      [
+        [0, 0],
+        [100, 40],
+      ],
+      [
+        [100, 40],
+        [150, 40],
+      ],
+    ]);
+    expect(way[0]).toEqual({ at: [0, 0], gone: 0 });
+    expect(way.at(-1)?.at).toEqual([150, 40]);
+    expect(way.at(-1)?.gone).toBeGreaterThan(Math.hypot(100, 40) + 50);
+    expect(way.every(({ gone }, index) => index === 0 || gone > (way[index - 1]?.gone ?? 0))).toBe(true);
   });
 });
 

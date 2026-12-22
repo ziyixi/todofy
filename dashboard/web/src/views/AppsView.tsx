@@ -41,6 +41,7 @@ export function AppsView({
   registry,
   app,
   home,
+  homeFailed,
   ops,
   cloudflare,
   now,
@@ -48,11 +49,13 @@ export function AppsView({
   registry: Reg;
   app: string | null;
   home: HomeView | undefined;
+  /** The home view could not be read: the cards say 未知 instead of loading for ever. */
+  homeFailed: boolean;
   ops: OpsView | undefined;
   cloudflare: CloudflareView | undefined;
   now: Date;
 }) {
-  if (app === null) return <AppsIndex reg={registry} home={home} now={now} />;
+  if (app === null) return <AppsIndex reg={registry} home={home} failed={homeFailed} now={now} />;
   const entry = entryOf(registry, app);
   if (entry === undefined) {
     return (
@@ -70,8 +73,15 @@ export function AppsView({
   );
 }
 
-function AppsIndex({ reg, home, now }: { reg: Reg; home: HomeView | undefined; now: Date }) {
-  const states = entryStates(reg.entries, home);
+interface AppsIndexProps {
+  reg: Reg;
+  home: HomeView | undefined;
+  failed: boolean;
+  now: Date;
+}
+
+function AppsIndex({ reg, home, failed, now }: AppsIndexProps) {
+  const states = entryStates(reg.entries, home, failed);
   return (
     <div className="view">
       <div className="view-head">

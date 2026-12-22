@@ -1,5 +1,17 @@
 /** The charts (@ziyixi/ui-charts) with made-up numbers, and an overview page put together from them. */
-import { bars, columns, count, flow, heat, matrix, spark, split, timeline, type Drawing } from '@ziyixi/ui-charts';
+import {
+  bars,
+  columns,
+  count,
+  flow,
+  heat,
+  matrix,
+  spark,
+  split,
+  systemMap,
+  timeline,
+  type Drawing,
+} from '@ziyixi/ui-charts';
 import { Board, Chart, Detail, Facts, Figure, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
 import { useMemo, useState } from 'react';
 import { CodeBlock } from '../Example.tsx';
@@ -15,6 +27,8 @@ import {
   LETTERS,
   LEVELS,
   LINKS,
+  MAP_ROUTES,
+  MAP_STOPS,
   MEMORY,
   MOMENTS,
   QUOTAS,
@@ -73,6 +87,12 @@ const KINDS: readonly Kind[] = [
     name: '流向 flow',
     use: '一批东西从哪来、分到哪去，线的粗细是数量。指到一处，经过它的整条路亮起来。手机上可以左右滑。',
     drawing: flow({ label: '今天的信去了哪', stops: STOPS, links: LINKS, unit: ' 封', height: 250 }),
+  },
+  {
+    id: 'map',
+    name: '系统图 systemMap',
+    use: '一个系统的各个部分、它们之间流过什么、现在好不好。点沿着线走，越密经过的越多；坏了的地方变红，连着它的线也停下。手机上可以左右滑。',
+    drawing: systemMap({ label: '一家餐馆怎么转', stops: MAP_STOPS, routes: MAP_ROUTES }),
   },
   {
     id: 'matrix',

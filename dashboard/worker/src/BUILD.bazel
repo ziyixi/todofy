@@ -88,6 +88,7 @@ copied_source_files(
         "registry-operations.ts",
         "registry-check.ts",
         "registry-types.ts",
+        "release-history.ts",
         "release-ledger.ts",
         "releases-view.ts",
         "repo-layout.ts",
@@ -98,10 +99,13 @@ copied_source_files(
         "shell-rows.ts",
         "stage-codes.json",
         "state.ts",
+        "state-overview.ts",
         "state-store.ts",
         "state-tick.ts",
         "state-views.ts",
         "status-days.ts",
+        "system-map.ts",
+        "system-overview.ts",
         "time.ts",
         "usage.ts",
         "usage-history.ts",
@@ -234,11 +238,21 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "release-history",
+    srcs = [":release-history.ts"],
+    deps = [
+        ":time",
+        "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "release-ledger",
     srcs = [":release-ledger.ts"],
     deps = [
         ":api-types",
         ":github-actions",
+        ":release-history",
         ":time",
     ],
 )
@@ -296,6 +310,23 @@ ts_source_library(
         ":registry-types",
         ":time",
         ":usage",
+    ],
+)
+
+ts_source_library(
+    name = "system-map",
+    srcs = [":system-map.ts"],
+)
+
+ts_source_library(
+    name = "system-overview",
+    srcs = [":system-overview.ts"],
+    deps = [
+        ":docs",
+        ":status-days",
+        ":system-map",
+        ":time",
+        "//proto/dashboard/ui/v1:ts",
     ],
 )
 
@@ -848,6 +879,7 @@ ts_source_library(
         ":registry-check",
         ":registry-types",
         ":shell-rows",
+        ":system-map",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ts:wire-json",
     ],
@@ -867,6 +899,7 @@ ts_source_library(
         ":ops-client.ts",
         ":state.ts",
         ":state-store.ts",
+        ":state-overview.ts",
         ":state-tick.ts",
         ":state-views.ts",
         ":views.ts",
@@ -906,6 +939,7 @@ ts_source_library(
         ":private-catalog",
         ":registry",
         ":registry-types",
+        ":release-history",
         ":release-ledger",
         ":releases-view",
         ":repo-layout",
@@ -915,6 +949,8 @@ ts_source_library(
         ":restore",
         ":second-copy",
         ":status-days",
+        ":system-map",
+        ":system-overview",
         ":time",
         ":usage",
         ":usage-history",
@@ -1189,6 +1225,8 @@ js_library(
         ":shell-apps",
         ":shell-rows",
         ":status-days",
+        ":system-map",
+        ":system-overview",
         ":time",
         ":usage",
         ":usage-history",

@@ -323,6 +323,9 @@ importers:
       '@ziyixi/query-kit':
         specifier: workspace:*
         version: link:../../packages/query-kit
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
       '@ziyixi/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit

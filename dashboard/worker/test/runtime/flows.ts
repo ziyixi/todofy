@@ -70,6 +70,8 @@ export const PATHS = {
   canary: '/api/v1/canaries/mail-todofy:run',
   backupStatus: '/api/v1/backupStatus',
   backupOverview: '/api/v1/backupOverview',
+  releaseHistory: '/api/v1/releaseHistory',
+  systemOverview: '/api/v1/systemOverview',
 } as const;
 
 /** A view's answer: status, ETag and the parsed body (null for 304). */

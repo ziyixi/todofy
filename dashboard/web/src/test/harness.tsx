@@ -6,6 +6,7 @@ import { App } from '../App';
 import { resetViewCacheForTests } from '../api/client';
 import { NOW, PLATFORM_OPS_KEY, type Scenario } from './fixtures';
 import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usageHistory } from './ops-fixtures';
+import { releaseHistory, systemOverview } from './overview-fixtures';
 import { releasesView } from './releases-fixtures';
 
 export interface Call {
@@ -77,6 +78,8 @@ export const PATHS = {
   backupStatus: '/api/v1/backupStatus',
   backupOverview: '/api/v1/backupOverview',
   releases: '/api/v1/releasesView',
+  systemOverview: '/api/v1/systemOverview',
+  releaseHistory: '/api/v1/releaseHistory',
 } as const;
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
@@ -153,6 +156,15 @@ function recordAnswer(current: Scenario, path: string): Response | null {
   return null;
 }
 
+/** A scenario's answer to a GET of 总览's two weeks or of the releases; null for another path. */
+function historyAnswer(current: Scenario, path: string): Response | null {
+  const answer = (given: object | null | undefined, usual: () => object) =>
+    given === null ? apiError(409, 'aborted', '读取失败') : json(given ?? usual());
+  if (path === PATHS.systemOverview) return answer(current.systemOverview, systemOverview);
+  if (path === PATHS.releaseHistory) return answer(current.releaseHistory, releaseHistory);
+  return null;
+}
+
 /**
  * Serves a scenario's GETs (registry, the four views and the synthetic signing key); anything else goes to `other` (mutations, the
  * refreshes) or answers NOT_FOUND. Each view may be a function, to change between requests.
@@ -165,7 +177,11 @@ export function serve(
     const current = typeof scenario === 'function' ? scenario(call) : scenario;
     const path = call.path.replace(/\?.*$/, '');
     if (call.method === 'GET') {
-      const answer = viewAnswer(current, path) ?? inboxAnswer(current, path) ?? recordAnswer(current, path);
+      const answer =
+        viewAnswer(current, path) ??
+        inboxAnswer(current, path) ??
+        recordAnswer(current, path) ??
+        historyAnswer(current, path);
       if (answer !== null) return answer;
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).

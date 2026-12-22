@@ -470,18 +470,15 @@ export function NeedsOwner({ reg, inbox, now }: { reg: Reg; inbox: OpsInbox; now
   const empty = inbox.incidents.length === 0 && live.length === 0;
   const more = (count: number, what: string) => (
     <p className="small">
-      还有 {String(count)} 项{what}，<a href={routeHash({ view: 'items', state: 'needs_owner' })}>在事项页查看</a>。
+      还有 {String(count)} 项{what}，<a href={routeHash({ view: 'items', state: 'needs_owner' })}>看全部</a>。
     </p>
   );
   return (
-    <Section id="ops-needs" title="需要你处理" aside={<a href={routeHash({ view: 'items' })}>全部事项 →</a>}>
+    <Section id="ops-needs" title="需要你处理">
       {/* Never "nothing to do" alone over items that are still listed: it says where they are. */}
       {empty ? (
-        <Empty>
-          {recovered.length > 0 ? '没有需要你处理的事；条件已恢复的事项列在下面。' : '没有需要你处理的事。'}
-        </Empty>
-      ) : null}
-      {empty ? null : (
+        <Empty>没有需要你处理的事；条件已恢复的事项列在下面。</Empty>
+      ) : (
         <div className="stack">
           {inbox.incidents.map((incident) => (
             <IncidentCard key={incident.name} incident={incident} now={now} />

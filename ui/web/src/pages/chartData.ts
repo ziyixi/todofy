@@ -1,5 +1,14 @@
 /** Made-up numbers for the chart pages, the same on every visit. */
-import { ring, type Colour, type FlowLink, type FlowStop, type MatrixCell, type TimelineLane } from '@ziyixi/ui-charts';
+import {
+  ring,
+  type Colour,
+  type FlowLink,
+  type FlowStop,
+  type MapRoute,
+  type MapStop,
+  type MatrixCell,
+  type TimelineLane,
+} from '@ziyixi/ui-charts';
 
 /** A fixed sequence between 0 and 1, so the page never changes by itself. */
 export function sequence(seed: number): () => number {
@@ -66,6 +75,31 @@ export const LINKS: readonly FlowLink[] = [
   { from: 'p1', to: 'archive', value: 5 },
   { from: 'p2', to: 'archive', value: 15 },
   { from: 'p3', to: 'archive', value: 38 },
+];
+
+/** A made-up kitchen: what comes in, who works on it, what goes out. */
+export const MAP_STOPS: readonly MapStop[] = [
+  { id: 'phone', name: '电话', text: '', column: 0, row: 0 },
+  { id: 'door', name: '门口', text: '', column: 0, row: 1.5 },
+  { id: 'market', name: '菜场', text: '', column: 0, row: 3 },
+  { id: 'orders', name: '点单', text: '86 单', column: 1, row: 0.75, state: 'ok', word: '正常' },
+  { id: 'store', name: '库房', text: '40 样', column: 1, row: 3, state: 'warn', word: '快用完了' },
+  { id: 'stove', name: '灶台', text: '212 道', column: 2, row: 1, state: 'ok', word: '正常' },
+  { id: 'oven', name: '烤箱', text: '今天没开', column: 2, row: 2.5, state: 'danger', word: '坏了' },
+  { id: 'table', name: '上桌', text: '198 道', column: 3, row: 0.5, state: 'ok', word: '正常' },
+  { id: 'rider', name: '外送', text: '14 单', column: 3, row: 2, state: 'ok', word: '正常' },
+];
+
+export const MAP_ROUTES: readonly MapRoute[] = [
+  { from: 'phone', to: 'orders', width: 4, text: '21 单', busy: 0.4 },
+  { from: 'door', to: 'orders', width: 7, text: '65 单', busy: 0.7 },
+  { from: 'market', to: 'store', width: 5, text: '40 样', busy: 0.4 },
+  { from: 'orders', to: 'stove', width: 8, text: '86 单', busy: 0.8 },
+  { from: 'store', to: 'stove', width: 5, text: '31 样', busy: 0.4 },
+  { from: 'store', to: 'oven', width: 2, text: '0 样', busy: 0 },
+  { from: 'stove', to: 'table', width: 9, text: '198 道', busy: 1 },
+  { from: 'stove', to: 'rider', width: 4, text: '14 单', busy: 0.3 },
+  { from: 'oven', to: 'rider', width: 2, text: '0 道', busy: 0 },
 ];
 
 const load = sequence(7);

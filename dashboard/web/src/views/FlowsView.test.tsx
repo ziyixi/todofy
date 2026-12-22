@@ -23,7 +23,7 @@ async function showFlows(scenario: Scenario, hash = '#/flows') {
 const card = (name: string) => screen.getByRole('article', { name });
 
 describe('流程', () => {
-  it('shows a saved dismissal in open, collapsed and Home tile summaries without changing the underlying level', async () => {
+  it('shows a saved dismissal in open, collapsed and app card summaries without changing the underlying level', async () => {
     const base = oneWarning();
     const item = base.flows.attention.items[0]!;
     const attention = {
@@ -42,9 +42,9 @@ describe('流程', () => {
     expect(base.flows.flows.find((flow) => flow.id === 'mail-to-task')?.level).toBe('warning');
     await user.click(within(flow).getByRole('button', { name: '收起 邮件 → 任务' }));
     expect(within(flow).getByText('Todofy 摘要', { selector: '.stage-pill' })).toHaveClass('stage-dismissed');
-    // 首页 lists the flows no more; its app card says the same.
-    await user.click(screen.getAllByRole('link', { name: '总览' })[0]!);
-    expect(await screen.findByRole('link', { name: /^邮件 › 摘要：提醒已关闭/ })).toBeInTheDocument();
+    // The app's card in the list of apps says the same.
+    await user.click(screen.getByRole('link', { name: '应用' }));
+    expect(await screen.findByRole('link', { name: /^邮件 › 摘要，.*提醒已关闭/ })).toBeInTheDocument();
   });
 
   it('groups the flows by business, each a chain of stages', async () => {
@@ -238,7 +238,7 @@ describe('流程', () => {
     ]);
     expect(within(canary).getByText('本 UTC 日（9月29日）手动运行').nextElementSibling).toHaveTextContent('0 / 3 次');
     expect(within(canary).getByRole('link', { name: '「个人控制台」的应用页' })).toHaveAttribute('href', '#/apps/home');
-    expect(within(canary).getByText('最近 14 次运行')).toBeInTheDocument();
+    expect(within(canary).getByText('最近 14 天，每天最后一次运行')).toBeInTheDocument();
   });
 
   it('marks a failed canary on its stage and in the day strip', async () => {

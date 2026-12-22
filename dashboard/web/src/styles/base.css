@@ -231,6 +231,15 @@ button {
   gap: var(--space-5);
 }
 
+/* A first screen of charts: its rows stand as far apart as its cards. */
+.view.view-charts {
+  gap: 14px;
+}
+
+.view-charts > .pc-board {
+  margin-top: 0;
+}
+
 .view-head {
   display: flex;
   flex-direction: column;
@@ -406,7 +415,7 @@ a.card-link > .chevron {
   }
 }
 
-/* A small card: one thing in two or three short lines (an app on 首页 and 应用). */
+/* A small card: one thing in two or three short lines (an app on 应用). */
 .card-compact {
   padding: var(--space-3);
   gap: var(--space-1);
@@ -425,7 +434,7 @@ a.card-link.card-compact > .chevron {
   right: var(--space-2);
 }
 
-/* An app card that opens the app itself (首页, 应用): its 详情 link, in the top right corner beside the card's link, takes
+/* An app card that opens the app itself (应用): its 详情 link, in the top right corner beside the card's link, takes
    the chevron's place and opens the app's page here; the name leaves it room. */
 .app-card {
   position: relative;

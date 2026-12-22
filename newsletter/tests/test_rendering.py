@@ -354,7 +354,9 @@ def test_personal_titles_split_into_a_margin_label_text_and_chips():
         {"rank": 2, "title": "授权｜●甲银行　○丁网站", "detail": "凌晨"},
         {"rank": 3, "title": "没有标签的一条", "detail": "说明"},
     ]
-    rows = newsletter_rendering._personal_rows(items)
+    split = newsletter_rendering.personal_rows(items)
+    assert split["coming"] == []
+    rows = split["rows"]
     assert [(row["lead"], row["title"]) for row in rows] == [
         ("12:30", "虚构餐厅午餐"),
         ("授权", ""),
