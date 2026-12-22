@@ -54,7 +54,8 @@ describe('the window for an address', () => {
     // The new book, then the shelf with it; the window closes.
     await vi.waitFor(() => expect(asked).toHaveLength(2));
     await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull());
-    expect(asked[0]?.what).toBe('POST /api/v1/books');
+    // No ID: the shelf takes the one its address gives.
+    expect(asked[0]?.what).toBe('POST /api/v1/books?book_id=');
     expect(asked[0]?.body).toEqual({ title: '', size_bytes: 0, source_uri: 'arxiv.org/abs/1' });
     expect(library.books.get(LAKE)?.title).toBe('The Lake');
   });
