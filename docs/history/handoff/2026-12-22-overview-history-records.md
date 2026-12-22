@@ -17,7 +17,9 @@ keeping it; the pages that read it follow in their own pull requests.
   (storage/README.md).
 - Home's and Storage's backup schema versions are 7 and 3; an older backup restores with the new table empty.
 
-Release history needs no record of its own: GitHub keeps every deployment and its statuses.
+- Deploy state writes `history.json` on the `deploy-state` branch: the releases of the last 15 days by commit, with when
+  the commit was merged and checked (tools/deploy-state/README.md). `history-seed.json` holds 2026-12-07 to 2026-12-22,
+  read from GitHub's deployment records; delete it once the branch has its own file.
 
 ## Remaining
 
@@ -34,3 +36,4 @@ The unit, runtime, lint and type checks of the three Workers pass locally under 
 ## After release
 
 - Home's next backup lists `status_days` with one row; Storage's lists `namespace_days`.
+- The `deploy-state` branch has a `history.json` after the next Deploy state run.

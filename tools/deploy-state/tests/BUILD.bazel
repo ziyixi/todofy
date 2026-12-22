@@ -15,6 +15,24 @@ unittest_test(
     deps = ["//tools/deploy-state:state"],
 )
 
+# test_state.py's fake API, and the seed the first record takes over.
+unittest_test(
+    name = "test_history",
+    srcs = [
+        "test_history.py",
+        "test_state.py",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_history"],
+    deps = [
+        "//tools/deploy-state:history",
+        "//tools/deploy-state:state",
+    ],
+)
+
 # The same fake API, with zipped plans and a comparison that orders synthetic commits; the deploy config is the
 # repository's file. The bundle publisher's library only builds the manifest it pushes, so the refusal of that shape
 # cannot drift from it (a test-only dependency: desired.py never imports it).
@@ -67,6 +85,7 @@ test_suite(
     name = "check",
     tests = [
         ":test_desired",
+        ":test_history",
         ":test_host_input",
         ":test_rollout",
         ":test_state",
