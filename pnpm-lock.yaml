@@ -334,8 +334,78 @@ importers:
         specifier: 'catalog:'
         version: 8.76.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@7.1.2)
 
+  api/web:
+    dependencies:
+      '@tanstack/react-query':
+        specifier: 'catalog:'
+        version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@ziyixi/owner-client':
+        specifier: workspace:*
+        version: link:../../packages/owner-client
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
+      '@ziyixi/query-kit':
+        specifier: workspace:*
+        version: link:../../packages/query-kit
+      '@ziyixi/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@testing-library/dom':
+        specifier: 'catalog:'
+        version: 10.4.2
+      '@testing-library/jest-dom':
+        specifier: 'catalog:'
+        version: 8.0.0(@testing-library/dom@10.4.2)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.4)
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 6.3.1(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
+      jsdom:
+        specifier: 'catalog:'
+        version: 31.3.0(@noble/hashes@2.5.1)
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
+
   api/worker:
     dependencies:
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -348,6 +418,12 @@ importers:
       '@ziyixi/tracing':
         specifier: workspace:*
         version: link:../../packages/tracing
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit

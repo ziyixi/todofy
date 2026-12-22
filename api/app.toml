@@ -28,28 +28,93 @@ icon = "gauge"
 accent = "teal"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/index.ts).
-app_only_signals = ["access_not_configured"]
+# Every code its Ops status reports (worker/src/ops-status.ts).
+app_only_signals = ["access_not_configured", "maintenance_mode", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
 order = 40
 worker = "api"
 position = 43
 [entries.status]
-# The Ops entrypoint (worker/src/index.ts), which Home's binding reads: the app's own configuration only.
+# The Ops entrypoint (worker/src/index.ts), which Home's binding reads: its configuration, how many programs and calls
+# there are and the backup, never which.
 type = "ops_v1"
 binding = "API"
 guard = false
 
+[[access]]
+key = "api"
+kind = "owner"
+worker = "api"
+name = "api"
+paths = [""]
+session = "24h"
+
+# The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.
+# The apps that programs call are not here: each one's `[plugins.programs]` declares it, tools/service-catalog/catalog.py
+# writes its binding, and worker/src/limits.ts CALL_MS is the limit of every call.
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.backup]
+[plugins.jobs]
 [plugins.login]
+[plugins.second_copy]
 [plugins.status]
 [plugins.tracing]
 
-# Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds no data yet: once it binds
-# storage, declare each store in [[platform.data]], and [platform.backup], [platform.second_copy] and
-# [platform.restore_drill] (or why not).
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row.
+[[jobs]]
+id = "api-backup"
+title = "程序入口的备份"
+schedule = "19 7 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds which programs there are and what
+# each may do.
 [platform]
 profile = "owner-app"
-state = "stateless"
+state = "stateful"
+
+[[platform.data]]
+name = "程序、权限与钥匙的摘要"
+kind = "table"
+where = "do:ApiState"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "程序入口备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.1
 
 [platform.switcher]
 order = 9
+
+[platform.backup]
+binding = "BACKUPS"
+
+[platform.second_copy]
+namespace = "api-copies"
+
+[platform.restore_drill]
+by = "storage"

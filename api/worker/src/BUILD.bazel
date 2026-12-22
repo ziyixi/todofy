@@ -1,9 +1,30 @@
+load("@plugin_apps//:apps.bzl", "PLUGIN_APPS")
+load("//tools/programs:defs.bzl", "programs_catalog")
 load("//tools/service-kit:worker.bzl", "worker_sources")
 
 package(default_visibility = ["//api:__subpackages__"])
 
-worker_sources(plugins = [
-    "//packages/edge-auth",
-    "//packages/ops-kit",
-    "//packages/tracing",
-])
+# Every method of every app with `[plugins.programs]` in its app.toml (tools/programs/README.md).
+programs_catalog(
+    name = "programs-catalog",
+    apps = PLUGIN_APPS.get("programs", []),
+)
+
+worker_sources(
+    plugins = [
+        "//packages/backup-copy",
+        "//packages/backup-kit",
+        "//packages/edge-auth",
+        "//packages/ops-kit",
+        "//packages/tracing",
+        "//packages/worker-jobs",
+    ],
+    protos = [
+        "//proto/api/catalog/v1:ts",
+        "//proto/api/ui/v1:ts",
+        "//proto/common/backup/v1:ts",
+        "//proto/common/effect/v1:ts",
+        "//proto/ts:http-path",
+    ],
+    deps = [":programs-catalog"],
+)

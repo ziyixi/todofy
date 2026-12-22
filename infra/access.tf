@@ -52,6 +52,7 @@ resource "cloudflare_zero_trust_access_policy" "github_owner" {
 locals {
   owner_apps = {
     # BEGIN service-catalog owner
+    "api"                = { name = "api", domain = "api.ziyixi.science", more = [], session = "24h" }
     "books"              = { name = "books", domain = "books.ziyixi.science", more = [], session = "24h" }
     "home"               = { name = "Home", domain = "home.ziyixi.science", more = [], session = "24h" }
     "fleet"              = { name = "Fleet", domain = "fleet.ziyixi.science", more = [], session = "24h" }

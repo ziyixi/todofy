@@ -27,6 +27,7 @@ What each stateful public app declares (generated from its `[platform]` by
 <!-- BEGIN service-catalog second-copy-table -->
 | App | Backup | Second copy | Restore drill |
 | --- | --- | --- | --- |
+| `api` | binding `BACKUPS` | `api-copies` | by storage |
 | `books` | binding `BACKUPS` | `books-copies` | by storage |
 | `dashboard` | binding `BACKUPS` | `home-copies` | by storage |
 | `kv-store` | job `kv-store-backup` | by storage | by storage |

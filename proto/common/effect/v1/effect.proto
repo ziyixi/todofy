@@ -1,0 +1,49 @@
+// What a method of an owner API does to the owner's world, said beside the method (proto/README.md "What a method does").
+//
+// A page needs no such word: a person sees the button. A program does, and so does whoever gives a program a key. Two
+// readers take it from here: tools/programs, which decides what a key opens, and tools/assistant, which tells the
+// owner's assistant that a tool is destructive.
+//
+//   rpc DeleteLink(DeleteLinkRequest) returns (Link) {
+//     option (google.api.http) = {delete: "/_/api/v1/{name=links/*}"};
+//     option (common.effect.v1.effect) = EFFECT_CHANGE;  // a deleted link comes back for 30 days
+//   }
+//
+// Nothing is guessed from a name or a verb but this: a GET, or a method marked NO_SIDE_EFFECTS, reads. Any other method
+// of an app that opens its API to programs or to the assistant has to say; the build of either refuses one that does not.
+
+syntax = "proto3";
+
+package common.effect.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "EffectProto";
+option java_package = "science.ziyixi.common.effect.v1";
+
+// What a method does.
+extend google.protobuf.MethodOptions {
+  // Unset for a method that reads.
+  Effect effect = 51002;
+}
+
+// The worst that one call can do. DELETE and the ones after it are given to a program one method at a time.
+enum Effect {
+  // Not said: a GET or NO_SIDE_EFFECTS method reads; any other is refused by the builds that read this.
+  EFFECT_UNSPECIFIED = 0;
+  // Changes nothing. What a GET or NO_SIDE_EFFECTS method is to a reader of this option; never written beside a method.
+  EFFECT_READ = 1;
+  // Adds or changes something of the owner's own that can be changed back; a deletion with a bin is one.
+  EFFECT_CHANGE = 2;
+  // Deletes or replaces something for good.
+  EFFECT_DELETE = 3;
+  // Spends money.
+  EFFECT_SPEND = 4;
+  // Sends something out to other people or services.
+  EFFECT_SEND = 5;
+  // Runs the machinery: releases, restores a backup, stops or starts a service or its work.
+  EFFECT_OPERATE = 6;
+  // Only the owner in person, on the page: passkeys, credentials, connections to other companies, permissions.
+  EFFECT_PAGE_ONLY = 7;
+}

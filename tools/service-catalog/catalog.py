@@ -1857,22 +1857,24 @@ def ops_dependencies_region(catalog: Catalog) -> str:
     )
 
 
-def assistant_bindings_region(catalog: Catalog) -> str:
-    """Personal MCP's binding to each app that declares tools for the owner's assistant (personal-mcp/wrangler.toml,
-    tools/assistant), apart from its bindings to the same apps for the tools written by hand."""
+def plugin_bindings_region(catalog: Catalog, name: str, optional: frozenset[str] = frozenset()) -> str:
+    """A front door's binding to each app whose app.toml has the plugin `name`, with the access the app gives: Personal
+    MCP's for the owner's assistant (`assistant`, tools/assistant), apart from its bindings to the same apps for the
+    tools written by hand; the program entry's (`programs`, tools/programs)."""
     blocks = []
     for app, data in catalog.apps.items():
-        if "assistant" not in data.get("plugins", {}):
+        if name not in data.get("plugins", {}):
             continue
-        where = f"{app}.plugins.assistant"
-        plugin = fields(data["plugins"]["assistant"], {"entrypoint", "access"}, {"entrypoint", "access"}, where)
+        where = f"{app}.plugins.{name}"
+        needed = {"entrypoint", "access"}
+        plugin = fields(data["plugins"][name], needed | optional, needed, where)
         require(app in catalog.configs, f"{where}: a Worker named {app}")
         require(
             re.fullmatch(r"[A-Z][A-Za-z0-9]*", text(plugin["entrypoint"], where)) is not None, f"{where}.entrypoint"
         )
         require(plugin["access"] in ("read", "read-write"), f"{where}.access")
         blocks.append(
-            f'[[services]]\nbinding = "{PLUGIN_BINDINGS}{app.upper().replace("-", "_")}"\nservice = "{app}"\n'
+            f'[[services]]\nbinding = "{PLUGIN_BINDINGS[name]}{app.upper().replace("-", "_")}"\nservice = "{app}"\n'
             f'entrypoint = "{plugin["entrypoint"]}"\nprops = {{ access = "{plugin["access"]}" }}'
         )
     return "\n\n".join(blocks)
@@ -1995,7 +1997,17 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
     assistant_path = "personal-mcp/wrangler.toml"
     assistant = replace_region(
-        (catalog.root / assistant_path).read_text(), "assistant-bindings", assistant_bindings_region(catalog), "#"
+        (catalog.root / assistant_path).read_text(),
+        "assistant-bindings",
+        plugin_bindings_region(catalog, "assistant"),
+        "#",
+    )
+    programs_path = "api/wrangler.toml"
+    programs = replace_region(
+        (catalog.root / programs_path).read_text(),
+        "programs-bindings",
+        plugin_bindings_region(catalog, "programs", frozenset({"personal"})),
+        "#",
     )
     fleet_path = "fleet/web/src/apps.ts"
     fleet = replace_region((catalog.root / fleet_path).read_text(), "vps-apps", vps_apps_region(catalog), "  //")
@@ -2064,6 +2076,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         home_path: home,
         manifest_path: manifest,
         assistant_path: assistant,
+        programs_path: programs,
         types_path: types,
         reports_path: reports,
         limits_path: limits,

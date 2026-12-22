@@ -1,0 +1,147 @@
+/**
+ * What a program can call of an app, as an OpenAPI 3.1 document: for its author, for a client generator, for a coding
+ * agent. Written from the catalog when it is asked for, so it cannot say anything else than the protos do. The addresses
+ * and the messages are the page's; `Idempotency-Key` is this app's (../../docs/design.md "One call").
+ */
+import type { App, Method } from '@ziyixi/proto/api/catalog/v1/catalog_pb';
+import { Effect, EffectSchema } from '@ziyixi/proto/common/effect/v1/effect_pb';
+import { parseTemplate, type PathTemplate } from '@ziyixi/proto/http-path';
+import { wireEnum } from '@ziyixi/proto/wire-json';
+import { summaryOf } from './directory.ts';
+
+type Json = Readonly<Record<string, unknown>>;
+interface Schema extends Json {
+  readonly $ref?: string;
+  readonly properties?: Readonly<Record<string, Schema>>;
+  readonly required?: readonly string[];
+}
+type Schemas = Readonly<Record<string, Schema>>;
+
+const REFERENCE = /"#\/\$defs\/([^"]+)"/g;
+const named = (name: string): Schema => ({ $ref: `#/components/schemas/${name}` });
+const nameIn = (reference: string): string => reference.slice(reference.lastIndexOf('/') + 1);
+
+const parsed = new Map<string, Schemas>();
+/** The schemas of an app's messages; read once, when the first caller wants to know. */
+export function schemasOf({ app, schemas }: App): Schemas {
+  const known = parsed.get(app) ?? (JSON.parse(schemas.replace(REFERENCE, '"#/components/schemas/$1"')) as Schemas);
+  parsed.set(app, known);
+  return known;
+}
+
+const EFFECTS = wireEnum(EffectSchema, Effect);
+
+/** A template's path, each `*` as a parameter named after the literal before it: `watches/*` is `watches/{watches_id}`. */
+export function pathOf({ segments, verb }: PathTemplate): { readonly path: string; readonly parameters: string[] } {
+  const parameters: string[] = [];
+  const parts = segments.map((segment, i) => {
+    if (segment.kind === 'literal') return segment.value;
+    const before = segments[i - 1];
+    const name = `${before?.kind === 'literal' ? before.value.replace(/\W/g, '_') : 'path'}_id`;
+    parameters.push(name);
+    return `{${name}}`;
+  });
+  return { path: `/${parts.join('/')}${verb === undefined ? '' : `:${verb}`}`, parameters };
+}
+
+/** A message without the fields that travel in the address. */
+function without({ properties = {}, required = [], ...rest }: Schema, taken: ReadonlySet<string>): Schema {
+  const left = Object.entries(properties).filter(([name]) => !taken.has(name));
+  return { ...rest, properties: Object.fromEntries(left), required: required.filter((name) => !taken.has(name)) };
+}
+
+/** The fields of a message as query parameters: those of a message in it as `a.b`. */
+function queryOf(schemas: Schemas, message: Schema, prefix = '', depth = 0): Json[] {
+  return Object.entries(message.properties ?? {}).flatMap(([name, field]): Json[] => {
+    const nested = field.$ref === undefined ? undefined : schemas[nameIn(field.$ref)];
+    if (nested !== undefined && depth < 3) return queryOf(schemas, nested, `${prefix}${name}.`, depth + 1);
+    const { description, readOnly, ...schema } = field;
+    if (readOnly === true) return [];
+    const needed = prefix === '' && message.required?.includes(name) === true;
+    return [{ name: prefix + name, in: 'query', required: needed, description, schema }];
+  });
+}
+
+const NUMBER_PARAMETER: Json = {
+  name: 'Idempotency-Key',
+  in: 'header',
+  required: true,
+  description:
+    "The program's own number of the change: new for each one, the same when a call is repeated, which then gets the first call's answer and changes nothing twice.",
+  schema: { type: 'string', minLength: 8, maxLength: 128 },
+};
+
+/** What a call of a method sends: the parameters in its address and headers, and its body. */
+export function inputOf(schemas: Schemas, method: Method): { readonly parameters: Json[]; readonly body?: Schema } {
+  const template = parseTemplate(method.path);
+  const request = schemas[method.request] ?? {};
+  const inPath = new Set(template.variables.map(({ fieldPath }) => fieldPath[0] ?? ''));
+  const whole = method.body === '*';
+  const rest = without(request, whole ? inPath : new Set([...inPath, method.body]));
+  const path = pathOf(template).parameters.map((name): Json => ({
+    name,
+    in: 'path',
+    required: true,
+    schema: { type: 'string' },
+  }));
+  const parameters = [
+    ...path,
+    ...(whole ? [] : queryOf(schemas, rest)),
+    ...(method.effect === Effect.READ ? [] : [NUMBER_PARAMETER]),
+  ];
+  if (method.body === '') return { parameters };
+  return { parameters, body: whole ? rest : (request.properties?.[method.body] ?? {}) };
+}
+
+const json = (schema: Schema): Json => ({ 'application/json': { schema } });
+
+function operationOf(schemas: Schemas, method: Method): Json {
+  const { parameters, body } = inputOf(schemas, method);
+  const answer = method.response === '' ? { type: 'object' } : named(method.response);
+  return {
+    operationId: method.method.split('.').slice(-2).join('.'),
+    summary: summaryOf(method.description),
+    description: method.description,
+    'x-method': method.method,
+    'x-effect': EFFECTS.name(method.effect),
+    parameters,
+    ...(body === undefined ? {} : { requestBody: { required: true, content: json(body) } }),
+    responses: {
+      '200': { description: 'The answer.', content: json(answer) },
+      default: { description: 'A google.rpc.Status; branch on ErrorInfo.reason.', content: json({ type: 'object' }) },
+    },
+  };
+}
+
+/** The schemas an object refers to, with those they refer to. */
+function used(schemas: Schemas, from: unknown): Schemas {
+  const found: Record<string, Schema> = {};
+  const visit = (value: unknown): void => {
+    for (const [, name = ''] of JSON.stringify(value).matchAll(/"#\/components\/schemas\/([^"]+)"/g)) {
+      const schema = schemas[name];
+      if (schema === undefined || name in found) continue;
+      found[name] = schema;
+      visit(schema);
+    }
+  };
+  visit(from);
+  return found;
+}
+
+/** The document of an app's `methods`, called at `origin`. */
+export function openApi(app: App, methods: readonly Method[], origin: string): Json {
+  const schemas = schemasOf(app);
+  const paths: Record<string, Record<string, Json>> = {};
+  for (const method of methods) {
+    const { path } = pathOf(parseTemplate(method.path));
+    (paths[path] ??= {})[method.verb.toLowerCase()] = operationOf(schemas, method);
+  }
+  return {
+    openapi: '3.1.0',
+    info: { title: app.title, version: '1' },
+    servers: [{ url: `${origin}/call/${app.app}` }],
+    security: [{ key: [] }],
+    paths,
+    components: { securitySchemes: { key: { type: 'http', scheme: 'bearer' } }, schemas: used(schemas, paths) },
+  };
+}

@@ -731,10 +731,13 @@ jobs:
 
   api-deploy:
     name: api deploy
-    needs: [record, ui-deploy]
+    needs: [record, links-deploy, watch-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
+      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|'))
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.api_deploy == 'true' }}

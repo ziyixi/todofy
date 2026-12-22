@@ -1,0 +1,41 @@
+// The errors of the app `api` (AIP-193): of its page's service, ApiUiService, and of the entry programs call.
+//
+// Every error is a google.rpc.Status in Google's HTTP JSON form, written by the shared transcoder
+// (proto/ts/http-transcoder.ts), with an ErrorInfo whose domain is "api.ziyixi.science", a zh-CN LocalizedMessage and a
+// RequestInfo. An error of the app a program called is passed on as that app wrote it, with that app's domain.
+//
+// A reader branches on ErrorInfo.reason only: a value name without its prefix, of ErrorReason below or of
+// common.errors.v1.CommonReason (the reasons every API shares).
+
+syntax = "proto3";
+
+package api.ui.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ErrorsProto";
+option java_package = "science.ziyixi.api.ui.v1";
+
+// The app's own reasons: ErrorInfo.reason is the value's name without `ERROR_REASON_`. The HTTP status follows the
+// google.rpc.Code listed for each value (the AIP-193 mapping).
+enum ErrorReason {
+  // Never sent.
+  ERROR_REASON_UNSPECIFIED = 0;
+  // PERMISSION_DENIED (403): the program's key does not open this method; the owner gives it on the page.
+  ERROR_REASON_NOT_GRANTED = 1;
+  // PERMISSION_DENIED (403): only the owner in person does this, on the app's page.
+  ERROR_REASON_PAGE_ONLY = 2;
+  // INVALID_ARGUMENT (400): a call that changes something has no Idempotency-Key header, or one that is no 8 to 128
+  // printable characters.
+  ERROR_REASON_IDEMPOTENCY_KEY_REQUIRED = 3;
+  // INVALID_ARGUMENT (400): the Idempotency-Key was used for another call.
+  ERROR_REASON_IDEMPOTENCY_KEY_REUSED = 4;
+  // ABORTED (409): a call with this Idempotency-Key is still running, or ended without an answer anyone kept, and the
+  // method cannot be sent twice: read the state before another call with a new key.
+  ERROR_REASON_ANSWER_UNKNOWN = 5;
+  // RESOURCE_EXHAUSTED (429): the program made as many calls as one minute allows; Retry-After says how long to wait.
+  ERROR_REASON_RATE_LIMITED = 6;
+  // FAILED_PRECONDITION (400): there are as many programs as there can be; delete one first.
+  ERROR_REASON_PROGRAMS_FULL = 7;
+  // INVALID_ARGUMENT (400): a grant names an app or a method that programs cannot be given.
+  ERROR_REASON_NOT_GRANTABLE = 8;
+}

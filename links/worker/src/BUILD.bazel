@@ -4,6 +4,7 @@ package(default_visibility = ["//links:__subpackages__"])
 
 worker_sources(
     plugins = [
+        "//links/programs",
         "//packages/backup-copy",
         "//packages/backup-kit",
         "//packages/edge-auth",

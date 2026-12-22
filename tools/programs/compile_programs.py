@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""What a program can do with an app, taken from the app's protos and written as api.catalog.v1 (README.md).
+
+    compile_programs.py table --app app.toml --package watch.ui.v1 ... --image image.json --out o.json --needs n.json
+    compile_programs.py join --table o.json ... --out catalog.json
+    compile_programs.py page --table o.json --stamp ok SOURCE ...
+
+`table` lists every method of the packages the app's pages call: how it is sent, what it does, whether it may be sent
+again, its comment and its messages as JSON Schema. It refuses a method that changes something and does not say what.
+`page` reads the page's own sources and refuses a call that is not in the table, so that whatever a person can do on the
+page a program can do too. `join` puts the tables of all apps together.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import gen_schema
+from methods import (
+    CALLED_KEYS,
+    FIELD_BEHAVIOR,
+    HTTP,
+    PATH_VARIABLE,
+    WILD,
+    MethodsError,
+    binding_of,
+    check_access,
+    effect_of,
+    is_repeatable,
+    only_keys,
+    services,
+    takes,
+    without_null,
+)
+
+PLUGIN = "app.toml [plugins.programs]"
+PLUGIN_KEYS = CALLED_KEYS | {"personal"}
+EMPTY = ".google.protobuf.Empty"
+# A service a page's source imports.
+SERVICE_IMPORT = re.compile(r"import\s+(?!type\b)\{([^}]*)\}\s*from\s*'@ziyixi/proto/([a-z0-9_/]+)/\w+_pb'")
+SERVICE_NAME = re.compile(r"(?<![\w.])(?<!type )(\w+Service)\b")
+# An address of the app itself that a page's source asks for: one it hands to a request, and one that no route of a page
+# has (`href="/watches/x"` is a page, `/files/x` never is).
+OWN_ADDRESS = re.compile(
+    r"\b(?:fetch|assign|open|EventSource|WebSocket|sendBeacon)\(\s*(?P<q>['\"`])(?P<sent>/[^'\"`]*)(?P=q)"
+    r"|['\"`](?P<file>/(?:(?:_/)?api|attachments|download|files|originals|raw|upload)/[^'\"`]*)['\"`]"
+)
+EXPRESSION = re.compile(r"\$\{[^}]*\}")
+
+
+class Definitions(gen_schema.Package):
+    """The messages of a package as JSON Schemas that refer to one another, each written once, with their comments."""
+
+    def __init__(self, image: dict[str, Any], package: str) -> None:
+        super().__init__(image, package, inline=True)
+        self.written: dict[str, Any] = {}
+
+    def ref(self, name: str) -> dict[str, Any]:
+        file, element = self.types[name]
+        if "value" in element:
+            return super().ref(name)
+        key = f"{file.get('package', '')}.{element['name']}"
+        if key not in self.written:
+            self.written[key] = {}  # A message that contains itself refers to its own name.
+            comment = self.comments.get(name)
+            self.written[key] = {**({"description": comment} if comment else {}), **self.message(file, element)}
+        return {"$ref": f"#/$defs/{key}"}
+
+    def described(self, message: str, field: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
+        behavior = field.get("options", {}).get(FIELD_BEHAVIOR, [])
+        read_only = {"readOnly": True} if "OUTPUT_ONLY" in behavior else {}
+        return {**super().described(message, field, schema), **read_only}
+
+
+def comments_of(file: dict[str, Any], service: int) -> dict[int, str]:
+    """The comments of a service's methods, by their place in it."""
+    return {
+        location["path"][3]: gen_schema.comment_text(location["leadingComments"])
+        for location in file.get("sourceCodeInfo", {}).get("location", [])
+        if location.get("path", [])[:3] == [6, service, 2]
+        and len(location["path"]) == 4
+        and location.get("leadingComments")
+    }
+
+
+def compiled_package(image: dict[str, Any], package: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """A package's methods, and the schemas of what they take and answer."""
+    definitions = Definitions(image, package)
+    methods = []
+    for full, (file, service, place) in services(image, package).items():
+        comments = comments_of(file, place)
+        for index, method in enumerate(service.get("method", [])):
+            if HTTP not in method.get("options", {}):
+                continue
+            request_name = definitions.names[method["inputType"]]
+            request = definitions.types[request_name][1]
+            binding = binding_of(method, request, full)
+            effect = effect_of(method, binding["verb"], full)
+            empty = method["outputType"] == EMPTY
+            response = {} if empty else definitions.ref(definitions.names[method["outputType"]])
+            methods.append(
+                {
+                    "method": f"{full}.{method['name']}",
+                    "description": comments.get(index, method["name"]),
+                    "effect": effect,
+                    "repeatable": is_repeatable(method, request, effect),
+                    "takes_request_id": effect != "read" and takes(request, "request_id"),
+                    **binding,
+                    "request": definitions.ref(request_name)["$ref"].removeprefix("#/$defs/"),
+                    "response": response.get("$ref", "").removeprefix("#/$defs/"),
+                }
+            )
+    if not methods:
+        raise MethodsError(f"{package} has no method with a google.api.http binding")
+    return methods, definitions.written
+
+
+def display_name(manifest: dict[str, Any]) -> str:
+    """The app's name as Home shows it."""
+    names = {entry["id"]: entry["name"] for entry in manifest.get("entries", [])}
+    if manifest["id"] not in names:
+        raise MethodsError(f"app.toml: no [[entries]] named {manifest['id']}")
+    return names[manifest["id"]]
+
+
+def compiled_table(manifest: dict[str, Any], packages: list[str], image: dict[str, Any]) -> dict[str, Any]:
+    """An api.catalog.v1.App, in wire JSON."""
+    plugin = manifest.get("plugins", {}).get("programs", {})
+    only_keys(plugin, PLUGIN_KEYS, PLUGIN)
+    methods: list[dict[str, Any]] = []
+    schemas: dict[str, Any] = {}
+    for package in packages:
+        listed, written = compiled_package(image, package)
+        methods += listed
+        schemas.update(written)
+    changing = [item["method"] for item in methods if item["effect"] not in ("read", "page_only")]
+    check_access(plugin, changing, PLUGIN)
+    routes = [(item["verb"], item["path"]) for item in methods]
+    if len(set(routes)) != len(routes):
+        raise MethodsError("two methods have the same address")
+    text = json.dumps(without_null(schemas), ensure_ascii=False, separators=(",", ":"))
+    return {
+        "app": manifest["id"],
+        "title": display_name(manifest),
+        "personal": plugin.get("personal", False),
+        "methods": methods,
+        "schemas": text,
+    }
+
+
+def address_pattern(path: str) -> re.Pattern[str]:
+    """What the addresses of a path template look like; `*` and `**` as in proto/ts/http-path.ts."""
+    parts, last = [], 0
+    for match in PATH_VARIABLE.finditer(path):
+        form = (match[2] or "*").split("/")
+        parts += [re.escape(path[last : match.start()]), "/".join(WILD.get(part, re.escape(part)) for part in form)]
+        last = match.end()
+    return re.compile("".join([*parts, re.escape(path[last:])]))
+
+
+def page_problems(table: dict[str, Any], sources: dict[str, str]) -> list[str]:
+    """The calls a page makes that no program can."""
+    known = {item["method"].rpartition(".")[0] for item in table["methods"]}
+    addresses = [address_pattern(item["path"]) for item in table["methods"]]
+    problems = []
+    for name, source in sorted(sources.items()):
+        for imported, module in SERVICE_IMPORT.findall(source):
+            package = module.replace("/", ".")
+            problems += [
+                f"{name}: calls {package}.{service}, which programs_api does not name"
+                for service in SERVICE_NAME.findall(imported)
+                if f"{package}.{service}" not in known
+            ]
+        for match in OWN_ADDRESS.finditer(source):
+            sent = EXPRESSION.sub("x", match["sent"] or match["file"]).partition("?")[0]
+            if not any(address.fullmatch(sent) for address in addresses):
+                problems.append(f"{name}: sends a request to {sent}, which is no method of the app's protos")
+    return problems
+
+
+def joined(tables: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"apps": sorted(tables, key=lambda table: table["app"])}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    table = commands.add_parser("table")
+    for name in ("--app", "--image", "--needs", "--out"):
+        table.add_argument(name, type=Path, required=True)
+    table.add_argument("--package", action="append", required=True)
+    page = commands.add_parser("page")
+    page.add_argument("--table", type=Path, required=True)
+    page.add_argument("--stamp", type=Path, required=True)
+    page.add_argument("sources", type=Path, nargs="+")
+    join = commands.add_parser("join")
+    join.add_argument("--table", type=Path, action="append", default=[])
+    join.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "page":
+            sources = {str(path): path.read_text(encoding="utf-8") for path in args.sources}
+            problems = page_problems(json.loads(args.table.read_text(encoding="utf-8")), sources)
+            for problem in problems:
+                print(problem, file=sys.stderr)
+            if problems:
+                return 1
+            args.stamp.write_text("ok\n", encoding="utf-8")
+            return 0
+        if args.command == "join":
+            out = joined([json.loads(path.read_text(encoding="utf-8")) for path in args.table])
+        else:
+            manifest = tomllib.loads(args.app.read_text(encoding="utf-8"))
+            out = compiled_table(manifest, args.package, json.loads(args.image.read_text(encoding="utf-8")))
+            needs = {"plugin": "programs", "exports": [manifest["plugins"]["programs"]["entrypoint"]]}
+            args.needs.write_text(json.dumps(needs) + "\n", encoding="utf-8")
+    except (MethodsError, tomllib.TOMLDecodeError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    args.out.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

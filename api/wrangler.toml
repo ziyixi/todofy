@@ -22,6 +22,58 @@ invocation_logs = false
 # Off until the account has that destination (handoff/trace-store-first-release.md).
 enabled = false
 
+# The page (web/, built by //api/web:bundle). The Worker answers first, so that no file is served before the headers and
+# the login checks (worker/src/index.ts).
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "single-page-application"
+
+# The one SQLite-backed object ("api-v1"): the programs, what each may do and what it did. Its Alarm runs the backup.
+[[durable_objects.bindings]]
+name = "API_STATE"
+class_name = "ApiState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ApiState"]
+
+# The daily backup of the programs (worker/src/backup.ts, docs/backup.md), created by "Infra apply" (infra/storage.tf).
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "api-backups"
+
+# The second copy of the newest backup, into Storage's namespace that these props name (Storage's BACKUP_OBJECT_CALLERS
+# pairs them): create-only, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "api", namespace = "api-copies" }
+
+# Home's app list for the switcher (packages/ui-shell/src/inject.ts): the private rows, which only the owner's page gets.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
+# The apps that programs call, each one that has `[plugins.programs]` in its app.toml, with the access it gives
+# (tools/programs/README.md). Generated: change the app's app.toml.
+# BEGIN service-catalog programs-bindings
+[[services]]
+binding = "PROGRAMS_LINKS"
+service = "links"
+entrypoint = "LinksApi"
+props = { access = "read-write" }
+
+[[services]]
+binding = "PROGRAMS_WATCH"
+service = "watch"
+entrypoint = "WatchApi"
+props = { access = "read-write" }
+# END service-catalog programs-bindings
+
 [vars]
 PUBLIC_HOST = "api.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"

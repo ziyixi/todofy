@@ -18,11 +18,18 @@ def _api(files, imports = [], wire = False, python = False, go = False):
     return struct(files = files, go = go, imports = imports, python = python, wire = wire)
 
 API_PACKAGES = {
+    "api/catalog/v1": _api(files = ["catalog"], imports = ["common/effect/v1"]),
+    "api/ui/v1": _api(files = ["api_ui_service", "errors", "program"], imports = ["common/effect/v1"]),
     "assistant/records/v1": _api(files = ["records_service"], imports = ["common/wire/v1"], wire = True),
     "assistant/tools/v1": _api(files = ["tools"], imports = ["common/wire/v1"]),
     "books/convert/v1": _api(files = ["books_convert_service"], python = True),
     "books/ui/v1": _api(files = ["books_ui_service", "errors", "library", "reading"]),
-    "common/backup/v1": _api(files = ["backup", "backup_service", "errors"], imports = ["common/wire/v1"], wire = True),
+    "common/backup/v1": _api(
+        files = ["backup", "backup_service", "errors"],
+        imports = ["common/effect/v1", "common/wire/v1"],
+        wire = True,
+    ),
+    "common/effect/v1": _api(files = ["effect"]),
     "common/errors/v1": _api(files = ["errors"], python = True),
     "common/jobs/v1": _api(
         files = ["jobs"],
@@ -84,7 +91,7 @@ API_PACKAGES = {
     "graph/query/v1": _api(files = ["graph_query_service"], imports = ["common/wire/v1"], wire = True),
     "graph/review/v1": _api(files = ["graph_review_service"], imports = ["common/wire/v1"], wire = True),
     "kvstore/v1": _api(files = ["kvstore"], imports = ["common/wire/v1"], wire = True, python = True, go = True),
-    "links/ui/v1": _api(files = ["errors", "link", "links_ui_service"]),
+    "links/ui/v1": _api(files = ["errors", "link", "links_ui_service"], imports = ["common/effect/v1"]),
     "mailhero/intake/v1": _api(files = ["intake"], wire = True),
     "mailhero/ui/v2": _api(files = ["delivery", "endpoint", "errors", "mail_hero_ui_service", "message", "settings"]),
     "mailhero/webhook/v1": _api(files = ["mail_received"], imports = ["common/wire/v1"], python = True),
@@ -170,7 +177,7 @@ API_PACKAGES = {
     "traces/query/v2": _api(files = ["traces_query_service"], imports = ["common/wire/v1"], wire = True),
     "watch/ui/v1": _api(
         files = ["activity", "change", "errors", "snapshot", "watch", "watch_ui_service"],
-        imports = ["common/backup/v1"],
+        imports = ["common/backup/v1", "common/effect/v1"],
     ),
     "website/sync/v1": _api(files = ["sync"], imports = ["common/wire/v1"], wire = True),
 }

@@ -372,7 +372,7 @@ profile or state does not need):
 <!-- BEGIN service-catalog platform-table -->
 | App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `api` | owner-app | stateless | — | — | — | 9 | — |
+| `api` | owner-app | stateful | binding `BACKUPS` | `api-copies` | by storage | 9 | — |
 | `books` | owner-app | stateful | binding `BACKUPS` | `books-copies` | by storage | 8 | — |
 | `books-convert` | vps-service | stateless | — | — | — | — | — |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
@@ -430,6 +430,8 @@ What every public app stores (generated from those declarations by `catalog.py`)
 <!-- BEGIN service-catalog data-table -->
 | App | Data | Store | If lost | At most |
 | --- | --- | --- | --- | --- |
+| `api` | 程序、权限与钥匙的摘要 | Durable Object `ApiState` | irreplaceable | 0.5 GB |
+| `api` | 程序入口备份 | R2 `api-backups` | rebuildable | 0.1 GB |
 | `books` | 书架、阅读进度与批注 | Durable Object `BooksState` | irreplaceable | 1 GB |
 | `books` | 原书文件与书架备份 | R2 `books-backups` | irreplaceable | 20 GB |
 | `books` | 转换后的书 | R2 `books-files` | rebuildable | 10 GB |
@@ -478,7 +480,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 8.7 GB in 16; R2 65.3 GB in 19; volume 63.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 9.2 GB in 17; R2 65.4 GB in 20; volume 63.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has
