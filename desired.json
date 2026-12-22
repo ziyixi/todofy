@@ -73,8 +73,8 @@
     },
     "piano": {
       "desired": "185e63d500fd662359f81f90070809cf97d86d31",
-      "observed": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
-      "state": "due"
+      "observed": "185e63d500fd662359f81f90070809cf97d86d31",
+      "state": "converged"
     },
     "platform": {
       "desired": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
@@ -147,7 +147,7 @@
     "tree": "2d74a15f4712f9ccf6e21baa7f38b6ef762ec7fb"
   },
   "holds": [],
-  "run": 51156556448,
+  "run": 51157213878,
   "units": {
     "books": {
       "check": {
