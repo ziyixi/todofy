@@ -1562,9 +1562,7 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
         report(rendered, env)
         problems = check_outputs(document, env)
         record_notices(document, env)
-        profile = load_profile(REPO)
-        team = profile["access_issuer"].removeprefix("https://").removesuffix(".cloudflareaccess.com")
-        reasons = manual_reasons(document, team, profile["vps"]["k3s_api_host"])
+        reasons = manual_reasons(document, load_profile(REPO)["vps"]["k3s_api_host"])
         module = load_summary_module()
         keys = module.Keys(module.config_keys(str(INFRA)))
         module.summarize(document, keys)  # numbers each placeholder as the plan summary's table above does
