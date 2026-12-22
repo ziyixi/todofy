@@ -74,10 +74,35 @@ describe('bridge', () => {
         ],
       }),
     );
-    expect(names(host)).toEqual(['吃，多花 $500', '出行，少花 $200']);
+    expect(names(host)).toEqual(['吃，+$500', '出行，−$200']);
     expect(host.textContent).toContain('$1,300');
     host.querySelector('.bridge-step')?.dispatchEvent(new MouseEvent('click'));
     expect(pick).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the height of the bridge', () => {
+  const height = (count: number) => {
+    const steps = Array.from({ length: count }, (_, at) => ({
+      name: `类别${at}`,
+      cents: 1_000,
+      colour: 4 as const,
+      pick: vi.fn(),
+    }));
+    const from = { name: '去年同期', cents: 0 };
+    const host = paint(bridge({ label: '为什么', from, to: { name: '这一段', cents: count * 1_000 }, steps }));
+    return Number(host.querySelector('svg')?.getAttribute('height'));
+  };
+
+  it('stays that of the charts beside it, however many categories changed', () => {
+    expect(height(8)).toBe(190);
+    expect(height(2)).toBeLessThan(190);
+  });
+
+  it('gives a finger room on a touch screen', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    expect(height(8)).toBe(280);
+    vi.unstubAllGlobals();
   });
 });
 

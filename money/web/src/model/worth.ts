@@ -53,7 +53,9 @@ export function worthMonths(book: Book, days: readonly WorthDay[], range: MonthR
   return monthsIn(range).map((month) => {
     const rows = book.rows.filter((row) => row.month === month);
     const saved = income(rows) - spending(rows);
-    const [before, after] = [value(month - 1), value(month)];
+    // Before the ledger's first day the savings are not known either.
+    const covered = book.start !== '' && book.start <= firstDay(month);
+    const [before, after] = covered ? [value(month - 1), value(month)] : [null, null];
     const known = before === null || after === null ? null : after - before;
     return { month, change: known, saved, rest: known === null ? null : known - saved };
   });

@@ -29,17 +29,35 @@ describe('the page', () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: /^8 月，收入/ }));
     expect(screen.getByRole('heading', { name: '8 月，钱从哪来、去了哪' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: /^为什么比去年同期多花了 \$/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: /^比去年同期多花 \$/ })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '上个月' }));
-    expect(screen.getByRole('heading', { name: /^为什么比上个月多花了 \$/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: /^比上个月多花 \$/ })).toBeVisible();
   });
 
   it('reads the year before when asked for it, and has nothing to compare it with', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: '‹ 再早一年' }));
+    fireEvent.click(screen.getByRole('button', { name: '‹ 早一年' }));
     expect(await screen.findByRole('heading', { name: '2025 年 1 月到 12 月，钱从哪来、去了哪' })).toBeVisible();
-    expect(screen.getByText(/^账里还没有去年同期的日子/)).toBeVisible();
-    expect(screen.getByRole('button', { name: '‹ 再早一年' })).toBeDisabled();
+    expect(screen.getByRole('heading', { name: '花得最多的地方' })).toBeVisible();
+    expect(screen.getByText(/^账从 2025\/1\/1 开始，还不能和去年同期比/)).toBeVisible();
+    expect(screen.getByRole('button', { name: '‹ 早一年' })).toBeDisabled();
+  });
+
+  it('compares with the months before while the ledger does not reach back a year', async () => {
+    await open({ '/api/v1/ledger': () => ledgerAnswer({ startDay: '2026-01-01' }) });
+    expect(screen.queryByRole('group', { name: '和哪一段比' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '近 3 个月' }));
+    expect(screen.getByRole('heading', { name: /^比前 3 个月/ })).toBeVisible();
+  });
+
+  it('leaves out the net worth while it knows none, and names only the months it has', async () => {
+    serve({
+      '/api/v1/ledger': () => ledgerAnswer({ startDay: '2026-12-01' }),
+      '/api/v1/ledger:queryNetWorth': () => ({}),
+    });
+    show();
+    expect(await screen.findByRole('heading', { name: '12 月（到 21 日），钱从哪来、去了哪' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: /净资产/ })).toBeNull();
   });
 
   it('goes deeper inside one window and comes back', async () => {
@@ -55,7 +73,7 @@ describe('the page', () => {
 
   it('splits a change into how often and how much each time', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: /^吃，多花/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^吃，\+\$/ }));
     expect(detail().getByRole('heading', { level: 2, name: /^吃：比去年同期多 \$/ })).toBeInTheDocument();
     expect(detail().getByRole('button', { name: /^外食，次数 \d+ 变 \d+/ })).toBeInTheDocument();
   });
@@ -74,16 +92,18 @@ describe('the page', () => {
 });
 
 describe('how the ledger stands', () => {
+  /** The five steps, in the window that the line at the end of the facts opens. */
   const step = (name: string) =>
-    within(screen.getByRole('list', { name: '账是怎么进来的' }))
+    detail()
       .getAllByRole('listitem')
       .find((item) => item.textContent.includes(name));
 
   it('says when it came, that it was checked and what is left out', async () => {
     await open();
+    fireEvent.click(screen.getByRole('button', { name: /^今天 .* 收到，对上了$/ }));
     expect(step('收账')).toHaveTextContent('收到');
-    expect(step('对账')).toHaveTextContent('和来源的合计一致');
-    expect(step('归类')).toHaveTextContent('1 笔按来源不计入');
+    expect(step('对账')).toHaveTextContent('和来源一致');
+    expect(step('归类')).toHaveTextContent('1 笔不计入');
     await waitFor(() => expect(step('备份')).toHaveTextContent('今天'));
   });
 
@@ -94,6 +114,7 @@ describe('how the ledger stands', () => {
       missingRanges: [{ startDay: '2026-05-02', endDay: '2026-05-04' }],
     });
     await open({ '/api/v1/ledger': () => answer });
+    fireEvent.click(screen.getByRole('button', { name: /^收账：停在今天/ }));
     expect(step('收账')).toHaveTextContent('停在今天');
     expect(step('对账')).toHaveTextContent('花费对不上');
     expect(step('日期')).toHaveTextContent('缺 2026/5/2 到 2026/5/4');

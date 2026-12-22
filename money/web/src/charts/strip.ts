@@ -1,5 +1,5 @@
 /**
- * The months under the flow chart: income on the left of each month, spending by category on the right, and the chosen
+ * The months of the page: income on the left of each month, spending by category on the right, and the chosen
  * months on an accent ground. A click takes one month; the page's own drag (Strip.tsx) takes several.
  */
 import { draw, footLabel, ink, LABEL_ROW, textWidth, valueLines, type Colour, type Drawing } from '@ziyixi/ui-charts';
@@ -20,8 +20,8 @@ export interface StripOptions {
   readonly pick: (month: number) => void;
 }
 
-const HEIGHT = 92;
-const LEFT = 58;
+const HEIGHT = 190;
+const LEFT = 54;
 const TOP = 8;
 
 /** The month under `x` in a strip `width` pixels wide that shows `count` months; the nearest one outside it. */
@@ -39,7 +39,7 @@ export function strip({ months, chosen, pick }: StripOptions): Drawing {
       const svg = frame.svg(HEIGHT);
       const bottom = HEIGHT - LABEL_ROW;
       const most = Math.max(1, ...months.map((month) => Math.max(month.income, spentIn(month))));
-      const y = scaleLinear([0, most], [bottom, TOP]).nice(2);
+      const y = scaleLinear([0, most], [bottom, TOP]).nice(4);
       const step = (frame.width - LEFT) / Math.max(1, months.length);
       const thick = Math.min(18, step * 0.3);
       const first = months.findIndex((each) => each.month === chosen.from);
@@ -51,7 +51,7 @@ export function strip({ months, chosen, pick }: StripOptions): Drawing {
         height: bottom,
         rx: 6,
       });
-      valueLines(svg, { ticks: y.ticks(2), y, left: LEFT, right: frame.width, format: usd });
+      valueLines(svg, { ticks: y.ticks(4), y, left: LEFT, right: frame.width, format: usd });
       months.forEach((each, index) => {
         const middle = LEFT + (index + 0.5) * step;
         const group = draw(svg, 'g', { class: 'pc-chart-column' });

@@ -10,13 +10,46 @@ body {
 .page {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 14px 20px 56px;
+  padding: 10px 20px 20px;
 }
 
 .quiet {
   margin: 10px 0 0;
   color: var(--pc-muted);
   font-size: var(--pc-text-s);
+}
+
+/* The one line under a small chart's title: the three charts beside each other start at the same height. */
+.note {
+  margin: -4px 0 6px;
+  overflow: hidden;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-panel-head > .note {
+  margin: 0;
+}
+
+/* ---- The facts, and how the ledger itself stands ---- */
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 18px;
+}
+
+.pc-link.intake {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.years {
+  display: flex;
 }
 
 .controls {
@@ -30,9 +63,6 @@ body {
 /* ---- The months ---- */
 
 .strip {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--pc-line);
   touch-action: pan-y;
   user-select: none;
 }
@@ -41,12 +71,6 @@ body {
   fill: var(--pc-accent-soft);
   stroke: var(--pc-accent);
   stroke-opacity: 0.45;
-}
-
-.years {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 4px;
 }
 
 /* ---- The app's own charts ---- */
@@ -85,6 +109,10 @@ body {
 }
 
 /* ---- Windows ---- */
+
+.pc-detail > .pc-detail-columns:first-child > :first-child > h3 {
+  margin-top: 0;
+}
 
 .back {
   margin: 0 0 6px;
