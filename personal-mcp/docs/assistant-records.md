@@ -91,5 +91,4 @@ may do.
 
 Home reads both through the `AssistantRecords` entrypoint (`assistant.records.v1`,
 [`records_service.proto`](../../proto/assistant/records/v1/records_service.proto)): the runs of the last 28 days, and
-every agreement with its versions. The entrypoint only reads. The tables are in the backup (since schema 10;
-`task_texts` and `assistant_terms` since 12, `task_trials` since 13).
+every agreement with its versions. The entrypoint only reads. The tables are in the [backup](backup.md).

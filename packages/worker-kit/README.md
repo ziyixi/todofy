@@ -104,11 +104,11 @@ to.
 
 ## Users
 
-The component library's site, the Newsletter console, Money, Mail Hero, Piano and Home (two services in one `api` list):
-`owner-service`. Mailsort, Watch, Recall and Money: the front
-door, the Status responses and the store (Watch and Money keep no recent errors). Links, Tasks and the service-only
-Workers answer different route shapes and keep their own front doors; their stores and error answers differ too, as does
-Home's store.
+`owner-service`: Home (two services in one `api` list), Mail Hero, Todofy's gateway, Money, Books, Piano, Programs, the
+Newsletter console and the component library's site. The front door directly: Mailsort, Watch and Recall. The store:
+Mailsort, Watch, Recall, Money, Books, Piano and Programs (only Mailsort and Recall keep recent errors). Links, Tasks,
+Fleet, Model Router, Storage, Personal MCP and the Workers without a page of the owner's answer different route shapes and
+keep their own front doors; their stores and error answers differ too, as does Home's store.
 
 ## Checks
 

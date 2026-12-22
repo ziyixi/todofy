@@ -1,6 +1,6 @@
 # Mail Hero commit map
 
-Mail Hero was developed in github.com/ziyixi/mail-hero until main `5d2b625`. Its 19 commits were imported into this monorepo with every path rewritten under `mail-hero/`, which gives each commit a new ID. Documents that cite an old ID (for example `docs/verification-native.md`) still resolve in the old repository; this table maps them to the monorepo.
+Mail Hero was developed in github.com/ziyixi/mail-hero until main `5d2b625`. Its 19 commits were imported into this monorepo with every path rewritten under `mail-hero/`, which gives each commit a new ID. An old ID, such as one an old commit message or document cites, still resolves in the old repository; this table maps it to the monorepo.
 
 | ziyixi/mail-hero | monorepo | subject |
 | --- | --- | --- |

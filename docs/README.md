@@ -6,7 +6,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Need / 想做什么 | Read / 从这里开始 |
 | --- | --- |
 | Pick up active work / 接手工作 | [HANDOFF](../HANDOFF.md), then [handoff/](../handoff/) and each branch's own file: merge order, remaining verification and owner actions |
-| Learn repository rules / 协作规则 | [AGENTS](../AGENTS.md), then the target app's instructions |
+| Learn repository rules / 协作规则 | [AGENTS](../AGENTS.md), then the target app's instructions; [size limits for unattended runs](../.codex/README.md) |
 | Understand service and data boundaries / 理解边界 | [Architecture](architecture.md) |
 | Find declared services / 查询服务声明 | [Service catalog](service-catalog.md) |
 | Build a service, or test one while its dependencies fail / 新建服务与故障测试 | [Service kit](service-kit.md), and [service plugins](service-plugins.md) for features several services share |
@@ -15,7 +15,8 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Let the assistant use an app / 给助理加一个应用的工具 | [An app's tools](../tools/assistant/README.md): a table in the app's own directory, no code |
 | Change auth behavior / 修改鉴权 | [edge-auth SPEC](../packages/edge-auth/SPEC.md) |
 | Make a page open at once, or work without a network / 网页打开快、断网也能用 | [Offline shell](../packages/offline-shell/README.md): the service worker, the answers it keeps and what the app adds |
-| Check or release code / 检查与发布 | [CI/CD](ci-cd.md), then the application's runbook |
+| Check or release code / 检查与发布 | [Bazel](bazel.md), [CI/CD](ci-cd.md), then the application's runbook |
+| Read what Home says, or defer background work / 看懂 Home 的状态 | [Dashboard state](dashboard-state.md) |
 | Change a model or a prompt / 换模型或改提示词 | [Exams](../tools/evals/README.md): sit the feature's exam before and after |
 | Keep documents current / 文档跟上代码 | [Doc upkeep](doc-upkeep.md): what the weekly run checks and fixes; [AGENTS](../AGENTS.md) indexes every agent's instructions |
 | Upgrade dependencies / 依赖升级 | [Dependency upgrades](dependency-upgrades.md): what Renovate merges, what the scheduled runs do; [workspace dependencies](dependencies.md): the locks |
@@ -44,22 +45,22 @@ The documents below have different jobs; keep one authoritative home for each fa
 
 | Service | Development / Design | Operations / Verification |
 | --- | --- | --- |
-| Mail Hero | [README](../mail-hero/README.md), [AGENTS](../mail-hero/AGENTS.md) | [Setup and recovery](../mail-hero/docs/cloudflare-setup.md), [CI/CD](../mail-hero/docs/ci-cd.md), [verification](../mail-hero/docs/verification-native.md) |
+| Mail Hero | [README](../mail-hero/README.md), [AGENTS](../mail-hero/AGENTS.md) | [Setup and recovery](../mail-hero/docs/cloudflare-setup.md), [CI/CD](../mail-hero/docs/ci-cd.md), [backup](../mail-hero/docs/native-backup.md), [verification](../mail-hero/docs/verification-native.md) |
 | Todofy | [Development notes](../todofy/docs/dev-notes.md), [gateway contract](../todofy/docs/gateway-contract.md), [Mail API](../todofy/docs/mail-api.md) | [Setup](../todofy/docs/cloudflare-setup.md), [CI/CD](../todofy/docs/ci-cd.md), [verification](../todofy/docs/verification.md) |
 | Tasks | [README](../tasks/README.md), [design](../tasks/docs/design.md), [AGENTS](../tasks/AGENTS.md) | [Backup and restore](../tasks/docs/backup.md), [verification](../tasks/docs/verification.md) |
-| Home | [Current views](../dashboard/docs/design-v2.md), [storage and jobs](../dashboard/docs/design.md) | [Setup](../dashboard/docs/setup.md), [limits](../dashboard/docs/limits.md), [verification](../dashboard/docs/verification.md) |
-| Links | [Design](../links/docs/design.md), [AGENTS](../links/AGENTS.md) | [README](../links/README.md) |
-| Watch | [Design](../watch/docs/design.md), [AGENTS](../watch/AGENTS.md) | [README](../watch/README.md) |
-| Mailsort | [Design](../mailsort/docs/design.md), [AGENTS](../mailsort/AGENTS.md) | [README](../mailsort/README.md), [verification](../mailsort/docs/verification.md) |
-| Recall | [Design](../recall/docs/design.md), [AGENTS](../recall/AGENTS.md) | [Mobile](../recall/docs/mobile.md), [verification](../recall/docs/verification.md) |
-| Books | [Design](../books/docs/design.md), [AGENTS](../books/AGENTS.md) | [README](../books/README.md), [backup](../books/docs/backup.md) |
+| Home | [Current views](../dashboard/docs/design-v2.md), [storage and jobs](../dashboard/docs/design.md) | [Setup](../dashboard/docs/setup.md), [limits](../dashboard/docs/limits.md), [backup](../dashboard/docs/backup.md), [verification](../dashboard/docs/verification.md) |
+| Links | [Design](../links/docs/design.md), [AGENTS](../links/AGENTS.md) | [README](../links/README.md), [backup](../links/docs/backup.md) |
+| Watch | [Design](../watch/docs/design.md), [AGENTS](../watch/AGENTS.md) | [README](../watch/README.md), [backup](../watch/docs/backup.md) |
+| Mailsort | [Design](../mailsort/docs/design.md), [AGENTS](../mailsort/AGENTS.md) | [README](../mailsort/README.md), [backup](../mailsort/docs/backup.md), [verification](../mailsort/docs/verification.md) |
+| Recall | [Design](../recall/docs/design.md), [AGENTS](../recall/AGENTS.md) | [README](../recall/README.md), [Mobile](../recall/docs/mobile.md), [verification](../recall/docs/verification.md) |
+| Books | [Design](../books/docs/design.md), [AGENTS](../books/AGENTS.md) | [README](../books/README.md), [backup](../books/docs/backup.md); the [converter](../books-convert/README.md) on the VPS |
 | 程序入口 | [Design](../api/docs/design.md), [AGENTS](../api/AGENTS.md) | [README](../api/README.md), [backup](../api/docs/backup.md) |
 | Piano | [Design](../piano/docs/design.md), [AGENTS](../piano/AGENTS.md) | [README](../piano/README.md), [backup](../piano/docs/backup.md) |
-| Money | [Design](../money/docs/design.md), [AGENTS](../money/AGENTS.md) | [README](../money/README.md) |
+| Money | [Design](../money/docs/design.md), [AGENTS](../money/AGENTS.md) | [README](../money/README.md), [backup](../money/docs/backup.md) |
 | Model Router | [Design](../model-router/docs/design.md), [AGENTS](../model-router/AGENTS.md) | [Deployment](../model-router/docs/deployment.md), [backup](../model-router/docs/backup.md), [verification](../model-router/docs/verification.md) |
-| Personal MCP | [README](../personal-mcp/README.md), [AGENTS](../personal-mcp/AGENTS.md) | [Connection](../personal-mcp/docs/connection.md), [changing the assistant](../personal-mcp/docs/assistant-switch.md), [verification](../personal-mcp/docs/verification.md) |
-| Website | [Architecture](../website/docs/architecture.md) | [Release](../website/docs/release.md), [cutover](../website/docs/cutover.md), [verification](../website/docs/verification.md) |
-| Newsletter | [README](../newsletter/README.md) | Its independent container release and VPS runbook in `newsletter/` |
+| Personal MCP | [README](../personal-mcp/README.md), [AGENTS](../personal-mcp/AGENTS.md) | [Connection](../personal-mcp/docs/connection.md), [changing the assistant](../personal-mcp/docs/assistant-switch.md), [backup](../personal-mcp/docs/backup.md), [verification](../personal-mcp/docs/verification.md) |
+| Website | [Architecture](../website/docs/architecture.md) | [Release](../website/docs/release.md), [daily content sync](../website-relay/README.md), [hosting history](../website/docs/cutover.md), [verification](../website/docs/verification.md) |
+| Newsletter | [README](../newsletter/README.md), [AGENTS](../newsletter/AGENTS.md) | Released by [Flux](../platform/flux/README.md); [maintenance](../newsletter/docs/maintenance.md) |
 | Newsletter console | [README](../newsletter-console/README.md), [AGENTS](../newsletter-console/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 | Fleet | [README](../fleet/README.md), [AGENTS](../fleet/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 | Storage | [README](../storage/README.md), [AGENTS](../storage/AGENTS.md) | [Backup](../storage/docs/backup.md), [code backup](../storage/docs/code-backup.md), [restore drill](../storage/docs/restore-drill.md), [VPS backup](../storage/docs/vps-backup.md) |

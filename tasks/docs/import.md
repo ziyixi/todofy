@@ -113,7 +113,3 @@ bazel test //tasks/tools:check
 Synthetic tests cover actual D1 roundtrip, IDs, Unicode/quoting, archived visibility, completion history/counts,
 identical replay and refusal after an owner write, pagination, unavailable history, relationships and unsupported
 rules. They never export the real account or run a production import.
-
-Old planning-provider and label conversion tools were one-time migrations and have been removed. Their imported
-identities remain stored; current planning is native task data. Historical copy boundaries are documented in
-[backup](backup.md#one-time-planning-import).

@@ -12,7 +12,8 @@ Every tool stands on [`restore-kit.mts`](restore-kit.mts), the steps they all ta
 
 - **Options.** `option` and `required` read the command line. `bucketOf` checks a bucket name.
 - **Wrangler.** `wranglerOf` runs the app's own wrangler, or the command line given with `--wrangler`, in the app's
-  directory. It uses `--remote`, or `--local` with `--persist-to`. Wrangler's output is never echoed.
+  directory. It uses `--remote`, or `--local` with `--persist-to`. A remote target's output is never echoed; when a
+  command against a local target fails, the end of wrangler's standard error is printed.
   - `bucketThrough` wraps an R2 bucket: `get` writes an owner-only file, `put` uploads, `has` checks whether a key is
     there.
   - `d1Query` runs one `d1 execute --json` against the restore target's `--config`.

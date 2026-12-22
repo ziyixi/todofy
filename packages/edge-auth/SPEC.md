@@ -1,6 +1,6 @@
 # `packages/edge-auth`: design
 
-The auth code compiled into every Worker in this repository: the Todofy gateway, Mail Hero, the
+The auth code compiled into every Worker with an owner login: the Todofy gateway, Mail Hero, the
 home dashboard and the apps added after it (§5.4). This document is the design to maintain against: the rules every app gets (§2), the
 formats that must never change (§3), why each difference between the apps is a parameter or was
 unified (§4), the API (§5) with each app's values (§5.4), and how the package is consumed, checked and
@@ -81,8 +81,9 @@ no-store` (or the app's override), `x-content-type-options: nosniff`, `referrer-
 
 | CSP | Value |
 | --- | --- |
-| `STRICT_CSP` (Todofy, dashboard) | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` |
+| `STRICT_CSP` (every app but the two below) | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` |
 | Mail Hero (its `csp` in `owner.ts`) | the same plus `font-src 'self'` and `frame-src 'self' about:` (its sandboxed mail HTML view) |
+| Piano (its `csp` in `index.ts`) | the same plus `'wasm-unsafe-eval'` for scripts, `blob:` for images, `worker-src 'self'` and `manifest-src 'self'` (pdf.js and the installed page) |
 
 ## 4. Decisions
 
@@ -93,7 +94,7 @@ or token the app issued could tell the difference; **App** = stays in the app.
 
 | # | Aspect | Mail Hero (before) | Todofy (before) | Verdict and reason |
 | --- | --- | --- | --- | --- |
-| 1 | Email match, canonical owner | exact; case kept | case-insensitive; lowercased | **P** `emailMatch`. Observable, and the owner is persisted (Mail Hero `ui_actions.owner`, every CSRF token) |
+| 1 | Email match, canonical owner | exact; case kept | case-insensitive; lowercased | **P** `emailMatch`. Observable, and the owner is persisted (Mail Hero `ui_actions.owner`) |
 | 2 | Dev bypass rule | `http:` + loopback names; flag elsewhere → 503 | `*.localhost`; flag elsewhere ignored | **U→Mail Hero** since 2026-12-22, when no app used the other rule any more; `devBypass.hosts` and `devBypass.whenNotLocal` name the one value each |
 | 3 | Bypass principal | `local-development` | lowercased owner | **P** `devBypass.principal` |
 | 4 | Loopback issuer | none | `http://127.0.0.1:<port>` in local dev | **U→Mail Hero** since 2026-12-22: none, when no app used the parameter any more |
@@ -108,7 +109,7 @@ or token the app issued could tell the difference; **App** = stays in the app.
 | 13 | Non-object in `keys` | whole set invalid | skipped | **U→Todofy**: skipped. An availability change only; no key jose refused is accepted |
 | 14 | Certs redirect | refused | followed | **U→Mail Hero**: `redirect: 'manual'`; Access answers 200 directly |
 | 15 | Certs failure | 401 | 503 `unavailable` | **App**: the package returns `keys_unavailable` |
-| 16 | JWKS TTL / cooldown | 10 min / 30 s | 1 h / 60 s | **P** `jwks` (defaults 600,000 / 60,000). Every app uses 10 min; Todofy kept 1 h until 2026-12-22 |
+| 16 | JWKS TTL / cooldown | 10 min / 30 s | 1 h / 60 s | **P** `jwks` (defaults 600,000 / 60,000). Every app uses the defaults |
 | 17 | Token source | empty header = missing; first cookie | empty header → cookie; last cookie | **P** `tokenSource`; only reachable without the Access-injected header, but observable |
 | 18 | Config normalisation | partial trim | full trim | **U→** trim everything, strip all trailing `/`, measure after trim; the deploy generators already reject any value where this differs |
 | 19 | Owner/alias syntax | any non-empty | any non-empty | **U→** `^[^\s@]+@[^\s@]+\.[^\s@]+$`, else `not_configured` |
@@ -124,7 +125,7 @@ or token the app issued could tell the difference; **App** = stays in the app.
 | 29 | CSRF length cap | 4096 | 1024 | **U→1024.** Bound legacy header acceptance; new clients always send `1`. |
 | 30 | CSRF signature check | decode + `subtle.verify` | canonical text compare | **Retired for CSRF.** General signed-claim primitives remain for their existing consumers. |
 | 31 | CSRF payload decode, `exp` | lenient; fractional | fatal UTF-8; integer | **Retired for CSRF.** No CSRF claims or expiry are decoded. |
-| 32 | Issue response | `Response.json` | `jsonResponse` | **App.** Compatibility routes return a static token field without `Set-Cookie`. |
+| 32 | Issue response | `Response.json` | `jsonResponse` | **Retired.** No app gives a token out (§3.1). |
 | 33 | CSP | extended | strict | **P** `csp`; `STRICT_CSP` exported (§3.2) |
 | 34 | Immutable asset cache | none | `/assets/` rule | **P** `cacheControl` override |
 | 35 | Gate order, maintenance, 405, routes | own | own | **App** |
@@ -240,7 +241,8 @@ export function deriveHmacKeyHkdf(ikm: Uint8Array<ArrayBuffer>, salt: string, in
 header, JSON media type. It does not read the body, a cookie, an owner identity or a key. Its existing
 Promise-shaped result keeps authorizer callers compatible. Access authentication is a separate,
 required earlier gate. The general HMAC/signed-claim primitives retain their formats and behavior for
-preview tokens, feedback and other existing consumers.
+their consumers: Storage's list cursors (`storage/worker/src/keys.ts`) and Mail Hero's preview tokens
+(`deriveHmacKeyHkdf`, `mail-hero/worker/src/security.ts`).
 
 ### 5.3 Headers and helpers
 
@@ -258,77 +260,68 @@ ignores a pair without `=`.
 
 ### 5.4 Per-app parameters
 
-Each app's adapter is the only place these values live: the dashboard `packages/worker-kit/src/owner-service.ts` (the
-owner-app preset below; until 2026-12-22 its own `http.ts`), the links app `links/worker/src/auth.ts` (deployed since its step L2), the watch app `watch/worker/src/auth.ts`. On a short link (outside its path-scoped Access
-application) the links app verifies only a request that carries a token, and reads every failure there as anonymous;
-under `/_/` it maps the failures as the table below says. The watch app verifies every path but `/health` (its whole
-host is behind Access), checks CSRF in its fetch handler and forwards the owner API to its Durable Object. The
-Newsletter console, the component gallery, Money and, since 2026-12-22, Mail Hero and Todofy's gateway take the
-dashboard's values from the same file. All six answer their own host only and verify every path of it but `/health`
-(Todofy's hooks hosts are not the owner's: each route there has its caller's own credential). They answer
-`not_configured`, `dev_bypass_refused` and `keys_unavailable` 503 and the two token failures 401, as
-google.rpc.Status bodies (`ACCESS_NOT_CONFIGURED`, `UNAVAILABLE`, `UNAUTHORIZED`). Before that, Todofy kept a key set
-for an hour, and Mail Hero matched the email exactly, gave `nbf` no leeway, took the first cookie and answered a key
-set it could not load 401: the values its jose implementation had (§4).
+Every app whose pages are the owner's passes the same values, the owner-app preset (`src/owner-app.ts`):
+`ownerAppPolicy(settings)` builds the policy from the app's own `ACCESS_*` and `DEV_AUTH_BYPASS` variables,
+`ownerAppOrigins(publicHost, url, bypassed)` the Origin list, and `createOwnerAppAuth(publicHost)` both checks with one
+verifier per isolate, plus `configured(env)`: whether the settings can verify an owner at all, for the app's Ops
+status, answered without a network call.
 
-| Parameter | Dashboard `home` | Links `links` | Watch `watch` |
-| --- | --- | --- | --- |
-| `emailMatch` | `case-insensitive` | `case-insensitive` | `case-insensitive` |
-| `nbfLeewaySeconds` | 60 | 60 | 60 |
-| `tokenSource` | `use-cookie`, `last` | `use-cookie`, `last` | `use-cookie`, `last` |
-| `jwks` TTL / cooldown | 600,000 / 60,000 ms | 600,000 / 60,000 ms | 600,000 / 60,000 ms |
-| `devBypass` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, `asciiLowerCase(owner)`, `refuse` | same as the dashboard (`DEV_AUTH_BYPASS`; a short link only when it carries a token) | same as the dashboard |
-| `allowedOrigins` | `https://<PUBLIC_HOST>` (+ the request origin when bypassed) | same as the dashboard | same as the dashboard |
-| CSP / cache | `STRICT_CSP`; immutable for a 200 non-HTML `ASSETS` answer under `/assets/` | `STRICT_CSP`; `private, no-store` on every answer (the launcher files under `/_/assets/` bypass the Worker, `_headers`) | same as the dashboard (the UI under `/assets/`) |
+| Parameter | Preset |
+| --- | --- |
+| `emailMatch` | `case-insensitive` |
+| `nbfLeewaySeconds` | 60 |
+| `tokenSource` | `use-cookie`, `last` |
+| `jwks` TTL / cooldown | 600,000 / 60,000 ms |
+| `devBypass` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, `asciiLowerCase(owner)`, `refuse` |
+| `allowedOrigins` | `https://<PUBLIC_HOST>` (+ the request origin when bypassed) |
 
-Failure mapping (each app's own codes and messages):
+The CSP is §3.2's. The shared front door answers a 200 non-HTML file under `/assets/` as immutable, Tasks its hashed
+scripts and styles there; Fleet, Model Router and Storage answer everything `no-store`.
 
-| Failure | Dashboard | Links | Watch |
-| --- | --- | --- | --- |
-| `not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
-| `dev_bypass_refused` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
-| `missing_token` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
-| `invalid_token` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
-| `keys_unavailable` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` |
-| CSRF failure | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` |
+Where each app takes it from:
 
-The two token failures on a browser's page load get the re-login of §5.6 instead, in every app with an owner UI (all
-of the above, Tasks, Mailsort, Recall, Fleet, Model Router, Storage and the Newsletter console; Personal MCP has no
-pages). The dashboard also writes the failure detail into its one log line.
+- **`packages/worker-kit/src/owner-service.ts`**: Home, the Newsletter console, the component gallery, Money, Books,
+  Piano, Programs, Mail Hero and Todofy's gateway. They answer their own host only and verify every path of it but
+  `/health` and the paths of other programs, which bring a credential of their own (Todofy's hooks hosts are not the
+  owner's: each route there has its caller's credential).
+- **`createOwnerAppAuth` in the app**: Mailsort, Watch and Recall (`worker/src/auth.ts`, behind the same front door,
+  `packages/worker-kit/src/front-door.ts`), Links (`worker/src/auth.ts`), Fleet, Model Router and Storage
+  (`worker/src/http.ts`).
+- **Links** verifies a short link (outside its path-scoped Access application) only when the request carries a token,
+  and reads every failure there as anonymous; under `/_/` it maps the failures as below. Every answer of its Worker is
+  `private, no-store` (the launcher files under `/_/assets/` bypass the Worker, `_headers`).
+- **Tasks** (`worker/src/auth.ts`) takes the policy and the Origin list and adds `serviceTokens`
+  (`ACCESS_SERVICE_TOKENS`) for its own Mac app: Access admits that one service token on the Tasks application only
+  (`infra/access.tf` `tasks_mac`), so the app never needs a periodic browser sign-in; an unlisted token, or the same
+  token on another app, is still `not_owner`.
+- **Personal MCP** (`worker/src/auth.ts`) has its own policy: case-insensitive matching and 60 seconds of `nbf` leeway
+  too, but it strips cookies before verification and accepts only the Access assertion header; its `missing`/`first`
+  token-source setting therefore never enables cookie authentication. It serves three connections, one host each
+  (`worker/src/connections.ts`): the main one (`mcp`) keeps the defaults (`audienceMatch` `member`) and optionally
+  accepts listed automation service tokens (`AUTOMATION_ACCESS_SERVICE_TOKENS`), which the Worker confines to the
+  narrow maintenance server (`run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) and refuses
+  on `/owner/restore`; the two operations connections (`mcp-ops`, `mcp-owner`) verify against their own Access
+  application's audience with `audienceMatch: 'exact'`, so a token of one is refused on the other, and only the agent's
+  connection (`mcp-ops`) passes `serviceTokens` (`OPS_ACCESS_SERVICE_TOKENS`): a listed service token authenticates as
+  the owner's machine identity there and nowhere else (#37, #38).
 
-The dashboard (and the links app and the watch app, which copy its adapter) also refuses non-ASCII owners in
-its generator and keeps the error envelope of Todofy's machine routes (`{error: {code, message, request_id}}`, one log
-line with ID, status and code); the links app's and the watch app's owner APIs answer the same failures as google.rpc.Status
-bodies whose ErrorInfo reason is the code in upper case (`UNAUTHORIZED`).
+Failure mapping of the apps behind the shared front door and of Links: a google.rpc.Status body whose ErrorInfo reason
+is one of these, with each app's own message:
 
-Additional adapters are in `tasks/worker/src/auth.ts`, `mailsort/worker/src/auth.ts`,
-`recall/worker/src/auth.ts`, `fleet/worker/src/http.ts`, `model-router/worker/src/http.ts` and
-`personal-mcp/worker/src/auth.ts`. They use case-insensitive ASCII owner matching and 60 seconds of nbf leeway.
-Tasks, Mailsort, Recall, Fleet and Model Router use empty-header fallback with the last cookie; their key cache is
-10 minutes with a 60-second refresh cooldown. Personal MCP strips cookies before verification and accepts only the
-Access assertion header; its `missing`/`first` token-source setting therefore never enables cookie authentication.
-Personal MCP serves three connections, one host each (`worker/src/connections.ts`): the main one (`mcp`) keeps the
-defaults (`audienceMatch` `member`) and optionally accepts listed automation service tokens
-(`AUTOMATION_ACCESS_SERVICE_TOKENS`), which the Worker confines to the narrow maintenance server (`run_report`,
-`inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) and refuses on `/owner/restore`; the two operations
-connections (`mcp-ops`, `mcp-owner`) verify against their own Access application's audience with
-`audienceMatch: 'exact'`, so a token of one is refused on the other, and only the agent's connection (`mcp-ops`) passes
-`serviceTokens` (`OPS_ACCESS_SERVICE_TOKENS`): a listed service token authenticates as the owner's machine identity
-there and nowhere else (#37, #38).
-Tasks passes `serviceTokens` (`ACCESS_SERVICE_TOKENS`) on its owner policy for its own Mac app: Access admits that one
-service token on the Tasks application only (`infra/access.tf` `tasks_mac`), so the app never needs a periodic
-browser sign-in; an unlisted token, or the same token on another app, is still `not_owner`.
-Each adapter retains its own development principal, Origin list, route gates and error mapping.
+| Failure | Answer |
+| --- | --- |
+| `not_configured`, `dev_bypass_refused` | 503 `ACCESS_NOT_CONFIGURED` |
+| `missing_token`, `invalid_token` | 401 `UNAUTHORIZED` |
+| `keys_unavailable` | 503 `UNAVAILABLE` |
+| CSRF failure | 403 `CSRF_FAILED` |
 
-The dashboard's parameters are also the owner-app preset (`src/owner-app.ts`): `ownerAppPolicy(settings)` builds the
-policy from the app's own `ACCESS_*` and `DEV_AUTH_BYPASS` variables, `ownerAppOrigins(publicHost, url, bypassed)` the
-Origin list, and `createOwnerAppAuth(publicHost)` both checks with one verifier per isolate, plus `configured(env)`:
-whether the settings can verify an owner at all, for the app's Ops status, answered without a network call. The
-dashboard, the links app, the watch app, Tasks, Mailsort, Recall, Fleet, Model Router, the Newsletter console, the
-component gallery, Money, Mail Hero and Todofy's gateway use it. An adapter whose values differ (Personal MCP) keeps
-its own policy, Storage still writes the same values by hand, and every adapter keeps its own error mapping (Mailsort, Watch and Recall map
-failures through the shared owner-app front door, `packages/worker-kit`, into their own reason tables, and answer them
-with its Status response built from those tables).
+The others differ in the first three rows. Fleet and Storage answer 503 `UNAVAILABLE` for `not_configured` and
+`keys_unavailable`, and 401 `UNAUTHORIZED` for the rest; Model Router answers `OWNER_AUTH_REQUIRED`, 503 for
+`keys_unavailable` and 401 for the rest; Tasks answers `UNAUTHORIZED`, 401 for the two token failures and 503 for the
+rest; Personal MCP answers 503 for `not_configured` and `keys_unavailable` and 401 for the rest.
+
+The two token failures on a browser's page load get the re-login of §5.6 instead, in every app with an owner UI
+(Personal MCP has no pages). The apps behind the shared front door also write the failure detail into their one log line.
 
 ### 5.5 Bounds and edge cases
 
@@ -337,8 +330,7 @@ Not observable for real Access tokens or tokens an app issued:
 - Policy values are validated and fail closed as `not_configured` (`emailMatch`, `tokenSource`
   literals; a non-string bypass `principal`).
 - The certs body is capped at 1,000,000 characters and the first 16 JWKs (Access publishes two or
-  three), which bounds import work under the Free plan's 10 ms CPU. A verifier caches at most 8 issuers
-  (oldest dropped).
+  three), which bounds import work. A verifier caches at most 8 issuers (oldest dropped).
 - The duplicate-kid rule counts every object member with that `kid` before the other filters.
 - Mutation origin lists come only from the app's configured public host and its established local-dev rule.
   Request bodies are decoded only after JWT and mutation-header checks pass.

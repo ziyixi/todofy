@@ -24,7 +24,8 @@ bazel build //personal-mcp
 - Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
   `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。它发刊前另读今天起十五天内带时间或截止日的
   任务，发出后交回已提醒过的事项，`day_brief` 当天把它们标成 `in_newsletter`，两边不重复。
-- 定时运行报告：无人值守的定时运行（每周的依赖升级、规范巡检、CI 健康检查、分支和 PR 清理，每月的安全复查）改了东西时用 `run_report` 留一句话，由 `day_brief` 转给晨报。
+- 定时运行报告：无人值守的定时运行（每周的依赖升级、每周整理和每月的安全复查）改了东西时用 `run_report` 留一句话，由
+  `day_brief` 转给晨报；范围外的建议、规则候选和要 owner 做的事记进协调收件箱（`inbox_*`），晨报只报条数。
 - 定时任务登记：助理自己的定时任务报开始、报做完（`schedule_*`），登记库按钟点算出哪次没跑，由下一个开始的任务补跑；
   不管 Claude 项目的定时任务、GitHub 工作流和各应用自己的定时。
 - 约定：owner 定过的偏好、决定和在办的事只存一份（`agreement*`），每次改动留版本，每个定时任务开始时拿到。两样都见
@@ -32,21 +33,20 @@ bazel build //personal-mcp
 - 交账：助理把财务应用里最近的流水和净资产经 `LedgerFeed`（`money.feed.v1`）交给「钱的流向」（`ledger_replace_days`、
   `ledger_replace_net_worth`）。只写不读，MCP 自己不留；对不上来源总数的整批不收。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
-
 - 换助理：任何一家的助理都能接手。`assistant_setup` 把技能、闹钟和步骤交给新助理，`assistant_check` 说还差什么；它的
   定时里只有几个闹钟，到点用 `schedule_next` 领该做的那一件。换之前每件任务先试跑，`assistant_take_over` 由主人一句话
   生效，只转试跑成功的，原来那位的同一件会自己停下。见[换一位助理](docs/assistant-switch.md)。
-
 - 应用自己的工具：一个工具只是调用某个应用的一个方法时，由那个应用在自己目录里写一张表（`<应用>/assistant/tools.toml`），
-  构建时按它的 proto 核对，这里不写代码，见[应用给助理的工具](../tools/assistant/README.md)。目前是 Watch 的四个和书架的五个（只读：书单、目录、正文、划线与笔记、阅读时长）。
+  构建时按它的 proto 核对，这里不写代码，见[应用给助理的工具](../tools/assistant/README.md)。目前是 Watch 的四个和书架的五个
+  （只读：书单、目录、正文、划线与笔记、阅读时长）。
 
-具体工具与权限以目录及 [skill](plugin/skills/personal-cloud/SKILL.md) 为准，只有这一份（保持 `EVENTS_FROZEN = "true"`
-纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
+具体工具与权限以目录及 [skill](plugin/skills/personal-cloud/SKILL.md) 为准，只有这一份。业务写入需要 owner 指令或明确
 授权的持续职责；日期、承诺、完成、删除由 owner 决定。不确定写入沿用原 request ID 和内容，不盲目再做一次。
 
 ## 订阅和继续工作
 
-`task.changed`、`task.must_start`、`mail.ready`、`service.attention`、`work.attention` 从当前状态开始，不回放全部
+事件推送目前冻结（`EVENTS_FROZEN = "true"`）：不能新订阅，助理按自己的定时来读；怎样重开见[连接](docs/connection.md#subscription-behavior)。
+重开后，`task.changed`、`task.must_start`、`mail.ready`、`service.attention`、`work.attention` 从当前状态开始，不回放全部
 旧内容。订阅前已有的待处理报告从 Work context 读取。Watch 证据变化成为关联 Work 的报告，没有另一套公开
 Watch 通知协议。
 
@@ -59,7 +59,8 @@ DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界�
 
 ## 边界与运维
 
-私有 service bindings 分别连接 Tasks、Todofy Mail、Watch、Recall、Home、一个私有应用的笔记入口和另一个私有应用的只读关系图入口，并使用声明的访问权限。MCP 不保存
+私有 service bindings 分别连接 Tasks、Todofy Mail、Watch、Recall、Home、书架、「钱的流向」的交账入口、一个私有应用的笔记
+入口、另一个私有应用的关系图与审阅入口，以及 Storage 的备份副本入口，并使用声明的访问权限。MCP 不保存
 源应用正文、SDK context，也不运行服务端模型。协议复用官方 MCP SDK 与 Standard Webhooks。
 
 同一 Worker 另有两条运维连接（运维 agent 的和 owner 的），各在自己的主机上、由自己的 Access 应用把守，

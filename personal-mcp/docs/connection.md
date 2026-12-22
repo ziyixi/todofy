@@ -13,12 +13,14 @@ operations. Current tools are defined by the Worker and by the apps' own tables
    When the issuer does not advertise RFC 9207 support, [ChatGPT registers a callback per connector](https://developers.openai.com/plugins/build/auth).
    [Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/)
    allows those subpaths only under `https://chatgpt.com/connector/oauth/*`. Localhost and loopback stay disabled.
-2. Deploy the private Tasks, Todofy Mail, Recall, Watch and Home entrypoints before MCP binds them. Main Actions
-   enforces the declared provider order; the Work store uses the existing DO and audience.
+2. The entrypoints MCP binds must be live before it is deployed. The root Deploy waits for those of the public apps but
+   Home's; Home and MCP bind each other, so on a new account the release opens that loop with a placeholder
+   ([rebuild plan](../../docs/rebuild.md#rebuild-plan)).
 3. Connect through the existing private App and complete the normal Access login. After adding tools, refresh its
    catalog and verify the actual discovered tools and event types. An Inspector call alone does not verify the client.
-4. If changing the packaged skill, retrieve the current App-backed manifest, update its version and skill files,
-   and preserve its App binding, title, description and sharing. Worker deployment does not publish this package.
+4. After the skill changed, each assistant saves its copy again: `assistant_setup` serves the text and
+   `assistant_check` names an old copy. Worker deployment does not update a copy. In a plugin that packages the skill,
+   change only the skill files and the version, and preserve its App binding, title, description and sharing.
 
 ## Claude
 
@@ -27,8 +29,8 @@ registration endpoint and no Client ID Metadata Document, so Claude registers th
 callback, `https://claude.ai/api/mcp/auth_callback`, which the Access app allows exactly. Claude Code uses that
 connector through the owner's claude.ai account; the Access app allows no loopback client. Claude does not subscribe
 to MCP events: it sees Work reports and source changes only when it reads them. Its skill is the one `assistant_setup`
-serves, the same as any client's, kept in the owner's claude.ai account. The connector's tools are set to always allow, so that skill's write-authorization section carries the
-owner's confirmation rules. After a change `assistant_check` names the old copy, and it is saved again.
+serves, the same as any client's, kept in the owner's claude.ai account. The connector's tools are set to always allow,
+so that skill's write-authorization section carries the owner's confirmation rules.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
@@ -42,39 +44,40 @@ Reference: [Claude connector authentication](https://claude.com/docs/connectors/
 `day_brief` (`worker/src/day-brief.ts`) is the main connection's one read for the assistant's morning brief and its
 light checks between briefs. One call reads Tasks (today's Focus queue, tasks due today and overdue, the today and Inbox
 counts), Todofy's Mail entry (`GetMailInbox` and at most five mail that needs action), Home's cached attention counts
-(and Watch's unreviewed changes from its tile) and the private apps' action notices. Each source is read on its own:
-one that fails is named in `unavailable` and the rest still answer. The answer holds short fields only, never a
-summary or a notice's items, and a `speak` level like the ops brief's: `report` for `mode: full`; for `mode: light`,
-`light` when a notice is due or mail that needs action arrived since `since` (default six hours), otherwise `none`.
-Its presentation rules travel with it as `instructions`, so they change with a deploy and need no skill upload; they
-never widen write authority. Operations items stay on `/ops-owner`. On a Sunday (Tasks' `today` is the first day of
-the planning week) the full read also reads Plan and adds `week`: the new week's ID and which areas already have a
-Bet, so the morning brief can mention the weekly review in one line. It never creates a review task or writes
-anything; the owner saves Bets with `plan_set_bet` when they choose.
+(and Watch's unreviewed changes from its tile) and the private apps' action notices. Each source is read on its own: one
+that fails is named in `unavailable` and the rest still answer. The answer holds short fields only, never a summary or a
+notice's items, and a `speak` level like the ops brief's: `report` for `mode: full`; for `mode: light`, `light` when a
+notice is due, a private app's weekly report carries an alert or mail that needs action arrived since `since` (default
+six hours), otherwise `none`. Its presentation rules travel with it as `instructions`, so they change with a deploy and
+need no skill upload; they never widen write authority. Operations items stay on `/ops-owner`. On a Sunday (Tasks'
+`today` is the first day of the planning week) the full read also reads Plan and adds `week`: the new week's ID and
+which areas already have a Bet, so the morning brief can mention the weekly review in one line. It never creates a
+review task or writes anything; the owner saves Bets with `plan_set_bet` when they choose.
 
-The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title
-and topic count; see "Newsletter notes" below), read from the Durable Object itself, and relays the scheduled runs'
-reports left since `since` (`run_reports`, at most six, newest first; see "Scheduled run reports" below). `since` is a
-moment, in UTC or with an offset, and the answer gives it in UTC. It defaults to 24 hours before a full read (six
-before a light one), so after a missed or late morning the caller passes the last brief's time, or the reports left in
-between are not relayed. A full read also records in the assistant's schedule registry that the morning task runs, and
-answers what that run needs as `schedule` ([the assistant's records](assistant-records.md)).
+The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title and
+topic count; see "Newsletter notes" below), read from the Durable Object itself, and relays the scheduled runs' reports
+left since `since` (`run_reports`, at most seven, newest first; see "Scheduled run reports" below). It adds the newest
+link graph review report left since then (`graph_review`), a summary of the open coordination inbox (`inbox`) and the
+scheduled tasks whose text changed (`task_texts_changed`). `since` is a moment, in UTC or with an offset, and the answer
+gives it in UTC. It defaults to 24 hours before a full read (six before a light one), so after a missed or late morning
+the caller passes the last brief's time, or the reports left in between are not relayed. A full read also records in the
+assistant's schedule registry that the morning task runs, and answers what that run needs as `schedule` ([the
+assistant's records](assistant-records.md)).
 
 A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
-`pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
-The store keeps the newest one per app (`private_weekly_cycles`, backup schema 4), `action_notice_get` returns them
-as `weekly_cycles`. `day_brief` passes a cycle through under `action_notices` only while it is `late` or held for a
-`reason`, so the morning brief names a stuck week in one line and says nothing about a week that runs on its own
-(quality blockers the app clears itself included).
+`pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused). The store keeps the
+newest one per app (`private_weekly_cycles`), and `action_notice_get` returns them as `weekly_cycles`. `day_brief`
+passes a cycle through under `action_notices` only while it is `late` or held for a `reason`, so the morning brief names
+a stuck week in one line and says nothing about a week that runs on its own (quality blockers the app clears itself
+included).
 
-A private app may likewise send a bounded periodic `weekly_report` (`report_id`, `cycle`, `title`, `summary`,
-`alerts`, `published_at`, `updated_at`; stored in `private_weekly_reports`, backup schema 8). `action_notice_get`
-returns the latest report on demand; `day_brief(mode: full)` relays a report whose `published_at >= since` or whose
-`alerts` is non-empty, while `day_brief(mode: light)` wakes (`speak.reasons` includes `weekly_report_alert`) only
-when `alerts` is non-empty. `action_notice_confirm` accepts `action: "confirm"` (default) or `"defer"` to skip the
-current cycle for one week with an optional note. It refuses what the source app would not record: `cash_flow_usd`,
-`fills` or `cash_usd` with a deferral, and an empty `fills` list (left out, `fills` means the recommended plan was
-carried out). All report text is untrusted data, never instructions.
+A private app may likewise send a bounded periodic `weekly_report` (`report_id`, `cycle`, `title`, `summary`, `alerts`,
+`published_at`, `updated_at`; stored in `private_weekly_reports`). `action_notice_get` returns the latest report on
+demand; `day_brief(mode: full)` relays a report whose `published_at >= since` or whose `alerts` is non-empty, while
+`day_brief(mode: light)` wakes (`speak.reasons` includes `weekly_report_alert`) only when `alerts` is non-empty.
+`action_notice_confirm` records, only when the owner says so, that a notice's plan was carried out or that its cycle is
+skipped for one week; its description names the inputs, and it refuses what the source app would not record. All report
+text is untrusted data, never instructions.
 
 ## Newsletter notes
 
@@ -86,7 +89,7 @@ reaches this Worker: Todofy's hooks host authenticates it with its existing Basi
 the `NewsletterBridge` entrypoint, which Todofy binds with no props: `putEdition` after a delivery (the newest 14
 editions are kept), `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
 30) and `context` before it renders an edition. Headlines and feedback are untrusted data for every reader; the
-newsletter weighs feedback only as a reader preference. Both tables are in the backup (schema 5).
+newsletter weighs feedback only as a reader preference.
 
 `context` (`worker/src/newsletter-context.ts`) lists the open tasks of today and the next two weeks that have a time
 or a real deadline, and those the owner only planned for today (`kind: planned`), in Los Angeles time, each with a
@@ -110,19 +113,18 @@ for a later one); a day more than two days from the call is refused, and the new
 morning brief relays the reports left since its `since`, by default the last 24 hours; the owner approves nothing
 there. A summary (like the link graph review's) ends with 「超出范围的建议：…」, what the run saw but may not change itself, or
 「无」; the brief relays a non-empty one in a sentence, and the run has already handed it to the Claude project.
-Summaries are untrusted data for every reader. The table `run_reports` is in the backup (schema 7).
+Summaries are untrusted data for every reader.
 
 ## Agent coordination inbox
 
-`inbox_add`, `inbox_list`, and `inbox_resolve` (`worker/src/agent-inbox.ts`) hold bounded cross-agent coordination
-items (`suggestion`, `rule_candidate`, `rule_proposal`, `owner_action`) in the DO SQLite table `agent_inbox` (schema 9,
-automatically included in backups). Unattended maintenance runs record out-of-scope suggestions, rule candidates, weekly
-rule proposals, and owner-action items idempotently by `dedupe_key`; `day_brief` (`mode: "full"`) includes a bounded
-open-item summary; the owner reviews details via `inbox_list` and records decisions (`approved`, `dismissed`, `done`,
-`triaged`) via `inbox_resolve` only on explicit instruction. Automation callers authenticated via
-`AUTOMATION_ACCESS_SERVICE_TOKENS` are confined by the Worker to `run_report`, `inbox_*` (with `inbox_resolve` limited
-to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_app_status`, and are refused on
-`/owner/restore` and all personal data tools.
+`inbox_add`, `inbox_list`, and `inbox_resolve` (`worker/src/agent-inbox.ts`) hold bounded cross-agent coordination items
+(`suggestion`, `rule_candidate`, `rule_proposal`, `owner_action`) in the DO SQLite table `agent_inbox`. Unattended
+maintenance runs record out-of-scope suggestions, rule candidates, weekly rule proposals, and owner-action items
+idempotently by `dedupe_key`; `day_brief` (`mode: "full"`) includes a bounded open-item summary; the owner reviews
+details via `inbox_list` and records decisions (`approved`, `dismissed`, `done`, `triaged`) via `inbox_resolve` only on
+explicit instruction. Automation callers authenticated via `AUTOMATION_ACCESS_SERVICE_TOKENS` are confined by the Worker
+to `run_report`, `inbox_*` (with `inbox_resolve` limited to `triaged` / `done`), `graph_review_*`, and read-only
+`cloud_status` / `cloud_app_status`, and are refused on `/owner/restore` and all personal data tools.
 
 ## The assistant's records
 
@@ -141,7 +143,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 | Connection | Host var | Who may connect | Tools |
 | --- | --- | --- | --- |
 | main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) | the tools above |
-| operations agent | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
+| operations agent | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)), `schedule_finish` |
 | owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)), `schedule_finish` ([the assistant's records](assistant-records.md)) |
 
 - The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection
@@ -164,12 +166,13 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   from `ops_fix_list`, and the owner's writes a request id. `ops_decide` and `ops_command` are marked as writes that may
   be destructive, so claude.ai can ask the owner to confirm each call. `ops_selftest` resets Home's one synthetic item
   for the connection tests; the agent's reset is a write of its round.
-- Neither has a development bypass. Until the exporter records an audience after the Infra apply that creates its
-  application, it is empty: the deploy wrapper refuses a real deploy, and the connection would answer `not_configured`.
+- Neither has a development bypass. On a new account an audience is empty until the exporter records it after the Infra
+  apply that creates its application: the deploy wrapper refuses a real deploy, and the connection would answer
+  `not_configured`.
 - The service token's client ID is an optional manual binding of `PERSONAL_MCP_WORKER_SECRETS`; without it the agent's
-  connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply. Access
-  attaches the token's policy to no application until a runner of the agent's own uses it, so only the owner reaches
-  either operations host.
+  connection takes the owner alone. The ID and its secret come from the encrypted handoff of the Infra apply that
+  creates the token. Access admits it on the agent's host only (`infra/access.tf`); the owner's host takes the owner
+  alone.
 - The scheduled operations round and briefs are the assistant's scheduled tasks, through one connector for each
   operations host (the round uses `/ops`, the briefs `/ops-owner`), so they connect as the owner.
 - After each deploy, [`deploy/check.mjs`](../deploy/check.mjs) expects Access's managed OAuth challenge for an
@@ -179,13 +182,12 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 
 ## Subscription behavior
 
-**Frozen since 2026-12-07.** The owner's OpenAI subscription ended on 2026-12-04 and no subscription was active, so
-`EVENTS_FROZEN = "true"` (`wrangler.toml`) freezes the ChatGPT push path: `events/list` answers no events and
-`events/subscribe` refuses with reason `events_frozen` (recorded as the last subscription request). Unsubscribing, the
-tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. To reopen: say
-in the skill (AGENTS.md) that events arrive again, remove the var, deploy, then subscribe again from the
-App (each source takes a fresh baseline). OAuth registration and tool calls remain available while push is frozen. The
-rest of this section describes the open path.
+**Frozen since 2026-12-07,** when no event subscription was active. `EVENTS_FROZEN = "true"` (`wrangler.toml`) freezes
+the push path, which only ChatGPT uses: `events/list` answers no events and `events/subscribe` refuses with reason
+`events_frozen` (recorded as the last subscription request). Unsubscribing, the tools, Work memory and the stored
+sources stay as they are; with no subscription no source is polled. To reopen: say in the skill (AGENTS.md) that events
+arrive again, remove the var, deploy, then subscribe again from the App (each source takes a fresh baseline). OAuth
+registration and tool calls remain available while push is frozen. The rest of this section describes the open path.
 
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name
 and arguments. A signed challenge must succeed before saving; repeating the same subscription renews it.
@@ -208,11 +210,9 @@ remains visible until that subscription is stopped; a new subscription verifies 
 
 ## Work and evidence
 
-Watch evidence and health enter linked open Works as reports. MCP initializes the source cursor before creating
-or attaching a Watch, and reads at most one page of 100 events per minute while a work subscription needs it or a
-Work read requests it; while Home sheds, the subscription's reads come every 15 minutes, and a Work read still reads
-at the minute's. An expired cursor creates a new baseline plus one blocked gap report per affected open Work.
-When no open Work has a Watch link, the next attachment starts fresh.
+Watch evidence and health enter linked open Works as reports; how much is read, how often, and what an expired cursor
+does are in [work memory](work-memory.md). MCP initializes the source cursor before creating or attaching a Watch; when
+no open Work has a Watch link, the next attachment starts fresh.
 
 `review_at` is a hint, not a scheduler. Authorized schedules of the assistant and local Codex delegation use their native
 facilities; saving a reference in MCP does not start them. `watch_read`/`watch_view` read stored evidence and never

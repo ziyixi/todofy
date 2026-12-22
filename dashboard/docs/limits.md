@@ -1,6 +1,7 @@
 # Home quota configuration and budgets
 
-These are the dashboard's configured Workers Free reference allowances, mirrored from `worker/src/limits.ts`.
+These are the dashboard's configured Workers Free and Workers Paid reference allowances, mirrored from
+`worker/src/limits.ts`.
 They are account-wide observations, shared with every Worker, database and bucket in the account. The numeric
 values, guard flags and source links below are executable documentation: `worker/test/limits.test.ts` checks them
 against the implementation. Changing a configured allowance requires reviewing the provider's current primary
@@ -75,10 +76,8 @@ implemented observation policy, not a promise of provider billing behavior.
 
 ## 2. Guard and projection rules
 
-Only configured trigger rows can enter automatic shed, at measured usage of at least 80%, held at least 70% on the
-same UTC day. Display rounding cannot trigger it. Storage and Workers AI do not trigger; per-service capability and
-acknowledgement still gate writes. Unknown usage cannot start a new shed, and an existing one expires rather than
-being renewed without evidence. See [guard behavior](design.md#53-per-service-guard).
+Only the rows whose guard trigger is `yes` can enter automatic shed; its thresholds, its expiry and what it does without
+usable readings are in [guard behavior](design.md#53-per-service-guard).
 
 Daily projection is `used × 86400 / elapsed_seconds`, suppressed during the first three UTC hours. Monthly
 projection is `used × period_days / elapsed_days`, suppressed during the first three days of the billing
@@ -97,8 +96,8 @@ The UI labels this a straight-line estimate.
   registry check holds it within `MAX_OUTBOUND_PER_TICK` (64) and an owner refresh within `MAX_OUTBOUND_PER_REFRESH`
   (32), the private catalog's probes included; the public registry's tests keep room in both for the largest private
   catalog Home accepts (`PRIVATE_CATALOG_ENTRIES_MAX`, 8 entries of one probe each), so a public change cannot push a
-  private catalog over budget. Home ran within Workers Free's 50 subrequests until the owner sized it
-  for the account's Workers Paid plan on 2026-12-10, so a new app needs no other app's room. Calls into other Workers
+  private catalog over budget. The bounds are sized for the account's Workers Paid plan, so a new app needs no other
+  app's room. Calls into other Workers
   (status reads, a `listSettings`, `setGuard`, the canary) are held apart within `MAX_WORKER_CALLS` (30) by `workerCallsPerTick()`:
   Cloudflare runs at most 32 Workers for one request on any plan, each service binding call counting as one. The
   operation queue's calls (an app's runOp and getOpRun) happen in the Alarm, at most `queueOutboundPerAlarm()` an
