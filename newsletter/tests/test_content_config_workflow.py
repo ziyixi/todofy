@@ -1120,7 +1120,7 @@ def test_publication_trusts_main_and_gives_each_job_its_own_permissions():
         for step in config["jobs"]["validate"]["steps"]
         if step.get("id") == "validate"
     )
-    assert set(validate["env"]) == {"ENGINE_SHA", "REVISION"}
+    assert set(validate["env"]) == {"ENGINE_SHA", "REVISION", "RUNNING"}
     assert "secrets." not in json.dumps(config)
 
 
