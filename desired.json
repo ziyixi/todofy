@@ -70,8 +70,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "244ba7609b087179f67ca8f9933cf8f6fa7f7daa",
-      "observed": "cd98ecf0cb715a589e23677808a45a9bba7d9b98",
+      "desired": "4257d260134dbb1c8667e19876cf711238f2e6ce",
+      "observed": "0e9cbe35fcd02b8706e7b438ca42912d19376218",
       "state": "due"
     },
     "recall": {
@@ -131,13 +131,13 @@
   },
   "format": "deploy-desired-v1",
   "green": {
-    "id": 51015342563,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51015342563",
-    "source": "244ba7609b087179f67ca8f9933cf8f6fa7f7daa",
-    "tree": "dbf99a678d16029f142e4cb94839286a99344415"
+    "id": 51015960432,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51015960432",
+    "source": "4257d260134dbb1c8667e19876cf711238f2e6ce",
+    "tree": "5ac51dc199abd1379d198b3a397b32d6e889d6cb"
   },
   "holds": [],
-  "run": 51017097262,
+  "run": 51018440365,
   "units": {
     "codex-gateway": {
       "image": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:c46d1d1c2438f5ee0442ed0244c23e0fa167d500c5cb8e074e7e17c572bfc6a5",
@@ -209,10 +209,10 @@
       "source": "cd98ecf0cb715a589e23677808a45a9bba7d9b98"
     },
     "private": {
-      "gitlink": "844f5d09ec9ade6ae3cd15c09f1c13c71e216696",
+      "gitlink": "ac1d1c9362ec477d0ccaebeb6bb192ebdd09dadc",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51015342563",
-      "source": "244ba7609b087179f67ca8f9933cf8f6fa7f7daa"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51015960432",
+      "source": "4257d260134dbb1c8667e19876cf711238f2e6ce"
     },
     "recall": {
       "kind": "worker",
