@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ziyixi/todofy/kv-store/go/auth"
+	"github.com/ziyixi/todofy/kv-store/go/declared"
 	"github.com/ziyixi/todofy/kv-store/go/engine"
 	"github.com/ziyixi/todofy/kv-store/go/server"
 	kvsync "github.com/ziyixi/todofy/kv-store/go/sync"
@@ -40,21 +41,37 @@ func envInt(name string, fallback int) int {
 	return val
 }
 
-func storageClient(required bool) (*gojobkit.StorageObjects, error) {
-	origin := strings.TrimRight(strings.TrimSpace(os.Getenv("KV_STORAGE_ORIGIN")), "/")
+// storageKey is the Storage application key of the kv-copies namespace, "" when neither it nor its source is set.
+func storageKey() (string, error) {
 	reportKey := strings.TrimSpace(os.Getenv("FLEET_REPORT_HMAC_KEY"))
 	key := strings.TrimSpace(os.Getenv("KV_BACKUP_KEY"))
-	if !required && (origin == "" || (key == "" && reportKey == "")) {
-		return nil, nil
+	if key != "" || reportKey == "" {
+		return key, nil
 	}
-	if key == "" {
-		derived, err := kvsync.KvStorageKey(reportKey)
-		if err != nil {
-			return nil, err
-		}
-		key = derived
+	return kvsync.KvStorageKey(reportKey)
+}
+
+// storageClient is for the sync jobs, which retry for minutes; a request reads blobs through blobSource instead.
+func storageClient() (*gojobkit.StorageObjects, error) {
+	key, err := storageKey()
+	if err != nil {
+		return nil, err
 	}
+	origin := strings.TrimRight(strings.TrimSpace(os.Getenv(declared.Storage.OriginVariable)), "/")
 	return gojobkit.NewStorageObjects(origin, key, gojobkit.StorageOptions{})
+}
+
+// blobSource reads evicted blobs while a caller waits; nil without Storage's origin or key.
+func blobSource() (server.FetchBlob, error) {
+	key, err := storageKey()
+	if err != nil || key == "" {
+		return nil, err
+	}
+	storage, err := declared.Storage.Open(key)
+	if err != nil || storage == nil {
+		return nil, err
+	}
+	return server.RemoteBlobs(storage), nil
 }
 
 func loadPolicy() (*auth.TokenPolicy, error) {
@@ -106,22 +123,18 @@ func runServe(args []string) error {
 	}
 	defer func() { _ = eng.Close() }()
 
-	storage, err := storageClient(false)
+	fetchBlob, err := blobSource()
 	if err != nil {
 		return err
-	}
-	var fetcher engine.BlobFetcher
-	if storage != nil {
-		fetcher = kvsync.MakeRemoteBlobFetcher(storage)
 	}
 	return goservice.Serve(
 		goservice.Listener{
 			Port:    *publicPort,
-			Handler: server.NewHandler(eng, policy, server.Options{RequireAccess: true, BlobFetcher: fetcher}),
+			Handler: server.NewHandler(eng, policy, server.Options{RequireAccess: true, FetchBlob: fetchBlob}),
 		},
 		goservice.Listener{
 			Port:    *internalPort,
-			Handler: server.NewHandler(eng, policy, server.Options{BlobFetcher: fetcher}),
+			Handler: server.NewHandler(eng, policy, server.Options{FetchBlob: fetchBlob}),
 		},
 	)
 }
@@ -141,7 +154,7 @@ func runSyncCommand(cmd string, args []string) error {
 	}
 	defer func() { _ = eng.Close() }()
 
-	storage, err := storageClient(true)
+	storage, err := storageClient()
 	if err != nil {
 		return err
 	}
@@ -164,7 +177,7 @@ func runRestore(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	storage, err := storageClient(true)
+	storage, err := storageClient()
 	if err != nil {
 		return err
 	}

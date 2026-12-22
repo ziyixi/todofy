@@ -22,6 +22,8 @@ export interface ProcessLaunch {
 
 export interface StartOptions {
   readonly env?: Readonly<Record<string, string>>;
+  /** Shortens every declared limit by this factor: at 0.01 a deadline of 25 s ends after 0.25 s. */
+  readonly timeScale?: number;
   /** The largest file the program may write: a full disk, as far as it can tell. */
   readonly maxFileBytes?: number;
 }
@@ -31,6 +33,12 @@ export interface Finished {
   readonly code: number | null;
   readonly signal: NodeJS.Signals | null;
   readonly output: string;
+}
+
+/** Insists that a command succeeded, and shows what it wrote when it did not. */
+export function succeeded(finished: Finished): Finished {
+  if (finished.code === 0) return finished;
+  throw new Error(`the command ended with ${String(finished.code ?? finished.signal)}: ${finished.output.trim()}`);
 }
 
 async function freePort(): Promise<number> {
@@ -143,6 +151,7 @@ export class ProcessService {
   #spawn(args: readonly string[], options: StartOptions) {
     const { binary, ports, data_dir: dataDir, env } = this.#launch;
     const variables: Record<string, string> = { ...env, ...this.#env, ...options.env };
+    if (options.timeScale !== undefined) variables['SERVICE_TIME_SCALE'] = String(options.timeScale);
     for (const [name, variable] of Object.entries(ports)) variables[variable] = String(this.#ports.get(name) ?? 0);
     if (dataDir !== undefined) variables[dataDir] = this.dataDir;
     const limited = options.maxFileBytes !== undefined;

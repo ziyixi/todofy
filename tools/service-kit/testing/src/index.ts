@@ -25,7 +25,8 @@ import { ProcessService, type ProcessLaunch, type StartOptions } from './process
 export * from './actions.ts';
 export { atLeast, atMost, between, expectCall, onCall, type Call, type MockMethod, type Times } from './mock.ts';
 export type { MockService, RawReply, RawRequest } from './http-fake.ts';
-export type { Finished, StartOptions } from './process.ts';
+export { succeeded, type Finished, type StartOptions } from './process.ts';
+export { fakeStorage, type FakeStorage } from './storage-fake.ts';
 export { expect } from 'vitest';
 
 interface Dependency {

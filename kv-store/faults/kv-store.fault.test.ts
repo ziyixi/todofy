@@ -12,6 +12,7 @@ import {
   expectCall,
   reply,
   replyError,
+  resetConnection,
   serviceTest,
   type RunningService,
 } from '@ziyixi/service-test';
@@ -39,12 +40,43 @@ serviceTest('reads a blob the local cache dropped back from Storage, once', asyn
 
 serviceTest('answers UNAVAILABLE in time while Storage is silent', async ({ mockRoute, start, limits }) => {
   expectCall(mockRoute('storage', 'GET', CONTENT)).willRepeatedly(blackhole());
-  const service = await start();
+  const service = await start({ timeScale: 0.02 });
   const read = await remoteBlob(service, 'a blob');
   const at = performance.now();
-  const answer = await read({ signal: AbortSignal.timeout(3000) });
+  const answer = await read({ signal: AbortSignal.timeout(5000) });
   expect(answer.status).toBe(503);
-  expect(performance.now() - at).toBeLessThan(limits('storage').deadline_ms / 100 + 1000);
+  expect(await answer.text()).toContain('STORAGE_UNAVAILABLE');
+  expect(performance.now() - at).toBeLessThan(limits('storage').deadline_ms * 0.02 + 1000);
+});
+
+serviceTest('answers UNAVAILABLE at once while Storage is down', async ({ start, takeDown }) => {
+  const service = await start();
+  const read = await remoteBlob(service, 'a blob');
+  await takeDown('storage');
+  expect((await read({ signal: AbortSignal.timeout(5000) })).status).toBe(503);
+});
+
+serviceTest('gets the blob when Storage fails twice and then answers', async ({ mockRoute, start }) => {
+  expectCall(mockRoute('storage', 'GET', CONTENT))
+    .willOnce(replyError('UNAVAILABLE'))
+    .willOnce(resetConnection())
+    .willOnce(reply({ body: 'a blob' }));
+  const service = await start();
+  const read = await remoteBlob(service, 'a blob');
+  expect(await (await read()).text()).toBe('a blob');
+});
+
+serviceTest('stops asking Storage when the caller leaves', async ({ mockRoute, start }) => {
+  const content = mockRoute('storage', 'GET', CONTENT);
+  expectCall(content).willOnce(blackhole());
+  const service = await start();
+  const read = await remoteBlob(service, 'a blob');
+  const leave = new AbortController();
+  const waiting = read({ signal: leave.signal }).catch(() => 'left');
+  await content.called();
+  leave.abort();
+  await waiting;
+  await content.abandoned();
 });
 
 serviceTest('keeps serving records while a blob read waits for Storage', async ({ mockRoute, start }) => {

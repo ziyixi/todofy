@@ -72,8 +72,8 @@ export function callReal(): Action {
 }
 
 /**
- * The service dies at this call: before it is carried out, or, with `after`, once that action is done and before the
- * service can note it. A process gets SIGKILL; a Durable Object is aborted and starts again from its storage.
+ * The service dies at this call: before it is carried out, or, with `after`, once the dependency did what that reply
+ * does and before the service hears of it. A process gets SIGKILL; a Durable Object is aborted and starts again from its storage.
  */
 export function crash<I, O>(options: { readonly after?: Action<I, O> } = {}): Action<I, O> {
   return { do: 'crash', then: options.after };

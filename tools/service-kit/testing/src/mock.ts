@@ -1,7 +1,7 @@
 /**
  * Expectations on mocked calls, after gMock: `expectCall(method, matcher).times(n).willOnce(a).willRepeatedly(b)` and
- * `onCall(method).willByDefault(a)`. The newest matching expectation answers; one called more often than it allows, a
- * call nothing expects and an expectation left unmet when the test ends all fail the test.
+ * `onCall(method).willByDefault(a)`. The newest matching expectation answers. A call nothing expects, more calls than
+ * `times` allows and an expectation left unmet when the test ends all fail the test.
  */
 import { replyError, type Action } from './actions.ts';
 
@@ -89,8 +89,10 @@ export class Expectation<I, O> {
     return this.#calls;
   }
 
+  /** An expectation without `times` retires once its `willOnce` actions are used up (gMock's RetiresOnSaturation). */
   accepts(input: I): boolean {
-    return this.#matcher === undefined || matches(input, this.#matcher);
+    const retired = this.#times === undefined && this.#calls >= this.#allowed().most;
+    return !retired && (this.#matcher === undefined || matches(input, this.#matcher));
   }
 
   /** Counts a call and answers its action, or a problem when the call is one too many. */
@@ -173,6 +175,17 @@ export class MockMethod<I, O> {
       },
     );
     return this.calls[count - 1] as Call<I>;
+  }
+
+  /** Resolves with how long the service waited once it gave up on `count` calls (a black hole's, a slow one's). */
+  async abandoned(count = 1, withinMs = 10_000): Promise<number> {
+    const left = (): Call<I>[] => this.calls.filter((call) => call.abandonedAfterMs !== undefined);
+    await this.#mocks.until(
+      () => left().length >= count,
+      withinMs,
+      () => `the service gave up on ${String(left().length)} call(s) of ${this.name}, expected ${String(count)}`,
+    );
+    return left()[count - 1]?.abandonedAfterMs ?? 0;
   }
 
   problems(): string[] {

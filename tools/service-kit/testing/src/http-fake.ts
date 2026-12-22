@@ -251,7 +251,9 @@ export class HttpFake {
     const { action, answer, call } = await this.#decide(incoming);
     if (call !== undefined)
       response.on('close', () => {
-        if (!response.writableFinished) call.abandonedAfterMs = performance.now() - at;
+        if (response.writableFinished) return;
+        call.abandonedAfterMs = performance.now() - at;
+        this.#host.mocks.arrived();
       });
     await this.#carryOut(action, answer, response);
   }
@@ -302,8 +304,7 @@ export class HttpFake {
         return this.#carryOut(action.then, answer, response, cut);
       case 'cut':
         return this.#carryOut(action.then, answer, response, action.bytes);
-      case 'crash':
-        if (action.then !== undefined) await this.#carryOut(action.then, answer, response, cut);
+      case 'crash': // #decide has already done what `after` asks for; the service never hears of it.
         return this.#host.crash();
       case 'http':
         return write(response, { ...action, body: bytesOf(action.body) }, cut);

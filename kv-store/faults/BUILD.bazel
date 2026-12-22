@@ -30,7 +30,10 @@ vps_service(
 
 service_test(
     name = "fault_test",
-    srcs = ["kv-store.fault.test.ts"],
+    srcs = [
+        "backup.fault.test.ts",
+        "kv-store.fault.test.ts",
+    ],
     env = {"KV_TEST_TOKEN": TOKEN},
     service = ":service",
 )

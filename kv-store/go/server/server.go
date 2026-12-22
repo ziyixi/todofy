@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -25,8 +26,30 @@ const MaxJSONBodyBytes = 8 * 1024 * 1024
 type Options struct {
 	RequireAccess  bool
 	AccessVerifier *goaccess.Verifier
-	BlobFetcher    engine.BlobFetcher
+	FetchBlob      FetchBlob
 	BuildInfoPath  string
+}
+
+// FetchBlob reads a blob the local cache dropped, for as long as the request's context lasts.
+type FetchBlob func(ctx context.Context, digest string) ([]byte, error)
+
+// RemoteBlobs reads blobs from their second copy in Storage.
+func RemoteBlobs(storage *goservice.Dependency) FetchBlob {
+	return func(ctx context.Context, digest string) ([]byte, error) {
+		answer, err := storage.Do(ctx, goservice.Request{
+			Method: http.MethodGet,
+			Path:   "/api/storage/v1/content",
+			Query:  url.Values{"key": {"objects/" + digest}}.Encode(),
+			Limit:  engine.MaxBlobBytes,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if answer.Status != http.StatusOK {
+			return nil, goservice.NewError(goservice.Internal, "KV_REMOTE_BLOB_REFUSED", "Storage refused the blob")
+		}
+		return answer.Body, nil
+	}
 }
 
 type handler struct {
@@ -255,7 +278,11 @@ func (h *handler) putBlob(ctx context.Context, r *http.Request, data []byte) (*g
 
 func (h *handler) getBlob(ctx context.Context, r *http.Request, _ []byte) (*goservice.Raw, error) {
 	digest := r.PathValue("sha256")
-	data, err := h.engine.GetBlob(digest, namespaceOf(ctx), h.options.BlobFetcher)
+	var fetcher engine.BlobFetcher
+	if h.options.FetchBlob != nil {
+		fetcher = func(digest string) ([]byte, error) { return h.options.FetchBlob(ctx, digest) }
+	}
+	data, err := h.engine.GetBlob(digest, namespaceOf(ctx), fetcher)
 	if err != nil {
 		return nil, err
 	}

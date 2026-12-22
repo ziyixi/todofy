@@ -571,13 +571,6 @@ func flushDeltaLocked(eng *engine.Engine, storage *gojobkit.StorageObjects, ts f
 	}, nil
 }
 
-// MakeRemoteBlobFetcher returns a lazy blob fetcher reading `objects/<sha256>` from Storage.
-func MakeRemoteBlobFetcher(storage *gojobkit.StorageObjects) engine.BlobFetcher {
-	return func(digest string) ([]byte, error) {
-		return storage.Read("objects/"+digest, engine.MaxBlobBytes)
-	}
-}
-
 type restoreBaseDoc struct {
 	Format         string             `json:"format"`
 	Kind           string             `json:"kind"`
