@@ -41,7 +41,8 @@
     "website_sync_failed",
     "website_sync_provider_unavailable",
     "website_sync_stale",
-    "website_sync_unconfirmed"
+    "website_sync_unconfirmed",
+    "website_sync_unobserved"
   ],
   "tasks": [
     "gtd_stale",

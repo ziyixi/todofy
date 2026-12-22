@@ -113,8 +113,12 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   website_sync_blocked: WEBSITE_SYNC_FAILED,
   website_sync_unconfirmed: WEBSITE_SYNC_FAILED,
   website_sync_provider_unavailable: guide(
-    'GitHub 同步记录当前不可读取，页面无法确认最新状态。',
-    '查看 Actions 和发布凭据，恢复读取后刷新状态。',
+    'GitHub 拒绝了网站同步的凭据，或凭据没有配置，页面读不到同步记录。',
+    '核对发布凭据的 Actions 读写和 Deployments 读取权限，恢复读取后刷新状态。',
+  ),
+  website_sync_unobserved: guide(
+    'GitHub 暂时读不到，或网站当前显示的版本与最近一次发布对不上。原因在指标 reason_ 里，多数会自己恢复。',
+    '持续两小时以上再处理：GitHub 的原因等它恢复，网站的原因打开最近一次发布的 Actions 核对线上版本。',
   ),
   workload_unready: guide(
     '服务器上有带标签的常驻服务超过 10 分钟没有就绪，计数是未就绪的个数。',

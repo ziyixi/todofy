@@ -33,6 +33,7 @@ import { vaultCopyConditions, type CredentialReport, type VaultCopy } from './va
 import type { StoreOverLimit } from './store-limits.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
 import type { ForecastDoc } from './usage-history.ts';
+import { unreadRelay } from './website-sync.ts';
 
 /** A usage fetch failing for this long becomes `usage_unavailable`. */
 export const USAGE_UNAVAILABLE_AFTER_MS = 2 * HOUR_MS;
@@ -441,12 +442,7 @@ function appCandidates(input: DigestInput, out: Candidate[]): void {
     }
     const status = health.status;
     if (status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS) continue;
-    if (
-      status.health === 'down' &&
-      !(
-        app === 'notion-publish' && status.signals.some((signal) => signal.code === 'website_sync_provider_unavailable')
-      )
-    )
+    if (status.health === 'down' && unreadRelay(status) === null)
       out.push({ source: app, code: 'app_down', severity: 'critical', metrics: {} });
     out.push(...signalItems(app, status));
   }

@@ -36,6 +36,7 @@ import type { AuditRef } from '../items/audit.ts';
 import { decide, EXPLAINED_REASONS, type ItemEvent } from '../items/machine.ts';
 import {
   conditionRecovered,
+  fixOutlived,
   isCode,
   isId,
   isSelftest,
@@ -540,7 +541,8 @@ export abstract class GuardRound extends GuardBase {
    * most the day's merges left (handoutsUsed), each locked for the policy's lock maximum. An approval whose handouts
    * ended without a report FIX_UNREPORTED_MAX times is void instead: the item returns to the owner with its plan, so a
    * run that merges and never reports cannot take the same approval in every window. Never Home's self-test item: its
-   * code change is synthetic (approved under its read-only exception), and it stays approved until its next reset.
+   * code change is synthetic (approved under its read-only exception), and it stays approved until its next reset. Nor
+   * a fix whose condition went away (fixOutlived): Home closes that item, and the day's merges go to problems still there.
    * With them, the items waiting for the owner a run may only explain (explainable, explainLocks), and the rounds'
    * suggestions no run took yet (suggestions.ts), which the run passes to the owner's Claude project.
    */
@@ -593,7 +595,8 @@ export abstract class GuardRound extends GuardBase {
           locked.has(number) ||
           item.state !== 'approved_pending_fix' ||
           item.plan === null ||
-          item.approved === null
+          item.approved === null ||
+          fixOutlived(item, securityClass(policy, item))
         )
           continue;
         const unreported = this.unreported(number, item.approved.at, now);

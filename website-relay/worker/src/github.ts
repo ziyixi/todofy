@@ -56,6 +56,16 @@ export function id(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+/**
+ * Why GitHub gave no answer: `github_permission_denied` when it refuses the token or what the token may do (it answers
+ * 404 for a repository the token cannot see), `github_rate_limited` when it only asks to wait, which it also says as a
+ * 403, and `github_unavailable` for its own failures.
+ */
+function refusal({ status, headers }: Response): string {
+  const wait = headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after');
+  if (status === 429 || (status === 403 && wait)) return 'github_rate_limited';
+  return status === 401 || status === 403 || status === 404 ? 'github_permission_denied' : 'github_unavailable';
+}
 /** Only bounded provider metadata is returned; never include a provider response in an error. */
 export async function githubJson(env: Env, path: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}${path}`, {
@@ -63,7 +73,7 @@ export async function githubJson(env: Env, path: string, signal: AbortSignal): P
     signal,
     redirect: 'manual',
   });
-  if (!response.ok) throw new Error(response.status === 403 ? 'github_permission_denied' : 'github_unavailable');
+  if (!response.ok) throw new Error(refusal(response));
   return jsonOf(response, ANSWER_BYTES);
 }
 /** The JSON of an answer with at most `limit` bytes; anything else is not GitHub's answer. */

@@ -33,6 +33,7 @@ import type { ProbeDoc, StatusDoc } from './docs.ts';
 import { usageFresh, type DesiredGuard } from './guard.ts';
 import { PLATFORM_SIGNALS, REGISTRY, entryProbe, stageScripts } from './registry.ts';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.ts';
+import { unreadRelay } from './website-sync.ts';
 
 /** A status or probe older than this (two and a half ticks) no longer says anything: 未知. */
 export const OBSERVATION_STALE_MS = TICK_STALE_MS;
@@ -134,12 +135,8 @@ function reachability(doc: StatusDoc | undefined, now: number): Verdict {
   // No usable status: a failed last poll says more than "stale" (an app never read successfully has no old status at all).
   if (status === null)
     return worse(verdict, { level: 'unknown', reason: doc.consecutive_failures > 0 ? 'unreachable' : 'stale' });
-  if (
-    status.app === 'notion-publish' &&
-    status.signals.some((signal) => signal.code === 'website_sync_provider_unavailable')
-  ) {
-    return worse(verdict, { level: 'unknown', reason: 'website_sync_provider_unavailable' });
-  }
+  const unread = unreadRelay(status);
+  if (unread !== null) return worse(verdict, { level: 'unknown', reason: unread });
   if (status.health === 'down') {
     const code = status.signals.find((signal) => signal.severity === 'critical')?.code ?? 'app_down';
     verdict = worse(verdict, { level: 'critical', reason: code });

@@ -170,6 +170,8 @@ interface Observation {
   readonly sync: WebsiteSyncStatus;
   readonly jobs: readonly JobReport[];
 }
+/** What an unread GitHub is told apart by (github.ts); any other failure, a timeout among them, is `github_unavailable`. */
+const REFUSALS = new Set(['github_permission_denied', 'github_rate_limited', 'github_response_invalid']);
 async function observe(env: Env, now: Date): Promise<Observation> {
   const base = { observed_at: now.toISOString(), next_check_at: nextCheck(now) };
   if (!env.GITHUB_DISPATCH_TOKEN) return { sync: { ...base, error_code: 'not_configured' }, jobs: [] };
@@ -193,6 +195,8 @@ async function observe(env: Env, now: Date): Promise<Observation> {
       active === latest ? latestReceipt : receiptOf(active),
       release ? observeWebsite(env, release, signal) : undefined,
     ]);
+    // While a run is on its way the website may already serve its build, before the release is recorded: no mismatch.
+    const unseen = active && websiteError === 'website_identity_mismatch' ? undefined : websiteError;
     const lastCheck = checks
       .flatMap((receipt) => (receipt.checkedAt ? [{ ...receipt, checkedAt: receipt.checkedAt }] : []))
       .sort((a, b) => b.checkedAt.localeCompare(a.checkedAt))[0];
@@ -221,17 +225,14 @@ async function observe(env: Env, now: Date): Promise<Observation> {
           }
         : {}),
       ...(active ? { active_run: attempt(env, active, activeSettled) } : {}),
-      ...(websiteError ? { error_code: websiteError } : {}),
+      ...(unseen ? { error_code: unseen } : {}),
     };
     return {
       sync: toWire(WebsiteSyncStatusSchema, fromWire(WebsiteSyncStatusSchema, value, { strict: true }).message),
       jobs: [dailyReport(runs, checks, now.getTime())],
     };
   } catch (error) {
-    const code =
-      error instanceof Error && ['github_permission_denied', 'github_response_invalid'].includes(error.message)
-        ? error.message
-        : 'github_unavailable';
+    const code = error instanceof Error && REFUSALS.has(error.message) ? error.message : 'github_unavailable';
     return { sync: { ...base, error_code: code }, jobs: [] };
   }
 }
@@ -243,9 +244,25 @@ const UNSETTLED: Readonly<Record<string, string>> = {
   blocked: 'website_sync_blocked',
   unconfirmed: 'website_sync_unconfirmed',
 };
-function signalsOf({ error_code, last_check, latest_attempt }: WebsiteSyncStatus, now: Date): SignalFacts[] {
-  if (error_code) return [{ code: 'website_sync_provider_unavailable', severity: Severity.WARNING }];
-  const signals: SignalFacts[] = [];
+/** The causes that stay until someone acts: the token is missing, refused or may too little. Home's policy holds them as security. */
+const ACCESS_CAUSES = new Set(['not_configured', 'github_permission_denied']);
+/** The causes that leave GitHub's evidence readable: only the website itself was not seen to serve the last release. */
+const WEBSITE_CAUSES = new Set(['website_observation_failed', 'website_identity_mismatch']);
+
+/** Whether nothing is known: GitHub, the relay's only record, was not read. */
+const unread = ({ error_code }: WebsiteSyncStatus): boolean =>
+  error_code !== undefined && !WEBSITE_CAUSES.has(error_code);
+
+/** The signal of what could not be observed, its cause as a metric (a signal carries numbers only). */
+const unobserved = (cause: string): SignalFacts => ({
+  code: ACCESS_CAUSES.has(cause) ? 'website_sync_provider_unavailable' : 'website_sync_unobserved',
+  severity: Severity.WARNING,
+  metrics: { [`reason_${cause}`]: 1 },
+});
+function signalsOf(sync: WebsiteSyncStatus, now: Date): SignalFacts[] {
+  const { error_code, last_check, latest_attempt } = sync;
+  const signals: SignalFacts[] = error_code === undefined ? [] : [unobserved(error_code)];
+  if (unread(sync)) return signals;
   if (!last_check || now.getTime() - Date.parse(last_check.checked_at) > STALE_MS)
     signals.push({
       code: 'website_sync_stale',
@@ -262,11 +279,11 @@ function signalsOf({ error_code, last_check, latest_attempt }: WebsiteSyncStatus
     });
   return signals;
 }
-/** What Home shows of the relay: down while GitHub or the website cannot be read, else what the evidence says. */
+/** What Home shows of the relay: down while GitHub cannot be read, else what the evidence says. */
 export async function opsStatus(env: Env, now = new Date()): Promise<OpsStatus> {
   const { sync, jobs } = await observe(env, now);
   return writeStatus(
     { app: 'notion-publish', now: now.getTime(), milliseconds: true, host: null, capabilities: [], knownModes: MODES },
-    () => ({ modes: MODES, down: sync.error_code !== undefined, signals: signalsOf(sync, now), counters: {}, jobs }),
+    () => ({ modes: MODES, down: unread(sync), signals: signalsOf(sync, now), counters: {}, jobs }),
   );
 }
