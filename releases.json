@@ -125,11 +125,11 @@
     },
     "storage": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50979143504",
-      "source": "bb9471a60ed279ec20578faf7392b8f134c6d92d",
-      "verified_at": "2026-12-22T05:18:27Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50981869160",
+      "source": "26273c76899198d4aa6d974a28d35a881c02b32b",
+      "verified_at": "2026-12-22T05:35:13Z",
       "versions": {
-        "storage": "684fcdfc-7650-4e24-91d3-006530c01750"
+        "storage": "cac2a84a-d910-4cfc-b9e7-6ddb8e7a088c"
       }
     },
     "tasks": {
