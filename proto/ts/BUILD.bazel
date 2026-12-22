@@ -412,6 +412,22 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "mailhero_intake_v1_ts",
+    outs = [
+        "mailhero/intake/v1/intake_pb.ts",
+        "mailhero/intake/v1/intake_wire.ts",
+    ],
+    proto_package = "mailhero.intake.v1",
+    protos = ["//proto/mailhero/intake/v1:proto"],
+    sources = ["mailhero/intake/v1/intake.proto"],
+    deps = [
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "mailhero_ui_v2_ts",
     outs = [
         "mailhero/ui/v2/delivery_pb.ts",
@@ -451,6 +467,23 @@ ts_proto_library(
         ":common_wire_v1_ts",
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
+    ],
+)
+
+ts_proto_library(
+    name = "mailsort_tiers_v1_ts",
+    outs = [
+        "mailsort/tiers/v1/tiers_pb.ts",
+        "mailsort/tiers/v1/tiers_wire.ts",
+    ],
+    proto_package = "mailsort.tiers.v1",
+    protos = ["//proto/mailsort/tiers/v1:proto"],
+    sources = ["mailsort/tiers/v1/tiers.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
     ],
 )
 
@@ -1107,8 +1140,10 @@ js_library(
         ":google_rpc_status_ts",
         ":kvstore_v1_ts",
         ":links_ui_v1_ts",
+        ":mailhero_intake_v1_ts",
         ":mailhero_ui_v2_ts",
         ":mailhero_webhook_v1_ts",
+        ":mailsort_tiers_v1_ts",
         ":mailsort_ui_v2_ts",
         ":modelrouter_inference_v1_ts",
         ":newsletter_ui_v1_ts",

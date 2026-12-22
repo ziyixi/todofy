@@ -40,6 +40,8 @@ copied_source_files(
         "native/ingest.ts",
         "native/intake.ts",
         "native/lifecycle.ts",
+        "native/mail-intake.ts",
+        "native/mail-intake-entry.ts",
         "native/native-backup-artifacts.ts",
         "native/native-backup-format.ts",
         "native/native-backup-runner.ts",
@@ -92,6 +94,28 @@ ts_source_library(
     deps = [
         ":native_sender-class",
         ":native_types",
+    ],
+)
+
+ts_source_library(
+    name = "native_mail-intake",
+    srcs = [":native/mail-intake.ts"],
+    deps = [
+        ":native_types",
+        "//proto/mailhero/intake/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "native_mail-intake-entry",
+    srcs = [":native/mail-intake-entry.ts"],
+    deps = [
+        ":native_mail-intake",
+        ":native_types",
+        "//proto/mailhero/intake/v1:ts",
     ],
 )
 
@@ -544,6 +568,7 @@ ts_source_library(
         ":native_api",
         ":native_api-v2",
         ":native_coordinator",
+        ":native_mail-intake-entry",
         ":native_ops",
         ":native_security",
         ":native_types",
@@ -576,6 +601,8 @@ js_library(
         ":native_index",
         ":native_intake",
         ":native_lifecycle",
+        ":native_mail-intake",
+        ":native_mail-intake-entry",
         ":native_native-backup-artifacts",
         ":native_native-backup-format",
         ":native_native-backup-runner",

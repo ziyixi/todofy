@@ -32,6 +32,14 @@ export const OLDEST_DUE: Query = {
   indexName: 'mail_events_due',
 };
 
+/** Mail whose summary waits for the next UTC day: the day's share of the model budget was used. */
+export const BUDGET_HELD: Query = {
+  sql:
+    `SELECT count(*) AS n FROM mail_events WHERE state = 'pending' AND next_attempt_at > ?` +
+    ` AND last_error_code = 'llm_budget_exhausted' AND ${REAL_MAIL}`,
+  indexName: 'mail_events_due',
+};
+
 export const RECENT_PAGE: Query = {
   sql:
     `SELECT ${EVENT_SUMMARY} FROM mail_events WHERE source_id = ? AND (created_at, event_id) < (?, ?)` +

@@ -34,6 +34,13 @@ service MailService {
     option (google.api.http) = {get: "/api/mail/v1/{name=mailItems/*}"};
     option (google.api.method_signature) = "name";
   }
+  // The mail of a bounded set of names, pending or not, without the summaries: what stands beside each letter of Mail
+  // Hero's inbox. A name Todofy keeps no summary of is left out of the answer, not an error.
+  // (-- api-linter: core::0231::response-plural-field=disabled
+  //     aip.dev/not-precedent: a letter whose summary is not written yet has no MailItem; the others still answer. --)
+  rpc BatchGetMailItems(BatchGetMailItemsRequest) returns (BatchGetMailItemsResponse) {
+    option (google.api.http) = {get: "/api/mail/v1/mailItems:batchGet"};
+  }
   // Records the task Tasks made from a pending mail: the mail links the task and leaves the inbox. Marking it again
   // with the same task answers the mail as it is.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -66,6 +73,11 @@ service MailService {
   rpc GetMailInbox(GetMailInboxRequest) returns (MailInbox) {
     option (google.api.http) = {get: "/api/mail/v1/{name=mailInbox}"};
     option (google.api.method_signature) = "name";
+  }
+  // What became of the mail received since a moment, and when the newest daily report was made: counts and times only,
+  // for the 邮件 suite's overview.
+  rpc CountMailItems(CountMailItemsRequest) returns (CountMailItemsResponse) {
+    option (google.api.http) = {get: "/api/mail/v1/mailItems:count"};
   }
   // Reads at most 50 ledger transitions after a cursor, and answers the mail among them whose summary is ready and
   // that still awaits a decision.
@@ -146,6 +158,21 @@ message GetMailItemRequest {
   ];
 }
 
+// Reads a bounded set of mail.
+message BatchGetMailItemsRequest {
+  // 1 to 100 distinct mailItems/{id}.
+  repeated string names = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "todofy.ziyixi.science/MailItem"
+  ];
+}
+
+// The mail among the names that Todofy keeps a summary of.
+message BatchGetMailItemsResponse {
+  // In the request's order, without summaries.
+  repeated MailItem mail_items = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // Records the task made from a pending mail.
 message MarkMailConvertedRequest {
   // mailItems/{id}.
@@ -215,6 +242,34 @@ message MailInbox {
   int32 carryover_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Of those, the mail that needs action (MailItem.needs_action).
   int32 needs_action_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The moment to count from.
+message CountMailItemsRequest {
+  // The first moment counted: the caller's local midnight, or up to 8 days ago.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What became of the mail Todofy received since a moment. Canary mail is left out.
+message CountMailItemsResponse {
+  // Mail received.
+  int32 received_count = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Of those, the mail whose summary is written.
+  int32 summarized_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Of those, the mail whose summary failed for good.
+  int32 failed_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Of those, the mail still waiting for its summary.
+  int32 waiting_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Of those, the mail a task was made from.
+  int32 converted_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The median time from receiving a mail to its summary, in seconds; absent when no summary was written.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: a length of time in whole seconds, not a moment. --)
+  optional int32 summary_median_seconds = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the newest daily report was made, whatever start_time says; absent before the first.
+  google.protobuf.Timestamp report_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The mail that report was made from.
+  int32 report_mail_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Starts at the ledger's head, or continues after the last transition read.

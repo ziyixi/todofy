@@ -1,8 +1,8 @@
 # Mail API: Todofy's Mail entry
 
 `MailService` (`proto/todofy/mail/v1/mail_service.proto`, package `todofy.mail.v1`) is the mail Todofy summarised
-and keeps, for the Workers that bind it: Tasks (its Mail page, mail conversion and weekly review) and the Personal
-MCP. Todofy creates, reads and changes no task here. Tasks turns a mail into a task itself and then marks the mail
+and keeps, for the Workers that bind it: Tasks (its Mail page, mail conversion and weekly review), the Personal MCP,
+and the two other mail apps (Mail Hero's inbox and Mailsort's overview). Todofy creates, reads and changes no task here. Tasks turns a mail into a task itself and then marks the mail
 converted; it owns the Mail categories. Todofy keeps summaries, the ledger and model coordination through Router.
 
 ## Binding and access
@@ -19,9 +19,9 @@ entrypoint = "Mail"
 props = { access = "read-write" }   # or "read": the GET methods only; or "triage": those and DismissMailItems
 ```
 
-Tasks binds `read-write`; the Personal MCP binds `triage`, so the assistant can dismiss mail but never
-delete a summary. Any other binding, or a write the access does not cover, is `PERMISSION_DENIED` (`FORBIDDEN`)
-before its body is read.
+Tasks binds `read-write`; the Personal MCP binds `triage`, so the assistant can dismiss mail but never delete a
+summary; Mail Hero and Mailsort bind `read`. Any other binding, or a write the access does not cover, is
+`PERMISSION_DENIED` (`FORBIDDEN`) before its body is read.
 Requests and answers are the wire JSON profile through the shared transcoder; each request is one core RPC,
 `mail(method, request)` (`worker/src/runtime/mail.ts`), whose answer the gateway sends as the core wrote it.
 
@@ -31,6 +31,8 @@ Requests and answers are the wire JSON profile through the shared transcoder; ea
 | --- | --- | --- |
 | `ListMailItems` | `GET /api/mail/v1/mailItems` | Pending mail, newest first, 25 by default and at most 50, by an opaque keyset `page_token`: ID, subject, one-sentence brief, `needs_action`, receive time, etag and the task an older release linked. No summary. `needs_action_only=true` lists only the mail that needs action. |
 | `GetMailItem` | `GET /api/mail/v1/mailItems/{id}` | One mail, pending or not, with its full summary (at most 64 KiB; plain text a reader never interprets) and `pending`. |
+| `BatchGetMailItems` | `GET /api/mail/v1/mailItems:batchGet` | `names` (1 to 100): that mail, pending or not, without summaries; a name without a summary is left out. Mail Hero shows the brief beside each letter with it. |
+| `CountMailItems` | `GET /api/mail/v1/mailItems:count` | Of the mail received since `start_time` (at most 8 days ago): received, summarised, failed and waiting, the median time to a summary, how much became a task, and when the newest daily report was made. Counts and times only; Mailsort's overview reads it. |
 | `MarkMailConverted` | `POST /api/mail/v1/mailItems/{id}:markConverted` | `{etag, task_id}`: records the task Tasks made from a pending mail. |
 | `DismissMailItems` | `POST /api/mail/v1/mailItems:dismiss` | `{event_ids}` (1 to 200): takes pending mail out of the inbox without a task; its summary stays. A mail no longer pending, or unknown, is kept. |
 | `DeleteMailSummaries` | `POST /api/mail/v1/mailItems:deleteSummaries` | `{event_ids}` (1 to 200): deletes pending summaries; a mail no longer pending is kept. |

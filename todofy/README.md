@@ -14,7 +14,9 @@ Worker hosts `TodofyCore`, the single D1 writer and scheduler. Daily backups go 
 
 ## Use
 
-- Owner UI: the configured `TODOFY_PUBLIC_HOST`, protected by Access.
+- Owner UI: the configured `TODOFY_PUBLIC_HOST`, protected by Access. It is the 日报 tab of the 邮件 suite: `/digest` is one
+  board of 30 days' summaries, their delay and tokens beside today's report; a click on a day opens that day's own
+  charts and report.
 - Mail Hero: `POST /hooks/mail` on a configured hooks host, with its existing Bearer credential.
 - Newsletter: summary/recommendation endpoints on the hooks host, with Basic authentication; with the same
   credential, the hooks host relays its edition headlines and its reads of the owner's feedback and dated tasks to
@@ -25,7 +27,7 @@ The owner selects mail and report models separately in settings. Changes apply t
 frozen. Provider keys belong only to Model Router. The existing daily token budget keeps its physical legacy name,
 `GEMINI_DAILY_TOKEN_BUDGET`; changing models does not reset usage. Automatic summaries spend at most 80% of it each UTC
 day, so on-demand reports keep the rest; a summary reads at most the first 48 KiB of a body and says so. Mail the
-budget deferred waits behind newer mail. A link in a summary is written as its host (`[链接: host]`).
+budget deferred waits behind newer mail, and the owner UI says how many wait for the next UTC day. A link in a summary is written as its host (`[链接: host]`).
 
 Mail progresses from pending to summarizing to complete. Failed summaries expose retry/dismiss actions in the owner
 UI. Completed summaries remain until the owner deletes them; the event ledger remains for deduplication. Task

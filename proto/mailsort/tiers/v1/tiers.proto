@@ -1,0 +1,70 @@
+// The tier Mailsort gave a letter: the MailTiers Workers entrypoint, through a service binding, for Mail Hero's inbox. The
+// caller names letters it already holds by sender and time; the answer is their tiers and no letter's text. It changes
+// nothing, keeps nothing of the request and has no HTTP route. A refused call throws an Error whose message is an
+// ErrorCode's wire name.
+//
+// (-- api-linter: core::0127::http-annotation=disabled
+//     aip.dev/not-precedent: a private Workers service binding with no HTTP route. --)
+syntax = "proto3";
+
+package mailsort.tiers.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "TiersProto";
+option java_package = "science.ziyixi.mailsort.tiers.v1";
+
+// Reads tiers.
+service MailTiersService {
+  // The tiers of a page of letters. Gmail forwards a letter with its sender unchanged, so a letter is the decision on
+  // mail of the same sender that Gmail received at most ten minutes earlier; the nearest one when there are several.
+  rpc MatchTiers(MatchTiersRequest) returns (MatchTiersResponse);
+}
+
+// The letters to find.
+message MatchTiersRequest {
+  // At most 100.
+  repeated Letter letters = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 100
+  ];
+}
+
+// One letter as its reader holds it.
+message Letter {
+  // The caller's own ID, answered as it came: 1 to 100 characters.
+  string key = 1 [(google.api.field_behavior) = REQUIRED];
+  // The From address.
+  string sender = 2 [(google.api.field_behavior) = REQUIRED];
+  // When the caller received it.
+  google.protobuf.Timestamp receive_time = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The letters with a decision.
+message MatchTiersResponse {
+  // In the request's order; a letter without a decision (not sorted yet, or never in Gmail) is left out.
+  repeated TierMatch matches = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A letter's tier.
+message TierMatch {
+  // Letter.key.
+  string key = 1 [(google.api.field_behavior) = REQUIRED];
+  // The label's ID, `p1` to `p4`: the owner's correction when there is one.
+  string tier = 2 [(google.api.field_behavior) = REQUIRED];
+  // Whether the letter left the Gmail inbox for the archive.
+  bool archived = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Why MatchTiers refused a call: the thrown Error's message is the value's wire name (`invalid_input`).
+enum ErrorCode {
+  // Never thrown.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // More than 100 letters, or one without a key, a sender or a time. A retry fails the same way.
+  ERROR_CODE_INVALID_INPUT = 1;
+  // The store did not answer. Ask again later.
+  ERROR_CODE_UNAVAILABLE = 2;
+}

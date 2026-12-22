@@ -58,6 +58,8 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
       DismissMailItems: { dismissed_event_ids: [EVENT] },
       GetMailInbox: { name: 'mailInbox', pending_count: 3, carryover_count: 1 },
       PollMailReady: { cursor: '7' },
+      BatchGetMailItems: { mail_items: [ITEM] },
+      CountMailItems: { received_count: 5, summarized_count: 4 },
     };
     const { env, core } = fakes({}, (call) => mailOk(answers[String(call.args[0])]));
     const mail = client(env);
@@ -69,6 +71,9 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
     expect((await mail.dismissMailItems({ eventIds: [EVENT] })).dismissedEventIds).toEqual([EVENT]);
     expect((await mail.getMailInbox({ name: 'mailInbox' })).pendingCount).toBe(3);
     expect((await mail.pollMailReady({ baseline: true })).cursor).toBe('7');
+    expect((await mail.batchGetMailItems({ names: [ITEM.name] })).mailItems.map((item) => item.id)).toEqual([EVENT]);
+    const start = { seconds: BigInt(Date.UTC(2026, 11, 1) / 1000) };
+    expect((await mail.countMailItems({ startTime: start })).summarizedCount).toBe(4);
     expect(
       core.map((call) => [call.instance, call.method, call.args[0], JSON.parse(String(call.args[1])) as unknown]),
     ).toEqual([
@@ -79,6 +84,8 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
       ['inbox-v1', 'mail', 'DismissMailItems', { event_ids: [EVENT] }],
       ['inbox-v1', 'mail', 'GetMailInbox', { name: 'mailInbox' }],
       ['inbox-v1', 'mail', 'PollMailReady', { baseline: true }],
+      ['inbox-v1', 'mail', 'BatchGetMailItems', { names: [ITEM.name] }],
+      ['inbox-v1', 'mail', 'CountMailItems', { start_time: '2026-12-01T00:00:00Z' }],
     ]);
   });
 

@@ -37,6 +37,7 @@ export function overview(patch: Partial<ServiceStatus> = {}): ServiceStatus {
       used_tokens: 181_233,
       call_count: 41,
       models: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite'],
+      summary_token_limit: 2_400_000,
     },
     todoist: { window_seconds: 900, window_call_count: 3, window_call_limit: 1000 },
     ...patch,

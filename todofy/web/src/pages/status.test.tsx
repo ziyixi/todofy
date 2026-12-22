@@ -9,23 +9,52 @@ import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { apiError, mockApi, renderApp } from '../test/harness';
 
 describe('digest page', () => {
-  it('shows the stored reports and their raw JSON', async () => {
-    mockApi({
-      'GET /api/v1/latestReports': {
-        name: 'latestReports',
-        summary: summaryReport(),
-        recommendations: [recommendationReport()],
-      },
-    });
+  const stored = {
+    'GET /api/v1/latestReports': {
+      name: 'latestReports',
+      summary: summaryReport(),
+      recommendations: [recommendationReport()],
+    },
+  };
+
+  it('shows the mail, the report and the tasks on one board', async () => {
+    mockApi(stored);
     renderApp('/digest');
-    const summary = await screen.findByRole('region', { name: '每日摘要' });
-    expect(summary).toHaveTextContent('今天有 3 封账单提醒。');
-    expect(summary).toHaveTextContent('正常');
-    const recommendation = screen.getByRole('region', { name: '推荐任务 · 前 10 项' });
-    expect(within(recommendation).getAllByRole('listitem')).toHaveLength(2);
-    expect(within(recommendation).getByText('newsletter 收到的原始 JSON')).toBeInTheDocument();
+    const report = await screen.findByRole('region', { name: '今天的日报' });
+    expect(report).toHaveTextContent('今天有 3 封账单提醒。');
+    expect(report).toHaveTextContent('正常');
+    const tasks = screen.getByRole('region', { name: '推荐先做的' });
+    expect(
+      within(tasks)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['1缴纳季度税', '2续订域名']);
+    expect(within(screen.getByRole('list', { name: '一封信走进日报的步骤' })).getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.getByRole('region', { name: '写一份摘要要多久' })).toHaveTextContent('18 秒');
+  });
+
+  it('opens the whole report and its raw JSON in one window', async () => {
+    const user = userEvent.setup();
+    mockApi(stored);
+    renderApp('/digest');
+    await user.click(await screen.findByRole('button', { name: '看全文' }));
+    const summary = screen.getByRole('dialog', { name: '今天的日报' });
     // The raw JSON is the wire JSON the newsletter gets, not the client's message.
     expect(JSON.parse(within(summary).getByText(/"computed_at"/).textContent ?? '')).toEqual(summaryReport());
+    // Making it again takes the window's place: windows never stack.
+    await user.click(within(summary).getByRole('button', { name: '重新生成摘要' }));
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: '重新生成每日摘要' })).toBeInTheDocument();
+  });
+
+  it('opens the reasons of the recommended tasks', async () => {
+    const user = userEvent.setup();
+    mockApi(stored);
+    renderApp('/digest');
+    await user.click(await screen.findByRole('button', { name: '看理由' }));
+    const tasks = screen.getByRole('dialog', { name: '推荐任务 · 前 10 项' });
+    expect(tasks).toHaveTextContent('10 月 15 日截止');
+    expect(within(tasks).getByText('newsletter 收到的原始 JSON')).toBeInTheDocument();
   });
 
   it('recomputes a recommendation with the chosen top and shows a rate limit', async () => {
@@ -35,8 +64,8 @@ describe('digest page', () => {
       'POST /api/v1/latestReports:recompute': apiError(429, 'RATE_LIMITED', 'req-429'),
     });
     renderApp('/digest');
-    expect(await screen.findByText('还没有日报')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '重新生成推荐' }));
+    expect(await screen.findByText(/还没有日报/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '现在生成推荐' }));
     const dialog = screen.getByRole('dialog', { name: '重新生成推荐任务' });
     await chooseOption(user, within(dialog).getByLabelText('推荐数量'), '前 3 项');
     await user.click(within(dialog).getByRole('button', { name: '重新生成' }));
@@ -58,7 +87,7 @@ describe('digest page', () => {
       'POST /api/v1/latestReports:recompute': () => replies.shift()!,
     });
     renderApp('/digest');
-    await user.click(await screen.findByRole('button', { name: '重新生成摘要' }));
+    await user.click(await screen.findByRole('button', { name: '现在生成日报' }));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('newsletter 下次读取的就是新结果');
     for (const code of ['NETWORK_ERROR', 'UNAVAILABLE', 'RATE_LIMITED']) {
@@ -79,7 +108,7 @@ describe('digest page', () => {
     const user = userEvent.setup();
     mockApi({ 'GET /api/v1/latestReports': { name: 'latestReports' } });
     renderApp('/digest');
-    await user.click(await screen.findByRole('button', { name: '重新生成推荐' }));
+    await user.click(await screen.findByRole('button', { name: '现在生成推荐' }));
     const dialog = screen.getByRole('dialog', { name: '重新生成推荐任务' });
     await chooseOption(user, within(dialog).getByLabelText('推荐数量'), '前 3 项');
     expect(dialog).toHaveTextContent('不会读到这一份');
@@ -94,7 +123,7 @@ describe('digest page', () => {
       'POST /api/v1/latestReports:recompute': { summary: summaryReport() },
     });
     renderApp('/digest');
-    await user.click(await screen.findByRole('button', { name: '重新生成摘要' }));
+    await user.click(await screen.findByRole('button', { name: '现在生成日报' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '重新生成' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const post = calls.find((call) => call.method === 'POST');
@@ -115,6 +144,16 @@ describe('budget and health pages', () => {
     );
     expect(gemini).toHaveTextContent('gemini-3.8-flash');
     expect(screen.queryByRole('region', { name: 'Todoist' })).not.toBeInTheDocument();
+  });
+
+  it('marks the budget once summaries wait for the next day, though the reports’ share is left', async () => {
+    const gemini = { ...overview().gemini, used_tokens: 2_391_000, held_summary_count: 135 };
+    mockApi({ 'GET /api/v1/serviceStatus': overview({ gemini }) });
+    renderApp('/budget');
+    const usage = await screen.findByRole('region', { name: '模型用量' });
+    expect(within(usage).getByRole('meter', { name: '今日 token' })).toHaveClass('tone-danger');
+    expect(usage).toHaveTextContent('摘要最多用到2,400,000，其余留给日报');
+    expect(usage).toHaveTextContent('推迟到次日的摘要135 封');
   });
 
   it('shows the email and report fallback orders independently', async () => {
