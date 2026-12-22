@@ -7,8 +7,9 @@
  * with the next change the page sends, after KEEP_MS, with the next release (another build may read other fields), and as
  * soon as the service refuses a read: the login has run out, the owner signed out, or it is somebody else's.
  *
- * Until that first refusal, a page may show what is kept to whoever opens it. So an app keeps only what may be seen so:
- * never a mail, money, a task, or what the owner read or watches (`never`, or askingAlways of quick.ts).
+ * Until that first refusal, a page may show what is kept to whoever opens it. So an app names the few reads that may be
+ * seen so (`only`), and any other is asked for each time: a new read is not kept until somebody has thought about it.
+ * Never a mail, money, a task, what the owner wrote, read or watches.
  */
 import { loginAddress } from './index.ts';
 
@@ -20,8 +21,8 @@ interface Call {
 type Send<C extends Call> = (call: C) => Promise<Response>;
 
 export interface KeepOptions {
-  /** Addresses whose answers are never kept: a mail's own text, the state of a login. */
-  readonly never?: readonly RegExp[];
+  /** The addresses whose answers are kept, without their query: states, counts and public text. */
+  readonly only: readonly RegExp[];
 }
 
 /** The cache the answers are in, whose name is not one of the service worker's (worker.ts PREFIX). */
@@ -36,6 +37,10 @@ export const KEEP_LENGTH = 4_000_000;
 /** How long after telling the page to read again its reads are given what just came. */
 const HAND_OVER_MS = 1_000;
 const JUST_CAME_MS = 5_000;
+/** Reads that differ only in their times belong together within this; later ones are the page's clock moving on. */
+const TOGETHER_MS = 2_000;
+/** How long a page may still be carrying out what its address asked for. */
+const OPENING_MS = 30_000;
 /** How soon after one login the page may go to the next by itself. */
 export const LOGIN_AGAIN_MS = 60_000;
 /** How long a read waits for the login to load the page again. */
@@ -74,13 +79,19 @@ function buildOfPage(): string {
  * last 24 hours are the last 24 hours tomorrow too. A whole or half hour is where a day begins, and stays as it is.
  */
 export function keyOf(url: string, now: number): string {
+  return named(url, (time) => {
+    if (/:[03]0:00(?:\.0+)?Z$/.test(time)) return time;
+    return `now${String(Math.round((Date.parse(time) - now) / 60_000))}`;
+  });
+}
+
+/** An address with another name for each time in its query. */
+function named(url: string, nameOf: (time: string) => string): string {
   const [path = '', query] = url.split('?', 2);
   if (query === undefined) return path;
   const parameters = new URLSearchParams(query);
-  for (const [name, value] of [...parameters]) {
-    if (!/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(value) || /:[03]0:00(?:\.0+)?Z$/.test(value)) continue;
-    parameters.set(name, `now${String(Math.round((Date.parse(value) - now) / 60_000))}`);
-  }
+  for (const [name, value] of [...parameters])
+    if (/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(value)) parameters.set(name, nameOf(value));
   return `${path}?${parameters.toString()}`;
 }
 
@@ -94,18 +105,27 @@ async function loginRanOut(url: string): Promise<boolean> {
   }
 }
 
-/** Whether loading the page again would cost the owner something: typed words, or an open window. */
-function atWork(typed: boolean): boolean {
-  return typed || document.visibilityState !== 'visible' || document.querySelector('dialog[open]') !== null;
+/** Whether a window is open over the page: a dialog, a menu, or a panel an app draws itself. */
+export function windowOpen(): boolean {
+  const drawn = ['dialog', 'alertdialog'].map((role) => `[role="${role}"]:not(dialog, [popover], [hidden])`);
+  return document.querySelector(['dialog[open]', ':popover-open', ...drawn].join()) !== null;
 }
 
 export class Answers {
-  /** The page reads again; `whole`: only once nothing is under way, for a page that draws itself anew. */
-  onFresh: () => void = () => undefined;
+  /**
+   * The page reads again, `failed` when a read that it answered with a kept copy failed: that copy must not stand as if
+   * it were current. `whole`: only once nothing is under way, for a page that draws itself anew.
+   */
+  onFresh: (failed: boolean) => void = () => undefined;
   whole = false;
   leave: (address: string) => void = (address) => location.assign(address);
+  /** The owner has clicked, typed or scrolled. */
+  touched = false;
 
+  private readonly opened = { address: globalThis.location?.href ?? '', at: Date.now() };
   private readonly asked = new Set<string>();
+  /** When an address was first asked for, whatever the times in its query. */
+  private readonly askedAt = new Map<string, number>();
   private readonly coming = new Map<string, Promise<Response>>();
   private readonly came = new Map<string, { readonly at: number; readonly answer: Response }>();
   /** This page's own last read was refused for want of a login. */
@@ -113,6 +133,7 @@ export class Answers {
   /** Goes up with every change: what was asked before it says nothing of what is true after it. */
   private changes = 0;
   private different = false;
+  private failed = false;
   private handing = 0;
   private telling: ReturnType<typeof setTimeout> | undefined;
   private typed = false;
@@ -122,6 +143,8 @@ export class Answers {
     // Read by a test without a page.
     if (typeof document === 'undefined') return;
     document.addEventListener('input', () => (this.typed = true), { capture: true, passive: true });
+    for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove', 'input'])
+      window.addEventListener(type, () => (this.touched = true), { capture: true, passive: true });
     // Refused while nobody looked.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && this.refused) this.login();
@@ -129,22 +152,40 @@ export class Answers {
   }
 
   /** `send`, with the kept answers in front of it. */
-  keeping<C extends Call>(send: Send<C>, { never = [] }: KeepOptions = {}): Send<C> {
+  keeping<C extends Call>(send: Send<C>, { only }: KeepOptions): Send<C> {
     return (call) => {
       if (call.httpMethod !== 'GET') return this.change(() => send(call));
       const ask = (): Promise<Response> => this.withLogin(call.url, () => send(call));
-      return never.some((pattern) => pattern.test(call.url)) ? ask() : this.read(keyOf(call.url, Date.now()), ask);
+      const [path = ''] = call.url.split('?', 1);
+      return only.some((pattern) => pattern.test(path)) ? this.read(call.url, ask) : ask();
     };
   }
 
-  private async read(key: string, ask: () => Promise<Response>): Promise<Response> {
+  /** Where the page is to be loaded again. An app may have taken a wish it carries out once from its address by then. */
+  address(): string {
+    const opening = !this.touched && Date.now() - this.opened.at < OPENING_MS;
+    return loginAddress(opening ? this.opened.address : location.href);
+  }
+
+  /** Whether an answer may still be the first of its address: not for a time that has moved on since the page opened. */
+  private isFirst(url: string, key: string): boolean {
+    const now = Date.now();
+    const timeless = named(url, () => 'time');
+    const since = this.askedAt.get(timeless) ?? now;
+    this.askedAt.set(timeless, since);
+    const first = !this.asked.has(key) && this.changes === 0 && now - since < TOGETHER_MS;
+    this.asked.add(key);
+    return first;
+  }
+
+  private async read(url: string, ask: () => Promise<Response>): Promise<Response> {
+    const key = keyOf(url, Date.now());
     const last = this.came.get(key);
     const now = Date.now();
     if (last !== undefined && now < this.handing && now - last.at < JUST_CAME_MS) return last.answer.clone();
     const underWay = this.coming.get(key);
     if (underWay !== undefined) return (await underWay).clone();
-    const first = !this.asked.has(key) && this.changes === 0;
-    this.asked.add(key);
+    const first = this.isFirst(url, key);
     const coming = this.ask(key, ask);
     if (!first) return (await coming).clone();
     // The service is asked while the copy is looked up, and may be the faster one.
@@ -158,7 +199,10 @@ export class Answers {
     const { changes } = this;
     const coming = ask().then((answer) => {
       if (answer.ok && changes === this.changes) {
-        this.came.set(key, { at: Date.now(), answer: answer.clone() });
+        const just = { at: Date.now(), answer: answer.clone() };
+        this.came.set(key, just);
+        // A long answer is not to stay in memory for as long as the page is open.
+        setTimeout(() => this.came.get(key) === just && this.came.delete(key), JUST_CAME_MS);
         void this.keep(key, answer.clone()).catch(() => undefined);
       }
       return answer;
@@ -174,12 +218,13 @@ export class Answers {
 
   /** Has the page read again when what came is not what it shows. A failure counts: the page then asks, and says so. */
   private async compare(shown: string, coming: Promise<Response>): Promise<void> {
-    const same = await coming.then(
-      async (answer) => answer.ok && (await answer.clone().text()) === shown,
-      () => false,
+    const came = await coming.then(
+      (answer) => (answer.ok ? answer.clone().text() : undefined),
+      () => undefined,
     );
-    if (same) return;
+    if (came === shown) return;
     this.different = true;
+    this.failed ||= came === undefined;
     this.tell();
   }
 
@@ -188,9 +233,10 @@ export class Answers {
     clearTimeout(this.telling);
     // Answers come in groups.
     this.telling = setTimeout(() => {
-      this.different = false;
+      const { failed } = this;
+      this.different = this.failed = false;
       this.handing = Date.now() + HAND_OVER_MS;
-      this.onFresh();
+      this.onFresh(failed);
     }, 30);
   }
 
@@ -274,14 +320,20 @@ export class Answers {
     return answer;
   }
 
+  /** Whether loading the page or its content anew would cost the owner something: typed words, or an open window. */
+  atWork(): boolean {
+    // A window that the address opened, and nobody has touched, comes back with the address.
+    return this.typed || (this.touched && windowOpen());
+  }
+
   /** False when the page stays: it was at the login just now, or the owner is at work on it. */
   private login(): boolean {
-    if (atWork(this.typed)) return false;
+    if (document.visibilityState !== 'visible' || this.atWork()) return false;
     // Reads that fail together leave together.
     if (Date.now() - noted(ASKED) < LOGIN_AGAIN_MS) return this.leaving;
     note(ASKED, Date.now());
     this.leaving = true;
-    this.leave(loginAddress());
+    this.leave(this.address());
     return true;
   }
 }

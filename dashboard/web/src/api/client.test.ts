@@ -40,6 +40,29 @@ describe('api client', () => {
     }
   });
 
+  it('leaves states and counts on the device, and nothing that tells of the owner', async () => {
+    const kept: string[] = [];
+    const cache = { put: (key: string) => Promise.resolve(void kept.push(key)) };
+    vi.stubGlobal('caches', {
+      open: () => Promise.resolve(cache),
+      match: () => Promise.resolve(undefined),
+      delete: () => Promise.resolve(true),
+    });
+    installFetch(() => json(scenario.home));
+    const asked = [
+      api.home(),
+      api.agreementsView(),
+      api.schedulesView(),
+      api.opsInbox(),
+      api.opsItem(GEMINI_ITEM.name),
+      api.jobOverview(),
+      api.platformOpsKey(),
+      api.appRecord('mail-hero'),
+    ];
+    await Promise.allSettled(asked);
+    await vi.waitFor(() => expect(kept).toEqual([PATHS.home]));
+  });
+
   it('sends same-origin JSON mutations directly with the request_id', async () => {
     const calls = installFetch(() => json({ guard: scenario.ops.guard }));
     expect(await api.setGuard('shed', 'mail-hero', undefined, REQUEST_ID)).toEqual({ guard: scenario.ops.guard });

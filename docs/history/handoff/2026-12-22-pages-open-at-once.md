@@ -15,12 +15,13 @@ release, and then the page's own requests (250–1000 ms).
 - **Pages open from the device.** `packages/offline-shell` has a second way of use, `waits: false`: the page and its
   files are kept by a service worker, and a visit starts without the network. Fourteen apps use it; Books and Piano keep
   the first way, which waits before it takes a new version ([README](../../../packages/offline-shell/README.md)).
-- **Pages of states, counts and public text show their last answers first:** Home, Fleet, Links, model usage, Storage,
-  the Newsletter console. `keeping` wraps the transport: a read is answered with what the page showed last and asked
-  again behind it, and the page changes only when the new answer differs. A mutation drops what is kept.
-- **Mail, money, tasks, browsing and watched pages keep no answer** (`askingAlways`), only the page and its files. A
-  kept answer shows before the service has checked the login, so after a sign-out elsewhere, or on a borrowed computer,
-  somebody else could see it for a moment.
+- **Pages of states, counts and public text show their last answers first:** Home, Fleet, model usage, Storage, the
+  Newsletter console. `keeping` wraps the transport: a read that the app names in `only` is answered with what the page
+  showed last and asked again behind it, and the page changes only when the new answer differs. A read that is not named
+  is never kept. A mutation drops what is kept, and a failed read does not leave it standing as if it were current.
+- **Mail, money, tasks, browsing, private links and watched pages keep no answer** (`askingAlways`), only the page and
+  its files. A kept answer shows before the service has checked the login, so after a sign-out elsewhere, or on a
+  borrowed computer, somebody else could see it for a moment.
 - **Login stays as it was.** Every read still passes Access and the Worker's own check. What is kept is in this
   browser's cache of this one site, for a week at most and never past the next release, and is deleted as soon as the
   service refuses a read.
@@ -33,6 +34,9 @@ release, and then the page's own requests (250–1000 ms).
 - The certificates of Access are not shared between apps through the edge cache: a shared, writable anchor of trust would
   loosen the login for about 290 ms on a cold isolate.
 - Sessions of Access keep their length. A longer one would remove the daily 1.6 s per app and is the owner's to choose.
+
+- What may be kept is a list of what is allowed, not of what is not. A review before the merge found that a list of
+  exceptions had missed answers that also hold mail and tasks.
 
 ## Evidence
 

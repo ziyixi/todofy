@@ -24,7 +24,10 @@ const COPY: ErrorCopy = {
 };
 
 /** The console opens with the overview it showed last. */
-export const api = withApiErrors(createHttpClient(StorageUiService, keeping(sameOriginSend())), COPY);
+export const api = withApiErrors(
+  createHttpClient(StorageUiService, keeping(sameOriginSend(), { only: [/\/overview$/, /\/days$/] })),
+  COPY,
+);
 
 /** Whether a failure is one the owner should read, not a mistake of the page. */
 export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError;

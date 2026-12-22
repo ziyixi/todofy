@@ -3,11 +3,12 @@
  * window whose address says what it shows (`#app/tasks-copies`), so a link opens it and closing it goes back to its page.
  * One read of the overview fills everything; only an app's window reads more (its last 90 days).
  */
-import { openDetail, clock, type DetailWindow } from '@ziyixi/ui-charts';
+import { openDetail, type DetailWindow } from '@ziyixi/ui-charts';
 import { el, emptyState, kitButton, toast, toastRegion } from '@ziyixi/ui-dom';
 import { mountSuiteBar, pageApps } from '@ziyixi/ui-shell';
 import type { Overview } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { api, errorMessage } from './api.ts';
+import { asOf, ms } from './format.ts';
 import { historyOf, modelOf, type DayRecord } from './model.ts';
 import { appName } from './names.ts';
 import type { Detail, Page } from './page.ts';
@@ -100,11 +101,13 @@ function oneWindow(): OneWindow {
   };
 }
 
+type Redraw = (failed: boolean) => Promise<void>;
+
 /**
  * Mounts the console into `root`; resolves when the first page is drawn. `mounted` gets what reads and draws it again,
- * for when it opened with a kept answer and another one came.
+ * for when it opened with a kept answer and another one came. After a failure it draws nothing that was kept.
  */
-export function mountApp(root: HTMLElement, mounted?: (redraw: () => Promise<void>) => void): Promise<void> {
+export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void): Promise<void> {
   const main = el('main', {});
   const go = (path: string) => {
     window.location.hash = path.replace(/^\/?#/, '');
@@ -204,12 +207,17 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: () => Promise<voi
     overview = await api.getOverview({ name: 'overview' });
     longDays = new Map();
     page = pageOf(overview);
-    updated.textContent = `更新于 ${clock(Date.now())}`;
+    updated.textContent = `更新于 ${asOf(ms(overview.generateTime), Date.now())}`;
     paint();
   }
 
-  async function reload(): Promise<void> {
+  async function reload(failed = false): Promise<void> {
     refresh.disabled = true;
+    if (failed) {
+      overview = null;
+      page = null;
+      updated.textContent = '';
+    }
     try {
       await load();
     } catch (error) {

@@ -4,4 +4,7 @@ import { keeping } from '@ziyixi/offline-shell/quick';
 const send = (call: HttpCall): Promise<Response> =>
   fetch(call.url, { method: call.httpMethod, body: call.body, credentials: 'same-origin', redirect: 'error' });
 /** The page opens with the answers it showed last. */
-export const client = createHttpClient(FleetUiService, keeping(send));
+export const client = createHttpClient(
+  FleetUiService,
+  keeping(send, { only: [/\/(?:fleetStatus|nodes|runs)$/, /\/nodes\/[^/]+$/] }),
+);

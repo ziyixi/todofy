@@ -24,4 +24,4 @@ createRoot(root).render(
   </StrictMode>,
 );
 // What it showed last stands until what came since is there.
-startQuick({ refresh: () => void client.invalidateQueries() });
+startQuick({ queries: client });

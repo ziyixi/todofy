@@ -7,7 +7,7 @@ import type { ErrorReason } from '@ziyixi/proto/links/ui/v1/errors_pb';
 import { LinkSchema, type Link } from '@ziyixi/proto/links/ui/v1/link_pb';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import { readDetail, type Status } from '@ziyixi/proto/rpc-status';
-import { keeping } from '@ziyixi/offline-shell/quick';
+import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { ApiError, sameOriginSend, withApiErrors, type ErrorCopy } from '@ziyixi/owner-client';
 
 export { ApiError, errorMessage, newRequestId, withRetry } from '@ziyixi/owner-client';
@@ -32,8 +32,8 @@ export function conflictLink(error: unknown): Link | null {
   return error instanceof ApiError ? (error as ApiError<Link>).detail : null;
 }
 
-/** LinksUiService: `api.getLink({ name: 'links/gh' })` resolves to a Link. The launcher opens with the list it showed last. */
-export const api = withApiErrors(createHttpClient(LinksUiService, keeping(sameOriginSend())), COPY);
+/** LinksUiService: `api.getLink({ name: 'links/gh' })` resolves to a Link. A link is private: the list is never kept here. */
+export const api = withApiErrors(createHttpClient(LinksUiService, askingAlways(sameOriginSend())), COPY);
 
 /** Every link, page by page (at most LINKS_MAX in all). */
 export async function listAll(showDeleted: boolean): Promise<Link[]> {

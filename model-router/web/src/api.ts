@@ -102,8 +102,8 @@ export async function send(call: HttpCall): Promise<Response> {
   });
 }
 
-/** The pages open with the lists and sums they showed last; one request's own record is always asked. */
-const keptSend = keeping(send, { never: [/\/requests\/[^/?]/] });
+/** The pages open with the lists and sums they showed last. One request's own record is always asked. */
+const keptSend = keeping(send, { only: [/\/(?:models|requests|usage|usage\/detail)$/] });
 const model = createHttpClient(ModelService, keptSend);
 const owner = createHttpClient(ConsoleService, keptSend);
 

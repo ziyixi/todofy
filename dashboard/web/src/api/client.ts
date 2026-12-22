@@ -235,8 +235,10 @@ async function send(call: HttpCall): Promise<Response> {
   return response;
 }
 
-/** The page opens with the views it showed last; whether a passkey is set up and the signing key are always asked. */
-const keptSend = keeping(send, { never: [/\/(?:passkeyStatus|platformOpsKey)$/] });
+/** States and counts, which the page opens with as it showed them last. Items, agreements and requests are always asked. */
+const FIRST_SCREEN =
+  /\/(?:registry|(?:home|ops|cloudflare|flows|releases)View|(?:system|backup)Overview|backupStatus|releaseHistory|usageHistory)$/;
+const keptSend = keeping(send, { only: [FIRST_SCREEN] });
 const client = createHttpClient(DashboardUiService, keptSend);
 const backupClient = createHttpClient(BackupService, keptSend);
 

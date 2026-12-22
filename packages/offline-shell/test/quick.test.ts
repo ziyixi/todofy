@@ -6,7 +6,7 @@ import type { OfflineOptions } from '../src/index.ts';
 import type { askingAlways as AskingAlways, startQuick as StartQuick } from '../src/quick.ts';
 
 /** What startQuick was given to hold on to: the page's answers and the options of its shell. */
-const page = vi.hoisted<{ answers?: unknown; shell?: unknown }>(() => ({}));
+const page = vi.hoisted<{ answers?: unknown; shell?: unknown; atWork?: boolean }>(() => ({}));
 const { keeping, renewLogin, tidy } = vi.hoisted(() => ({
   keeping: vi.fn(() => 'kept'),
   renewLogin: vi.fn(() => Promise.resolve()),
@@ -14,6 +14,7 @@ const { keeping, renewLogin, tidy } = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/answers.ts', () => ({
+  windowOpen: () => document.querySelector('[role="dialog"]') !== null,
   Answers: class {
     onFresh = (): void => undefined;
     whole = false;
@@ -21,13 +22,15 @@ vi.mock('../src/answers.ts', () => ({
     keeping = keeping;
     renewLogin = renewLogin;
     tidy = tidy;
+    touched = false;
+    atWork = (): boolean => page.atWork === true;
+    address = (): string => 'https://app.example/?login=1';
     constructor() {
       page.answers = this;
     }
   },
 }));
 vi.mock('../src/index.ts', () => ({
-  loginAddress: () => 'https://app.example/?login=1',
   startOffline: (options: unknown) => {
     page.shell = options;
   },
@@ -51,17 +54,26 @@ afterEach(() => {
   vi.restoreAllMocks();
   sessionStorage.clear();
   document.body.replaceChildren();
+  delete page.atWork;
   Reflect.deleteProperty(document, 'startViewTransition');
 });
 
 describe('a page whose answers were not the last ones', () => {
-  it('reads again', () => {
-    const refresh = vi.fn();
-    startQuick({ refresh, base: '/_/' });
+  it('reads again, and from nothing once a read has failed', () => {
+    const queries = { invalidateQueries: vi.fn(), resetQueries: vi.fn() };
+    startQuick({ queries, base: '/_/' });
     expect(shell().base).toBe('/_/');
     expect(answers().whole).toBe(false);
-    answers().onFresh();
-    expect(refresh).toHaveBeenCalledOnce();
+    answers().onFresh(false);
+    expect(queries.invalidateQueries).toHaveBeenCalledOnce();
+    expect(queries.resetQueries).not.toHaveBeenCalled();
+    answers().onFresh(true);
+    expect(queries.resetQueries).toHaveBeenCalledOnce();
+    // What the owner is typing would go with the content.
+    page.atWork = true;
+    answers().onFresh(true);
+    expect(queries.resetQueries).toHaveBeenCalledOnce();
+    expect(queries.invalidateQueries).toHaveBeenCalledTimes(2);
   });
 
   it('is drawn anew once the owner has put down the field they are in, where they had scrolled to', async () => {
@@ -71,13 +83,14 @@ describe('a page whose answers were not the last ones', () => {
     const field = document.createElement('input');
     document.body.append(field);
     field.focus();
-    answers().onFresh();
-    answers().onFresh();
+    answers().onFresh(true);
+    answers().onFresh(false);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(redraw).not.toHaveBeenCalled();
     field.blur();
     await vi.advanceTimersByTimeAsync(500);
-    expect(redraw).toHaveBeenCalledOnce();
+    // A failure in between is not forgotten.
+    expect(redraw).toHaveBeenCalledExactlyOnceWith(true);
     expect(scrollTo).toHaveBeenCalledWith(window.scrollX, window.scrollY);
   });
 
@@ -93,7 +106,7 @@ describe('a page whose answers were not the last ones', () => {
       }),
     });
     startQuick({ redraw: () => Promise.resolve(void drawn.push('drawn')) });
-    answers().onFresh();
+    answers().onFresh(false);
     await vi.advanceTimersByTimeAsync(0);
     expect(drawn).toEqual(['drawn', 'shown']);
   });
@@ -119,7 +132,7 @@ describe('a new release', () => {
 
   it('waits for the next open once the owner has touched it', () => {
     startQuick();
-    window.dispatchEvent(new Event('pointerdown'));
+    answers().touched = true;
     shell().onUpdate?.();
     expect(answers().leave).not.toHaveBeenCalled();
   });
@@ -137,9 +150,7 @@ describe('a new release', () => {
 it('keeps nothing of an app whose answers are the owner’s own', () => {
   const send = (): Promise<Response> => Promise.resolve(new Response());
   expect(askingAlways(send)).toBe('kept');
-  const [asked, { never }] = keeping.mock.calls[0] as unknown as [unknown, { never: RegExp[] }];
-  expect(asked).toBe(send);
-  for (const path of ['/api/v1/mail', '/', '']) expect(never.some((pattern) => pattern.test(path))).toBe(true);
+  expect(keeping).toHaveBeenCalledExactlyOnceWith(send, { only: [] });
 });
 
 it('tidies up what is kept when the page has long been there', () => {

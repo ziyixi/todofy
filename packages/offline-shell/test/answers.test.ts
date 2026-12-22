@@ -64,7 +64,7 @@ function load() {
   const onFresh = vi.fn();
   answers.onFresh = onFresh;
   answers.leave = (address) => left.push(address);
-  const through = answers.keeping(send, { never: [/\/secret$/] });
+  const through = answers.keeping(send, { only: [/\/(?:notes(?:\/7)?|people|long|unknown|first|note-\d+)$/] });
   const read = (url = NOTES): Promise<string> => through(get(url)).then((answer) => answer.text());
   return { answers, left, onFresh, through, read };
 }
@@ -97,6 +97,9 @@ beforeEach(() => {
   script('app-1');
 });
 
+/** The owner does something on the page. */
+const touch = (): boolean => window.dispatchEvent(new Event('pointerdown'));
+
 afterEach(async () => {
   // What is still under way belongs to this test.
   await settle();
@@ -119,7 +122,7 @@ describe('the first read of a page load', () => {
     expect(asked).toEqual([NOTES, NOTES]);
     expect(page.onFresh).not.toHaveBeenCalled();
     await release();
-    expect(page.onFresh).toHaveBeenCalledOnce();
+    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(false);
     // The page reads again, and the service is not asked a third time.
     expect(await page.read()).toBe('new');
     expect(asked).toHaveLength(2);
@@ -146,8 +149,23 @@ describe('the first read of a page load', () => {
     const page = load();
     expect(await page.read()).toBe('old');
     await settle();
-    expect(page.onFresh).toHaveBeenCalledOnce();
+    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(true);
     expect((await page.through(get(NOTES))).status).toBe(500);
+  });
+
+  it('is not one for a time that has moved on since the page opened', async () => {
+    const since = (at: number): string => `${NOTES}?since=${encodeURIComponent(new Date(at).toISOString())}`;
+    // Yesterday the page was open for a while: both distances from now are kept.
+    const yesterday = load();
+    await yesterday.read(since(NOW - 3_600_001));
+    await yesterday.read(since(NOW - 3_900_001));
+    await settle();
+    expect(kept.names()).toHaveLength(2);
+    service.set(NOTES, 'new');
+    const page = load();
+    expect(await page.read(since(NOW - 3_600_001))).toBe('old');
+    await settle(5_000);
+    expect(await page.read(since(NOW - 3_900_001))).toBe('new');
   });
 
   it('is asked once for two readers', async () => {
@@ -194,13 +212,17 @@ describe('what is kept', () => {
     expect(keyOf(since('2026-12-22T08:00:00Z'), NOW)).not.toBe(keyOf(since('2026-12-21T08:00:00Z'), NOW));
   });
 
-  it('is not what the app leaves out, a refusal or a very long answer', async () => {
+  it('is only what the app names, and neither a refusal nor a very long answer', async () => {
     const page = load();
     service.set('/api/v1/secret', 'key');
     service.set('/api/v1/long', 'x'.repeat(KEEP_LENGTH + 1));
-    for (const url of ['/api/v1/secret', '/api/v1/long', '/api/v1/unknown']) await page.read(url);
+    // A name in the query is not the address.
+    for (const url of ['/api/v1/secret', '/api/v1/secret?of=/notes', '/api/v1/long', '/api/v1/unknown'])
+      await page.read(url);
     await settle();
     expect(kept.names()).toEqual([]);
+    expect(await load().read('/api/v1/secret')).toBe('key');
+    expect(asked).toHaveLength(5);
   });
 
   it('goes with every change, and what was asked before the change is not kept', async () => {
@@ -325,6 +347,50 @@ describe('a login that has run out', () => {
     service.set(NOTES, 'new');
     expect(await load().read()).toBe('new');
   });
+
+  it('comes back to the address the page was opened with, while the page is still at what it asked for', () => {
+    const opened = (): ReturnType<typeof load> => {
+      history.replaceState(null, '', '/new#u=https://example.com/');
+      const page = load();
+      // The app takes the wish it carries out once.
+      history.replaceState(null, '', '/new');
+      return page;
+    };
+    expect(opened().answers.address()).toBe(`${location.origin}/new?login=1#u=https://example.com/`);
+    const touched = opened();
+    touch();
+    expect(touched.answers.address()).toBe(`${location.origin}/new?login=1`);
+    const long = opened();
+    vi.setSystemTime(NOW + 30_000);
+    expect(long.answers.address()).toBe(`${location.origin}/new?login=1`);
+  });
+
+  it.each([
+    ['dialog', 'open', ''],
+    ['div', 'role', 'dialog'],
+    ['div', 'role', 'alertdialog'],
+  ])(
+    'is not renewed over a window that the owner opened, but over one that the address opened: %s %s=%s',
+    async (tag, name, value) => {
+      service.set(NOTES, 401);
+      // jsdom knows no popovers.
+      const all = document.querySelector.bind(document);
+      vi.spyOn(document, 'querySelector').mockImplementation((asked: string) =>
+        all(asked.replace(':popover-open,', '')),
+      );
+      const opened = document.createElement(tag);
+      opened.setAttribute(name, value);
+      document.body.append(opened);
+      const page = load();
+      touch();
+      expect((await page.through(get(NOTES))).status).toBe(401);
+      expect(page.left).toEqual([]);
+      const untouched = load();
+      void untouched.read();
+      await settle();
+      expect(untouched.left).toHaveLength(1);
+    },
+  );
 
   it('is found by a page that reads nothing by itself', async () => {
     const page = load();

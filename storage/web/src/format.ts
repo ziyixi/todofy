@@ -39,12 +39,16 @@ export const percent = (fraction: number): string => {
 /** Milliseconds of a wire time; 0 when it is absent. */
 export const ms = (time: Timestamp | undefined): number => (time === undefined ? 0 : timestampMs(time));
 
+const isToday = (time: number, now: number): boolean => new Date(time).toDateString() === new Date(now).toDateString();
+
 /** 今天 12:30, or 12/21 12:30; — for no time. */
 export function when(time: number, now: number): string {
   if (time === 0) return '—';
-  const today = new Date(time).toDateString() === new Date(now).toDateString();
-  return `${today ? '今天' : monthDay(time)} ${clock(time)}`;
+  return `${isToday(time, now) ? '今天' : monthDay(time)} ${clock(time)}`;
 }
+
+/** 12:30 today, else as above: how old what the page shows is. */
+export const asOf = (time: number, now: number): string => (isToday(time, now) ? clock(time) : when(time, now));
 
 export function ago(time: number, now: number): string {
   const minutes = Math.round((now - time) / MINUTE);

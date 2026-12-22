@@ -31,8 +31,11 @@ import { toWire } from '@ziyixi/proto/wire-json';
 const send = (call: HttpCall): Promise<Response> =>
   fetch(call.url, { method: call.httpMethod, body: call.body, credentials: 'same-origin', redirect: 'error' });
 
-/** The pages open with the answers they showed last. */
-export const client = createHttpClient(NewsletterUiService, keeping(send));
+/** The pages open with the lists and sums they showed last. An issue also tells of the owner's mail and is always asked. */
+const KEPT = [
+  /\/(?:overview|archiveStatus|sourceCatalog|editions|runs|runs:summarizeModelUsage|runs:summarizeRecentDays)$/,
+];
+export const client = createHttpClient(NewsletterUiService, keeping(send, { only: KEPT }));
 
 /**
  * The reads the pages make, as wire JSON (snake_case fields, enum names): the client reads each answer leniently into

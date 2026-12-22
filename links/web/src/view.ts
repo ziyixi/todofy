@@ -174,8 +174,6 @@ function formFields(values: FormValues): HTMLElement[] {
 /** The launcher's state and elements; each section of the page is a method. */
 class Launcher {
   private links: Link[] = [];
-  /** Goes up with every link changed here. */
-  private changes = 0;
   private showDeleted = false;
   private selected = 0;
   private form: FormState | null = null;
@@ -248,7 +246,6 @@ class Launcher {
   // ---- state helpers ---------------------------------------------------------------------------------------------
 
   private upsert(link: Link): void {
-    this.changes += 1;
     const key = keyOf(link);
     const others = this.links.filter((item) => keyOf(item) !== key);
     this.links = isDeleted(link) && !this.showDeleted ? others : [...others, link];
@@ -342,12 +339,8 @@ class Launcher {
 
   async load(): Promise<void> {
     this.status.textContent = '载入中…';
-    const { changes } = this;
     try {
-      const links = await listAll(this.showDeleted);
-      // A list from before a link changed here does not take the change back.
-      if (changes !== this.changes) return await this.load();
-      this.links = links;
+      this.links = await listAll(this.showDeleted);
       this.status.textContent = '';
     } catch (error) {
       this.status.textContent = errorMessage(error);
@@ -638,18 +631,10 @@ class Launcher {
   }
 }
 
-/**
- * Mounts the launcher into `root`; resolves once the first list has loaded (or failed). `mounted` gets what reads the
- * list again, for when it opened with a kept one and another came.
- */
-export function mountLauncher(
-  root: HTMLElement,
-  host: Host = browserHost,
-  mounted?: (refresh: () => void) => void,
-): Promise<void> {
+/** Mounts the launcher into `root`; resolves once the first list has loaded (or failed). */
+export function mountLauncher(root: HTMLElement, host: Host = browserHost): Promise<void> {
   const launcher = new Launcher(root, host);
   launcher.listen();
-  mounted?.(() => void launcher.load());
   launcher.search.focus();
   return launcher.load().then(() => launcher.continuation());
 }

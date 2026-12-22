@@ -10,4 +10,7 @@ import { startQuick } from '@ziyixi/offline-shell/quick';
 import { mountLauncher } from './view.ts';
 
 const root = document.getElementById('app');
-if (root !== null) void mountLauncher(root, undefined, (refresh) => startQuick({ refresh, base: '/_/' }));
+if (root !== null) {
+  void mountLauncher(root);
+  startQuick({ base: '/_/' });
+}
