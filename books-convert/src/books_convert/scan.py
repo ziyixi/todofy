@@ -44,6 +44,8 @@ _CUT_AT = {False: 45, True: 20}
 _HEAVY = 1.15
 # A page with so many letters says how much ink one has.
 _ENOUGH = 100
+# A formula is cut where its rows are if the model's box is off by so many letters more, and by such a share of its own.
+_OFF, _OFF_SHARE = 2, 0.1
 # The kinds of a piece that begin at the margin, or away from it.
 _STANDS = {Kind.TEXT: Stand.MARGIN, Kind.FORMULA: Stand.INSIDE}
 # What is shown as it was printed.
@@ -174,8 +176,11 @@ class _Pages:
         self._letter.append(own)
         return own if usual is None or 0.7 < own / usual < 1.4 else usual
 
-    def _dealt(self, number: int, said: pb.PageReading, areas: list[Box | None]) -> list[Box | None] | None:
-        """Where each piece stands if all of them follow each other down the page; None where they do not."""
+    def _dealt(
+        self, number: int, said: pb.PageReading, areas: list[Box | None]
+    ) -> tuple[list[Box | None], float] | None:
+        """Where each piece stands if all of them follow each other down the page, and how many dark pixels a letter
+        has; None where they do not."""
         ink = self.ink(number)
         rows, seen = ink.rows(), [area and ink.seen(area) for area in areas]
         sizes = [_size(piece) for piece in said.blocks]
@@ -194,14 +199,15 @@ class _Pages:
         for n, spot in enumerate(dealt):
             beside = n > 0 and dealt[n - 1] is None and said.blocks[n - 1].kind == Kind.TEXT
             out.append(spot and ink.between(rows[slice(*spot)], beside=beside))
-        return out
+        return out, letter
 
     def _cuts(self, number: int, said: pb.PageReading) -> list[Box | None]:
         """What to cut out of a page for each of its pieces; None for one whose words are shown."""
         if not any(piece.kind in _CUT for piece in said.blocks):
             return [None] * len(said.blocks)
         areas = [self._area(number, piece) for piece in said.blocks]
-        ink, dealt = self.ink(number), self._dealt(number, said, areas)
+        ink, found = self.ink(number), self._dealt(number, said, areas)
+        dealt, letter = found or (None, 1.0)
         out: list[Box | None] = []
         for n, (piece, area) in enumerate(zip(said.blocks, areas, strict=True)):
             cut = None
@@ -212,6 +218,10 @@ class _Pages:
                 # Where so much more or less is printed than the formula says, the model gave the wrong place.
                 if not 0.2 * size <= letters <= 2 * size + 15:
                     cut = None
+                elif own:
+                    # Its box may hold half a fraction, or a line of the text.
+                    off, less = (abs(ink.dark(box) / letter - _size(piece)) for box in (cut, own))
+                    cut = own if less + _OFF + _OFF_SHARE * _size(piece) < off else cut
             elif piece.kind in _CUT and area is not None:
                 cut = ink.figure(area)
             if piece.kind in _CUT and dealt and (cut is None or _taken(cut, own, dealt)):
