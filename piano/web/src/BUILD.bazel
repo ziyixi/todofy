@@ -17,4 +17,5 @@ web_sources(
         "//proto/ts:wire-json",
     ],
     vitest = vitest.vitest_test,
+    deps = ["//piano/worker/src:web_types"],
 )

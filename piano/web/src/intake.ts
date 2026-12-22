@@ -1,4 +1,5 @@
 /** Takes files in: opens them, reads their pages and makes a piece of each PDF, or of pictures chosen together. */
+import { FILES_MAX_BYTES, PICTURES_MAX } from '../../worker/src/limits.ts';
 import { magnify } from './layout.ts';
 import { blankPiece, newId, type Piece } from './piece.ts';
 import { readPages, type SheetPage } from './paper/read.ts';
@@ -47,6 +48,21 @@ export function parcels(chosen: readonly File[]): Parcel[] {
   const [first] = images;
   if (first !== undefined) all.push({ title: titleOf(first.name), kind: 'pictures', files: images });
   return all;
+}
+
+const inMb = (bytes: number): string => `${Math.ceil(bytes / 1024 / 1024)} MB`;
+
+/**
+ * Reads the files of a parcel. More than the server takes is refused before that: on the shelf it would stand on this
+ * device alone, and what is written on it in no backup.
+ */
+export async function contentsOf({ files }: Parcel): Promise<ArrayBuffer[]> {
+  if (files.length > PICTURES_MAX)
+    throw new PaperError(`一份谱最多 ${PICTURES_MAX} 张图片，这里有 ${files.length} 张。分成几份再放进来。`);
+  const size = files.reduce((sum, file) => sum + file.size, 0);
+  if (size > FILES_MAX_BYTES)
+    throw new PaperError(`一份谱最多 ${inMb(FILES_MAX_BYTES)}，这份有 ${inMb(size)}。分成几份再放进来。`);
+  return Promise.all(files.map((file) => file.arrayBuffer()));
 }
 
 /** The piece's first bars, small. */
