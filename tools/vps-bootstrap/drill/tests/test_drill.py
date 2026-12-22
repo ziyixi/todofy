@@ -35,6 +35,7 @@ import fake_storage
 import flux_drill
 import jobkit
 import model_router_client as models
+import newsletter_settings
 import node_address
 import prepare
 import prepare_drill
@@ -84,6 +85,10 @@ class DrillTests(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.bundle = Path(temporary.name).resolve() / "bundle"
         prepare.prepare(ROOT, SHA, IMAGES, cls.bundle)
+        cls.settings = Path(temporary.name).resolve() / "settings"
+        (cls.settings / "policy").mkdir(parents=True)
+        (cls.settings / "models.yaml").write_text("synthetic: true\n")
+        (cls.settings / "policy/rules.md").write_text("Synthetic rules\n")
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -351,7 +356,7 @@ class DrillTests(unittest.TestCase):
     def test_the_drill_bundle_still_loads_and_only_its_cronjobs_trust_and_storage_origin_change(self):
         target = self.base / "drill-bundle"
         origin = "https://" + node_address.ADDRESS
-        manifest = clean_host.patch_bundle(self.bundle, target, origin, "synthetic CA\n")
+        manifest = clean_host.patch_bundle(self.bundle, target, origin, "synthetic CA\n", self.settings)
         self.assertEqual(config.load_bundle(target), manifest)
         original = config.read_json(self.bundle / "runtime.json")
         runtime = config.read_json(target / "runtime.json")
@@ -363,7 +368,11 @@ class DrillTests(unittest.TestCase):
                 for item in items
                 if item["kind"] != "CronJob"
                 and (item["kind"], item["metadata"]["name"])
-                not in {("Deployment", "newsletter"), ("Deployment", "platform-services-tunnel")}
+                not in {
+                    ("Deployment", "newsletter"),
+                    ("Deployment", "newsletter-config-sync"),
+                    ("Deployment", "platform-services-tunnel"),
+                }
             ]
 
         self.assertEqual(unchanged(patched), unchanged(original["items"]))
@@ -419,11 +428,12 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(environment["SSL_CERT_FILE"], clean_host.CA_MOUNT + "/ca.pem")
         self.assertEqual(environment["RESTORE_DATABASES"], "newsletter")
         self.assertRegex(origin, jobkit.ORIGIN)
-        # The foundation adds the CA's ConfigMap in the namespace, last; nothing else changes.
+        # The foundation adds the drill's two ConfigMaps in the namespace, last; nothing else changes.
         foundation = config.read_json(target / "foundation.json")["items"]
-        self.assertEqual(foundation[:-1], config.read_json(self.bundle / "foundation.json")["items"])
+        self.assertEqual(foundation[:-2], config.read_json(self.bundle / "foundation.json")["items"])
+        self.assertEqual(foundation[-1]["metadata"]["name"], newsletter_settings.CONFIG_MAP)
         self.assertEqual(
-            foundation[-1],
+            foundation[-2],
             {
                 "apiVersion": "v1",
                 "kind": "ConfigMap",
@@ -451,10 +461,44 @@ class DrillTests(unittest.TestCase):
             {"mirrors": {"ghcr.io": {"endpoint": ["http://127.0.0.1:5055"]}}},
         )
 
+    def test_newsletter_s_settings_are_the_commit_s_and_in_place_before_the_pod_would_ask_github(self):
+        target = self.base / "drill-bundle"
+        clean_host.patch_bundle(self.bundle, target, "https://" + node_address.ADDRESS, "synthetic CA\n", self.settings)
+
+        def pod(bundle: Path) -> dict:
+            (found,) = (
+                item["spec"]["template"]["spec"]
+                for item in config.read_json(bundle / "runtime.json")["items"]
+                if (item["kind"], item["metadata"]["name"]) == ("Deployment", newsletter_settings.DEPLOYMENT)
+            )
+            return found
+
+        before, after = pod(self.bundle), pod(target)
+        first, *own = after.pop("initContainers")
+        self.assertEqual(own, before.pop("initContainers"))
+        self.assertEqual(first["args"], [newsletter_settings.MOUNT + "/" + newsletter_settings.FILE])
+        # The image, user, limits and volume are those of the container it runs before.
+        added = {"name", "command", "args", "volumeMounts"}
+        self.assertEqual(
+            {name: value for name, value in first.items() if name not in added},
+            {name: value for name, value in own[0].items() if name not in added},
+        )
+        mount = {"name": newsletter_settings.CONFIG_MAP, "mountPath": newsletter_settings.MOUNT, "readOnly": True}
+        self.assertEqual(first["volumeMounts"], [*own[0]["volumeMounts"], mount])
+        volume = {"name": newsletter_settings.CONFIG_MAP, "configMap": {"name": newsletter_settings.CONFIG_MAP}}
+        self.assertEqual(after.pop("volumes"), [*before.pop("volumes"), volume])
+        self.assertEqual(after, before)
+        given = config.read_json(target / "foundation.json")["items"][-1]["data"][newsletter_settings.FILE]
+        self.assertEqual(
+            json.loads(given),
+            {"revision": SHA, "files": {"models.yaml": "synthetic: true\n", "policy/rules.md": "Synthetic rules\n"}},
+        )
+
     def test_the_drill_bundle_s_workloads_and_install_jobs_are_admitted(self):
         """Every pod the drill runs keeps to the platform namespace's admission policy, which the install applies."""
         target = self.base / "drill-bundle"
-        manifest = clean_host.patch_bundle(self.bundle, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
+        origin = "https://" + node_address.ADDRESS
+        manifest = clean_host.patch_bundle(self.bundle, target, origin, "synthetic CA\n", self.settings)
         policy = admission.load()
         runtime = config.read_json(target / "runtime.json")["items"]
         foundation = config.read_json(target / "foundation.json")["items"]
@@ -473,7 +517,8 @@ class DrillTests(unittest.TestCase):
     def test_no_drill_pod_reports_to_the_profiles_fleet_host(self):
         """The admission phase starts an observer Job: its report goes to a reserved name, never to Fleet."""
         target = self.base / "drill-bundle"
-        manifest = clean_host.patch_bundle(self.bundle, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
+        origin = "https://" + node_address.ADDRESS
+        manifest = clean_host.patch_bundle(self.bundle, target, origin, "synthetic CA\n", self.settings)
         fleet_host = manifest["profile"]["fleet_host"]
         self.assertTrue(fleet_host)
         runtime = config.read_json(target / "runtime.json")["items"]
