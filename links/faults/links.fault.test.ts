@@ -51,7 +51,7 @@ serviceTest('lets the owner in as soon as Access gives its keys again', async ({
     .willRepeatedly(reply({ body: JSON.stringify(issuer.jwks), headers: { 'content-type': 'application/json' } }));
   const service = await start({
     env: { DEV_AUTH_BYPASS: 'false', ACCESS_ISSUER: ISSUER, ACCESS_AUDIENCE: AUDIENCE },
-    timeScale: 0.02,
+    timeScale: 0.1,
   });
   const assertion = await issuer.sign(accessClaims(ISSUER, AUDIENCE, 'owner@example.com'));
   const list = () =>
