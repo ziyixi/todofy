@@ -98,14 +98,16 @@ Building a configuration target never applies infrastructure or changes a runnin
 
 The Changes job discovers public `:check` facades and tagged release inputs. Fixed Target Determinator compares their
 Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
-browser (two shards), workerd (four shards; both balanced by recorded duration), CPU, container and generic checks. It does not run an
-entire app because one test file changed.
-A branch push whose recent branch commit (one of its last four first-parent commits not on `main`) already has a
-green branch run plans incrementally: it runs only the leaves also affected since that commit, which its run checked
-green. Releases, recipes and `main_always` leaves stay whole, so main's tree reuse below reads the same plan shape.
-Merging `main` into a branch (or fixing one test) then reruns only what the merge (or the fix) touched, so the branch
-catches up with a moving `main` quickly. The baseline step logs `INCREMENTAL ancestor=<sha> run=<id>` or
-`INCREMENTAL none reason=<code>`; a failed comparison logs `INCREMENTAL_FALLBACK` and runs every affected leaf.
+browser (up to two shards), workerd (up to four; both balanced by recorded duration), CPU, container and generic
+checks. A small selection takes one shard: another starts for every three minutes of recorded test time. It does not
+run an entire app because one test file changed.
+A branch push plans incrementally from the branch's nearest earlier commit (of its last twelve not on `main`) whose run
+passed a group, even when that run ended red or a newer push cancelled it: a leaf that run checked whose inputs are the
+same now does not run again, and every other affected leaf does. Releases, recipes and `main_always` leaves stay whole,
+so main's tree reuse below reads the same plan shape. Merging `main` into a branch, or fixing one test after a red run,
+then reruns only what the merge or the fix touched and what had not passed yet. The baseline step logs `INCREMENTAL
+ancestor=<sha> run=<id> groups=<passed>/<all> green=<sha|none>` or `INCREMENTAL none reason=<code>`, and the plan step
+`INCREMENTAL_REUSE head=<sha> known=<n> unchanged=<n> comparison=<outcome>`; a failed comparison runs every affected leaf.
 Private Bazel plans the same way from the branch's nearest commit whose run passed its private tests, even when that run
 is red because the pinned private commit was not on the private `main` yet (`PRIVATE_INCREMENTAL ancestor=<sha>`).
 On `main` it drops the leaves that a merged pull request's run already passed on the same inputs, as the `merged` scope
@@ -886,7 +888,7 @@ Shared files are paths that both the branch (merge base to head) and `main` (mer
 Git merges them without a conflict: that is where two changes most often meet in one check (a capped registry, a
 lockfile, the same paragraph). After one catch-up the next move of `main` rarely touches the same files again, so a
 branch merges after at most one extra run instead of chasing `main`. That catch-up run plans incrementally from the
-branch's last green commit ([What runs](#what-runs)), so it reruns only the checks the merged `main` commits touched.
+branch's last run ([What runs](#what-runs)), so it reruns only the checks the merged `main` commits touched.
 
 `main` itself checks the merged tree. A push whose tree no green branch run had plans its cumulative diff from the last
 green `main` commit, minus the checks a merged pull request's green run already passed with the same inputs (scope

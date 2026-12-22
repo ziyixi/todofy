@@ -524,8 +524,9 @@ class BazelCI(unittest.TestCase):
         step = next(step for step in self.jobs["changes"]["steps"] if step.get("name") == name)
         return step, step["run"]
 
-    def run_with_stub_python(self, script, environment):
-        """Run a Changes step's script with `python3` stubbed to record its arguments (never the system Python)."""
+    def run_with_stub_python(self, script, environment, *, earlier_plan=False):
+        """Run a Changes step's script with `python3` stubbed to record its arguments (never the system Python).
+        `earlier_plan` puts the file there that the baseline step writes for a branch push with an earlier run."""
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             stub = directory / "bin" / "python3"
@@ -535,6 +536,8 @@ class BazelCI(unittest.TestCase):
             stub.chmod(0o755)
             runner_temp = directory / "runner"
             runner_temp.mkdir()
+            if earlier_plan:
+                (runner_temp / "verified-plan.json").write_text("{}")
             result = subprocess.run(
                 ["bash", "-e", "-c", script],
                 cwd=directory,
@@ -598,12 +601,12 @@ class BazelCI(unittest.TestCase):
                 self.assertIsNone(arguments)
                 self.assertIn("::error::REUSE_SCOPE_INVALID", result.stdout)
 
-    def test_a_branch_push_with_a_verified_ancestor_plans_incrementally(self):
-        """The baseline step names a branch push's nearest green branch commit; plan.py then runs only the leaves
-        also affected since it. A dispatch (--app) or a main scope never pass it."""
+    def test_a_branch_push_with_an_earlier_run_plans_incrementally(self):
+        """The baseline step writes what a branch push's earlier runs proved; plan.py then drops those leaves with
+        unchanged inputs. A dispatch (--app) or a main scope never passes it."""
         step, script = self.step_script("Select affected checks and release targets")
-        self.assertEqual(step["env"]["VERIFIED_ANCESTOR"], "${{ steps.baseline.outputs.verified_ancestor }}")
-        base, ancestor = "b" * 40, "a" * 40
+        self.assertNotIn("VERIFIED_ANCESTOR", step["env"])
+        base = "b" * 40
         plain = [
             "tools/bazel/ci/plan.py",
             "--base",
@@ -613,25 +616,22 @@ class BazelCI(unittest.TestCase):
             "--release-input-query",
             'attr(tags, "release:", //...)',
         ]
-        common = {"BASE": base, "REPOSITORY_CACHE_HIT": "true", "VERIFIED_ANCESTOR": ancestor}
+        common = {"BASE": base, "REPOSITORY_CACHE_HIT": "true"}
         cases = {
-            "branch push": (
-                {"REUSE_SCOPE": "none", "RELEASE_APP": ""},
-                ["--verified-ancestor", ancestor],
-            ),
-            "no ancestor": (
-                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "VERIFIED_ANCESTOR": ""},
-                [],
-            ),
-            "dispatch": ({"REUSE_SCOPE": "none", "RELEASE_APP": "tasks"}, ["--app", "tasks"]),
+            "branch push": ({"REUSE_SCOPE": "none", "RELEASE_APP": ""}, True, ["--earlier-runs"]),
+            "no earlier run": ({"REUSE_SCOPE": "none", "RELEASE_APP": ""}, False, []),
+            "dispatch": ({"REUSE_SCOPE": "none", "RELEASE_APP": "tasks"}, True, ["--app", "tasks"]),
         }
-        for name, (environment, extra) in cases.items():
+        for name, (environment, earlier, extra) in cases.items():
             with self.subTest(case=name):
-                result, arguments, _ = self.run_with_stub_python(script, {**common, **environment})
+                result, arguments, runner_temp = self.run_with_stub_python(
+                    script, {**common, **environment}, earlier_plan=earlier
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(arguments, plain + extra)
+                plans = [runner_temp + "/verified-plan.json"] if extra == ["--earlier-runs"] else []
+                self.assertEqual(arguments, plain + extra + plans)
         result, arguments, runner_temp = self.run_with_stub_python(
-            script, {**common, "REUSE_SCOPE": "partial", "RELEASE_APP": ""}
+            script, {**common, "REUSE_SCOPE": "partial", "RELEASE_APP": ""}, earlier_plan=True
         )
         self.assertEqual(
             arguments, [*plain, "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", "partial"]
