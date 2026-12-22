@@ -150,6 +150,8 @@ export class Bucket {
     });
   }
   delete(keys: string[]) {
+    // R2 takes at most 1000 keys a call.
+    if (keys.length > 1000) return Promise.reject(new Error('synthetic R2 limit'));
     for (const key of keys) this.objects.delete(key);
     return Promise.resolve();
   }

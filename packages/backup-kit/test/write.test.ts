@@ -14,6 +14,7 @@ import {
   BACKUP_KEY,
   BACKUP_STALE_MS,
   BACKUP_STEP_BYTES,
+  type BackupFacts,
   backupOps,
   type BackupState,
   DRILL_KEY,
@@ -396,6 +397,73 @@ it('fails a try after three failed steps and starts over an hour later, until it
   ]);
 });
 
+it('is complete once its manifest and then latest.json are stored, and not before', async () => {
+  const { storage } = objectStorage(ROWID);
+  const backup = sqlBackup(rowidConfig);
+  const bucket = new Bucket();
+  const lost: string[] = [];
+  const put = bucket.put.bind(bucket);
+  // The finish step's puts fail in turn: the manifest, then latest.json, each once.
+  bucket.put = (key, value, options) => {
+    if ((key !== PREFIX + MANIFEST && key !== LATEST) || lost.includes(key)) return put(key, value, options);
+    lost.push(key);
+    return Promise.reject(new Error('synthetic R2 failure'));
+  };
+  let now = NOW;
+  const seen: unknown[] = [];
+  for (let step = 0; step < 10 && backup.backupStatus(storage, bucket.bucket).facts?.status !== 'ok'; step++) {
+    await backup.runBackup(storage, bucket.bucket, now);
+    now = backup.backupStatus(storage, bucket.bucket).due;
+    if (lost.length)
+      seen.push([backup.backupStatus(storage, bucket.bucket).facts?.status, bucket.objects.has(PREFIX + MANIFEST)]);
+    if (seen.length < 3) expect(bucket.objects.has(LATEST)).toBe(false);
+  }
+  expect(lost).toEqual([PREFIX + MANIFEST, LATEST]);
+  expect(seen).toEqual([
+    ['running', false],
+    ['running', true],
+    ['ok', true],
+  ]);
+  expect(JSON.parse(bucket.text(LATEST))).toEqual({ key: PREFIX });
+});
+
+it('stays complete when the cleanup after it fails, and says so', async () => {
+  const { storage } = objectStorage(ROWID);
+  const backup = sqlBackup(rowidConfig);
+  const bucket = new Bucket();
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  bucket.list = () => Promise.reject(new RangeError('synthetic R2 failure'));
+  await runJob(backup, storage, bucket);
+  expect(backup.backupStatus(storage, bucket.bucket)).toMatchObject({
+    facts: { status: 'ok', last_key: PREFIX },
+    due: NOW + 86_400_000,
+  });
+  expect(log.mock.calls.map(([line]) => String(line))).toContain('{"backup":{"retention_error":"RangeError"}}');
+  log.mockRestore();
+});
+
+it('says when backups stopped, whatever the last job did, and that one failed until one succeeds', () => {
+  const severity = { critical: 'c', warning: 'w' };
+  const now = NOW + 30 * 86_400_000;
+  const old = now - BACKUP_STALE_MS;
+  const codes = (facts: Partial<BackupFacts>) =>
+    backupOps({ status: 'ok', last_backup_at: null, since: null, ...facts }, now, severity).signals.map(
+      ({ code }) => code,
+    );
+  for (const status of ['ok', 'running', 'failed'] as const) {
+    const failed = status === 'failed' ? ['backup_failed'] : [];
+    expect(codes({ status, last_backup_at: old, since: 0 }), status).toEqual(failed);
+    expect(codes({ status, last_backup_at: old - 1, since: 0 }), status).toEqual(['backup_stale', ...failed]);
+    expect(codes({ status, since: old - 1 }), status).toEqual(['backup_stale', ...failed]);
+  }
+  expect(codes({ status: 'running', last_backup_at: now, retrying: true })).toEqual(['backup_failed']);
+  expect(codes({ status: 'never' })).toEqual([]);
+  expect(backupOps({ status: 'ok', last_backup_at: old - 1000, since: 0 }, now, severity)).toMatchObject({
+    counters: { backup_age_seconds: BACKUP_STALE_MS / 1000 + 1 },
+    signals: [{ severity: 'c', metrics: { age_seconds: BACKUP_STALE_MS / 1000 + 1, has_backup: 1 } }],
+  });
+});
+
 it("counts a backup the next day's took over from as failed", async () => {
   const { storage } = objectStorage(ROWID);
   const backup = sqlBackup(rowidConfig);
@@ -517,12 +585,27 @@ it('keeps the newest scheduled backups and the newest manual one, and deletes ol
   expect([...bucket.objects.keys()].map((key) => key.slice(8, 18)).filter((v, i, all) => all.indexOf(v) === i)).toEqual(
     ['2026-11-03', '2026-11-05'],
   );
+  // A manual backup takes no scheduled one's place, takes the older manual one's, and touches nothing newer.
+  for (const n of [1, 9]) await bucket.put(day(n) + MANIFEST, '{}');
+  await applyRetention(bucket.bucket, day(8), { keep: 2, manual: true });
+  expect([...bucket.objects.keys()].filter((key) => key.endsWith(MANIFEST))).toEqual(
+    [5, 1, 9].map((n) => day(n) + MANIFEST),
+  );
   const plain = new Bucket();
   for (let n = 1; n <= 3; n++) await plain.put(day(n) + MANIFEST, '{}', { customMetadata: { trigger: 'manual' } });
   await applyRetention(plain.bucket, day(4), { keep: 2 });
   // Without manual backups the metadata is never read: only the newest keep - 1 complete ones stay beside `current`.
   expect([...plain.objects.keys()]).toEqual([day(3) + MANIFEST]);
   expect(plain.lists[0]?.include).toBeUndefined();
+});
+
+it('deletes every object of an old backup, more than one R2 call takes', async () => {
+  const bucket = new Bucket();
+  const old = 'backups/2026-11-01T052300Z/';
+  for (let n = 1; n <= 2100; n++) await bucket.put(`${old}a/${String(n)}`, 'x');
+  await bucket.put(`backups/2026-11-02T052300Z/${MANIFEST}`, '{}');
+  await applyRetention(bucket.bucket, 'backups/2026-11-03T052300Z/', { keep: 2 });
+  expect([...bucket.objects.keys()]).toEqual([`backups/2026-11-02T052300Z/${MANIFEST}`]);
 });
 
 it('lets content that expires go with the oldest backup kept: the manual and the proven one too', async () => {
