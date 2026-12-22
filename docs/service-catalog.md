@@ -493,8 +493,8 @@ opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capa
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
 
 The reverse holds too, so nothing deployable is unowned: an R2 binding whose name contains `BACKUP` is its app's declared
-backup; a `BackupObjects` binding is a declared second copy; every public `BACKUP_OBJECT_CALLERS` pair, every switcher
-row, every k3s CronJob named for a backup, drill or snapshot (an app's backup `job` or drill `job`), every database a backup job names and every k3s volume
+backup, or the bucket its declared VPS `job` fills through the app's own Worker; a `BackupObjects` binding is a declared
+second copy; every public `BACKUP_OBJECT_CALLERS` pair, every switcher row, every k3s CronJob named for a backup, drill or snapshot (an app's backup `job` or drill `job`), every database a backup job names and every k3s volume
 claim belongs to exactly one declaration.
 
 Every k3s workload (Deployment, StatefulSet, DaemonSet, CronJob) says which app it belongs to, so Fleet shows it under

@@ -690,6 +690,8 @@ def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[F
     """What a public app's Worker configs hold that its declaration cannot leave out: a backup bucket and a Storage
     copy binding are declared capabilities, and a stateless app that binds storage says why."""
     backup, copy = active(platform, "backup"), active(platform, "second_copy")
+    # An app with a VPS half may have its backup job there write to the bucket through the app's own Worker.
+    by_job = backup is not None and backup["form"] == "job" and platform["vps"] is not None
     findings = [
         Finding(
             "PLATFORM_UNDECLARED",
@@ -698,7 +700,7 @@ def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[F
             f'R2 绑定 {binding} 是备份桶：在 [platform.backup] 写 binding = "{binding}"',
         )
         for binding in sorted(b for b in r2_bindings(configs) if b and "BACKUP" in b)
-        if backup is None or backup["form"] != "binding" or backup["name"] != binding
+        if not by_job and (backup is None or backup["form"] != "binding" or backup["name"] != binding)
     ]
     findings.extend(undeclared_copies(app, copy, configs))
     if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
