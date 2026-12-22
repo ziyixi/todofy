@@ -120,6 +120,7 @@ def browser_test(name, spec, config, playwright, data = [], project = None, tags
     example with `page.route`), so the test needs no port and runs wherever the browser archive does. `playwright`
     is the project's link of the locked `@playwright/test` (with `@axe-core/playwright` in `data` when the spec
     checks accessibility); both come from the shared JS dependency importer. Traces and reports go to test outputs.
+    CI's runners get the OS libraries that archive needs from .github/actions/browser-packages.
     A repository outside this module loads it the same way, with labels relative to its own BUILD file.
     """
     project = native.package_name() if project == None else project

@@ -60,51 +60,75 @@ class DropUnusedSourcesTest(unittest.TestCase):
 
 
 class KeptPackagesTest(unittest.TestCase):
+    ASKED = ("liba", "libb", "of-the-image")
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.archives, self.packages = Path(temporary.name, "archives"), Path(temporary.name, "kept")
+        self.history = Path(temporary.name, "history.log")
         self.archives.mkdir()
         (self.archives / "of-the-image.deb").write_bytes(b"old")
 
-    def install(self, *, apt: int = 0) -> list[str]:
-        """The programs one run started, apt ending with `apt` and Playwright downloading two packages."""
+    def install(self, *arguments: str, apt: int = 0, missing: str = "") -> tuple[int, list[str]]:
+        """The exit code of one run and the programs it started. apt ends with `apt`, Playwright downloads two packages,
+        and afterwards every library it asked for is installed except `missing`."""
         started: list[str] = []
 
-        def run(command: Sequence[str], check: bool) -> subprocess.CompletedProcess:
+        def run(command: Sequence[str], check: bool, **_options: object) -> subprocess.CompletedProcess:
+            if command[0] == "dpkg-query":
+                listed = [f"{name} {'not-installed' if name == missing else 'installed'}\n" for name in command[3:]]
+                return subprocess.CompletedProcess(command, 0, "".join(listed))
             started.append(" ".join(command))
             if command[0] == "playwright":
                 (self.archives / "liba.deb").write_bytes(b"a")
                 (self.archives / "libb.deb").write_bytes(b"b")
+                self.history.write_text(
+                    "Commandline: apt-get install -y other\n\n"
+                    f"Commandline: apt-get install -y --no-install-recommends {' '.join(self.ASKED)}\n"
+                )
             return subprocess.CompletedProcess(command, 0 if check else apt)
 
         with (
             patch.object(subprocess, "run", side_effect=run),
             patch.object(install_dependencies, "ARCHIVES", self.archives),
+            patch.object(install_dependencies, "HISTORY", self.history),
             patch.dict(os.environ, {"BROWSER_PACKAGES": str(self.packages), "RUNNER_ENVIRONMENT": ""}),
             patch("builtins.print"),
         ):
-            install_dependencies.main(["playwright", "chromium"])
-        return started
+            try:
+                install_dependencies.main(arguments or ["playwright", "chromium"])
+            except SystemExit as stopped:
+                return int(stopped.code or 0), started
+        return 0, started
 
-    def kept(self) -> list[str]:
-        return sorted(path.name for path in self.packages.iterdir())
+    def install_kept(self, *, apt: int = 0, missing: str = "") -> tuple[int, list[str]]:
+        return self.install("--kept", str(self.packages), apt=apt, missing=missing)
 
-    def test_the_first_run_downloads_and_keeps_what_it_downloaded(self) -> None:
-        self.assertEqual(self.install(), ["playwright install-deps chromium"])
-        self.assertEqual(self.kept(), ["liba.deb", "libb.deb"])
+    def test_playwright_s_run_keeps_what_it_downloaded_and_the_names_it_asked_for(self) -> None:
+        # What an earlier run kept, for another image say, goes.
+        self.packages.mkdir()
+        (self.packages / "old.deb").write_bytes(b"")
+        self.assertEqual(self.install(), (0, ["playwright install-deps chromium"]))
+        self.assertEqual(
+            sorted(path.name for path in self.packages.iterdir()), ["liba.deb", "libb.deb", "required.txt"]
+        )
+        self.assertEqual((self.packages / "required.txt").read_text().split(), list(self.ASKED))
 
-    def test_the_next_run_installs_those_files_and_asks_no_mirror(self) -> None:
+    def test_the_kept_files_are_installed_and_no_mirror_is_asked(self) -> None:
         self.install()
         files = f"{self.packages}/liba.deb {self.packages}/libb.deb"
-        self.assertEqual(self.install(), [f"sudo apt-get install -y --no-install-recommends {files}"])
+        self.assertEqual(self.install_kept(), (0, [f"sudo apt-get install -y --no-install-recommends {files}"]))
 
-    def test_packages_apt_refuses_are_downloaded_again(self) -> None:
-        self.packages.mkdir()
-        (self.packages / "cut-short.deb").write_bytes(b"")
-        started = self.install(apt=100)
-        self.assertEqual([command.split()[0] for command in started], ["sudo", "playwright"])
-        self.assertEqual(self.kept(), ["liba.deb", "libb.deb"])
+    def test_nothing_kept_and_a_set_that_does_not_give_every_library_fail(self) -> None:
+        self.assertEqual(self.install_kept(), (1, []))
+        self.install()
+        self.assertEqual(self.install_kept(apt=100)[0], 1)
+        # An image that ships fewer libraries than the one these packages were downloaded on.
+        self.assertEqual(self.install_kept(missing="of-the-image")[0], 1)
+        # A set without the names cannot be checked.
+        (self.packages / "required.txt").unlink()
+        self.assertEqual(self.install_kept(), (1, []))
 
 
 if __name__ == "__main__":
