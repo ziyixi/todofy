@@ -202,6 +202,21 @@ describe('the scheduled canary', () => {
 });
 
 describe('manual canary runs', () => {
+  it('makes up for a day with several runs from older days, so that the strip still has 14', async () => {
+    h = await startFlows();
+    await h.answer('mail-hero', 'status', { value: await status('mail-hero', { capabilities: ['guard'] }) });
+    for (let before = 15; before > 0; before--) {
+      const day = new Date(NOW - before * 86_400_000).toISOString().slice(0, 10);
+      await h.tick(`${day}T16:00:00Z`);
+    }
+    for (let i = 0; i < 3; i++) expect((await h.post(PATHS.canary, {})).status).toBe(200);
+
+    const days = (await h.snapshot()).canary.recent.map((run) => run.created_at.slice(0, 10));
+    expect(days).toHaveLength(14);
+    expect(new Set(days).size).toBe(14);
+    expect(days).toEqual([...days].sort().reverse());
+  });
+
   it('starts at once, refuses a second while active, and lets ticks finish it', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '0' } });
     const response = await h.post(PATHS.canary, {});

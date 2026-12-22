@@ -66,6 +66,11 @@ import { fnv1a } from './views.ts';
 /** A day's canary runs at most: the scheduled one, the owner's manual ones and the operations queue's. */
 const RUNS_PER_DAY = 1 + 2 * CANARY_MANUAL_PER_DAY;
 
+/** The last run of each UTC day in `runs` (newest first). */
+function lastOfDays(runs: readonly CanaryRecord[]): CanaryRecord[] {
+  return runs.filter((run, index) => runs.findIndex((other) => other.day === run.day) === index);
+}
+
 /** The ops-v1 apps the registry lets the guard drive (`status.guard`): the only ones it lists, overrides or calls. */
 export const GUARD_APPS: readonly OpsApp[] = OPS_APPS.filter((app) => {
   const status = REGISTRY.entries.find((entry) => entry.id === app)?.status;
@@ -688,33 +693,34 @@ export abstract class HomeStore extends DurableObject<Env> {
     return rows;
   }
 
-  /** The newest runs, enough for each day's last over CANARY_RECENT_RUNS days (once per view build). */
-  private newestRuns(): CanaryRecord[] {
+  /** The newest CANARY_RECENT_RUNS runs, of any day (once per view build). */
+  protected recentRuns(): CanaryRecord[] {
     const cached = this.readCache?.get('#recent_runs') as CanaryRecord[] | undefined;
     if (cached !== undefined) return cached;
     const runs = this.rows<CanaryRow>(
       'SELECT * FROM canary_runs ORDER BY created_at DESC LIMIT ?',
-      CANARY_RECENT_RUNS * RUNS_PER_DAY,
+      CANARY_RECENT_RUNS,
     ).map(fromRow);
     this.readCache?.set('#recent_runs', runs);
     return runs;
   }
 
-  /** The newest CANARY_RECENT_RUNS runs, of any day. */
-  protected recentRuns(): CanaryRecord[] {
-    return this.newestRuns().slice(0, CANARY_RECENT_RUNS);
-  }
-
-  /** Each UTC day's last run, newest first, for the newest CANARY_RECENT_RUNS days that had one (the views' strip). */
+  /**
+   * Each UTC day's last run, newest first, for the newest CANARY_RECENT_RUNS days that had one (the views' strip).
+   * A run a day needs no row beyond recentRuns(); days with several are made up for by older rows.
+   */
   protected recentDays(): CanaryRecord[] {
-    const seen = new Set<string>();
-    return this.newestRuns()
-      .filter((run) => {
-        if (seen.has(run.day)) return false;
-        seen.add(run.day);
-        return true;
-      })
-      .slice(0, CANARY_RECENT_RUNS);
+    const newest = this.recentRuns();
+    const days = lastOfDays(newest);
+    const oldest = newest.at(-1);
+    const missing = CANARY_RECENT_RUNS - days.length;
+    if (oldest === undefined || newest.length < CANARY_RECENT_RUNS || missing === 0) return days;
+    const older = this.rows<CanaryRow>(
+      'SELECT * FROM canary_runs WHERE created_at < ? ORDER BY created_at DESC LIMIT ?',
+      oldest.created_at,
+      missing * RUNS_PER_DAY,
+    ).map(fromRow);
+    return lastOfDays([...newest, ...older]).slice(0, CANARY_RECENT_RUNS);
   }
 
   protected putDoc(key: string, value: unknown, now: number): void {
