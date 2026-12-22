@@ -75,7 +75,9 @@ func serve([]string) error {
 	}
 	defer commands.Close()
 	defer record()()
-	return goservice.Serve(goservice.Listener{Port: listen, Handler: tracing.Handler(routes(node, commands))})
+	// Deploy asks for the node every few seconds until it shows the release.
+	handler := tracing.Handler(routes(node, commands), "/api/v1/nodeStatus")
+	return goservice.Serve(goservice.Listener{Port: listen, Handler: handler})
 }
 
 func routes(node *status.Service, commands *ops.Commands) http.Handler {
@@ -87,7 +89,8 @@ func routes(node *status.Service, commands *ops.Commands) http.Handler {
 
 func job(args []string) (int, error) {
 	defer record()()
-	return durable.Main(args, jobs.Declared, jobs.Bind(platformJobs{}), durable.Options{Dir: jobRecords(), Out: os.Stdout})
+	options := durable.Options{Dir: jobRecords(), Out: os.Stdout, Around: tracing.Try}
+	return durable.Main(args, jobs.Declared, jobs.Bind(platformJobs{}), options)
 }
 
 // rebuild is for a backup downloaded by hand (storage/docs/vps-backup.md).
