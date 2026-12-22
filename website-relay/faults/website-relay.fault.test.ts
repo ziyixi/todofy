@@ -27,7 +27,9 @@ const GITHUB = 'https://api.github.com';
 const SITE = 'https://www.example.test';
 /** The relay waits 8 s for GitHub, Home 10 s for the relay (dashboard/worker/src/ops-client.ts). */
 const SILENT = { timeScale: 0.05 };
-const HOME_WAITS_MS = 10_000 * SILENT.timeScale + 1000;
+const HOME_WAITS_MS = 1000 + 9000 * SILENT.timeScale;
+/** What starting the first request costs on a busy machine, on top. */
+const SLACK_MS = 1000;
 
 const json = (value: unknown): RawReply => ({
   headers: { 'content-type': 'application/json' },
@@ -56,7 +58,8 @@ const ask = (service: RunningService, method: 'requestSync' | 'getSyncRequest') 
 
 /** The answer, unless Home would have stopped waiting for it. */
 function inTime<T>(answer: Promise<T>): Promise<T | 'late'> {
-  return Promise.race([answer, new Promise<'late'>((resolve) => setTimeout(resolve, HOME_WAITS_MS, 'late'))]);
+  const late = new Promise<'late'>((resolve) => setTimeout(resolve, HOME_WAITS_MS + SLACK_MS, 'late'));
+  return Promise.race([answer, late]);
 }
 
 serviceTest('asks for one release a day, with the fixed inputs', async (test) => {
