@@ -90,12 +90,12 @@ export function ruleCases(): void {
       const scope = (h: Harness, app: string) => seen(h, newItem(h, 'synthetic_backup_late', { app })).fix_scope;
       const h = await harness(guard, undefined, { fixRoots: roots });
       // No tree of the private repository is read: a directory a guarded path touches is left to the owner whole
-      // unless the private catalogue carries its split.
+      // unless the pushed table has its split.
       expect(scope(h, 'synthetic-ops')).toEqual({ root: 'private/synthetic', paths: [], truncated: false });
       expect(scope(h, 'synthetic-two')).toEqual({ root: 'private/synthetic/guarded', paths: [], truncated: false });
-      const split = { paths: ['private/synthetic/README.md', 'private/synthetic/web'], truncated: false };
-      const splitted = await harness(guard, undefined, { fixRoots: roots, fixSplits: { 'private/synthetic': split } });
-      expect(scope(splitted, 'synthetic-ops')).toEqual({ root: 'private/synthetic', ...split });
+      const paths = ['private/synthetic/README.md', 'private/synthetic/web'];
+      const splitted = await harness(guard, undefined, { fixRoots: roots, fixSplits: { 'private/synthetic': paths } });
+      expect(scope(splitted, 'synthetic-ops')).toEqual({ root: 'private/synthetic', paths, truncated: false });
       const open = await harness(undefined, undefined, { fixRoots: roots });
       expect(scope(open, 'synthetic-ops')).toEqual({
         root: 'private/synthetic',

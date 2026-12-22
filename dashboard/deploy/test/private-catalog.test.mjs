@@ -101,13 +101,13 @@ test("a registration larger than one Worker secret is cut into parts within Clou
 test("a registration over Home's bound, or a carried value over Cloudflare's per-variable bound, fails before the deploy", () => {
   const huge = spread(400);
   assert.ok(Buffer.byteLength(huge) > CHUNK_NAMES.length * CHUNK_BYTES);
-  for (const [raw, secrets] of [
-    [huge, SECRETS],
-    [FIXTURE, { ...SECRETS, ACCESS_OWNER_ALIASES: 'x'.repeat(5121) }],
+  for (const [raw, secrets, code] of [
+    [huge, SECRETS, 'PRIVATE_CATALOG_TOO_LARGE'],
+    [FIXTURE, { ...SECRETS, ACCESS_OWNER_ALIASES: 'x'.repeat(5121) }, 'PRIVATE_CATALOG_INVALID'],
   ]) {
     const result = attach(raw, secrets);
     assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), 'PRIVATE_CATALOG_INVALID');
+    assert.equal(result.stderr.trim(), code);
     assert.deepEqual(result.file, secrets);
   }
 });

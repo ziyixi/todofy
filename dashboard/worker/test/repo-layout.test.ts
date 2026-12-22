@@ -24,6 +24,7 @@ import {
   fixScopeOf,
   listedTree,
   pollLayout,
+  PRIVATE_SCOPE_PATHS_MAX,
   privateFixScope,
   scopeKnown,
   splitDirs,
@@ -365,20 +366,24 @@ describe('the fix scope', () => {
     expect(actionsFixScope('backup_missing')).toBeNull();
   });
 
-  it("names a private entry's app directory whole, nothing when guarded whole, else the catalogue's split", () => {
+  it("names a private entry's app directory whole, nothing when guarded whole, else the pushed split", () => {
     const whole = policyOf([...GUARDED, 'private/**']);
     const touched = policyOf(['private/demo/gateway/src/worker.mjs']);
-    const split = {
-      paths: ['private/demo/README.md', 'private/demo/gateway/src/query.mjs', 'private/demo/web'],
-      truncated: true,
-    };
-    const scope = (policy: OpsPolicy | null, root: string, given?: typeof split) =>
+    const split = ['private/demo/README.md', 'private/demo/gateway/src/query.mjs', 'private/demo/web'];
+    const scope = (policy: OpsPolicy | null, root: string, given?: readonly string[]) =>
       privateFixScope(policy, root, given);
     expect(scope(POLICY, 'private/demo')).toEqual({ root: 'private/demo', paths: ['private/demo'], truncated: false });
     expect(scope(whole, 'private/demo', split)).toEqual({ root: 'private/demo', paths: [], truncated: false });
-    // No tree of the private repository is read: without the catalogue's split nothing is approved by the policy.
+    // No tree of the private repository is read: without the pushed split nothing is approved by the policy.
     expect(scope(touched, 'private/demo')).toEqual({ root: 'private/demo', paths: [], truncated: false });
-    expect(scope(touched, 'private/demo', split)).toEqual({ root: 'private/demo', ...split });
+    expect(scope(touched, 'private/demo', split)).toEqual({ root: 'private/demo', paths: split, truncated: false });
+    // The split is whole; the answer lists what its message holds and says that there is more.
+    const long = Array.from({ length: PRIVATE_SCOPE_PATHS_MAX + 1 }, (_, index) => `private/demo/m${String(index)}.py`);
+    expect(scope(touched, 'private/demo', long)).toEqual({
+      root: 'private/demo',
+      paths: long.slice(0, PRIVATE_SCOPE_PATHS_MAX),
+      truncated: true,
+    });
     // A split is checked against the policy now: a path a newer guarded entry touches is left out.
     const newer = policyOf(['private/demo/gateway/src/worker.mjs', 'private/demo/web/src/api.ts']);
     expect(scope(newer, 'private/demo', split)?.paths).toEqual([

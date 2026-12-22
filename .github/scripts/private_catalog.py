@@ -4,11 +4,11 @@ The parent then adds each entry's domain (tools/service-catalog/completeness.py 
 private applications' capability reports (`private_capabilities`), from their app.toml `[platform]` and the catalogue's
 entries, which Home's `capability_unreported` follows, their places in the shared app switcher (`private_switcher`, from
 `[platform.switcher]`), from which Home makes the private rows every owner page's switcher lists, and each entry's
-app directory (`private_fix_roots`), which Home gives the ops round as the root of a code change's scope, and each
-such directory split around the private ops policy's guarded paths (tools/service-catalog/fix_splits.py), which Home
-serves as the paths a code change may name and Home still approve itself, and which app each private caller of the
-Model Router is (tools/service-catalog/model_callers.py), which the Router's page names it by, and the private apps'
-scheduled jobs (tools/service-catalog/private_jobs.py), which Home lists with the public ones.
+app directory (`private_fix_roots`), which Home gives the ops round as the root of a code change's scope, and which app
+each private caller of the Model Router is (tools/service-catalog/model_callers.py), which the Router's page names it
+by, and the private apps' scheduled jobs (tools/service-catalog/private_jobs.py), which Home lists with the public ones.
+The catalogue has a small bound (Home's PRIVATE_CATALOG_MAX_BYTES), so a list that grows with the private tree does not
+belong here: such a one is a setting of its own (tools/service-catalog/fix_splits.py).
 
 The revision is the selected parent's exact gitlink (`--source gitlink`, the default), the newest released private
 source on the parent's history (`--source released`, see private_source.py), or an exact `--revision` a repair
@@ -30,7 +30,6 @@ import private_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/service-catalog"))
 import completeness
-import fix_splits
 import model_callers
 import private_jobs
 
@@ -184,9 +183,8 @@ def _private_obfuscation_maps(private_root: Path, entries: list[dict]) -> dict[s
 
 def add_capabilities(private_root: Path, output: Path) -> None:
     """Adds each entry's domain, the private applications' capability reports, their places in the shared app switcher,
-    their entries' app directories, those directories' splits, their callers of the Model Router, their scheduled jobs
-    and salted release and workflow maps to the written catalogue, when it has any (a new 0600 file replaces it; nothing
-    is printed)."""
+    their entries' app directories, their callers of the Model Router, their scheduled jobs and salted release and
+    workflow maps to the written catalogue, when it has any (a new 0600 file replaces it; nothing is printed)."""
     value = json.loads(output.read_text(encoding="utf-8"))
     entries = value.get("registry", {}).get("entries") if isinstance(value, dict) else None
     if not isinstance(entries, list):
@@ -194,12 +192,10 @@ def add_capabilities(private_root: Path, output: Path) -> None:
     domains = completeness.private_domains(private_root, entries)
     for entry in entries:
         entry["domain"] = domains[entry["id"]]
-    roots = completeness.private_fix_roots(private_root, entries)
     added = {
         "capabilities": completeness.private_capabilities(private_root, entries),
         "switcher": completeness.private_switcher(private_root, entries),
-        "fix_roots": roots,
-        "fix_splits": fix_splits.private_fix_splits(private_root, roots),
+        "fix_roots": completeness.private_fix_roots(private_root, entries),
         "callers": model_callers.private_callers(private_root, entries),
         "jobs": private_jobs.private_jobs(private_root, entries),
         **_private_obfuscation_maps(private_root, entries),

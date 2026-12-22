@@ -12,8 +12,8 @@ import {
   PRIVATE_CATALOG_CHUNK_NAMES,
   PRIVATE_CATALOG_ERROR,
   PRIVATE_CATALOG_MAX_BYTES,
+  PRIVATE_CATALOG_TOO_LARGE,
   PRIVATE_CATALOG_UNUSED,
-  PRIVATE_FIX_SPLIT_MAX,
   splitPrivateCatalog,
 } from '../src/private-catalog.ts';
 import { resourceRows, workerRows, mergeScripts } from '../src/discovery.ts';
@@ -38,7 +38,6 @@ describe('optional private registration', () => {
       shellApps: [],
       callerNames: {},
       fixRoots: {},
-      fixSplits: {},
       map: PUBLIC_MAP,
       jobs: DECLARED_JOBS,
       releaseUnits: [],
@@ -123,7 +122,6 @@ describe('optional private registration', () => {
     for (const input of [
       ' ',
       '{}',
-      raw.repeat(20),
       bad((value) => {
         first(value.registry.entries).id = 'home';
       }),
@@ -236,39 +234,6 @@ describe('optional private registration', () => {
       [one, one],
     ])
       expect(() => parsePrivateCatalog(edit(fixRoots))).toThrow(PRIVATE_CATALOG_ERROR);
-  });
-
-  it('carries each split private app directory once, with distinct paths under it', () => {
-    const roots = [
-      { entry: 'demo-one', root: 'private/demo' },
-      { entry: 'demo-two', root: 'private/demo' },
-    ];
-    const edit = (splits: unknown, fixRoots: unknown = roots): string =>
-      JSON.stringify({ ...structuredClone(fixture), fix_roots: fixRoots, fix_splits: splits });
-    expect(homeCatalog(raw).fixSplits).toEqual({});
-    const split = { root: 'private/demo', paths: ['private/demo/README.md', 'private/demo/web'], truncated: false };
-    expect(homeCatalog(edit([split])).fixSplits).toEqual({
-      'private/demo': { paths: ['private/demo/README.md', 'private/demo/web'], truncated: false },
-    });
-    const full = Array.from({ length: PRIVATE_FIX_SPLIT_MAX }, (_, index) => `private/demo/m${String(index)}.py`);
-    expect(
-      homeCatalog(edit([{ ...split, paths: full, truncated: true }])).fixSplits['private/demo']?.paths,
-    ).toHaveLength(PRIVATE_FIX_SPLIT_MAX);
-    for (const [splits, fixRoots] of [
-      [split, roots],
-      [[split], []],
-      [[{ ...split, root: 'private/other' }], roots],
-      [[{ ...split, paths: ['private/demo'] }], roots],
-      [[{ ...split, paths: ['private/demo-two/a.py'] }], roots],
-      [[{ ...split, paths: ['private/demo/../tasks/a.ts'] }], roots],
-      [[{ ...split, paths: ['private/demo/a b.ts'] }], roots],
-      [[{ ...split, paths: ['private/demo/a.ts', 'private/demo/a.ts'] }], roots],
-      [[{ ...split, paths: [...full, 'private/demo/more.py'] }], roots],
-      [[{ ...split, truncated: 'no' }], roots],
-      [[{ ...split, extra: true }], roots],
-      [[split, split], roots],
-    ] as const)
-      expect(() => parsePrivateCatalog(edit(splits, fixRoots))).toThrow(PRIVATE_CATALOG_ERROR);
   });
 
   it("makes the private apps' switcher rows from their places and page entries", () => {
@@ -421,10 +386,16 @@ describe('optional private registration', () => {
     );
     expect(joinPrivateCatalog({ PRIVATE_CATALOG: 'x'.repeat(5000) }, 5120)).toHaveLength(5000);
     expect(() => splitPrivateCatalog('')).toThrow(PRIVATE_CATALOG_ERROR);
-    expect(() => splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES + 1))).toThrow(PRIVATE_CATALOG_ERROR);
+    expect(() => splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES + 1))).toThrow(PRIVATE_CATALOG_TOO_LARGE);
     expect(Object.keys(splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES)))).toEqual([
       ...PRIVATE_CATALOG_CHUNK_NAMES,
     ]);
+  });
+
+  it('takes a registration up to its bound whole and refuses one a byte larger by its own code', () => {
+    const full = raw + ' '.repeat(PRIVATE_CATALOG_MAX_BYTES - new TextEncoder().encode(raw).byteLength);
+    expect(homeCatalog(full).registry).toEqual(homeCatalog(raw).registry);
+    expect(() => homeCatalog(`${full} `)).toThrow(PRIVATE_CATALOG_TOO_LARGE);
   });
 
   it('validates optional salted release_units, workflows and endpoint_keys mappings', () => {

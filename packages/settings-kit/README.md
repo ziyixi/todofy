@@ -32,6 +32,6 @@ const value = await budget.current(); // null: the service never accepted one
 What stays in the app: which settings it has, what a sound value is, the hard limits no value may pass, and what it does
 without a value. Access, permissions and security are never settings.
 
-Users: Model Router (the monthly budget) and Home (the ops policy).
+Users: Model Router (the monthly budget) and Home (the ops policy and the private apps' split directories).
 
 `bazel test //packages/settings-kit:check` runs its tests, types and lint.
