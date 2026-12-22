@@ -1,15 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextprotocol/server';
-import { afterEach } from 'vitest';
+import { onTestFinished } from 'vitest';
 import type { WorkStorage } from '../src/work-store.ts';
-
-const databases: DatabaseSync[] = [];
-const handlers: ReturnType<typeof createMcpHandler>[] = [];
-
-afterEach(async () => {
-  await Promise.all(handlers.splice(0).map((handler) => handler.close()));
-  for (const database of databases.splice(0)) database.close();
-});
 
 export function uuid(value: number) {
   return `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
@@ -17,7 +9,9 @@ export function uuid(value: number) {
 
 export function createTestWorkStorage(): WorkStorage {
   const database = new DatabaseSync(':memory:');
-  databases.push(database);
+  onTestFinished(() => {
+    database.close();
+  });
   const sql = {
     exec(query: string, ...bindings: SqlStorageValue[]) {
       if (query.trimStart().startsWith('CREATE')) {
@@ -64,7 +58,7 @@ export function createToolCaller(name: string, register: (server: McpServer) => 
     },
     { legacy: 'reject' },
   );
-  handlers.push(handler);
+  onTestFinished(() => handler.close());
   return async (toolName: string, args: Record<string, unknown> = {}) => {
     const response = await handler.fetch(
       new Request('https://mcp.example.org/mcp', {
@@ -113,7 +107,7 @@ export async function listTools(name: string, register: (server: McpServer) => v
     },
     { legacy: 'reject' },
   );
-  handlers.push(handler);
+  onTestFinished(() => handler.close());
   const response = await handler.fetch(
     new Request('https://mcp.example.org/mcp', {
       method: 'POST',

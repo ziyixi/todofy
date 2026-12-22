@@ -21,5 +21,6 @@ export default defineConfig({
       },
     },
   ],
-  test: { include: ['test/*.test.ts'], restoreMocks: true, unstubGlobals: true },
+  // The files share each worker process, so src/ loads once per process and not once per file.
+  test: { include: ['test/*.test.ts'], isolate: false, restoreMocks: true, unstubGlobals: true },
 });
