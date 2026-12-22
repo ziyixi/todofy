@@ -7,8 +7,7 @@ unittest_test(
     name = "test_assets_session_retry_test",
     srcs = ["test_assets_session_retry.py"],
     data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-release:python_sources",
+        "//tools/cloud-release:assets-session-retry.sh",
     ],
     imports = [
         ".",
@@ -21,9 +20,12 @@ unittest_test(
     name = "test_drift_acceptance_test",
     srcs = ["test_drift_acceptance.py"],
     data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-release:python_sources",
+        "//config:profile_inputs",
+        "//dashboard/worker/src:generated_reports",
+        "//tools:app_configs",
+        "//tools/cloud-config/secrets:source_audit_files",
     ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
         ".",
         "..",
@@ -39,9 +41,10 @@ unittest_test(
     name = "test_placeholders_test",
     srcs = ["test_placeholders.py"],
     data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-release:python_sources",
+        "//config:profile_inputs",
+        "//tools:app_configs",
     ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
         ".",
         "..",
@@ -59,9 +62,12 @@ unittest_test(
     name = "test_release_test",
     srcs = ["test_release.py"],
     data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-release:python_sources",
+        "//config:profile_inputs",
+        "//dashboard/worker/src:generated_reports",
+        "//tools:app_configs",
+        "//tools/cloud-config/secrets:source_audit_files",
     ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
         ".",
         "..",
@@ -109,8 +115,7 @@ unittest_test(
     name = "test_website_retirement_test",
     srcs = ["test_website_retirement.py"],
     data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-release:python_sources",
+        "//website/relay/deploy:retire-secrets.py",
     ],
     imports = [
         ".",
@@ -158,10 +163,6 @@ source_audit_files(
 unittest_test(
     name = "test_worker_release_test",
     srcs = ["test_worker_release.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-release:python_sources",
-    ],
     imports = [
         ".",
         "..",

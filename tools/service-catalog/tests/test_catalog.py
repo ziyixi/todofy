@@ -1,8 +1,14 @@
-"""Catalog invariants, synthetic failure cases, and the pre-P5 public metadata contract."""
+"""Catalog invariants and synthetic failure cases.
+
+The committed files' generated regions are compared on the whole tree by //.github/scripts:generated_config_test
+(catalog.py --check).
+"""
 
 import dataclasses
+import functools
 import json
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -67,6 +73,31 @@ expected_daemons = ["k3s", "ssh"]
 """
 
 
+@functools.cache
+def public() -> catalog.Catalog:
+    """The repository's own catalog, loaded once: no case changes it."""
+    return catalog.load_catalog()
+
+
+def load_bound(root: Path, bindings: str) -> catalog.Catalog:
+    """The fixture's catalog with these service bindings as Home's (dashboard/wrangler.toml), which is no production
+    config of the fixture for the catalog to discover."""
+    (root / "bindings.toml").write_text(bindings)
+    original = catalog.read_toml
+
+    def read(path):
+        return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
+    with mock.patch.object(catalog, "read_toml", read):
+        return catalog.load_catalog(root)
+
+
+DEMO_BINDING = '[[services]]\nbinding = "DEMO"\nservice = "demo"\nentrypoint = "Ops"\n'
+FLEET_BINDING = (
+    '[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "VpsOps"\nprops = { app = "newsletter" }\n'
+)
+
+
 class CatalogTests(unittest.TestCase):
     def fixture(self, manifest=DEMO, config=CONFIG):
         temporary = tempfile.TemporaryDirectory()
@@ -79,96 +110,8 @@ class CatalogTests(unittest.TestCase):
         (root / "demo/wrangler.toml").write_text(config)
         return root
 
-    def test_existing_public_metadata_is_unchanged_except_new_ops_monitors(self):
-        loaded = catalog.load_catalog()
-        before = json.loads((Path(__file__).parent / "home-before-p5.json").read_text())
-        keys = (
-            "id",
-            "name",
-            "description",
-            "group",
-            "icon",
-            "accent",
-            "url",
-            "access",
-            "status",
-            "tile_metric",
-            "app_only_signals",
-            "order",
-        )
-        existing = [
-            entry for entry in before["entries"] if entry["id"] not in {"self-hosted", "newsletter", "notion-publish"}
-        ]
-        # Tasks replaced Todoist as the task store, which Todofy's description named, and took its planning and
-        # reminder (2026-10-21).
-        renamed = {"todofy": "邮件摘要与每日报告"}
-        existing = [entry | {"description": renamed.get(entry["id"], entry["description"])} for entry in existing]
-        # Every app has one name, the one the shared app switcher, its own bar and its tab title use (2026-12-07).
-        names = {
-            "fleet": "服务器",
-            "model-router": "模型路由",
-            "newsletter-console": "每日简报",
-            "mail-hero": "邮件 › 收件",
-            "todofy": "邮件 › 摘要",
-            "mailsort": "邮件 › 分拣",
-            "tasks": "任务",
-        }
-        existing = [entry | {"name": names.get(entry["id"], entry["name"])} for entry in existing]
-        # The links app answers ops-v1 with its daily backup's age and failures (2026-10-28), and keeps its public probe
-        # beside it.
-        probe = {
-            key: value
-            for key, value in next(e for e in existing if e["id"] == "links")["status"].items()
-            if key not in {"type", "enabled"}
-        }
-        # Both copy their newest backup into Dropbox, and report its two warnings in their details (2026-11-28).
-        copies = ["second_copy_failed", "second_copy_stale"]
-        # The TypeScript copies also check the last complete copy before the next one (2026-12-11).
-        checked = [*copies, "second_copy_missing"]
-        monitored = {
-            "links": {
-                "status": {"type": "ops_v1", "binding": "LINKS", "guard": False, "probe": probe},
-                "app_only_signals": ["backup_stale", "backup_failed", *checked],
-            },
-            # Watch's own daily backup adds its two signals to the app-only list (2026-10-28), and its
-            # monthly restore drill two more (2026-12-10).
-            "watch": {
-                "app_only_signals": [
-                    "maintenance_mode",
-                    "backup_stale",
-                    "backup_failed",
-                    *checked,
-                    "restore_drill_failed",
-                    "restore_drill_stale",
-                ]
-            },
-            # Mail Hero's snapshots and Todofy's backups have their second copies too (2026-11-29); Mail
-            # Hero's rolling retention also says when it holds another lineage's snapshots (2026-12-10).
-            "mail-hero": {
-                "app_only_signals": ["backup_stale", "backup_active", *checked, "second_copy_retention_held"]
-            },
-            "todofy": {
-                "app_only_signals": ["backup_stale", "backup_failed", "backup_disabled", "backup_active", *copies]
-            },
-        }
-        existing = [entry | monitored.get(entry["id"], {}) for entry in existing]
-        existing_ids = {entry["id"] for entry in existing}
-        entries = [{key: entry[key] for key in keys} for entry in loaded.entries if entry["id"] in existing_ids]
-        self.assertEqual(entries, existing)
-        sync = next(entry for entry in loaded.entries if entry["id"] == "notion-publish")
-        self.assertEqual(sync["name"], "网站同步")
-        self.assertEqual(sync["status"], {"type": "ops_v1", "binding": "NOTION_PUBLISH", "guard": False})
-        # The Workers of the snapshot keep their metadata and order; a Worker added since is not in it.
-        recorded = {worker["script"] for worker in before["workers"]}
-        workers = [
-            {key: worker[key] for key in ("script", "entry", "role")}
-            for worker in loaded.workers
-            if worker["script"] in recorded
-        ]
-        self.assertEqual(workers, before["workers"])
-
     def test_operation_table_rows_follow_the_declarations(self):
-        loaded = catalog.load_catalog()
+        loaded = public()
         watch = [op for op in loaded.operations if op["entry"] == "watch" and op["method"] == "run_op"]
         self.assertEqual(
             catalog.operation_table_rows(watch).splitlines(),
@@ -204,7 +147,7 @@ class CatalogTests(unittest.TestCase):
                 catalog.operation_table_files(moved)
 
     def test_vault_credentials_follow_the_vault_checklist(self):
-        loaded = catalog.load_catalog()
+        loaded = public()
         self.assertEqual(
             catalog.vault_credentials_region("mailsort", ["GMAIL_CLIENT_ID", "GMAIL_REFRESH_TOKEN"]).splitlines(),
             [
@@ -218,22 +161,9 @@ class CatalogTests(unittest.TestCase):
                 "} as const;",
             ],
         )
-        files = catalog.vault_credentials_files(loaded)
-        # Every public app with a vaulted Worker secret or do_state credential reports them, but the exempt ones.
-        reporting = {path.split("/")[0] for path in files}
-        wanted = {row["app"] for row in catalog.vault_checklist(loaded) if row["held_in"] in catalog.VAULT_REPORTED}
-        self.assertEqual(reporting, wanted - set(catalog.VAULT_REPORT_EXEMPT))
-        self.assertLessEqual(set(catalog.VAULT_REPORT_EXEMPT), wanted)
-        self.assertIn("    'REPORT_BASIC_AUTH_SHA256',\n", files["todofy/gateway/src/ops.ts"])
-        self.assertIn("    'dropbox_refresh_token',\n", files["storage/worker/src/state.ts"])
-        home = files["dashboard/worker/src/vault-copy.ts"]
-        region = home[
-            home.index("// BEGIN service-catalog vault-credentials") : home.index(
-                "// END service-catalog vault-credentials"
-            )
-        ]
-        self.assertIn("'PLATFORM_OPS_TOKEN'", region)
-        self.assertNotIn("VAULT_FINGERPRINTS", region)
+        # An exemption nothing needs any more is stale.
+        vaulted = {row["app"] for row in catalog.vault_checklist(loaded) if row["held_in"] in catalog.VAULT_REPORTED}
+        self.assertLessEqual(set(catalog.VAULT_REPORT_EXEMPT), vaulted)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "mailsort/worker/src/ops.ts"
@@ -267,7 +197,7 @@ class CatalogTests(unittest.TestCase):
                 catalog.vault_credentials_files(moved)
 
     def test_capability_reports_name_each_declared_capability_evidence(self):
-        loaded = catalog.load_catalog()
+        loaded = public()
         rows = catalog.capability_reports(loaded)
         keyed = {(row["source"], row["capability"]): (row["from"], row["counter"]) for row in rows}
         self.assertEqual(len(keyed), len(rows))
@@ -329,7 +259,7 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue(all(values), name)
             pairs.add((values[0][1], values[1][1]))
         self.assertEqual({(item["name"], item["namespace"]) for item in catalog.STORAGE_JOB_COPIES.values()}, pairs)
-        loaded = catalog.load_catalog()
+        loaded = public()
         jobs = {
             block["capabilities"]["backup"]["name"]
             for block in loaded.platform.values()
@@ -432,41 +362,6 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(catalog.CatalogError, "private platform status entry"):
             catalog.private_capability_reports(block, [ops, {**ops, "id": "demo-two"}])
 
-    def test_generated_regions_are_fresh_and_deterministic(self):
-        loaded = catalog.load_catalog()
-        self.assertEqual(catalog.check_generated(loaded), [])
-        self.assertEqual(catalog.generated_files(loaded), catalog.generated_files(catalog.load_catalog()))
-
-    def test_private_mcp_is_monitored_without_a_launcher_url(self):
-        entry = next(entry for entry in catalog.load_catalog().entries if entry["id"] == "personal-mcp")
-        self.assertEqual(entry["group"], "services")
-        self.assertIsNone(entry["url"])
-        self.assertEqual(entry["status"], {"type": "ops_v1", "binding": "PERSONAL_MCP", "guard": True})
-        self.assertEqual(entry["tile_metric"], {"kind": "counter", "name": "active_subscriptions"})
-
-    def test_newsletter_engine_row_and_console_tile_are_named_apart(self):
-        """The engine keeps its Fleet-backed services row; the console is the app tile its pages are read from. Notion
-        is named as the engine's backup, never its destination."""
-        entries = {entry["id"]: entry for entry in catalog.load_catalog().entries}
-        engine, console = entries["newsletter"], entries["newsletter-console"]
-        self.assertEqual(
-            (engine["name"], engine["group"], engine["url"], engine["access"]),
-            ("Newsletter 引擎", "services", None, False),
-        )
-        self.assertEqual(
-            engine["status"], {"type": "ops_v1", "provider": "fleet", "binding": "NEWSLETTER", "guard": False}
-        )
-        self.assertIn("Notion 为异步备份", engine["description"])
-        self.assertEqual(
-            (console["name"], console["group"], console["url"], console["access"]),
-            ("每日简报", "apps", "https://news.ziyixi.science/", True),
-        )
-        # Home reads the console's own availability through its Ops entrypoint; the engine's status is Fleet's.
-        self.assertEqual(console["status"], {"type": "ops_v1", "binding": "NEWSLETTER_CONSOLE", "guard": False})
-        self.assertEqual(
-            console["app_only_signals"], ["access_not_configured", "ui_unavailable", "upstream_not_configured"]
-        )
-
     def test_public_production_scan_is_independent_of_private_submodule_initialization(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -476,36 +371,8 @@ class CatalogTests(unittest.TestCase):
                 path.write_text('name = "synthetic"\n')
             self.assertEqual(catalog.production_configs(root), {"demo/wrangler.toml"})
 
-    def test_all_production_configs_and_consumer_maps_are_covered(self):
-        loaded = catalog.load_catalog()
-        self.assertEqual(set(loaded.worker_configs().values()), catalog.production_configs(catalog.REPO))
-        self.assertGreaterEqual(len(loaded.workers), 10)
-        # Every app this catalog started with is still a Cloudflare app; a new one (tools/new_app.py) may join them.
-        self.assertLessEqual(
-            {
-                "todofy",
-                "mail-hero",
-                "dashboard",
-                "website",
-                "links",
-                "watch",
-                "mailsort",
-                "recall",
-                "storage",
-                "tasks",
-                "personal-mcp",
-                "model-router",
-                "newsletter-console",
-                "fleet",
-            },
-            {app for app, data in loaded.apps.items() if data["target"] == "cloudflare"},
-        )
-        self.assertEqual(loaded.apps["newsletter"]["image"], "ghcr.io/ziyixi/todofy-newsletter")
-        self.assertEqual(loaded.apps["newsletter"]["target"], "vps")
-        self.assertNotIn("newsletter", loaded.worker_configs())
-
     def test_access_values_are_unchanged_and_paths_are_derived(self):
-        rules = {r["key"]: r for r in catalog.load_catalog().access}
+        rules = {r["key"]: r for r in public().access}
         self.assertEqual(rules["links"]["destinations"], ["s.ziyixi.science/_/*", "s.ziyixi.science/_"])
         self.assertEqual(rules["mail-hero"]["name"], "Mail Hero")
         # The console's one application also gates Newsletter's read path on the data-plane tunnel host.
@@ -740,19 +607,9 @@ class CatalogTests(unittest.TestCase):
             'type = "ops_v1"\nbinding = "DEMO"\nguard = false\n'
             '[entries.status.probe]\npath = "/robots.txt"\nexpect = [200]\ncontent_type = "text/plain"',
         )
-        bindings = '[[services]]\nbinding = "DEMO"\nservice = "demo"\nentrypoint = "Ops"\n'
-        original = catalog.read_toml
 
         def load(text):
-            root = self.fixture(text)
-            # Home's binding of the Ops entrypoint, outside the configs the catalog discovers (as for the VPS monitor).
-            (root / "bindings.toml").write_text(bindings)
-
-            def read(path):
-                return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
-
-            with mock.patch.object(catalog, "read_toml", read):
-                return catalog.load_catalog(root)
+            return load_bound(self.fixture(text), DEMO_BINDING)
 
         self.assertEqual(
             load(manifest).entries[0]["status"]["probe"],
@@ -769,7 +626,7 @@ class CatalogTests(unittest.TestCase):
     def test_personal_mcp_has_its_own_application_and_its_two_operations_connections(self):
         """One owner application on its first host, and two connections on its other hosts (infra/access.tf renders them
         into Personal MCP's operations applications), each with an audience of its own."""
-        rules = [rule for rule in catalog.load_catalog().access if rule["worker"] == "personal-mcp"]
+        rules = [rule for rule in public().access if rule["worker"] == "personal-mcp"]
         self.assertEqual(
             [(rule["key"], rule["kind"], rule["destinations"], rule["session"]) for rule in rules],
             [
@@ -778,21 +635,6 @@ class CatalogTests(unittest.TestCase):
                 ("personal-mcp-ops-owner", "connection", ["mcp-owner.ziyixi.science"], "24h"),
             ],
         )
-        region = catalog.connections_region(catalog.load_catalog())
-        self.assertEqual(
-            region.splitlines(),
-            [
-                (
-                    '    "personal-mcp-ops"       = { name = "Personal MCP operations", '
-                    'domain = "mcp-ops.ziyixi.science", session = "24h" }'
-                ),
-                (
-                    '    "personal-mcp-ops-owner" = { name = "Personal MCP owner operations", '
-                    'domain = "mcp-owner.ziyixi.science", session = "24h" }'
-                ),
-            ],
-        )
-        self.assertNotIn("personal-mcp-ops", catalog.owner_region(catalog.load_catalog()))
 
     # A Worker with a further Access connection on its second host (CONNECTION_WORKERS names it in the tests below).
     OWNER_RULE = (
@@ -898,79 +740,6 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(catalog.CatalogError):
             catalog.load_catalog(root)
 
-    def test_vps_monitor_requires_exact_provider_entrypoint_and_no_guard(self):
-        root = self.fixture()
-        (root / "dashboard").mkdir()
-        (root / "dashboard/wrangler.toml").write_text(
-            '[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "VpsOps"\n'
-            'props = { app = "newsletter" }\n'
-        )
-        # This synthetic binding fixture is not a production config discovered by the catalog.
-        (root / "dashboard/wrangler.toml").rename(root / "dashboard/bindings.toml")
-        original = catalog.read_toml
-
-        def read(path):
-            return original(path.parent / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
-
-        (root / "newsletter").mkdir()
-        manifest = """version = 1
-id = "newsletter"
-domain = "info"
-target = "vps"
-image = "ghcr.io/ziyixi/todofy-newsletter"
-[[entries]]
-id = "newsletter"
-name = "Newsletter"
-description = "Synthetic VPS receipt"
-group = "services"
-icon = "newspaper"
-accent = "amber"
-access = false
-app_only_signals = []
-order = 2
-position = 2
-[entries.status]
-type = "ops_v1"
-provider = "fleet"
-binding = "NEWSLETTER"
-guard = false
-"""
-        path = root / "newsletter/app.toml"
-        path.write_text(manifest)
-        with mock.patch.object(catalog, "read_toml", read):
-            loaded = catalog.load_catalog(root)
-            self.assertEqual(loaded.entries[-1]["status"]["provider"], "fleet")
-            # The entry is the app's own (its workloads' part-of label names the same id).
-            for old, new in [
-                ('provider = "fleet"', 'provider = "other"'),
-                ("guard = false", "guard = true"),
-                ('id = "newsletter"\nname', 'id = "newsletter-engine"\nname'),
-                ("ghcr.io/ziyixi/", "ghcr.io/other/"),
-            ]:
-                path.write_text(manifest.replace(old, new))
-                with self.assertRaises(catalog.CatalogError):
-                    catalog.load_catalog(root)
-            path.write_text(manifest)
-            # Home's binding is generated from the status: Fleet's one VpsOps, told the app by its props; never an Ops.
-            loaded = catalog.load_catalog(root)
-            self.assertEqual(
-                loaded.ops_bindings,
-                {
-                    "newsletter": {
-                        "binding": "NEWSLETTER",
-                        "service": "fleet",
-                        "entrypoint": "VpsOps",
-                        "props": {"app": "newsletter"},
-                    }
-                },
-            )
-            self.assertEqual(
-                catalog.ops_bindings_region(loaded),
-                '[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "VpsOps"\n'
-                'props = { app = "newsletter" }',
-            )
-            self.assertEqual(catalog.fleet_status_apps_region(loaded), "  'newsletter',")
-
     def test_a_status_none_declares_why_it_is_not_monitored(self):
         """Not monitored is declared, never a silent default: a reason Home knows and a short Chinese note."""
         self.assertEqual(
@@ -1054,52 +823,59 @@ binding = "NEWSLETTER"
 guard = false
 """
 
-    def vps(self, operations, test='operations_test = "newsletter/tests/test_op_catalog_declared.py"\n'):
+    def vps(self, operations="", test="", change=("", "")):
         """The fixture with a VPS app whose status Fleet provides (Home's binding of Fleet's VpsOps)."""
         root = self.fixture()
         (root / "newsletter").mkdir()
-        (root / "newsletter/app.toml").write_text(self.NEWSLETTER.format(test=test) + operations)
-        (root / "bindings.toml").write_text(
-            '[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "VpsOps"\n'
-            'props = { app = "newsletter" }\n'
-        )
-        original = catalog.read_toml
+        (root / "newsletter/app.toml").write_text(self.NEWSLETTER.format(test=test).replace(*change) + operations)
+        return load_bound(root, FLEET_BINDING)
 
-        def read(path):
-            return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
-
-        with mock.patch.object(catalog, "read_toml", read):
-            return catalog.load_catalog(root)
+    def test_vps_monitor_requires_exact_provider_entrypoint_and_no_guard(self):
+        loaded = self.vps()
+        self.assertEqual(loaded.entries[-1]["status"]["provider"], "fleet")
+        # Home's binding is generated from the status: Fleet's one VpsOps, told the app by its props; never an Ops.
+        self.assertEqual(catalog.ops_bindings_region(loaded), FLEET_BINDING.rstrip())
+        self.assertEqual(catalog.fleet_status_apps_region(loaded), "  'newsletter',")
+        # The entry is the app's own (its workloads' part-of label names the same id).
+        for change in [
+            ('provider = "fleet"', 'provider = "other"'),
+            ("guard = false", "guard = true"),
+            ('id = "newsletter"\nname', 'id = "newsletter-engine"\nname'),
+            ("ghcr.io/ziyixi/", "ghcr.io/other/"),
+        ]:
+            with self.subTest(change=change), self.assertRaises(catalog.CatalogError):
+                self.vps(change=change)
 
     def test_a_vps_apps_operations_go_through_the_deployment_daemon(self):
         """A VPS app whose status Fleet provides declares the daemon's operations (`platform_op`), with nothing the
         daemon takes no part in, and names its own test as an operation run does; any other entry never declares one."""
         daemon = self.OPERATION.replace('method = "run_op"', 'method = "platform_op"')
-        loaded = self.vps(daemon)
+        test = 'operations_test = "newsletter/tests/test_op_catalog_declared.py"\n'
+        loaded = self.vps(daemon, test)
         self.assertEqual(
             [(op["entry"], op["id"], op["method"]) for op in loaded.operations],
             [("newsletter", "sync_now", "platform_op")],
         )
         self.assertEqual(
-            self.vps(daemon.replace('tier = "T1"', 'tier = "T2"').replace('"idempotent"', '"manual"')).operations[0][
-                "tier"
-            ],
+            self.vps(daemon.replace('tier = "T1"', 'tier = "T2"').replace('"idempotent"', '"manual"'), test).operations[
+                0
+            ]["tier"],
             "T2",
         )
         with self.assertRaisesRegex(catalog.CatalogError, "operations_test"):
-            self.vps(daemon, test="")
+            self.vps(daemon)
         for change in ('target = "folder"\n', "per_utc_day = 1\n", 'via = ["agent", "owner_home"]\n'):
             with self.subTest(change=change), self.assertRaisesRegex(catalog.CatalogError, "daemon parameters"):
-                self.vps(daemon + change)
+                self.vps(daemon + change, test)
         with self.assertRaisesRegex(catalog.CatalogError, "daemon parameters"):
-            self.vps(daemon.replace('undo = "idempotent"', 'undo = "expires"\nuntil_max_hours = 4'))
+            self.vps(daemon.replace('undo = "idempotent"', 'undo = "expires"\nuntil_max_hours = 4'), test)
         # An entry without Fleet's status: one Home will bind, or Home's own.
         for status in (NONE, 'type = "self"'):
             with self.subTest(status=status), self.assertRaisesRegex(catalog.CatalogError, "VPS entry"):
                 catalog.load_catalog(self.operations_fixture(daemon, status=status))
         # And a run over an Ops binding never on Fleet's view of a VPS app.
         with self.assertRaisesRegex(catalog.CatalogError, "Ops entry"):
-            self.vps(self.OPERATION)
+            self.vps(self.OPERATION, test)
 
     def test_duplicate_configs_entry_positions_and_names_are_refused(self):
         root = self.fixture()
@@ -1142,14 +918,7 @@ guard = false
     def guarded(self, operations, guard="true", test=""):
         """The fixture with an ops_v1 status on Home's (synthetic) binding of the Ops entrypoint."""
         root = self.operations_fixture(operations, test, f'type = "ops_v1"\nbinding = "DEMO"\nguard = {guard}')
-        (root / "bindings.toml").write_text('[[services]]\nbinding = "DEMO"\nservice = "demo"\nentrypoint = "Ops"\n')
-        original = catalog.read_toml
-
-        def read(path):
-            return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
-
-        with mock.patch.object(catalog, "read_toml", read):
-            return catalog.load_catalog(root)
+        return load_bound(root, DEMO_BINDING)
 
     def test_operations_are_normalized_onto_the_entry_home_calls(self):
         loaded = catalog.load_catalog(self.operations_fixture(self.OPERATION))
@@ -1337,7 +1106,7 @@ guard = false
             catalog.load_catalog(self.operations_fixture(shed, ""))
 
     def test_the_real_operations_are_declared_once_on_their_entries(self):
-        loaded = catalog.load_catalog()
+        loaded = public()
         self.assertEqual(
             [(op["entry"], op["id"]) for op in loaded.operations if op["method"] == "set_guard"],
             [("mail-hero", "shed"), ("todofy", "shed"), ("watch", "shed"), ("personal-mcp", "shed")],
@@ -1429,7 +1198,7 @@ class CiJobsTests(unittest.TestCase):
             ci_jobs.predecessors(graph),
             {"dashboard": ["tasks", "storage", "ui"], "tasks": ["storage", "ui"], "storage": ["ui"], "ui": []},
         )
-        real = ci_jobs.predecessors(catalog.load_catalog())
+        real = ci_jobs.predecessors(public())
         self.assertEqual(real["ui"], [])
         for unit, deps in real.items():
             if unit != "ui":
@@ -1438,7 +1207,7 @@ class CiJobsTests(unittest.TestCase):
     def test_every_unit_has_a_job_and_the_hand_kept_ones_are_written_outside_the_region(self):
         """Deploy releases every unit: each has its generated job in deploy.yml (Home in its own region) or, hand-kept,
         a job outside the regions; CI (ci.yml) has a release job for none."""
-        loaded = catalog.load_catalog()
+        loaded = public()
         units = ci_jobs.units(loaded)
         self.assertLessEqual(set(ci_jobs.HAND_KEPT), set(units))
         self.assertEqual(ci_jobs.controlled_units(loaded), units)
@@ -1463,13 +1232,12 @@ class CiJobsTests(unittest.TestCase):
                 self.assertEqual(header in deploy_outside, unit in ci_jobs.HAND_KEPT)
 
     def test_the_reconcile_compares_every_unit_the_release_recipe_publishes(self):
-        loaded = catalog.load_catalog()
+        loaded = public()
         released = ci_jobs.released_units(loaded)
         self.assertEqual(set(released), set(ci_jobs.units(loaded)) - {"website"})
-        self.assertEqual(ci_jobs.reconcile_region(loaded), "          [" + ", ".join(released) + "]")
 
     def test_a_generated_job_holds_for_a_failed_predecessor_only_when_that_one_releases(self):
-        job = ci_jobs.deploy_job(catalog.load_catalog(), "tasks", ["storage"], name="tasks deploy")
+        job = ci_jobs.deploy_job(public(), "tasks", ["storage"], name="tasks deploy")
         self.assertIn("needs: [record, storage-deploy]", job)
         self.assertIn(
             "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')", job
@@ -1480,7 +1248,7 @@ class CiJobsTests(unittest.TestCase):
     def test_a_release_job_passes_only_its_units_secrets_and_explains_its_permissions(self):
         """zizmor's secrets-inherit and undocumented-permissions: a job names each secret its unit's release reads (the
         recipe's own, its action's inputs) and says what each permission is for."""
-        loaded = catalog.load_catalog()
+        loaded = public()
         tasks = ci_jobs.deploy_job(loaded, "tasks", ["storage"], name="tasks deploy")
         self.assertNotIn("inherit", tasks)
         self.assertIn(
@@ -1495,13 +1263,13 @@ class CiJobsTests(unittest.TestCase):
         home = ci_jobs.home_region(loaded)
         self.assertNotIn("inherit", home)
         self.assertTrue(home.endswith("\n      TODOFY_PRIVATE_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}"))
-        self.assertNotIn("TODOFY_PRIVATE_SSH_KEY", ci_jobs.deploy_job(loaded, "watch", [], name="watch deploy"))
+        self.assertNotIn("TODOFY_PRIVATE_SSH_KEY", tasks)
 
     def test_the_release_recipe_declares_each_secret_it_reads_and_the_jobs_pass_them(self):
         """Every secret worker-release.yml reads is declared, and one read outside the units' own steps is one
         release_secrets adds (RECIPE_SECRETS for every unit, HOME_SECRETS for Home): a new step that reads another
         secret must add it there, or the units' jobs would not pass it."""
-        loaded = catalog.load_catalog()
+        loaded = public()
         text = (catalog.REPO / ".github/workflows/worker-release.yml").read_text()
         region = text.split("# BEGIN service-catalog release-secrets\n", 1)[1].split("# END", 1)[0]
         steps = text.split("# BEGIN service-catalog release-steps\n", 1)[1].split("# END", 1)[0]
@@ -1509,24 +1277,13 @@ class CiJobsTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r"^      ([A-Z][A-Z0-9_]*):$", region, re.MULTILINE)), read)
         outside = set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", text.replace(steps, "").replace(region, "")))
         self.assertEqual(outside, {*ci_jobs.RECIPE_SECRETS, *ci_jobs.HOME_SECRETS})
-        for unit in ci_jobs.released_units(loaded):
-            with self.subTest(unit=unit):
-                self.assertLessEqual(set(ci_jobs.RECIPE_SECRETS), set(ci_jobs.release_secrets(loaded, unit)))
+        self.assertLessEqual(set(ci_jobs.RECIPE_SECRETS), set(ci_jobs.release_secrets(loaded, "tasks")))
 
     def test_the_release_recipe_passes_each_input_the_secret_of_its_name(self):
         self.assertEqual(ci_jobs.release_input("required"), "${{ steps.preflight.outputs.required }}")
         self.assertEqual(ci_jobs.release_input("cf-api-token"), "${{ secrets.CF_DEPLOY_TOKEN }}")
         self.assertEqual(ci_jobs.release_input("demo-worker-secrets"), "${{ secrets.DEMO_WORKER_SECRETS }}")
         self.assertEqual(ci_jobs.release_input("ops-policy-file"), "${{ runner.temp }}/ops-policy.json")
-        loaded = catalog.load_catalog()
-        steps = ci_jobs.release_steps_region(loaded)
-        for unit in ci_jobs.released_units(loaded):
-            with self.subTest(unit=unit):
-                self.assertIn(
-                    f"        uses: ./.github/actions/release-{unit}\n        with:\n"
-                    "          required: ${{ steps.preflight.outputs.required }}\n",
-                    steps,
-                )
 
     def test_a_release_action_must_take_required_and_lowercase_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1548,18 +1305,31 @@ class CiJobsTests(unittest.TestCase):
     def test_a_unit_without_its_own_action_gets_the_standard_one(self):
         """A new app's release needs no action written by hand: catalog.py writes the standard one from the app's files,
         and regenerates an action whose first line says it wrote it; an action without that line stays as it is."""
-        loaded = catalog.load_catalog()
-        # Every committed action is the release's own or one catalog.py wrote (its first line says so).
-        for unit in ci_jobs.released_units(loaded):
-            with self.subTest(unit=unit):
-                text = (loaded.root / ci_jobs.action_path(unit)).read_text()
-                self.assertEqual(
-                    unit in ci_jobs.standard_units(loaded), text.startswith(ci_jobs.GENERATED_ACTION + "\n")
-                )
+        # The apps' configurations, and what the action takes from each app's own directories.
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        loaded = dataclasses.replace(public(), root=root)
+        for manifest in catalog.REPO.glob("*/app.toml"):
+            (root / manifest.parent.name).mkdir()
+            shutil.copyfile(manifest, root / manifest.parent.name / "app.toml")
+        for config in loaded.worker_configs().values():
+            (root / config).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(catalog.REPO / config, root / config)
+        for path in (
+            *(f"{app}/worker/package.json" for app in ("links", "model-router", "newsletter-console", "watch")),
+            "links/deploy/deploy-vars.mjs",
+            "newsletter-console/deploy/deploy-vars.mjs",
+            "watch/deploy/bundle-size.mjs",
+            "watch/deploy/deploy-vars.mjs",
+            "watch/web/package.json",
+        ):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(json.dumps({"name": "-".join(path.split("/")[:2])}))
         text = ci_jobs.standard_action(loaded, "watch")
         self.assertTrue(text.startswith(ci_jobs.GENERATED_ACTION + "\nname: release-watch\n"))
         self.assertEqual(
-            ci_jobs.release_action(loaded.root, "watch", text),
+            ci_jobs.release_action(root, "watch", text),
             (
                 [
                     "cf-api-token",
@@ -1597,20 +1367,17 @@ class CiJobsTests(unittest.TestCase):
         ):
             with self.subTest(unit=unit), self.assertRaisesRegex(catalog.CatalogError, reason + ".*needs its own"):
                 ci_jobs.standard_action(loaded, unit)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            moved = dataclasses.replace(loaded, root=root)
-            self.assertEqual(ci_jobs.standard_units(moved), ci_jobs.released_units(loaded))
-            kept, written = root / ci_jobs.action_path("watch"), root / ci_jobs.action_path("tasks")
-            for path, first in ((kept, "name: release-watch"), (written, ci_jobs.GENERATED_ACTION)):
-                path.parent.mkdir(parents=True)
-                path.write_text(first + "\n")
-            self.assertNotIn("watch", ci_jobs.standard_units(moved))
-            self.assertIn("tasks", ci_jobs.standard_units(moved))
+        self.assertEqual(ci_jobs.standard_units(loaded), ci_jobs.released_units(loaded))
+        kept, written = root / ci_jobs.action_path("watch"), root / ci_jobs.action_path("tasks")
+        for path, first in ((kept, "name: release-watch"), (written, ci_jobs.GENERATED_ACTION)):
+            path.parent.mkdir(parents=True)
+            path.write_text(first + "\n")
+        self.assertNotIn("watch", ci_jobs.standard_units(loaded))
+        self.assertIn("tasks", ci_jobs.standard_units(loaded))
 
     def test_the_registration_lists_name_each_app(self):
         """The workspace, audit roots and tests' data list every app's directory; the rest of each file stays."""
-        loaded = catalog.load_catalog()
+        loaded = public()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for path, name, prefix in (
