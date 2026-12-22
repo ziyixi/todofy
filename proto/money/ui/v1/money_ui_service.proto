@@ -24,6 +24,7 @@ syntax = "proto3";
 
 package money.ui.v1;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -67,6 +68,7 @@ service MoneyUiService {
       post: "/api/v1/{name=ledger}:import"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_DELETE;
   }
 }
 
