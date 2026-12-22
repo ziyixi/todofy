@@ -2,7 +2,8 @@
  * When the inbox opens an item (src/items/project.ts, the policy's `debounce` in src/ops-policy.ts): a condition without
  * an open item opens it only once later ticks saw it too, a refresh never counts, a blip that is gone by the next tick
  * never opens one, a condition that keeps coming back within the window does, a closed item's recovered condition
- * returns the same way, and HomeState's ticks count. Synthetic statuses and synthetic policies only (items-fixture.ts,
+ * returns the same way, an item set aside for one failed job opens again when another job fails, and HomeState's ticks
+ * count. Synthetic statuses and synthetic policies only (items-fixture.ts,
  * the policy fixture).
  */
 import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
@@ -49,6 +50,13 @@ function inbox(policy: Partial<InboxPolicy> = {}): { store: SqliteStore; items: 
 function condition(code: string, overrides: Partial<InboxCondition> = {}): InboxCondition {
   return { source: 'mail-hero', code, severity: 'warning', since: null, metrics: {}, ...overrides };
 }
+
+/** Fleet's failed CronJobs, each named by its `job_<alias>` metric with or without the reason. */
+const failed = (...jobs: string[]): InboxCondition =>
+  condition('workload_job_failed', {
+    source: 'fleet',
+    metrics: { count: jobs.length, ...Object.fromEntries(jobs.map((job) => [`job_${job}`, 1])) },
+  });
 
 /** A tick (or, with `tick` false, a refresh) seeing `present`; anything absent has recovered. */
 const see = (items: ItemStore, present: InboxCondition[], at: number, tick = true) =>
@@ -145,6 +153,46 @@ describe('the projection', () => {
     if (open === null) throw new Error('missing synthetic item');
     items.update(open, { state: 'closed', state_at: NOW + 3 * TICK });
     expect(see(items, [{ ...blocked, severity: 'critical' }], NOW + 4 * TICK)).toMatchObject({ reopened: 1 });
+  });
+
+  it.each(['harmless', 'closed'] as const)(
+    'opens a %s item of one failed job again when another job fails, not when one recovers',
+    (state) => {
+      const { items } = inbox({ openAfter: () => 0 });
+      see(items, [failed('sample_drill_error')], NOW);
+      const aside = () => {
+        const item = items.get(1);
+        if (item === null) throw new Error('missing synthetic item');
+        return items.update(item, { state, state_at: NOW, harmless_until: NOW + 30 * 24 * HOUR });
+      };
+      const { etag } = aside();
+      // The same job, whatever its last run says of why it ended.
+      for (const name of ['sample_drill', 'sample_drill_oom_killed', 'sample_drill_deadline_exceeded'])
+        expect(see(items, [failed(name)], NOW + TICK), name).toMatchObject({ reopened: 0 });
+      expect(items.get(1)).toMatchObject({ state, etag });
+      const both = failed('sample_drill_error', 'sample_ingest_error');
+      expect(see(items, [both], NOW + 2 * TICK)).toMatchObject({ reopened: 1 });
+      expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW + 2 * TICK, harmless_until: null });
+      expect(see(items, [both], NOW + 3 * TICK)).toMatchObject({ reopened: 0 });
+      aside();
+      // One of the two recovers: nothing new to judge. Another job in its place is new.
+      expect(see(items, [failed('sample_ingest_error')], NOW + 4 * TICK)).toMatchObject({ reopened: 0 });
+      expect(see(items, [failed('sample_backup_evicted')], NOW + 5 * TICK)).toMatchObject({ reopened: 1 });
+    },
+  );
+
+  it('gives an open item a new etag when another job fails, so a verdict on what it said before is refused', () => {
+    const { items } = inbox({ openAfter: () => 0 });
+    see(items, [failed('sample_drill_error')], NOW);
+    const read = items.get(1);
+    see(items, [failed('sample_drill', 'sample_ingest')], NOW + TICK);
+    expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW, signature: read?.signature });
+    expect(items.get(1)?.etag).not.toBe(read?.etag);
+    // The metrics of any other code name no jobs.
+    see(items, [condition('backup_stale', { metrics: { job_sample_drill: 1 } })], NOW);
+    const other = items.get(2);
+    see(items, [condition('backup_stale', { metrics: { job_sample_ingest: 1 } })], NOW + TICK);
+    expect(items.get(2)?.etag).toBe(other?.etag);
   });
 
   it('keeps the newest sightings within their bound and reads a damaged document as none', () => {
