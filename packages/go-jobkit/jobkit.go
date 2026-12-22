@@ -6,6 +6,7 @@ package gojobkit
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -148,6 +150,18 @@ type RunOptions struct {
 
 // Run wraps a job's main function, emitting started/done/failed JSON lines and converting SIGTERM to code "deadline".
 func Run(job string, mainFn func() (map[string]any, error), opts RunOptions) (int, error) {
+	return RunContext(job, 0, func(context.Context) (map[string]any, error) { return mainFn() }, opts)
+}
+
+// RunContext is Run for a main that can be stopped: SIGTERM ends its context, and the main then has up to grace to
+// return (to record that it failed, say) before the process goes on to its exit. Whatever it returns by then, the job
+// failed with code "deadline".
+func RunContext(
+	job string,
+	grace time.Duration,
+	mainFn func(context.Context) (map[string]any, error),
+	opts RunOptions,
+) (int, error) {
 	if !jobPattern.MatchString(job) {
 		return 1, errors.New("a job name is lowercase with dashes")
 	}
@@ -172,6 +186,8 @@ func Run(job string, mainFn func() (map[string]any, error), opts RunOptions) (in
 		counts map[string]any
 		err    error
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	doneCh := make(chan outcome, 1)
 	go func() {
 		defer func() {
@@ -179,13 +195,20 @@ func Run(job string, mainFn func() (map[string]any, error), opts RunOptions) (in
 				doneCh <- outcome{err: errors.New("panic")}
 			}
 		}()
-		counts, err := mainFn()
+		counts, err := mainFn(ctx)
 		doneCh <- outcome{counts: counts, err: err}
 	}()
 
 	var res outcome
 	select {
 	case <-sigCh:
+		cancel()
+		if grace > 0 {
+			select {
+			case <-doneCh:
+			case <-time.After(grace):
+			}
+		}
 		res = outcome{err: NewJobError("deadline")}
 	case res = <-doneCh:
 	}
@@ -237,6 +260,8 @@ type Response struct {
 
 // RequestSpec describes one HTTP request passed to a Transport.
 type RequestSpec struct {
+	// Context ends the attempt early; nil never does.
+	Context context.Context
 	URL     string
 	Method  string
 	Headers map[string]string
@@ -262,7 +287,11 @@ func Send(spec RequestSpec) Response {
 	if spec.Body != nil {
 		bodyReader = bytes.NewReader(spec.Body)
 	}
-	req, err := http.NewRequest(spec.Method, spec.URL, bodyReader)
+	ctx := spec.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, spec.Method, spec.URL, bodyReader)
 	if err != nil {
 		return Response{Status: 0}
 	}
@@ -297,14 +326,8 @@ func Send(spec RequestSpec) Response {
 	return Response{Status: resp.StatusCode, Headers: headers, Body: data}
 }
 
-func isRetryableStatus(status int) bool {
-	switch status {
-	case 0, 429, 500, 502, 503, 504:
-		return true
-	default:
-		return false
-	}
-}
+// retryable are the statuses Request repeats unless its options name others; 0 is no answer.
+var retryable = []int{0, 429, 500, 502, 503, 504}
 
 // RetryDelay returns Retry-After seconds if numeric, else 4, 8, 16... seconds, capped at maxDelay.
 func RetryDelay(answer Response, attempt int, maxDelay time.Duration) time.Duration {
@@ -336,7 +359,8 @@ func isAllASCIIUint(s string) bool {
 	return len(s) > 0
 }
 
-// RequestOptions controls retries, timeout, limits and transport for Request.
+// RequestOptions controls retries, timeout, limits and transport for Request. A nil Retryable means the default
+// statuses (0, 429, 500, 502, 503 and 504, where 0 is no answer).
 type RequestOptions struct {
 	Method    string
 	Headers   map[string]string
@@ -344,6 +368,7 @@ type RequestOptions struct {
 	Timeout   time.Duration
 	Limit     int
 	Attempts  int
+	Retryable []int
 	MaxDelay  time.Duration
 	Sleep     func(time.Duration)
 	Transport Transport
@@ -351,6 +376,11 @@ type RequestOptions struct {
 
 // Request sends an HTTP request with User-Agent: personal-cloud-job/1 and bounded retries on retryable statuses.
 func Request(url string, opts RequestOptions) (Response, error) {
+	return RequestContext(context.Background(), url, opts)
+}
+
+// RequestContext is Request until ctx ends: that stops the attempt under way, and none follows it.
+func RequestContext(ctx context.Context, url string, opts RequestOptions) (Response, error) {
 	method := opts.Method
 	if method == "" {
 		method = http.MethodGet
@@ -366,9 +396,9 @@ func Request(url string, opts RequestOptions) (Response, error) {
 	if transport == nil {
 		transport = Send
 	}
-	sleepFn := opts.Sleep
-	if sleepFn == nil {
-		sleepFn = time.Sleep
+	repeats := opts.Retryable
+	if repeats == nil {
+		repeats = retryable
 	}
 	headers := make(map[string]string, len(opts.Headers)+1)
 	headers["User-Agent"] = UserAgent
@@ -377,6 +407,7 @@ func Request(url string, opts RequestOptions) (Response, error) {
 	}
 	for attempt := 0; attempt < attempts; attempt++ {
 		answer := transport(RequestSpec{
+			Context: ctx,
 			URL:     url,
 			Method:  method,
 			Headers: headers,
@@ -384,10 +415,28 @@ func Request(url string, opts RequestOptions) (Response, error) {
 			Timeout: opts.Timeout,
 			Limit:   opts.Limit,
 		})
-		if !isRetryableStatus(answer.Status) || attempt == attempts-1 {
+		if err := ctx.Err(); err != nil {
+			return Response{}, err
+		}
+		if !slices.Contains(repeats, answer.Status) || attempt == attempts-1 {
 			return answer, nil
 		}
-		sleepFn(RetryDelay(answer, attempt, opts.MaxDelay))
+		if err := pause(ctx, opts.Sleep, RetryDelay(answer, attempt, opts.MaxDelay)); err != nil {
+			return Response{}, err
+		}
 	}
 	return Response{}, fmt.Errorf("attempts must be at least 1")
+}
+
+func pause(ctx context.Context, sleep func(time.Duration), delay time.Duration) error {
+	if sleep != nil {
+		sleep(delay)
+		return ctx.Err()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(delay):
+		return nil
+	}
 }

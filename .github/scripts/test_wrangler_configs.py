@@ -546,8 +546,9 @@ class Files(unittest.TestCase):
         self.assertIn(binding["script_name"], PRODUCTION)
         self.assertEqual(binding["script_name"], "todofy-core")
         # Home reaches every app through its Ops entrypoint and the website relay also through its WebsiteSync, and
-        # Storage also through BackupObjects for its own backup's second copy. It creates no task in Tasks, so no
-        # binding reaches Tasks' TaskInbox.
+        # Storage also through BackupObjects for its own backup's second copy, and Personal MCP also through the
+        # read-only AssistantRecords for the assistant's two pages. It creates no task in Tasks, so no binding reaches
+        # Tasks' TaskInbox.
         for service in load(PRODUCTION["home"])["services"]:
             with self.subTest(worker="home", service=service["binding"]):
                 self.assertIn(service["service"], PRODUCTION)
@@ -556,15 +557,19 @@ class Files(unittest.TestCase):
                 expected = (
                     "VpsOps"
                     if vps
-                    else {"WEBSITE_SYNC": "WebsiteSync", "BACKUP_COPIES": "BackupObjects"}.get(
-                        service["binding"], "Ops"
-                    )
+                    else {
+                        "WEBSITE_SYNC": "WebsiteSync",
+                        "BACKUP_COPIES": "BackupObjects",
+                        "ASSISTANT_RECORDS": "AssistantRecords",
+                    }.get(service["binding"], "Ops")
                 )
                 self.assertEqual(service["entrypoint"], expected)
                 if vps:
                     self.assertEqual(set(service["props"]), {"app"})
                 if expected == "WebsiteSync":
                     self.assertEqual(service["service"], "ziyixi-notion-publish")
+                if expected == "AssistantRecords":
+                    self.assertEqual(service["service"], "personal-mcp")
         # The watch app parses untrusted pages: it reaches Tasks only through the create-only TaskInbox, bound to its
         # own source, never through TasksApi or Ops (until 2026-10-21 it bound Todofy's Intents, now deleted), and
         # Storage only through BackupObjects for its backup's second copy; Home only through the read-only ShellApps.

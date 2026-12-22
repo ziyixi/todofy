@@ -1,0 +1,22 @@
+# The Codex gateway's release, filled in and published like the KV store's (../kv-store/kustomization.yaml). Its login
+# volume is the namespace's own (../bootstrap/storage.yaml), and no release touches it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: personal-cloud
+resources:
+  - codex-gateway.yaml
+# The status API compares the running Pod with this ConfigMap (platform/src/personal_cloud/status_daemon/evidence.py).
+configMapGenerator:
+  - name: codex-gateway-release
+    envs: [release.properties]
+    options:
+      disableNameSuffixHash: true
+replacements:
+  - source: {kind: ConfigMap, name: codex-gateway-release, fieldPath: data.image}
+    targets:
+      - select: {kind: Deployment}
+        fieldPaths: ['spec.template.spec.containers.*.image']
+  - source: {kind: ConfigMap, name: codex-gateway-release, fieldPath: data.request_id}
+    targets:
+      - select: {kind: Deployment}
+        fieldPaths: ['spec.template.spec.containers.[name=codex-gateway].env.[name=CODEX_GATEWAY_RELEASE_REQUEST_ID].value']

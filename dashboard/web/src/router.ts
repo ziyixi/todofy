@@ -1,5 +1,5 @@
 /**
- * Hash routes of the seven tabs (docs/design.md "Home's pages"; DESIGN 4.10): 首页、事项、应用 (and one page per app)、
+ * Hash routes of the seven tabs (docs/design.md "Home's pages"; DESIGN 4.10): 总览、事项、应用 (and one page per app)、
  * 发布、用量、备份、流程. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
@@ -22,7 +22,7 @@ export type Route =
 export type TabId = Route['view'];
 
 /**
- * The view (GetXView) whose shell a tab shows (the attention strip, the data age) and whose badge it carries: 应用's
+ * The view (GetXView) whose shell a tab shows (the attention strip, the data age): 应用's
  * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps and 发布 show the home view's,
  * 备份 the ops view's.
  */
@@ -79,7 +79,7 @@ function itemsRoute(rest: string[]): Route {
   return { view: 'items' };
 }
 
-/** A location hash → its route; anything unknown is 首页. */
+/** A location hash → its route; anything unknown is 总览. */
 export function parseHash(hash: string): Route {
   const legacy = Object.hasOwn(LEGACY_ANCHORS, hash) ? (LEGACY_ANCHORS[hash] as string) : hash;
   const parts = legacy

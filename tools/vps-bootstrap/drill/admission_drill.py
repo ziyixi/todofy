@@ -4,7 +4,7 @@ crafted cases of platform/checks/admission_cases.py, each by the code that case 
 
 - The policy compiled without type warnings, its binding denies, and the node supports supplementalGroupsPolicy.
 - Every Deployment with replicas is ready (its Pods were admitted and run); every Pod template of the bundle and of
-  this commit's platform kustomization (with what the drill bundle leaves out) is admitted in a server dry run.
+  this commit's service kustomizations (with what the drill bundle leaves out) is admitted in a server dry run.
 - One Job from each CronJob but platform-backup (whose Job already ran) starts its Pod; the Job is then deleted.
 - The repair Job the bundle's installer makes is admitted in a server dry run.
 - Every crafted case is admitted or refused first by its code (server dry runs, nothing is created), and a root
@@ -30,6 +30,8 @@ import admission_cases
 
 ROOT = Path(__file__).resolve().parents[3]
 POLICY = "platform-workload-security"
+# What the release daemon renders, and each service Flux applies (platform/flux/releases/releases.yaml).
+KUSTOMIZATIONS = ("newsletter", "codex-gateway", "kv-store")
 KINDS = ("ReplicationController", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob")
 # The field manager a release's server-side apply of the policy uses (cluster.DELIVERY_MANAGER, which the install
 # applies the policy under).
@@ -283,7 +285,10 @@ def documents(text: str) -> list[Json]:
 
 def rendered_json(kubectl: Kubectl) -> list[Json]:
     """This commit's platform workloads, codex-gateway and kv-store among them (the drill bundle has neither), as
-    JSON: kubectl renders the kustomization and converts it in a client-side dry run, so no YAML parser is needed."""
-    result = kubectl("create", "--dry-run=client", "-o", "json", "-k", str(ROOT / "platform/k3s/newsletter"))
-    require(result.returncode == 0, "ADMISSION_DRILL_KUSTOMIZE_FAILED")
-    return documents(result.stdout.decode())
+    JSON: kubectl renders each kustomization and converts it in a client-side dry run, so no YAML parser is needed."""
+    found: list[Json] = []
+    for name in KUSTOMIZATIONS:
+        result = kubectl("create", "--dry-run=client", "-o", "json", "-k", str(ROOT / "platform/k3s" / name))
+        require(result.returncode == 0, "ADMISSION_DRILL_KUSTOMIZE_FAILED")
+        found.extend(documents(result.stdout.decode()))
+    return found

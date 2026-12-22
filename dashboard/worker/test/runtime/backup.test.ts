@@ -26,7 +26,7 @@ const HOUR = 3_600_000;
 // The backup's layout and the restore's gap, pinned here (src/backup.ts, src/restore.ts run in workerd, not in this
 // Node suite): bump the schema version with any change of the tables below, or of the ones a backup leaves out.
 const FORMAT = 'home-backup-v1';
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 const LATEST = 'latest.json';
 const MANIFEST = 'manifest.json';
 const ATTENTION_SEQUENCE_GAP = 1_000_000;
@@ -258,6 +258,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
       ],
     ],
     ['state', ['rowid', 'key', 'doc', 'updated_at']],
+    ['status_days', ['rowid', 'day', 'doc']],
     ['usage_days', ['rowid', 'quota', 'day', 'used', 'read_at', 'doc']],
     ['usage_windows', ['rowid', 'id', 'quota', 'starts_at', 'ends_at', 'extra', 'via', 'run_id', 'created_at']],
     ['website_sync_requests', ['rowid', 'request_id', 'at', 'answer']],

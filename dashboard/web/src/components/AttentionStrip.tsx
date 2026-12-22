@@ -159,7 +159,7 @@ function StripItem({ reg, item, now, full }: { reg: Reg; item: Attention['items'
 /**
  * The strip under the top bar, the same items on every tab (docs/design-v2.md §1): one quiet line when all
  * is fine, else the worst items first (at most 3, then "还有 N 项") each linking to where it is
- * explained; only 首页 spells out each item's explanation. Held switches are small ‖ 已暂停 tags and page-only info items are plain notes; neither
+ * explained; only 事项 spells out each item's explanation. Held switches are small ‖ 已暂停 tags and page-only info items are plain notes; neither
  * counts as an alarm. The incident inbox is not in the strip (its items and incidents are 事项's): while it has
  * something for the owner, the quiet line says how many and links there instead of 全部正常, and beside reminders
  * the same count links there too.
@@ -176,7 +176,7 @@ export function AttentionStrip({
   now: Date;
   /** What waits for the owner in the incident inbox (the 事项 tab's count), once the inbox was read. */
   owner?: OwnerWaiting;
-  /** 首页 explains each item; the other tabs fold the explanation under 说明. */
+  /** 事项 explains each item; the other tabs fold the explanation under 说明. */
   full?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);

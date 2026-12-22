@@ -33,15 +33,7 @@ def frozen(client: Deployment, release: pb.Release, name: str) -> tuple[pb.Relea
     keys = {x.workload_key for x in targets}
     if (
         len(targets) != len(keys)
-        or keys
-        not in (
-            {"newsletter", "platform-runtime"},
-            {"codex-gateway"},
-            {"kv-store"},
-            {"newsletter", "platform-runtime", "codex-gateway"},
-            {"newsletter", "platform-runtime", "kv-store"},
-            {"newsletter", "platform-runtime", "codex-gateway", "kv-store"},
-        )
+        or keys != {"newsletter", "platform-runtime"}
         or any(x.request_id != release.request_id or x.generation is not None for x in targets)
     ):
         raise ReleaseFailure("RELEASE_ACKNOWLEDGEMENT_INVALID")

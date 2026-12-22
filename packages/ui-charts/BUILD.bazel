@@ -1,0 +1,160 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "package_lint")
+
+package(default_visibility = ["//packages/ui-charts:__subpackages__"])
+
+exports_files(
+    [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts",
+    ],
+    visibility = ["//packages/ui-charts:__subpackages__"],
+)
+
+npm_link_all_packages(name = "node_modules")
+
+npm_package(
+    name = "pkg",
+    srcs = [
+        ":package.json",
+        "//packages/ui-charts/src:lib",
+    ],
+    package = "@ziyixi/ui-charts",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "ui-charts",
+    actual = "//packages/ui-charts/src:lib",
+    visibility = ["//visibility:public"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":lint",
+        "//packages/ui-charts/test:check",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = [
+        "//packages/ui-charts/src:source_audit_files",
+        "//packages/ui-charts/test:source_audit_files",
+    ],
+)
+
+js_library(
+    name = "package_metadata",
+    srcs = ["package.json"],
+)
+
+js_library(
+    name = "vitest_config",
+    srcs = ["vitest.config.ts"],
+)
+
+ts_config(
+    name = "compiler_config",
+    src = "tsconfig.json",
+    deps = ["//tools/config:web_react_tsconfig"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = ["//packages/ui-charts/test:unit_tests"],
+)
+
+test_suite(
+    name = "typecheck_tests",
+    tests = ["//packages/ui-charts:types_typecheck_test"],
+)
+
+ts_project(
+    name = "types",
+    srcs = [
+        "//packages/ui-charts/src:typecheck_sources",
+        "//packages/ui-charts/test:typecheck_sources",
+    ],
+    no_emit = True,
+    tsconfig = "//packages/ui-charts:compiler_config",
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/vitest",
+        "//packages/ui-charts:node_modules/@testing-library/dom",
+        "//packages/ui-charts:node_modules/@testing-library/jest-dom",
+        "//packages/ui-charts:node_modules/@testing-library/react",
+        "//packages/ui-charts:node_modules/@types/d3-array",
+        "//packages/ui-charts:node_modules/@types/d3-sankey",
+        "//packages/ui-charts:node_modules/@types/d3-scale",
+        "//packages/ui-charts:node_modules/@types/d3-selection",
+        "//packages/ui-charts:node_modules/@types/d3-shape",
+        "//packages/ui-charts:node_modules/@types/d3-zoom",
+        "//packages/ui-charts:node_modules/@types/node",
+        "//packages/ui-charts:node_modules/@types/react",
+        "//packages/ui-charts:node_modules/@types/react-dom",
+        "//packages/ui-charts:node_modules/@vitejs/plugin-react",
+        "//packages/ui-charts:node_modules/@ziyixi/ui-dom",
+        "//packages/ui-charts:node_modules/@ziyixi/ui-kit",
+        "//packages/ui-charts:node_modules/d3-array",
+        "//packages/ui-charts:node_modules/d3-sankey",
+        "//packages/ui-charts:node_modules/d3-scale",
+        "//packages/ui-charts:node_modules/d3-selection",
+        "//packages/ui-charts:node_modules/d3-shape",
+        "//packages/ui-charts:node_modules/d3-zoom",
+        "//packages/ui-charts:node_modules/jsdom",
+        "//packages/ui-charts:node_modules/react",
+        "//packages/ui-charts:node_modules/react-dom",
+        "//packages/ui-charts:node_modules/vite",
+        "//packages/ui-charts:node_modules/vitest",
+    ],
+)
+
+alias(
+    name = "typecheck",
+    actual = ":types_typecheck",
+)
+
+package_lint(
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/vitest",
+        "//packages/ui-charts:node_modules/@testing-library/dom",
+        "//packages/ui-charts:node_modules/@testing-library/jest-dom",
+        "//packages/ui-charts:node_modules/@testing-library/react",
+        "//packages/ui-charts:node_modules/@types/d3-array",
+        "//packages/ui-charts:node_modules/@types/d3-sankey",
+        "//packages/ui-charts:node_modules/@types/d3-scale",
+        "//packages/ui-charts:node_modules/@types/d3-selection",
+        "//packages/ui-charts:node_modules/@types/d3-shape",
+        "//packages/ui-charts:node_modules/@types/d3-zoom",
+        "//packages/ui-charts:node_modules/@types/node",
+        "//packages/ui-charts:node_modules/@types/react",
+        "//packages/ui-charts:node_modules/@types/react-dom",
+        "//packages/ui-charts:node_modules/@vitejs/plugin-react",
+        "//packages/ui-charts:node_modules/@ziyixi/ui-dom",
+        "//packages/ui-charts:node_modules/@ziyixi/ui-kit",
+        "//packages/ui-charts:node_modules/d3-array",
+        "//packages/ui-charts:node_modules/d3-sankey",
+        "//packages/ui-charts:node_modules/d3-scale",
+        "//packages/ui-charts:node_modules/d3-selection",
+        "//packages/ui-charts:node_modules/d3-shape",
+        "//packages/ui-charts:node_modules/d3-zoom",
+        "//packages/ui-charts:node_modules/jsdom",
+        "//packages/ui-charts:node_modules/react",
+        "//packages/ui-charts:node_modules/react-dom",
+        "//packages/ui-charts:node_modules/vite",
+        "//packages/ui-charts:node_modules/vitest",
+        "//tools/config:web_tsconfig_files",
+    ],
+)

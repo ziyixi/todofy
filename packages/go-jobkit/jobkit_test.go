@@ -2,6 +2,7 @@ package gojobkit_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -431,5 +432,52 @@ func TestRunEventsSecretAndLoopbackTransport(t *testing.T) {
 	}
 	if !slices.Equal(agents, []string{gojobkit.UserAgent, gojobkit.UserAgent}) {
 		t.Fatalf("agents=%v", agents)
+	}
+}
+
+func TestAStoppedJobUnwindsBeforeItRecordsItsEnd(t *testing.T) {
+	var out bytes.Buffer
+	unwound := false
+	code, err := gojobkit.RunContext("stopped-job", time.Minute, func(ctx context.Context) (map[string]any, error) {
+		_ = syscall.Kill(syscall.Getpid(), syscall.SIGTERM)
+		<-ctx.Done()
+		unwound = true
+		return nil, ctx.Err()
+	}, gojobkit.RunOptions{Out: &out})
+	if err != nil || code != 1 || !unwound || !strings.Contains(out.String(), `"code":"deadline"`) {
+		t.Fatalf("a stopped job: code=%d err=%v unwound=%v out=%s", code, err, unwound, out.String())
+	}
+}
+
+func TestRequestRepeatsOnlyTheNamedStatusesAndStopsWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	statuses := []int{503, 429, 200}
+	sent := 0
+	options := gojobkit.RequestOptions{
+		Retryable: []int{0, 503},
+		Transport: func(spec gojobkit.RequestSpec) gojobkit.Response {
+			sent++
+			return gojobkit.Response{Status: statuses[sent-1]}
+		},
+		Sleep: func(time.Duration) {},
+	}
+	resp, err := gojobkit.RequestContext(ctx, testOrigin, options)
+	if err != nil || resp.Status != 429 || sent != 2 {
+		t.Fatalf("RequestContext=%d err=%v after %d attempts", resp.Status, err, sent)
+	}
+
+	sent = 0
+	options.Sleep = func(time.Duration) { cancel() }
+	if _, err := gojobkit.RequestContext(ctx, testOrigin, options); !errors.Is(err, context.Canceled) || sent != 1 {
+		t.Fatalf("a cancelled wait: err=%v after %d attempts", err, sent)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer srv.Close()
+	ended, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer stop()
+	if _, err := gojobkit.RequestContext(ended, srv.URL, gojobkit.RequestOptions{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("an attempt past its context: %v", err)
 	}
 }

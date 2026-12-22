@@ -4,6 +4,7 @@
  * proto/ops/v1 that each one implements; nothing here imports app code.
  */
 import type { BackupObjects } from '@ziyixi/backup-copy';
+import type { AssistantRecordsService } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
@@ -39,6 +40,7 @@ export interface LinksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.Ops
 /** Storage's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface StorageOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
+export interface AssistantRecordsEntrypoint extends Rpc.WorkerEntrypointBranded, AssistantRecordsService {}
 
 /**
  * The optional private registration and desired configuration arrive as the secrets PRIVATE_CATALOG and
@@ -76,6 +78,11 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
    * business-content API.
    */
   readonly PERSONAL_MCP: Service<PersonalMcpOpsEntrypoint>;
+  /**
+   * Personal MCP's AssistantRecords entrypoint: the assistant's schedule registry and the owner's agreements, read for
+   * their two pages alone (assistant-records.ts). Absent in tests without it: the pages say it is unavailable.
+   */
+  readonly ASSISTANT_RECORDS?: Service<AssistantRecordsEntrypoint>;
   /** Unified inference health and its operation runs (backup_now); no prompts, results or guard capability. */
   readonly MODEL_ROUTER?: Service<ModelRouterOpsEntrypoint>;
   /**

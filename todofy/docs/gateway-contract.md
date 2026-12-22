@@ -35,6 +35,10 @@ from its headers is cancelled; a body forwarded to the core/assets is not consum
   then relay to Personal MCP's `NewsletterBridge` (`NEWSLETTER_NOTES`), never to the core: the owner's feedback for
   the newsletter's next selection, and a delivered edition's headlines (JSON, at most 64 KiB, the path's date wins).
   Personal MCP keeps and validates both; its `invalid_input` is 400 `invalid_request`, any other failure 503.
+- `GET /api/newsletter/context` is the same relay for the newsletter's reminders: today's and the coming week's tasks
+  that have a time or a real deadline, and what the owner settled about reminders
+  (`personal-mcp/worker/src/newsletter-context.ts`). It carries task titles, so the gateway never logs it; a source
+  Personal MCP cannot read is named in `unavailable`, and a failed call is 503.
 - `POST /api/newsletter/archive` validates the same Basic credential, then relays one archive copy (notes.v1
   `ArchiveDocumentRequest`, JSON, at most 9 MiB) to the notes application's `ArchiveDocument`
   (`NEWSLETTER_ARCHIVE`, source `newsletter`), never to the core. The notes application validates every field; its

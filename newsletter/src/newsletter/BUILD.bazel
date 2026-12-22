@@ -579,10 +579,7 @@ py_library(
     name = "personal",
     srcs = ["personal.py"],
     imports = [".."],
-    deps = [
-        ":package",
-        ":types",
-    ],
+    deps = [":package"],
 )
 
 py_library(
@@ -626,6 +623,17 @@ py_library(
         ":todofy",
         ":types",
         "@python_deps//httpx",
+    ],
+)
+
+py_library(
+    name = "reminders",
+    srcs = ["reminders.py"],
+    imports = [".."],
+    deps = [
+        ":package",
+        ":personal",
+        ":types",
     ],
 )
 
@@ -679,7 +687,7 @@ py_library(
     deps = [
         ":contracts",
         ":package",
-        ":personal",
+        ":reminders",
         ":types",
         "@python_deps//httpx",
     ],
@@ -780,6 +788,7 @@ py_library(
         ":personal",
         ":preflight",
         ":provenance",
+        ":reminders",
         ":rendering",
         ":schema_smoke",
         ":settings",

@@ -71,7 +71,7 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
-| Install or change Flux, or what it releases | Edit [platform/flux](../platform/flux/README.md), then Private administration `k3s-plan` and `k3s-apply` with `manifests` naming the directory |
+| Install or change Flux, or add a service it releases | Edit [platform/flux](../platform/flux/README.md), then Private administration `k3s-plan` and `k3s-apply` with `manifests` naming the directory |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, optionally with `force_home`; nothing releases or deploys |
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
@@ -526,11 +526,12 @@ release_required=<b> attempt=<n>`:
   Deploy run that has not reached those jobs does not hold the lane back. A host converge in flight on `main` defers it
   too: Deploy's `VPS host converge` job (listed and not completed) or a run of the converge-only dispatch
   (`vps-host-converge.yml`), read from the plain run listing ([Host converge and the private
-  lock](#host-converge-and-the-private-lock)). It is the only deferral.
+  lock](#host-converge-and-the-private-lock)). It is `admit`'s only deferral.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
 
 On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink and CI's permissions and
-secrets, only on `main`, only when the plan selected a release and only in the attempt `admit` decided in. Once it
+secrets, only on `main`, only when the plan selected a release (or a deferred one is owed, below) and only in the
+attempt `admit` decided in. Once it
 holds the private release lock it first requires the source to still be on `main` and forward of the newest release
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
 the next lane run releases from its own newest green source. A verified release then records what each private
@@ -579,6 +580,12 @@ on `main` also picks it up. To repeat a run, dispatch the lane on `main` or use 
 Never use `Re-run failed jobs` on a lane run: it keeps the earlier `admit` answer, so the release and Home's deploy are
 skipped and `Private lane settled` fails. A red CI run does not start the lane; fix it by re-running its failed jobs,
 and its success starts the lane again.
+
+**A private application the release left alone.** The private release may keep one application on its running release
+while that application is busy, and release the others. Its record then says `deferred`, and the lane run settles. The
+daily run and a dispatch on `main` release what is owed, however far `main` has moved on and whatever their plan
+selects; the release asks again whether the application is still busy, and defers it again if so. A run after CI does
+not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
 
 **Recovery keeps Home's registry and policy with the release.** Home generates its registration and compiled ops policy
 from the newest released private source, and Home deploys from the lane whenever the pinned source is not released
@@ -947,11 +954,15 @@ failed check (a recipe check included) fails the run, so Deploy folds none of it
   can release there ([The VPS rollout](../tools/deploy-state/README.md#the-vps-rollout)). The signing job checks that
   `main`'s CI passed at the source and that no newer verified release superseded it. Deploy then asks the daemon for the
   same release and records the verified receipt. The platform release goes on the ledger after Fleet, Model Router, the
-  observer access and the tunnel secret; the Codex gateway's and the KV store's after Fleet. While `VPS_DEPLOY_ENABLED`
-  (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and
-  releases nothing there. One VPS release runs at a time (`vps-production`), and the daemon itself continues a release
-  it holds. After a platform release, the run's host converge job follows in the same group ([Host
-  converge](#host-converge)).
+  observer access and the tunnel secret. While `VPS_DEPLOY_ENABLED` (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is
+  not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there. One of the daemon's releases
+  runs at a time (`vps-production`), and the daemon itself continues a release it holds. After a platform release, the
+  run's host converge job follows in the same group ([Host converge](#host-converge)).
+
+  The Codex gateway and the KV store take no part in that: after Fleet, each one's job pushes and attests its manifests
+  at the source commit, [Flux](../platform/flux/README.md) applies them by itself, and the job waits for the running Pod
+  and records the same kind of receipt ([flux-release](../tools/flux-release/README.md); groups
+  `codex-gateway-production` and `kv-store-production`).
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 - The private application (`private`) should run the newest folded green commit and runs the one the
   [Private lane](#private-lane) last settled. While it is behind, Deploy starts the lane on `main`, after its own VPS

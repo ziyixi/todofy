@@ -9,7 +9,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import type { GuardState, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
-import type { AppErrorCode, OpsApp, QuotaPlan, QuotaRow } from './api-types.ts';
+import { CANARY_MANUAL_PER_DAY, type AppErrorCode, type OpsApp, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import type { CanaryRecord } from './canary.ts';
 import { buildSha, publicHost } from './config.ts';
@@ -58,8 +58,18 @@ import {
 import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
 import { MINUTE_MS, PAID_BILLING_ANCHOR_DAY, utcDay } from './time.ts';
+import { STATUS_SCHEMA, StatusDays } from './status-days.ts';
+import { tracedCounters, type SystemMap } from './system-map.ts';
 import { headlineOf, USAGE_SCHEMA, UsageStore, type ForecastDoc } from './usage-history.ts';
 import { fnv1a } from './views.ts';
+
+/** A day's canary runs at most: the scheduled one, the owner's manual ones and the operations queue's. */
+const RUNS_PER_DAY = 1 + 2 * CANARY_MANUAL_PER_DAY;
+
+/** The last run of each UTC day in `runs` (newest first). */
+function lastOfDays(runs: readonly CanaryRecord[]): CanaryRecord[] {
+  return runs.filter((run, index) => runs.findIndex((other) => other.day === run.day) === index);
+}
 
 /** The ops-v1 apps the registry lets the guard drive (`status.guard`): the only ones it lists, overrides or calls. */
 export const GUARD_APPS: readonly OpsApp[] = OPS_APPS.filter((app) => {
@@ -198,6 +208,7 @@ export const SCHEMA = [
   PLATFORM_OPS_KEY_SCHEMA,
   ...PASSKEY_SCHEMA,
   ...USAGE_SCHEMA,
+  ...STATUS_SCHEMA,
 ];
 
 /** The usage history's key in `state`: the last forecasts and anomalies (usage-history.ts ForecastDoc). */
@@ -317,6 +328,9 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The usage history's tables (usage-history.ts). */
   protected readonly usageHistory: UsageStore;
 
+  /** The status history's table (status-days.ts). */
+  protected readonly statusDays: StatusDays;
+
   protected readonly registry: RegistryDef;
 
   protected readonly desired: DesiredState;
@@ -329,6 +343,9 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   /** Salted private workflow IDs to declared workflow metadata (private-catalog.ts). */
   protected readonly privateWorkflows: readonly PrivateWorkflowDef[];
+
+  /** The system map 总览 draws (system-map.ts). */
+  protected readonly map: SystemMap;
 
   protected readonly desiredHash: string;
 
@@ -344,6 +361,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.capabilities = catalog.capabilities;
     this.releaseUnits = catalog.releaseUnits;
     this.privateWorkflows = catalog.privateWorkflows;
+    this.map = catalog.map;
     this.desiredHash = fnv1a(JSON.stringify(this.desired));
     this.probed = probeTargets(this.registry);
     this.ownedDo = ownedDoNamespaces(this.registry);
@@ -406,6 +424,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.guardrails = guardrails;
     const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;
     this.usageHistory = new UsageStore(ctx.storage.sql, readRows, this.registry);
+    this.statusDays = new StatusDays(ctx.storage.sql, readRows, tracedCounters(this.map));
     this.home = new OpsHome({
       guardrails,
       registry: guarded,
@@ -694,7 +713,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     return rows;
   }
 
-  /** The newest CANARY_RECENT_RUNS runs (once per view build). */
+  /** The newest CANARY_RECENT_RUNS runs, of any day (once per view build). */
   protected recentRuns(): CanaryRecord[] {
     const cached = this.readCache?.get('#recent_runs') as CanaryRecord[] | undefined;
     if (cached !== undefined) return cached;
@@ -704,6 +723,24 @@ export abstract class HomeStore extends DurableObject<Env> {
     ).map(fromRow);
     this.readCache?.set('#recent_runs', runs);
     return runs;
+  }
+
+  /**
+   * Each UTC day's last run, newest first, for the newest CANARY_RECENT_RUNS days that had one (the views' strip).
+   * A run a day needs no row beyond recentRuns(); days with several are made up for by older rows.
+   */
+  protected recentDays(): CanaryRecord[] {
+    const newest = this.recentRuns();
+    const days = lastOfDays(newest);
+    const oldest = newest.at(-1);
+    const missing = CANARY_RECENT_RUNS - days.length;
+    if (oldest === undefined || newest.length < CANARY_RECENT_RUNS || missing === 0) return days;
+    const older = this.rows<CanaryRow>(
+      'SELECT * FROM canary_runs WHERE created_at < ? ORDER BY created_at DESC LIMIT ?',
+      oldest.created_at,
+      missing * RUNS_PER_DAY,
+    ).map(fromRow);
+    return lastOfDays([...newest, ...older]).slice(0, CANARY_RECENT_RUNS);
   }
 
   protected putDoc(key: string, value: unknown, now: number): void {

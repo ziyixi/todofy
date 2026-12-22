@@ -18,6 +18,7 @@
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
+    "croner": "catalog:",
     "standardwebhooks": "catalog:",
     "zod": "catalog:"
   },

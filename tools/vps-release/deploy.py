@@ -30,56 +30,58 @@ def fresh(value: str, now: datetime) -> bool:
         return False
 
 
-def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], name: str, now: datetime) -> bool:
+def workloads_verified(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], now: datetime) -> bool:
     """Source labels alone never pass: require independent actual digest/provenance and adapter readiness."""
-    standalone_only = {target.workload_key for target in targets} in ({"codex-gateway"}, {"kv-store"})
-    if (not standalone_only and node.state not in {"ready", "degraded"}) or not fresh(node.observed_at, now):
-        return False
-    summary = node.current_release
-    if summary is None or summary.phase != "ready":
-        return False
-    # Another standalone rollout can own the node summary by the time this workload is observed.
-    if not standalone_only and (summary.name != name or summary.request_id != targets[0].request_id):
+    if not fresh(node.observed_at, now):
         return False
     statuses = {item.workload_key: item for item in node.workloads}
     if len(statuses) != len(node.workloads) or not {target.workload_key for target in targets} <= set(statuses):
         return False
-    for target in targets:
-        item = statuses.get(target.workload_key)
-        if (
-            item is None
-            or item.name != "workloads/" + target.workload_key
-            or item.process_state != "running"
-            or item.admission_state not in {"accepting", "unsupported"}
-            or (
-                item.health_state not in {"healthy", "unsupported"}
-                and not (
-                    item.workload_key == "newsletter"
-                    and item.health_state == "degraded"
-                    and type(item.unknown_count) is int
-                    and item.unknown_count > 0
-                )
-                # The gateway's degraded health is its login, not its release.
-                and not (item.workload_key == "codex-gateway" and item.health_state == "degraded")
+    return all(_verified(statuses[target.workload_key], target, now) for target in targets)
+
+
+def _verified(item: pb.WorkloadStatus, target: pb.ReleaseTarget, now: datetime) -> bool:
+    if (
+        item.name != "workloads/" + target.workload_key
+        or item.process_state != "running"
+        or item.admission_state not in {"accepting", "unsupported"}
+        or (
+            item.health_state not in {"healthy", "unsupported"}
+            and not (
+                item.workload_key == "newsletter"
+                and item.health_state == "degraded"
+                and type(item.unknown_count) is int
+                and item.unknown_count > 0
             )
-            or not fresh(item.observed_at, now)
+            # The gateway's degraded health is its login, not its release.
+            and not (item.workload_key == "codex-gateway" and item.health_state == "degraded")
+        )
+        or not fresh(item.observed_at, now)
+    ):
+        return False
+    release = item.release
+    if release is None or release.state != "ready" or not fresh(release.observed_at, now):
+        return False
+    for evidence in (release.desired, release.actual):
+        if evidence is None or any(
+            getattr(evidence, key) != getattr(target, key)
+            for key in ("workload_key", "source_sha", "image_digest", "request_id")
         ):
             return False
-        release = item.release
-        if release is None or release.state != "ready" or not fresh(release.observed_at, now):
-            return False
-        for evidence in (release.desired, release.actual):
-            if evidence is None or any(
-                getattr(evidence, key) != getattr(target, key)
-                for key in ("workload_key", "source_sha", "image_digest", "request_id")
-            ):
-                return False
-        generation = release.desired.generation
-        if generation is not None and (
-            release.actual.generation != generation or release.observed_generation != generation
-        ):
-            return False
-    return True
+    generation = release.desired.generation
+    return generation is None or (release.actual.generation == generation and release.observed_generation == generation)
+
+
+def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], name: str, now: datetime) -> bool:
+    """`workloads_verified` for a release of the daemon's, which reports itself ready too."""
+    if node.state not in {"ready", "degraded"}:
+        return False
+    summary = node.current_release
+    if summary is None or summary.phase != "ready":
+        return False
+    if summary.name != name or summary.request_id != targets[0].request_id:
+        return False
+    return workloads_verified(node, targets, now)
 
 
 def deployed_source(node: pb.NodeStatus, keys: set[str]) -> str | None:
@@ -147,27 +149,16 @@ class Deployment:
         *,
         resume: bool = False,
         timeout: int = 1800,
-        gateway_only: bool = False,
-        kv_store_only: bool = False,
         expect_current: bool = False,
     ) -> pb.Release:
         if not 30 <= timeout <= 3600:
             raise ReleaseFailure("INVALID_DEPLOYMENT_TIMEOUT")
         if (resume and digests is not None) or (
-            not resume
-            and (
-                digests is None
-                or set(digests) not in ({"newsletter", "platform-runtime"}, {"codex-gateway"}, {"kv-store"})
-            )
+            not resume and (digests is None or set(digests) != {"newsletter", "platform-runtime"})
         ):
             raise ReleaseFailure("INVALID_DEPLOYMENT_IMAGES")
         deadline = self.monotonic() + timeout
-        standalone: str | None = None
-        if kv_store_only or (digests is not None and set(digests) == {"kv-store"}):
-            standalone = "kv-store"
-        elif gateway_only or (digests is not None and set(digests) == {"codex-gateway"}):
-            standalone = "codex-gateway"
-        identity = release_id(sha, standalone=standalone)
+        identity = release_id(sha)
         name = "releases/" + identity
         # The checks above leave `digests` None exactly when resuming.
         if digests is None:
@@ -302,11 +293,10 @@ class Deployment:
         """Adopt only this source's original configured, strictly decoded creation targets."""
         targets = release.targets
         keys = {target.workload_key for target in targets}
-        standalone = next(iter(keys)) if keys in ({"codex-gateway"}, {"kv-store"}) else None
-        identity = release_id(sha, standalone=standalone)
+        identity = release_id(sha)
         if (
             len(targets) != len(keys)
-            or keys not in ({"newsletter", "platform-runtime"}, {"codex-gateway"}, {"kv-store"})
+            or keys != {"newsletter", "platform-runtime"}
             or any(
                 target.source_sha != sha or target.request_id != identity or target.generation is not None
                 for target in targets
@@ -349,18 +339,6 @@ def main() -> int:
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--newsletter-image")
     parser.add_argument("--platform-image")
-    parser.add_argument("--codex-gateway-image")
-    parser.add_argument("--kv-store-image")
-    parser.add_argument(
-        "--gateway-only",
-        action="store_true",
-        help="Resume the independent gateway release",
-    )
-    parser.add_argument(
-        "--kv-store-only",
-        action="store_true",
-        help="Resume the independent KV store release",
-    )
     parser.add_argument(
         "--resume",
         action="store_true",
@@ -374,36 +352,17 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--evidence-file", type=Path)
     args = parser.parse_args()
-    if args.resume and any(
-        img is not None
-        for img in (args.newsletter_image, args.platform_image, args.codex_gateway_image, args.kv_store_image)
-    ):
+    images = (args.newsletter_image, args.platform_image)
+    if args.resume and any(image is not None for image in images):
         parser.error("--resume reads the original frozen images; do not supply new images")
-    modes = sum(
-        bool(flag)
-        for flag in (
-            args.codex_gateway_image,
-            args.kv_store_image,
-            args.newsletter_image or args.platform_image,
-        )
-    )
-    if not args.resume and modes != 1:
-        parser.error("select the gateway image, the KV store image, or both paired runtime images")
+    if not args.resume and not all(images):
+        parser.error("select both paired runtime images")
     transport = None
     try:
         if args.resume:
             profile, digests = release_profile(ROOT, args.source_sha), None
         else:
-            selected = (
-                {"codex-gateway": args.codex_gateway_image}
-                if args.codex_gateway_image
-                else {"kv-store": args.kv_store_image}
-                if args.kv_store_image
-                else {
-                    "newsletter": args.newsletter_image,
-                    "platform": args.platform_image,
-                }
-            )
+            selected = {"newsletter": args.newsletter_image, "platform": args.platform_image}
             profile, digests = verified_images(ROOT, args.source_sha, selected)
         credentials = {
             name: os.environ.get(name, "")
@@ -420,8 +379,6 @@ def main() -> int:
             digests,
             resume=args.resume,
             timeout=args.timeout,
-            gateway_only=args.gateway_only,
-            kv_store_only=args.kv_store_only,
             expect_current=args.expect_current,
         )
         if args.evidence_file is not None:

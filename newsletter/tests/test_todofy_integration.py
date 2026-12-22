@@ -197,9 +197,27 @@ def test_local_filter_stays_private_without_editor_or_notion(
         ],
         "task_count": 18,
     }
+    dated = {
+        "version": 1,
+        "day": TODAY,
+        "today": {
+            "tasks": [
+                {
+                    "key": "todo.tasks.synthetic-1",
+                    "title": PRIVATE + " lunch",
+                    "kind": "timed",
+                    "day": TODAY,
+                    "time": "12:30",
+                }
+            ]
+        },
+        "agreements": [],
+    }
 
     def handler(request):
         calls.append(request)
+        if request.url.path == "/api/newsletter/context":
+            return httpx.Response(200, json=dated)
         assert request.url.params["top"] == "10"
         return httpx.Response(200, json=source)
 
@@ -225,11 +243,13 @@ def test_local_filter_stays_private_without_editor_or_notion(
         final = current(client, edition)
         assert final["state"] == "ready"
         assert final["delivery_state"] == "not_requested"
-        assert len(calls) == 1
-        assert final["personal_digest"]["task_count"] == 18
+        assert len(calls) == 2
         assert [i["title"] for i in final["personal_digest"]["items"]] == [
-            "Autopay failed",
-            "待确认会议",
+            f"12:30｜{PRIVATE} lunch",
+            "要办｜待确认会议",
+        ]
+        assert client.app.state.store.reminders(edition["id"]) == [
+            "todo.tasks.synthetic-1"
         ]
         assert "信用卡账单已出" not in final["rendered"]["html"]
         assert (

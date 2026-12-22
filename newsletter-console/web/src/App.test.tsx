@@ -46,34 +46,21 @@ describe('the console shell', () => {
     expect(screen.getByRole('link', { name: '跳到正文' })).toHaveAttribute('href', '#main');
     expect(screen.getByRole('link', { name: '返回个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
     expect(screen.getByRole('link', { name: '服务器' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
-    const tabs = within(screen.getByRole('navigation', { name: '页面' }));
-    expect(tabs.getByRole('link', { name: '今天' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByRole('navigation', { name: '运行的页面' })).toBeNull();
-    expect(tabs.getByRole('link', { name: '运行' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('button', { name: '阅读，切换应用' })).toBeVisible();
+    const pages = within(screen.getByRole('navigation', { name: '每日简报的页面' }));
+    expect(pages.getByRole('link', { name: '今天' })).toHaveAttribute('aria-current', 'page');
+    expect(pages.getByRole('link', { name: '运行记录' })).not.toHaveAttribute('aria-current');
+    expect(document.title).toBe('每日简报 · 阅读');
     expect(await screen.findByText('数据时间')).toBeVisible();
   });
 
-  it('routes the runs, a run and the backup to the 运行 tab, with its two pages under the bar', async () => {
+  it('routes the runs, a run and the backup', async () => {
     serve(world());
     show('#/runs');
-    const tabs = within(screen.getByRole('navigation', { name: '页面' }));
-    expect(tabs.getByRole('link', { name: '运行' })).toHaveAttribute('aria-current', 'page');
-    const pages = within(screen.getByRole('navigation', { name: '运行的页面' }));
-    expect(
-      pages
-        .getAllByRole('link')
-        .map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')]),
-    ).toEqual([
-      ['运行记录', '#/runs', 'page'],
-      ['备份', '#/backup', null],
-    ]);
-    expect(document.title).toBe('运行 · 每日简报');
+    expect(document.title).toBe('运行记录 · 每日简报 · 阅读');
     expect(await screen.findByRole('heading', { name: '2026年10月' })).toBeVisible();
     cleanup();
     show(`#/${BLOCKED_RUN}`);
-    expect(
-      within(screen.getByRole('navigation', { name: '页面' })).getByRole('link', { name: '运行' }),
-    ).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByRole('heading', { name: '10月28日 周三' })).toBeVisible();
   });
 
@@ -86,31 +73,24 @@ describe('the console shell', () => {
     expect(document.activeElement).toBe(screen.getByRole('main'));
   });
 
-  it('has a tab for each page, and gives an issue to 期刊 and a run and the backup to 运行', async () => {
+  it('marks the page an address belongs to: an issue under 期刊, a run under 运行记录', async () => {
     const pages: [string, string][] = [
       ['#/issues', '期刊'],
       [`#/${EDITION.replace('editions/', 'issues/')}`, '期刊'],
       ['#/sources', '来源'],
       ['#/models?days=90', '模型'],
-      ['#/backup', '运行'],
+      [`#/${BLOCKED_RUN}`, '运行记录'],
+      ['#/backup', '备份'],
     ];
-    for (const [hash, tab] of pages) {
+    for (const [hash, page] of pages) {
       serve(world());
       show(hash);
-      const tabs = within(screen.getByRole('navigation', { name: '页面' }));
-      expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
-        '今天',
-        '期刊',
-        '来源',
-        '模型',
-        '运行',
-      ]);
       expect(
-        tabs
+        within(screen.getByRole('navigation', { name: '每日简报的页面' }))
           .getAllByRole('link')
           .filter((link) => link.getAttribute('aria-current') === 'page')
           .map((link) => link.textContent),
-      ).toEqual([tab]);
+      ).toEqual([page]);
       await screen.findByText('数据时间');
       cleanup();
     }

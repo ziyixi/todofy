@@ -10,7 +10,7 @@ title, every control that is not a button by kind and label, and its buttons by 
 `<id>.surface.json` report per scene (Sources/TasksApp/Views/Kit/SurfaceAudit.swift, run by the Tasks Mac app
 workflow) and --reports compares them with the scenes; the web's browser test test/browser/surfaces.spec.ts makes the
 same comparison in the page. A surface without a scene, and a client todo, is listed in surfaces_todo_baseline.json,
-which only shrinks.
+which only shrinks. The Mac app also pictures its pages, and --reports fails when a page's picture shows nothing.
 
 Run from the repository root (Bazel runs the first as //tasks/parity:check_surfaces_test):
 
@@ -59,6 +59,10 @@ SURFACE_ID = re.compile(r"^[a-z0-9]+(?:[.-][a-z0-9]+)*$")
 KEYS = {"id", "title", "scene", "only", "todo", "why"}
 SCENE_KEYS = {"about", "title", "width", "height", "fields", "buttons"}
 BASELINE_COMMAND = "python3 tasks/parity/check_surfaces.py --write-baseline"
+# How many colours the page's area has in each page's picture, written by the Mac's snapshot run. An empty area has one;
+# a page's text alone has dozens.
+PAGE_PICTURES = "pages.json"
+PAGE_COLOURS = 16
 
 
 def client_files(root: Path, client: str) -> list[str]:
@@ -248,6 +252,21 @@ def compare(sid: str, scene: dict[str, object], report: dict[str, object], toler
     return problems
 
 
+def picture_problems(directory: Path) -> list[str]:
+    """Pages whose picture shows nothing. The app counts the colours of each page's area (PreviewSnapshots.swift)."""
+    path = directory / PAGE_PICTURES
+    if not path.is_file():
+        return [f"no {PAGE_PICTURES} in {directory}; the snapshot run writes how many colours each page's picture has"]
+    colours = counts_of(json.loads(path.read_text(encoding="utf-8")))
+    if not colours:
+        return [f"{PAGE_PICTURES} lists no page"]
+    return [
+        f"{page}: its picture is blank ({count} colours, a page has at least {PAGE_COLOURS})"
+        for page, count in sorted(colours.items())
+        if count < PAGE_COLOURS
+    ]
+
+
 def check_reports(root: Path, directory: Path) -> list[str]:
     spec = read_spec(root)
     tolerance = int(str(spec.get("tolerance", 0)))
@@ -255,7 +274,7 @@ def check_reports(root: Path, directory: Path) -> list[str]:
     for path in sorted(directory.glob("*.surface.json")):
         report = json.loads(path.read_text(encoding="utf-8"))
         reports[str(report.get("id"))] = report
-    problems: list[str] = []
+    problems = picture_problems(directory)
     for surface in surfaces_of(spec):
         sid, scene = str(surface.get("id")), surface.get("scene")
         if not isinstance(scene, dict):

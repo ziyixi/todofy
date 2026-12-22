@@ -1,6 +1,7 @@
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
 import '@ziyixi/ui-kit/kit.css';
+import '@ziyixi/ui-charts/charts.css';
 import './styles.css';
 import { KitProvider } from '@ziyixi/ui-kit';
 import { StrictMode } from 'react';
