@@ -371,10 +371,10 @@ def action_text(catalog: Catalog, unit: str) -> str | None:
 def standard_action(catalog: Catalog, unit: str) -> str:
     """The standard release action of a unit with one Worker at `<app>/wrangler.toml`, `worker/` and
     `deploy/deploy-vars.mjs`, whose owner, if it has a login, is Home's (ACCESS_OWNER from Home's identity secrets) and
-    whose Access application, if any, gates the whole host. The release checks that Access answers once the Worker records the
-    application's AUD (ACCESS_AUDIENCE in its wrangler.toml): before "Infra apply" creates the application there is
-    nothing to answer, and the Worker refuses every owner request. worker-deploy's literal inputs come from the app's
-    files, as .github/scripts/test_composite_actions.py checks for every action that calls it."""
+    whose Access application, if any, gates the whole host. The release checks that Access answers once the Worker
+    records the application's AUD (ACCESS_AUDIENCE in its wrangler.toml): before "Infra apply" creates the application
+    there is nothing to answer, and the Worker refuses every owner request. worker-deploy's literal inputs come from
+    the app's files, as .github/scripts/test_composite_actions.py checks for every action that calls it."""
 
     def refuse(reason: str) -> CatalogError:
         return CatalogError(

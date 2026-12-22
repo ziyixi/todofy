@@ -135,20 +135,11 @@ describe("prepared content bundle", () => {
   });
 
   it("lets a configured redirect take over the address of a withdrawn article", async () => {
-    const paths = await temporaryWorkspace();
-    const published = await prepareContent({
-      source: "fixture",
-      baseline: emptyContentRegistry(),
-      ...paths,
-    });
+    const site = await workspace();
+    const { candidateRegistry: baseline } = await site.prepare("fixture");
     const from = "/blog/reliable-content-pipelines";
     configured.redirects = [{ from, to: "/blog" }];
-    const manifest = await prepareContent({
-      source: "empty",
-      baseline: published.candidateRegistry,
-      allowEmpty: true,
-      ...paths,
-    });
+    const manifest = await site.prepare("empty", { baseline, allowEmpty: true });
 
     expect(manifest.routes.filter((route) => route.path === from)).toEqual([
       { path: from, expectedStatus: 308, kind: "redirect", expectedLocation: "/blog" },
