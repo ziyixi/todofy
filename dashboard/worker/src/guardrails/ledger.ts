@@ -2,12 +2,14 @@
  * The operation ledger (`ops_runs`, docs/design.md §14 and §15): every run, proposal and undo the guardrails accepted,
  * kept for the policy's audit retention (the Alarm: conditions.ts). The caps count it, the attempts per item and rule are
  * read from it (across a close and a reopen: the item's number stays), the opposite-operation block and the changes in
- * effect too. Its runs and undos wait `queued` for the operation queue (../op-queue.ts), which runs them from the Alarm
- * and writes their dispatch back here (`dispatch`); nothing here calls an app.
+ * effect too (one undone by hand until its app's status shows it put back: `restored`). Its runs and undos wait
+ * `queued` for the operation queue (../op-queue.ts), which runs them from the Alarm and writes their dispatch back here
+ * (`dispatch`); nothing here calls an app.
  */
 import type { ReadRows } from '../items/audit.ts';
 import { checkParams, METRICS_MAX, SELFTEST_CODE, type Scalar, type Via } from '../items/schema.ts';
 import type { Tier, Undo } from '../ops-policy.ts';
+import type { RegistryDef } from '../registry-types.ts';
 import { type RunState } from './schema.ts';
 
 export type RunKind = 'run' | 'proposal' | 'undo';
@@ -146,33 +148,30 @@ export function effectEnd(row: Pick<LedgerRow, 'effect_until' | 'until'>): numbe
   return row.effect_until ?? row.until;
 }
 
+const opKey = (app: string, op: string): string => `${app}:${op}`;
+
 /**
- * Whether `row` is a change still in effect at `now`: a run neither failed, refused, lost unsent nor undone, timed and
- * not yet ended, or one only the owner can undo (manual).
+ * The operations undone by hand whose change stays until someone puts it back, with the mode of their app's status that
+ * is true while it holds (`effect_mode`). Any other manual run (a batch restored, a plan switched) leaves nothing to put
+ * back, so it is no change in effect once it ran.
  */
-export function inEffect(row: LedgerRow, now: number): boolean {
-  const end = effectEnd(row);
-  const acting =
-    row.state === 'queued' ||
-    row.state === 'sent' ||
-    row.state === 'running' ||
-    row.state === 'succeeded' ||
-    (row.state === 'lost' && row.sends > 0);
-  return (
-    row.kind === 'run' &&
-    row.undone_at === null &&
-    acting &&
-    ((row.undo === 'expires' && end !== null && end > now) || row.undo === 'manual')
+function effectModes(registry: Pick<RegistryDef, 'operations'>): ReadonlyMap<string, string> {
+  return new Map(
+    registry.operations.flatMap((operation) =>
+      operation.effect_mode === null ? [] : [[opKey(operation.entry, operation.id), operation.effect_mode] as const],
+    ),
   );
 }
 
 export class Ledger {
   private readonly sql: SqlStorage;
   private readonly readRows: ReadRows;
+  private readonly modes: ReadonlyMap<string, string>;
 
-  constructor(sql: SqlStorage, readRows: ReadRows) {
+  constructor(sql: SqlStorage, readRows: ReadRows, registry: Pick<RegistryDef, 'operations'>) {
     this.sql = sql;
     this.readRows = readRows;
+    this.modes = effectModes(registry);
   }
 
   /**
@@ -308,16 +307,57 @@ export class Ledger {
   }
 
   /**
+   * Whether `row` is a change in effect at `now`, as `inEffect` lists them: a run neither failed, refused, lost unsent
+   * nor undone, timed and not yet ended, or one that stays until someone puts it back.
+   */
+  holds(row: LedgerRow, now: number): boolean {
+    const end = effectEnd(row);
+    const acting =
+      row.state === 'queued' ||
+      row.state === 'sent' ||
+      row.state === 'running' ||
+      row.state === 'succeeded' ||
+      (row.state === 'lost' && row.sends > 0);
+    return (
+      row.kind === 'run' &&
+      row.undone_at === null &&
+      acting &&
+      ((row.undo === 'expires' && end !== null && end > now) ||
+        (row.undo === 'manual' && this.modes.has(opKey(row.app, row.op))))
+    );
+  }
+
+  /**
    * The changes in effect at `now`: runs of an operation that expires, not yet ended (by the app's word once it gave
-   * one), or that only the owner can undo (manual), neither failed, refused nor undone; oldest first, at most `limit`.
+   * one), or whose change stays until someone puts it back (effectModes), neither failed, refused nor undone; oldest
+   * first, at most `limit`.
    */
   inEffect(now: number, limit: number): LedgerRow[] {
     return this.readRows<Row>(
       `SELECT * FROM ops_runs WHERE kind = 'run' AND undone_at IS NULL AND ${EFFECT_STATES}
-        AND ((undo = 'expires' AND coalesce(effect_until, until) > ?) OR undo = 'manual') ORDER BY at, run_id LIMIT ?`,
+        AND ((undo = 'expires' AND coalesce(effect_until, until) > ?)
+          OR (undo = 'manual' AND app || ':' || op IN (SELECT value FROM json_each(?)))) ORDER BY at, run_id LIMIT ?`,
       now,
+      JSON.stringify([...this.modes.keys()]),
       limit,
     ).map(fromRow);
+  }
+
+  /**
+   * Marks `app`'s changes undone that its status, taken at `takenAt` by the app's clock, no longer shows (the mode of
+   * the change is false), whoever put them back: another operation or the owner in the app. A status from before the
+   * run ended, or one without the mode, says nothing.
+   */
+  restored(app: string, modes: Readonly<Record<string, boolean>>, takenAt: number, now: number): void {
+    const back = [...this.modes].filter(([key, mode]) => key.startsWith(opKey(app, '')) && modes[mode] === false);
+    if (back.length === 0 || !Number.isFinite(takenAt)) return;
+    this.sql.exec(
+      `UPDATE ops_runs SET undone_at = ? WHERE kind = 'run' AND undone_at IS NULL AND undo = 'manual' AND ${EFFECT_STATES}
+        AND app || ':' || op IN (SELECT value FROM json_each(?)) AND finished_at < ?`,
+      now,
+      JSON.stringify(back.map(([key]) => key)),
+      takenAt,
+    );
   }
 
   /** Item `item`'s runs (not its proposals or undos), newest first, at most `limit`. */

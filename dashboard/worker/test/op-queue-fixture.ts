@@ -31,6 +31,7 @@ const platformOp = (id: string, tier: 'T1' | 'T2'): OperationDef => ({
   tier,
   undo: tier === 'T1' ? 'idempotent' : 'manual',
   until_max_hours: null,
+  effect_mode: null,
   target: null,
   per_utc_day: null,
   via: null,
@@ -52,6 +53,7 @@ export const REG: RegistryDef = {
       tier: 'T2',
       undo: 'expires',
       until_max_hours: 20,
+      effect_mode: null,
       target: null,
       per_utc_day: null,
       via: null,
@@ -186,7 +188,7 @@ export function setup(
     policy: () => policy,
     switches,
   });
-  const ledger = new Ledger(store.storage.sql, readRows);
+  const ledger = new Ledger(store.storage.sql, readRows, REG);
   /** The agent mode as the owner's command or Home's trigger leaves it. */
   const lowerAgent = (value: 'off' | 'read_only') => {
     docs.set(SWITCHES_KEY, { agent_mode: { value, at: NOW, via: 'ops_owner', reason: 'command' } });

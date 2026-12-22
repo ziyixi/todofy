@@ -94,6 +94,7 @@ const declared = (fields: Partial<OperationDef> = {}): OperationDef => ({
   tier: 'T2',
   undo: 'expires',
   until_max_hours: 33,
+  effect_mode: null,
   target: 'folder',
   per_utc_day: null,
   via: ['owner_mcp', 'owner_home'],

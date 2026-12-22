@@ -69,7 +69,7 @@ import type { ActiveChange, HealthFacts } from '../items/brief.ts';
 import type { PolicyState } from '../ops-policy.ts';
 import type { PasskeyPurpose } from '../passkeys.ts';
 import { agentMissing, CAP_EXHAUSTED_CODE, OUT_OF_WINDOW_CODE } from './conditions.ts';
-import { effectEnd, inEffect, type LedgerRow } from './ledger.ts';
+import { effectEnd, type LedgerRow } from './ledger.ts';
 import { HOME_SOURCE, sourceOf } from './rules.ts';
 import { isSelftestScenario, selftestEvidence, type SelftestScenario } from './selftest.ts';
 import {
@@ -218,7 +218,7 @@ export class Guardrails extends GuardOwner {
         return isIncidentName(purpose.incident) && this.switches.incidents()[purpose.incident] !== undefined;
       case 'undo': {
         const change = this.ledger.get(purpose.change);
-        return change !== null && inEffect(change, now) && this.undoable(change);
+        return change !== null && this.ledger.holds(change, now) && this.undoable(change);
       }
       case 'decide': {
         const number = parseItemId(purpose.item);

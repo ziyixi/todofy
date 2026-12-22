@@ -961,10 +961,15 @@ owner's passkey (§19). A command's run has no item for its signals to hang unde
 signals are not recorded: a shed's `dashboard` `guard_shed` opens or refreshes Home's own item, as an owner's shed set
 on Home does.
 
-**Brief's facts.** The changes in effect (timed runs not yet ended, by the app's own end once it gave one, manual
-ones, neither failed, refused, undone nor lost before they were sent; switches lowered through a connection or by
-Home's triggers) with their end and undo, the last round's result, whether one runs, whether the agent acts
-(`allow_t1`) and whether it is missing; no cap's, window's or lease's value.
+**Brief's facts.** The changes in effect (timed runs not yet ended, by the app's own end once it gave one, and those
+that stay until someone puts them back, neither failed, refused, undone nor lost before they were sent; switches lowered
+through a connection or by Home's triggers) with their end and undo, the last round's result, whether one runs, whether
+the agent acts (`allow_t1`) and whether it is missing; no cap's, window's or lease's value. A manual run is a change to
+put back only when its declaration names the status mode that shows it (`effect_mode`: Mailsort's `mode_off`,
+`sorting_off`). Each status Home reads settles it: one taken after the run ended whose mode is false marks the run
+undone, whether another operation or the owner in the app put it back, so it leaves Home's list and the brief at the
+app's next read; switched off again there, it is the owner's own change. Any other manual run (`mode_live`,
+`restore_trash`, `newsletter_notion_retry`, `switch_quota_plan`) leaves nothing to put back and is never listed.
 
 **The agent's view and the verification.** `/ops`'s ops_item_get lists the item's newest runs (four) with how the queue
 left them and their verdict (`guardrails/verify.ts`): a verification waits for the run to end and for Home to read the

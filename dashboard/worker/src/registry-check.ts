@@ -272,6 +272,11 @@ function checkOperation(
   checkOperationFields(add, where, operation);
   checkExpectedSignals(add, where, operation, placed);
   const status = entry?.status;
+  add(
+    operation.effect_mode === null ||
+      (isOpsCode(operation.effect_mode) && operation.undo === 'manual' && status?.type === 'ops_v1'),
+    `${where}: effect_mode is a mode of the entry's ops-v1 status, for a change undone by hand`,
+  );
   if (operation.method === 'set_guard') checkGuard(add, where, operation, status);
   else if (operation.method === 'home') add(status?.type === 'self', `${where}: home needs Home's own entry`);
   else if (operation.method === 'platform_op') checkPlatformOp(add, where, operation, status);

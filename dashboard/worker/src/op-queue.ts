@@ -303,7 +303,7 @@ export class OpQueue {
 
   constructor(deps: QueueDeps) {
     this.deps = deps;
-    this.ledger = new Ledger(deps.storage.sql, deps.readRows);
+    this.ledger = new Ledger(deps.storage.sql, deps.readRows, deps.registry);
   }
 
   /** When the next run is due (Infinity: none waits). */

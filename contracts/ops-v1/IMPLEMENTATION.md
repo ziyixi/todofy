@@ -317,8 +317,9 @@ ceiling (§1): `mode_off` stops the pipeline, and `mode_live` lets it write labe
 so only the owner starts it on Home: any other caller is refused `owner_home_only`, before any other refusal (as Storage
 refuses its cleanup), and it is refused `mode_limited` while the ceiling is below live. A target or an until is
 `invalid_argument`. Nothing ends them by itself: the owner's settings or the other operation change the mode back, and
-the status's `live`, `sorting_off` and `mode_limited` modes show the mode in force. The settings row is backed up and
-restored like every owner setting.
+the status's `live`, `sorting_off` and `mode_limited` modes show the mode in force: Home lists a `mode_off` as a change
+in effect until a status taken after it has `sorting_off` false (`effect_mode` in the declaration). The settings row is
+backed up and restored like every owner setting.
 
 Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,

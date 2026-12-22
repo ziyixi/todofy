@@ -819,6 +819,52 @@ describe("the ledger's runs", () => {
     endRestoredRuns(t.store.storage.sql, NOW + HOUR);
     expect(inEffect(t, NOW + 2 * HOUR)).toEqual([sent.run_id]);
   });
+
+  /** A run undone by hand, ended at NOW as `state`. */
+  const byHand = (t: Setup, app: string, op: string, state: 'succeeded' | 'lost' = 'succeeded') => {
+    const run = queued(t, { app, op, tier: 'T2', undo: 'manual', ...byOwner(`r-${app}-${op}-${state}`) });
+    t.ledger.dispatch(run.run_id, { ...run, state, next_at: null, sends: 1, finished_at: NOW });
+    return run.run_id;
+  };
+
+  it('undone by hand stay in effect until their app shows them put back, whoever did it', () => {
+    const t = setup();
+    const off = byHand(t, 'mailsort', 'mode_off');
+    const lost = byHand(t, 'mailsort', 'mode_off', 'lost');
+    const listed = () => inEffect(t, NOW + 200 * 24 * HOUR).sort();
+    const holds = () => [off, lost].map((id) => t.ledger.holds(row(t, id), NOW + HOUR));
+    const read = (app: string, modes: Record<string, boolean>, takenAt: number) => {
+      t.ledger.restored(app, modes, takenAt, NOW + HOUR);
+    };
+    expect(listed()).toEqual([off, lost].sort());
+    // Still off; read before the runs ended; an app that could not read its switch; another app; an unreadable time.
+    read('mailsort', { maintenance: false, sorting_off: true }, NOW + MINUTE);
+    read('mailsort', { maintenance: false, sorting_off: false }, NOW);
+    read('mailsort', { maintenance: false }, NOW + MINUTE);
+    read('mail-hero', { maintenance: false, sorting_off: false }, NOW + MINUTE);
+    read('mailsort', { maintenance: false, sorting_off: false }, Number.NaN);
+    expect(listed()).toEqual([off, lost].sort());
+    expect(holds()).toEqual([true, true]);
+    read('mailsort', { maintenance: false, sorting_off: false }, NOW + MINUTE);
+    expect(listed()).toEqual([]);
+    expect(holds()).toEqual([false, false]);
+    expect(row(t, off).undone_at).toBe(NOW + HOUR);
+    // Switched off again in the app itself: the old run is not in effect again.
+    read('mailsort', { maintenance: false, sorting_off: true }, NOW + 2 * MINUTE);
+    expect(listed()).toEqual([]);
+  });
+
+  it('that leave nothing to put back are no change in effect', () => {
+    const t = setup();
+    const done = [
+      byHand(t, 'mailsort', 'mode_live'),
+      byHand(t, 'storage', 'restore_trash'),
+      byHand(t, 'newsletter', 'newsletter_notion_retry'),
+      byHand(t, 'home', 'switch_quota_plan'),
+    ];
+    expect(inEffect(t, NOW + MINUTE)).toEqual([]);
+    expect(done.map((id) => t.ledger.holds(row(t, id), NOW + MINUTE))).toEqual([false, false, false, false]);
+  });
 });
 
 describe('the verdict of a run', () => {
