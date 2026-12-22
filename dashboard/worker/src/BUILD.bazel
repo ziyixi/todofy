@@ -44,6 +44,7 @@ copied_source_files(
         "account-inventory.json",
         "api-types.ts",
         "registry.ts",
+        "registry-jobs.ts",
         "registry-operations.ts",
         "resource-identities.ts",
     ],

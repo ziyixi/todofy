@@ -33,7 +33,8 @@ After reviewing a metadata change, regenerate with:
 ```sh
 python3 tools/service-catalog/catalog.py
 python3 tools/service-catalog/rebuild_order.py --write
-git diff -- dashboard/worker/src/registry.ts dashboard/worker/src/registry-operations.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
+git diff -- dashboard/worker/src/registry.ts dashboard/worker/src/registry-operations.ts dashboard/worker/src/registry-jobs.ts \
+  infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
   fleet/web/src/apps.ts dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
   .github/workflows/personal-cloud-reconcile.yml docs/service-catalog.md docs/rebuild.md
 python3 tools/service-catalog/catalog.py --check
@@ -641,7 +642,8 @@ may name.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home entries
 and Worker-to-entry mapping. [`registry-operations.ts`](../dashboard/worker/src/registry-operations.ts) supplies
-`REGISTRY.operations`, which Home validates and GetRegistry omits. The external self-hosted-services entry, flows and runtime behavior
+`REGISTRY.operations`, which Home validates and GetRegistry omits, and
+[`registry-jobs.ts`](../dashboard/worker/src/registry-jobs.ts) the declared jobs of the page 后台任务. The external self-hosted-services entry, flows and runtime behavior
 remain explicitly maintained outside these regions. The independent cloud-config generator owns public
 [`resource-identities.ts`](../dashboard/worker/src/resource-identities.ts), consumed outside catalog regions.
 
