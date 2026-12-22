@@ -80,21 +80,38 @@ def _tinted_areas(shapes: Shapes, seen: Survey) -> list[Box]:
 
 
 def _apart(box: Box, shapes: Shapes, spans: list[Span], seen: Survey) -> list[Box]:
-    """Two tables of one width under each other are one frame of rules; the caption between them parts them."""
+    """Two tables of one width under each other are one frame of rules; the caption between them parts them. The rule
+    above a chapter's title adorns the page and is no part of the table that follows."""
     lines = lines_between([s for s in spans if within(s, box, 1)], [], seen)
     level = sorted(r[1] for r in shapes.across if overlap(r, box, 1))
     for li in lines:
         above = [y for y in level if y < li.y0 + 2]
         below = [y for y in level if y > li.y1 - 2]
-        if is_caption(li.text) and len(above) > 1 and len(below) > 1:
-            head = (box[0], box[1], box[2], above[-1] + 1)
-            return [head, *_apart((box[0], below[0] - 1, box[2], box[3]), shapes, spans, seen)]
+        if len(below) < 2 or not above:
+            continue
+        rest = (box[0], below[0] - 1, box[2], box[3])
+        if len(above) > 1 and is_caption(li.text):
+            return [(box[0], box[1], box[2], above[-1] + 1), *_apart(rest, shapes, spans, seen)]
+        if len(above) == 1 and li.size > 1.5 * seen.body:
+            return _apart(rest, shapes, spans, seen)
     return [box]
+
+
+def _is_code(box: Box, shapes: Shapes, spans: list[Span]) -> bool:
+    """Whether the rules frame a listing: nothing but code between them, and no cells."""
+    if any(
+        box[0] + 6 < x < box[2] - 6 for r in shapes.down + shapes.tints if overlap(r, box, -1) for x in (r[0], r[2])
+    ):
+        return False
+    inner = [s for s in spans if within(s, box, 1)]
+    letters = sum(len(s.text.strip()) for s in inner)
+    return letters > 0 and sum(len(s.text.strip()) for s in inner if s.mono) > 0.97 * letters
 
 
 def areas(shapes: Shapes, spans: list[Span], seen: Survey) -> list[Box]:
     """Where tables may stand."""
     ruled = [part for box in _ruled_areas(shapes, seen) for part in _apart(box, shapes, spans, seen)]
+    ruled = [box for box in ruled if not _is_code(box, shapes, spans)]
     found = ruled + _tinted_areas(shapes, seen) + shapes.grids
     out: list[Box] = []
     for box in sorted(found, key=lambda b: b[1]):
@@ -141,6 +158,11 @@ def _gaps(lines: list[Line], box: Box, seen: Survey, least: float = 0.5) -> list
             cuts.append(box[0] + (i + k) / 2 * step)
         i = k + 1
     return cuts
+
+
+def _tiled(box: Box, tints: list[Box]) -> bool:
+    """Whether tinted cells fill the table: then their edges are all its columns."""
+    return sum((t[2] - t[0]) * (t[3] - t[1]) for t in tints) > 0.7 * (box[2] - box[0]) * (box[3] - box[1])
 
 
 def _wraps(upper: list[Line], lower: list[Line], cuts: list[float], right: float) -> int:
@@ -242,12 +264,12 @@ def build(box: Box, spans: list[Span], shapes: Shapes, seen: Survey, cell_html: 
     if sum(1 for s in inner if is_big(s)) > 1:
         return table  # built-up fractions in the cells
     lines.sort(key=lambda li: (li.base, li.x0))
-    upright = [r for r in shapes.down if overlap(r, box, 2)] + [t for t in shapes.tints if overlap(t, box, -1)]
-    drawn = [x for r in upright for x in (r[0], r[2])]
+    tinted = [t for t in shapes.tints if overlap(t, box, -1)]
+    drawn = [x for r in [*tinted, *(r for r in shapes.down if overlap(r, box, 2))] for x in (r[0], r[2])]
     cuts = [x for x in _merge(drawn, 4) if box[0] + 6 < x < box[2] - 6]
     if not cuts:
         cuts = _gaps(lines, box, seen)
-    elif (rows := len(_bases(lines))) >= 6:
+    elif not _tiled(box, tinted) and (rows := len(_bases(lines))) >= 6:
         # Some tables draw a rule only between groups of columns.
         cuts = sorted(
             cuts
@@ -260,7 +282,7 @@ def build(box: Box, spans: list[Span], shapes: Shapes, seen: Survey, cell_html: 
     if not cuts or len(cuts) > 24:
         return table
     level = [r[1] for r in shapes.across if overlap(r, box, 1) and r[2] - r[0] > 0.5 * (box[2] - box[0])]
-    level += [t[1] for t in shapes.tints if overlap(t, box, -1)]
+    level += [t[1] for t in tinted]
     ys = _merge(level, 3)
     bands = _bands(ys, lines, cuts, seen.pitch, box[2])
     torn = 0

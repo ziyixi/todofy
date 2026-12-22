@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from books_convert.model import Box, Span
 from books_convert.read import Page
-from books_convert.survey import Survey
+from books_convert.survey import Survey, is_page_rule
 
 _LABEL = (
     r"(?:(?i:fig(?:ure)?s?|table|tab|listing|algorithm|exhibit|chart|plate)\.?\s*(?:\d+|[A-Z][.\-]?\d+|[IVX]+\b)"
@@ -87,7 +87,7 @@ def _split(page: Page, seen: Survey) -> tuple[Shapes, list[Box], list[Box]]:
         if _is_paper(box, page) or (d.fill is not None and d.fill > 0.995):
             continue
         if h < 2.6 and w > 12 and d.plain:
-            if not _underlines(box, page):
+            if not _underlines(box, page) and not is_page_rule(seen, box):
                 out.across.append(box)
         elif w < 2.6 and h > 5 and d.plain:
             out.down.append(box)
