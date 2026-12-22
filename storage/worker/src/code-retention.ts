@@ -35,6 +35,7 @@ import {
   type RetentionPlan,
 } from './copy-retention.ts';
 import { MANIFEST, MAX_MANIFEST_BYTES, readBounded } from './drill.ts';
+import { inTime } from './dropbox.ts';
 import { providerPath } from './keys.ts';
 
 const RUN = /^backups\/(\d{4})-(\d{2})\/(\d{4})-(\d{2})-(\d{2})T(\d{2})(\d{2})(\d{2})Z\/$/;
@@ -226,7 +227,7 @@ async function referencedKeys(deps: RetentionDeps, namespace: string, prefixes: 
       throw new Error('MANIFEST_UNREADABLE');
     }
     const named = namedKeys(
-      await readBounded(download.response.body as ReadableStream<Uint8Array>, MAX_MANIFEST_BYTES).catch(
+      await readBounded(inTime(download) as ReadableStream<Uint8Array>, MAX_MANIFEST_BYTES).catch(
         () => new Uint8Array(),
       ),
     );

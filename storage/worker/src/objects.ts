@@ -11,7 +11,7 @@ import {
 } from '@ziyixi/proto/storage/objects/v1/objects_pb';
 import { formatMatches, fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { canWrite, refuseWrite } from './access.ts';
-import type { Dropbox } from './dropbox.ts';
+import { inTime, type Dropbox } from './dropbox.ts';
 import { MAX_OBJECT_BYTES, MAX_PAGE_SIZE } from './env.ts';
 import { badRequest, failure, readJson } from './errors.ts';
 import {
@@ -85,7 +85,7 @@ export async function readObject(
     if (response.status !== 200 || response.body === null) throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
     return {
       object: objectMetadata(result.metadata, clientNamespace, key),
-      body: response.body as ReadableStream<Uint8Array>,
+      body: inTime(result) as ReadableStream<Uint8Array>,
     };
   } catch (error) {
     await response.body?.cancel();

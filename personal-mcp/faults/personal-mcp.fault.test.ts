@@ -7,6 +7,7 @@ import {
   onCall,
   reply,
   serviceTest,
+  trickle,
   type MockMethod,
   type RawReply,
   type RawRequest,
@@ -87,6 +88,14 @@ serviceTest('answers a tool in time while its app hangs, and goes on serving the
   const service = await context.start({ timeScale: 0.05 });
   expect(await tool(service, 'watch_list')).toMatchObject({ isError: true });
   expect(await tool(service, 'connection_status')).not.toMatchObject({ isError: true });
+});
+
+serviceTest('answers a tool in time while the answer of its app trickles in without an end', async (context) => {
+  const watch = context.binding('ASSISTANT_WATCH');
+  expectCall(watch).willOnce(trickle());
+  const service = await context.start({ timeScale: 0.05 });
+  expect(await tool(service, 'watch_list')).toMatchObject({ isError: true });
+  expect(await watch.abandoned()).toBeGreaterThan(900);
 });
 
 serviceTest('delivers an event while the app another subscription checks hangs', async (context) => {

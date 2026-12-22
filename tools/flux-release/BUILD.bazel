@@ -138,6 +138,7 @@ py_library(
         ":release_identity",
         ":status",
         ":transport",
+        "//proto/platform/runtime/v1:python",
         "//tools/cloud-config:cloud_profile",
     ],
 )

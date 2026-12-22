@@ -5,7 +5,8 @@
  *
  * What is not the same: only mocks stand for other Workers, since there is no service binding outside Cloudflare; the test
  * calls the cron handler itself; and every call that leaves the Worker goes to the test over one WebSocket (../shim/door.js),
- * because workerd lets a Worker it reads from a wrangler.json reach public addresses only.
+ * because workerd lets a Worker it reads from a wrangler.json reach public addresses only. An answer comes back in one
+ * piece, so a host whose answer trickles in is a silent one here.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
