@@ -178,12 +178,13 @@
       }
     },
     "traces": {
+      "attempt": 2,
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51044067731",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51040860242",
       "source": "42146c912f73539b3708b064ab940fa9b0918913",
-      "verified_at": "2026-12-22T11:21:06Z",
+      "verified_at": "2026-12-22T11:22:29Z",
       "versions": {
-        "traces": "3b5db828-c980-4164-bd15-d005a1dcd4c9"
+        "traces": "ebb2001f-a981-4148-889a-061d6d48af18"
       }
     },
     "ui": {
