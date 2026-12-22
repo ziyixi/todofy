@@ -14,20 +14,12 @@ import {
 import { RefreshCw } from 'lucide-react';
 import { KitProvider } from '@ziyixi/ui-kit';
 import { FocusTimer_State } from '@ziyixi/proto/tasks/ui/v1/focus_pb';
-import {
-  api,
-  describeError,
-  EMPTY_CATALOG,
-  type Catalog,
-  type CatalogItem,
-  type CatalogKind,
-  type Task,
-  type TaskDraft,
-} from './api';
+import { api, describeError, EMPTY_CATALOG, type Catalog, type CatalogItem, type CatalogKind, type Task } from './api';
 import { todayDate } from './dates';
 import { isListView, readRoute, removeQueryParameter, setQueryParameter, type Route } from './routes';
 import { useTaskView } from './useTaskView';
 import { useTaskActions } from './useTaskActions';
+import { useTaskOpening, type EditorState, type TaskOpening } from './useTaskOpening';
 import { Sidebar } from './components/Sidebar';
 import { SidebarResize } from './components/SidebarResize';
 import { TaskWorkspace } from './components/TaskWorkspace';
@@ -35,8 +27,9 @@ import { CatalogView } from './components/CatalogView';
 import { ErrorBoundary, ReloadPrompt } from './components/ErrorBoundary';
 import { TaskDragProvider } from './components/TaskDrag';
 import type { TaskDrop } from './task-drag';
+import { planningChanges, planningDraft } from './task-planning';
 import { useReturnRefresh } from './useReturnRefresh';
-import { isPhone, usePhone } from './phone';
+import { usePhone } from './phone';
 import { PULL_ACT, usePullToRefresh } from './usePullToRefresh';
 import { PhoneTabBar } from './components/PhoneTabBar';
 import { QuickAddSheet } from './components/QuickAddSheet';
@@ -65,18 +58,6 @@ const CatalogEditor = lazy(() =>
 type Setter<T> = Dispatch<SetStateAction<T>>;
 type TaskActions = ReturnType<typeof useTaskActions>;
 type TaskList = ReturnType<typeof useTaskView>;
-/** The task dialog: an existing task, or a new one with the page's defaults; `previous` are the tasks it came from. */
-interface EditorState {
-  task?: Task;
-  defaults?: Partial<TaskDraft>;
-  /** The title of `defaults.keyResultId`, for the goal picker. */
-  goalTitle?: string;
-  previous?: string[];
-}
-/** Quick add on a phone (QuickAddSheet), with the page's defaults; wider windows open the task dialog instead. */
-interface QuickAddState {
-  defaults?: Partial<TaskDraft>;
-}
 type CatalogEditorState = { kind: CatalogKind; item?: CatalogItem };
 type CatalogState = ReturnType<typeof useCatalog>;
 
@@ -202,120 +183,6 @@ function useReviewRequest(page: Route['page']) {
   return [reviewRequest, setReviewRequest] as const;
 }
 
-/** What opening the task dialog and Quick add needs from the app. */
-interface OpeningOptions {
-  route: Route;
-  catalog: Catalog;
-  loadCatalog: () => Promise<Catalog | undefined>;
-  setNotice: Setter<string>;
-}
-
-/**
- * The task dialog and Quick add. Every open, close and route change moves `taskOpenSequence` on, so a task that is
- * still being read when the owner moves on never opens over what came next.
- */
-function useTaskOpening({ route, catalog, loadCatalog, setNotice }: OpeningOptions) {
-  const [editor, setEditor] = useState<EditorState>();
-  const [quickAdd, setQuickAdd] = useState<QuickAddState>();
-  const taskOpenSequence = useRef(0);
-  const currentRoute = useRef(route);
-  useLayoutEffect(() => {
-    currentRoute.current = route;
-  });
-  useEffect(
-    () => () => {
-      taskOpenSequence.current++;
-    },
-    [],
-  );
-  const cancelOpening = useCallback(() => {
-    taskOpenSequence.current++;
-  }, []);
-  const addTask = useCallback(async () => {
-    const request = ++taskOpenSequence.current;
-    const current = currentRoute.current;
-    const settings = catalog.timeZone ? catalog : await loadCatalog();
-    if (!settings || request !== taskOpenSequence.current) return;
-    const defaults = {
-      projectId: current.page === 'project' ? current.id : '',
-      dueDate: current.page === 'today' ? todayDate(new Date(), settings.timeZone || undefined) : '',
-    };
-    if (isPhone()) setQuickAdd({ defaults });
-    else setEditor({ defaults });
-  }, [catalog, loadCatalog]);
-  /** Add task from a day of Upcoming's board: that date, no project. */
-  const addTaskOn = useCallback((dueDate: string) => {
-    ++taskOpenSequence.current;
-    setEditor({ defaults: { projectId: '', dueDate } });
-  }, []);
-  const openTask = useCallback(
-    (id: string, fromLink = false, previous?: string[]): Promise<void> => {
-      const request = ++taskOpenSequence.current;
-      // ListTasks omits full descriptions; GetTask answers the whole task, planning facts included.
-      return api.getTask({ name: `tasks/${id}` }).then(
-        (task) => {
-          if (request === taskOpenSequence.current) setEditor({ task, previous });
-        },
-        (reason: unknown) => {
-          // A link to a task that does not open, such as one deleted since, would otherwise fail on every reload.
-          // An opened link stays until its editor closes, so a reload meanwhile reopens the task.
-          if (fromLink) removeQueryParameter('task');
-          if (request === taskOpenSequence.current) setNotice(describeError(reason));
-        },
-      );
-    },
-    [setNotice],
-  );
-  function closeTaskEditor() {
-    taskOpenSequence.current++;
-    setEditor(undefined);
-    removeQueryParameter('task');
-  }
-  /** Quick add's More: the same draft in the task dialog. */
-  function expandQuickAdd(draft: Partial<TaskDraft>) {
-    ++taskOpenSequence.current;
-    setQuickAdd(undefined);
-    setEditor({ defaults: draft });
-  }
-  /**
-   * Quick add from the Dock, which has no page context: Inbox with no date wherever the window is. It opens while
-   * rendering, so the caller moves the sequence on (cancelOpening) as it commits.
-   */
-  function openQuickAdd() {
-    if (isPhone()) setQuickAdd({});
-    else setEditor({});
-  }
-  /** After a save that keeps the dialog: back to the task it came from, read fresh, or closed. */
-  async function returnAfterSave(state: EditorState, sequence: number) {
-    if (sequence !== taskOpenSequence.current) return;
-    const previous = state.previous?.at(-1);
-    if (!previous) {
-      closeTaskEditor();
-      return;
-    }
-    // Return on a fresh reply so edited children and the parent's write baseline are current.
-    const request = ++taskOpenSequence.current;
-    const task = await api.getTask({ name: `tasks/${previous}` });
-    if (request === taskOpenSequence.current) setEditor({ task, previous: state.previous?.slice(0, -1) });
-  }
-  return {
-    editor,
-    setEditor,
-    quickAdd,
-    setQuickAdd,
-    taskOpenSequence,
-    cancelOpening,
-    addTask,
-    addTaskOn,
-    openTask,
-    closeTaskEditor,
-    expandQuickAdd,
-    openQuickAdd,
-    returnAfterSave,
-  };
-}
-type TaskOpening = ReturnType<typeof useTaskOpening>;
-
 /**
  * Launches into this open window (launch.ts) and the load's own link parameters. A launched task or Quick add waits
  * while a task dialog is open, so a launch never discards a draft; only the newest waits. A Quick add link
@@ -432,9 +299,17 @@ function PullIndicator({ offset, refreshing }: { offset: number; refreshing: boo
   );
 }
 
-/** The catalog's error with Retry, and the notice line with Undo and Dismiss. */
-function Banners({ catalog, actions }: { catalog: CatalogState; actions: TaskActions }) {
-  const { notice, setNotice } = actions;
+/** The catalog's error with Retry, and the notice line with Undo, Open (a task just added) and Dismiss. */
+function Banners({
+  catalog,
+  actions,
+  openTask,
+}: {
+  catalog: CatalogState;
+  actions: TaskActions;
+  openTask: TaskOpening['openTask'];
+}) {
+  const { notice, noticeTask, setNotice } = actions;
   return (
     <>
       {catalog.catalogError && (
@@ -459,6 +334,18 @@ function Banners({ catalog, actions }: { catalog: CatalogState; actions: TaskAct
           {actions.canUndo && (
             <button className="text-button" onClick={() => void actions.undo()}>
               Undo
+            </button>
+          )}
+          {noticeTask && (
+            // ui: shell/notice.open
+            <button
+              className="text-button"
+              onClick={() => {
+                setNotice('');
+                void openTask(noticeTask);
+              }}
+            >
+              Open
             </button>
           )}
           <button className="text-button" onClick={() => setNotice('')}>
@@ -553,7 +440,7 @@ function PageContent({
           selectedId={route.id}
           refreshRevision={actions.mutationRevision + pulls}
           onOpenTask={(id) => void openTask(id)}
-          onCreateTask={(keyResultId, goalTitle) => opening.setEditor({ defaults: { keyResultId }, goalTitle })}
+          onCreateTask={(keyResultId, goalTitle) => opening.addTaskIn({ keyResultId }, goalTitle)}
           onCompleteTask={actions.complete}
         />
       </LazyPage>
@@ -578,7 +465,7 @@ function PageContent({
       actions={actions}
       {...workspace}
       addTask={() => void opening.addTask()}
-      addTaskOn={opening.addTaskOn}
+      addTaskIn={opening.addTaskIn}
       openTask={openTask}
       editCatalog={editCatalog}
     />
@@ -608,6 +495,7 @@ function PlanningContent({
     <ErrorBoundary key="planning" resetKey={planningPage ?? 'background'} quiet={!planningPage}>
       <PlanningPage
         onCompleteTask={actions.finishTask}
+        onPlanToday={actions.planFromFocus}
         page={planningPage ?? session.lastPlanningPage}
         focusDay={route.page === 'focus' ? route.id || undefined : undefined}
         background={!planningPage}
@@ -651,13 +539,16 @@ function EditorDialog({
         task={state.task}
         defaults={state.defaults}
         goalTitle={state.goalTitle}
+        kept={state.kept}
         catalog={catalog}
         onClose={opening.closeTaskEditor}
+        onKeep={opening.keepDraft}
         onSaveComplete={() => opening.returnAfterSave(state, sequence)}
         onSave={actions.saveTask}
         onSaveMany={actions.addTasks}
         onDelete={actions.deleteTask}
         onComplete={actions.complete}
+        onDoToday={(task) => void actions.doToday(task)}
         onOpen={(id) =>
           void opening.openTask(id, false, [...(state.previous ?? []), ...(state.task ? [state.task.id] : [])])
         }
@@ -706,9 +597,12 @@ function AppDialogs({
           <QuickAddSheet
             catalog={catalog.catalog}
             defaults={quickAdd.defaults}
-            onSave={(draft) => actions.saveTask(draft)}
+            onSave={({ draft, planning }) =>
+              actions.saveTask(draft, undefined, undefined, planning && planningChanges(planning, planningDraft()))
+            }
             onMore={opening.expandQuickAdd}
-            onClose={() => opening.setQuickAdd(undefined)}
+            onKeep={opening.keepDraft}
+            onClose={opening.closeQuickAdd}
           />
         </ErrorBoundary>
       )}
@@ -814,7 +708,7 @@ function MainContent({
   return (
     <main className={session.planningPage ? 'main-content planning-content' : 'main-content'}>
       {phone && <PullIndicator offset={pull.offset} refreshing={pull.refreshing} />}
-      {!outdated && <Banners catalog={page.catalog} actions={page.actions} />}
+      {!outdated && <Banners catalog={page.catalog} actions={page.actions} openTask={page.opening.openTask} />}
       {outdated ? <ReloadPrompt updated /> : <PageContent {...page} />}
       {!outdated && (session.planningPage || session.focusSession) && (
         <PlanningContent
@@ -849,10 +743,10 @@ export function App() {
   // errors give way to the reload prompt.
   const outdated = useOutdated();
   const searchRef = useRef<HTMLInputElement>(null);
-  const actions = useTaskActions(route, workspace.orderBy, list, accountToday);
+  const actions = useTaskActions(route, workspace.orderBy, list, accountToday, catalog);
   const { setSelected, setNotice } = actions;
   useCatalogAfterWrites(actions.mutationRevision, catalogState);
-  const opening = useTaskOpening({ route, catalog, loadCatalog, setNotice });
+  const opening = useTaskOpening({ route, upcomingDate: workspace.date, catalog, loadCatalog, setNotice });
   const { addTask } = opening;
   const mailLaunches = useLaunches(opening, catalog, setReviewRequest);
   // A window left open overnight, or while Home, Watch or a mail conversion added tasks, shows today's list and counts
@@ -873,7 +767,8 @@ export function App() {
     setRoute(readRoute());
     setSelected(new Set());
     setShowSidebar(false);
-    setNotice('');
+    // A notice that offers Undo stays for its time on the next page too; any other belongs to the page left.
+    if (!actions.canUndo) setNotice('');
   });
   useTitlebarSearch(titlebar, route.page, workspace.setSearch);
   useKeyboard(addTask, searchRef);

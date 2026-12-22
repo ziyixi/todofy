@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -20,7 +21,7 @@ import {
   SquareCheck,
 } from 'lucide-react';
 import { MenuButton, type MenuItem } from '@ziyixi/ui-kit';
-import type { Catalog, CatalogItem, CatalogKind } from '../api';
+import type { Catalog, CatalogItem, CatalogKind, TaskDraft } from '../api';
 import { shiftDate, todayDate } from '../dates';
 import type { Route } from '../routes';
 import type { useTaskView } from '../useTaskView';
@@ -57,8 +58,8 @@ interface Props {
   orderBy: string;
   setOrderBy: Dispatch<SetStateAction<string>>;
   addTask: () => void;
-  /** Add task on one day of Upcoming's board. */
-  addTaskOn: (date: string) => void;
+  /** Add task in one place of the page: a day of Upcoming's board or a project's section. */
+  addTaskIn: (defaults: Partial<TaskDraft>) => void;
   openTask: (id: string) => Promise<void>;
   editCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
 }
@@ -354,6 +355,10 @@ function groupFor(page: Route['page']) {
 function ViewTasks({ props, board, selection }: { props: Props; board: boolean; selection: Selection }) {
   const { route, catalog, list, actions, includeCompleted, orderBy, date, openTask } = props;
   const { busyIds, selected, complete } = actions;
+  const sections = useMemo(
+    () => (route.page === 'project' ? catalog.sections.filter((section) => section.projectId === route.id) : []),
+    [catalog.sections, route.page, route.id],
+  );
   const shared = {
     tasks: list.tasks,
     catalog,
@@ -368,13 +373,23 @@ function ViewTasks({ props, board, selection }: { props: Props; board: boolean; 
   };
   if (board)
     return (
-      <UpcomingBoard key={date} start={date} onAdd={props.addTaskOn} showCompleted={includeCompleted} {...shared} />
+      <UpcomingBoard
+        key={date}
+        start={date}
+        onAdd={(dueDate) => props.addTaskIn({ dueDate, dueDatetime: '', dueTimezone: '' })}
+        showCompleted={includeCompleted}
+        {...shared}
+      />
     );
   return (
     <TaskList
       key={`${route.page}:${route.id || ''}:${route.page === 'upcoming' ? date : ''}`}
       showCompleted={includeCompleted || route.page === 'completed'}
       groupBy={groupFor(route.page)}
+      sections={sections}
+      onAddToSection={(section) => props.addTaskIn({ projectId: section.projectId, sectionId: section.id })}
+      onEditSection={(section) => props.editCatalog('section', section)}
+      onReschedule={(ids, dueDate) => actions.rescheduleOverdue(ids, dueDate, catalog.timeZone)}
       {...shared}
     />
   );
@@ -399,23 +414,10 @@ function EmptyState({ page, search }: { page: Route['page']; search: string }) {
   );
 }
 
-/** The project's Edit section buttons. */
-function SectionEdits({
-  catalog,
-  projectId,
-  editCatalog,
-}: {
-  catalog: Catalog;
-  projectId: string;
-  editCatalog: Props['editCatalog'];
-}) {
-  return catalog.sections
-    .filter((section) => section.projectId === projectId)
-    .map((section) => (
-      <button className="section-edit" key={section.id} onClick={() => editCatalog('section', section)}>
-        Edit section: {section.title}
-      </button>
-    ));
+/** Nothing to show: no tasks once read, and no project's sections, each of which has its own Add task. */
+function isEmpty({ route, catalog, catalogLoading, list }: Props) {
+  if (list.loading || list.error || catalogLoading || list.tasks.length) return false;
+  return route.page !== 'project' || !catalog.sections.some((item) => item.projectId === route.id && !item.archived);
 }
 
 // feature: task.add
@@ -433,7 +435,7 @@ export function TaskWorkspace(props: Props) {
   const project = catalog.projects.find((item) => item.id === route.id);
   const selection = useSelection(route, actions);
   const { selecting, view, visibleIds, stopSelecting } = selection;
-  const empty = !board && !list.loading && !list.error && !catalogLoading && !list.tasks.length;
+  const empty = !board && isEmpty(props);
   return (
     <div className={`list-view${board ? ' is-board' : ''}`} ref={view}>
       <ViewHeader
@@ -491,9 +493,6 @@ export function TaskWorkspace(props: Props) {
         >
           {list.loading ? 'Loading…' : 'Load more tasks'}
         </button>
-      )}
-      {route.page === 'project' && (
-        <SectionEdits catalog={catalog} projectId={route.id} editCatalog={props.editCatalog} />
       )}
       {route.page === 'completed' && (
         <>

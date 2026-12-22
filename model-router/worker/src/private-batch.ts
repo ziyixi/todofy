@@ -29,15 +29,9 @@ import {
 } from './providers/openai.ts';
 import { batchReservationMicrousd } from './providers/pricing.ts';
 import { addUsage, estimateTokens, zeroUsage } from './providers/usage.ts';
+import { providerStop } from './budget.ts';
 import { Code, RpcError, invalid, resourceId } from './errors.ts';
-import {
-  allowModel,
-  checkCaller,
-  running,
-  spendLimitMicrousd,
-  validateStandaloneGenerate,
-  type SpendHooks,
-} from './generation.ts';
+import { allowModel, checkCaller, running, validateStandaloneGenerate, type SpendHooks } from './generation.ts';
 import type { Env, ProviderContext, ProviderResult } from './types.ts';
 
 /** One round of batch calls (check, results, the next submission) ends within this. */
@@ -152,14 +146,16 @@ export async function createBatch(
   // room. It lapses after the submission and, for one that could not be registered, its cancellation.
   const claim = { provider, reservation, until: started + 2 * BATCH_CALL_MS };
   const { value: batch, release } = await hooks.admitting(claim, async () => {
+    const budget = await store.budget();
     const monthCost = await hooks.readMonthCost(provider, started, monthSuffix);
-    if (monthCost + reservation >= spendLimitMicrousd(provider, started))
+    if (monthCost + reservation >= providerStop(budget, provider, started))
       throw new RpcError(
         Code.RESOURCE_EXHAUSTED,
         'MODEL_SPEND_LIMIT',
         `The Router monthly estimated ${providerLabel} usage limit leaves no room for this batch.`,
       );
     await checkCaller(hooks, {
+      budget,
       app,
       provider,
       accountMonthCost: monthCost,

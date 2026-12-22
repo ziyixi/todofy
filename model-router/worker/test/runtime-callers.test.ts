@@ -12,6 +12,7 @@ import {
   bge,
   schema,
   seedCost,
+  testBudget,
 } from './runtime-harness.ts';
 import { callerBudget, providerStop } from '../src/budget.ts';
 
@@ -416,7 +417,7 @@ describe('Claude research contexts', () => {
     harness.calls.length = 0;
     const haiku = 'claude-haiku-5-5';
     const now = new Date();
-    const stop = providerStop('anthropic', now.getTime());
+    const stop = providerStop(testBudget, 'anthropic', now.getTime());
     await seedCost(harness, stop, {
       model: haiku,
       started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
@@ -523,7 +524,7 @@ describe('the second private caller', () => {
         app: 'private-jobs',
         started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
       });
-      await seedCost(harness, callerBudget('private-jobs', Date.now()).capMicrousd, {
+      await seedCost(harness, callerBudget(testBudget, 'private-jobs', Date.now()).capMicrousd, {
         model: haiku,
         app: 'private-jobs',
       });
@@ -538,7 +539,7 @@ describe('the second private caller', () => {
   }, 30000);
 
   it('yields once the account reaches the yield level while the other callers go on', async () => {
-    const level = callerBudget('private-jobs', Date.now()).yieldAnthropicMicrousd ?? 0;
+    const level = callerBudget(testBudget, 'private-jobs', Date.now()).yieldAnthropicMicrousd ?? 0;
     expect(level).toBeGreaterThan(0);
     for (const [account, yielded] of [
       [level - 1, false],
@@ -734,7 +735,7 @@ describe('private batches', () => {
       // With its own month at its limit less one such reservation, the next batch of the same size no longer fits.
       const fresh = await startHarness({ anthropic: true });
       try {
-        const cap = callerBudget('private-jobs', Date.now()).capMicrousd;
+        const cap = callerBudget(testBudget, 'private-jobs', Date.now()).capMicrousd;
         await seedCost(fresh, cap - reservation, { model: haiku, app: 'private-jobs' });
         await expect(
           fresh.forCaller('private-jobs').createBatch({ entries: [entry('e-1'), entry('e-2')] }),
@@ -776,9 +777,15 @@ describe('private batches', () => {
     const harness = await startHarness({ anthropic: true });
     try {
       const app = harness.forCaller('private-app');
-      // Other apps spent this month's Anthropic limit (budget.json) but one microusd; OpenAI's is spent.
-      await seedCost(harness, providerStop('anthropic', Date.now()) - 1, { model: 'claude-sonnet-5-5', app: 'todofy' });
-      await seedCost(harness, providerStop('openai', Date.now()), { model: 'openai/gpt-6-luna', app: 'console' });
+      // Other apps spent this month's Anthropic limit (testBudget) but one microusd; OpenAI's is spent.
+      await seedCost(harness, providerStop(testBudget, 'anthropic', Date.now()) - 1, {
+        model: 'claude-sonnet-5-5',
+        app: 'todofy',
+      });
+      await seedCost(harness, providerStop(testBudget, 'openai', Date.now()), {
+        model: 'openai/gpt-6-luna',
+        app: 'console',
+      });
       await expect(app.createBatch({ entries: [entry('e-1')] })).rejects.toMatchObject({
         status: {
           status: 'RESOURCE_EXHAUSTED',
@@ -929,7 +936,7 @@ describe('private batches', () => {
       const callsBefore = harness.calls.length;
       const isolated = await startHarness();
       try {
-        await seedCost(isolated, providerStop('openai', Date.now()) - 1, { model: luna, app: 'todofy' });
+        await seedCost(isolated, providerStop(testBudget, 'openai', Date.now()) - 1, { model: luna, app: 'todofy' });
         await expect(
           isolated.forCaller('private-jobs').createBatch({ entries: [lunaEntry('s-1')] }),
         ).rejects.toMatchObject({

@@ -177,6 +177,13 @@
   }
 
   /* The undo snackbar and the bulk bar sit above the tab bar and the add button. */
+  .task-group-header .icon-button {
+    width: 40px;
+    height: 40px;
+  }
+  .task-group-header .text-button {
+    min-height: 40px;
+  }
   .notice {
     bottom: calc(var(--phone-bottom) + 86px);
   }
