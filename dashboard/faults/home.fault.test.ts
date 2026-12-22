@@ -146,13 +146,15 @@ serviceTest('says in time that the assistant’s records and the requests are aw
   for (const name of ['ASSISTANT_RECORDS', 'TRACES']) expectCall(context.binding(name)).willRepeatedly(blackhole());
   const service = await context.start({ timeScale: 0.05 });
   const home = service.client(DashboardUiService);
-  for (const page of [
-    home.getSchedulesView({ name: 'schedulesView' }),
-    home.getAgreementsView({ name: 'agreementsView' }),
-    home.getRequestCounts({ name: 'requestCounts' }),
-    home.listRequests({}),
-  ])
-    await expect(page).rejects.toMatchObject({ status: { reason: 'UNAVAILABLE' } });
+  // Expected all at once: a page refused before its turn would be a rejection nobody handles.
+  await Promise.all(
+    [
+      home.getSchedulesView({ name: 'schedulesView' }),
+      home.getAgreementsView({ name: 'agreementsView' }),
+      home.getRequestCounts({ name: 'requestCounts' }),
+      home.listRequests({}),
+    ].map((page) => expect(page).rejects.toMatchObject({ status: { reason: 'UNAVAILABLE' } })),
+  );
   expect((await home.getHomeView({ name: 'homeView' })).name).toBe('homeView');
 });
 

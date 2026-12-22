@@ -27,6 +27,9 @@ because no build had run at the wrong hour yet:
 - Home's budget test starts at 16:00 UTC, when everything a round may do is due, which is also the hardest hour for the
   budget. Tasks' status test has Todofy answer. Watch's test starts at noon, after the daily backup.
 
+- Home's test of four pages without their neighbours no longer fails now and then: it waited for one refusal after the
+  other, and a page refused before its turn was a rejection nobody handled (seen in the new account drill of that day).
+
 ## Checked
 
 The option itself: the unrepaired Todofy test passes at 09:00 and fails at 13:10, whatever the real time. All 27 fault
