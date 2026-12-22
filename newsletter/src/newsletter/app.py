@@ -226,7 +226,11 @@ def create_app(
         if edition.get("delivery_state") == "provider_accepted":
             # Best effort after the response, so the sender's deadline never
             # waits on it: the assistant's copy of the headlines.
-            background.add_task(_reader_notes(app).share, edition)
+            background.add_task(
+                _reader_notes(app).share,
+                edition,
+                _store(app).reminders(edition_id),
+            )
         return _response(edition, editorial_pb2.Edition)
 
     deployment_api.register(app, _auth(settings, "send"))

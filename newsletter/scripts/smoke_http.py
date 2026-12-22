@@ -132,8 +132,8 @@ def main() -> None:
             )
             assert ready["state"] == "ready", ready.get("error_code")
             assert ready["personal_digest"]["is_fixture"]
-            assert len(ready["personal_digest"]["items"]) == 3
-            assert "研究讨论时间待确认" in ready["rendered"]["html"]
+            assert len(ready["personal_digest"]["items"]) == 4
+            assert "回复研究讨论的时间" in ready["rendered"]["html"]
             preview_request = urllib_request.Request(
                 f"http://127.0.0.1:{port}{path}/preview",
                 headers={"Authorization": "Bearer " + tokens["EDITOR"]},
