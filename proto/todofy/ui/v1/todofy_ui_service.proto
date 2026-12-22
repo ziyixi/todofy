@@ -111,8 +111,9 @@ service TodofyUiService {
   }
 
   // Applies an owner reconcile action (AIP-136) and answers the event after the transition; any follow-up work
-  // (lookup, summary, task creation) runs later in TodofyCore's alarm. The action must be among the event's
-  // `allowed_actions` and `etag` its current one. Replaces POST /api/v1/events/{event_id}/reconcile.
+  // (lookup, summary, task creation) runs later in TodofyCore's alarm: a summary asked for again is a paid model call. The
+  // action must be among the event's `allowed_actions` and `etag` its current one. Replaces POST
+  // /api/v1/events/{event_id}/reconcile.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc ReconcileMailEvent(ReconcileMailEventRequest) returns (MailEvent) {
@@ -120,7 +121,7 @@ service TodofyUiService {
       post: "/api/v1/{name=mailEvents/*}:reconcile"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_SPEND;
   }
 
   // The stored reports exactly as the newsletter endpoints return them. Replaces GET /api/v1/reports/latest.

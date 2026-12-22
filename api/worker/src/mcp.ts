@@ -16,7 +16,7 @@ import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { z } from 'zod';
 import { perform, type ProgramCall } from './call.ts';
-import { CATALOG, methodNamed, type Found } from './catalog.ts';
+import { CATALOG, methodNamed, nameOf, type Found } from './catalog.ts';
 import { summaryOf } from './directory.ts';
 import type { Env } from './env.ts';
 import { refusalOf, type StoredGrant } from './grants.ts';
@@ -84,8 +84,8 @@ function find(grant: StoredGrant, { words = '', app }: { words?: string | undefi
     .map((each) => ({ each, fit: fitOf(each, wanted) }))
     .filter(({ fit }) => fit > 0 || wanted.length === 0)
     .sort((a, b) => b.fit - a.fit)
-    .map(({ each: { method } }) => ({
-      method: method.method,
+    .map(({ each, each: { method } }) => ({
+      method: nameOf(each),
       effect: effectName(method.effect),
       summary: summaryOf(method.description),
     }));
@@ -113,7 +113,7 @@ function overHttp({ app, method }: Found, origin: string): string {
 function describe(found: Found, origin: string) {
   const { app, method } = found;
   return {
-    method: method.method,
+    method: nameOf(found),
     app: app.title,
     description: method.description,
     effect: effectName(method.effect),
@@ -178,7 +178,7 @@ async function resultOf(found: Found, response: Response, origin: string): Promi
 
 const NO_READ = 'This method changes something. Nothing was done; call it with change.';
 
-const METHOD = z.string().max(200).describe('The full name from find_methods.');
+const METHOD = z.string().max(200).describe('The name from find_methods, which begins with the app.');
 const INPUT = z
   .record(z.string(), z.json())
   .default({})

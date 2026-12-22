@@ -76,7 +76,8 @@ service BooksUiService {
 
   // Makes a place on the shelf for a file, which the page then sends in parts (AIP-133). Repeating it with the same
   // `book_id` and size answers the book as it is, so a broken upload goes on with the parts that are missing. With a
-  // `source_uri` in place of a size the shelf fetches the file itself; ADDRESS_REFUSED for one it does not ask.
+  // `source_uri` in place of a size the shelf fetches the file itself; ADDRESS_REFUSED for one it does not ask. A book that
+  // turns out to be a scan is read by a model, which costs money; so do FinishUpload and ConvertBook.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc CreateBook(CreateBookRequest) returns (Book) {
@@ -84,7 +85,7 @@ service BooksUiService {
       post: "/api/v1/books"
       body: "book"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_SPEND;
     option (google.api.method_signature) = "book,book_id";
   }
 
@@ -96,7 +97,7 @@ service BooksUiService {
       post: "/api/v1/{name=books/*}:finishUpload"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_SPEND;
   }
 
   // Changes a book's title or author (AIP-134); a later conversion leaves what the owner wrote.
@@ -141,7 +142,7 @@ service BooksUiService {
       post: "/api/v1/{name=books/*}:convert"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_SPEND;
   }
 
   // Where the owner is in a book on each device, and what they marked (AIP-131, AIP-156).

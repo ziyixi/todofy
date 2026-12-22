@@ -51,7 +51,6 @@ import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
-import "mailsort/ui/v2/consolidation.proto";
 import "mailsort/ui/v2/label.proto";
 import "mailsort/ui/v2/overview.proto";
 import "mailsort/ui/v2/prompt.proto";
@@ -156,38 +155,6 @@ service MailsortUiService {
       body: "*"
     };
     option (common.effect.v1.effect) = EFFECT_CHANGE;
-  }
-
-  // Retired with the label consolidation (finished 2026-10-11): always RELOAD_REQUIRED.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetLabelConsolidation(GetLabelConsolidationRequest) returns (LabelConsolidation) {
-    option (google.api.http) = {get: "/api/v2/{name=labelConsolidation}"};
-    option (google.api.method_signature) = "name";
-  }
-
-  // Retired with the label consolidation (finished 2026-10-11): always RELOAD_REQUIRED.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc StartLabelConsolidation(StartLabelConsolidationRequest) returns (LabelConsolidation) {
-    option (google.api.http) = {
-      post: "/api/v2/{name=labelConsolidation}:start"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
-    option (google.api.method_signature) = "name,groups";
-  }
-
-  // Retired with the label consolidation (finished 2026-10-11): always RELOAD_REQUIRED.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc ResumeLabelConsolidation(ResumeLabelConsolidationRequest) returns (LabelConsolidation) {
-    option (google.api.http) = {
-      post: "/api/v2/{name=labelConsolidation}:resume"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
-    option (google.api.method_signature) = "name,etag";
   }
 
   // Takes one domain off a label's trusted domains (Label.trusted_domains). There is no add: a domain is learned
@@ -403,7 +370,8 @@ service MailsortUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // Saves the named prompt fields for subsequent batches; does not reclassify historical mail.
+  // Saves the named prompt fields for subsequent batches; does not reclassify historical mail. The text decides what
+  // happens to every new mail, and the one it replaces is kept nowhere.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc UpdateClassificationPrompt(UpdateClassificationPromptRequest) returns (ClassificationPrompt) {
@@ -411,7 +379,7 @@ service MailsortUiService {
       patch: "/api/v2/{classification_prompt.name=classificationPrompt}"
       body: "classification_prompt"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "classification_prompt,update_mask";
   }
 }
@@ -535,47 +503,6 @@ message DeleteLabelRequest {
 message SyncLabelsRequest {
   // The idempotency key (AIP-155); see MailsortUiService.
   string request_id = 1 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Input of GetLabelConsolidation.
-message GetLabelConsolidationRequest {
-  // Always `labelConsolidation`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/LabelConsolidation"
-  ];
-}
-
-// Input of StartLabelConsolidation.
-message StartLabelConsolidationRequest {
-  // Always `labelConsolidation`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/LabelConsolidation"
-  ];
-  // The complete frozen mapping, at most 24 groups and 24 distinct sources.
-  repeated LabelConsolidationGroup groups = 2 [(google.api.field_behavior) = REQUIRED];
-  // AIP-155: repeat this UUID to recover the original response after losing it.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// Input of ResumeLabelConsolidation.
-message ResumeLabelConsolidationRequest {
-  // Always `labelConsolidation`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/LabelConsolidation"
-  ];
-  // The current plan's etag (AIP-154); a stale one is ETAG_MISMATCH.
-  string etag = 2 [(google.api.field_behavior) = REQUIRED];
-  // AIP-155: a fresh UUID for this resume, retained when retrying a lost response.
-  string request_id = 3 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];

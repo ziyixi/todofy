@@ -14,7 +14,7 @@ import type { AnswerRow, Program, Store } from './store.ts';
 /** A call as it comes. */
 export interface AskedCall {
   readonly caller: Caller;
-  /** The method's full name. */
+  /** The method's name with its app's (catalog.ts `nameOf`). */
   readonly method: string;
   /** The program's own number of a call that changes something, and what the call is; null for one that reads. */
   readonly numbered: { readonly key: string; readonly fingerprint: string } | null;

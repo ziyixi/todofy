@@ -121,13 +121,14 @@ service PianoUiService {
   }
 
   // Adds and takes away what one device changed in a piece's notes, all of it or nothing (AIP-136): BAD_REQUEST when a
-  // part of it is out of its bounds, NOTES_FULL or COUNTS_FULL when the notes cannot hold it.
+  // part of it is out of its bounds, NOTES_FULL or COUNTS_FULL when the notes cannot hold it. What it takes away has no
+  // bin.
   rpc ChangeNotes(ChangeNotesRequest) returns (ChangeNotesResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=pieces/*/notes}:change"
       body: "*"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_DELETE;
   }
 }
 

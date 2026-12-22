@@ -20,7 +20,9 @@
 // heaviest: six D1 reads and the coordinator's /ops/status). Before the move onto proto/ the first status() took
 // 3.1-5.2 ms. On the service framework GitHub runners read medians of three 6.4-9.2 ms (18 runs of 2026-12-22, median
 // 7.5). COLD_BOUND_MS is 11 ms, a fifth above their highest: it keeps a regression out (5 ms more would fail on each of
-// those runs), and no longer stands for Free's 10 ms, as the account is on Workers Paid. runOp and getOpRun
+// those runs), and no longer stands for Free's 10 ms, as the account is on Workers Paid. A warm status() on the framework
+// reads 2.1-2.7 ms there (16 runs of that day) and once 3.25 ms, without a change to its code (20 runs beside each other
+// with and without that run's change: 2.33 and 2.38 ms), so WARM_STATUS_BOUND_MS is 4 ms, a fifth above. runOp and getOpRun
 // (ops.catalog.v1, added 2026-11-28; locally, a loaded machine, medians of six isolates): first runs 1.4 and 0.2 ms
 // of reference time, warm medians about 0.3 ms. runOp of retry_failed_deliveries (added with it) is measured on its
 // refusal after the coordinator's D1 read; its pass is one more statement in the coordinator, not in the entrypoint.
@@ -40,7 +42,9 @@ const COLD_LABEL = "status() as the isolate's first Ops call";
 const COLD_BOUND_MS = 1.1 * FREE_CPU_MS;
 /** The bound of every other call's first run, in reference milliseconds (today at most 2.7). */
 const FIRST_BOUND_MS = 0.8 * FREE_CPU_MS;
-/** The bound of a call's warm median, in reference milliseconds (today at most 2.2). */
+/** The bound of a warm status() (shed or not), the heaviest call, in reference milliseconds. */
+const WARM_STATUS_BOUND_MS = 0.4 * FREE_CPU_MS;
+/** The bound of every other call's warm median, in reference milliseconds (today at most 1.5). */
 const WARM_BOUND_MS = 0.3 * FREE_CPU_MS;
 const RUNS = 11;
 const UNKNOWN_EVENT = '6d3b2f0e-4c1a-4b7e-8a52-0c9e7f1d2a31';
@@ -140,7 +144,7 @@ test(
     const { reference } = await measureInIsolates(COLD_ISOLATES, () => start(script), session);
     console.log(
       `cpu bounds (reference ms, medians of ${COLD_ISOLATES} isolates): the isolate's first status() < ${COLD_BOUND_MS}, ` +
-        `other first runs < ${FIRST_BOUND_MS}, warm medians < ${WARM_BOUND_MS}`,
+        `other first runs < ${FIRST_BOUND_MS}, a warm status() < ${WARM_STATUS_BOUND_MS}, other warm medians < ${WARM_BOUND_MS}`,
     );
     assert.equal(reference.size, 9);
     for (const { label, first, median } of reference.values()) {
@@ -149,7 +153,8 @@ test(
         continue;
       }
       assertBelow(`${label}: first run`, first, FIRST_BOUND_MS);
-      assertBelow(`${label}: warm median`, median, WARM_BOUND_MS);
+      const warmBound = label.startsWith('status()') ? WARM_STATUS_BOUND_MS : WARM_BOUND_MS;
+      assertBelow(`${label}: warm median`, median, warmBound);
     }
   },
 );

@@ -85,7 +85,7 @@ function Programs({ programs, directory }: { programs: readonly Program[]; direc
               <ProgramRow key={program.name} program={program} directory={directory} open={() => go(program.name)} />
             ))}
           </ul>
-          <Calls programs={programs} />
+          <Calls programs={programs} directory={directory} />
         </>
       )}
       {chosen === undefined ? null : (

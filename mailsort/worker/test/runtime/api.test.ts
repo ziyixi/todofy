@@ -395,13 +395,7 @@ describe('the retired label consolidation', () => {
     await h.dispose();
   });
 
-  it('asks an older page to reload, and a restored unfinished job holds every mutation but settings', async () => {
-    for (const call of [
-      () => h.api.getLabelConsolidation({ name: 'labelConsolidation' }),
-      () => h.api.startLabelConsolidation({ name: 'labelConsolidation', groups: [], requestId: op() }),
-      () => h.api.resumeLabelConsolidation({ name: 'labelConsolidation', etag: 'synthetic', requestId: op() }),
-    ])
-      expect(reasonOf(await rejection(call()))).toBe('RELOAD_REQUIRED');
+  it('holds every mutation but settings while a restored job is unfinished', async () => {
     await h.step(T0);
     await h.sql(
       `INSERT INTO label_merge_jobs (id, state, phase, plan, create_time, update_time, etag) VALUES ('restored', 'running', 'move', '[]', ?, ?, 'e')`,

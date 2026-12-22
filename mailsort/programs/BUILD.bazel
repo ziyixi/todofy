@@ -1,6 +1,18 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = ["//proto/mailsort/ui/v2", "//proto/common/backup/v1"])
+programs_api(
+    alone = {
+        "DeleteExample": "删掉一个分级用的例子",
+        "DeleteLabel": "删掉一个标签和它的例子、可信域名；Gmail 里的标签和邮件都还在",
+        "InitializePriorities": "把以前由它管理的 Gmail 旧标签删掉，换成 P1 到 P4；不删邮件",
+        "RebuildExampleEmbeddings": "把全部例子重新算一遍，会花钱",
+        "StartReplayEvaluation": "让模型把你最近 14 天处理过的邮件重判一遍作比较，会花钱",
+        "StartUnreadClassification": "整理当前未读：请模型给它们分级，会花钱",
+        "UpdateClassificationPrompt": "改分级的提示词，以后的新邮件都照它分；旧的提示词不保留",
+        "UpdateSettings": "改运行模式等设置：能让它停下，也能让它开始改动 Gmail",
+    },
+    protos = ["//proto/mailsort/ui/v2", "//proto/common/backup/v1"],
+)
 
 source_audit_files(patterns = ["**"])

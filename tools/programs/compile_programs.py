@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """What a program can do with an app, taken from the app's protos and written as api.catalog.v1 (README.md).
 
-    compile_programs.py table --app app.toml --package watch.ui.v1[=Method,...] ... --image image.json --out o.json
-                              --needs n.json
+    compile_programs.py table --app app.toml --package watch.ui.v1[=Method,...] ... [--leave-out Method ...]
+                              [--alone DeleteWatch=... ...] --image image.json --out o.json --needs n.json
     compile_programs.py join --table o.json ... --out catalog.json
     compile_programs.py page --table o.json --stamp ok SOURCE ...
 
 `table` lists every method of the packages the app's pages call: how it is sent, what it does, whether it may be sent
-again, its comment and its messages as JSON Schema. It refuses a method that changes something and does not say what.
+again, its comment and its messages as JSON Schema. It refuses a method that changes something and does not say what, and
+one that is given on its own without a line for the owner who gives it (`--alone`).
 `page` reads the page's own sources and refuses a call that is not in the table, so that whatever a person can do on the
 page a program can do too. `join` puts the tables of all apps together.
 """
@@ -42,6 +43,8 @@ from methods import (
 
 PLUGIN = "app.toml [plugins.programs]"
 PLUGIN_KEYS = CALLED_KEYS | {"personal"}
+# What the owner gives an app for; every other effect is given one method at a time, or never.
+GIVEN_BY_APP = ("read", "change", "page_only")
 EMPTY = ".google.protobuf.Empty"
 # Stands for the bytes of a file, as the body of a request or as the answer.
 FILE = ".common.file.v1.File"
@@ -153,7 +156,38 @@ def display_name(manifest: dict[str, Any]) -> str:
     return names.get(manifest["id"], next(iter(names.values())))
 
 
-def compiled_table(manifest: dict[str, Any], packages: list[str], image: dict[str, Any]) -> dict[str, Any]:
+def without(methods: list[dict[str, Any]], names: list[str]) -> list[dict[str, Any]]:
+    """The methods but those the app's entrypoint refuses whoever calls it."""
+    listed = {item["method"].rpartition(".")[2] for item in methods}
+    unknown = sorted(set(names) - listed)
+    if unknown:
+        raise MethodsError(f"programs_api(leave_out = [...]): there is no method {', '.join(unknown)}")
+    return [item for item in methods if item["method"].rpartition(".")[2] not in names]
+
+
+def explain(methods: list[dict[str, Any]], alone: dict[str, str]) -> None:
+    """Adds what the owner reads beside each method that is given on its own."""
+    where = "programs_api(alone = {...})"
+    single = [item for item in methods if item["effect"] not in GIVEN_BY_APP]
+    names = [item["method"].rpartition(".")[2] for item in single]
+    missing = sorted({name for name in names if alone.get(name, "").isascii()})
+    if missing:
+        raise MethodsError(f"{where}: say in Chinese what {', '.join(missing)} does, for the owner who gives it")
+    if sorted(alone) != sorted(names):
+        extra = sorted(set(alone) - set(names))
+        raise MethodsError(f"{where}: {', '.join(extra) or 'a name of two methods'} is not one method given on its own")
+    for item, name in zip(single, names, strict=True):
+        item["explanation"] = alone[name]
+
+
+def compiled_table(
+    manifest: dict[str, Any],
+    packages: list[str],
+    image: dict[str, Any],
+    *,
+    alone: dict[str, str],
+    leave_out: list[str],
+) -> dict[str, Any]:
     """An api.catalog.v1.App, in wire JSON."""
     plugin = manifest.get("plugins", {}).get("programs", {})
     only_keys(plugin, PLUGIN_KEYS, PLUGIN)
@@ -163,6 +197,8 @@ def compiled_table(manifest: dict[str, Any], packages: list[str], image: dict[st
         listed, written = compiled_package(image, package)
         methods += listed
         schemas.update(written)
+    methods = without(methods, leave_out)
+    explain(methods, alone)
     # The access "read" opens GETs only, so one that only reads and is a POST needs the other too.
     changing = [item["method"] for item in methods if item["verb"] != "GET" and item["effect"] != "page_only"]
     check_access(plugin, changing, PLUGIN)
@@ -221,6 +257,8 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("--app", "--image", "--needs", "--out"):
         table.add_argument(name, type=Path, required=True)
     table.add_argument("--package", action="append", required=True)
+    table.add_argument("--leave-out", action="append", default=[], metavar="METHOD")
+    table.add_argument("--alone", action="append", default=[], metavar="METHOD=WHAT IT DOES")
     page = commands.add_parser("page")
     page.add_argument("--table", type=Path, required=True)
     page.add_argument("--stamp", type=Path, required=True)
@@ -243,7 +281,9 @@ def main(argv: list[str] | None = None) -> int:
             out = joined([json.loads(path.read_text(encoding="utf-8")) for path in args.table])
         else:
             manifest = tomllib.loads(args.app.read_text(encoding="utf-8"))
-            out = compiled_table(manifest, args.package, json.loads(args.image.read_text(encoding="utf-8")))
+            alone = dict(item.split("=", 1) for item in args.alone)
+            image = json.loads(args.image.read_text(encoding="utf-8"))
+            out = compiled_table(manifest, args.package, image, alone=alone, leave_out=args.leave_out)
             needs = {"plugin": "programs", "exports": [manifest["plugins"]["programs"]["entrypoint"]]}
             args.needs.write_text(json.dumps(needs) + "\n", encoding="utf-8")
     except (MethodsError, tomllib.TOMLDecodeError) as error:

@@ -9,11 +9,11 @@ import { HTTP_STATUS } from '@ziyixi/proto/rpc-status';
 import { within } from '@ziyixi/worker-kit/dependency';
 import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { waitUntil } from 'cloudflare:workers';
-import type { Found } from './catalog.ts';
+import { nameOf, type Found } from './catalog.ts';
 import { apiState, appOf, type Env } from './env.ts';
 import { requestIdFor, type Caller } from './keys.ts';
 import type { KeptAnswer, Refused, Settlement } from './ledger.ts';
-import { ANSWER_BYTES, CALL_FILE_MS, CALL_MS } from './limits.ts';
+import { ANSWER_BYTES, waitFor } from './limits.ts';
 import { apiError } from './reasons.ts';
 
 /** The numbers a program may give its calls. */
@@ -53,8 +53,9 @@ function refuse({ refused, retryAfterSeconds }: Refused): never {
 }
 
 /** What the call is, so that its number cannot stand for another one. */
-async function fingerprintOf({ method, address, body }: ProgramCall): Promise<string> {
-  const head = new TextEncoder().encode(`${method.verb} ${address}\n`);
+async function fingerprintOf(call: ProgramCall): Promise<string> {
+  const { address, body } = call;
+  const head = new TextEncoder().encode(`${nameOf(call)} ${address}\n`);
   const sent = body === null || body instanceof Uint8Array ? body : new TextEncoder().encode(body.sha256);
   return sha256Hex(new Uint8Array(await new Blob([head, sent ?? new Uint8Array()]).arrayBuffer()));
 }
@@ -133,8 +134,7 @@ async function ask(env: Env, call: ProgramCall): Promise<Response | null> {
   const app = appOf(env, call.app.app);
   if (app === undefined) return null;
   try {
-    const most = call.method.takesFile ? CALL_FILE_MS : CALL_MS;
-    return await within(call.app.app, most, app.fetch(await requestTo(call)));
+    return await within(call.app.app, waitFor(call.method), app.fetch(await requestTo(call)));
   } catch {
     return null;
   }
@@ -146,7 +146,7 @@ export async function perform(env: Env, call: ProgramCall): Promise<Response> {
   const changes = method.effect !== Effect.READ;
   const numbered =
     changes && number !== null && NUMBER.test(number) ? { key: number, fingerprint: await fingerprintOf(call) } : null;
-  const admission = await apiState(env).admit({ caller, method: method.method, numbered });
+  const admission = await apiState(env).admit({ caller, method: nameOf(call), numbered });
   if ('refused' in admission) refuse(admission);
   if ('replay' in admission) {
     const { status, type, body } = admission.replay;

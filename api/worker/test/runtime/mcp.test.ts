@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { reason, withEntry, type Asked, type Entry } from './harness.ts';
 
-const SERVICE = 'watch.ui.v1.WatchUiService';
+const SERVICE = 'watch/watch.ui.v1.WatchUiService';
 const NEW = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': NEW, 'io.modelcontextprotocol/clientCapabilities': {} };
 
@@ -116,8 +116,8 @@ it('refuses in the words it has over HTTP, before the app is asked', () =>
       return error.details[0]?.reason;
     };
     expect(await reasonOf(`${SERVICE}.CreateWatch`)).toBe('NOT_GRANTED');
-    expect(await reasonOf('links.ui.v1.LinksUiService.ListLinks')).toBe('NOT_GRANTED');
-    expect(await reasonOf('api.ui.v1.ApiUiService.CreateProgram')).toBe('NOT_FOUND');
+    expect(await reasonOf('links/links.ui.v1.LinksUiService.ListLinks')).toBe('NOT_GRANTED');
+    expect(await reasonOf('api/api.ui.v1.ApiUiService.CreateProgram')).toBe('NOT_FOUND');
     expect(await reasonOf(`${SERVICE}.GetWatch`)).toBe('BAD_REQUEST');
     expect(await reasonOf(`${SERVICE}.GetWatch`, { name: 'watches/..' })).toBe('BAD_REQUEST');
     // No tool of that name is there for a key that only reads.
@@ -138,7 +138,7 @@ it('reads a file that is text, and says where any other is fetched or sent', () 
   withEntry(async (entry) => {
     const { key } = await entry.program({ changeApps: ['piano'] });
     const { json, use } = agent(entry, key);
-    const [read, send] = ['DownloadFiles', 'UploadPart'].map((name) => `piano.ui.v1.PianoFilesService.${name}`);
+    const [read, send] = ['DownloadFiles', 'UploadPart'].map((name) => `piano/piano.ui.v1.PianoFilesService.${name}`);
     expect(await use('read', { method: read, input: { piece: 'a-text' } })).toEqual({
       isError: false,
       text: 'an invented file',

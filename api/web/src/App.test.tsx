@@ -16,7 +16,7 @@ describe('the page', () => {
     show();
     expect(await program()).toHaveTextContent('写代码的助手 上次调用 14 分钟前只能看 短链接');
     const row = await screen.findByRole('row', { name: /ListLinks/ });
-    expect(row).toHaveTextContent('14 分钟前写代码的助手invented · ListLinks成功84 ms');
+    expect(row).toHaveTextContent('14 分钟前成功写代码的助手短链接 · ListLinks84 ms');
   });
 
   it('makes a program with what was allowed, and shows its key once', async () => {
@@ -31,7 +31,7 @@ describe('the page', () => {
     expect(save).toBeDisabled();
     fireEvent.change(form.getByLabelText('名字'), { target: { value: ' 小程序 ' } });
     fireEvent.click(within(form.getByRole('group', { name: '短链接 开到哪一步' })).getByText('看和改'));
-    fireEvent.click(form.getByRole('checkbox', { name: /DeleteLetter/ }));
+    fireEvent.click(form.getByRole('checkbox', { name: '永久删除一封信删除 · DeleteLetter' }));
     fireEvent.click(save);
     expect(await screen.findByText('pcloud_invented')).toBeVisible();
     expect(seen).toMatchObject([
@@ -39,12 +39,33 @@ describe('the page', () => {
         call: expect.stringMatching(/^POST \/api\/v1\/programs\?request_id=/) as string,
         body: {
           title: '小程序',
-          grant: { change_apps: ['links'], methods: ['invented.ui.v1.Service.DeleteLetter'] },
+          grant: { change_apps: ['links'], methods: ['letters/invented.ui.v1.Service.DeleteLetter'] },
         },
       },
     ]);
+    // Nothing but its button takes the key away.
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
     fireEvent.click(screen.getByRole('button', { name: '我存好了' }));
     expect(screen.queryByText('pcloud_invented')).toBeNull();
+  });
+
+  it('gets another key when the answer with the first was lost, and makes no second program', async () => {
+    let answers = 0;
+    const seen = serve({
+      'GET /api/v1/programs': () => ({}),
+      'POST /api/v1/programs': () => {
+        answers += 1;
+        return answers === 1 ? Response.json({ code: 14 }, { status: 503 }) : HELPER;
+      },
+      'POST /api/v1/programs/one:rotateKey': () => ({ ...HELPER, key: 'pcloud_another' }),
+    });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: '新建程序' }));
+    const form = await waitFor(() => inWindow('新建程序'));
+    fireEvent.change(form.getByLabelText('名字'), { target: { value: '写代码的助手' } });
+    fireEvent.click(form.getByRole('button', { name: '建好并给我钥匙' }));
+    expect(await screen.findByText('pcloud_another')).toBeVisible();
+    expect(new Set(seen.filter(({ call }) => call.includes('request_id')).map(({ call }) => call)).size).toBe(1);
   });
 
   it('offers no more than there is: nothing to change, what is alone, what only the page does', async () => {
@@ -73,6 +94,39 @@ describe('the page', () => {
     expect(seen).toEqual([
       { call: 'PATCH /api/v1/programs/one?update_mask=title%2Cgrant', body: { title: '写代码的助手', grant: {} } },
     ]);
+  });
+
+  it('shows what was given piece by piece, and takes it back whole', async () => {
+    const methods = ['links/invented.ui.v1.Service.ListLinks', 'letters/invented.ui.v1.Service.DeleteLetter'];
+    const gone = 'links/invented.ui.v1.Service.Gone';
+    const pieces = { ...HELPER, grant: { methods: [...methods, gone] } };
+    const seen = serve({ 'GET /api/v1/programs': () => ({ programs: [pieces] }) });
+    show();
+    expect(await program()).toHaveTextContent('单独开了 短链接 1 项；另外允许 信箱：永久删除一封信');
+    fireEvent.click(await program());
+    const form = await waitFor(() => inWindow('写代码的助手'));
+    const some = form.getByRole('checkbox', { name: '不开整个应用，单独开的 1 项ListLinks' });
+    expect(some).toBeChecked();
+    fireEvent.click(some);
+    expect(some).not.toBeChecked();
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Without the method that is gone, which the app would refuse to keep.
+    expect(seen[0]?.body).toEqual({ title: '写代码的助手', grant: { methods: [methods[1]] } });
+  });
+
+  it('does nothing else to a program while a change of it is not saved', async () => {
+    serve();
+    show();
+    fireEvent.click(await program());
+    const form = await waitFor(() => inWindow('写代码的助手'));
+    const actions = () => ['停用', '换钥匙', '删除'].map((name) => form.getByRole('button', { name }));
+    for (const action of actions()) expect(action).toBeEnabled();
+    fireEvent.change(form.getByLabelText('名字'), { target: { value: '别的名字' } });
+    for (const action of actions()) expect(action).toBeDisabled();
+    expect(form.getByText(/^上面的改动还没保存/)).toBeVisible();
+    fireEvent.change(form.getByLabelText('名字'), { target: { value: '写代码的助手' } });
+    for (const action of actions()) expect(action).toBeEnabled();
   });
 
   it('stops a program at once, and deletes one only when asked twice', async () => {

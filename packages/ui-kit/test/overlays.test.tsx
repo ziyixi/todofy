@@ -198,6 +198,24 @@ describe('dialogs, confirmations and toasts', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('with buttonsOnly is closed by its own buttons alone', () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open buttonsOnly title="只显示一次" onClose={onClose} footer={<button onClick={onClose}>存好了</button>}>
+        内容
+      </Dialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: '只显示一次' });
+    // What keeps the browser from closing it at Escape.
+    expect(dialog).toHaveAttribute('closedby', 'none');
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button'));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   function Delete({ onDone }: { onDone: (answer: string) => void }) {
     const kit = useKit();
     return (

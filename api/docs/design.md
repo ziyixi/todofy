@@ -39,6 +39,9 @@ Each method says in its proto [what it does](../../proto/README.md#what-a-method
 | An app to change | the same, and those with the effect `CHANGE` |
 | Single methods | any one method, and the only way to one that deletes, spends, sends or operates |
 
+A single method is named with its app, `links/links.ui.v1.LinksUiService.CreateLink`, here, in the record and by the tools
+for agents: several apps answer the same service, such as the one for backups, and each is given for itself.
+
 A method with `PAGE_ONLY` cannot be given. A method added to an app later falls under the first two rows by its effect;
 a dangerous one waits until it is given. A grant that names something the catalog no longer has opens nothing.
 
@@ -49,8 +52,8 @@ a dangerous one waits until it is given. A grant that names something the catalo
 1. The address and verb are looked up in the catalog. An unknown address is 404 to a valid key and 401 to anyone else.
 2. `ApiState.admit`, one synchronous step: the program is there and not stopped; its count for this minute; the grant; for
    a change, its `Idempotency-Key`. The call is written down before the app hears of it.
-3. The app answers, within 60 seconds. It gets the program's address, query and body, and none of its headers but the
-   content type and a file's SHA-256.
+3. The app answers, within 60 seconds, or 15 minutes where a model works. It gets the program's address, query and
+   body, and none of its headers but the content type and a file's SHA-256.
 4. `ApiState.settle`: status and duration, and the answer to a change.
 
 A change needs an `Idempotency-Key`. Where a method takes a `request_id` (AIP-155), the app gets one made from the program
@@ -74,7 +77,7 @@ grant like any other, and the page's own addresses and checks answer them.
 
 - A call that sends a file says its SHA-256 (`x-part-sha256`) and its length. The bytes go through as they arrive and are
   not looked at here: the app's bucket compares them with the SHA-256. The `Idempotency-Key` stands for the SHA-256 in place
-  of the body. The app has five minutes, because the bytes come over the program's own line.
+  of the body. The app has 15 minutes, because the bytes come over the program's own line.
 - A large file is sent in parts, as the page sends it: the app's `CreateBook` or `CreatePiece` says how long a part is.
 - A file that is answered keeps its content type and its name.
 
@@ -122,10 +125,10 @@ A new version of the schema is a list of statements added in `worker/src/store.t
 | --- | --- |
 | Programs | 50 |
 | Calls of one program | 120 reads and 30 changes in a minute of the clock; of the refusals only the minute's first is written down |
-| Body of a call | 1 MiB; a file 32 MiB |
-| Wait for an app | 60 s; 5 min for a file that is sent |
+| Body of a call | 3 MiB, the most that Model Router takes; a file 32 MiB |
+| Wait for an app | 60 s; 15 min for a file that is sent and a method that spends: a model may think for 14 |
 | Kept calls | 30 days, at most 20,000 |
-| Kept answers | 1 day, up to 512 KiB each; a larger one is not given again, and the call counts as one without a known answer |
+| Kept answers | 1 day, up to 512 KiB each; a larger one is not given again, and the call counts as one without a known answer. So does every new one while the database is over 1 GiB |
 
 One object admits every call, one after another. That is far more than one owner's programs need; a program that floods is
 refused there and reaches no app.
