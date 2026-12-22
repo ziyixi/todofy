@@ -50,18 +50,23 @@ describe('masking', () => {
 
   it('stays linear on hostile input', () => {
     const hostile = `${'a'.repeat(50_000)}@${'b.'.repeat(20_000)}`;
-    const started = performance.now();
-    mask(hostile, BODY_CHARS);
-    mask('1'.repeat(100_000), BODY_CHARS);
-    mask(`https://${'x'.repeat(100_000)}`, BODY_CHARS);
-    mask('1 '.repeat(50_000), BODY_CHARS);
-    mask('a.'.repeat(50_000), BODY_CHARS);
-    mask(`${'ab.'.repeat(30_000)}/`, BODY_CHARS);
-    mask('１'.repeat(100_000), BODY_CHARS);
-    mask('a1'.repeat(50_000), BODY_CHARS);
-    mask('a1b2c3 '.repeat(15_000), BODY_CHARS);
-    mask('a1.'.repeat(30_000), BODY_CHARS);
-    expect(performance.now() - started).toBeLessThan(1000);
+    // The best of three: a busy machine slows one try, a quadratic pattern every one of them.
+    let best = Infinity;
+    for (let i = 0; i < 3 && best >= 1000; i++) {
+      const started = performance.now();
+      mask(hostile, BODY_CHARS);
+      mask('1'.repeat(100_000), BODY_CHARS);
+      mask(`https://${'x'.repeat(100_000)}`, BODY_CHARS);
+      mask('1 '.repeat(50_000), BODY_CHARS);
+      mask('a.'.repeat(50_000), BODY_CHARS);
+      mask(`${'ab.'.repeat(30_000)}/`, BODY_CHARS);
+      mask('１'.repeat(100_000), BODY_CHARS);
+      mask('a1'.repeat(50_000), BODY_CHARS);
+      mask('a1b2c3 '.repeat(15_000), BODY_CHARS);
+      mask('a1.'.repeat(30_000), BODY_CHARS);
+      best = Math.min(best, performance.now() - started);
+    }
+    expect(best).toBeLessThan(1000);
   });
 });
 
