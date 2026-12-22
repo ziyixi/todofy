@@ -24,11 +24,13 @@ function backend(answer: () => Response) {
   return { env: { TASKS }, queries };
 }
 
-it('lists the timed tasks and the real deadlines of the week, by day and time', async () => {
+it('lists the timed tasks and the real deadlines of the week and what is planned for today, by day and time', async () => {
   const { env, queries } = backend(() =>
     Response.json({
       tasks: [
         task('planned', { due_date: '2031-03-12' }),
+        task('tomorrow', { due_date: '2031-03-13' }),
+        task('overdue', { due_date: '2031-03-11' }),
         task('deadline', { due_date: '2031-03-10', deadline: '2031-03-14' }),
         task('evening', { due_date: '2031-03-12', due_datetime: '2031-03-13T02:30:00Z', deadline: '2031-03-20' }),
         task('morning', { due_date: '2031-03-12', due_datetime: '2031-03-12T16:05:00Z' }),
@@ -58,6 +60,9 @@ it('lists the timed tasks and the real deadlines of the week, by day and time', 
         // 16:05 and 02:30 UTC are 09:05 and 19:30 in Los Angeles, both on the 12th.
         { key: 'todo.tasks.morning', title: 'Synthetic morning', kind: 'timed', day: '2031-03-12', time: '09:05' },
         { key: 'todo.tasks.evening', title: 'Synthetic evening', kind: 'timed', day: '2031-03-12', time: '19:30' },
+        // Planned for today, though its deadline is still beyond the week.
+        { key: 'todo.tasks.far', title: 'Synthetic far', kind: 'planned', day: '2031-03-12', time: '' },
+        { key: 'todo.tasks.planned', title: 'Synthetic planned', kind: 'planned', day: '2031-03-12', time: '' },
         { key: 'todo.tasks.today', title: 'Synthetic today', kind: 'deadline', day: '2031-03-12', time: '' },
         { key: 'todo.tasks.deadline', title: 'Synthetic deadline', kind: 'deadline', day: '2031-03-14', time: '' },
       ],

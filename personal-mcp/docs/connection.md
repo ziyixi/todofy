@@ -89,8 +89,9 @@ editions are kept), `feedback` before the newsletter freezes a run (not retired,
 newsletter weighs feedback only as a reader preference. Both tables are in the backup (schema 5).
 
 `context` (`worker/src/newsletter-context.ts`) lists the open tasks of today and the next seven days that have a time
-or a real deadline, in Los Angeles time, each with a stable key `<category>.<source>.<ID>` (`todo.tasks.<task ID>`).
-A task the owner only planned for a day is left to the Focus queue and the morning brief. The newsletter prints these
+or a real deadline, and those the owner only planned for today (`kind: planned`), in Los Angeles time, each with a
+stable key `<category>.<source>.<ID>` (`todo.tasks.<task ID>`). Overdue tasks and what is planned for later days are
+left to the Focus queue and the morning brief. The newsletter prints these
 titles with code and never shows them to a model. Its `agreements` are those the owner said the newsletter should go by
 ([the assistant's records](assistant-records.md#agreements)). After a delivery `putEdition` also carries `reminders`, the keys the
 edition showed (a mail's source is `todofy`); `day_brief` marks the same tasks and mails `in_newsletter` that day, so

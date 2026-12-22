@@ -97,9 +97,9 @@
      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;">
 {% for row in section.figure.rows %}
       <tr>
-       <td width="32%" style="width:32%;font-size:13px;line-height:1.4;color:#202d25;padding:4px 8px 4px 0;{% if row.strong %}font-weight:700;{% endif %}{{ wrap }}">{{ row.label }}</td>
-       <td style="padding:4px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr>{% if row.lead %}<td width="{{ row.lead }}%" style="font-size:1px;line-height:14px;">&nbsp;</td>{% endif %}<td width="{{ row.width }}%" height="14" bgcolor="{% if row.strong %}#23804e{% else %}#cdd5ca{% endif %}" style="font-size:1px;line-height:14px;">&nbsp;</td>{% if row.rest %}<td width="{{ row.rest }}%" style="font-size:1px;line-height:14px;">&nbsp;</td>{% endif %}</tr></table></td>
-       <td width="24%" align="right" style="width:24%;font-size:13px;line-height:1.4;color:#202d25;padding:4px 0 4px 8px;{% if row.strong %}font-weight:700;{% endif %}">{{ row.value }}</td>
+       <td width="32%" style="width:32%;font-size:13px;line-height:1.4;color:#202d25;padding:{% if row.gap is defined and row.gap %}14{% else %}4{% endif %}px 8px 4px 0;{% if row.strong %}font-weight:700;{% endif %}{{ wrap }}">{{ row.label }}</td>
+       <td style="padding:{% if row.gap is defined and row.gap %}14{% else %}4{% endif %}px 0 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr>{% if row.lead %}<td width="{{ row.lead }}%" style="font-size:1px;line-height:14px;">&nbsp;</td>{% endif %}<td width="{{ row.width }}%" height="14" bgcolor="{% if row.strong %}#23804e{% else %}#cdd5ca{% endif %}" style="font-size:1px;line-height:14px;">&nbsp;</td>{% if row.rest %}<td width="{{ row.rest }}%" style="font-size:1px;line-height:14px;">&nbsp;</td>{% endif %}</tr></table></td>
+       <td width="24%" align="right" style="width:24%;font-size:13px;line-height:1.4;color:#202d25;padding:{% if row.gap is defined and row.gap %}14{% else %}4{% endif %}px 0 4px 8px;{% if row.strong %}font-weight:700;{% endif %}">{{ row.value }}</td>
       </tr>
 {% endfor %}
      </table>
