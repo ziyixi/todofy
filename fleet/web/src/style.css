@@ -114,15 +114,6 @@ a:focus-visible,
   align-items: baseline;
 }
 
-/* The ring stands above its list: beside it, a third of the page leaves the names no room. */
-.stacked-ring .pc-chart-ring {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.stacked-ring .pc-chart-circle {
-  max-width: 200px;
-}
-
 /* A line chart names its lines at their ends, except where it is too narrow. */
 .narrow-only {
   display: none;

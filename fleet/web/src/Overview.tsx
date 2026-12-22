@@ -233,11 +233,7 @@ function MemoryRing({ data }: { data: ServerData }) {
     });
   }, [values, apps, open]);
   if (drawing !== null) {
-    return (
-      <div className="stacked-ring">
-        <Chart drawing={drawing} />
-      </div>
-    );
+    return <Chart drawing={drawing} />;
   }
   return <p className="muted">还没有每个应用的内存读数。报告里的总用量是 {percent(report.memory_used_percent)}。</p>;
 }
