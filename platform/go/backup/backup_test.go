@@ -290,16 +290,45 @@ func TestTheCopyIsTakenWhileTheServiceWrites(t *testing.T) {
 	}
 	defer func() { _ = live.Close() }()
 	live.SetMaxOpenConns(1)
-	if _, err := live.Exec("BEGIN IMMEDIATE; INSERT INTO audit VALUES ('not committed')"); err != nil {
+	// The first row is committed but only in the write-ahead log, as a service's newest rows are.
+	if _, err := live.Exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; INSERT INTO audit VALUES ('in the log');" +
+		"BEGIN IMMEDIATE; INSERT INTO audit VALUES ('not committed')"); err != nil {
 		t.Fatal(err)
 	}
 	made := back(t, path, t.TempDir())
 	if _, err := live.Exec("COMMIT"); err != nil {
 		t.Error(err)
 	}
-	if rows := made.Tables[4].Rows; rows != 1 {
-		t.Errorf("copied %d rows of a table with 1 committed", rows)
+	if rows := made.Tables[4].Rows; rows != 2 {
+		t.Errorf("copied %d rows of a table with 2 committed", rows)
 	}
+}
+
+func TestADatabaseTakesItsPlaceOnlyWhole(t *testing.T) {
+	broken, folder := t.TempDir(), t.TempDir()
+	made := back(t, source(t), broken)
+	made.Tables[4].Rows++
+	raw, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, broken, written+manifestName, raw)
+	path := filepath.Join(folder, "newsletter.sqlite3")
+	if _, err := replaceMissing(broken, written, name, path); codeOf(err) != "count_mismatch" {
+		t.Errorf("a table that lacks a row: %v", err)
+	}
+	if left, err := os.ReadDir(folder); err != nil || len(left) != 0 {
+		t.Errorf("a failed restore left %v, %v", left, err)
+	}
+	// What a restore killed half way left behind is no reason to refuse the next one.
+	put(t, folder, ".restore-newsletter/newsletter.sqlite3", []byte("half"))
+	if _, err := replaceMissing("testdata/python", written, name, path); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(folder); err != nil || len(left) != 1 || left[0].Name() != "newsletter.sqlite3" {
+		t.Errorf("a restore left %v, %v", left, err)
+	}
+	equal(t, contents(t, path), contents(t, source(t)))
 }
 
 func TestRefusesADatabaseRowsCannotRebuild(t *testing.T) {
