@@ -11,6 +11,8 @@ export interface Staff {
   readonly gap: number;
   readonly left: number;
   readonly right: number;
+  /** Where its lines end when they are allowed to bend a little: farther out, or the same. */
+  readonly ends: readonly [number, number];
   /** How much of the five lines is ink, 0 to 1. */
   readonly sure: number;
 }
@@ -227,7 +229,8 @@ export function trailsOf(ink: Ink, { gaps, line }: Measure): Trail[] {
 }
 
 interface Lines {
-  /** The first line's height at the middle of the staff. */
+  /** The middle of the staff, and the first line's height there. */
+  readonly middle: number;
   readonly y: number;
   readonly gap: number;
   readonly slope: number;
@@ -249,7 +252,7 @@ function through({ spots, gap }: Trail, middle: number): Lines {
   const n = spots.length;
   const across = n * sxx - sx * sx;
   const slope = across === 0 ? 0 : (n * sxy - sx * sy) / across;
-  return { y: (sy - slope * sx) / n, gap, slope };
+  return { middle, y: (sy - slope * sx) / n, gap, slope };
 }
 
 /** Moves the five lines a little, and by a whole line, until they lie on the most ink. */
@@ -297,29 +300,37 @@ function settle({ on, w, h }: Ink, start: Lines, from: number, to: number): Line
   for (let q = -4; q <= 4; q++) {
     const gap = rough.gap * (1 + q * 0.006);
     for (let e = -1.5; e <= 1.5; e += 0.5)
-      for (const lift of [-1.5, 0, 1.5]) weigh({ y: rough.y + e, gap, slope: rough.slope + lift / (to - from) });
+      for (const lift of [-1.5, 0, 1.5])
+        weigh({ ...rough, y: rough.y + e, gap, slope: rough.slope + lift / (to - from) });
   }
   const sure = [0, 1, 2, 3, 4].reduce((sum, k) => sum + share(best.y + k * best.gap, best.slope, 1), 0) / 5;
   return { ...best, sure };
 }
 
-/** Walks on from `x` while at least four of the five lines go on, and answers where they end. */
-function endOf({ on, w }: Ink, lines: Lines, middle: number, x: number, step: 1 | -1): number {
+/**
+ * Walks on from `x` while at least four of the five lines go on, and answers where they end. `bent` lets the lines
+ * bend a little on the way.
+ */
+function endOf({ on, w }: Ink, lines: Lines, x: number, [step, bent]: readonly [1 | -1, number]): number {
   let end = x;
   let missed = 0;
+  let off = 0;
   for (let at = x; at > 0 && at < w - 1 && missed < lines.gap * 0.8; at += step) {
     let hit = 0;
+    let sum = 0;
     for (let k = 0; k < 5; k++) {
-      const row = Math.round(lines.y + lines.slope * (at - middle) + k * lines.gap);
-      for (let e = -2; e <= 2; e++)
-        if (on[(row + e) * w + at] === 1) {
-          hit++;
-          break;
-        }
+      const row = Math.round(lines.y + lines.slope * (at - lines.middle) + k * lines.gap + off);
+      // The nearest ink: 0, then 1, -1, 2 and -2 points off.
+      let by = 0;
+      while (by < 3 && on[(row + by) * w + at] !== 1) by = by > 0 ? -by : 1 - by;
+      if (by === 3) continue;
+      hit++;
+      sum += by;
     }
     if (hit >= 4) {
       end = at;
       missed = 0;
+      off += (bent * sum) / hit;
     } else missed++;
   }
   return end;
@@ -356,11 +367,15 @@ function staffOf(ink: Ink, trail: Trail): Staff | null {
   const middle = (from + to) / 2;
   const lines = settle(ink, through(trail, middle), from, to);
   if (lines.sure < 0.55) return null;
-  const left = endOf(ink, lines, middle, Math.round(from + width / 2), -1);
-  const right = endOf(ink, lines, middle, Math.round(to - width / 2), 1);
+  const [first, last] = [Math.round(from + width / 2), Math.round(to - width / 2)];
+  const [left, right] = [endOf(ink, lines, first, [-1, 0]), endOf(ink, lines, last, [1, 0])];
   if (right - left < w * 0.12) return null;
   const { slope, sure } = lines;
-  const staff: Staff = { y0: lines.y - slope * middle, slope, gap: lines.gap, left, right, sure };
+  const ends = [
+    Math.min(left, endOf(ink, lines, first, [-1, 0.15])),
+    Math.max(right, endOf(ink, lines, last, [1, 0.15])),
+  ] as const;
+  const staff: Staff = { y0: lines.y - slope * middle, slope, gap: lines.gap, left, right, ends, sure };
   return runsOn(ink, staff) ? staff : null;
 }
 
