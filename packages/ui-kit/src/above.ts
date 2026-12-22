@@ -23,6 +23,8 @@ export function standAbove(region: HTMLElement): void {
 }
 
 function goHome(region: HTMLElement): void {
+  // Only out of a dialog: with none in play it stays where the app put it.
+  if (region.closest('dialog') === null) return;
   region.removeAttribute('popover');
-  if (region.parentElement !== document.body) document.body.append(region);
+  document.body.append(region);
 }
