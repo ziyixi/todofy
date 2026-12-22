@@ -359,4 +359,38 @@ describe('Private calls at the same time', () => {
       await harness.dispose();
     }
   }, 30_000);
+
+  it('stop counting a reservation once another isolate settled its batch', async () => {
+    const harness = await startHarness();
+    try {
+      const batch = () =>
+        harness.caller('private-app', '/api/model/v1/batches', {
+          entries: [{ id: 'e-1', request: { model: api, input: 'Synthetic', max_output_tokens: 16_000 } }],
+        });
+      const most = batchReservationMicrousd(api, 100, 16_000) ?? 0;
+      const cap = callerBudget(testBudget, 'private-app', Date.now()).capMicrousd;
+      await seedCost(harness, cap - Math.round(1.5 * most), { app: 'private-app' });
+      const first = await batch();
+      expect(first.status).toBe(200);
+      const { name } = (await first.json()) as { name: string };
+      // The settlement as another isolate leaves it: only the row in D1 says the batch cost nothing.
+      await harness.db
+        .prepare(
+          "UPDATE requests SET state = 'succeeded', generation_json = json_set(generation_json,'$.generation.usage.estimated_cost_microusd',0) WHERE id = ?",
+        )
+        .bind(name.slice('batches/'.length))
+        .run();
+      expect((await batch()).status).toBe(429);
+      const later = await harness.mf.dispatchFetch(`${origin}/__test/advance-clock`, {
+        method: 'POST',
+        body: JSON.stringify({ ms: 6 * 60_000 }),
+      });
+      expect(later.status).toBe(204);
+      expect((await batch()).status).toBe(200);
+      // The new reservation counts again, from D1 and from this isolate alike.
+      expect((await batch()).status).toBe(429);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30_000);
 });

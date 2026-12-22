@@ -59,6 +59,12 @@ export default {
       await engine.setTestDrillDue();
       return new Response(null, { status: 204 });
     }
+    if (pathname === '/__test/advance-clock') {
+      const { ms } = await request.json<{ ms: number }>();
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + ms;
+      return new Response(null, { status: 204 });
+    }
     if (pathname === '/__test/cleanup') {
       await worker.scheduled({} as ScheduledController, env);
       return new Response(null, { status: 204 });
