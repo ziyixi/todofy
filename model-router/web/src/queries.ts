@@ -10,13 +10,12 @@ export function useUsageDetail(api: RouterApi, query: DetailQuery) {
   });
 }
 
-/** Every day the Router keeps, by the days of this browser. `now` is when the page asked for fresh numbers. */
-export function useKeptUsage(api: RouterApi, now: number) {
+/** Every day the Router keeps, by the days of this browser. */
+export function useKeptUsage(api: RouterApi) {
   const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
   return useQuery({
-    queryKey: ['router-usage', 'kept', timeZone, now],
+    queryKey: ['router-usage', 'kept', timeZone],
     queryFn: () => api.getUsage(KEPT_DAYS, timeZone),
-    placeholderData: keepPreviousData,
   });
 }
 

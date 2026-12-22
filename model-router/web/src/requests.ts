@@ -44,18 +44,44 @@ export const RANGES: readonly ReadyRange[] = [
 /** How a call ended, as the filter tells them apart; empty for all of them. */
 export type Outcome = '' | 'succeeded' | 'unsuccessful' | 'running';
 
-export interface RequestFilters {
+/** Which calls the page is asked for; its address carries it. */
+export interface Choice {
   /** The time, as its text (`7d`, `2026-12-01_2026-12-07`). */
   range: string;
   app: string;
   model: string;
   state: Outcome;
+}
+
+export interface RequestFilters extends Choice {
   /** When the page was read last: what the ready ranges are counted from. */
   now: number;
 }
 
-export function defaultFilters(now = Date.now()): RequestFilters {
-  return { range: '7d', app: '', model: '', state: '', now };
+const FIRST: Choice = { range: '7d', app: '', model: '', state: '' };
+
+export function defaultFilters(now: number): RequestFilters {
+  return { ...FIRST, now };
+}
+
+/** The choice an address's query makes; what it leaves out, or says wrongly, is as the page begins. */
+export function readChoice(query: string): Choice {
+  const asked = new URLSearchParams(query);
+  const range = asked.get('range') ?? '';
+  const [from, to] = rangeSpan(range, 0) ?? [0, 0];
+  return {
+    range: from < to ? range : FIRST.range,
+    app: asked.get('app') ?? '',
+    model: asked.get('model') ?? '',
+    state: OUTCOMES.find(({ state }) => state === asked.get('state'))?.state ?? '',
+  };
+}
+
+/** The page's address with a choice, and with the request that is open over it. */
+export function requestsAddress(choice: Choice, name = 'requests'): string {
+  const chosen = (['range', 'app', 'model', 'state'] as const).filter((key) => choice[key] !== FIRST[key]);
+  const query = new URLSearchParams(chosen.map((key) => [key, choice[key]])).toString();
+  return `#/${name}${query && `?${query}`}`;
 }
 
 const kept = (now: number): Span => rangeSpan(`${String(KEPT_DAYS)}d`, now) ?? [now - KEPT_DAYS * DAY, now];
@@ -142,32 +168,52 @@ function bins(
   return { at: starts, to, series: series.length ? series : [{ name: '调用', values: starts.map(() => null) }] };
 }
 
+/** The ninety days as columns. */
+function dailyBins(calls: Calls): HistoryBins {
+  const { now } = calls.filters;
+  const starts = Array.from({ length: KEPT_DAYS }, (_, index) => rangeSpan(`${KEPT_DAYS - index}d`, now)?.[0] ?? 0);
+  return bins(calls, calls.days, starts, kept(now)[1]);
+}
+
+/** The chosen time by the hour, once it is read; undefined for a longer one. */
+function hourlyBins(calls: Calls): HistoryBins | undefined {
+  const [from, to] = timeOf(calls.filters);
+  if (!isShort([from, to]) || calls.hours === undefined) return undefined;
+  const hours = Array.from({ length: Math.ceil((to - from) / HOUR) }, (_, index) => from + index * HOUR);
+  return bins(calls, calls.hours, hours, to);
+}
+
+const isMidnight = (ms: number): boolean => new Date(ms).setHours(0, 0, 0, 0) === ms;
+
+/** The buckets of the chosen time; undefined while only its hours could tell and they are not read. */
+export function shownBuckets(calls: Calls): UsageBucket[] | undefined {
+  const time = timeOf(calls.filters);
+  const byDay = !isShort(time) || time.every(isMidnight);
+  const read = byDay ? calls.days : calls.hours;
+  return read && within(chosen(read, calls.filters), time);
+}
+
 /** Ninety days of calls, and the chosen time over them. */
 export function callHistory(calls: Calls, onWindow: (window: Span) => void): Drawing {
-  const { days, hours, filters } = calls;
-  const [from, to] = timeOf(filters);
-  const starts = Array.from(
-    { length: KEPT_DAYS },
-    (_, index) => rangeSpan(`${KEPT_DAYS - index}d`, filters.now)?.[0] ?? 0,
-  );
-  const hourly = Array.from({ length: Math.ceil((to - from) / HOUR) }, (_, index) => from + index * HOUR);
+  const detail = hourlyBins(calls);
   return history({
     label: '有过多少次调用',
-    ...bins(calls, days, starts, kept(filters.now)[1]),
-    window: [from, to],
+    ...dailyBins(calls),
+    window: timeOf(calls.filters),
     onWindow,
     cut: true,
-    ...(isShort([from, to]) && hours !== undefined ? { detail: bins(calls, hours, hourly, to) } : {}),
+    ...(detail === undefined ? {} : { detail }),
   });
 }
 
-/** The columns' names and colours, in the time that is shown. */
+/** The names and colours of the parts the drawn columns have in the chosen time. */
 export function callLegend(calls: Calls): LegendItem[] {
-  const time = timeOf(calls.filters);
-  const shown = within(isShort(time) ? (calls.hours ?? []) : calls.days, time);
-  return seriesBy(calls.cut, chosen(shown, calls.filters), [time[0]], calls.naming, calls.filters.state).map(
-    ({ name, colour }) => ({ name, colour }),
-  );
+  const [from, to] = timeOf(calls.filters);
+  const { at, series } = hourlyBins(calls) ?? dailyBins(calls);
+  const shown = at.map((start) => start >= from && start < to);
+  return series
+    .filter(({ values }) => values.some((value, index) => value && shown[index]))
+    .map(({ name, colour = 'neutral' }) => ({ name, colour }));
 }
 
 const STATES: Readonly<Record<string, State>> = {
@@ -177,10 +223,16 @@ const STATES: Readonly<Record<string, State>> = {
   interrupted: 'warn',
 };
 
+/** An hour of a private caller's calls from before such records were counted; the last ones go on 2027-03-22. */
+const isUncounted = ({ call_count: many, generation }: RequestRecord): boolean =>
+  many === undefined && generation?.name?.startsWith('requests/private-rollup-') === true;
+
 /** An hour of a private caller's calls, or a batch, is one record with many calls. */
 export function manyWords(record: RequestRecord): string {
-  const many = record.call_count ?? 1;
-  if (record.batch) return `一批 ${count(many)} 次`;
+  const { call_count: many = 1, failed_call_count: failed = 0 } = record;
+  if (record.batch)
+    return `一批 ${count(many)} 次${failed > 0 && failed < many ? `，其中 ${count(failed)} 次没有成功` : ''}`;
+  if (isUncounted(record)) return '这一小时，没记次数';
   return many > 1 ? `这一小时 ${count(many)} 次` : '';
 }
 
@@ -200,10 +252,10 @@ export function priceOf(usage: Usage | undefined): string {
 
 /** The time of one call: a batch waits its turn for hours, and an hourly record only holds one of its calls' times. */
 export const timed = (record: RequestRecord): number | undefined =>
-  record.batch || (record.call_count ?? 1) > 1 ? undefined : record.duration_ms || undefined;
+  record.batch || isUncounted(record) || (record.call_count ?? 1) > 1 ? undefined : record.duration_ms || undefined;
 
 /** `slow`: what 95% of the caller's calls stay within, by caller. */
-function rowOf(record: RequestRecord, naming: Naming, slow: ReadonlyMap<string, number>): RecordRow {
+function rowOf(record: RequestRecord, { naming, filters }: Calls, slow: ReadonlyMap<string, number>): RecordRow {
   const { generation, state = '' } = record;
   const time = timed(record);
   const usual = slow.get(record.app ?? '');
@@ -217,7 +269,7 @@ function rowOf(record: RequestRecord, naming: Naming, slow: ReadonlyMap<string, 
     kind: naming.nameOf('model', generation?.model ?? ''),
     ...(time === undefined || usual === undefined ? {} : { size: time / usual }),
     figures: [time === undefined ? '' : seconds(time), priceOf(generation?.usage)],
-    href: `#/${generation?.name ?? 'requests'}`,
+    href: requestsAddress(filters, generation?.name),
   };
 }
 
@@ -227,7 +279,7 @@ export function recordGroups(
   shown: readonly UsageBucket[],
   calls: Calls,
 ): readonly RecordGroup[] {
-  const { filters, naming, speeds } = calls;
+  const { filters, speeds } = calls;
   const slow = new Map(speeds.flatMap(({ app = '', slow_ms: ms }) => (ms ? [[app, ms] as const] : [])));
   const started = (record: RequestRecord) => Date.parse(record.started_at ?? '');
   const note = ([first]: readonly RequestRecord[]) => {
@@ -235,7 +287,7 @@ export function recordGroups(
     const all = ended(addUp(shown.filter((bucket) => dayWords(at(bucket)) === day)), filters.state);
     return all ? `${count(all)} 次` : '';
   };
-  return dayGroups(records, started, (record) => rowOf(record, naming, slow), note);
+  return dayGroups(records, started, (record) => rowOf(record, calls, slow), note);
 }
 
 /** One call beside its caller's last week; nothing to compare for a batch or an hour of calls. */

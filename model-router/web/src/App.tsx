@@ -1,12 +1,12 @@
 import { RefreshCw } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { api as defaultApi, type RouterApi } from './api';
 import { Overview } from './Overview';
 import { Playground, type PlaygroundDraft } from './Playground';
 import { Requests } from './Requests';
-import { defaultFilters } from './requests';
+import { readChoice, requestsAddress, type Choice } from './requests';
 import { Failure, Loading } from './components';
 import { closeWindow } from './window-history';
 import '@ziyixi/ui-tokens/tokens.css';
@@ -16,42 +16,51 @@ import '@ziyixi/ui-charts/charts.css';
 import './style.css';
 
 function currentRoute() {
-  const path = window.location.hash.replace(/^#\/?/, '');
+  const [path = '', query = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
   if (path === 'playground') return { tab: 'playground' as const };
-  if (path === 'requests') return { tab: 'requests' as const };
-  if (path.startsWith('requests/')) return { tab: 'requests' as const, name: path };
+  if (path === 'requests') return { tab: 'requests' as const, query };
+  if (path.startsWith('requests/')) return { tab: 'requests' as const, name: path, query };
   return { tab: 'overview' as const };
+}
+
+/** The address says what the page shows, without an entry of the history for it. */
+function keepAddress(address: string) {
+  window.history.replaceState(window.history.state, '', address);
 }
 
 export function App({ api = defaultApi }: { api?: RouterApi }) {
   const [route, setRoute] = useState(currentRoute);
-  const [requestFilters, setRequestFilters] = useState(() => defaultFilters());
+  const [choice, setChoice] = useState(() => readChoice(route.query ?? ''));
   // From its first visit on, the playground stays on the page and is only hidden, so what was typed and the last answer
   // are still there after a look at another tab.
   const [playgroundOpened, setPlaygroundOpened] = useState(route.tab === 'playground');
   const [draft, setDraft] = useState<{ key: number; value: PlaygroundDraft }>({ key: 0, value: {} });
   const client = useQueryClient();
   const models = useQuery({ queryKey: ['router-models'], queryFn: () => api.listModels() });
+  const follow = useEffectEvent(() => {
+    const next = currentRoute();
+    setRoute(next);
+    if (next.tab === 'playground') setPlaygroundOpened(true);
+    if (next.tab !== 'requests') return;
+    // A link that chooses nothing, such as the app bar's, comes back to what was chosen last.
+    if (next.query) setChoice(readChoice(next.query));
+    else keepAddress(requestsAddress(choice, next.name));
+  });
   useEffect(() => {
-    const update = () => {
-      const next = currentRoute();
-      setRoute(next);
-      if (next.tab === 'playground') setPlaygroundOpened(true);
-    };
+    const update = () => follow();
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
 
-  function selectRequest(name?: string) {
-    if (name) window.location.hash = `#/${name}`;
-    else closeWindow('#/requests');
-  }
+  const choose = useCallback((next: Choice) => {
+    setChoice(next);
+    keepAddress(requestsAddress(next));
+  }, []);
   function copyToPlayground(value: PlaygroundDraft) {
     setDraft((current) => ({ key: current.key + 1, value }));
     window.location.hash = '#/playground';
   }
   function refresh() {
-    if (route.tab === 'requests') setRequestFilters((current) => ({ ...current, now: Date.now() }));
     void client.invalidateQueries({ queryKey: ['router-models'] });
     void client.invalidateQueries({ queryKey: ['router-usage'] });
     void client.invalidateQueries({ queryKey: ['router-requests'] });
@@ -83,10 +92,10 @@ export function App({ api = defaultApi }: { api?: RouterApi }) {
           <Requests
             api={api}
             models={models.data ?? []}
-            filters={requestFilters}
-            onFilter={setRequestFilters}
+            choice={choice}
+            onChoose={choose}
             selectedName={route.name}
-            onSelect={selectRequest}
+            onClose={() => closeWindow(requestsAddress(choice))}
             onCopy={copyToPlayground}
           />
         )}

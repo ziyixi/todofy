@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { App } from './App';
 import { detail, mockApi, summary, usage } from './test/fixtures';
-import { renderApp } from './test/harness';
+import { deferred, renderApp } from './test/harness';
 
 const NOW = new Date(2026, 9, 26, 12);
 const day = (date: number) => new Date(2026, 9, date).getTime();
@@ -67,6 +67,76 @@ test('a day or less is read by the hour, and a longer time than a month is expla
     expect(api.getUsageDetail).toHaveBeenLastCalledWith({ from: day(27) - 31 * 86_400_000, to: day(27) }),
   );
   expect(await screen.findAllByText('只算最近 31 天')).toHaveLength(2);
+});
+
+test('a time that only its hours can tell is not called empty while they are read, or when they cannot be', async () => {
+  const user = userEvent.setup();
+  const hours = deferred<typeof detail>();
+  const getUsageDetail = vi.fn().mockResolvedValueOnce(detail).mockReturnValueOnce(hours.promise);
+  show(mockApi({ getUsageDetail }));
+  expect(await facts()).toContain('64 次');
+  await user.click(screen.getByRole('button', { name: '24 小时' }));
+  expect(screen.getByText('正在读取这段时间…')).toBeInTheDocument();
+  expect(screen.queryByText('这段时间')).toBeNull();
+  hours.reject(new Error('Synthetic hours failure'));
+  expect(await screen.findByText('Synthetic hours failure')).toBeInTheDocument();
+  expect(screen.queryByText('正在读取这段时间…')).toBeNull();
+  expect(screen.queryByText('这段时间')).toBeNull();
+});
+
+test('an hour range without a call says so, and one whole day needs no hours', async () => {
+  window.history.replaceState(null, '', '/#/requests?range=24h');
+  const view = show(mockApi({ getUsageDetail: vi.fn().mockResolvedValue({}) }));
+  expect(await facts()).toContain('0 次');
+  view.unmount();
+  window.history.replaceState(null, '', '/#/requests?range=2026-10-26_2026-10-26');
+  const buckets = usage.buckets?.map((bucket) => ({ ...bucket, time: new Date(day(26)).toISOString() }));
+  const getUsageDetail = vi.fn().mockRejectedValue(new Error('Synthetic hours failure'));
+  show(mockApi({ getUsageDetail, getUsage: vi.fn().mockResolvedValue({ ...usage, buckets }) }));
+  expect(await facts()).toContain('64 次');
+});
+
+test('what was chosen is in the address, so a reload and a link keep it', async () => {
+  const user = userEvent.setup();
+  const { api, unmount } = show();
+  await chooseOption(user, await screen.findByRole('button', { name: /^应用：/ }), '邮件摘要');
+  await chooseOption(user, screen.getByRole('button', { name: /^结果：/ }), '没有成功');
+  await user.click(screen.getByRole('button', { name: '30 天' }));
+  expect(window.location.hash).toBe('#/requests?range=30d&app=todofy&state=unsuccessful');
+  await user.click(await screen.findByRole('link', { name: /synthetic-app/ }));
+  await screen.findByRole('dialog');
+  expect(window.location.hash).toMatch(/^#\/requests\/[\w-]+\?range=30d&app=todofy&state=unsuccessful$/);
+  unmount();
+  show(api);
+  await user.click(await screen.findByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(window.location.hash).toBe('#/requests?range=30d&app=todofy&state=unsuccessful'));
+  expect(screen.getByRole('button', { name: '30 天' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: /^应用：邮件摘要/ })).toBeInTheDocument();
+  // The app's bar links to the page without a choice.
+  window.location.hash = '#/overview';
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^应用：/ })).toBeNull());
+  window.location.hash = '#/requests';
+  expect(await screen.findByRole('button', { name: /^应用：邮件摘要/ })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/requests?range=30d&app=todofy&state=unsuccessful');
+});
+
+test('a failed refresh keeps what was read, and what is read again shows it', async () => {
+  const user = userEvent.setup();
+  const { api } = show();
+  const row = () => screen.findByRole('link', { name: /synthetic-app/ });
+  const list = (await row()).closest('.kept');
+  expect(list).toHaveAttribute('aria-busy', 'false');
+  const slow = deferred<never>();
+  for (const read of [api.getUsage, api.getUsageDetail, api.listRequests])
+    vi.mocked(read).mockReturnValue(slow.promise);
+  vi.setSystemTime(new Date(2026, 9, 26, 12, 1));
+  await user.click(screen.getByRole('button', { name: '刷新数据' }));
+  await waitFor(() => expect(list).toHaveAttribute('aria-busy', 'true'));
+  slow.reject(new Error('Synthetic refresh failure'));
+  expect((await screen.findAllByText('Synthetic refresh failure')).length).toBeGreaterThan(0);
+  expect(await row()).toBeInTheDocument();
+  expect(await facts()).toContain('64 次');
+  expect(list).toHaveAttribute('aria-busy', 'false');
 });
 
 test('older requests come under the ones that are read', async () => {

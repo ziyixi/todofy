@@ -153,7 +153,7 @@ export function Overview({ api, models }: { api: RouterApi; models: readonly Mod
       {usage.isPending && <Loading>正在读取用量…</Loading>}
       {usage.error && <Failure error={usage.error} retry={() => void usage.refetch()} />}
       {view && (
-        <div aria-busy={usage.isFetching}>
+        <div className="kept" aria-busy={usage.isRefetching}>
           <Facts items={factsOf(view)} />
           <Steps label="一次调用经过的步骤" items={stepsOf(view)} />
           <Charts view={view} />
