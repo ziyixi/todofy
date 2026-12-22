@@ -213,8 +213,9 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
  * others are Home's views.
  */
 function Page(props: TabContentProps) {
-  const tab = props.route.view;
-  if (tab === 'requests') return <RequestsView registry={props.registry} now={props.now} />;
+  const { route } = props;
+  const tab = route.view;
+  if (route.view === 'requests') return <RequestsView registry={props.registry} route={route} now={props.now} />;
   if (tab !== 'schedules' && tab !== 'agreements') return <TabContent {...props} />;
   return <div>{tab === 'schedules' ? <SchedulesView /> : <AgreementsView />}</div>;
 }

@@ -385,7 +385,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
 | The assistant's records | GetSchedulesView and GetAgreementsView: one call each to Personal MCP, no object call, nothing kept (§6.1) |
-| Requests | GetRequestsView (five calls to the trace store) and GetRequestTrace (one): no object call, nothing kept (§6.2) |
+| Requests | GetRequestCounts, ListRequests and GetRequestWork (one call to the trace store each): no object call, nothing kept (§6.2) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -484,19 +484,24 @@ report, is unknown: a gap, never a miss and never fine.
 
 **请求** (`#/requests`) shows what the services ran, how long it took and what failed, as the trace store keeps it
 ([what it keeps](../../traces/README.md)): names, times and states, never what a request was about.
-[`requests.ts`](../worker/src/requests.ts) reads the store's `TracesApi` entrypoint (`traces.query.v1`, binding `TRACES`)
-for each GetRequestsView or GetRequestTrace, with the contract's rules. No tick reads it, HomeState and its backup hold
+[`requests.ts`](../worker/src/requests.ts) reads the store's `TracesApi` entrypoint (`traces.query.v2`, binding `TRACES`)
+once for each GetRequestCounts, ListRequests or GetRequestWork, with the contract's rules. No tick reads it, HomeState and its backup hold
 none of it, and no item or alert comes from a slow or failed request: each app's own status does that. Without an
 answer the method is UNAVAILABLE and the page says so; every other page is unaffected.
 
-- **The stretch** is the last 24 full hours, read again every five minutes, or a day by the browser's clock, back to the
-  oldest day kept (a year). The page sends its bounds as times, so the store needs no time zone. A day older than two
-  weeks is brought back from the archive first, which takes some seconds once.
-- **The page**: every service's requests by hour under the total and the failures, the slowest, failed and latest
-  requests, how many there were on each archived day (those are UTC days), and how long each service usually takes.
-- **A window** shows one service, whole or in one hour, or one piece of work from its first step to its last: a lane for
-  each service and outside provider with the time it lay waiting between steps, or a line for each step and call; then
-  where the time went (in line, in our own code, at a provider) and what failed.
+- **The time comes first.** It is the last 24 full hours, 7 or 30 days, everything kept (a year), or any days chosen on
+  the strip under the first chart; a column of the chart narrows it to that day or hour. The page sends its bounds as
+  times, so the store needs no time zone. A time that is still running is read again every five minutes.
+- **Then the conditions**: a service, of a chosen service what it did, how long the requests took, and the failed ones
+  only. Each is a click in the chart that counts it, and all of them stand in the address
+  (`#/requests/time/7d/service/todofy/state/failed`). Each chart leaves its own condition out, so the others can still be
+  chosen.
+- **The list** is a line for each piece of work, 25 requests a page, newest first, under its day. An older page is read
+  when it is asked for. A day older than two weeks comes back from the archive first, which takes some seconds once; its
+  counts are at hand all the time.
+- **A line opens a window** with the piece of work from its first step to its last: a lane for each service and outside
+  provider with the time it lay waiting between steps, or a line for each step and call; then where the time went (in
+  line, in our own code, at a provider) and what failed.
 
 `web/src/lib/requests.ts` holds the page's words for steps, runs, calls and providers. A name without a word there is
 shown as it is, so a new step needs no change here before it appears.

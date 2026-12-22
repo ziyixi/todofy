@@ -47,6 +47,7 @@ COMMON_TEST_DEPS = [
     ":src__components__ReleaseCharts",
     ":src__components__RequestCharts",
     ":src__components__RequestDetails",
+    ":src__components__RequestList",
     ":src__components__ScheduleDetails",
     ":src__components__ScheduleFigure",
     ":src__components__UsageBoard",
@@ -176,6 +177,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__ReleaseCharts",
     ":src__components__RequestCharts",
     ":src__components__RequestDetails",
+    ":src__components__RequestList",
     ":src__components__ScheduleDetails",
     ":src__components__ScheduleFigure",
     ":src__components__UsageBoard",
@@ -294,6 +296,7 @@ copied_source_files(
         "components/ReleaseCharts.tsx",
         "components/RequestCharts.tsx",
         "components/RequestDetails.tsx",
+        "components/RequestList.tsx",
         "components/ScheduleDetails.tsx",
         "components/ScheduleFigure.tsx",
         "components/UsageBoard.tsx",
@@ -388,6 +391,7 @@ ts_source_library(
         "//proto/common/errors/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",
+        "//proto/traces/query/v2:ts",
         "//proto/ts:http-client",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
@@ -415,6 +419,7 @@ ts_source_library(
         "//dashboard/web:node_modules/react",
         "//dashboard/worker/src:api_types_web",
         "//proto/dashboard/ui/v1:ts",
+        "//proto/traces/query/v2:ts",
     ],
 )
 
@@ -1170,8 +1175,9 @@ ts_source_library(
     deps = [
         ":src__lib__format",
         ":src__lib__registry",
-        "//proto/dashboard/ui/v1:ts",
-        "//proto/traces/query/v1:ts",
+        ":src__router",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//proto/traces/query/v2:ts",
     ],
 )
 
@@ -1182,11 +1188,27 @@ ts_source_library(
         ":src__components__ui",
         ":src__lib__registry",
         ":src__lib__requests",
+        ":src__router",
         "//dashboard/web:node_modules/@ziyixi/ui-charts",
         "//dashboard/web:node_modules/@ziyixi/ui-kit",
         "//dashboard/web:node_modules/react",
-        "//proto/dashboard/ui/v1:ts",
-        "//proto/traces/query/v1:ts",
+        "//proto/traces/query/v2:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__RequestList",
+    srcs = [":components/RequestList.tsx"],
+    deps = [
+        ":src__api__client",
+        ":src__api__queries",
+        ":src__components__RequestCharts",
+        ":src__components__ui",
+        ":src__lib__registry",
+        ":src__lib__requests",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/@ziyixi/ui-kit",
+        "//dashboard/web:node_modules/react",
     ],
 )
 
@@ -1197,14 +1219,13 @@ ts_source_library(
         ":src__api__client",
         ":src__api__queries",
         ":src__components__DetailRows",
-        ":src__components__RequestCharts",
+        ":src__components__RequestList",
         ":src__lib__registry",
         ":src__lib__requests",
         "//dashboard/web:node_modules/@ziyixi/ui-charts",
         "//dashboard/web:node_modules/@ziyixi/ui-kit",
         "//dashboard/web:node_modules/react",
-        "//proto/dashboard/ui/v1:ts",
-        "//proto/traces/query/v1:ts",
+        "//proto/traces/query/v2:ts",
     ],
 )
 
@@ -1216,14 +1237,15 @@ ts_source_library(
         ":src__api__queries",
         ":src__components__RequestCharts",
         ":src__components__RequestDetails",
+        ":src__components__RequestList",
         ":src__components__ui",
         ":src__lib__format",
         ":src__lib__registry",
         ":src__lib__requests",
+        ":src__router",
         "//dashboard/web:node_modules/@ziyixi/ui-charts",
-        "//dashboard/web:node_modules/@ziyixi/ui-kit",
         "//dashboard/web:node_modules/react",
-        "//proto/dashboard/ui/v1:ts",
+        "//proto/traces/query/v2:ts",
     ],
 )
 

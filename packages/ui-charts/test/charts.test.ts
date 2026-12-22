@@ -6,6 +6,7 @@ import {
   flow,
   heat,
   history,
+  HOUR,
   matrix,
   mountChart,
   rangeChoices,
@@ -798,6 +799,13 @@ describe('history', () => {
   it('shows the days of the window and says which day a column is', () => {
     const { columnsOf } = shown([day(4), day(7)]);
     expect(columnsOf()).toEqual(['12/4 周五，4', '12/5 周六，没有记录', '12/6 周日，6']);
+  });
+
+  it('stands where a time is that begins within a day', () => {
+    const { host } = shown([day(4) + 12 * HOUR, day(5) + 12 * HOUR]);
+    const pane = host.querySelector('.pc-history-window');
+    expect(Number(pane?.getAttribute('x'))).toBeCloseTo(252);
+    expect(Number(pane?.getAttribute('width'))).toBeCloseTo(72);
   });
 
   it('chooses a longer time by an edge, moves by the middle, and starts anew beside it', () => {

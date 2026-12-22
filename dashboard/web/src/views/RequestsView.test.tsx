@@ -1,42 +1,91 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  distinct,
+  askedOf,
+  dayBins,
+  hourBins,
   lanesOf,
+  lengthShare,
   requestName,
   serviceName,
   spanName,
-  stretchOf,
   telling,
   timeSpent,
   took,
+  totalOf,
   works,
 } from '../lib/requests';
+import { parseHash, routeHash, type RequestsRoute } from '../router';
 import { healthy, NOW } from '../test/fixtures';
 import { freezeClock, renderApp, serve } from '../test/harness';
-import { MAIL_TRACE, requestsView, requestTrace } from '../test/requests-fixtures';
+import { keptRequests, MAIL_TRACE, requestCounts, requestWork } from '../test/requests-fixtures';
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
 const now = NOW.valueOf();
-const { steps } = requestTrace().work;
+const { steps } = requestWork().work;
 
-describe('a stretch of time', () => {
-  it('is the last 24 full hours, or a day by the browser’s clock (Shanghai in the tests)', () => {
-    expect(stretchOf('', Date.parse('2026-09-29T17:03:00.000Z'))).toEqual({ start: '2026-09-28T18:00:00.000Z' });
-    expect(stretchOf('2026-09-20', now)).toEqual({
-      start: '2026-09-19T16:00:00.000Z',
-      end: '2026-09-20T16:00:00.000Z',
+const DAY = 86_400_000;
+const asked = (hash: string, at = now) => askedOf(parseHash(hash) as RequestsRoute, at);
+
+describe('the address of 请求', () => {
+  it('is what the store is asked, the last 24 full hours at first', () => {
+    const at = Date.parse('2026-09-29T17:03:00.000Z');
+    expect(asked('#/requests', at)).toMatchObject({
+      selector: { start_time: '2026-09-28T18:00:00.000Z' },
+      live: true,
+    });
+    expect(asked('#/requests/time/all/service/todofy/doing/mail.accept/state/failed/took/under_10_s', at)).toEqual({
+      selector: { service: 'todofy', operation: 'mail.accept', failed_only: true, duration: 'under_10_s' },
+      span: null,
+      live: true,
     });
   });
 
-  it('has no end while the day is not over', () => {
-    expect(stretchOf('2026-09-30', Date.parse('2026-09-29T17:03:00.000Z'))).toEqual({
-      start: '2026-09-29T16:00:00.000Z',
+  it('ends a picked day by the browser’s clock (Shanghai in the tests), and a running one not at all', () => {
+    expect(asked('#/requests/time/2026-09-20_2026-09-20').selector).toEqual({
+      start_time: '2026-09-19T16:00:00.000Z',
+      end_time: '2026-09-20T16:00:00.000Z',
     });
+    expect(asked('#/requests/time/2026-09-29_2026-09-30').selector).toEqual({
+      start_time: '2026-09-28T16:00:00.000Z',
+    });
+  });
+
+  it('leaves out what it cannot read, and a name without its service', () => {
+    const route = parseHash('#/requests/doing/mail.accept/time/yesterday/took/long/state/failed/service');
+    expect(route).toEqual({ view: 'requests', state: 'failed' });
+    expect(routeHash({ view: 'requests', took: 'under_1_s', service: 'tasks', time: undefined })).toBe(
+      '#/requests/service/tasks/took/under_1_s',
+    );
+  });
+});
+
+describe('the counts of a store', () => {
+  const start = Date.parse('2026-09-29T00:00:00.000Z');
+  const { counts } = requestCounts([], new URLSearchParams(), now);
+  const hours = { ...counts, hours_start_time: '2026-09-29T00:00:00.000Z', hourly_counts: [0, 4, 6] };
+  const answer = { ...hours, hourly_failed_counts: [0, 0, 1] };
+
+  it('are the browser’s days, two weeks of them at least', () => {
+    const { at, to, series } = dayBins(answer, now);
+    expect(at).toHaveLength(14);
+    expect([to - (at.at(-1) ?? 0), at.every((each) => new Date(each).getHours() === 0)]).toEqual([DAY, true]);
+    expect(series.map(({ values }) => values.reduce<number>((sum, each) => sum + (each ?? 0), 0))).toEqual([9, 1]);
+  });
+
+  it('are hours for a time as short as a week', () => {
+    const span = [start, start + 4 * 3_600_000] as const;
+    expect(hourBins(answer, span)?.series.map(({ values }) => values)).toEqual([
+      [0, 4, 5, 0],
+      [0, 0, 1, 0],
+    ]);
+    expect(hourBins(answer, null)).toBeNull();
+    expect(hourBins(answer, [start, start + 8 * DAY])).toBeNull();
+    expect(totalOf(answer, [start, start + 7_200_000])).toEqual({ requests: 4, failed: 0 });
   });
 });
 
@@ -71,20 +120,17 @@ describe("a request in the page's words", () => {
   });
 });
 
-describe('the requests of a stretch', () => {
-  it('counts a run and the step inside it once', () => {
-    const [step] = requestsView(now).steps.requests;
-    if (step === undefined) throw new Error('no synthetic step');
-    const run = { ...step, name: 'fetch', step: false };
-    expect(distinct([run, step])).toEqual([step]);
-    expect(distinct([step, run])).toEqual([step]);
-    expect(distinct([run, { ...run, service: 'tasks' }])).toHaveLength(2);
+describe('a page of requests', () => {
+  it('puts the steps of one piece of work together, from the first to the end of the last', () => {
+    const [mail] = works(keptRequests(now).slice(0, 12));
+    expect(mail).toMatchObject({ ms: 5550, failed: false, stumbled: false });
+    expect(mail?.did).toEqual(['收信', '解析邮件', '投递邮件', '收下邮件', '写摘要']);
+    expect(mail?.first.name).toBe('mail.receive');
   });
 
-  it('puts the steps of one piece of work together, from the first to the end of the last', () => {
-    const [mail] = works(requestsView(now).steps.requests);
-    expect(mail).toMatchObject({ steps: 5, ms: 5550, failed: false });
-    expect(mail?.first.name).toBe('mail.receive');
+  it('draws tenfold as long one step wider, five minutes at the most', () => {
+    expect([0.2, 1, 300_000, 9_000_000].map(lengthShare)).toEqual([0, 0, 1, 1]);
+    expect(lengthShare(1000) - lengthShare(100)).toBeCloseTo(lengthShare(100) - lengthShare(10));
   });
 });
 
@@ -109,7 +155,7 @@ describe('one piece of work', () => {
   });
 
   it('keeps every step and failure when it draws only some of the calls', () => {
-    const broken = requestTrace({ failed: true }).work.steps;
+    const broken = requestWork({ failed: true }).work.steps;
     const { shown, hidden } = telling(broken, 6);
     expect(hidden).toBe(7);
     expect(shown.filter(({ span }) => span.depth === 0)).toHaveLength(4);
@@ -118,81 +164,110 @@ describe('one piece of work', () => {
 });
 
 describe('请求', () => {
-  it('shows the last 24 hours: counts, services, lists and days', async () => {
+  const region = (name: string | RegExp) => screen.findByRole('region', { name });
+
+  it('shows the last 24 hours: how many, which services, how long, and one line each', async () => {
     freezeClock();
     const calls = serve(healthy());
     renderApp('#/requests');
-    expect(await screen.findByRole('region', { name: '每个服务每小时跑了多少次' })).toBeInTheDocument();
+    expect(await region('一共多少次')).toHaveTextContent(/9\/29 02:00 – 9\/30 02:00，\d+ 次/);
     expect(screen.getByRole('heading', { level: 1, name: '请求' })).toBeInTheDocument();
-    for (const name of ['一个个看', '每天多少次', '每个服务通常多久'])
-      expect(screen.getByRole('region', { name })).toBeInTheDocument();
-    const asked = calls.filter(({ path }) => path.includes('requestsView'));
-    expect(asked).toHaveLength(1);
-    expect(asked[0]?.path).toMatch(/start_time=/);
-    expect(asked[0]?.path).not.toMatch(/end_time=/);
+    for (const name of ['哪个服务', '用了多久', '每一次']) expect(await region(name)).toBeInTheDocument();
+    const list = await region('每一次');
+    const mails = await within(list).findAllByRole('button', { name: /收件.*收信、解析邮件.*5.55 秒/ });
+    expect(mails.length).toBeGreaterThan(0);
+    const read = calls.filter(({ path }) => /request(s|Counts)\?/.test(path)).map(({ path }) => path);
+    expect(read).toHaveLength(2);
+    for (const path of read) expect(path).toMatch(/selector\.start_time=2026-09-28T18/);
+    expect(read.join()).not.toMatch(/end_time=/);
   });
 
-  it('opens a request as a timeline, by service or by step', async () => {
+  it('narrows to a service, what it did, how long and the failed ones, all in the address', async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    serve(healthy());
+    renderApp('#/requests/time/7d');
+    await user.click(within(await region('哪个服务')).getByRole('button', { name: /^另外 \d+ 个$/ }));
+    await user.click(within(await region('哪个服务')).getByRole('button', { name: /摘要，/ }));
+    await user.click(within(await region(/做了什么$/)).getByRole('button', { name: /收下邮件/ }));
+    expect(window.location.hash).toBe('#/requests/time/7d/service/todofy/doing/mail.accept');
+    await user.click(within(await region('用了多久')).getByRole('button', { name: /10 到 100 毫秒/ }));
+    const list = await region('每一次');
+    await waitFor(() => expect(list).toHaveTextContent('只看：邮件 › 摘要，收下邮件，10 到 100 毫秒'));
+    await user.click(within(list).getByRole('button', { name: '失败' }));
+    expect(window.location.hash).toMatch(/state\/failed\/took\/under_100_ms$/);
+    expect(await within(list).findByText('没有这样的请求。')).toBeInTheDocument();
+    await user.click(within(list).getByRole('button', { name: '去掉条件' }));
+    expect(window.location.hash).toBe('#/requests/time/7d');
+    expect(await region('哪个服务')).toBeInTheDocument();
+  });
+
+  it('chooses the time, and goes on to older pages', async () => {
     freezeClock();
     const user = userEvent.setup();
     const calls = serve(healthy());
     renderApp('#/requests');
-    const list = await screen.findByRole('region', { name: '一个个看' });
-    await user.click(within(list).getByRole('button', { name: '最近' }));
-    await user.click(within(list).getByRole('button', { name: /收信/ }));
-    const window = await screen.findByRole('dialog', { name: /收信/ });
-    expect(await within(window).findByText(/5.55 秒走完，5 步，经过 4 个服务/)).toBeInTheDocument();
-    expect(within(window).getByText('时间花在哪')).toBeInTheDocument();
-    expect(calls.some(({ path }) => path.includes(`requestTraces/${MAIL_TRACE}`))).toBe(true);
-    await user.click(within(window).getByRole('button', { name: '每一步' }));
-    expect(within(window).getByRole('group', { name: '这件事的每一步' })).toBeInTheDocument();
+    await user.click(within(await region('一共多少次')).getByRole('button', { name: '全部' }));
+    expect(window.location.hash).toBe('#/requests/time/all');
+    const list = await region('每一次');
+    const before = (await within(list).findAllByRole('button', { name: /毫秒|秒/ })).length;
+    await user.click(await within(list).findByRole('button', { name: '再往前看' }));
+    await waitFor(() =>
+      expect(within(list).getAllByRole('button', { name: /毫秒|秒/ }).length).toBeGreaterThan(before),
+    );
+    expect(calls.some(({ path }) => path.includes('page_token=25') && !path.includes('start_time'))).toBe(true);
+  });
+
+  it('goes on by itself past a page that only names the next day', async () => {
+    freezeClock();
+    const [first] = keptRequests(now);
+    if (first === undefined) throw new Error('no synthetic request');
+    serve({
+      ...healthy(),
+      requestPage: (query) =>
+        query.get('page_token') === 'next'
+          ? { requests: [first], next_page_token: '' }
+          : { requests: [], next_page_token: 'next' },
+    });
+    renderApp('#/requests/time/all');
+    expect(await within(await region('每一次')).findByRole('button', { name: /收信|写摘要/ })).toBeInTheDocument();
+  });
+
+  it('opens a line as a timeline, by service or by step', async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    const calls = serve(healthy());
+    renderApp('#/requests');
+    const list = await region('每一次');
+    const [mail] = await within(list).findAllByRole('button', { name: /收信、解析邮件.*5.55 秒/ });
+    if (mail === undefined) throw new Error('no synthetic mail');
+    await user.click(mail);
+    const opened = await screen.findByRole('dialog', { name: /收信/ });
+    expect(await within(opened).findByText(/5.55 秒走完，5 步，经过 4 个服务/)).toBeInTheDocument();
+    expect(within(opened).getByText('时间花在哪')).toBeInTheDocument();
+    expect(calls.some(({ path }) => path.includes(`requestWorks/${MAIL_TRACE}`))).toBe(true);
+    await user.click(within(opened).getByRole('button', { name: '每一步' }));
+    expect(within(opened).getByRole('group', { name: '这件事的每一步' })).toBeInTheDocument();
   });
 
   it('says what failed and where', async () => {
     freezeClock();
     const user = userEvent.setup();
-    serve({ ...healthy(), requestTrace: requestTrace({ failed: true }) });
-    renderApp('#/requests');
-    const list = await screen.findByRole('region', { name: '一个个看' });
-    await user.click(within(list).getByRole('button', { name: '失败' }));
-    await user.click(within(list).getByRole('button', { name: /网页监视/ }));
-    const window = await screen.findByRole('dialog', { name: /网页监视/ });
-    expect(await within(window).findByText('失败，回答 529')).toBeInTheDocument();
-  });
-
-  it('opens a service, then one of its hours in the same window', async () => {
-    freezeClock();
-    const user = userEvent.setup();
-    const calls = serve(healthy());
-    renderApp('#/requests');
-    const usual = await screen.findByRole('region', { name: '每个服务通常多久' });
-    await user.click(within(usual).getByRole('button', { name: /模型路由/ }));
-    const window = await screen.findByRole('dialog', { name: '模型路由' });
-    expect(within(window).getByText('失败的和最慢的')).toBeInTheDocument();
-    const hours = within(window).getByRole('group', { name: '每小时多少次' });
-    const [hour] = within(hours).getAllByRole('button');
-    if (hour === undefined) throw new Error('no hour to pick');
-    await user.click(hour);
-    expect(await within(window).findByText(/起一小时，失败的和最慢的/)).toBeInTheDocument();
-    expect(calls.some(({ path }) => path.includes('requestsView') && path.includes('end_time='))).toBe(true);
+    serve({ ...healthy(), requestWork: requestWork({ failed: true }) });
+    renderApp('#/requests/time/7d/state/failed');
+    const list = await region('每一次');
+    const [line] = await within(list).findAllByRole('button', { name: /毫秒|秒/ });
+    if (line === undefined) throw new Error('nothing failed');
+    await user.click(line);
+    expect(await within(await screen.findByRole('dialog')).findByText('失败，回答 529')).toBeInTheDocument();
   });
 
   it('says so when the store has nothing or does not answer', async () => {
     freezeClock();
-    const empty = requestsView(now);
-    serve({
-      ...healthy(),
-      requests: {
-        ...empty,
-        days: { days: [] },
-        summary: { ...empty.summary, services: [] },
-        steps: { requests: [] },
-        slowest: { requests: [] },
-        failed: { requests: [] },
-      },
-    });
+    serve({ ...healthy(), requests: [] });
     const page = renderApp('#/requests');
-    expect(await screen.findByText('这段时间没有记录。')).toBeInTheDocument();
+    expect(await screen.findByText('没有这样的请求。')).toBeInTheDocument();
+    expect(screen.getByText('这段时间没有。')).toBeInTheDocument();
     page.unmount();
     serve({ ...healthy(), requests: null });
     renderApp('#/requests');

@@ -44,26 +44,25 @@ import {
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import type { AgreementsView, SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
-import type { RequestsView, RequestTrace } from '@ziyixi/proto/dashboard/ui/v1/requests_view_wire';
+import type { RequestCounts, RequestWork } from '@ziyixi/proto/dashboard/ui/v1/requests_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { QuotaPlan, QuotaPlanSchema, QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
 import { PreEncoded, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { GuardLevel, GuardLevelSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
-import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
 import { readAgreements, readSchedules } from './assistant-records.ts';
 import { buildSha } from './config.ts';
 import type { Env } from './env.ts';
-import { readRequests, readWork, type Stretch } from './requests.ts';
+import { readCounts, readRequests, readWork, type StoreAnswer } from './requests.ts';
 import { registryBody } from './registry-view.ts';
 import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
 import { fnv1a } from './views.ts';
 import type { PasskeyRefusal, PasskeyStatusView, ProofRefusal } from './passkeys.ts';
-import type { OpsCall } from './ops-client.ts';
 import type { HomeAnswer } from './ops-home.ts';
 import { RESTORE_RUNNING } from './restore.ts';
 import {
@@ -87,7 +86,8 @@ import {
 import { ALL_LINES, FIRST_LINE, isQuotaLine, type QuotaLine, type WindowQuota } from './usage-history.ts';
 import { parseTimestamp } from './time.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
-import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { BackupOverview, ListRequestsResponse } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { RequestSelectorSchema, type RequestSelector } from '@ziyixi/proto/traces/query/v2/traces_query_service_pb';
 import { ReleasesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/releases_view_pb';
 import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
@@ -394,23 +394,16 @@ function requestIdOf(requestId: string): string | null {
   return requestId === '' ? null : requestId;
 }
 
-/** The stretch of time a request of the page 请求 names, as the trace store takes it. */
-function stretchOf({
-  startTime,
-  endTime,
-}: {
-  startTime?: Timestamp | undefined;
-  endTime?: Timestamp | undefined;
-}): Stretch {
-  const text = (time: Timestamp) => new Date(timestampMs(time)).toISOString();
-  return {
-    ...(startTime === undefined ? {} : { start_time: text(startTime) }),
-    ...(endTime === undefined ? {} : { end_time: text(endTime) }),
-  };
-}
+/** The requests of one page of 请求 (dashboard_ui_service.proto ListRequestsRequest.page_size). */
+const REQUESTS_PAGE = 50;
+const MAX_REQUESTS_PAGE = 200;
+
+/** What the page 请求 narrows itself to, as the trace store takes it. */
+const selectorOf = (selector: RequestSelector | undefined) =>
+  selector === undefined ? {} : { selector: toWire(RequestSelectorSchema, selector) };
 
 /** What the trace store answered, or its refusal; anything else is that it did not answer. */
-function storeAnswer<T>(read: OpsCall<T, 'invalid_input' | 'not_found'>): T {
+function storeAnswer<T>(read: StoreAnswer<T>): T {
   if (read.ok) return read.value;
   if (read.code === 'not_found') throw dashboardError('NOT_FOUND');
   throw dashboardError(read.code === 'invalid_input' ? 'BAD_REQUEST' : 'UNAVAILABLE');
@@ -551,18 +544,32 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     return new PreEncoded(JSON.stringify(view));
   },
 
-  async getRequestsView(request, ctx) {
-    if (request.name !== 'requestsView') throw dashboardError('NOT_FOUND');
-    const view: RequestsView = {
-      name: request.name,
-      ...storeAnswer(await readRequests(ctx.env, stretchOf(request))),
-    };
+  async getRequestCounts(request, ctx) {
+    if (request.name !== 'requestCounts') throw dashboardError('NOT_FOUND');
+    const counts = storeAnswer(await readCounts(ctx.env, selectorOf(request.selector)));
+    const view: RequestCounts = { name: request.name, counts };
     return new PreEncoded(JSON.stringify(view));
   },
 
-  async getRequestTrace(request, ctx) {
-    const asked = { trace_id: request.name.slice('requestTraces/'.length), ...stretchOf(request) };
-    const view: RequestTrace = { name: request.name, work: storeAnswer(await readWork(ctx.env, asked)) };
+  async listRequests(request, ctx) {
+    if (request.pageSize < 0) throw dashboardError('BAD_REQUEST');
+    const asked = {
+      ...selectorOf(request.selector),
+      page_size: Math.min(request.pageSize || REQUESTS_PAGE, MAX_REQUESTS_PAGE),
+      page_token: request.pageToken,
+    };
+    const page: ListRequestsResponse = storeAnswer(await readRequests(ctx.env, asked));
+    return new PreEncoded(JSON.stringify(page));
+  },
+
+  async getRequestWork(request, ctx) {
+    const asked = {
+      trace_id: request.name.slice('requestWorks/'.length),
+      ...(request.startTime === undefined
+        ? {}
+        : { start_time: new Date(timestampMs(request.startTime)).toISOString() }),
+    };
+    const view: RequestWork = { name: request.name, work: storeAnswer(await readWork(ctx.env, asked)) };
     return new PreEncoded(JSON.stringify(view));
   },
 

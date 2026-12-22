@@ -1,0 +1,56 @@
+// 请求 (dashboard/docs/design.md "Requests"): what the services ran, how long it took and what failed, as the trace
+// store keeps it (traces.query.v2, traces/README.md). The Worker reads it through its service binding for each request
+// and keeps nothing: none of it is in HomeState or its backup. Read-only.
+//
+// (-- api-linter: core::0215::foreign-type-reference=disabled
+//     aip.dev/not-precedent: the views carry the trace store's answers as it gives them; a copy of the messages here
+//     would drift from their contract, as with the assistant's records. --)
+syntax = "proto3";
+
+package dashboard.ui.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "traces/query/v2/traces_query_service.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "RequestsProto";
+option java_package = "science.ziyixi.dashboard.ui.v1";
+
+// How many requests there are, by hour, service, name and duration. A singleton (AIP-156), read from the trace store on
+// each request.
+message RequestCounts {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/RequestCounts"
+    pattern: "requestCounts"
+    singular: "requestCounts"
+    plural: "requestCounts"
+  };
+
+  // Always `requestCounts`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The counts under the asked conditions.
+  traces.query.v2.CountRequestsResponse counts = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// One piece of work: every step that belongs to a trace, in whichever service.
+message RequestWork {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/RequestWork"
+    pattern: "requestWorks/{request_work}"
+    singular: "requestWork"
+    plural: "requestWorks"
+  };
+
+  // `requestWorks/<trace ID>`, as it was asked for.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Its steps in time order, each with the calls made inside it.
+  traces.query.v2.GetWorkResponse work = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}

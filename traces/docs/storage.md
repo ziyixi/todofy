@@ -10,7 +10,8 @@ One SQLite-backed Durable Object, `TracesState` (`traces-v1`), and one private b
 | `joins` | The IDs that join traces: the steps' own and linked traces | no: made from the spans |
 | `requests` | A row for each run a service started and each named step, for the lists | no: made from the spans |
 | `live` | The days that have rows here now | no |
-| `days` | An archived day's totals | yes |
+| `days` | Which days are archived, and how many spans each has | yes |
+| `totals` | An archived day's requests by service, name, hour and duration band: how many, how many failed, the longest | yes |
 | `archive` | The archive's files: key, rows, bytes, SHA-256 | yes |
 
 A span keeps its trace, its ID and its parent's, the service and entrypoint, its name, start and duration, whether it
@@ -23,7 +24,8 @@ Ten minutes after midnight UTC the object's Alarm writes the day that ended to `
 chunk a line and about 8 MiB of JSON a part, and the parts into `archive`.
 
 - The last 14 days stay in the object and answer at once.
-- An older day comes back from the archive when somebody opens it, which takes a few seconds, and stays for a day.
+- An older day comes back from the archive when somebody lists its requests, which takes a few seconds, and stays for a
+  day. How many it had is read from `totals`, so counting a year needs no file.
 - After 365 days the index forgets a day. Its files go after 410, when no backup names them any more.
 - A step that fails is tried again after a minute, then up to an hour. No day leaves the object before it is archived.
 
@@ -32,7 +34,7 @@ chunk a line and about 8 MiB of JSON a part, and the parts into `archive`.
 All three are the apps' shared code ([backup-kit](../../packages/backup-kit/README.md),
 [backup-copy](../../packages/backup-copy/README.md)), set up in `worker/src/backup.ts`.
 
-- **Daily** at 01:17 UTC, format `traces-backup-v1`: the two index tables and, in the manifest's `evidence`, every day
+- **Daily** at 01:17 UTC, format `traces-backup-v1`: the three index tables and, in the manifest's `evidence`, every day
   file they name with its size and SHA-256. The day files are not copied again. The newest 30 complete backups stay
   ([retention contract](../../contracts/backup-retention-v1/README.md)).
 - **Second copy** in the Dropbox namespace `traces-copies`, through Storage: the backup and each day file once. Storage
