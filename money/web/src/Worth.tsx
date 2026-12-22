@@ -2,6 +2,7 @@
 import { Chart, Legend, Panel } from '@ziyixi/ui-charts/react';
 import { useMemo } from 'react';
 import { balance } from './charts/balance.ts';
+import { errorMessage } from './api.ts';
 import { change, moreOrLess } from './format.ts';
 import { SAVED } from './model/book.ts';
 import { within } from './model/months.ts';
@@ -22,6 +23,15 @@ function titleOf(sum: WorthMonth | null): string {
 
 /** Whether any month of the page has a known change: without one there is nothing to draw. */
 export const hasWorth = ({ worth }: Page) => worth.some((each) => each.change !== null);
+
+/** In the panel's place until the net worth is here, or when it could not be read. */
+export function WorthWaits({ error, span }: { error: Error | null; span: number }) {
+  return (
+    <Panel title={titleOf(null)} span={span}>
+      <p className="quiet">{error === null ? '正在读' : `净资产读不到：${errorMessage(error)}`}</p>
+    </Panel>
+  );
+}
 
 export function WorthPanel({ page, open, span }: { page: Page; open: Open; span: number }) {
   const { worth, chosen } = page;

@@ -87,19 +87,24 @@ export function worthDays(range: MonthRange): { readonly start: string; readonly
   return { start: firstDay(range.from - 1), end: lastDay(range.to) };
 }
 
+/** Whether the ledger has every day after `day` to the end of the month: without one the savings are not known either. */
+function covers({ start, missing }: Book, day: string, month: number): boolean {
+  const last = lastDay(month);
+  return start !== '' && start <= firstDay(month) && !missing.some((gap) => gap.end > day && gap.start <= last);
+}
+
 export function worthMonths(book: Book, days: readonly WorthDay[], range: MonthRange): WorthMonth[] {
   const ends = monthEnds(steady(levels(book, days)));
-  const level = (month: number): number | null => {
+  const level = (month: number): Level | null => {
     const end = ends.get(month);
-    return end === undefined || !isEnd(end, book) ? null : end.rest;
+    return end === undefined || !isEnd(end, book) ? null : end;
   };
   return monthsIn(range).map((month) => {
     const rows = book.rows.filter((row) => row.month === month);
     const saved = income(rows) - spending(rows);
-    // Before the ledger's first day the savings are not known either.
-    const covered = book.start !== '' && book.start <= firstDay(month);
-    const [before, after] = covered ? [level(month - 1), level(month)] : [null, null];
-    const rest = before === null || after === null ? null : after - before;
+    const [before, after] = [level(month - 1), level(month)];
+    const known = before !== null && after !== null && covers(book, before.day, month);
+    const rest = known ? after.rest - before.rest : null;
     return { month, change: rest === null ? null : saved + rest, saved, rest };
   });
 }
