@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createResource, csrfToken, seedTask } from './seed';
+import { createResource, seedTask } from './seed';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -65,7 +65,7 @@ test('a search finds words in any order and in the project, and opens completed 
   const open = await seedTask(request, { title: 'Water the synthetic plants', project_id: project.id });
   const done = await seedTask(request, { title: 'Repot the synthetic fern', project_id: project.id });
   const completed = await request.post(`/api/tasks/v1/tasks/${done.id}:complete`, {
-    headers: { 'x-csrf-token': await csrfToken(request), origin: 'http://127.0.0.1:8798' },
+    headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
     data: { etag: done.etag, request_id: crypto.randomUUID() },
   });
   expect(completed.status()).toBe(200);

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { addDays, readFocus, stubPlanning, tasksToday, type SeedTask } from './planning-stub';
-import { csrfToken, readTask } from './seed';
+import { readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
 
@@ -73,9 +73,8 @@ test('completed prerequisites and deadline windows surface in Parked, and planni
   await expect(page.getByText('Synthetic waiting action', { exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
   const before = await readTask(request, 'readiness-before');
-  const token = await csrfToken(request);
   const response = await request.post('/api/tasks/v1/tasks/readiness-before:complete', {
-    headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
+    headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
     data: { etag: before.etag, request_id: crypto.randomUUID() },
   });
   expect(response.status(), await response.text()).toBe(200);

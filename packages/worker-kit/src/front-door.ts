@@ -8,7 +8,6 @@
  * - the owner's login (edge-auth, the app's policy): a page load Access let through but this check refused gets the
  *   re-login answer (edge-auth SPEC.md §5.6), any other refusal the app's UNAUTHORIZED, UNAVAILABLE (keys unavailable)
  *   or ACCESS_NOT_CONFIGURED Status;
- * - GET /api/csrf: static compatibility token `1`, without a cookie, unless the app never had one (`csrfToken: false`);
  * - the API's mixin resources outside its prefix (common.backup.v1's `/api/v1/backupStatus` for an API on `/api/v2/`),
  *   when the app has them: as the API below, ahead of the `owner` paths (a retired version's prefix may hold them);
  * - `owner` paths (a retired API version, an OAuth callback), when the app has them;
@@ -141,8 +140,6 @@ export interface FrontDoorOptions<E> {
   /** The app's Status response for a refusal. */
   readonly errorResponse: (error: RpcError, requestId: string, head: boolean) => Response;
   readonly api: ForwardedApi<E> | AnsweredApi<E>;
-  /** False for an app without GET /api/csrf: its pages never asked for the token. */
-  readonly csrfToken?: false;
   /** The app's files: its assets binding, or one that rewrites its pages (`@ziyixi/ui-shell/inject` shellAssets). */
   readonly assets: (env: E) => { fetch(request: Request): Promise<Response> };
   /** Paths answered before the owner login; undefined when the path is not theirs. */
@@ -218,10 +215,6 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
       return { ...refused, detail: auth.detail };
     }
     return refuse(auth.failure === 'keys_unavailable' ? 'UNAVAILABLE' : 'ACCESS_NOT_CONFIGURED');
-  }
-  if (url.pathname === '/api/csrf' && options.csrfToken !== false) {
-    if (request.method !== 'GET') return methodNotAllowed('GET');
-    return { response: Response.json({ token: '1' }) };
   }
   if (options.api.mixins?.some((path) => url.pathname === path || url.pathname.startsWith(`${path}:`)) === true)
     return api(options, context, auth.bypassed);

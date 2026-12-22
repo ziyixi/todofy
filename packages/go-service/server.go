@@ -79,6 +79,9 @@ func unary[Q, A proto.Message](m *Mux, r *http.Request, request Q, call func(con
 	if err != nil {
 		return nil, err
 	}
+	if r.URL.RawQuery != "" {
+		return nil, m.refuse("INVALID_REQUEST", "This method takes no query parameters")
+	}
 	raw, err := m.readBody(r, m.options.MaxBodyBytes, jsonType)
 	if err != nil {
 		return nil, err

@@ -14,6 +14,7 @@ py_library(
         "flux_drill.py",
         "registry.py",
         "rows.py",
+        "services_drill.py",
     ],
     data = [
         "//packages/model-router-client/src:caller-models.json",
@@ -27,9 +28,8 @@ py_library(
     name = "prepare_library",
     srcs = ["prepare_drill.py"],
     data = [
-        "//config:cloud.toml",
         "//packages/py-jobkit:jobkit.py",
-        "//tools/cloud-config:python_sources",
+        "//platform:released_units",
     ],
     imports = ["."],
     deps = [
@@ -49,7 +49,10 @@ py_binary(
 
 test_suite(
     name = "check",
-    tests = ["//tools/vps-bootstrap/drill/tests:test_drill"],
+    tests = [
+        "//tools/vps-bootstrap/drill/tests:test_drill",
+        "//tools/vps-bootstrap/drill/tests:test_services_drill",
+    ],
 )
 
 source_audit_files(

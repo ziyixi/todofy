@@ -128,8 +128,8 @@ test('every owner answer names the Worker build, an unknown route says so, and n
   const anonymous = await startHarness({ build: commit, tree: build, bypass: false });
   const earlier = await startHarness({ build });
   try {
-    // Tasks' own API, the CSRF token, Todofy's proxied Mail API (here unconnected) and the page.
-    for (const path of ['/api/tasks/v1/catalog', '/api/tasks/csrf', '/api/plus/v1/mailItems', '/'])
+    // Tasks' own API, Todofy's proxied Mail API (here unconnected) and the page.
+    for (const path of ['/api/tasks/v1/catalog', '/api/plus/v1/mailItems', '/'])
       expect((await owner.fetch(path)).headers.get(BUILD_HEADER), path).toBe(build);
     const unknown = await owner.fetch('/api/tasks/v1/retiredMethod');
     const body = (await unknown.json()) as { error: { message: string } };

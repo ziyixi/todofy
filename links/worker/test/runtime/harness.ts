@@ -80,7 +80,7 @@ export interface Harness {
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** A JSON GET of the owner API, any status. */
   get<T = unknown>(path: string): Promise<Answer<T>>;
-  /** A mutation with the CSRF token (fetched once) and the loopback Origin, any status. */
+  /** A mutation with the CSRF header and the loopback Origin, any status. */
   mutate<T = unknown>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Answer<T>>;
   sql<T = Record<string, unknown>>(query: string, ...params: unknown[]): Promise<T[]>;
   /** Every row of every table, for "nothing changed" checks. */

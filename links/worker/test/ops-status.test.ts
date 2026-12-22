@@ -112,12 +112,4 @@ test('auth: missing Access config answers 503 ACCESS_NOT_CONFIGURED and non-bypa
   });
   expect(await login.checkCsrf(loopbackOriginRequest, unconfiguredEnv, false)).toBe('failed');
   expect(await login.checkCsrf(validCsrfRequest, unusedBindings(), false)).toBe('failed');
-
-  const bypassEnv: Env = { ...unconfiguredEnv, DEV_AUTH_BYPASS: 'true', ACCESS_OWNER: 'owner@example.org' };
-  const csrfGet = await handleRequest(new Request('http://127.0.0.1/_/api/csrf'), bypassEnv);
-  expect(csrfGet.status).toBe(200);
-  expect(await csrfGet.json()).toEqual({ token: '1' });
-  const csrfPost = await handleRequest(new Request('http://127.0.0.1/_/api/csrf', { method: 'POST' }), bypassEnv);
-  expect(csrfPost.status).toBe(405);
-  expect(csrfPost.headers.get('allow')).toBe('GET');
 });

@@ -147,10 +147,6 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
     await meter.measure('GET /<key>+ (preview)', () => expectStatus(h, '/key-0002+', 200), RUNS),
   ];
 
-  // The CSRF token for the import, outside the measurements.
-  const csrf = await h.fetch('/_/api/csrf', { headers: owner });
-  const csrfToken = (await csrf.json<{ token: string }>()).token;
-  const csrfCookie = (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   const lines = Array.from({ length: IMPORT_LINES_MAX }, (_, n) =>
     JSON.stringify({
       name: `links/new-${String(n)}`,
@@ -196,8 +192,7 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
             ...owner,
             'content-type': 'application/json',
             origin: `https://${SYNTHETIC_BINDINGS['PUBLIC_HOST'] ?? ''}`,
-            'x-csrf-token': csrfToken,
-            cookie: csrfCookie,
+            'x-csrf-token': '1',
           },
           body: JSON.stringify({ content: lines, request_id: op() }),
         });

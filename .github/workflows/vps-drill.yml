@@ -2,8 +2,9 @@ name: Clean VPS drill
 
 # A fresh Ubuntu 24.04 runner stands in for a new VPS (tools/vps-bootstrap/drill/README.md): this commit's own images
 # and bootstrap bundle install it as root, restore Newsletter's database from synthetic off-site backups, back it up
-# again, check that the platform namespace's admission policy admits every workload and refuses crafted ones, and that
-# Flux's controllers run and may apply every release, and install a second time. Another runner installs the K3s version
+# again, check that the platform namespace's admission policy admits every workload and refuses crafted ones, that
+# Flux's controllers run and may apply every release, and that every other VPS service starts, runs its jobs and stops,
+# and install a second time. Another runner installs the K3s version
 # before the pinned one and lets K3s's own upgrade Job, as the platform's release carries it, move the host to the
 # pinned one. Every input is synthetic and nothing reaches production: no secret, no registry push, no tunnel. It runs
 # when the install path changes, weekly, and on demand; Home reports a failed run on main.
@@ -16,6 +17,10 @@ on:
       - MODULE.bazel
       - uv.lock
       - platform/**
+      # Every VPS service: its image runs in the drill's cluster.
+      - books-convert/**
+      - codex-gateway/**
+      - kv-store/**
       - newsletter/**
       - '!newsletter/docs/**'
       # Read at run time from the published branch, never part of the bundle.
@@ -24,6 +29,7 @@ on:
       - tools/bazel/python/bootstrap_bundle*
       - tools/cloud-config/**
       - tools/flux-release/**
+      - tools/service-kit/**
       - tools/vps-bootstrap/**
   schedule:
     - cron: '17 10 * * 3'
@@ -95,11 +101,20 @@ jobs:
           set -euo pipefail
           options=(--platforms=//tools/bazel/images:linux_amd64 "--embed_label=$GITHUB_SHA"
             "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository")
-          bazel build //newsletter:image //platform:image "${options[@]}"
-          newsletter=$(bazel cquery //newsletter:image "${options[@]}" --output=files)
-          platform=$(bazel cquery //platform:image "${options[@]}" --output=files)
+          # Every service Flux releases: a new one is in the drill from its first commit.
+          services=()
+          for release in platform/k3s/*/release.properties; do
+            services+=("$(basename "$(dirname "$release")")")
+          done
+          images=("${services[@]/#///}")
+          bazel build "${images[@]/%/:image}" "${options[@]}"
+          layouts=()
+          for service in "${services[@]}"; do
+            layout=$(bazel cquery "//$service:image" "${options[@]}" --output=files)
+            layouts+=(--layout "$service=$PWD/$layout")
+          done
           bazel run //tools/vps-bootstrap/drill:prepare_drill "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- \
-            --work "$RUNNER_TEMP/drill" --newsletter-layout "$PWD/$newsletter" --platform-layout "$PWD/$platform"
+            --work "$RUNNER_TEMP/drill" "${layouts[@]}"
       - name: Render the bootstrap bundle for these images
         run: |
           set -euo pipefail
@@ -112,7 +127,7 @@ jobs:
           bundle=$(bazel cquery //platform:bootstrap_bundle "${options[@]}" --output=files)
           cp -a "$bundle" "$RUNNER_TEMP/bundle"
       # The drill's last line lists each phase's seconds; the whole job must stay within its 90 minutes.
-      - name: Install, restore, back up, check admission and Flux, and install again as root
+      - name: Install, restore, back up, check admission and Flux, start every service, and install again as root
         run: >-
           sudo /usr/bin/python3 -E -s tools/vps-bootstrap/drill/clean_host.py --work "$RUNNER_TEMP/drill"
           --bundle "$RUNNER_TEMP/bundle"

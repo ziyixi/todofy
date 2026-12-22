@@ -1,9 +1,9 @@
 # Clean-host drill
 
 A fresh Ubuntu 24.04 GitHub runner stands in for a new VPS. The [Clean VPS drill](../../../.github/workflows/vps-drill.yml)
-workflow builds this commit's Newsletter and Platform images and the [bootstrap bundle](../README.md) for them, then runs
-the bundle's own installer on the runner, as on a new server. It runs when the install path changes (platform,
-Newsletter, the bundle, its installer or release tools), weekly, and on demand; Home reports a failed run on `main`.
+workflow builds this commit's image of every VPS service and the [bootstrap bundle](../README.md), then runs the bundle's
+own installer on the runner, as on a new server. It runs when the install path or a VPS service changes, weekly, and on
+demand; Home reports a failed run on `main`.
 A branch that only merged `main`'s changes to that path skips it, since `main`'s own run checks them.
 
 ## What it proves
@@ -25,16 +25,21 @@ A branch that only merged `main`'s changes to that path skips it, since `main`'s
    answer it names, a root Pod, a root init container, a root CronJob template, a missing `runAsGroup`, a privileged
    container, an unconfined AppArmor profile, a system-bus mount without the observer's profile, a writable libexec
    mount, an unlisted host port and a probe naming a host among the refused, each by its code. A root ephemeral
-   container is refused on a Pod that never runs. Nothing a case describes is created. No Pod of Codex gateway, KV
-   store (Deployment and CronJobs) or the services tunnel (scaled to none) runs: their templates get the server dry
-   run only. Last, this commit's policy with one allowlist changed applies over the installed one as a release
+   container is refused on a Pod that never runs. Nothing a case describes is created, and no Pod of the services
+   tunnel (scaled to none) runs: its template gets the server dry run only. Last, this commit's policy with one allowlist changed applies over the installed one as a release
    delivers it (server-side, under the release identity's field manager, with no forced conflicts) in a server dry
    run: the install created the policy and its binding under that manager.
 5. Flux ([flux_drill.py](flux_drill.py)): both controllers run, every release's source and `Kustomization` exists, and
    each release's manifests of this commit are accepted in a server dry run as the ServiceAccount Flux applies them
    with, in place of the installer's fields as its takeover does, so a kind its Role lacks or a Pod a policy refuses
    fails here. The drill's bundle suspends the releases: what they would fetch is production's.
-6. A second install changes nothing (`already_initialized`).
+6. Every service the bundle leaves out, one after the other ([services_drill.py](services_drill.py)): applied from its
+   generated manifest with this commit's image, it becomes ready, so its program runs with the variables Kubernetes
+   sets, the volumes and the Secrets of a real cluster; a Job from each of its CronJobs succeeds; and its Pod is gone
+   within a minute of being told to stop. A program that ends at its start fails the drill as
+   `SERVICE_ENDS_AT_ITS_START`. The services are the directories of `platform/k3s` with a `release.properties`, so a new
+   one is in from its first commit.
+7. A second install changes nothing (`already_initialized`).
 
 <a id="k3s-upgrade"></a>
 
@@ -64,7 +69,8 @@ Everything is synthetic and nothing reaches production:
 - [fake_storage.py](fake_storage.py) answers the backup job's and the restore's Storage routes over a local directory,
   with the key derived from the synthetic Fleet key, over HTTPS on the node address's port 443 (the backup code takes
   an https origin without a port) with a certificate from the run's CA. It listens on port 9443, and two NAT rules hand
-  it the node address's 443, because some hosted runners have a program of their own on that port.
+  it the node address's 443, because some hosted runners have a program of their own on that port. The KV store's key
+  opens a second namespace there, empty at first.
 - [fake_router.py](fake_router.py) answers the one Router call Newsletter makes before it starts (its startup check
   lists the Router's models and needs both of its own), over HTTPS on the node address with a certificate from a CA
   made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage would.

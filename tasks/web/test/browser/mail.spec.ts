@@ -1,13 +1,12 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { readTodofy, seedMail } from './planning-stub';
-import { readTask, csrfToken, jsonBody, type WireTask, type WireTaskList } from './seed';
+import { readTask, jsonBody, type WireTask, type WireTaskList } from './seed';
 
 const ORIGIN = 'http://127.0.0.1:8798';
 
 async function write(request: APIRequestContext, path: string, data: unknown) {
-  const token = await csrfToken(request);
   const response = await request.post(path, {
-    headers: { 'x-csrf-token': token, origin: ORIGIN },
+    headers: { 'x-csrf-token': '1', origin: ORIGIN },
     data,
   });
   expect(response.status()).toBe(200);

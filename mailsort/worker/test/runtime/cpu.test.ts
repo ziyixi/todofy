@@ -61,7 +61,7 @@ const RUNS = 7;
 const HANDLER = 'fetch handler';
 const OBJECT = 'MailsortState';
 const ALARM = `alarm pass: 3 history pages, ${String(DRAIN_MAX)} mails with 12000-character bodies, one Claude request`;
-const COLD_LABEL = "GET /api/csrf as the fetch handler's very first request";
+const COLD_LABEL = "an unknown /api path as the fetch handler's very first request";
 const BACKUP = 'the heaviest step of the daily backup of that store';
 const RESTORE = 'the heaviest step of its restore into the store emptied';
 const COPY = 'the heaviest step of its second copy';
@@ -227,22 +227,21 @@ async function seedReplay(h: Harness): Promise<void> {
 
 async function session({ h, meter: worker, object }: SortIsolate, index: number): Promise<Measurement[]> {
   const headers = { 'cf-access-jwt-assertion': token };
-  let csrf = new Response();
   const cold = await worker.measure(
     COLD_LABEL,
     async () => {
-      csrf = await h.fetch('/api/csrf', { headers });
+      const response = await h.fetch('/api/unknown', { headers });
+      await response.arrayBuffer();
+      if (response.status !== 404) throw new Error(`/api/unknown: ${String(response.status)}`);
     },
     1,
   );
-  const csrfToken = (await csrf.json<{ token: string }>()).token;
   if (index !== COLD_ISOLATES - 1) return [cold];
   const mutationHeaders = {
     ...headers,
     'content-type': 'application/json',
     origin: `https://${PUBLIC_HOST}`,
-    'x-csrf-token': csrfToken,
-    cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
+    'x-csrf-token': '1',
   };
   await seed(h);
 

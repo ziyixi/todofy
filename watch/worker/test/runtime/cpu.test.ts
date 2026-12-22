@@ -100,7 +100,7 @@ const ALARM_WORST = `alarm pass: pages of ${String(FETCH_MAX_BYTES / 1024 / 1024
 const ISSUER = SYNTHETIC_BINDINGS['ACCESS_ISSUER'] ?? '';
 const AUDIENCE = SYNTHETIC_BINDINGS['ACCESS_AUDIENCE'] ?? '';
 
-const COLD_LABEL = "GET /api/csrf as the fetch handler's very first request";
+const COLD_LABEL = "an unknown /api path as the fetch handler's very first request";
 
 let token = '';
 let issuerJwks: unknown;
@@ -198,24 +198,23 @@ type Pass = Awaited<ReturnType<Harness['step']>>;
  */
 async function session({ h, meter: worker, object }: WatchIsolate, index: number): Promise<Measurement[]> {
   const headers = { 'cf-access-jwt-assertion': token };
-  let csrf = new Response();
-  // The fetch handler's very first request (Access keys fetched, the RS256 key imported, the CSRF key derived).
+  // The fetch handler's very first request (Access keys fetched, the RS256 key imported).
   const cold = await worker.measure(
     COLD_LABEL,
     async () => {
-      csrf = await h.fetch('/api/csrf', { headers });
+      const response = await h.fetch('/api/unknown', { headers });
+      await response.arrayBuffer();
+      if (response.status !== 404) throw new Error(`/api/unknown: ${String(response.status)}`);
     },
     1,
   );
-  const csrfToken = (await csrf.json<{ token: string }>()).token;
   if (index !== COLD_ISOLATES - 1) return [cold];
 
   const mutationHeaders = {
     ...headers,
     'content-type': 'application/json',
     origin: `https://${PUBLIC_HOST}`,
-    'x-csrf-token': csrfToken,
-    cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
+    'x-csrf-token': '1',
   };
   setPages(h, 0);
   h.sites.html('https://huge.example.com/p', hugePage(-1));

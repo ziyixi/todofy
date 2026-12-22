@@ -186,7 +186,6 @@ export function ownerService<E extends OwnerServiceEnv>(options: OwnerServiceOpt
       },
       ...(options.owner === undefined ? {} : { owner: options.owner }),
       ...(options.csp === undefined ? {} : { csp: options.csp }),
-      csrfToken: false,
       api:
         'object' in api
           ? { prefix, maxBodyBytes, target: api.object, requestIdHeader: REQUEST_ID }

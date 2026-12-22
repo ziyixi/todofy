@@ -204,7 +204,7 @@ describe('auth.ts and http.ts', () => {
     expect(await checkCsrf(badMutation, env, true)).toBe('failed');
   });
 
-  it('routes /health, /api/csrf, /api/v1/*, /api/v2/*, /__dev/*, and static assets with private headers', async () => {
+  it('routes /health, /api/v1/*, /api/v2/*, /__dev/*, and static assets with private headers', async () => {
     expect(newRequestId()).toMatch(/^[0-9a-f]{16}$/);
     const env = fakeEnv();
 
@@ -216,23 +216,17 @@ describe('auth.ts and http.ts', () => {
     expect(healthPost.headers.get('allow')).toBe('GET, HEAD');
 
     // Unauthenticated / unconfigured Access
-    const unauth = await handleRequest(new Request('https://sort.example.com/api/csrf'), {
+    const unauth = await handleRequest(new Request('https://sort.example.com/api/v2/labels'), {
       ...env,
       DEV_AUTH_BYPASS: 'false',
     });
     expect(unauth.status).toBe(401);
-    const unconf = await handleRequest(new Request('https://sort.example.com/api/csrf'), {
+    const unconf = await handleRequest(new Request('https://sort.example.com/api/v2/labels'), {
       ...env,
       DEV_AUTH_BYPASS: 'false',
       ACCESS_ISSUER: '',
     });
     expect(unconf.status).toBe(503);
-
-    // /api/csrf GET and POST (405)
-    const csrfGet = await handleRequest(new Request('http://127.0.0.1/api/csrf'), env);
-    expect(await csrfGet.json()).toEqual({ token: '1' });
-    const csrfPost = await handleRequest(new Request('http://127.0.0.1/api/csrf', { method: 'POST' }), env);
-    expect(csrfPost.status).toBe(405);
 
     // The retired mailsort.ui.v1 paths -> 404
     const v1 = await handleRequest(new Request('http://127.0.0.1/api/v1/labels'), env);

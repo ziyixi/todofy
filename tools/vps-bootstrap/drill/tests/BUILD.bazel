@@ -38,6 +38,23 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "test_services_drill",
+    srcs = ["test_services_drill.py"],
+    data = ["//platform:manifests"],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_services_drill"],
+    visibility = ["//tools/vps-bootstrap:__subpackages__"],
+    deps = [
+        "//platform/checks:admission",
+        "//tools/vps-bootstrap/drill",
+    ],
+)
+
 source_audit_files(
     patterns = ["**"],
 )
