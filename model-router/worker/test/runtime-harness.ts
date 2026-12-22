@@ -9,6 +9,7 @@ import { createHttpClient, type HttpCall } from '@ziyixi/proto/http-client';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { workerBundler } from '../../../tools/worker-test/worker-test.mts';
+import { parseBudget } from '../src/budget.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const origin = 'http://127.0.0.1';
@@ -18,6 +19,21 @@ export function present<T>(value: T | null | undefined): T {
   return value;
 }
 export const machineToken = 'synthetic-newsletter-model-token';
+
+/** The synthetic budget every harness runs under: it reaches the Worker as a settings row, like the owner's. */
+const declaredBudget = {
+  total_usd: 120,
+  providers: { anthropic: 100, openai: 60, gemini: 5 },
+  callers: {
+    newsletter: { cap_usd: 15, inflight: 24, per_call_usd: 0.25 },
+    'private-jobs': { cap_usd: 60, inflight: 2, per_call_usd: 0.5, yield_anthropic_usd: 80 },
+    'private-app': { cap_usd: 8, inflight: 2, per_call_usd: 1 },
+    todofy: { cap_usd: 5, inflight: 4, per_call_usd: 0.1 },
+    mailsort: { cap_usd: 5, inflight: 4, per_call_usd: 0.05 },
+    console: { cap_usd: 2, inflight: 2, per_call_usd: 0.5 },
+  },
+};
+export const testBudget = parseBudget(declaredBudget);
 
 /** Synthetic model names, an output schema and a cost seeder that the runtime tests share. */
 export const generatePath = '/api/model/v1/generations:generate';
@@ -601,6 +617,7 @@ export async function startHarness({
       .filter(Boolean))
       await db.prepare(statement).run();
   }
+  await db.prepare("UPDATE settings SET body = ? WHERE name = 'budget'").bind(JSON.stringify(declaredBudget)).run();
   async function send(call: HttpCall) {
     return mf.dispatchFetch(origin + call.url, {
       method: call.httpMethod,

@@ -161,6 +161,7 @@ final class PlanningModel {
     @discardableResult
     func move(_ taskId: String, from source: String, to destination: String, before: String = "") async -> Bool {
         if source == destination, before == taskId { return true }
+        guard CatalogDrag.isTask(taskId) else { return true }
         let key = "move:\(taskId):\(source):\(destination):\(before)"
         let requestId = requests[key] ?? TasksConnection.requestId()
         requests[key] = requestId

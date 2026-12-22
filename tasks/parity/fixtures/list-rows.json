@@ -1,0 +1,43 @@
+{
+  "about": "What a row leaves out because its list already says it, when a Completed row was done, what a search with only completed matches offers, what the filter editor says about a query, and the order a dropped project, section or task takes among its siblings (web task-rows.ts and task-order.ts, Mac TasksKit ListRows and SiblingOrder). A row names its project except on that project's own page (Inbox's rows on Inbox), and its date except on Today when it is due today; a time of day always shows. With no list the row names both.",
+  "zone": "America/Los_Angeles",
+  "today": "2030-01-02",
+  "rows": [
+    { "page": "project", "id": "p1", "project_id": "p1", "due": "2030-01-02", "project": false, "date": true },
+    { "page": "project", "id": "p1", "project_id": "p2", "due": "2030-01-02", "project": true, "date": true },
+    { "page": "inbox", "id": "", "project_id": "inbox", "due": "", "project": false, "date": true },
+    { "page": "today", "id": "", "project_id": "inbox", "due": "2030-01-02", "project": true, "date": false },
+    { "page": "today", "id": "", "project_id": "p1", "due": "2030-01-01", "project": true, "date": true },
+    { "page": "upcoming", "id": "", "project_id": "p1", "due": "2030-01-02", "project": true, "date": true },
+    { "page": "", "id": "", "project_id": "inbox", "due": "2030-01-02", "project": true, "date": true }
+  ],
+  "completed": [
+    { "time": "2030-01-02T17:05:00Z", "day": "2030-01-02", "clock": "09:05", "expect": "Today 09:05" },
+    { "time": "2030-01-01T07:30:00Z", "day": "2029-12-31", "clock": "23:30", "expect": "Dec 31, 2029 23:30" }
+  ],
+  "matches": [
+    { "count": 1, "expect": "1 completed match" },
+    { "count": 3, "expect": "3 completed matches" }
+  ],
+  "filterExamples": "For example: today & p1, #Work & no date, 7 days & !@waiting.",
+  "filterMatches": [
+    { "count": 0, "more": false, "expect": "0 open tasks match" },
+    { "count": 1, "more": false, "expect": "1 open task matches" },
+    { "count": 100, "more": true, "expect": "100+ open tasks match" }
+  ],
+  "siblings": [
+    { "id": "a", "order": 1 },
+    { "id": "b", "order": 2 },
+    { "id": "c", "order": 4 }
+  ],
+  "drops": [
+    { "moving": "a", "target": "b", "after": true, "order": 3 },
+    { "moving": "c", "target": "b", "after": false, "order": 1.5 },
+    { "moving": "c", "target": "a", "after": false, "order": 0 },
+    { "moving": "a", "target": "c", "after": true, "order": 5 },
+    { "moving": "b", "target": "c", "after": false, "order": 2.5, "stays": true },
+    { "moving": "b", "target": "a", "after": true, "order": 2.5, "stays": true },
+    { "moving": "b", "target": "b", "after": true, "stays": true },
+    { "moving": "a", "target": "missing", "after": false }
+  ]
+}

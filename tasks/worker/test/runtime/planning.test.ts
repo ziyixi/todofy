@@ -158,6 +158,42 @@ test('0012 clears the stage of every Quick task and leaves the others, with a ne
   );
 });
 
+test('0013 numbers live siblings in the order they show, each change with a new revision', () => {
+  const directory = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations/');
+  const files = readdirSync(directory)
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
+  const db = new DatabaseSync(':memory:');
+  for (const file of files.filter((name) => name < '0013')) db.exec(readFileSync(`${directory}${file}`, 'utf8'));
+  const project = db.prepare(
+    'INSERT INTO projects(id,title,parent_id,sort_order,revision,created_at,updated_at,deleted_at) VALUES(?,?,?,?,4,1,2,?)',
+  );
+  project.run('b-new', 'Synthetic new', '', 0, null);
+  project.run('a-new', 'Synthetic newer', '', 0, null);
+  project.run('imported', 'Synthetic imported', '', 7.5, null);
+  project.run('child', 'Synthetic child', 'imported', 1, null);
+  project.run('deleted', 'Synthetic deleted', '', 0, 5);
+  const section = db.prepare(
+    'INSERT INTO sections(id,title,project_id,sort_order,revision,created_at,updated_at) VALUES(?,?,?,?,4,1,2)',
+  );
+  section.run('second', 'Synthetic second', 'imported', 3);
+  section.run('first', 'Synthetic first', 'imported', 0);
+  section.run('other', 'Synthetic other', 'child', 0);
+  db.exec(readFileSync(`${directory}0013_catalog_order.sql`, 'utf8'));
+  expect(db.prepare('SELECT id,sort_order,revision FROM projects ORDER BY id').all()).toEqual([
+    { id: 'a-new', sort_order: 1, revision: 5 },
+    { id: 'b-new', sort_order: 2, revision: 5 },
+    { id: 'child', sort_order: 1, revision: 4 },
+    { id: 'deleted', sort_order: 0, revision: 4 },
+    { id: 'imported', sort_order: 3, revision: 5 },
+  ]);
+  expect(db.prepare('SELECT id,sort_order FROM sections ORDER BY id').all()).toEqual([
+    { id: 'first', sort_order: 1 },
+    { id: 'other', sort_order: 1 },
+    { id: 'second', sort_order: 2 },
+  ]);
+});
+
 test('planning fields are written by mask under the etag, replay exactly and refuse a stale etag', async () => {
   const task = await make({ title: 'Synthetic planned outcome', deadline: '2099-01-10' });
   expect(task).toMatchObject({ stage: 'none', area: 'unassigned', board_stage: 'none', missing_lead: true });
