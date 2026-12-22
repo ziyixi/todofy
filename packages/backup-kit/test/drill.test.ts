@@ -326,8 +326,12 @@ it('names the backup the newest passed drill proved, which a failed drill after 
   const later = NOW + DRILL_INTERVAL_MS;
   await drillTick(kv, scratch, later);
   record = await drillTick(kv, scratch, later + DRILL_POLL_MS);
-  expect(record.last?.code).toBe('storage_error');
+  expect(record).toMatchObject({ last: { code: 'storage_error' }, last_passed_at: NOW + DRILL_POLL_MS });
   expect(provenBackup(record)).toBe(PREFIX);
+  // The failure is reported until a drill passes, also while the next one runs.
+  record = await drillTick(kv, scratch, later + DRILL_POLL_MS + DRILL_RETRY_MS);
+  expect(record.running).not.toBeNull();
+  expect(drillOps(record, later + 2 * DAY, severity).signals.map(({ code }) => code)).toEqual(['restore_drill_failed']);
   expect(drillRecord(kv)?.passed_backup).toBe(PREFIX);
 
   // A record from before passed_backup was kept: its last drill, when that passed.
