@@ -3365,7 +3365,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(callers, {"ci.yml": [], "deploy.yml": ["observer-access", "services-tunnel-secret"]})
 
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
-        # Dispatch, plus one schedule, twice a month, that runs restore-check only (asserted with the operate job below).
+        # Dispatch, plus a twice-monthly schedule that runs restore-check only (asserted with the operate job below).
         self.assertEqual(set(operations["on"]), {"workflow_dispatch", "schedule"})
         self.assertEqual(operations["on"]["schedule"], [{"cron": "41 9 3,18 * *"}])
         self.assertIn(
