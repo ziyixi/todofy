@@ -167,6 +167,8 @@ const en = {
   previousDay: 'Previous day',
   nextDay: 'Next day',
   noStepsDay: 'No steps planned for this day.',
+  dueToday: 'Due today',
+  doToday: 'Do today',
   loadFailed: "Couldn't load these days.",
   loadingDays: 'Loading…',
 };
@@ -331,6 +333,8 @@ const zh: typeof en = {
   previousDay: '前一天',
   nextDay: '后一天',
   noStepsDay: '这一天没有安排步骤。',
+  dueToday: '今天到期',
+  doToday: '今天做',
   loadFailed: '读取失败。',
   loadingDays: '正在读取…',
 };

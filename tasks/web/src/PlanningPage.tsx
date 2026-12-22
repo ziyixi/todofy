@@ -3,6 +3,7 @@ import { PlanningApp, createPlanningActions, type PlusActions, type PlusSnapshot
 import '@ziyixi/planning-ui/styles.css';
 import { api, send } from './api';
 import type { CompletedTask } from './useTaskActions';
+import type { TodayTask } from './task-today';
 import { usePlanView } from './usePlanView';
 import { GoalPicker } from './components/GoalPicker';
 
@@ -26,6 +27,7 @@ export default function PlanningPage({
   onOpenTask,
   onSettings,
   onCompleteTask,
+  onPlanToday,
 }: {
   page: 'plan' | 'focus';
   /** Another page shows: only the Focus mini timer, if open, stays, with what keeps it current. */
@@ -40,8 +42,10 @@ export default function PlanningPage({
   focusDay?: string;
   onOpenTask: (id: string) => void;
   onSettings: () => void;
-  /** Completes in Tasks, which settles `focusDay`'s Focus queue in the same write. */
+  /** Completes in Tasks, which settles `focusDay`'s Focus queue in the same write; the notice offers Undo. */
   onCompleteTask: (task: CompletedTask, requestId: string, focusDay?: string) => Promise<string | undefined>;
+  /** Puts a task, or its next step, into today's Focus; the notice offers Undo. */
+  onPlanToday: (task: TodayTask) => Promise<string | undefined>;
 }) {
   const actions = useMemo<PlusActions>(() => {
     // Tasks' own planning, Focus and weekly review API, on this origin.
@@ -50,11 +54,16 @@ export default function PlanningPage({
     return {
       ...actions,
       async completeTask(task, requestId, focusDay) {
+        const { id, etag, due: dueDate, dueDatetime = '', dueTimezone = '', deadline, leadDays } = task;
         const error = await onCompleteTask(
-          { id: task.id, name: `tasks/${task.id}`, etag: task.etag },
+          { id, name: `tasks/${id}`, etag, dueDate, dueDatetime, dueTimezone, deadline, leadDays },
           requestId,
           focusDay,
         );
+        if (error) throw new Error(error);
+      },
+      async planToday({ id, etag, kind = 'task', planningFlags = [] }, openChildren) {
+        const error = await onPlanToday({ id, name: `tasks/${id}`, etag, kind, planningFlags, openChildren });
         if (error) throw new Error(error);
       },
       // Answers the duration Tasks saved and the task's new etag, which Plan and Focus merge
@@ -72,7 +81,7 @@ export default function PlanningPage({
         };
       },
     };
-  }, [onCompleteTask]);
+  }, [onCompleteTask, onPlanToday]);
   const [snapshot, setSnapshot] = useState<PlusSnapshot>();
   const [planView, updatePlanView] = usePlanView();
   const [idlePause, setIdlePause] = useState(readIdlePause);
