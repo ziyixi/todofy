@@ -33,4 +33,4 @@ Revert this change and the private one, apply the Access path again, set a new t
 signing key and install its public part. The old key is gone. A channel is worth that only with an operation a CronJob
 or a restart cannot do.
 
-What is left is in `handoff/vps-operations-leftovers.md`.
+What it left behind is gone too: [the last steps](2026-12-22-vps-operations-leftovers.md).
