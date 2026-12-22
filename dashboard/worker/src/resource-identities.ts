@@ -3,7 +3,7 @@
 export const OWNER_ZONE = "ziyixi.science";
 export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {
   "fleet-state": "a3d3d60939e54b49951af9586232c50e",
-  "home-db": "11111111-1111-4111-8111-111111111111",
+  "home-db": "943403a8-a9be-48ac-9c10-e0f3e93789fc",
   "home-state": "acddddf88d624194a68af430fd1a90ff",
   "links-backup": "17bc24e2ecee44f5887d3a82ba9578d5",
   "links-db": "2f8c5331-06ce-4347-8c0a-90fe51c82260",
