@@ -127,12 +127,11 @@ message RecallMemoriesResponse {
 
 // Input of SaveMemory. A field that is left out stays as it was.
 message SaveMemoryRequest {
-  // Its short English name, such as `sister-birthday` (memory.proto Memory.name, without `memories/`). An existing one is
-  // changed, a new one is added.
+  // Its short English name, such as `sister-birthday`. An existing one is changed, a new one is added.
   string memory_id = 1 [(google.api.field_behavior) = REQUIRED];
   // The thing itself in one line, not what it is about.
   optional string summary = 2 [(google.api.field_behavior) = OPTIONAL];
-  // One of the topics the list shows; a new short one only when none fits.
+  // One the list shows; a new short one only when none fits.
   optional string topic = 3 [(google.api.field_behavior) = OPTIONAL];
   // What it is.
   optional Memory.Kind kind = 4 [(google.api.field_behavior) = OPTIONAL];
@@ -140,7 +139,7 @@ message SaveMemoryRequest {
   optional string detail = 5 [(google.api.field_behavior) = OPTIONAL];
   // Words for the occasions it matters on, in Chinese and English.
   repeated string cues = 6 [(google.api.field_behavior) = OPTIONAL];
-  // The owner's own words. Leave it out when you infer it.
+  // The owner's own words; leave it out when you infer it.
   optional string quote = 7 [(google.api.field_behavior) = OPTIONAL];
   // When the owner said it, YYYY-MM-DD, if not today.
   optional string first_day = 8 [(google.api.field_behavior) = OPTIONAL];
@@ -150,7 +149,7 @@ message SaveMemoryRequest {
   optional bool retired = 10 [(google.api.field_behavior) = OPTIONAL];
   // Save it beside the similar memory the last answer showed.
   bool separate = 11 [(google.api.field_behavior) = OPTIONAL];
-  // The daily newsletter follows it too; only when the owner says so.
+  // The daily newsletter follows it too, when the owner says so.
   optional bool newsletter = 12 [(google.api.field_behavior) = OPTIONAL];
   // Reminder keys (`todo.tasks.…`) it silences in the newsletter.
   repeated string mutes = 13 [(google.api.field_behavior) = OPTIONAL];

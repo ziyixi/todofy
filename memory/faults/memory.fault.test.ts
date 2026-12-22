@@ -6,6 +6,7 @@ import {
   expect,
   expectCall,
   fail,
+  reply,
   serviceTest,
   waitFor,
   type RunningService,
@@ -67,5 +68,9 @@ serviceTest('refuses a change that does not come from its own page', async ({ st
 });
 
 backupFaults({ fill: remember });
-loginFaults('https://memory.ziyixi.science/api/v1/memories');
-statusFaults('memory', []);
+loginFaults('https://memory.ziyixi.science/', ({ binding }) => {
+  expectCall(binding('SHELL')).willRepeatedly(reply([]));
+});
+statusFaults('memory', [], ({ binding }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+});

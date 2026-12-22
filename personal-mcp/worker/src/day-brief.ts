@@ -25,6 +25,7 @@ import { ownerDay } from './newsletter-context.ts';
 import type { NewsletterNotesStore } from './newsletter-notes.ts';
 import type { RunReport, RunReportStore } from './run-reports.ts';
 import type { ActionNoticeStore, StoredActionNotice, WeeklyCycle, WeeklyReport } from './private-actions.ts';
+import { withMemory } from './run-memory.ts';
 import { type AssistantRecordStores, runStarted } from './schedule-tools.ts';
 import { answer } from './source-tools.ts';
 import { createTasksClient, type TaskToolEnv } from './tasks.ts';
@@ -456,7 +457,7 @@ export function registerDayBrief(
           ...(runs.length ? { run_reports: runs } : {}),
           ...(openInbox ? { inbox: openInbox } : {}),
           ...(texts.length ? { task_texts_changed: texts } : {}),
-          ...(schedule ? { schedule } : {}),
+          ...(schedule ? { schedule: await withMemory(env, schedule, assistantOf(ctx)) } : {}),
           unavailable: SOURCES.filter((source) => unavailable.includes(source)),
         };
       }),

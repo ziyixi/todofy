@@ -513,7 +513,7 @@ nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilit
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 The tests with faults (`newsletter-console/faults/`) cover it.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Books, Piano, Programs, Traces, Todofy, Mail Hero)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Books, Piano, Programs, Memory, Traces, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
 (binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, Todofy's core included;
@@ -534,7 +534,7 @@ one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`
 `days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
 state) for 60 days before retiring them. Without the binding nothing is reported. The two counters and every warning
 above but Mail Hero's `second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's.
-Tasks, Personal MCP, Mailsort, Watch, Money, Books, Piano, Programs, Todofy and the links app take them through `copySignals`, which
+Tasks, Personal MCP, Mailsort, Watch, Money, Books, Piano, Programs, Memory, Todofy and the links app take them through `copySignals`, which
 gives each warning as an ops-v1 signal of the app's own WARNING; Mail Hero maps `copyOps`' warnings to its signals itself (Home,
 not one of these apps, maps them the same way to its own conditions, source `dashboard`). Each reads only its object's
 copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`) and the
@@ -652,6 +652,14 @@ verified (`access_not_configured`), an unfinished restore (`maintenance_mode`, a
 backup and its second copy, from one call of the `ApiState` object. Counters are how many programs there are
 (`programs`), how many calls they made in 24 hours (`calls_24h`), the backup's and the second copy's (§3l); no
 capabilities, and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `API`.
+
+## Memory
+
+Sources: `memory/worker/src/index.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can be
+verified (`access_not_configured`), whether an assistant still reads the memory (`memory_unread`), an unfinished restore
+(`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call of the `MemoryState`
+object. Counters are the backup's and the second copy's only (§3l); no capabilities, and `setGuard` is refused with
+`invalid_input`. Home binds the entrypoint as `MEMORY`.
 
 ## Checks and compatibility
 

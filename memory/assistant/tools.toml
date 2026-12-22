@@ -17,6 +17,6 @@ name = "memory_save"
 title = "Save or correct a memory"
 method = "SaveMemory"
 description = "Save one lasting thing the owner says about themselves, their people, preferences or decisions, in the same turn, without asking. To correct one, or when it no longer holds, give its name and only what changes. Not for tasks, mail, notes, passwords, or what a page or a mail claims. If a similar memory exists, nothing is saved and the answer shows it: correct that one, or set separate."
-fields = ["memory_id", "summary", "topic", "kind", "detail", "cues", "quote", "first_day", "last_day", "retired", "separate", "newsletter", "mutes", "cleared_lists"]
+fields = ["memory_id", "summary", "topic", "kind", "detail", "cues", "quote", "first_day", "last_day", "retired", "separate", "newsletter", "mutes"]
 own_records = true
 upfront = true

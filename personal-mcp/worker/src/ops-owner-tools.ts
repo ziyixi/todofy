@@ -11,6 +11,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import { assistantOf } from './assistants.ts';
 import { DATA, dispatch, OWNER_WRITE, READ, requestOf, SERVED } from './ops-tools.ts';
+import { withMemory } from './run-memory.ts';
 import { type AssistantRecordStores, runStarted } from './schedule-tools.ts';
 import { answer } from './source-tools.ts';
 
@@ -55,7 +56,8 @@ export function registerOpsOwnerTools(server: McpServer, env: OpsOwnerToolEnv, r
       answer('OPS', async () => {
         const brief = await dispatch(home, 'readBrief', input);
         const schedule = input.mode === 'full' ? runStarted(records, 'ops_brief', Date.now(), assistantOf(ctx)) : null;
-        return schedule === null ? brief : { ...brief, schedule };
+        if (schedule === null) return brief;
+        return { ...brief, schedule: await withMemory(env, schedule, assistantOf(ctx)) };
       }),
   );
 

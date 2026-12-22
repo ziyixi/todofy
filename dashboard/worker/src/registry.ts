@@ -653,6 +653,15 @@ const RESOURCES: readonly ResourceDef[] = [
     todo: FIRST_DEPLOY_TODO,
   },
   {
+    id: 'memory-state',
+    kind: 'do',
+    name: 'MemoryState',
+    entry: 'memory',
+    script: 'memory',
+    match: RESOURCE_IDENTITIES['memory-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
+  },
+  {
     id: 'personal-mcp-subscriptions',
     kind: 'do',
     name: 'SubscriptionStore',
@@ -795,6 +804,8 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'piano-backups', kind: 'r2', name: '练琴乐谱与备份', entry: 'piano', match: 'piano-backups' },
   // ApiState's own daily backups (api/wrangler.toml BACKUPS), created by "Infra apply" before api bound it.
   { id: 'api-backups', kind: 'r2', name: '程序入口备份', entry: 'api', match: 'api-backups' },
+  // MemoryState's own daily backups (memory/wrangler.toml BACKUPS), created by "Infra apply" before memory bound it.
+  { id: 'memory-backups', kind: 'r2', name: '记忆备份', entry: 'memory', match: 'memory-backups' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },
 ];
