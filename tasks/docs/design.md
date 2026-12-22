@@ -66,6 +66,25 @@ The sidebar places Search and Add task first, followed by Tasks (Inbox, Today, U
 state in browser storage. Labels & filters, Completed tasks and archived-project browsing occupy the footer.
 Existing project routes, menus, task counts and drag targets retain their contracts.
 
+New projects, sections, labels and filters go after their siblings, and so does a project or section that moves to
+another parent or project (the Worker gives a place to a save that names none; `migrations/0013_catalog_order.sql`
+numbered the existing ones once, in the order they showed). A project drags by its row in the sidebar among the projects
+under the same parent, and a section by its heading among its project's sections; a line shows where it lands, and one
+`sort_order` write with Undo moves it. On the web Space on the link or heading picks it up for the arrow keys. A finger
+does not drag them: it scrolls the sidebar and opens the menu.
+
+A list seen before shows its last rows at once while it is read again: the first page of the last 20 lists stays in
+memory, never on disk, and a write changes a task in all of them. A return to a list makes the one read it always made.
+Each list keeps its own sort order in browser storage (the Mac's defaults), across lists and reloads.
+
+Search takes words in any order: each must be in the title, the description, the project's name or a label's, and tasks
+that hold every word themselves come before those found by their project or label. A search that finds no open task says how many completed ones match, and a click
+shows them for that search only. The filter editor lists example queries and counts what a query finds (its first page,
+"100+" beyond it) a moment after the typing stops.
+
+A row leaves out what its page already says: its project on that project's page, and "Today" on Today, where a time still
+shows. Completed tasks start their metadata with when they were done (`parity/fixtures/list-rows.json`).
+
 Main lists also expose collapsed child branches; a branch the owner opens stays open, in every view and after a
 reload, until it is collapsed (the newest 100 in browser storage). Expansion reads the existing parent query in bounded
 pages; the same row actions work for children. Today/search children already present in the root result

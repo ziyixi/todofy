@@ -11,3 +11,15 @@ export type TaskRowDrop = {
 };
 export type TaskDrop =
   TaskRowDrop | { kind: 'category'; target: TaskDropTarget } | { kind: 'day'; date: string } | { kind: 'detach' };
+
+/** A project or a section dragged to another place among its siblings: the same parent's projects, one project's sections. */
+export interface CatalogDrag {
+  kind: 'project' | 'section';
+  item: { id: string; name: string; etag: string; title: string; sortOrder: number };
+  siblings: readonly CatalogDrag['item'][];
+}
+/** The sibling the dragged project or section goes before or after. */
+export interface CatalogDrop {
+  target: CatalogDrag['item'];
+  after: boolean;
+}

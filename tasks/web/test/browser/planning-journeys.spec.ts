@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { dragPlanHandle as drag } from './drag';
 import {
   addDays,
@@ -187,30 +187,48 @@ test('the keyboard moves a Committed card along its row, Escape puts it back, an
     committed
       .locator('.review-draggable [data-outcome-id]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-outcome-id')));
+  const lifted = page.locator('[data-dnd-overlay][data-dnd-dragging]');
+  const slot = (id: string) =>
+    page.locator('.review-draggable').filter({ has: page.locator(`[data-outcome-id="${id}"]`) });
   const handle = committed.getByRole('button', {
     name: /^Move outcome: Synthetic weekly outcome/u,
   });
   await expect.poll(order).toEqual(['parent', 'launch', 'audit']);
+  // dnd-kit takes a key once the one before is done: the card is up and drawn over its place, or down again.
+  const up = (place: Locator) =>
+    expect
+      .poll(async () => {
+        const [card, over] = await Promise.all([lifted.boundingBox(), place.boundingBox()]);
+        return !!card && !!over && Math.abs(card.x - over.x) < 8 && Math.abs(card.y - over.y) < 8;
+      })
+      .toBe(true);
+  const down = () => expect(page.locator('.review-board .is-dragging')).toHaveCount(0);
   // Picked up, moved and put back with Escape: nothing changes, and focus stays.
   await handle.focus();
   await page.keyboard.press('Space');
   await expect(committed.locator('.is-dragging')).toHaveCount(1);
+  await up(slot('parent'));
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-dnd-overlay][data-dnd-dragging]')).toHaveCount(0);
+  await expect(lifted).toHaveCount(0);
+  await down();
   await expect(handle).toBeFocused();
   expect(await order()).toEqual(['parent', 'launch', 'audit']);
   expect(writes(state)).toEqual([]);
   // The cards sit side by side: Right two, Left one, dropped after the launch card.
   await page.keyboard.press('Space');
   await expect(committed.locator('.is-dragging')).toHaveCount(1);
+  await up(slot('parent'));
   const after = committed.locator('.is-insert-after [data-outcome-id]');
   await page.keyboard.press('ArrowRight');
   await expect(after).toHaveAttribute('data-outcome-id', 'launch');
+  await up(slot('launch'));
   await page.keyboard.press('ArrowRight');
   await expect(after).toHaveAttribute('data-outcome-id', 'audit');
+  await up(slot('audit'));
   await page.keyboard.press('ArrowLeft');
   await expect(after).toHaveAttribute('data-outcome-id', 'launch');
+  await up(slot('launch'));
   await page.keyboard.press('Space');
   await expect.poll(order).toEqual(['launch', 'parent', 'audit']);
   await expect(page.locator('[aria-busy=true]')).toHaveCount(0);
@@ -218,14 +236,19 @@ test('the keyboard moves a Committed card along its row, Escape puts it back, an
   expect(sent(state, '/api/tasks/v1/tasks:reorder').map((write) => write.body.lane_order)).toEqual([
     { lane: 'committed', task_ids: ['launch', 'parent', 'audit'] },
   ]);
-  await expect(page.locator('[data-dnd-overlay][data-dnd-dragging]')).toHaveCount(0);
+  await expect(lifted).toHaveCount(0);
+  await down();
   // Committed is the row under Week, so Down takes a Week card there: its stage.
   await page
     .getByRole('region', { name: 'Week', exact: true })
     .getByRole('button', { name: 'Move outcome: Synthetic week candidate' })
     .focus();
   await page.keyboard.press('Space');
+  await up(slot('candidate'));
   await page.keyboard.press('ArrowDown');
+  await expect
+    .poll(async () => (await lifted.boundingBox())!.y - (await committed.boundingBox())!.y)
+    .toBeGreaterThan(0);
   await page.keyboard.press('Space');
   await expect(committed.locator('[data-outcome-id="candidate"]')).toBeVisible();
   await expect

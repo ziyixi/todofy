@@ -1,16 +1,18 @@
 // The Focus mini timer's window: Document Picture-in-Picture (Chrome 116+), which floats above other windows,
-// closes with its opener and cannot be navigated. TypeScript's DOM library does not declare it yet.
+// closes with its opener and cannot be navigated.
 import css from './mini-timer.css?inline';
 import { words } from './i18n';
 import type { Language } from './model';
 
+// TypeScript 7.1 declares it, but the 6.0 API that lint reads does not; drop this with the catalog's 6.0 alias.
 declare global {
   interface DocumentPictureInPicture extends EventTarget {
     /** Opens the page's one window, closing an earlier one; needs a user gesture. */
     requestWindow(options?: { width?: number; height?: number }): Promise<Window>;
   }
   interface Window {
-    documentPictureInPicture?: DocumentPictureInPicture;
+    /** Absent outside Chrome: ask canOpenMiniWindow() first. */
+    readonly documentPictureInPicture: DocumentPictureInPicture;
   }
 }
 
@@ -49,7 +51,7 @@ export function canOpenMiniWindow(): boolean {
 export async function openMiniWindow(source: Element, language: Language): Promise<MiniWindow | undefined> {
   let pip: Window;
   try {
-    pip = await window.documentPictureInPicture!.requestWindow({
+    pip = await window.documentPictureInPicture.requestWindow({
       width: 320,
       height: 120,
     });

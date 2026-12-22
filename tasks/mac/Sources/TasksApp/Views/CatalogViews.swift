@@ -54,8 +54,10 @@ struct CatalogEditorPanel: View {
                     KitFormField(label: "Query") {
                         KitTextField(prompt: "@waiting & !@blocked", text: $draft.query, axis: .vertical, lines: 2...4)
                     }
-                    Text("Use labels (@), projects (#), priority, dates and &, |, !. Commas separate groups.")
+                    Text("Use labels (@), projects (#), priority, dates and &, |, !. Commas separate groups.\n\(ListRows.filterExamples)")
                         .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    let query = draft.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !query.isEmpty { FilterMatches(query: query) }
                 }
                 if request.kind != .section { KitCheckbox(isOn: $draft.favorite, label: "Add to favorites", fontSize: 12) }
             }
@@ -118,6 +120,33 @@ struct CatalogEditorPanel: View {
             }
             busy = false
         }
+    }
+}
+
+// feature: catalog.filter-preview
+// ui: catalog/editor.matches
+/// How many open tasks the query has now, or what is wrong with it, a moment after the typing stops.
+private struct FilterMatches: View {
+    @Environment(AppModel.self) private var model
+    let query: String
+    @State private var answer = (query: "", text: "")
+
+    var body: some View {
+        Text(answer.query == query ? answer.text : "…")
+            .font(.system(size: 11)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            .task(id: query) {
+                try? await Task.sleep(for: .seconds(0.4))
+                guard !Task.isCancelled else { return }
+                let text: String
+                do {
+                    let found = try await model.api.listTasks(.with { $0.view = "filter"; $0.query = query; $0.pageSize = 100 })
+                    text = ListRows.filterMatches(found.tasks.count, more: !found.nextPageToken.isEmpty)
+                } catch {
+                    text = describeError(error)
+                }
+                guard !Task.isCancelled else { return }
+                answer = (query: query, text: text)
+            }
     }
 }
 

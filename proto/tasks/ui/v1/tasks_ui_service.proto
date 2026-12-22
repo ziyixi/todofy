@@ -594,7 +594,8 @@ message ListTasksRequest {
   string project_id = 2 [(google.api.field_behavior) = OPTIONAL];
   // Direct children of this task, taking precedence over view.
   string parent_id = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Search text or an explicit filter expression.
+  // An explicit filter expression, or search text: every word must be in the title, the description, the project's name
+  // or a label's, in any order. Tasks with all words in their own text come first.
   string query = 4 [(google.api.field_behavior) = OPTIONAL];
   // Label ID for label view.
   string label_id = 5 [(google.api.field_behavior) = OPTIONAL];
@@ -617,12 +618,16 @@ message ListTasksRequest {
   // Optional Key Result ID; selects directly linked Tasks/Subtasks. Read their Steps through the parent query.
   string key_result_id = 14 [(google.api.field_behavior) = OPTIONAL];
 }
+// (-- api-linter: core::0132::response-unknown-fields=disabled
+//     aip.dev/not-precedent: the count tells an empty search page what else to offer, without a second request. --)
 // One task page, in sort_order then ID order.
 message ListTasksResponse {
   // Tasks in this page.
   repeated Task tasks = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Empty at the end.
   string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // For a search of open tasks that finds none: how many completed tasks match. Otherwise 0.
+  int32 completed_match_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 // Get a task.
 message GetTaskRequest {

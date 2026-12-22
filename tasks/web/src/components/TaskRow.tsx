@@ -10,12 +10,15 @@ import { ConfirmCard } from './ConfirmCard';
 import { TaskQuickEdit } from './TaskQuickEdit';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { useRowSwipe } from '../useRowSwipe';
+import { namesProject, type RowPlace } from '../task-rows';
 import { TaskMenuChooser, TaskMenuItems, type TaskMenuActions, type TaskMenuProperty } from './TaskMenu';
 
 export interface TaskRowProps {
   task: Task;
   catalog: Catalog;
   today: string;
+  /** The page the row is listed on. */
+  place?: RowPlace;
   parentTitle?: string;
   busyIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
@@ -157,21 +160,33 @@ function CompleteToggle({
   );
 }
 
-/** Where the task lives: its parent's title, then its project (or Inbox) with the project's colour. */
-function RowContext({ task, catalog, parentTitle }: Pick<TaskRowProps, 'task' | 'catalog' | 'parentTitle'>) {
+/**
+ * Where the task lives: its parent's title, then its project (or Inbox) with the project's colour, which its own page
+ * leaves out.
+ */
+function RowContext({
+  task,
+  catalog,
+  place,
+  parentTitle,
+}: Pick<TaskRowProps, 'task' | 'catalog' | 'place' | 'parentTitle'>) {
   const project = catalog.projects.find((item) => item.id === task.projectId);
+  const named = namesProject(task.projectId, place);
+  if (!named && !parentTitle) return null;
   return (
     <span className="task-context">
       {parentTitle && (
         <span title={`Parent: ${parentTitle}`}>
           <span className="task-context-name">{parentTitle}</span>
-          <ChevronRight size={11} />
+          {named && <ChevronRight size={11} />}
         </span>
       )}
-      <span title={project?.title || 'Inbox'}>
-        <span className="task-context-name">{project?.title || 'Inbox'}</span>
-        <span className="project-dot" style={{ background: project?.color || '#9a9a92' }} />
-      </span>
+      {named && (
+        <span title={project?.title || 'Inbox'}>
+          <span className="task-context-name">{project?.title || 'Inbox'}</span>
+          <span className="project-dot" style={{ background: project?.color || '#9a9a92' }} />
+        </span>
+      )}
     </span>
   );
 }
@@ -323,12 +338,13 @@ function TaskOpenButton({
   task,
   catalog,
   today,
+  place,
   nested,
   selecting,
   opener,
   onSelect,
   onOpen,
-}: Pick<TaskRowProps, 'task' | 'catalog' | 'today' | 'onSelect' | 'onOpen'> & {
+}: Pick<TaskRowProps, 'task' | 'catalog' | 'today' | 'place' | 'onSelect' | 'onOpen'> & {
   nested: boolean;
   selecting: boolean;
   opener: RefObject<HTMLButtonElement | null>;
@@ -345,7 +361,7 @@ function TaskOpenButton({
     >
       <span className="task-title">{task.title}</span>
       {task.descriptionPreview && !nested && <span className="task-description">{task.descriptionPreview}</span>}
-      <TaskMetadata task={task} catalog={catalog} today={today} />
+      <TaskMetadata task={task} catalog={catalog} today={today} place={place} />
     </button>
   );
 }
@@ -470,6 +486,7 @@ export function TaskRow({
   task,
   catalog,
   today,
+  place,
   parentTitle,
   busyIds,
   selected,
@@ -536,13 +553,14 @@ export function TaskRow({
         task={task}
         catalog={catalog}
         today={today}
+        place={place}
         nested={nested}
         selecting={selecting}
         opener={opener}
         onSelect={onSelect}
         onOpen={onOpen}
       />
-      {!nested && <RowContext task={task} catalog={catalog} parentTitle={parentTitle} />}
+      {!nested && <RowContext task={task} catalog={catalog} place={place} parentTitle={parentTitle} />}
       <RowMenus
         task={task}
         catalog={catalog}
