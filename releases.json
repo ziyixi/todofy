@@ -21,13 +21,13 @@
     },
     "books-convert": {
       "images": {
-        "books-convert": "sha256:c52cce6785bc27bc2766e52ca1dde337087056ba5dc49657ea62101825692780"
+        "books-convert": "sha256:c540a65810e168dc98ff3ff996f753ac8c25c402d84cbbc78ace6f874ce033be"
       },
       "kind": "vps",
-      "release": "releases/fb7aedf0-dd3a-449d-9436-0469c89750c3",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180622251",
-      "source": "8a48c1ea28275e350ea07ca616178634323e699b",
-      "verified_at": "2026-12-22T22:12:24Z"
+      "release": "releases/ae7e0883-7f83-49cc-a601-e5a62b8eb1e4",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51186590706",
+      "source": "b0a0454939b25eb499673c048cedbab3f8f4c369",
+      "verified_at": "2026-12-22T22:31:40Z"
     },
     "codex-gateway": {
       "images": {
@@ -59,13 +59,13 @@
     },
     "kv-store": {
       "images": {
-        "kv-store": "sha256:9e940564964c970c0627225e90827da64ccbd10cd580a148f8db72dda4e2d143"
+        "kv-store": "sha256:71b75cee0c16971f024ad3b4809f00a138548880dd62ea9e8f031815fb15e9f5"
       },
       "kind": "vps",
-      "release": "releases/7d265529-c5a8-4a1f-95d5-1dea5479aeff",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180622251",
-      "source": "8a48c1ea28275e350ea07ca616178634323e699b",
-      "verified_at": "2026-12-22T22:07:51Z"
+      "release": "releases/2bc2cb54-8196-43bb-9dd8-2bc2770af33f",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51186590706",
+      "source": "aa171775eea08eae6f91edafff7096451509fb2e",
+      "verified_at": "2026-12-22T22:31:44Z"
     },
     "links": {
       "kind": "worker",
@@ -201,6 +201,12 @@
       "released_source": "8a48c1ea28275e350ea07ca616178634323e699b",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51180622071",
       "source": "8a48c1ea28275e350ea07ca616178634323e699b",
+      "unverified": {
+        "created_at": "2026-12-22T22:28:40Z",
+        "run_id": 51186590516,
+        "source": "b0a0454939b25eb499673c048cedbab3f8f4c369",
+        "state": "in_progress"
+      },
       "verified_at": "2026-12-22T22:30:56Z"
     },
     "recall": {
