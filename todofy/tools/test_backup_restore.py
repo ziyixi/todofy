@@ -6,7 +6,9 @@ tests/runtime/test_backup.py.
 """
 
 import json
+import shlex
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -498,3 +500,48 @@ def test_download_leaves_an_older_backups_tasks_section_to_tasks(source, tmp_pat
     assert not (out / PARTS / PREFIX / "tasks").exists()
     write_sql(out, out / "restore.sql", legacy_text=True)
     assert "INSERT INTO tasks" not in (out / "restore.sql").read_text()
+
+
+@pytest.mark.parametrize("key", ["../outside.gz", PREFIX + "../../../outside.gz", "/outside.gz"])
+def test_a_part_key_never_leaves_the_download_directory(source, tmp_path, key):
+    """The keys come from the manifest: one that points elsewhere is refused before anything is fetched or read."""
+    backup_of(source, tmp_path)
+    manifest = json.loads((tmp_path / MANIFEST).read_text())
+    manifest["tables"][0]["parts"] = [{"key": key, "rows": 1, "bytes": 1, "sha256": "0" * 64}]
+    (tmp_path / MANIFEST).write_text(json.dumps(manifest))
+    bucket = BucketWrangler({PREFIX + MANIFEST: (tmp_path / MANIFEST).read_bytes(), key: b"outside"})
+    with pytest.raises(RestoreError, match="a part key leaves the download directory"):
+        backup_restore.download(bucket, "bucket", PREFIX, tmp_path / "in" / "restore", legacy_text=True)
+    assert [path.name for path in (tmp_path / "in").rglob("*") if path.is_file()] == [MANIFEST]
+    with pytest.raises(RestoreError, match="a part key leaves the download directory"):
+        load_tables(tmp_path, legacy_text=True)
+
+
+def stub_wrangler(tmp_path: Path, body: str) -> backup_restore.Wrangler:
+    """The real Wrangler over a command that runs ``body``."""
+    script = tmp_path / "wrangler.py"
+    script.write_text(f"import json, sys\n{body}\n")
+    return backup_restore.Wrangler(shlex.join([sys.executable, str(script)]), ["--local"])
+
+
+def test_a_failed_wrangler_stops_the_restore_with_its_own_error(tmp_path):
+    wrangler = stub_wrangler(tmp_path, "sys.exit('no such database')")
+    with pytest.raises(RestoreError, match=r"wrangler d1 execute failed: no such database"):
+        wrangler.query("DB", "SELECT 1")
+    with pytest.raises(RestoreError, match=r"wrangler r2 object failed: no such database"):
+        wrangler.get("bucket", "key", tmp_path / "part")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"error": "x"}, [], [{"success": True, "results": []}] * 2, [{"success": False}], [{}]],
+)
+def test_an_answer_that_is_not_one_successful_result_is_refused(tmp_path, answer):
+    wrangler = stub_wrangler(tmp_path, f"print({json.dumps(answer)!r})")
+    with pytest.raises(RestoreError, match="unexpected result shape"):
+        wrangler.query("DB", "SELECT 1")
+
+
+def test_one_successful_result_is_its_rows(tmp_path):
+    answer = [{"success": True, "results": [{"n": 1}]}]
+    assert stub_wrangler(tmp_path, f"print({json.dumps(answer)!r})").query("DB", "SELECT 1") == [{"n": 1}]
