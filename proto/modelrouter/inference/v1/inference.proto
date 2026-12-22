@@ -292,8 +292,6 @@ message BatchEntry {
 }
 
 // Standalone generations to run together through the provider's batch API.
-// (-- api-linter: core::0133::request-id-field=disabled
-//     aip.dev/not-precedent: The Router names each batch; a retried submission is a new batch. --)
 // (-- api-linter: core::0133::request-parent-required=disabled
 //     aip.dev/not-precedent: Batches belong to the calling application and have no parent resource. --)
 // (-- api-linter: core::0133::request-resource-field=disabled
@@ -305,6 +303,11 @@ message CreateBatchRequest {
   // (-- api-linter: core::0133::request-unknown-fields=disabled
   //     aip.dev/not-precedent: The entries are the batch's whole input. --)
   repeated BatchEntry entries = 1 [(google.api.field_behavior) = REQUIRED];
+  // A UUID the caller keeps before it submits; the batch is then batches/{batch_id}. A caller that got no answer reads
+  // that name: BATCH_NOT_FOUND, once the submission's two minutes are over, means there is none. Submitting it again
+  // answers the same batch and pays once. Without an ID the Router makes up a name, and stops the batch of a caller
+  // that left before it heard it.
+  string batch_id = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // One entry's final result.
@@ -320,7 +323,7 @@ message BatchResult {
 // (-- api-linter: core::0123::resource-annotation=disabled
 //     aip.dev/not-precedent: A batch is a short-lived handle on the provider's batch; only its request record persists. --)
 message Batch {
-  // Server-generated batches/{UUID}.
+  // batches/{UUID}, with the submission's batch_id when it had one.
   string name = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The entries' model.
   string model = 2 [(google.api.field_behavior) = OUTPUT_ONLY];

@@ -134,10 +134,25 @@ function batchEntries(
   return { model, route, provider: batchProvider(route), reservation, entries };
 }
 
+/** The batch a submission's batch_id already names, or null: a repeated submission answers it and pays nothing. */
+async function submittedBefore(
+  id: string,
+  app: string,
+  { model, entries }: { model: string; entries: readonly BatchEntry[] },
+  store: Store,
+): Promise<Batch | null> {
+  const row = await registered(id, store);
+  if (row === null) return null;
+  if (row.app !== app || row.model !== model || row.entryCount !== entries.length)
+    throw new RpcError(Code.ALREADY_EXISTS, 'BATCH_EXISTS', 'Another batch has this ID.');
+  return runningBatch(id, row);
+}
+
 /**
  * Private batch: checks the entries and that their reservation fits under the provider limit and the caller's own
  * stops (beginGeneration's, with the reservation added), submits them as one provider batch, and registers it: the
  * mapping and a running request row whose estimate is the reservation, so later calls count it until it is settled.
+ * A batch_id names the batch, so a submission whose answer was lost can be read, or repeated without a second batch.
  */
 export async function createBatch(
   req: CreateBatchRequest,
@@ -147,10 +162,13 @@ export async function createBatch(
   hooks: SpendHooks,
 ): Promise<Batch> {
   const { model, route, provider, reservation, entries } = batchEntries(req, app);
+  const named = req.batchId !== '';
+  const id = named ? resourceId(`batches/${req.batchId}`, 'batches') : crypto.randomUUID();
+  const before = named ? await submittedBefore(id, app, { model, entries }, store) : null;
+  if (before !== null) return before;
   const started = Date.now();
   const monthSuffix = new Date(started).toISOString().slice(0, 7);
   const providerLabel = provider === 'openai' ? 'OpenAI' : 'Anthropic';
-  const id = crypto.randomUUID();
   const record = running({ name: `requests/${id}`, model, app, provider: route.provider, started, batch: true });
   // Later calls count the reservation from its admission until it is recorded, so two batches cannot both fit the same
   // room. It lapses after the submission and, for one that could not be registered, its cancellation.
@@ -185,6 +203,7 @@ export async function createBatch(
       reservation,
       monthSuffix,
       id,
+      named,
       record,
     });
   });
@@ -205,6 +224,8 @@ interface AdmittedBatch {
   reservation: number;
   monthSuffix: string;
   id: string;
+  /** The caller chose the ID, so it can collect the batch without its answer. */
+  named: boolean;
   record: Pick<Begun, 'value' | 'trace'>;
 }
 
@@ -215,18 +236,19 @@ async function cancelProviderBatch(context: ProviderContext, provider: BatchProv
 
 /**
  * Submits an admitted batch as one provider batch, registers its running row and records its reservation. When the
- * caller left meanwhile it never learns the name to collect the batch with, so the batch is stopped and its row keeps
- * the reservation as an estimate, interrupted.
+ * caller left meanwhile without having named the batch, it never learns the name to collect it with, so the batch is
+ * stopped and its row keeps the reservation as an estimate, interrupted.
  */
 async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
-  const { entries, app, env, store, hooks, model, route, provider, reservation, monthSuffix, id, record } = admitted;
+  const { entries, app, env, store, hooks, model, route, provider, reservation, monthSuffix, id, named, record } =
+    admitted;
   if (hooks.gone()) throw callerGone();
   const ctx = batchCallContext(env, app, route);
   const submitted =
     provider === 'openai' ? await submitOpenAIEntries(entries, ctx) : await submitClaudeEntries(entries, ctx);
   if ('error' in submitted) throw batchCallRefused(submitted.error);
   const usage = create(UsageSchema, { billingKind: 'api', estimatedCostMicrousd: reservation });
-  const left = hooks.gone();
+  const left = hooks.gone() && !named;
   const state = left ? 'interrupted' : record.trace.state;
   const trace = { ...record.trace, state, generation: { ...record.value, usage } };
   // Its hold outlasts the submission, so no later request has booked the reservation yet.
@@ -234,7 +256,7 @@ async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
   try {
     await store.startBatch(trace, submitted.batchId, entries.length);
   } catch {
-    // A batch nobody can collect would only cost: stop it.
+    // A batch nobody can collect would only cost: stop it. So does the second of two submissions under one ID.
     await cancelProviderBatch(batchCallContext(env, app, route), provider, submitted.batchId);
     throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
   }
@@ -243,15 +265,23 @@ async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
   return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: entries.length, usage });
 }
 
-/** The caller's own private batch, or BATCH_NOT_FOUND. */
-export async function ownBatch(name: string, app: string, store: Store): Promise<{ id: string; row: BatchRow }> {
-  const id = resourceId(name, 'batches');
-  let row: BatchRow | null;
+async function registered(id: string, store: Store): Promise<BatchRow | null> {
   try {
-    row = await store.batch(id);
+    return await store.batch(id);
   } catch {
     throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be read.');
   }
+}
+
+function runningBatch(id: string, { model, entryCount, costMicrousd }: BatchRow): Batch {
+  const usage = { billingKind: 'api', estimatedCostMicrousd: costMicrousd };
+  return create(BatchSchema, { name: `batches/${id}`, model, entryCount, done: false, usage });
+}
+
+/** The caller's own private batch, or BATCH_NOT_FOUND. */
+export async function ownBatch(name: string, app: string, store: Store): Promise<{ id: string; row: BatchRow }> {
+  const id = resourceId(name, 'batches');
+  const row = await registered(id, store);
   if (!row || row.app !== app) throw new RpcError(Code.NOT_FOUND, 'BATCH_NOT_FOUND', 'Batch is unavailable.');
   return { id, row };
 }
@@ -346,13 +376,7 @@ export async function readBatch(name: string, app: string, env: Env, store: Stor
       ? await readOpenAIEntries(ctx, row.providerBatch)
       : await readClaudeEntries(ctx, row.providerBatch);
   if ('error' in read) throw batchCallRefused(read.error);
-  const batch = { name, model: row.model, entryCount: row.entryCount };
-  if ('running' in read)
-    return create(BatchSchema, {
-      ...batch,
-      done: false,
-      usage: { billingKind: 'api', estimatedCostMicrousd: row.costMicrousd },
-    });
+  if ('running' in read) return runningBatch(id, row);
   const total = read.results.map(({ result }) => result.usage).reduce(addUsage, zeroUsage());
   const usage =
     total.estimatedCostMicrousd === undefined
@@ -376,7 +400,9 @@ export async function readBatch(name: string, app: string, env: Env, store: Stor
     }
   }
   return create(BatchSchema, {
-    ...batch,
+    name,
+    model: row.model,
+    entryCount: row.entryCount,
     done: true,
     results: read.results.map(({ id: entry, result }) =>
       create(BatchResultSchema, {
