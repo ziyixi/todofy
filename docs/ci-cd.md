@@ -907,7 +907,7 @@ deploy reads. Observed state is the orphan branch `deploy-state`, which only
 each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the commit
 the private lane last settled for the private application, `main`'s newest CI and any newer CI still running,
 reconcile, Infra apply and Infra auto apply results, and each variable's live value (a SHA-256 for keys). Home's 发布
-tab shows the two sides together, read-only ([Home design §4.4](../dashboard/docs/design.md#44-releases)). A record that changes nothing commits nothing, so the branch's history is the history of what
+tab shows the two sides together, read-only ([Home design §4.4](../dashboard/docs/design.md#44-production-ledger-for-发布)). A record that changes nothing commits nothing, so the branch's history is the history of what
 ran. The record goes through the Git Data API with the run's own token, which starts no workflow; `main` is never
 written by a bot, since its protection needs a green `CI gate` for every commit.
 

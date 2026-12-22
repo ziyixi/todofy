@@ -219,7 +219,7 @@ run's gate and the merged-commit check still refuse a guarded file. An approval 
 the scope under a top-level directory of the last fresh read or a private entry's directory, so a scope that names no
 code (an entry's id, say) stays with the owner; without a fresh read that is not judged.
 
-### 4.4 Releases
+### 4.4 Production ledger for 发布
 
 The Deploy state workflow records what production runs on the repository's `deploy-state` branch
 ([CI/CD](../../docs/ci-cd.md#desired-and-observed-state), `tools/deploy-state`): `checks.json` (main's newest decided
