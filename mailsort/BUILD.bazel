@@ -12,12 +12,6 @@ worker_app(
 )
 
 js_library(
-    name = "test_config",
-    srcs = ["wrangler.test.toml"],
-    visibility = ["//mailsort:__subpackages__"],
-)
-
-js_library(
     name = "backup_doc",
     srcs = ["docs/backup.md"],
     visibility = ["//mailsort:__subpackages__"],
