@@ -11,9 +11,19 @@ py_library(
     data = ["//config:github-variables.toml"],
     imports = ["."],
     deps = [
+        ":history",
         "//tools/cloud-release:api",
         "//tools/cloud-release:deployments",
     ],
+)
+
+# The releases of the last two weeks (history.json), which state.py records.
+py_library(
+    name = "history",
+    srcs = ["history.py"],
+    data = ["history-seed.json"],
+    imports = ["."],
+    deps = ["//tools/cloud-release:api"],
 )
 
 # What production should run (desired.json): .github/workflows/deploy.yml runs desired.py the same way, with

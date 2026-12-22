@@ -32,6 +32,7 @@ copied_source_files(
         "daily-run.test.ts",
         "failed-jobs.test.ts",
         "host-converge.test.ts",
+        "job-runs.test.ts",
         "metrics.test.ts",
         "report.test.ts",
         "state-http.test.ts",
@@ -76,6 +77,23 @@ proto_vitest_test(
         "//fleet/worker/src:host-converge",
         "//fleet/worker/src:metrics",
         "//fleet/worker/src:report",
+        "//proto/fleet/telemetry/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "job_runs_test",
+    config = "//fleet/worker:test_config",
+    data = [
+        "//fleet/worker:node_modules/vitest",
+        "//fleet/worker:package_json",
+    ],
+    project = "fleet/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":job-runs.test.ts"],
+    deps = [
+        "//fleet/worker/src:job-runs",
         "//proto/fleet/telemetry/v1:ts",
     ],
 )

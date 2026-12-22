@@ -9,8 +9,13 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { ReleaseHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/release_history_pb';
+import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
+import { SystemOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/system_overview_pb';
+import type { SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
-import { d1Reads, NOW, startFlows, type FlowHarness } from './flows.ts';
+import { expectWire } from '../wire-conformance.ts';
+import { d1Reads, NOW, PATHS, startFlows, type FlowHarness } from './flows.ts';
 import { agentPolicyBindings, fixture } from './harness.ts';
 import { CHANGES_PATHS, CHANGES_RETENTION_MS, commitsUrl } from '../../src/infra-changes.ts';
 import {
@@ -332,6 +337,50 @@ describe('GitHub Actions on main', () => {
       configured: true,
       entries: { '': { paths: ['mail-hero'], failures: 0 } },
     });
+  });
+
+  it('answers the two weeks of releases and of states from the branch and the ticks', async () => {
+    h = await startFlows({
+      queueProbe: true,
+      bindings: {
+        CANARY_UTC_HOUR: '23',
+        GITHUB_REPOSITORY: REPOSITORY,
+        GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
+      },
+    });
+    const git = `https://api.github.com/repos/${REPOSITORY}/git`;
+    const commit = (source: string, live: string) => ({ source: source.repeat(40), units: { links: live } });
+    const serve = (blob: string, commits: unknown[]) => {
+      h?.routes.set(`${git}/trees/deploy-state`, () =>
+        Response.json({ tree: [{ path: 'history.json', type: 'blob', sha: blob.repeat(40) }] }),
+      );
+      h?.routes.set(`${git}/blobs/${blob.repeat(40)}`, () => Response.json({ format: 'release-history-v1', commits }));
+    };
+    serve('a', [commit('1', '2026-09-28T10:00:00Z'), commit('2', '2026-09-27T10:00:00Z')]);
+    await h.tick('2026-09-29T10:00:00Z');
+    const sources = async () => {
+      const answer = await h?.fetch(PATHS.releaseHistory);
+      const history = expectWire(ReleaseHistorySchema, (await answer?.text()) ?? '');
+      return (JSON.parse(history) as ReleaseHistory).commits.map((each) => each.source[0]);
+    };
+    // Opening the page reads what the tick has not: the file, once for both questions at a time.
+    expect(await Promise.all([sources(), sources()])).toEqual([
+      ['1', '2'],
+      ['1', '2'],
+    ]);
+    expect(h.outboundLog.filter((sent) => sent.includes('/git/blobs/'))).toHaveLength(1);
+    // A later file replaces the days it changed and drops those it no longer has.
+    serve('b', [commit('3', '2026-09-28T11:00:00Z')]);
+    await h.tick(new Date(NOW + 30 * 60_000).toISOString());
+    await h.tick(new Date(NOW + 60 * 60_000).toISOString());
+    expect(await sources()).toEqual(['3']);
+
+    const answer = await h.fetch(PATHS.systemOverview);
+    const overview = JSON.parse(expectWire(SystemOverviewSchema, await answer.text())) as SystemOverview;
+    expect(overview.entries.length).toBeGreaterThan(5);
+    expect(overview.stops.map((stop) => stop.id)).toContain('receive');
+    // Another name is not this singleton.
+    expect((await h.fetch(`${PATHS.systemOverview}s`)).status).toBe(404);
   });
 
   it('reads the CI and infrastructure merges one watched path a tick, keeps them for the brief, and reports no item', async () => {

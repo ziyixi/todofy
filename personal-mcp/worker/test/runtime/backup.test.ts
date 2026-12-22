@@ -173,7 +173,7 @@ async function backupJob(rt: Runtime, object: string, now: number): Promise<Step
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await start();
-  expect(SCHEMA_VERSION).toBe(9);
+  expect(SCHEMA_VERSION).toBe(11);
   // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals.
   expect(await rt.call('fresh', 'tables')).toEqual([
     [
@@ -193,6 +193,15 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
         'updated_at',
         'resolved_at',
       ],
+    ],
+    ['agreement_reviews', ['rowid', 'reviewed_at', 'compared', 'added', 'changed']],
+    [
+      'agreement_versions',
+      ['rowid', 'key', 'version', 'text', 'quote', 'decided_on', 'recorded_at', 'ended_at', 'source'],
+    ],
+    [
+      'agreements',
+      ['rowid', 'key', 'title', 'subject', 'kind', 'expires_on', 'audiences', 'mutes', 'retired_at', 'updated_at'],
     ],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
     ['newsletter_editions', ['rowid', 'issue_date', 'title', 'items_json', 'sent_at', 'received_at']],
@@ -239,6 +248,44 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
       ['rowid', 'source', 'report_id', 'cycle', 'title', 'summary', 'alerts_json', 'published_at', 'updated_at'],
     ],
     ['run_reports', ['rowid', 'run', 'day', 'summary', 'reported_at']],
+    [
+      'scheduled_runs',
+      [
+        'rowid',
+        'task',
+        'due_at',
+        'late_at',
+        'valid_until',
+        'starts',
+        'made_up',
+        'started_at',
+        'finished_at',
+        'outcome',
+        'code',
+        'offered_at',
+      ],
+    ],
+    [
+      'scheduled_tasks',
+      [
+        'rowid',
+        'task',
+        'trigger_id',
+        'channel',
+        'name',
+        'cron',
+        'zone',
+        'enabled',
+        'make_up',
+        'grace_minutes',
+        'valid_minutes',
+        'evidence',
+        'watched_since',
+        'settled_to',
+        'seen_at',
+        'assistant',
+      ],
+    ],
     ['step_batches', ['rowid', 'request_id', 'input_hash', 'identities']],
     ['test_events', ['rowid', 'id']],
     [

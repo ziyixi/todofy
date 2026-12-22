@@ -118,7 +118,6 @@ jobs:
           options=("--embed_label=$GITHUB_SHA"
             "--define=TODOFY_NEWSLETTER_IMAGE=$(jq -r .newsletter.reference "$images")"
             "--define=TODOFY_PLATFORM_IMAGE=$(jq -r .platform.reference "$images")"
-            "--define=TODOFY_CODEX_GATEWAY_IMAGE="
             "--define=TODOFY_BUNDLE_SEQUENCE=100"
             "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository")
           bazel build //platform:bootstrap_bundle "${options[@]}"

@@ -75,12 +75,14 @@ class MissingBinding extends Error {}
 /**
  * Runs one RPC call with a timeout and maps every outcome to a value (§5.1). `codes`: the rejections the method has
  * beyond the contract's ErrorCode (ops.catalog.v1's getOpRun: `not_found`), kept as they are; any other is unavailable.
+ * `maxChars`: the most the answer's JSON may hold (default: the contract's bound).
  */
 export async function callOps<T, E extends string = never>(
   invoke: () => PromiseLike<unknown>,
   guard: Conformer<T>,
   timeoutMs: number = OPS_TIMEOUT_MS,
   codes: readonly E[] = [],
+  maxChars: number = OPS_MAX_JSON_CHARS,
 ): Promise<OpsCall<T, E>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -97,7 +99,7 @@ export async function callOps<T, E extends string = never>(
     } catch {
       return { ok: false, code: 'invalid_output' };
     }
-    const conformed = size > OPS_MAX_JSON_CHARS ? null : guard(value);
+    const conformed = size > maxChars ? null : guard(value);
     return conformed === null ? { ok: false, code: 'invalid_output' } : { ok: true, value: conformed };
   } catch (error) {
     if (error instanceof MissingBinding) return { ok: false, code: 'not_configured' };

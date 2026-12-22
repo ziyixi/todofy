@@ -17,6 +17,7 @@ import { Code } from '@ziyixi/proto/rpc-status';
 import { failure } from './errors.ts';
 import type { Scan } from './scan.ts';
 import type { Store } from './store.ts';
+import { DAY_MS, utcDay } from './usage.ts';
 
 /** 500 GB (decimal), the owner's backup budget: the highest limit this release accepts. */
 export const MAX_QUOTA_BYTES = 500 * 10 ** 9;
@@ -27,6 +28,8 @@ export const SHOWN_NAMESPACES = 64;
 /** The scan scan.ts keeps per namespace: a scan that met this many may have left others out of its totals. */
 const SCAN_NAMESPACES = 64;
 const LIMIT_KEY = 'quota_limit';
+/** Days of `namespace_days` kept. */
+export const DAYS_KEPT = 365;
 /** The scan whose start reset the written-since-scan counts: {id, reconciled}. */
 const SCAN_KEY = 'quota_scan';
 /**
@@ -50,6 +53,9 @@ export interface NamespaceRow extends Record<string, SqlStorageValue> {
   cleanup: number;
 }
 
+/** A namespace's bytes when the UTC day's first requests came. */
+export type NamespaceDay = { readonly day: string; readonly namespace: string; readonly bytes: number };
+
 export interface QuotaFacts {
   readonly limit: number;
   readonly used: number;
@@ -69,6 +75,7 @@ export function quotaState(used: number, limit: number): QuotaState {
 export class Quota {
   private readonly sql: SqlStorage;
   private readonly store: Pick<Store, 'get' | 'set'>;
+  private keptDay = '';
 
   constructor(sql: SqlStorage, store: Pick<Store, 'get' | 'set'>) {
     this.sql = sql;
@@ -85,6 +92,34 @@ export class Quota {
     ) {
       sql.exec('ALTER TABLE namespaces ADD COLUMN cleanup INTEGER NOT NULL DEFAULT 0');
     }
+    sql.exec(`CREATE TABLE IF NOT EXISTS namespace_days (
+      day TEXT NOT NULL, namespace TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (day, namespace)
+    ) WITHOUT ROWID`);
+  }
+
+  /**
+   * Every namespace's bytes at the first call of a UTC day (its opening total: later calls of that day keep it), and the
+   * days past DAYS_KEPT dropped. In memory the last day kept makes the other calls free.
+   */
+  keepDay(now: number): void {
+    const day = utcDay(now);
+    if (day === this.keptDay) return;
+    this.sql.exec(
+      'INSERT OR IGNORE INTO namespace_days(day, namespace, bytes) SELECT ?, namespace, bytes FROM namespaces',
+      day,
+    );
+    this.sql.exec('DELETE FROM namespace_days WHERE day < ?', utcDay(now - DAYS_KEPT * DAY_MS));
+    this.keptDay = day;
+  }
+
+  /** The kept days since `first`, by day and namespace. */
+  days(first: string): NamespaceDay[] {
+    return this.sql
+      .exec<NamespaceDay>(
+        'SELECT day, namespace, bytes FROM namespace_days WHERE day >= ? ORDER BY day, namespace',
+        first,
+      )
+      .toArray();
   }
 
   /** The owner's limit, MAX_QUOTA_BYTES until one is set. */

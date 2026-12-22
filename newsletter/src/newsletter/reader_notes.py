@@ -9,7 +9,8 @@ which Todofy's hooks host relays with the private digest's Basic credential
   only as a reader preference, never above safety, sourcing or the budget.
 - ``PUT /api/newsletter/editions/{issue_date}``: after a delivery the provider
   accepted, the edition's title and each section's heading with its first
-  sentence, so the assistant can read today's topics aloud.
+  sentence, so the assistant can read today's topics aloud, and the keys of
+  the reminders it showed (reminders.py), so it does not say them again.
 
 Both are best effort: a failure is logged as a finite code and never fails a
 run or a send. Nothing is retried; the next run reads the feedback again and
@@ -47,8 +48,10 @@ class ReaderNotes(Protocol):
         """Return the active feedback, or [] when it cannot be read."""
         ...
 
-    async def share(self, edition: types.EditionRecord) -> None:
-        """Share a delivered edition's headlines; never raise."""
+    async def share(
+        self, edition: types.EditionRecord, reminders: list[str]
+    ) -> None:
+        """Share a delivered edition's headlines and keys; never raise."""
         ...
 
 
@@ -59,7 +62,9 @@ class DisabledReaderNotes:
         """Return no feedback."""
         return []
 
-    async def share(self, edition: types.EditionRecord) -> None:
+    async def share(
+        self, edition: types.EditionRecord, reminders: list[str]
+    ) -> None:
         """Share nothing."""
         return
 
@@ -203,7 +208,9 @@ class TodofyReaderNotes:
             _LOGGER.warning("reader_feedback_invalid")
             return []
 
-    async def share(self, edition: types.EditionRecord) -> None:
+    async def share(
+        self, edition: types.EditionRecord, reminders: list[str]
+    ) -> None:
         """Share an accepted edition's headlines; log a code on failure."""
         sent_at = (
             datetime.datetime.now(datetime.UTC)
@@ -213,6 +220,8 @@ class TodofyReaderNotes:
         payload = headlines(edition, sent_at)
         if payload is None:
             return
+        if reminders:
+            payload["reminders"] = reminders
         try:
             async with asyncio.timeout(self._timeout), self._client() as client:
                 response = await client.put(

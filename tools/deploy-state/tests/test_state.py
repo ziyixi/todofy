@@ -317,6 +317,7 @@ class Releases(unittest.TestCase):
             },
         )
         self.assertEqual(found["private_workflows"], {wf_a: {"conclusion": "success", "at": "2026-12-14T08:00:00Z"}})
+        self.assertEqual(found["released_source"], B)
 
     def test_units_are_the_manifests_release_units_and_the_vps_receipts(self):
         with tempfile.TemporaryDirectory() as directory:

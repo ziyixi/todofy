@@ -61,6 +61,7 @@ package dashboard.ui.v1;
 
 import "common/backup/v1/backup.proto";
 import "common/wire/v1/wire.proto";
+import "dashboard/ui/v1/assistant_view.proto";
 import "dashboard/ui/v1/attention.proto";
 import "dashboard/ui/v1/canary.proto";
 import "dashboard/ui/v1/cloudflare_view.proto";
@@ -69,7 +70,9 @@ import "dashboard/ui/v1/guard.proto";
 import "dashboard/ui/v1/home_view.proto";
 import "dashboard/ui/v1/ops_view.proto";
 import "dashboard/ui/v1/registry.proto";
+import "dashboard/ui/v1/release_history.proto";
 import "dashboard/ui/v1/releases_view.proto";
+import "dashboard/ui/v1/system_overview.proto";
 import "dashboard/ui/v1/usage.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
@@ -239,7 +242,7 @@ option (google.api.resource_definition) = {
 
 // The owner's operations dashboard: the four views, the registry they are drawn from, the guard override, the
 // manual canary, the public key of its VPS operations signing key, the owner's passkeys, the incident inbox's pages,
-// the usage history and the overview of every backup Home can see. HomeState's own backup is common.backup.v1's
+// the usage history, the overview of every backup Home can see and the assistant's records. HomeState's own backup is common.backup.v1's
 // BackupService, which the same Worker serves beside this service under the same prefix (proto/README.md).
 // (-- api-linter: core::0121::resource-must-support-get=disabled
 //     aip.dev/not-precedent: the guard and the canary are shown inside the views that need them (GuardView,
@@ -602,6 +605,37 @@ service DashboardUiService {
     option (google.api.http) = {get: "/api/v1/{name=releasesView}"};
     option (google.api.method_signature) = "name";
   }
+
+  // The releases of the last two weeks (AIP-131, a singleton; dashboard/docs/design.md "Releases"), from the
+  // deploy-state branch as Home last read it. It calls nothing.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetReleaseHistory(GetReleaseHistoryRequest) returns (ReleaseHistory) {
+    option (google.api.http) = {get: "/api/v1/{name=releaseHistory}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // The state of the whole system over two weeks and what went through it (AIP-131, a singleton;
+  // dashboard/docs/design.md "The overview"), from what the tick stored. It calls nothing.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetSystemOverview(GetSystemOverviewRequest) returns (SystemOverview) {
+    option (google.api.http) = {get: "/api/v1/{name=systemOverview}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // The assistant's scheduled tasks and their runs (AIP-131, a singleton; dashboard/docs/design.md "The assistant's
+  // records"), read from Personal MCP on each request; UNAVAILABLE when it does not answer. HomeState is not asked.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetSchedulesView(GetSchedulesViewRequest) returns (SchedulesView) {
+    option (google.api.http) = {get: "/api/v1/{name=schedulesView}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // The owner's agreements with their versions (AIP-131, a singleton), read like GetSchedulesView.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetAgreementsView(GetAgreementsViewRequest) returns (AgreementsView) {
+    option (google.api.http) = {get: "/api/v1/{name=agreementsView}"};
+    option (google.api.method_signature) = "name";
+  }
 }
 
 // The key Home signs platform.ops.v1 requests with (dashboard/docs/design.md "VPS operations"), a singleton
@@ -693,6 +727,42 @@ message GetReleasesViewRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/ReleasesView"
+  ];
+}
+
+// Input of GetReleaseHistory.
+message GetReleaseHistoryRequest {
+  // `releaseHistory`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/ReleaseHistory"
+  ];
+}
+
+// Input of GetSystemOverview.
+message GetSystemOverviewRequest {
+  // `systemOverview`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/SystemOverview"
+  ];
+}
+
+// Input of GetSchedulesView.
+message GetSchedulesViewRequest {
+  // `schedulesView`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/SchedulesView"
+  ];
+}
+
+// Input of GetAgreementsView.
+message GetAgreementsViewRequest {
+  // `agreementsView`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/AgreementsView"
   ];
 }
 

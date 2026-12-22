@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./inject": "./src/inject.ts",
     "./markup": "./src/markup.ts",
+    "./react": "./src/react.tsx",
     "./rows": "./src/rows.ts",
     "./shell.css": "./src/shell.css"
   },
@@ -20,9 +21,26 @@
     "@ziyixi/ui-tokens": "workspace:*"
   },
   "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
     "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

@@ -34,12 +34,6 @@ RECORD = {
     "platform_source": A,
     "newsletter_image": IMAGES["newsletter"],
     "platform_image": IMAGES["platform"],
-    "codex_gateway_deploy": "true",
-    "codex_gateway_source": B,
-    "codex_gateway_image": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "d" * 64,
-    "kv_store_deploy": "false",
-    "kv_store_source": "",
-    "kv_store_image": "",
 }
 
 
@@ -83,11 +77,6 @@ class Signing(unittest.TestCase):
             },
         )
         self.assertEqual(value["mac"], rollout.signature(TOKEN, "runtime", value))
-        gateway = rollout.entry_for(
-            "codex-gateway", B, {"codex-gateway": RECORD["codex_gateway_image"]}, token=TOKEN, run="42", now=NOW
-        )
-        self.assertEqual(gateway["release_id"], release_id(B, standalone="codex-gateway"))
-        self.assertEqual(gateway["mac"], rollout.signature(TOKEN, "codex-gateway", gateway))
 
     def test_anything_but_the_profiles_pinned_images_is_refused(self):
         for images, code in (
@@ -119,20 +108,10 @@ class Authorizing(unittest.TestCase):
         outputs, events = rollout.authorize(
             object(), REPO, RECORD, token=TOKEN, run="42", now=NOW, ci_green=green, forward=forward
         )
-        self.assertEqual(set(outputs), {"platform_entry", "codex_gateway_entry", "kv_store_entry"})
-        self.assertEqual(outputs["kv_store_entry"], "")
+        self.assertEqual(set(outputs), {"platform_entry"})
         self.assertEqual(json.loads(outputs["platform_entry"]), entry())
-        self.assertEqual(json.loads(outputs["codex_gateway_entry"])["source_sha"], B)
-        self.assertEqual(
-            checked, [("green", A), ("forward", "platform", A), ("green", B), ("forward", "codex-gateway", B)]
-        )
-        self.assertEqual(
-            events,
-            [
-                f"ROLLOUT_AUTHORIZED platform source={A[:12]} release={release_id(A)}",
-                f"ROLLOUT_AUTHORIZED codex-gateway source={B[:12]} release={release_id(B, standalone='codex-gateway')}",
-            ],
-        )
+        self.assertEqual(checked, [("green", A), ("forward", "platform", A)])
+        self.assertEqual(events, [f"ROLLOUT_AUTHORIZED platform source={A[:12]} release={release_id(A)}"])
 
     def test_a_red_main_run_stops_it_and_a_superseded_unit_is_left_out(self):
         def red(github, repository, sha):
@@ -151,8 +130,7 @@ class Authorizing(unittest.TestCase):
             forward=lambda github, repository, unit, sha: unit != "platform",
         )
         self.assertEqual(outputs["platform_entry"], "")
-        self.assertNotEqual(outputs["codex_gateway_entry"], "")
-        self.assertEqual(events[0], f"ROLLOUT_SUPERSEDED platform source={A[:12]}")
+        self.assertEqual(events, [f"ROLLOUT_SUPERSEDED platform source={A[:12]}"])
 
     def test_a_released_unit_without_a_source_is_refused(self):
         with self.assertRaisesRegex(rollout.RolloutError, "^ROLLOUT_INPUT_INVALID$"):
@@ -200,12 +178,12 @@ class Publishing(unittest.TestCase):
         self.assertEqual(paths, ["README.md", "desired.json", "releases.json", "rollout.json"])
         self.assertTrue(api.writes[1][2]["message"].startswith(f"Authorize the platform VPS release (main {A[:12]})"))
 
-    def test_other_units_stay_and_a_later_authorization_is_never_replaced(self):
+    def test_a_unit_that_moved_to_flux_leaves_and_a_later_authorization_is_never_replaced(self):
         gateway = {**entry(), "targets": {"codex-gateway": "sha256:" + "d" * 64}}
         later = entry(issued_at="2026-12-15T09:00:00Z")
         api = FakeApi(self.branch(KEPT, {"format": rollout.FORMAT, "releases": {"codex-gateway": gateway}}))
         rollout.publish(api, REPO, "platform", entry(), A)
-        self.assertEqual(self.written(api)[0]["releases"], {"codex-gateway": gateway, "runtime": entry()})
+        self.assertEqual(self.written(api)[0]["releases"], {"runtime": entry()})
         unchanged = FakeApi(self.branch(KEPT, {"format": rollout.FORMAT, "releases": {"runtime": later}}))
         self.assertIsNone(rollout.publish(unchanged, REPO, "platform", entry(), A))
         self.assertEqual(unchanged.writes, [])
@@ -222,16 +200,14 @@ class Publishing(unittest.TestCase):
                 self.assertEqual(self.written(api)[0]["releases"], {"runtime": entry()})
 
     def test_a_concurrent_commit_is_merged_not_overwritten(self):
-        gateway = {**entry(), "targets": {"codex-gateway": "sha256:" + "d" * 64}}
-        api = Moving(
-            self.branch(KEPT),
-            self.branch(KEPT, {"format": rollout.FORMAT, "releases": {"codex-gateway": gateway}}),
-        )
+        changed = '{"concurrent": true}\n'
+        api = Moving(self.branch(KEPT), self.branch(KEPT | {"releases.json": changed}))
         api.write_errors = [ReleaseError("PROVIDER_HTTP_422")]
         rollout.publish(api, REPO, "platform", entry(), A)
         trees = [write[2]["tree"] for write in api.writes if write[1].endswith("/git/trees")]
-        final = next(json.loads(item["content"]) for item in trees[-1] if item["path"] == state.ROLLOUT_FILE)
-        self.assertEqual(final["releases"], {"codex-gateway": gateway, "runtime": entry()})
+        final = {item["path"]: item for item in trees[-1]}
+        self.assertEqual(json.loads(final[state.ROLLOUT_FILE]["content"])["releases"], {"runtime": entry()})
+        self.assertEqual(final["releases.json"]["sha"], state.blob_sha(changed))
 
     def test_a_malformed_entry_is_not_published(self):
         api = FakeApi(self.branch(KEPT))
@@ -245,9 +221,9 @@ class Command(unittest.TestCase):
     def test_authorize_writes_the_job_outputs_and_publish_refuses_a_bad_entry(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
-            environ = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "synthetic", "ROLLOUT_KV_STORE_DEPLOY": "false"}
+            environ = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "synthetic", "ROLLOUT_PLATFORM_DEPLOY": "false"}
             self.assertEqual(rollout.main(["authorize", "--github-output", str(output)], environ), 0)
-            self.assertEqual(output.read_text(), "codex_gateway_entry=\nkv_store_entry=\nplatform_entry=\n")
+            self.assertEqual(output.read_text(), "platform_entry=\n")
         self.assertEqual(
             rollout.main(["publish", "--unit", "platform"], {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "x"}), 2
         )

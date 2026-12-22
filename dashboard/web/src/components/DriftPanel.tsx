@@ -101,7 +101,7 @@ function AccountChanges({
 }) {
   return (
     <section className="subsection" aria-labelledby="account-changes-title">
-      <h3 id="account-changes-title">最近账户操作</h3>
+      <h4 id="account-changes-title">最近账户操作</h4>
       <p className="small muted">
         已完成检查读取的历史账户操作，不表示当前配置差异。
         {drift.checked_at ? (
@@ -161,7 +161,7 @@ export function DriftPanel({ drift, now }: { drift: Drift; now: Date }) {
   const accountOmitted = (drift.counts.account_changes ?? 0) - accountChanges.length;
   return (
     <section className="cf-section" aria-labelledby="drift-title">
-      <h2 id="drift-title">配置漂移</h2>
+      <h3 id="drift-title">配置漂移</h3>
       <div className="panel drift">
         <DriftChecks drift={drift} state={state} total={total} now={now} />
         {drift.checked_at ? (

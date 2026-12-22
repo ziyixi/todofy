@@ -10,6 +10,7 @@
  * never logged, and the newsletter prints them itself instead of showing them to a model.
  */
 import type { Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
+import type { ActiveAgreement } from './agreements.ts';
 import { createTasksClient, type TaskToolEnv } from './tasks.ts';
 
 /** Where the owner lives: the days and times of the answer are read in this zone. */
@@ -46,23 +47,13 @@ export interface DatedTask {
   time: string;
 }
 
-/** Something the owner settled (the assistant's records); none until those records exist. */
-export interface Agreement {
-  key: string;
-  kind: 'preference' | 'decision' | 'in_progress';
-  text: string;
-  decided_on: string;
-  expires_on: string | null;
-  /** Prefixes of the reminder keys the owner no longer wants to see. */
-  mutes: string[];
-}
-
 export interface NewsletterContext {
   version: 1;
   as_of: string;
   day: string;
   today: { tasks: DatedTask[] };
-  agreements: Agreement[];
+  /** What the owner said the newsletter should go by (the assistant's records, agreements.ts). */
+  agreements: ActiveAgreement[];
   unavailable: ('today' | 'agreements')[];
 }
 
@@ -101,7 +92,7 @@ async function datedTasks(env: TaskToolEnv, day: string): Promise<DatedTask[]> {
 /** The context as of `now`. Never rejects: a source that cannot be read is empty and named. */
 export async function newsletterContext(
   env: TaskToolEnv,
-  agreements: () => Agreement[] | Promise<Agreement[]>,
+  agreements: () => ActiveAgreement[] | Promise<ActiveAgreement[]>,
   now: Date = new Date(),
 ): Promise<NewsletterContext> {
   const day = ownerDay(now);
