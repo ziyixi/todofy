@@ -84,6 +84,7 @@ it('moves the work to another assistant and back, with nothing run twice and no 
     connection_ops_agent: 'todo',
     connection_ops_owner: 'todo',
     skill: 'todo',
+    texts_kept: 'ok',
     in_charge: 'todo',
     tasks_listed: 'todo',
     tasks_ran: 'waiting',
@@ -171,6 +172,9 @@ it("keeps a task's text by version, and hands over a prompt only where the serve
     { task: 'empty', prompt: null, text_kept: false },
     { task: 'morning', prompt: null, text_kept: false },
   ]);
+  expect((await old('assistant_check'))['checks']).toContainEqual(
+    expect.objectContaining({ id: 'texts_kept', state: 'todo', tasks: ['empty', 'morning'] }),
+  );
   expect(await old('schedule_text_set', { task: 'morning', text: TEXT })).toMatchObject({ version: 1, changed: true });
   expect(await old('schedule_text_set', { task: 'morning', text: TEXT })).toMatchObject({ version: 1, changed: false });
   // A first text is news to nobody; another one is, and the first can be read back.

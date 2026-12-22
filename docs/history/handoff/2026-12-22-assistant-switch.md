@@ -15,13 +15,12 @@ sentence. [Changing the assistant](../../../personal-mcp/docs/assistant-switch.m
 - `assistant_setup`, `assistant_check` and `assistant_take_over` hand everything to a new assistant;
   `schedule_text_get` and `schedule_text_set` keep what each scheduled task does, handed to a run as `work`.
 - One skill file with a version its test computes; the second copy is gone. Backup schema 12.
-- Product names replaced in the pages and documents outside Home.
+- Product names replaced in every page, prompt and document that names the assistant.
 
 ## After merging
 
 - Read from the real connections which names the clients give (`assistant_check`, `clients`); the vendor patterns are in
-  `worker/src/assistants.ts`. Then put the assistant in use in charge once.
-- Until a task's text is stored the assistant's own prompt says what to do, as before: storing them needs the owner's
-  yes, because some name accounts.
-- Home's texts that still name a product, the application's catalog description and a line that shows who is in charge
-  wait for the redesign's branch.
+  `worker/src/assistants.ts`. Nobody is put in charge by hand: until the owner has chosen an
+  assistant and told it to take over, no run is held back.
+- Until a task's text is stored the assistant's own prompt says what to do, as before; the take-over stores them.
+- Comments in Home's Worker still name a product; they change with the next edit of those files.

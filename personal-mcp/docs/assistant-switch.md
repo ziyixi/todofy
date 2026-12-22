@@ -53,6 +53,10 @@ repository or a log. A text changes only when the owner asks in the conversation
 20), and the next morning's brief names a changed one, so that a text that something else talked the assistant into is
 seen and put back.
 
+A text gets here when an assistant that already has the task is told to take over: it tells the owner, keeps its own
+prompt with `schedule_text_set` and puts the fixed line in its place. Until then `work` is null, the prompt in the
+vendor's scheduler says what to do, and `assistant_check` names the task under `texts_kept`.
+
 ## A scheduled task's prompt
 
 The vendor's scheduler holds a time and one fixed line that names the task (`taskPrompt` in `worker/src/task-texts.ts`):
