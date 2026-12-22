@@ -533,9 +533,10 @@ the page's action on the right.
   with the block where the page has it now, or with the likeliest ones, and saves only the source and what was edited; a
   condition kept as it was stays as it is stored, and so does the history.
 - `/new/whole`, `/new/whole#u=…`: watching a whole page, a feed or a JSON address, linked from `/new` and offered there
-  when a page cannot be pictured. The owner taps 预览, then taps blocks to build include ("只看这些") or exclude ("排除这些")
+  when a page cannot be pictured (an address that answered data arrives with the data source that reads it). The owner
+  taps 预览, then taps blocks to build include ("只看这些") or exclude ("排除这些")
   selectors (a landmark block says it does not count unless picked), sees the lines that will be compared, adjusts the
-  settings and saves.
+  settings and saves. Another address needs its own preview, and saving one that could not be read is asked again.
 - A watch of a picked block shows its last picture in the list, on its page and in its window, and its own short settings
   (name, condition, interval, whether to make a task, the ignored lines) instead of the form of whole pages, which could not show its source.
   A changed picture is shown as the two pictures, before and after (`views/block.ts`).

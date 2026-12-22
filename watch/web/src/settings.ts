@@ -142,6 +142,13 @@ export function emptyDraft(uri = ''): Draft {
   };
 }
 
+/** The data source that reads an answer of this media type; null: the type does not tell. */
+export function sourceFor(mimeType: string): 'html' | 'feed' | 'json' | null {
+  if (mimeType === 'text/html' || mimeType === 'application/xhtml+xml') return 'html';
+  if (/[/+]xml$/.test(mimeType) || mimeType === 'application/feed+json') return 'feed';
+  return /[/+]json$/.test(mimeType) ? 'json' : null;
+}
+
 type Source = NonNullable<Watch['source']>;
 type Trigger = NonNullable<Watch['trigger']>;
 

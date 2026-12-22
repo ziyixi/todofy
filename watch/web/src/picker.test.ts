@@ -1,5 +1,6 @@
 /** The picker's rules (picker/) and its page (`/new`), against the fake owner API. Synthetic data only. */
 import { beforeEach, vi } from 'vitest';
+import { kitTrigger } from '@ziyixi/ui-dom/testing';
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Change_TriggerKind } from '@ziyixi/proto/watch/ui/v1/change_pb';
@@ -277,6 +278,26 @@ describe('picking on a page (/new)', () => {
     expect(window.location.href).not.toContain('flats');
   });
 
+  it('keeps 盯它 in the part of the picture that is seen, on a phone too', async () => {
+    const server = new FakeServer();
+    server.capture = () => page();
+    const root = await opened(server);
+    const [view, glass, tag] = ['.pick-view', '.glass', '.glass-tag'].map((each) => root.querySelector(each));
+    if (!(view instanceof HTMLElement) || !glass || !(tag instanceof HTMLElement)) throw new Error('no picture');
+    Object.defineProperties(view, { clientWidth: { value: 360 }, clientHeight: { value: 400 } });
+    Object.defineProperty(glass, 'clientWidth', { value: 1280 });
+    Object.defineProperties(tag, { offsetWidth: { value: 200 }, offsetHeight: { value: 36 } });
+    const place = () => /translate\((.+)px, (.+)px\)/.exec(tag.style.transform)?.slice(1).map(Number);
+    // The row is from 100 to 700 across: its middle is past the view.
+    clickPage(root, 110, 170);
+    await until(() => place() !== undefined);
+    expect(place()).toEqual([154, expect.any(Number)]);
+    view.scrollLeft = 500;
+    view.scrollTop = 200;
+    view.dispatchEvent(new Event('scroll'));
+    expect(place()).toEqual([506, 206]);
+  });
+
   it('makes a watch of each picked block, with its own condition', async () => {
     const server = new FakeServer();
     server.capture = () => page();
@@ -341,14 +362,17 @@ describe('picking on a page (/new)', () => {
     expect(server.watches.size).toBe(1);
   });
 
-  it('says why there is no picture, and offers the page of whole pages with the address in it', async () => {
+  it('says why there is no picture, and offers the page of whole pages with the address and its kind in it', async () => {
     const server = new FakeServer();
-    server.capture = () => page({ failure: FailureReason.WRONG_CONTENT_TYPE, jpegBase64: '', blocks: [] });
+    const fetch = { httpStatus: 200, mimeType: 'application/rss+xml' };
+    server.capture = () => page({ failure: FailureReason.WRONG_CONTENT_TYPE, jpegBase64: '', blocks: [], fetch });
     const root = await opened(server);
     expect(text(root)).toContain('不是网页，是一份数据');
     button(root, '当成数据来盯').click();
     await until(() => window.location.pathname === '/new/whole');
     expect(root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe('https://flats.example.com/list');
+    expect(kitTrigger(root, '数据来源').textContent).toContain('订阅源');
+    expect(window.location.hash).toBe('');
   });
 });
 

@@ -1,10 +1,14 @@
 import { create } from '@ziyixi/proto/protobuf';
+import type { ConfirmOptions } from '@ziyixi/ui-dom';
+import { kitTrigger } from '@ziyixi/ui-dom/testing';
+import { vi } from 'vitest';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { FailureReason, Watch_State, WatchHealthSchema, WatchHealth_Outcome } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { BackupRestore_State, BackupRestoreSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { PreviewWatchResponseSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { button, change, FakeServer, mount, NOW, until, watch } from './test/fakeServer.ts';
+import { mountApp } from './app.ts';
+import { button, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
 
 const text = (root: HTMLElement) => root.textContent ?? '';
 
@@ -152,6 +156,87 @@ describe('adding a watch of a whole page', () => {
     const root = await mount(server, `/new/whole#u=${encodeURIComponent('https://blocked.example.com/')}`);
     button(root, '预览').click();
     await until(() => text(root).includes('被拦截（人机验证页面）'));
+  });
+
+  /** Types into a box of the page, as the owner does. */
+  function type(root: HTMLElement, selector: string, value: string): void {
+    const box = root.querySelector<HTMLInputElement>(selector);
+    if (box === null) throw new Error(`no box ${selector}`);
+    box.value = value;
+    box.dispatchEvent(new Event('input'));
+  }
+  const creates = (server: FakeServer) => server.mutations('/api/v1/watches');
+
+  it('offers the data source that reads what the address answered', async () => {
+    const server = new FakeServer();
+    const fetch = { httpStatus: 200, robotsAllowed: true, mimeType: 'application/atom+xml' };
+    server.preview = ({ source }) =>
+      create(PreviewWatchResponseSchema, {
+        fetch,
+        ...(source?.feed === undefined
+          ? { failure: FailureReason.WRONG_CONTENT_TYPE }
+          : { normalizedLines: ['Release 3'] }),
+      });
+    const root = await mount(server, `/new/whole#u=${encodeURIComponent('https://news.example.com/feed')}`);
+    button(root, '预览').click();
+    await until(() => text(root).includes('内容类型与来源不符'));
+    button(root, '数据来源改成“订阅源”').click();
+    await until(() => text(root).includes('Release 3'));
+    expect(kitTrigger(root, '数据来源').textContent).toContain('订阅源');
+    expect(text(root)).not.toContain('数据来源改成');
+  });
+
+  it('asks before it saves what could not be read', async () => {
+    const server = new FakeServer();
+    server.preview = () =>
+      create(PreviewWatchResponseSchema, { fetch: { httpStatus: 404 }, failure: FailureReason.HTTP_ERROR });
+    server.install();
+    window.history.replaceState(null, '', `/new/whole#u=${encodeURIComponent('https://gone.example.com/')}`);
+    const root = document.createElement('div');
+    document.body.append(root);
+    let agreed = false;
+    const confirm = vi.fn<(question: ConfirmOptions) => Promise<boolean>>(() => Promise.resolve(agreed));
+    await mountApp(root, { now: () => NOW, confirm, wait: () => new Promise(() => undefined) });
+    button(root, '预览').click();
+    await until(() => text(root).includes('网站返回错误（HTTP 404）'));
+    type(root, 'input[name="displayName"]', '合成：公告');
+    button(root, '保存').click();
+    await until(() => confirm.mock.calls.length === 1);
+    expect(confirm.mock.calls[0]?.[0]).toMatchObject({
+      title: '现在读不到，仍然保存？',
+      body: '刚才预览：网站返回错误（HTTP 404）。',
+    });
+    await settle();
+    expect(creates(server)).toHaveLength(0);
+    agreed = true;
+    button(root, '保存').click();
+    await until(() => window.location.pathname.startsWith('/watches/'));
+    expect(creates(server)).toHaveLength(1);
+  });
+
+  it('wants another preview once the address is another one, without what was picked on the first page', async () => {
+    const server = new FakeServer();
+    server.preview = () =>
+      create(PreviewWatchResponseSchema, {
+        fetch: { httpStatus: 200, robotsAllowed: true },
+        blocks: [{ selector: 'main > p', tag: 'p', text: 'Price 100', lineCount: 1, counted: true }],
+        normalizedLines: ['Price 100'],
+      });
+    const root = await mount(server, `/new/whole#u=${encodeURIComponent('https://one.example.com/')}`);
+    button(root, '预览').click();
+    await until(() => root.querySelector('button.block') !== null);
+    root.querySelector<HTMLButtonElement>('button.block')?.click();
+    await until(() => text(root).includes('只看 main > p') && !button(root, '保存').disabled);
+    type(root, 'input[type="url"]', 'https://two.example.com/');
+    expect(button(root, '保存').disabled).toBe(true);
+    expect(text(root)).not.toContain('Price 100');
+    type(root, 'input[name="displayName"]', '合成：第二页');
+    expect(button(root, '保存').disabled).toBe(true);
+    button(root, '预览').click();
+    await until(() => !button(root, '保存').disabled);
+    const body = server.mutations(':preview').at(-1)?.body;
+    expect(body).toMatchObject({ watch: { uri: 'https://two.example.com/' } });
+    expect(JSON.stringify(body)).not.toContain('main > p');
   });
 });
 
