@@ -3,13 +3,13 @@
   "convergence": {
     "books": {
       "desired": "9e45981fb47ec9346dd6ebddb385e122f8ac76a8",
-      "observed": "3284880e3c6ec5af603f4c63b7726a4f358a07f5",
-      "state": "due"
+      "observed": "9e45981fb47ec9346dd6ebddb385e122f8ac76a8",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "9e45981fb47ec9346dd6ebddb385e122f8ac76a8",
-      "observed": "15cd2097384d924471e748006aae467c974c7ce3",
-      "state": "due"
+      "observed": "9e45981fb47ec9346dd6ebddb385e122f8ac76a8",
+      "state": "converged"
     },
     "codex-gateway": {
       "desired": "15cd2097384d924471e748006aae467c974c7ce3",
@@ -83,7 +83,7 @@
     },
     "private": {
       "desired": "9e45981fb47ec9346dd6ebddb385e122f8ac76a8",
-      "observed": "953c68a45f4f67b7b8b1ae71b5e382464ea5f27b",
+      "observed": "8c4c11ffdf4b1e98423e3772340bd953a428581f",
       "state": "due"
     },
     "recall": {
@@ -147,7 +147,7 @@
     "tree": "b41fc94d908d06acdc756f78b81df474daadccd3"
   },
   "holds": [],
-  "run": 51149898054,
+  "run": 51150549260,
   "units": {
     "books": {
       "kind": "worker",
