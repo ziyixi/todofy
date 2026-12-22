@@ -1,7 +1,7 @@
 /**
- * The `ops_brief` builder (src/items/brief.ts): when Duet speaks (the matrix of reasons for a full and a light read,
- * under a synthetic policy's thresholds and lists, and without a policy), what it lists and leaves out (security items
- * by their rule or their name, rule ids), its bounds, and its JSON within 16 KiB for the largest input.
+ * The `ops_brief` builder (src/items/brief.ts): when the assistant speaks (the matrix of reasons for a full and a light
+ * read, under a synthetic policy's thresholds and lists, and without a policy), what it lists and leaves out (security
+ * items by their rule or their name, rule ids), its bounds, and its JSON within 16 KiB for the largest input.
  */
 import { describe, expect, it } from 'vitest';
 import type { ActivityRow } from '../src/items/audit.ts';
@@ -120,7 +120,7 @@ describe('the speak reasons', () => {
   });
 });
 
-describe('when Duet speaks', () => {
+describe('when the assistant speaks', () => {
   // [case, input, full reasons, light reasons]: each read reports the reasons its synthetic list names.
   const cases: [string, Partial<BriefInput>, SpeakReason[], SpeakReason[]][] = [
     ['nothing happened', {}, [], []],

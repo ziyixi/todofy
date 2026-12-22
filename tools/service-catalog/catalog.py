@@ -33,7 +33,13 @@ from cloud_profile import (  # noqa: E402
     load_profile,
     worker_secret_specs,
 )
-from service_sections import SECTIONS, SectionError, check_dependencies, service_sections  # noqa: E402
+from service_sections import (  # noqa: E402
+    PLUGIN_BINDINGS,
+    SECTIONS,
+    SectionError,
+    check_dependencies,
+    service_sections,
+)
 from stores import LOSSES, STORE_TYPES, configured_stores, store_type  # noqa: E402
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,63}")
@@ -1776,7 +1782,7 @@ def assistant_bindings_region(catalog: Catalog) -> str:
         )
         require(plugin["access"] in ("read", "read-write"), f"{where}.access")
         blocks.append(
-            f'[[services]]\nbinding = "ASSISTANT_{app.upper().replace("-", "_")}"\nservice = "{app}"\n'
+            f'[[services]]\nbinding = "{PLUGIN_BINDINGS}{app.upper().replace("-", "_")}"\nservice = "{app}"\n'
             f'entrypoint = "{plugin["entrypoint"]}"\nprops = {{ access = "{plugin["access"]}" }}'
         )
     return "\n\n".join(blocks)

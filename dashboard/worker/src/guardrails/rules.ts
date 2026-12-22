@@ -31,7 +31,7 @@ import type { GuardRefusal } from './schema.ts';
 /** Home's own app in the policy and the registry (its operations' and its rules' `app`), and its item source. */
 export const HOME_APP = 'home';
 export const HOME_SOURCE = 'dashboard';
-/** The owner's questions relayed by Duet (`ops_command`): an item no rule matches. */
+/** The owner's questions relayed by the assistant (`ops_command`): an item no rule matches. */
 export const OWNER_QUESTION = 'owner_question';
 
 /** An operation the policy lists and the registry declares: what may run. */

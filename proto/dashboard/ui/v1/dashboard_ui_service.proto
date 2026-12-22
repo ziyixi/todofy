@@ -578,8 +578,8 @@ service DashboardUiService {
     option (google.api.method_signature) = "name,starts_at,ends_at";
   }
 
-  // Ends a window of expected usage now (AIP-136), or removes one that has not started; the agent's and Duet's too.
-  // An ended window is NOT_FOUND. Takes a `request_id`.
+  // Ends a window of expected usage now (AIP-136), or removes one that has not started; the agent's and the assistant's
+  // too. An ended window is NOT_FOUND. Takes a `request_id`.
   rpc EndUsageWindow(EndUsageWindowRequest) returns (EndUsageWindowResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=usageWindows/*}:end"
@@ -1403,8 +1403,8 @@ message RemovePasskeyResponse {
 
 // Home's incident inbox, a singleton (AIP-156; dashboard/docs/design.md "Home's pages"). The inbox's messages carry
 // codes, numbers, times and ids, and the text only an agent wrote (a fix plan's, bounded; the page shows it as plain
-// text marked as the agent's) or the owner's words Duet relayed (bounded). Home shows the security class's items in
-// full: only Home decides them.
+// text marked as the agent's) or the owner's words the assistant relayed (bounded). Home shows the security class's
+// items in full: only Home decides them.
 message OpsInbox {
   option (google.api.resource) = {
     type: "home.ziyixi.science/OpsInbox"
@@ -1470,7 +1470,7 @@ message OpsInbox {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 3
   ];
-  // The agent's rounds and Duet's reads.
+  // The agent's rounds and the assistant's reads.
   OpsHealth health = 10 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
@@ -1692,7 +1692,7 @@ message OpsActivity {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
-  // The connection: the agent's `/ops`, Duet's `/ops-owner`, or Home's pages.
+  // The connection: the agent's `/ops`, the assistant's `/ops-owner`, or Home's pages.
   string via = 2 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -1896,7 +1896,7 @@ message OpsIncident {
   ];
 }
 
-// The agent's rounds and Duet's reads, as Home recorded them.
+// The agent's rounds and the assistant's reads, as Home recorded them.
 message OpsHealth {
   // The last finished round's result (`ok`, `expired` or its failure code); null before the first.
   optional string last_round_result = 1 [
@@ -1914,7 +1914,7 @@ message OpsHealth {
   bool agent_stopped = 4 [(google.api.field_behavior) = REQUIRED];
   // Whether the agent missed the policy's number of rounds in a row.
   bool agent_missing = 5 [(google.api.field_behavior) = REQUIRED];
-  // When Duet last read the brief (`/ops-owner`'s ops_brief); null before the first.
+  // When the assistant last read the brief (`/ops-owner`'s ops_brief); null before the first.
   optional string brief_read_at = 6 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
@@ -2045,7 +2045,7 @@ message OpsItem {
   optional OpsPlan plan = 20 [(google.api.field_behavior) = REQUIRED];
   // The option the owner approved, as it was then; null otherwise.
   optional OpsApproval approved = 21 [(google.api.field_behavior) = REQUIRED];
-  // The owner's words Duet relayed; null without them.
+  // The owner's words the assistant relayed; null without them.
   optional OpsOwnerNote owner_note = 22 [(google.api.field_behavior) = REQUIRED];
   // Its newest runs, newest first.
   repeated OpsRun runs = 23 [
@@ -2176,14 +2176,14 @@ message OpsApproval {
   ];
 }
 
-// The owner's words as Duet relayed them: they guide a diagnosis and never widen what may run.
+// The owner's words as the assistant relayed them: they guide a diagnosis and never widen what may run.
 message OpsOwnerNote {
   // The words.
   string text = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "ShortText"
   ];
-  // When Duet relayed them.
+  // When the assistant relayed them.
   string at = 2 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
@@ -2337,7 +2337,7 @@ message AppOperationRun {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Id"
   ];
-  // Who asked: the agent's `/ops`, Duet's `/ops-owner`, or the owner on Home.
+  // Who asked: the agent's `/ops`, the assistant's `/ops-owner`, or the owner on Home.
   string via = 2 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {

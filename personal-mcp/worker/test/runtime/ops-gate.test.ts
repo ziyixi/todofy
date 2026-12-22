@@ -163,11 +163,11 @@ const homeCalls: { method: string; props: unknown; input: unknown }[] = [];
 let homeThrows: string | null = null;
 
 beforeAll(async () => {
-  const pair = await crypto.subtle.generateKey(
+  const pair = (await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
     ['sign', 'verify'],
-  );
+  )) as CryptoKeyPair;
   const { n, e } = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as { n?: string; e?: string };
   if (n === undefined || e === undefined) throw new Error('No public key');
   jwks = { keys: [{ kty: 'RSA', n, e, kid: 'synthetic-kid', alg: 'RS256', use: 'sig' }] };

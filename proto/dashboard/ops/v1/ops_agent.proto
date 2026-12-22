@@ -1,14 +1,15 @@
 // dashboard.ops.v1: Home's entrypoints for the ops agent and the owner (OpsAgentApi), and for a private app's report
 // (OpsReportApi), over Workers service bindings only (dashboard/docs/design.md §16). The connection is the binding's:
-// OpsAgentApi takes its role (`agent`, the ops round's `/ops`; `owner`, Duet's `/ops-owner`) only from the binding's
-// props, never from a call, and refuses every method the role does not have. OpsReportApi takes the reporting app's
-// name only from its binding's props, one of the ops policy's reserved apps.
+// OpsAgentApi takes its role (`agent`, the ops round's `/ops`; `owner`, the assistant's `/ops-owner`) only from the
+// binding's props, never from a call, and refuses every method the role does not have. OpsReportApi takes the reporting
+// app's name only from its binding's props, one of the ops policy's reserved apps.
 //
 // Content rule (contracts/ops-v1/README.md): codes, numbers, booleans, timestamps and ids, and the text only an agent
-// wrote (a fix plan's or a round's suggestions, each field bounded and marked agent_authored) or the owner's words Duet
-// relayed (bounded, marked relayed). Home checks every value again on its own terms (dashboard/worker/src/items/schema.ts); these rules bound
-// what crosses the binding. A write answers `ok`, and when Home refused it, the refusal's code and, for what only Home
-// takes, Home's relative path; every field of an answer is written, null when it has no value.
+// wrote (a fix plan's or a round's suggestions, each field bounded and marked agent_authored) or the owner's words the
+// assistant relayed (bounded, marked relayed). Home checks every value again on its own terms
+// (dashboard/worker/src/items/schema.ts); these rules bound what crosses the binding. A write answers `ok`, and when
+// Home refused it, the refusal's code and, for what only Home takes, Home's relative path; every field of an answer is
+// written, null when it has no value.
 //
 // (-- api-linter: core::0191::file-layout=disabled
 //     aip.dev/not-precedent: the services first, then each method's messages, as ops.v1. --)
@@ -146,7 +147,8 @@ option (common.wire.v1.formats) = {
   description: "A rule's hint as the owner's policy wrote it: printable ASCII."
 };
 
-// OpsAgentApi: the ops agent's tools (`/ops`, role `agent`) and the owner's through Duet (`/ops-owner`, role `owner`).
+// OpsAgentApi: the ops agent's tools (`/ops`, role `agent`) and the owner's through the assistant (`/ops-owner`, role
+// `owner`).
 service OpsAgentService {
   // ops_checkin (agent): starts a round under a lease inside its window, or ends the caller's.
   rpc Checkin(CheckinRequest) returns (CheckinResponse);
@@ -158,8 +160,8 @@ service OpsAgentService {
   rpc ReadItems(ReadItemsRequest) returns (ReadItemsResponse);
 
   // ops_item_get (agent and owner): the agent reads an item's evidence, its rule, its runs and the owner's note; the
-  // owner every item in full, the security class's too: its plan, what may be approved, a decision token where Duet
-  // may decide it, and the agent's view of it.
+  // owner every item in full, the security class's too: its plan, what may be approved, a decision token where the
+  // assistant may decide it, and the agent's view of it.
   rpc ReadItem(ReadItemRequest) returns (ReadItemResponse);
 
   // ops_run (agent): the T1 operation of the item's rule, or the T2 proposal of its rule with a fix plan.
@@ -174,7 +176,7 @@ service OpsAgentService {
   // ops_fix_report (agent, a fix run): the result of a locked fix.
   rpc ReportFix(ReportFixRequest) returns (ReportFixResponse);
 
-  // ops_brief (owner): the summary Duet reads, full or light; read-only but for the read's own time.
+  // ops_brief (owner): the summary the assistant reads, full or light; read-only but for the read's own time.
   rpc ReadBrief(ReadBriefRequest) returns (ReadBriefResponse);
 
   // ops_decide (owner): approve, reject, shelve, close or "done" on one item.
@@ -435,7 +437,7 @@ message Evidence {
   ];
 }
 
-// The owner's words as Duet relayed them: they guide a diagnosis and never widen what may run.
+// The owner's words as the assistant relayed them: they guide a diagnosis and never widen what may run.
 message OwnerNote {
   // The words.
   string text = 1 [
@@ -1782,7 +1784,7 @@ message BriefWindow {
   ];
 }
 
-// Whether Duet says anything, and why.
+// Whether the assistant says anything, and why.
 message Speak {
   // none, critical (a light read) or report (a full read with a reason).
   string level = 1 [
@@ -2422,7 +2424,7 @@ message ReadBriefResponse {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // Whether Duet speaks.
+  // Whether the assistant speaks.
   Speak speak = 4 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
@@ -2457,8 +2459,8 @@ message ReadBriefResponse {
   // The window's merges to main that changed CI or infrastructure (absent from a Home that predates them).
   InfraChanges infra_changes = 11;
   // The scheduled read's instructions from the owner's policy for this mode (its `prompts.duet_full` or
-  // `prompts.duet_light`), outside the brief's 16 KiB; absent without them. Duet's scheduled prompt names only this
-  // field as instructions: every other field is data.
+  // `prompts.duet_light`), outside the brief's 16 KiB; absent without them. The assistant's scheduled prompt names only
+  // this field as instructions: every other field is data.
   optional string instructions = 12 [(common.wire.v1.field).format = "Instructions"];
   // Open critical items that opened or became critical in the window (absent from a Home that predates them).
   NewCritical new_critical = 13;

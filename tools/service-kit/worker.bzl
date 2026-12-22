@@ -223,11 +223,12 @@ def worker_tests(vitest, data = {}, npm = []):
     native.test_suite(name = "check", tests = unit_tests + runtime_tests)
     _export_sources(app)
 
-def worker_deploy(data = {}):
+def worker_deploy(data = {}, steps = []):
     """`<app>/deploy/`: the wrapper a release runs (deploy-vars.mjs), the tests of the configuration and the bundle guard.
 
     Args:
       data: a test file's further inputs, by its path here.
+      steps: the other scripts the release's action runs from here (`check-access.mjs`).
     """
     app = _app()
     worker = _worker(app)
@@ -240,6 +241,7 @@ def worker_deploy(data = {}):
         name = "source_deploy_vars_mjs",
         srcs = ["deploy-vars.mjs"],
         visibility = own + ["//tools/cloud-config:__pkg__", "//tools/cloud-config/tests:__pkg__"],
+        data = steps,
         deps = ["//tools/cloud-config/secrets:" + app],
     )
     js_library(name = "source_bundle_size_mjs", srcs = ["bundle-size.mjs"], deps = ["//tools/bundle-size:library"])

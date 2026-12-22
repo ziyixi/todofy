@@ -10,4 +10,10 @@ filegroup(
     visibility = ["//personal-mcp:__subpackages__"],
 )
 
+# Its own check runs with the Worker's tests (worker/test/skill.test.ts).
+test_suite(
+    name = "check",
+    visibility = ["//personal-mcp:__pkg__"],
+)
+
 source_audit_files(patterns = ["**"])

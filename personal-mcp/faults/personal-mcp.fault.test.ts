@@ -1,0 +1,112 @@
+/** Tool calls, deliveries and the daily backup while an app, the callback, R2 or Storage never answers. */
+import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import {
+  blackhole,
+  expect,
+  expectCall,
+  onCall,
+  reply,
+  serviceTest,
+  type MockMethod,
+  type RawReply,
+  type RawRequest,
+  type RunningService,
+  type ServiceTestContext,
+} from '@ziyixi/service-test';
+import { fakeBackupCopies } from '@ziyixi/service-test/storage';
+
+const DAY = 24 * 60 * 60_000;
+const CALLBACK = 'https://receiver.example.org';
+const VERSION = '2026-07-28';
+
+/** One MCP call, as an assistant sends it; what it answers. */
+async function call(service: RunningService, method: string, params: Record<string, unknown>) {
+  const answer = await service.fetch('/mcp', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': VERSION,
+      'mcp-method': method,
+      ...(typeof params.name === 'string' && { 'mcp-name': params.name }),
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': VERSION,
+          'io.modelcontextprotocol/clientCapabilities': {},
+          'io.modelcontextprotocol/clientInfo': { name: 'synthetic-test', version: '1.0.0' },
+        },
+      },
+    }),
+  });
+  const { result, error } = (await answer.json()) as { result?: Record<string, unknown>; error?: unknown };
+  expect(error).toBeUndefined();
+  return result;
+}
+const tool = (service: RunningService, name: string, args: Record<string, unknown> = {}) =>
+  call(service, 'tools/call', { name, arguments: args });
+const subscribe = (service: RunningService, name: string) =>
+  call(service, 'events/subscribe', {
+    name,
+    arguments: {},
+    delivery: { mode: 'webhook', url: `${CALLBACK}/callback`, secret: `whsec_${btoa('s'.repeat(32))}` },
+    ttlMs: null,
+    cursor: null,
+  });
+
+/** The assistant's callback: it answers the check of a new subscription and accepts every event. */
+function callback({ mockHost }: ServiceTestContext): MockMethod<RawRequest, RawReply> {
+  const deliveries = mockHost(CALLBACK, 'POST', '/callback');
+  onCall(deliveries).willByDefault(
+    reply<RawRequest, RawReply>(({ body }) => {
+      const { type, challenge } = JSON.parse(new TextDecoder().decode(body)) as { type?: string; challenge?: string };
+      return type === 'verification' ? { body: JSON.stringify({ challenge }) } : { status: 204 };
+    }),
+  );
+  return deliveries;
+}
+
+serviceTest('answers a tool in time while its app hangs, and goes on serving the others', async (context) => {
+  const watch = context.binding('ASSISTANT_WATCH');
+  expectCall(watch).willOnce(blackhole());
+  const service = await context.start({ timeScale: 0.05 });
+  expect(await tool(service, 'watch_list')).toMatchObject({ isError: true });
+  expect(await tool(service, 'connection_status')).not.toMatchObject({ isError: true });
+});
+
+serviceTest('delivers an event while the app another subscription checks hangs', async (context) => {
+  const deliveries = callback(context);
+  const { listChanges } = context.mock('tasks', TasksUiService);
+  onCall(listChanges).willByDefault(reply({ nextPageToken: '1' }));
+  const service = await context.start({ timeScale: 0.05 });
+  await subscribe(service, 'task.changed');
+  await subscribe(service, 'personal_cloud.test');
+  const before = deliveries.calls.length;
+  expectCall(listChanges).willRepeatedly(blackhole());
+  await service.advanceClock(61_000);
+  await listChanges.called(2);
+  await tool(service, 'send_test_event', { request_id: crypto.randomUUID() });
+  await deliveries.called(before + 1);
+});
+
+for (const binding of ['BACKUPS', 'BACKUP_COPIES'])
+  serviceTest(`delivers an event while ${binding} hangs`, async (context) => {
+    const deliveries = callback(context);
+    fakeBackupCopies(context.binding('BACKUP_COPIES'));
+    const service = await context.start({ timeScale: 0.05 });
+    await subscribe(service, 'personal_cloud.test');
+    // A store without a record of its own has nothing to back up.
+    const item = { kind: 'suggestion', source: 'synthetic_run', title: 'Synthetic item', detail: 'Synthetic detail' };
+    await tool(service, 'inbox_add', item);
+    const before = deliveries.calls.length;
+    expectCall(context.binding(binding)).willRepeatedly(blackhole());
+    await service.advanceClock(DAY);
+    await context.binding(binding).called();
+    await tool(service, 'send_test_event', { request_id: crypto.randomUUID() });
+    await deliveries.called(before + 1);
+  });

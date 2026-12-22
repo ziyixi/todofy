@@ -1,12 +1,7 @@
 {
-  "compilerOptions": {
-    "target": "ES2024", "lib": ["ES2024", "DOM", "DOM.Iterable"], "module": "ESNext",
-    "moduleResolution": "Bundler", "allowImportingTsExtensions": true,
-    "types": ["@cloudflare/workers-types", "node"], "strict": true,
-    "noUncheckedIndexedAccess": true, "exactOptionalPropertyTypes": true,
-    "noImplicitOverride": true, "noUnusedLocals": true, "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "resolveJsonModule": true, "verbatimModuleSyntax": true, "isolatedModules": true, "erasableSyntaxOnly": true, "skipLibCheck": true, "noEmit": true
-  },
-  "include": ["src", "test", "../tools/*.ts", "vitest.config.ts", "vitest.runtime.config.ts"]
+  // The Workers' shared flags: ../../tools/config/tsconfig.worker.json.
+  "extends": "../../tools/config/tsconfig.worker.json",
+  "include": ["src", "test", "vitest.config.ts", "vitest.runtime.config.ts"],
+  // test/runtime runs in Node against Miniflare: its own tsconfig with Node types.
+  "exclude": ["test/runtime"]
 }

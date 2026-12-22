@@ -281,7 +281,7 @@ export interface PolicySection {
 
 /**
  * The scheduled runs' instructions as the private policy compiled them from its prompts: Home serves the round's in
- * ReadOverview and Duet's in ReadBrief, so a new prompt reaches the runs with a release and no one pastes it.
+ * ReadOverview and the assistant's in ReadBrief, so a new prompt reaches the runs with a release and no one pastes it.
  */
 export interface OpsPrompts {
   readonly ops_round: string;

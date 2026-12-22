@@ -1,76 +1,10 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:private"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":personal-mcp",
-        "//.github/actions:release-personal-mcp/action.yml",
-        "//personal-mcp/deploy:source_check_access_mjs",
-        "//personal-mcp/deploy:source_deploy_vars_mjs",
-    ],
-    tags = [
-        "artifact://personal-mcp:personal-mcp",
-        "recipe-user:worker",
-        "release:worker:personal-mcp",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(
-    name = "operations_test",
-    srcs = ["//personal-mcp/worker/test:ops.test.ts"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        "//personal-mcp/deploy:check",
+worker_app(
+    checks = [
+        "//personal-mcp/faults:check",
+        "//personal-mcp/plugin:check",
         "//personal-mcp/tools:check",
-        "//personal-mcp/worker:check",
     ],
-    visibility = ["//visibility:public"],
-)
-
-worker_artifact(
-    name = "personal-mcp",
-    srcs = [
-        ":config",
-        "//personal-mcp/worker:application_sources",
-        "//personal-mcp/worker:backup_copy_types_link",
-        "//personal-mcp/worker:backup_kit_types_link",
-        "//personal-mcp/worker:ops_kit_types_link",
-        "//personal-mcp/worker:edge_auth_types_link",
-        "//personal-mcp/worker:proto_types_link",
-        "//personal-mcp/worker/src:lib",
-    ],
-    tool = "//personal-mcp/worker:wrangler",
-    visibility = ["//visibility:public"],
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "docs/**",
-    ],
-    deps = [
-        "//personal-mcp/deploy:source_audit_files",
-        "//personal-mcp/plugin:source_audit_files",
-        "//personal-mcp/tools:source_audit_files",
-        "//personal-mcp/worker:source_audit_files",
-    ],
+    operations_test = "//personal-mcp/worker/test:ops.test.ts",
 )

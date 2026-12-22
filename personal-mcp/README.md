@@ -52,6 +52,10 @@ Watch 通知协议。
 DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界重试。回调 accepted 只说明接收端接受，不代表助理
 完成工作。Checkpoint 不通知；显式 report 可以通知。见[工作记忆](docs/work-memory.md)。
 
+存储对象调用每个绑定都有最长等待时间（`worker/src/dependencies.ts`，与 `app.toml` 的 `[[dependencies]]` 一致）：某个应用或
+备份桶一直不回话时，这一次调用报错，其余的投递、检查和备份照常进行。`faults/` 用正式产物验证这一点
+（[写法](../docs/service-kit.md#tests-with-faults)）。
+
 ## 边界与运维
 
 私有 service bindings 分别连接 Tasks、Todofy Mail、Watch、Recall、Home、一个私有应用的笔记入口和另一个私有应用的只读关系图入口，并使用声明的访问权限。MCP 不保存

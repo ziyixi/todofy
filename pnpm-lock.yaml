@@ -1641,6 +1641,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
       croner:
         specifier: 'catalog:'
         version: 11.2.0
