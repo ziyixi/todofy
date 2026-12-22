@@ -69,6 +69,18 @@
   stroke-width: 2;
 }
 
+.pc-chart svg .pc-chart-figure {
+  fill: var(--pc-fg-2);
+  font-size: 11px;
+}
+
+/* Where a column leaves the scale: paper across it. */
+.pc-chart-break {
+  fill: none;
+  stroke: var(--pc-surface);
+  stroke-width: 3;
+}
+
 .pc-chart-reference {
   stroke: var(--pc-muted);
   stroke-width: 1.5;

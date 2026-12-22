@@ -7,7 +7,7 @@ import { max, sum } from 'd3-array';
 import { scaleLinear, scaleTime } from 'd3-scale';
 import { clock, monthDay } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
-import { columns, type ColumnSeries } from './columns.ts';
+import { columns, cutAt, type ColumnSeries, type ColumnsOptions } from './columns.ts';
 import { DAY, dayWords, HOUR, spanWords, type Span } from './range.ts';
 import { draw, textWidth } from './svg.ts';
 
@@ -19,7 +19,7 @@ export interface HistoryBins {
   readonly series: readonly ColumnSeries[];
 }
 
-export interface HistoryOptions extends HistoryBins {
+export interface HistoryOptions extends HistoryBins, Pick<ColumnsOptions, 'cut' | 'figures'> {
   readonly label: string;
   /** The time the page reads now; null for all of it. */
   readonly window: Span | null;
@@ -32,6 +32,8 @@ export interface HistoryOptions extends HistoryBins {
   readonly format?: (value: number) => string;
   /** Opens the detail of a column. Left out, a column narrows the time to itself. */
   readonly pick?: (span: Span) => void;
+  /** The moment the page's detail is about (a day's start): its column stands out. */
+  readonly selected?: number;
 }
 
 const STRIP = 34;
@@ -66,26 +68,31 @@ function inside({ at, to, series }: HistoryBins, [from, until]: Span, width: num
   };
 }
 
+function within([from, to]: Span, ms: number | undefined): boolean {
+  return ms !== undefined && ms >= from && ms < to;
+}
+
 /** What stands under a column: its day, or its hour within a day. */
 function footWords(start: number, whole: Span): string {
   return whole[1] - whole[0] <= 2 * DAY ? clock(start) : monthDay(start);
 }
 
 function drawColumns(options: HistoryOptions, frame: Frame, box: HTMLElement, span: Span, settled: boolean): void {
-  const { label, height = 150, format, detail } = options;
+  const { label, height = 150, format, detail, cut = false, figures = false } = options;
   const shown = inside(settled && detail !== undefined ? detail : options, span, frame.width);
   const ends = (index: number): Span => [shown.at[index] ?? 0, shown.at[index + 1] ?? shown.to];
   // The one part left cannot be opened further by narrowing to it.
   const narrows = shown.at.length > 1 ? options.onWindow : undefined;
   const pick = options.pick ?? narrows;
+  const selected = shown.at.findIndex((_, index) => within(ends(index), options.selected));
   columns({
-    label,
-    height,
+    ...{ label, height, cut, figures },
     at: shown.at.map((start) => footWords(start, span)),
     title: (index) => spanWords(ends(index)),
     series: shown.series,
     ...(format === undefined ? {} : { format }),
     ...(pick === undefined ? {} : { pick: (index) => pick(ends(index)) }),
+    ...(selected < 0 ? {} : { selected }),
   }).paint({
     ...frame,
     root: box,
@@ -106,7 +113,8 @@ function drawStrip(svg: SVGSVGElement, options: HistoryOptions, strip: Strip, wi
   const { edges, x } = strip;
   draw(svg, 'rect', { x: 0, y: 0, width, height: STRIP, rx: 4, class: 'pc-history-ground' });
   const totals = at.map((_, index) => sum(series, (each) => each.values[index] ?? 0));
-  const y = scaleLinear([0, max(totals) || 1], [STRIP - 1, 5]);
+  const cut = options.cut === true ? cutAt(totals) : undefined;
+  const y = scaleLinear([0, cut ?? (max(totals) || 1)], [STRIP - 1, 5]).clamp(true);
   const skyline = totals
     .map((total, index) => `L${x(edges[index] ?? 0)},${y(total)}L${x(edges[index + 1] ?? 0)},${y(total)}`)
     .join('');
