@@ -143,7 +143,11 @@ describe('app switcher', () => {
     expect(button.textContent).toBe('第一');
     expect([...menu.querySelectorAll('ul')].map((list) => list.getAttribute('aria-label'))).toContain('钱');
     const money = menu.querySelector('ul[aria-label="钱"]');
-    expect([...(money?.querySelectorAll('a') ?? [])].map((link) => link.textContent)).toEqual(['第一', '钱的流向', '第二']);
+    expect([...(money?.querySelectorAll('a') ?? [])].map((link) => link.textContent)).toEqual([
+      '第一',
+      '钱的流向',
+      '第二',
+    ]);
     expect(links().map((link) => link.getAttribute('href'))).toContain('https://first.localhost/x/');
     // A page that mounts later in the same app without the meta still lists them (its earlier load kept them).
     meta.remove();

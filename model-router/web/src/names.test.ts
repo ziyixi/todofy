@@ -16,7 +16,11 @@ async function named(callers?: Readonly<Record<string, string>>) {
 describe('a caller’s name', () => {
   it('is the one its Worker was given, else the page’s own', async () => {
     const label = await named({ 'private-jobs': '甲应用' });
-    expect([label('private-jobs'), label('private-app'), label('mailsort')]).toEqual(['甲应用', '私有应用', '邮件分拣']);
+    expect([label('private-jobs'), label('private-app'), label('mailsort')]).toEqual([
+      '甲应用',
+      '私有应用',
+      '邮件分拣',
+    ]);
   });
 
   it('is the page’s own when Home did not answer, and the ID for one it does not know', async () => {
