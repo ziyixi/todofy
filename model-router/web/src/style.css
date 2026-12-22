@@ -553,6 +553,16 @@ code {
 .playground-result > .empty-state {
   min-height: 350px;
 }
+/* Beside a form taller than the window the result stays in sight, between the bar and the footer; on a phone it follows
+   the form's button. */
+@media (min-width: 721px) {
+  .playground-result {
+    position: sticky;
+    top: 78px;
+    max-height: calc(100dvh - 180px);
+    overflow: auto;
+  }
+}
 .playground-result .notice {
   margin-top: 0;
 }
