@@ -23,8 +23,8 @@
     },
     "fleet": {
       "desired": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
-      "observed": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
-      "state": "due"
+      "observed": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "3284880e3c6ec5af603f4c63b7726a4f358a07f5",
@@ -43,8 +43,8 @@
     },
     "mailsort": {
       "desired": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
-      "observed": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
-      "state": "due"
+      "observed": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
+      "state": "converged"
     },
     "model-router": {
       "desired": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
@@ -58,32 +58,32 @@
     },
     "newsletter": {
       "desired": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
-      "observed": "953c68a45f4f67b7b8b1ae71b5e382464ea5f27b",
-      "state": "due"
+      "observed": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
+      "state": "converged"
     },
     "newsletter-console": {
       "desired": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
-      "observed": "953c68a45f4f67b7b8b1ae71b5e382464ea5f27b",
-      "state": "due"
+      "observed": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
-      "observed": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
-      "state": "due"
+      "observed": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
+      "state": "converged"
     },
     "piano": {
-      "desired": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
+      "desired": "185e63d500fd662359f81f90070809cf97d86d31",
       "observed": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
-      "state": "converged"
+      "state": "due"
     },
     "platform": {
       "desired": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
-      "observed": "953c68a45f4f67b7b8b1ae71b5e382464ea5f27b",
-      "state": "due"
+      "observed": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
+      "state": "converged"
     },
     "private": {
-      "desired": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
-      "observed": "9e45981fb47ec9346dd6ebddb385e122f8ac76a8",
+      "desired": "185e63d500fd662359f81f90070809cf97d86d31",
+      "observed": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
       "state": "due"
     },
     "recall": {
@@ -127,9 +127,9 @@
       "state": "converged"
     },
     "website": {
-      "desired": "5da6e2715d14be1992547abfbd7db166ec9ae135",
+      "desired": "185e63d500fd662359f81f90070809cf97d86d31",
       "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "converged"
+      "state": "due"
     },
     "website-relay": {
       "desired": "ef4cc4a50678b02fb4a842f25032eaab0e95af91",
@@ -141,13 +141,13 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 51151644959,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51151644959",
-    "source": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a",
-    "tree": "a01f0c36c8ea241defcfbf784151180093f3e8b2"
+    "id": 51153670660,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51153670660",
+    "source": "185e63d500fd662359f81f90070809cf97d86d31",
+    "tree": "2d74a15f4712f9ccf6e21baa7f38b6ef762ec7fb"
   },
   "holds": [],
-  "run": 51154509567,
+  "run": 51156556448,
   "units": {
     "books": {
       "check": {
@@ -244,13 +244,9 @@
       "source": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a"
     },
     "piano": {
-      "check": {
-        "run": "https://github.com/ziyixi/todofy/actions/runs/51151644959",
-        "source": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a"
-      },
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51148792712",
-      "source": "ef4cc4a50678b02fb4a842f25032eaab0e95af91"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51153670660",
+      "source": "185e63d500fd662359f81f90070809cf97d86d31"
     },
     "platform": {
       "image": "ghcr.io/ziyixi/todofy-platform@sha256:75c6c7a50e42c90cf080d2c787f0ddadf7bf5e4aa06ae77280914f519ec1372d",
@@ -261,8 +257,8 @@
     "private": {
       "gitlink": "9100215d67484c3acddbd72f38774445a22b2b77",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51151644959",
-      "source": "b199f781db2a7834061c30a7cbb31c8aa42fcc4a"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51153670660",
+      "source": "185e63d500fd662359f81f90070809cf97d86d31"
     },
     "recall": {
       "check": {
@@ -334,8 +330,8 @@
     },
     "website": {
       "kind": "website",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51058509046",
-      "source": "5da6e2715d14be1992547abfbd7db166ec9ae135"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51153670660",
+      "source": "185e63d500fd662359f81f90070809cf97d86d31"
     },
     "website-relay": {
       "check": {
