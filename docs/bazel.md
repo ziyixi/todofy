@@ -175,9 +175,9 @@ passing on what is missing. An application's TypeScript change used to run all o
 about 60 s. `audit_test` and `ci_test` each run as four shards on the runner's cores (`shard_count`): `bazel_test.py`
 deals each class's cases across the shards from an offset the class name fixes, and every shard stages the sources
 itself. A `unittest_test` with `shard_count` is dealt the same way by `tools/bazel/python/unittest_main.py` (a shard
-with no case fails), as `//packages/research-datasets/tests:test_events` is over two shards, and
-`//proto/scripts:rules_selftest` runs every fourth case of `rules-selftest.sh` in each of its four shards. A test that
-runs too close to its timeout or holds up the branch runs is split this way, never given a longer timeout.
+with no case fails), as `//packages/research-datasets/tests:reader_test` is over three shards. A test that runs too
+close to its timeout or holds up the branch runs is split this way, never given a longer timeout; look first for work
+its cases repeat, as `//proto/scripts:rules_selftest` did when it compiled the module once per case.
 
 ## Setup and dependencies
 
@@ -238,7 +238,7 @@ that `main`.
 | --- | --- |
 | `//tasks`, `//mailsort`, other Worker app roots | Compiled Worker, assets and deployment inputs in a release archive |
 | `//newsletter`, `//platform`, `//codex-gateway`, `//kv-store` | Independent Linux OCI image archives |
-| `//recall:worker_artifact` | Recall Worker/owner UI archive |
+| `//recall:recall` | Recall Worker/owner UI archive |
 | `//recall:extension_artifact` | Chrome and Orion builds and their ZIPs |
 | `//website` | Static export from an explicitly supplied prepared-content repository |
 | `//website:relay` | Independent relay Worker archive |

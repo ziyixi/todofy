@@ -1,7 +1,5 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@npm//:tsx/package_json.bzl", tsx = "bin")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/service-kit:worker.bzl", "worker_deploy")
 
 package(default_visibility = ["//newsletter-console:__subpackages__"])
 
@@ -15,93 +13,9 @@ js_library(
     ],
 )
 
-tsx.tsx_test(
-    name = "deploy-vars_test",
-    args = [
-        "--test",
-        "test/deploy-vars.test.mjs",
-    ],
-    chdir = "newsletter-console/deploy",
-    data = [
-        "test/deploy-vars.test.mjs",
-        ":source_deploy_vars_mjs",
-        "//newsletter-console:config",
-        "//newsletter-console/worker:package_metadata",
-        "//tools/cloud-config:worker-deploy",
-    ],
-)
-
-tsx.tsx_test(
-    name = "wrangler-config_test",
-    args = [
-        "--test",
-        "test/wrangler-config.test.mjs",
-    ],
-    chdir = "newsletter-console/deploy",
-    data = [
-        "test/wrangler-config.test.mjs",
-        ":source_deploy_vars_mjs",
-        ":source_public_navigation_mjs",
-        "//:cloud_profile_inputs",
-        "//newsletter-console:config",
-        "//newsletter-console/worker:node_modules/wrangler",
-        "//newsletter-console/worker:package_metadata",
-        "//newsletter-console/worker/src:entry_metadata",
-        "//newsletter-console/worker/src:env_metadata",
-        "//newsletter-console/worker/test:runtime_metadata",
+worker_deploy(data = {
+    "test/wrangler-config.test.mjs": [
+        ":public-navigation",
         "//tools/cf-guard:toml",
-        "//tools/cloud-config:worker-deploy",
-        "//tools/cloud-config/tests:app_cases",
     ],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":bundle_size_test",
-        ":deploy-vars_test",
-        ":lint",
-        ":wrangler-config_test",
-    ],
-)
-
-js_test(
-    name = "bundle_size_test",
-    args = ["$(rootpath //newsletter-console:worker_bundle)"],
-    data = [
-        ":source_bundle_size_mjs",
-        "//newsletter-console:worker_bundle",
-    ],
-    entry_point = "bundle-size.mjs",
-    preserve_symlinks_main = False,
-)
-
-# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
-# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
-# this wrapper list it as data.
-js_library(
-    name = "source_deploy_vars_mjs",
-    srcs = ["deploy-vars.mjs"],
-    deps = [
-        "//tools/cloud-config/secrets:newsletter-console",
-    ],
-)
-
-js_library(
-    name = "source_public_navigation_mjs",
-    srcs = ["public-navigation.mjs"],
-    deps = ["//:node_modules/smol-toml"],
-)
-
-js_library(
-    name = "source_bundle_size_mjs",
-    srcs = ["bundle-size.mjs"],
-    deps = ["//tools/bundle-size:library"],
-)
-
-source_audit_files(patterns = [
-    "*",
-    "test/**",
-])
-
-scripts_lint()
+})

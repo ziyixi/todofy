@@ -16,11 +16,11 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/ziyixi/todofy/kv-store/go/engine"
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
+	"github.com/ziyixi/todofy/packages/go-jobkit/durable"
 )
 
 const (
@@ -105,23 +105,6 @@ func gunzipBytes(compressed []byte) ([]byte, error) {
 	return io.ReadAll(gr)
 }
 
-func withSyncLock(dataDir string, fn func() (map[string]any, error)) (map[string]any, error) {
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return nil, err
-	}
-	lockPath := filepath.Join(dataDir, ".sync.lock")
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		return nil, err
-	}
-	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
-	return fn()
-}
-
 func existingRemoteObjects(storage *gojobkit.StorageObjects) (map[string]bool, error) {
 	keys, err := storage.Keys("objects/")
 	if err != nil {
@@ -194,156 +177,6 @@ func uploadMissingBlobs(
 	return entries, uploadedNow, nil
 }
 
-func uploadSnapshotChunks(
-	snapDB string,
-	storage *gojobkit.StorageObjects,
-	remoteKeys map[string]bool,
-	chunkBytes int,
-) ([]snapshotPart, []manifestObject, int, error) {
-	if chunkBytes <= 0 {
-		chunkBytes = SnapshotChunkBytes
-	}
-	f, err := os.Open(snapDB)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	defer func() { _ = f.Close() }()
-
-	var parts []snapshotPart
-	seen := make(map[string]bool)
-	var entries []manifestObject
-	totalGZ := 0
-	buf := make([]byte, chunkBytes)
-	for {
-		n, readErr := io.ReadFull(f, buf)
-		if readErr == io.EOF && len(parts) > 0 {
-			break
-		}
-		if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
-			return nil, nil, 0, readErr
-		}
-		rawChunk := buf[:n]
-		gz, gzErr := gzipDeterministic(rawChunk)
-		if gzErr != nil {
-			return nil, nil, 0, gzErr
-		}
-		sha := sha256Hex(gz)
-		objKey := "objects/" + sha
-		if !remoteKeys[objKey] {
-			if err := storage.Put(objKey, gz); err != nil {
-				return nil, nil, 0, err
-			}
-			remoteKeys[objKey] = true
-		}
-		parts = append(parts, snapshotPart{SHA256: sha, Bytes: len(gz), RawBytes: len(rawChunk)})
-		if !seen[sha] {
-			seen[sha] = true
-			entries = append(entries, manifestObject{Key: objKey, Bytes: len(gz), SHA256: sha})
-		}
-		totalGZ += len(gz)
-		if n == 0 || readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
-			break
-		}
-	}
-	return parts, entries, totalGZ, nil
-}
-
-// SnapshotOptions overrides clock or chunk size for SnapshotBase (zero values use defaults).
-type SnapshotOptions struct {
-	NowSec     float64
-	ChunkBytes int
-}
-
-// SnapshotBase writes a WAL-consistent daily base snapshot and emits rolling Dropbox cleanup manifests.
-func SnapshotBase(eng *engine.Engine, storage *gojobkit.StorageObjects, opts SnapshotOptions) (map[string]any, error) {
-	ts := opts.NowSec
-	if ts <= 0 {
-		ts = float64(time.Now().UnixNano()) / 1e9
-	}
-	return withSyncLock(eng.DataDir, func() (map[string]any, error) {
-		return snapshotBaseLocked(eng, storage, ts, opts.ChunkBytes)
-	})
-}
-
-func snapshotBaseLocked(eng *engine.Engine, storage *gojobkit.StorageObjects, ts float64, chunkBytes int) (map[string]any, error) {
-	eng.CleanupTempFiles()
-	if _, err := eng.PruneOrphanBlobs(engine.OrphanBlobTTLMs); err != nil {
-		return nil, err
-	}
-	remoteKeys, err := existingRemoteObjects(storage)
-	if err != nil {
-		return nil, err
-	}
-	tmpDir, err := os.MkdirTemp(eng.DataDir, ".tmp-base-*")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
-	snapDB := filepath.Join(tmpDir, "snapshot.db")
-	snapSeq, err := eng.SnapshotTo(snapDB)
-	if err != nil {
-		return nil, err
-	}
-	snapParts, snapEntries, totalGZ, err := uploadSnapshotChunks(snapDB, storage, remoteKeys, chunkBytes)
-	if err != nil {
-		return nil, err
-	}
-	live, err := eng.LiveBlobs()
-	if err != nil {
-		return nil, err
-	}
-	liveSHAs := make([]string, len(live))
-	for i, b := range live {
-		liveSHAs[i] = b.SHA256
-	}
-	blobEntries, uploadedSHAs, err := uploadMissingBlobs(eng, storage, liveSHAs, remoteKeys)
-	if err != nil {
-		return nil, err
-	}
-	mergedObjects := mergeManifestObjects(snapEntries, blobEntries)
-	manifestKey := "manifests/" + stampKey(ts) + "-base.json"
-	manifestDoc := map[string]any{
-		"base_manifest":   nil,
-		"created_at":      stampISO(ts),
-		"dirty_seq":       snapSeq,
-		"format":          KvManifestFormat,
-		"kind":            "base",
-		"objects":         mergedObjects,
-		"snapshot_parts":  snapParts,
-		"snapshot_sha256": snapParts[0].SHA256,
-	}
-	if err := storage.PutAlone(manifestKey, marshalCompact(manifestDoc)); err != nil {
-		return nil, err
-	}
-	if err := eng.CommitBaseMeta(manifestKey, snapSeq, uploadedSHAs); err != nil {
-		return nil, err
-	}
-	cRes, cErr := emitDropboxCleanupLocked(storage, ts, eng.DataDir)
-	out := map[string]any{
-		"status":           "base_uploaded",
-		"manifest":         manifestKey,
-		"dirty_seq":        snapSeq,
-		"snapshot_bytes":   totalGZ,
-		"snapshot_chunks":  len(snapParts),
-		"referenced_blobs": len(blobEntries),
-		"uploaded_batches": storage.Batches,
-	}
-	if cErr != nil {
-		var je *gojobkit.JobError
-		if errors.As(cErr, &je) {
-			out["cleanup_manifest"] = nil
-			out["cleanup_entries"] = 0
-			out["cleanup_skipped"] = je.Code
-		} else {
-			return nil, cErr
-		}
-	} else {
-		out["cleanup_manifest"] = cRes.Manifest
-		out["cleanup_entries"] = cRes.Entries
-	}
-	return out, nil
-}
-
 func mergeManifestObjects(primary, extra []manifestObject) []manifestObject {
 	seen := make(map[string]bool, len(primary)+len(extra))
 	out := make([]manifestObject, 0, len(primary)+len(extra))
@@ -407,168 +240,6 @@ func encodeDeltaPage(rows []engine.ChangelogRow) ([]byte, []string, error) {
 		return nil, nil, err
 	}
 	return gz, shas, nil
-}
-
-// FlushOptions overrides clock or page sizes for FlushDelta (zero values use defaults).
-type FlushOptions struct {
-	NowSec    float64
-	PageRows  int
-	PageBytes int
-}
-
-// FlushDelta uploads incremental changelog chunks + referenced blobs (making 0 HTTP calls when clean).
-func FlushDelta(eng *engine.Engine, storage *gojobkit.StorageObjects, opts FlushOptions) (map[string]any, error) {
-	ts := opts.NowSec
-	if ts <= 0 {
-		ts = float64(time.Now().UnixNano()) / 1e9
-	}
-	dirty, flushed, err := eng.SeqPair()
-	if err != nil {
-		return nil, err
-	}
-	if dirty <= flushed {
-		return map[string]any{
-			"status":           "clean",
-			"dirty_seq":        flushed,
-			"flushed_seq":      flushed,
-			"uploaded_batches": 0,
-		}, nil
-	}
-	return withSyncLock(eng.DataDir, func() (map[string]any, error) {
-		return flushDeltaLocked(eng, storage, ts, opts)
-	})
-}
-
-type collectedDeltas struct {
-	parts          []deltaPart
-	objects        []manifestObject
-	referencedSHAs []string
-	remoteKeys     map[string]bool
-	totalOps       int
-	maxSeq         int64
-}
-
-func uploadDeltaPages(
-	eng *engine.Engine,
-	storage *gojobkit.StorageObjects,
-	flushed int64,
-	opts FlushOptions,
-) (collectedDeltas, error) {
-	pageRows := opts.PageRows
-	if pageRows <= 0 {
-		pageRows = DeltaPageRows
-	}
-	pageBytes := opts.PageBytes
-	if pageBytes <= 0 {
-		pageBytes = DeltaPageBytes
-	}
-	out := collectedDeltas{maxSeq: flushed}
-	cursor := flushed
-	for {
-		page, err := eng.ChangelogPage(cursor, pageRows, pageBytes)
-		if err != nil {
-			return out, err
-		}
-		if len(page) == 0 {
-			return out, nil
-		}
-		if out.remoteKeys == nil {
-			out.remoteKeys, err = existingRemoteObjects(storage)
-			if err != nil {
-				return out, err
-			}
-		}
-		partGZ, pageSHAs, err := encodeDeltaPage(page)
-		if err != nil {
-			return out, err
-		}
-		partSHA := sha256Hex(partGZ)
-		partKey := "objects/" + partSHA
-		if !out.remoteKeys[partKey] {
-			if err := storage.Put(partKey, partGZ); err != nil {
-				return out, err
-			}
-			out.remoteKeys[partKey] = true
-		}
-		out.parts = append(out.parts, deltaPart{SHA256: partSHA, Bytes: len(partGZ)})
-		out.objects = append(out.objects, manifestObject{Key: partKey, Bytes: len(partGZ), SHA256: partSHA})
-		out.referencedSHAs = append(out.referencedSHAs, pageSHAs...)
-		out.totalOps += len(page)
-		cursor = page[len(page)-1].Seq
-		out.maxSeq = cursor
-	}
-}
-
-func flushDeltaLocked(eng *engine.Engine, storage *gojobkit.StorageObjects, ts float64, opts FlushOptions) (map[string]any, error) {
-	dirty, flushed, err := eng.SeqPair()
-	if err != nil {
-		return nil, err
-	}
-	if dirty <= flushed {
-		return map[string]any{
-			"status":           "clean",
-			"dirty_seq":        dirty,
-			"flushed_seq":      flushed,
-			"uploaded_batches": 0,
-		}, nil
-	}
-	lastBase, err := eng.GetMeta("last_base_manifest", "")
-	if err != nil {
-		return nil, err
-	}
-	if lastBase == "" || !baseManifestPattern.MatchString(lastBase) {
-		return snapshotBaseLocked(eng, storage, ts, SnapshotChunkBytes)
-	}
-	col, err := uploadDeltaPages(eng, storage, flushed, opts)
-	if err != nil {
-		return nil, err
-	}
-	if len(col.parts) == 0 {
-		if _, err := eng.AdvanceFlushedSeq(lastBase, dirty); err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"status":           "clean",
-			"dirty_seq":        dirty,
-			"flushed_seq":      dirty,
-			"uploaded_batches": 0,
-		}, nil
-	}
-	blobEntries, uploadedSHAs, err := uploadMissingBlobs(eng, storage, col.referencedSHAs, col.remoteKeys)
-	if err != nil {
-		return nil, err
-	}
-	mergedObjects := mergeManifestObjects(col.objects, blobEntries)
-	manifestKey := "manifests/" + stampKey(ts) + "-delta.json"
-	manifestDoc := map[string]any{
-		"base_manifest": lastBase,
-		"created_at":    stampISO(ts),
-		"delta_parts":   col.parts,
-		"delta_sha256":  col.parts[0].SHA256,
-		"dirty_seq":     col.maxSeq,
-		"format":        KvManifestFormat,
-		"kind":          "delta",
-		"objects":       mergedObjects,
-	}
-	if err := storage.PutAlone(manifestKey, marshalCompact(manifestDoc)); err != nil {
-		return nil, err
-	}
-	if err := eng.MarkBlobsUploaded(uploadedSHAs); err != nil {
-		return nil, err
-	}
-	if _, err := eng.AdvanceFlushedSeq(lastBase, col.maxSeq); err != nil {
-		return nil, err
-	}
-	return map[string]any{
-		"status":           "delta_uploaded",
-		"manifest":         manifestKey,
-		"base_manifest":    lastBase,
-		"dirty_seq":        col.maxSeq,
-		"ops":              col.totalOps,
-		"delta_chunks":     len(col.parts),
-		"referenced_blobs": len(blobEntries),
-		"uploaded_batches": storage.Batches,
-	}, nil
 }
 
 type restoreBaseDoc struct {
@@ -804,6 +475,9 @@ func RestoreFromStorage(dataDir string, storage *gojobkit.StorageObjects, force 
 	defer func() { _ = os.RemoveAll(stagingDir) }()
 	result, err := buildRestoredDatabase(stagingDir, storage, manifestKeys, bases[len(bases)-1])
 	if err != nil {
+		return nil, err
+	}
+	if err := durable.ForgetUnfinished(JobsDir(dataDir)); err != nil {
 		return nil, err
 	}
 	if err := moveRestoredDatabase(stagingDir, dbPath); err != nil {

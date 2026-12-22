@@ -296,6 +296,10 @@ a:focus-visible {
   border-radius: 14px;
   overflow: hidden;
 }
+/* These two lay their parts out edge to edge and give each its own room. */
+.card:not(.delivery-card, .mail-body-card) {
+  padding: 23px;
+}
 .section-title {
   display: flex;
   align-items: flex-start;

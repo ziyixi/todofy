@@ -263,10 +263,9 @@ func exerciseProbeStore(ctx probeContext) error {
 		_ = eng.Close()
 		return fmt.Errorf("probe search failed: status=%d body=%s", status, string(searchBody))
 	}
-	snap, err := kvsync.SnapshotBase(eng, ctx.storage, kvsync.SnapshotOptions{NowSec: 1_797_000_100})
-	if err != nil || snap["status"] != "base_uploaded" {
+	if err := probeJob("kv-store-backup", eng, ctx.storage); err != nil {
 		_ = eng.Close()
-		return fmt.Errorf("probe snapshot failed: %+v err=%v", snap, err)
+		return err
 	}
 	put2, _ := json.Marshal(map[string]any{
 		"entries": []map[string]any{
@@ -277,14 +276,23 @@ func exerciseProbeStore(ctx probeContext) error {
 		_ = eng.Close()
 		return fmt.Errorf("probe delta put failed: status=%d", st2)
 	}
-	delta, err := kvsync.FlushDelta(eng, ctx.storage, kvsync.FlushOptions{NowSec: 1_797_003_700})
+	err = probeJob("kv-store-flush", eng, ctx.storage)
 	_ = eng.Close()
-	if err != nil || delta["status"] != "delta_uploaded" {
-		return fmt.Errorf("probe flush-delta failed: %+v err=%v", delta, err)
+	if err != nil {
+		return err
 	}
 	restored, err := kvsync.RestoreFromStorage(filepath.Join(ctx.tmpRoot, "restored"), ctx.storage, false)
 	if err != nil || restored["status"] != "restored" || restored["integrity"] != "ok" {
 		return errors.New("probe restore failed")
+	}
+	return nil
+}
+
+func probeJob(id string, eng *engine.Engine, storage *gojobkit.StorageObjects) error {
+	var said bytes.Buffer
+	code, err := storeJobs{eng, storage}.look([]string{id, "--now"}, &said)
+	if err != nil || code != 0 || !strings.Contains(said.String(), `"state":"done"`) {
+		return fmt.Errorf("probe job %s failed: %s err=%w", id, said.String(), err)
 	}
 	return nil
 }

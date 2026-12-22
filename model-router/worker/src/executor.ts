@@ -4,14 +4,19 @@ import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_p
 import type { Env } from './types.ts';
 import { Code, precondition, RpcError, unavailable } from './errors.ts';
 
+/** The answer ended, or its connection broke, before the final result. */
+const interrupted = (): never =>
+  unavailable('MODEL_EXECUTOR_INTERRUPTED', 'Model executor disconnected before its final result.');
+
 export async function finalResponse(response: Response): Promise<Response> {
   if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) return response;
   const reader = (response.body as ReadableStream<Uint8Array> | null)?.getReader();
   if (!reader) unavailable('MODEL_EXECUTOR_INVALID_RESPONSE', 'Model executor returned no result.');
+  const next = () => reader.read().catch(interrupted);
   let buffer = '';
   const decoder = new TextDecoder();
   try {
-    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    for (let chunk = await next(); !chunk.done; chunk = await next()) {
       buffer = (buffer + decoder.decode(chunk.value, { stream: true })).replaceAll('\r\n', '\n');
       if (buffer.length > 16 * 1024 * 1024)
         unavailable('MODEL_EXECUTOR_INVALID_RESPONSE', 'Model executor response exceeded its limit.');
@@ -36,7 +41,7 @@ export async function finalResponse(response: Response): Promise<Response> {
           unavailable('MODEL_EXECUTOR_INVALID_RESPONSE', 'Model executor returned an unknown event.');
       }
     }
-    unavailable('MODEL_EXECUTOR_INTERRUPTED', 'Model executor disconnected before its final result.');
+    return interrupted();
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();

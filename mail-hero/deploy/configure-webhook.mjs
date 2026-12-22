@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Requires Node >=24 and `npm ci` in cloudflare/. This is an administrative
+// Requires Node >=24 and `npm ci` in worker/. This is an administrative
 // bootstrap, not an authentication bypass exposed by the Worker.
 import { constants, openSync, fstatSync, readFileSync, closeSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
-import { createEndpoint, validateCredential } from '../cloudflare/src/native/api-endpoints.ts';
-import { endpointSelect, uuid } from '../cloudflare/src/native/api-common.ts';
-import { decryptCredential, HttpError, validateTarget } from '../cloudflare/src/native/security.ts';
+import { createEndpoint, validateCredential } from '../worker/src/api-endpoints.ts';
+import { endpointSelect, uuid } from '../worker/src/api-common.ts';
+import { decryptCredential, HttpError, validateTarget } from '../worker/src/security.ts';
 
 class BootstrapError extends Error {}
 const fail = (code) => {

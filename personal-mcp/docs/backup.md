@@ -213,7 +213,7 @@ afterwards.
      -H 'content-type: application/json' --data '{"backup":"backups/<job start>/"}'
    ```
    (Or, signed in to `https://mcp.ziyixi.science` in a browser, the same `fetch` from that page's console.) A 409
-   `store_not_empty` means a Dot wrote to the new store first: choose another name in step 2 and release again.
+   `store_not_empty` means an assistant wrote to the new store first: choose another name in step 2 and release again.
 4. Read the state until `phase` is `done`:
    ```sh
    cloudflared access curl https://mcp.ziyixi.science/owner/restore
@@ -224,7 +224,7 @@ afterwards.
    100,000 Durable Object rows written a day, and a Work entry also writes index rows: a store larger than
    that stops at the limit (`insert_failed` or `storage_error`), and the same POST the next day resumes it where it
    stopped.
-5. Afterwards, Dots call the same tools; their connection and Access OAuth are unchanged. Ask a Dot to read
+5. Afterwards, the assistant calls the same tools; its connection and Access OAuth are unchanged. Ask it to read
    `work_context` and `work_get` again before it checkpoints, subscribe again to the events a client wants (below),
    and check `connection_status` and Home: a new backup of the restored store appears within a minute.
 
@@ -242,7 +242,7 @@ afterwards.
   Watch gets one `blocked` gap report and the cursor starts again from now, as after an expired cursor.
 - New Work entries are numbered a million past the backup's sequence, and every Work's etag moves a million up. A Work
   notice's event ID holds its entry's number, and the lost store went on numbering after the backup, so a report the
-  restored store makes never reuses an event ID a Dot already received for another report; an etag a Dot kept from the
+  restored store makes never reuses an event ID an assistant already received for another report; an etag an assistant kept from the
   lost store never matches, so its checkpoint is refused until it reads the Work again.
 - No delivery pending when the backup ran is sent again. A new `work.attention` subscription gets each open Work's
   newest unhandled report, as any new subscription does.
@@ -251,9 +251,9 @@ afterwards.
 
 ### What a restore does not cover
 
-- Anything after the backup: Work records, reports and checkpoints written since are gone. A Dot must read the Work
+- Anything after the backup: Work records, reports and checkpoints written since are gone. The assistant must read the Work
   again before it checkpoints; a stale etag is refused.
-- Business notifications between the backup and the restore (see above); Dots read current facts through the tools.
+- Business notifications between the backup and the restore (see above); the assistant reads current facts through the tools.
 - Business data, which stays in Tasks, Todofy, Recall, Watch and Home and their own backups.
 - The ChatGPT connection, Access OAuth and secrets: Access and ChatGPT hold the connection; a new account needs the
   Access application from `infra/` and the Worker secrets from the normal release, then the existing App reconnected.

@@ -117,6 +117,8 @@ export interface FrontDoorOptions<E> {
   readonly beforeLogin?: (context: RouteContext<E>) => Promise<Routed | undefined>;
   /** Owner paths answered before the API; undefined when the path is not theirs. */
   readonly owner?: (context: OwnerRouteContext<E>) => Promise<Routed | undefined>;
+  /** The Content-Security-Policy of every answer; STRICT_CSP without it. */
+  readonly csp?: string;
   /** The object's development clock, or null when the app's DEV_MANUAL_ALARMS is off. */
   readonly devClock?: (env: E) => DevClock | null;
 }
@@ -236,10 +238,10 @@ async function api<E>(options: FrontDoorOptions<E>, context: RouteContext<E>, by
   }
 }
 
-function finalize(response: Response, asset: boolean): Response {
+function finalize(response: Response, asset: boolean, csp: string): Response {
   const mediaType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
   const cacheable = asset && response.status === 200 && mediaType !== 'text/html';
-  return withPrivateHeaders(response, cacheable ? { csp: STRICT_CSP, cacheControl: IMMUTABLE } : { csp: STRICT_CSP });
+  return withPrivateHeaders(response, cacheable ? { csp, cacheControl: IMMUTABLE } : { csp });
 }
 
 /** The Worker's fetch handler for these options. */
@@ -266,6 +268,6 @@ export function createFrontDoor<E>(options: FrontDoorOptions<E>): (request: Requ
       console.log(JSON.stringify({ request_id: requestId, status: routed.response.status, reason: routed.reason }));
     }
     if (request.body !== null && !request.body.locked) await request.body.cancel();
-    return finalize(routed.response, routed.asset === true);
+    return finalize(routed.response, routed.asset === true, options.csp ?? STRICT_CSP);
   };
 }

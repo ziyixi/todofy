@@ -1,0 +1,65 @@
+/**
+ * The ready fault tests of an app's status (contracts/ops-v1), asked as Home asks it: through the entrypoint `Ops`, with
+ * Home's patience. An app with the plugin `status` passes them as they are.
+ *
+ *   import { statusFaults } from '@ziyixi/service-test/status';
+ *   statusFaults('links', ['DB', 'BACKUPS']);
+ */
+import { Health, OpsService, type OpsStatus } from '@ziyixi/proto/ops/v1/ops_pb';
+import {
+  blackhole,
+  expect,
+  expectCall,
+  fail,
+  serviceTest,
+  type RunningService,
+  type ServiceTestContext,
+} from '@ziyixi/service-test';
+
+/** Home waits this long for a status (dashboard/worker/src/ops-client.ts), here as short as the app's own limits. */
+const TIME_SCALE = 0.02;
+const HOME_WAITS_MS = 10_000 * TIME_SCALE;
+/** What starting the first request costs on a slow machine, on top. */
+const SLACK_MS = 1000;
+
+/** The app's status, checked against the contract as Home reads it. */
+export function status(service: RunningService): Promise<OpsStatus> {
+  return service.client(OpsService, { entrypoint: 'Ops' }).status({});
+}
+
+/**
+ * The tests every app with a status passes. `reads` names the bindings the status reads: while one of them fails or is
+ * silent, the status says so instead of failing or being late itself. `others` answers what else the app asks once it
+ * runs.
+ */
+export function statusFaults(
+  app: string,
+  reads: readonly string[],
+  others: (test: ServiceTestContext) => void = () => undefined,
+): void {
+  serviceTest('tells Home how it is, and refuses a guard it does not understand', async (test) => {
+    others(test);
+    const service = await test.start();
+    const answer = await status(service);
+    expect(answer).toMatchObject({ version: 'ops-v1', app });
+    expect(answer.health).not.toBe(Health.DOWN);
+    await expect(service.call({ entrypoint: 'Ops' }, 'setGuard', { level: 'nonsense' })).rejects.toThrow(
+      /invalid_input/u,
+    );
+  });
+
+  for (const name of reads) {
+    serviceTest(`tells Home that something is wrong while ${name} fails or is silent`, async (test) => {
+      others(test);
+      const { binding, start } = test;
+      expectCall(binding(name)).willRepeatedly(fail());
+      const service = await start({ timeScale: TIME_SCALE });
+      const failing = await status(service);
+      expect(failing.health).not.toBe(Health.OK);
+      expect(failing.signals).not.toEqual([]);
+      expectCall(binding(name)).willRepeatedly(blackhole());
+      const late = new Promise((resolve) => setTimeout(resolve, HOME_WAITS_MS + SLACK_MS, 'late'));
+      expect(await Promise.race([status(service), late])).toMatchObject({ app, health: failing.health });
+    });
+  }
+}

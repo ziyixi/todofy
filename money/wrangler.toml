@@ -5,7 +5,7 @@
 name = "money"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-29"
+compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 routes = [{ pattern = "money.ziyixi.science", custom_domain = true }]
@@ -20,7 +20,7 @@ invocation_logs = false
 enabled = false
 
 # The page (web/, built by //money/web:bundle). The Worker answers first, so that no file is served before the headers
-# and the login checks (worker/src/http.ts).
+# and the login checks (worker/src/index.ts).
 [assets]
 directory = "web/dist"
 binding = "ASSETS"

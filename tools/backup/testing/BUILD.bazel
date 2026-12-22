@@ -1,0 +1,4 @@
+load("//tools/service-kit:defs.bzl", "service_fakes")
+
+# The ready fault tests of an app's daily backup: `@ziyixi/service-test/backup`.
+service_fakes(deps = ["//tools/storage/testing"])

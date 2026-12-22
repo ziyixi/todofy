@@ -1,85 +1,11 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:private"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":mail-hero",
-        "//.github/actions:release-mail-hero/action.yml",
-        "//mail-hero/deploy:source_deploy_vars_mjs",
-    ],
-    tags = [
-        "artifact://mail-hero:mail-hero",
-        "recipe-user:worker",
-        "release:worker:mail-hero",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-        "//mail-hero/cloudflare:migrations",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(
-    name = "operations_test",
-    srcs = ["//mail-hero/cloudflare/test:ops-catalog.test.mjs"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        "//mail-hero/cloudflare:check",
-        "//mail-hero/deploy:check",
+worker_app(
+    checks = [
         "//mail-hero/deploy/backup:check",
+        "//mail-hero/faults:check",
         "//mail-hero/web:check",
     ],
-    visibility = ["//visibility:public"],
-)
-
-worker_artifact(
-    name = "mail-hero",
-    srcs = [
-        ":config",
-        "//mail-hero/cloudflare:application_sources",
-        "//mail-hero/cloudflare:backup_copy_link",
-        "//mail-hero/cloudflare:ops_kit_link",
-        "//mail-hero/cloudflare:ui_shell_link",
-        "//mail-hero/cloudflare:edge_auth_link",
-        "//mail-hero/cloudflare:proto_link",
-        "//mail-hero/cloudflare/src:lib",
-        "//mail-hero/web:bundle",
-    ],
-    args = [
-        "--assets",
-        "web/dist",
-    ],
-    bundle_visibility = ["//mail-hero:__subpackages__"],
-    tool = "//mail-hero/cloudflare:wrangler",
-    visibility = ["//visibility:public"],
+    operations_test = "//mail-hero/worker/test:ops-catalog.test.mjs",
     web = "//mail-hero/web:bundle",
-    web_prefix = "uiassets/dist",
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "docs/**",
-    ],
-    deps = [
-        "//mail-hero/cloudflare:source_audit_files",
-        "//mail-hero/deploy:source_audit_files",
-        "//mail-hero/deploy/backup:source_audit_files",
-        "//mail-hero/web:source_audit_files",
-    ],
 )

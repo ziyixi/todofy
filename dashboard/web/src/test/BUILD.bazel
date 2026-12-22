@@ -24,6 +24,7 @@ copied_source_files(
         "overview-fixtures.ts",
         "records-fixtures.ts",
         "releases-fixtures.ts",
+        "requests-fixtures.ts",
         "setup.ts",
     ],
 )
@@ -39,6 +40,7 @@ copied_source_files(
         "overview-fixtures.ts",
         "records-fixtures.ts",
         "releases-fixtures.ts",
+        "requests-fixtures.ts",
         "setup.ts",
     ],
 )
@@ -54,6 +56,7 @@ copied_source_files(
         "overview-fixtures.ts",
         "records-fixtures.ts",
         "releases-fixtures.ts",
+        "requests-fixtures.ts",
         "setup.ts",
     ],
 )
@@ -156,6 +159,7 @@ js_library(
         "overview-fixtures.ts",
         "records-fixtures.ts",
         "releases-fixtures.ts",
+        "requests-fixtures.ts",
     ],
 )
 

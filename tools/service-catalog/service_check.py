@@ -5,9 +5,10 @@
         --needs <plugin>.json --out ok
 
 It refuses an app.toml that leaves out a platform capability its profile needs (backup, second copy, restore drill,
-switcher; rule PLATFORM), and an app that leaves out what a plugin it uses needs (docs/service-plugins.md): a dependency
-within the plugin's limits, a resource, variable or secret, an Access application, an export of the Worker's entry file,
-a capability. completeness.py checks the rest, which takes the whole repository, in CI.
+switcher; rule PLATFORM) or a store its wrangler.toml binds, and an app that leaves out what a plugin it uses needs
+(docs/service-plugins.md): a dependency within the plugin's limits, a resource, variable or secret, an Access
+application, an export of the Worker's entry file, a capability. completeness.py checks the rest, which takes the
+whole repository, in CI.
 """
 
 from __future__ import annotations
@@ -22,7 +23,14 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import CAPABILITIES, CatalogError, platform_block
-from completeness import declaration_findings, declared
+from completeness import (
+    Finding,
+    cloudflare_only_findings,
+    data_findings,
+    declaration_findings,
+    declared,
+    undeclared_findings,
+)
 from service_sections import SectionError, service_sections
 
 NEEDS = {"plugin", "access", "dependencies", "exports", "platform", "resources"}
@@ -41,6 +49,9 @@ KINDS = WORKER_RESOURCES.keys() | {"secret", "var"}
 EXPORTS = re.compile(r"^export \{\n(.*?)^\};", re.MULTILINE | re.DOTALL)
 # What only the whole repository can say: a handoff that is still open, the app that covers for this one.
 REPOSITORY_WIDE = {"PLATFORM_PENDING_WITHOUT_HANDOFF", "PLATFORM_COVER_INVALID"}
+# What this Worker's own configuration holds and app.toml does not say. Not the reverse: a store may be another Worker's
+# of the same app, or a VPS volume.
+UNSAID = {"PLATFORM_DATA_MISSING", "PLATFORM_STATE_NOTE_MISSING", "PLATFORM_UNDECLARED"}
 
 
 class App(NamedTuple):
@@ -132,15 +143,27 @@ def plugin_problems(need: dict, app: App) -> list[str]:
     return [f"插件 {need['plugin']}：{problem}" for problem in problems]
 
 
+def platform_findings(app: App, name: str) -> list[Finding]:
+    """What the app's platform declaration lacks, as far as its own files say."""
+    manifest = f"{name}/app.toml"
+    findings = declaration_findings(name, app.platform, manifest, Path("handoff"), {name: app.platform})
+    if app.platform is not None and app.config:
+        held = undeclared_findings(name, app.platform, [app.config])
+        held += data_findings(name, app.platform, manifest, [app.config], set())
+        findings += [finding for finding in held if finding.code in UNSAID]
+        findings += cloudflare_only_findings(name, app.platform, [app.config])
+    return [finding for finding in findings if finding.code not in REPOSITORY_WIDE]
+
+
 def check(manifest: dict, config: dict, bundle: str, needs: list[dict]) -> list[str]:
     name = manifest["id"]
     app = read_app(manifest, config, bundle)
-    problems = [
-        f"{finding.code} {finding.capability}：{finding.hint}"
-        for finding in declaration_findings(
-            name, app.platform, f"{name}/app.toml", Path("handoff"), {name: app.platform}
-        )
-        if finding.code not in REPOSITORY_WIDE
+    problems = [f"{finding.code} {finding.capability}：{finding.hint}" for finding in platform_findings(app, name)]
+    called = {item["name"] for item in app.sections["dependencies"] if item["via"] == "binding"}
+    problems += [
+        f"绑定 {row['binding']} 调用别的服务，却没有 [[dependencies]]：写明接口、时限和次数，测试才能模拟它"
+        for row in app.config.get("services", [])
+        if row["binding"] not in called
     ]
     for need in needs:
         problems += plugin_problems(need, app)

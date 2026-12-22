@@ -1,34 +1,9 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//money/worker:wrangler/package_json.bzl", wrangler = "bin")
-load("//tools/bazel:worker.bzl", "worker_package")
+load("//tools/service-kit:worker.bzl", "worker_code")
 
 package(default_visibility = ["//money:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 
-worker_package(
-    app = "money",
-    kits = [
-        "backup-copy",
-        "backup-kit",
-        "edge-auth",
-        "ops-kit",
-        "ui-shell",
-        "worker-kit",
-    ],
-    protos = [
-        "//proto/common/backup/v1:ts",
-        "//proto/common/errors/v1:ts",
-        "//proto/money/feed/v1:ts",
-        "//proto/money/ui/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:http-transcoder",
-        "//proto/ts:page-token",
-        "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-    ],
-    wrangler = wrangler.wrangler_binary,
-)
+worker_code(wrangler = wrangler.wrangler_binary)

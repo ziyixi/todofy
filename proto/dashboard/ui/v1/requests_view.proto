@@ -1,0 +1,75 @@
+// 请求 (dashboard/docs/design.md "Requests"): what the services ran, how long it took and what failed, as the trace
+// store keeps it (traces.query.v1, traces/README.md). The Worker reads it through its service binding for each request
+// and keeps nothing: none of it is in HomeState or its backup. Read-only.
+//
+// (-- api-linter: core::0215::foreign-type-reference=disabled
+//     aip.dev/not-precedent: the views carry the trace store's answers as it gives them; a copy of the messages here
+//     would drift from their contract, as with the assistant's records. --)
+syntax = "proto3";
+
+package dashboard.ui.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "traces/query/v1/traces_query_service.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "RequestsViewProto";
+option java_package = "science.ziyixi.dashboard.ui.v1";
+
+// The requests of one stretch of time. A singleton (AIP-156), read from the trace store on each request.
+message RequestsView {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/RequestsView"
+    pattern: "requestsView"
+    singular: "requestsView"
+    plural: "requestsViews"
+  };
+
+  // Always `requestsView`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The days there are requests of, whatever stretch was asked for.
+  traces.query.v1.ListDaysResponse days = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The stretch, and its requests counted by service and hour.
+  traces.query.v1.SummarizeRequestsResponse summary = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Its named steps, newest first, at most 500.
+  traces.query.v1.ListRequestsResponse steps = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Its longest requests, at most 60.
+  traces.query.v1.ListRequestsResponse slowest = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Its failed requests, newest first, at most 60.
+  traces.query.v1.ListRequestsResponse failed = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// One piece of work: every step that belongs to a trace, in whichever service.
+message RequestTrace {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/RequestTrace"
+    pattern: "requestTraces/{request_trace}"
+    singular: "requestTrace"
+    plural: "requestTraces"
+  };
+
+  // `requestTraces/<trace ID>`, as it was asked for.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Its steps in time order, each with the calls made inside it.
+  traces.query.v1.GetWorkResponse work = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}

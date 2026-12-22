@@ -7,7 +7,8 @@
 import { COPY_KEY, OBJECTS_PER_STEP, PULL_KEY, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import { FakeBackupObjects, MemoryKv } from '@ziyixi/backup-copy/testing';
 import { describe, expect, it } from 'vitest';
-import { BACKUP_FORMAT, BACKUP_ROOT, BACKUP_STALE_MS, MANIFEST } from '../src/backup-runner.ts';
+import { BACKUP_ROOT, BACKUP_STALE_MS, MANIFEST } from '@ziyixi/backup-kit';
+import { BACKUP_FORMAT } from '../src/backup.ts';
 import { linksStatus } from '../src/ops-status.ts';
 import { copyObjects, runSecondCopy, secondCopyDue, secondCopyFacts } from '../src/second-copy.ts';
 
@@ -127,7 +128,7 @@ describe('the copy', () => {
 });
 
 describe('Ops', () => {
-  const backupFacts = { status: 'ok' as const, last_backup_at: NOW, since: NOW - 10 * 86_400_000 };
+  const backupFacts = { status: 'ok' as const, last_backup_at: NOW, last_key: PREFIX, since: NOW - 10 * 86_400_000 };
   it('reports the copy: two counters, second_copy_failed and second_copy_stale; nothing unbound', () => {
     const ok = { status: 'ok' as const, copied_at: NOW + 5000, backup_at: NOW, code: null, since: NOW - 86_400_000 };
     const status = linksStatus({

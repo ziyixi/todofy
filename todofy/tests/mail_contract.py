@@ -1,7 +1,7 @@
 """The shared ``mail.received.v1`` contract, kept in the monorepo's ``contracts/`` directory.
 
 Mail Hero owns the schema and writes ``fixtures/*.json`` with its real payload builder
-(``mail-hero/cloudflare/test/contract-fixtures.mjs``); ``fixtures/legacy`` holds frozen bytes
+(``mail-hero/worker/test/contract-fixtures.mjs``); ``fixtures/legacy`` holds frozen bytes
 from older builders that retries still resend. Todofy only reads these files: it never imports
 Mail Hero code.
 """

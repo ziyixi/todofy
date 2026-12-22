@@ -52,7 +52,8 @@ const OPS_UNANSWERED =
   'Home did not answer this call. Read the current state before repeating a write; repeat an owner write with the same request_id.';
 
 export async function answer(
-  source: 'MAIL' | 'RECALL' | 'HOME' | 'WATCH' | 'OPS' | 'DAY',
+  /** Names the code of a source that does not answer, `${source}_UNAVAILABLE`: an app or a kind of read. */
+  source: string,
   action: () => Promise<Record<string, unknown>>,
   collect = false,
 ): Promise<CallToolResult> {

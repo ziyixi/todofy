@@ -66,7 +66,9 @@ import { restoreState, restoreUnfinished, restoreView, startRestore } from './re
 import { secondCopyStale } from './second-copy.ts';
 import { initializePriorities } from './priority-setup.ts';
 import { classificationModels, settingsMessage, updateSettings } from './api-settings.ts';
-import { labelReport, serviceStatus } from './api-status.ts';
+import { labelReport, serviceStatus, summarizeMail } from './api-status.ts';
+import type { Neighbours } from './neighbours.ts';
+import { inspectMail } from './overview.ts';
 import { syncLabelRows } from './label-sync.ts';
 import { prioritySetup, priorityStartedAt } from './priority.ts';
 import { authState, type Budget, writeScope } from './session.ts';
@@ -92,11 +94,12 @@ export interface ApiContext {
   readonly now: number;
   readonly build: string;
   readonly ceiling: ModeName;
-  readonly env: Parameters<typeof authState>[1] & {
-    readonly MODEL_ROUTER?: ModelBinding;
-    readonly DEV_FAKE_UPSTREAM?: string;
-    readonly DEV_AUTH_BYPASS?: string;
-  };
+  readonly env: Parameters<typeof authState>[1] &
+    Neighbours & {
+      readonly MODEL_ROUTER?: ModelBinding;
+      readonly DEV_FAKE_UPSTREAM?: string;
+      readonly DEV_AUTH_BYPASS?: string;
+    };
   readonly transact: <T>(fn: () => T) => T;
   /** Brings the alarm forward (a new mode, a rebuild, a write left for a retry). */
   readonly wake: () => Promise<void>;
@@ -851,11 +854,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
       bad('the range is not valid (at most 31 days)');
     // 设置's 撤销 with a label chosen undoes that label's entries only; empty is every label's.
     const label = request.label === '' ? '' : ctx.store.canonicalLabelId(idOf(request.label, 'labels'));
+    // Older than what the call before tried: an entry Gmail refuses stays applied and would come first again.
+    const before = cursorOf(bad, request.resumeToken, { label }, stringCursor) ?? '￿';
     return onceAsync(ctx, request.requestId, RPC.undoLedgerEntries, 'ledgerEntries', async () => {
       if (!writeScope(ctx.store)) throw sortError('GMAIL_WRITE_NOT_ALLOWED');
       const client = await gmailFor(ctx);
       const range = `FROM ledger WHERE state = 'applied' AND superseded = 0 AND create_time >= ? AND create_time < ?
-        AND (? = '' OR label_id = ?) AND label_id NOT IN (SELECT source_id FROM label_aliases)
+        AND (? = '' OR label_id = ?) AND id < ? AND label_id NOT IN (SELECT source_id FROM label_aliases)
         AND gmail_label_id IN (SELECT gmail_id FROM labels WHERE gmail_state = 'linked' AND gmail_id IS NOT NULL)`;
       const rows = ctx.store.all<LedgerRow>(
         `SELECT * ${range} ORDER BY id DESC LIMIT ?`,
@@ -863,28 +868,33 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
         end,
         label,
         label,
+        before,
         UNDO_BATCH,
       );
+      const last = rows.at(-1)?.id ?? before;
       ctx.transact(() => {
         for (const row of rows) intendUndo(ctx.store, row);
       });
       let failed = 0;
+      let stopped = true;
       try {
         const outcome = await executeWrites(
           writeContext(ctx, client),
           rows.map((row) => row.id),
           rows.length,
         );
-        failed = outcome.failed;
-        if (outcome.stopped) await ctx.wake();
+        ({ failed, stopped } = outcome);
       } catch {
-        await ctx.wake();
+        // Not answered for: the alarm goes on with what is still intended.
       }
+      if (stopped) await ctx.wake();
       const undone = rows.filter((row) => ctx.store.ledgerRow(row.id)?.state === 'undone').length;
+      const remaining = ctx.store.count(`SELECT count(*) AS n ${range}`, start, end, label, label, last);
       return create(UndoLedgerEntriesResponseSchema, {
         undoneCount: undone,
         failedCount: failed,
-        remainingCount: ctx.store.count(`SELECT count(*) AS n ${range}`, start, end, label, label),
+        remainingCount: remaining,
+        nextResumeToken: remaining > 0 && !stopped ? encodePageToken(last, { label }) : '',
       });
     });
   },
@@ -898,6 +908,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     const { start, end, counts } = readFlow(ctx.store, days, ctx.now);
     return Promise.resolve(flowMessage(range, start, end, counts));
   },
+
+  // the overview
+
+  summarizeMail: (request, ctx) => summarizeMail(request, ctx),
+
+  inspectMail: (request, ctx) => Promise.resolve(inspectMail(ctx.store, request, ctx.now)),
 
   // singletons
 

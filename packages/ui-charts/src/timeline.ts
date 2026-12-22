@@ -167,7 +167,22 @@ function endLabels(svg: SVGElement, lines: TimelineLines, y: (value: number) => 
   }
 }
 
-function runShape(parent: SVGElement, run: TimelineRun, x: Axis, middle: number): SVGElement {
+const DOT = 4.5;
+
+/** The one-moment runs of a lane whose dots would touch their neighbour's at this zoom. */
+function crowdedRuns(runs: readonly TimelineRun[], x: Axis): ReadonlySet<TimelineRun> {
+  const dots = runs.filter((run) => run.to <= run.from).toSorted((a, b) => a.from - b.from);
+  const crowded = new Set<TimelineRun>();
+  dots.forEach((dot, index) => {
+    const next = dots[index + 1];
+    if (next !== undefined && x(next.from) - x(dot.from) < (dot.size ?? DOT) + (next.size ?? DOT)) {
+      crowded.add(dot).add(next);
+    }
+  });
+  return crowded;
+}
+
+function runShape(parent: SVGElement, run: TimelineRun, x: Axis, middle: number, crowded: boolean): SVGElement {
   const group = draw(parent, 'g', { class: 'pc-chart-run' });
   const from = x(run.from);
   const to = x(run.to);
@@ -183,12 +198,19 @@ function runShape(parent: SVGElement, run: TimelineRun, x: Axis, middle: number)
     draw(group, 'rect', { x: from, y: middle - 5.5, width: Math.max(4, to - from), height: 11, rx: 3, fill });
     return group;
   }
-  const radius = run.size ?? 4.5;
+  const radius = run.size ?? DOT;
   draw(group, 'circle', { class: 'pc-chart-hit', cx: from, cy: middle, r: Math.max(11, radius + 3) });
   if (run.shape === 'diamond') {
     draw(group, 'path', { d: `M${from},${middle - 6}l6,6l-6,6l-6,-6Z`, fill, class: 'pc-chart-end' });
   } else {
-    draw(group, 'circle', { cx: from, cy: middle, r: radius, fill, class: 'pc-chart-end' });
+    draw(group, 'circle', {
+      cx: from,
+      cy: middle,
+      // As wide as a dot looks inside its ring.
+      r: crowded ? radius - 1 : radius,
+      fill,
+      class: crowded ? 'pc-chart-crowded' : 'pc-chart-end',
+    });
   }
   return group;
 }
@@ -211,9 +233,12 @@ function paintLanes(options: TimelineOptions, frame: Frame, svg: SVGElement, pla
 function paintRuns(options: TimelineOptions, frame: Frame, body: SVGElement, x: Axis, place: Layout): void {
   (options.lanes ?? []).forEach((lane, row) => {
     const middle = place.laneTop + (row + 0.5) * place.laneHeight;
-    lane.runs.forEach((run) => {
+    const crowded = crowdedRuns(lane.runs, x);
+    // What went wrong lies on top of the dots around it.
+    const runs = lane.runs.toSorted((a, b) => Number(a.shape === 'diamond') - Number(b.shape === 'diamond'));
+    runs.forEach((run) => {
       if (run.to < (x.domain()[0] ?? 0).valueOf() || run.from > (x.domain()[1] ?? 0).valueOf()) return;
-      const shape = runShape(body, run, x, middle);
+      const shape = runShape(body, run, x, middle, crowded.has(run));
       frame.marks.add(shape, {
         tip: run.tip,
         at: [run.from, row + 1],

@@ -19,6 +19,7 @@ import { CloudflareView } from './views/CloudflareView';
 import { FlowsView } from './views/FlowsView';
 import { ItemsView } from './views/ItemsView';
 import { OverviewView } from './views/OverviewView';
+import { RequestsView } from './views/RequestsView';
 import { SchedulesView } from './views/SchedulesView';
 
 function errorMessage(error: unknown): string {
@@ -207,9 +208,13 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
   );
 }
 
-/** 定时任务 and 约定 read the assistant's records by themselves and start at their facts line; the others are Home's views. */
+/**
+ * 定时任务 and 约定 read the assistant's records by themselves, 请求 the trace store's, and start at their facts line; the
+ * others are Home's views.
+ */
 function Page(props: TabContentProps) {
   const tab = props.route.view;
+  if (tab === 'requests') return <RequestsView registry={props.registry} now={props.now} />;
   if (tab !== 'schedules' && tab !== 'agreements') return <TabContent {...props} />;
   return <div>{tab === 'schedules' ? <SchedulesView /> : <AgreementsView />}</div>;
 }

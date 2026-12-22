@@ -140,40 +140,21 @@ func runServe(args []string) error {
 	)
 }
 
-func runSyncCommand(cmd string, args []string) error {
-	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
-	dataDirFlag := fs.String("data-dir", "", "KV data directory")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	dataDir := resolveDataDir(*dataDirFlag)
+// openForSync opens the store and Storage for a command that copies the one to the other.
+func openForSync(cmd, dataDir string) (*engine.Engine, *gojobkit.StorageObjects, error) {
 	// Opening would create an empty kv.db, which an unfinished restore would then take for a restored one.
 	if _, err := os.Stat(filepath.Join(dataDir, "kv.db")); err != nil {
-		return fmt.Errorf("%s needs a restored or served kv.db: %w", cmd, err)
+		return nil, nil, fmt.Errorf("%s needs a restored or served kv.db: %w", cmd, err)
+	}
+	storage, err := storageClient()
+	if err != nil {
+		return nil, nil, err
 	}
 	maxBlobMB := int64(envInt("KV_MAX_LOCAL_BLOB_MB", engine.DefaultMaxLocalBlobBytes/(1024*1024)))
 	eng, err := engine.Open(dataDir, engine.Options{
 		MaxLocalBlobBytes: maxBlobMB * 1024 * 1024,
 	})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = eng.Close() }()
-
-	storage, err := storageClient()
-	if err != nil {
-		return err
-	}
-	var result map[string]any
-	if cmd == "flush-delta" {
-		result, err = kvsync.FlushDelta(eng, storage, kvsync.FlushOptions{})
-	} else {
-		result, err = kvsync.SnapshotBase(eng, storage, kvsync.SnapshotOptions{})
-	}
-	if err != nil {
-		return err
-	}
-	return writeResultJSON(result)
+	return eng, storage, err
 }
 
 func runRestore(args []string) error {
@@ -203,29 +184,32 @@ func writeResultJSON(result map[string]any) error {
 	return err
 }
 
-func run(argv []string) error {
+// run returns the process's exit code: a job says with it whether it is on time, any other command only that it failed.
+func run(argv []string) (int, error) {
 	if len(argv) == 0 {
-		return errors.New("usage: kv-store <serve|flush-delta|snapshot-base|restore|identity|probe>")
+		return 1, errors.New("usage: kv-store <serve|job|restore|identity|probe>")
 	}
 	switch argv[0] {
 	case "identity":
-		return runIdentity()
+		return 0, runIdentity()
 	case "serve":
-		return runServe(argv[1:])
-	case "flush-delta", "snapshot-base":
-		return runSyncCommand(argv[0], argv[1:])
+		return 0, runServe(argv[1:])
+	case "job":
+		return runJob(argv[1:])
 	case "restore":
-		return runRestore(argv[1:])
+		return 0, runRestore(argv[1:])
 	case "probe":
-		return runProbe()
+		return 0, runProbe()
 	default:
-		return fmt.Errorf("unknown command: %s", argv[0])
+		return 1, fmt.Errorf("unknown command: %s", argv[0])
 	}
 }
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	code, err := run(os.Args[1:])
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		code = 1
 	}
+	os.Exit(code)
 }

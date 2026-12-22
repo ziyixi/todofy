@@ -1,0 +1,25 @@
+{
+  "name": "@ziyixi/ai-kit",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The one way an app asks a model: an AI feature declared in a .prompt file (compiled by tools/ai), its request, the reading of its answer, and what a failure means. Compiled into each Worker; the Python half is in python/.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ziyixi/model-router-client": "workspace:*",
+    "@ziyixi/proto": "workspace:*"
+  },
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //packages/ai-kit:typecheck_tests",
+    "test": "bazel test //packages/ai-kit:unit_tests",
+    "check": "bazel test //packages/ai-kit:check"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

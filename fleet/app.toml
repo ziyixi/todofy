@@ -89,3 +89,18 @@ max_gb = 0.2
 
 [platform.switcher]
 order = 2
+
+# The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
+# (faults/) take them from here.
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.login]
+[plugins.status]

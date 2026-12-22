@@ -8,8 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CONFIG, INJECTED } from '../deploy-vars.mjs';
 
 const APP = new URL('../../', import.meta.url);
-const CLOUDFLARE = new URL('cloudflare/', APP);
-const require = createRequire(new URL('package.json', CLOUDFLARE));
+const WORKER = new URL('worker/', APP);
+const require = createRequire(new URL('package.json', WORKER));
 const wrangler = await import(pathToFileURL(require.resolve('wrangler')).href);
 // Plain JSON values (the TOML parser returns null-prototype objects).
 const config = JSON.parse(JSON.stringify(wrangler.experimental_readRawConfig({ config: CONFIG }).rawConfig));
@@ -34,13 +34,13 @@ test('the top level is the production Worker: no environments, no keep_vars, no 
 });
 
 test('entry, migrations and assets resolve from the app root', () => {
-  assert.equal(config.main, 'cloudflare/src/native/index.ts');
+  assert.equal(config.main, 'worker/src/index.ts');
   assert.ok(existsSync(new URL(config.main, APP)));
   const [database] = config.d1_databases;
-  assert.equal(database.migrations_dir, 'cloudflare/migrations');
+  assert.equal(database.migrations_dir, 'migrations');
   assert.ok(readdirSync(new URL(`${database.migrations_dir}/`, APP)).some((name) => name.endsWith('.sql')));
   assert.deepEqual(config.assets, {
-    directory: 'uiassets/dist',
+    directory: 'web/dist',
     binding: 'ASSETS',
     not_found_handling: 'single-page-application',
     run_worker_first: true,
@@ -126,7 +126,7 @@ test('the sender policy is observe or enforce', () => {
 
 test('the workerd tests run the committed compatibility date', () => {
   assert.match(config.compatibility_date, /^\d{4}-\d{2}-\d{2}$/);
-  const tests = new URL('test/', CLOUDFLARE);
+  const tests = new URL('test/', WORKER);
   let files = 0;
   for (const name of readdirSync(tests).filter((file) => file.endsWith('.mjs'))) {
     for (const [, date] of readFileSync(new URL(name, tests), 'utf8').matchAll(/compatibilityDate\s*:\s*'([^']+)'/g)) {

@@ -10,6 +10,7 @@
  *
  * `private/ops/fix_gate.py` verifies both tokens offline in CI using `OPS_FIX_GRANT_PUBLIC_KEY`.
  */
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { coversPath } from './rules.ts';
 
 const GRANT_DOMAIN = 'todofy.ops.fix.grant.v1\x00';
@@ -140,31 +141,6 @@ function isPublicNote(path: string): boolean {
   return PUBLIC_NOTES.some((prefix) => path.startsWith(prefix));
 }
 
-async function readBoundedText(response: Response): Promise<string | null> {
-  if (response.body === null) return response.text();
-  const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const step = await reader.read();
-    if (step.done) break;
-    const chunk = step.value;
-    total += chunk.byteLength;
-    if (total > COMPARE_MAX_BYTES) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(chunk);
-  }
-  const combined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(combined);
-}
-
 function parseCommitFiles(text: string): readonly string[] | null {
   let parsed: unknown;
   try {
@@ -229,8 +205,8 @@ export async function verifyMergedCommitScope(
     return { status: 'unavailable' };
   }
   if (!response.ok) return { status: 'unavailable' };
-  const text = await readBoundedText(response);
-  const filenames = text === null ? null : parseCommitFiles(text);
+  const bytes = await readCapped(response.body, COMPARE_MAX_BYTES);
+  const filenames = bytes === null ? null : parseCommitFiles(new TextDecoder().decode(bytes));
   if (filenames === null) return { status: 'unavailable' };
   const { outOfScope, guarded } = countScopeViolations(filenames, scope, guardedPaths);
   return outOfScope > 0 || guarded > 0 ? { status: 'violation', outOfScope, guarded } : { status: 'ok' };

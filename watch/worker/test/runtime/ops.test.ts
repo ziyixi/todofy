@@ -345,7 +345,7 @@ function strict(run: unknown): {
 describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets bound)', () => {
   let h: Harness;
   beforeAll(async () => {
-    // A page request may be held by a test (the last one) longer than the timeout tests' 500 ms.
+    // A page request may be held by a test (the last one) longer than the harness's default 10 s.
     h = await startHarness({ backups: true, evidence: true, bindings: { DEV_FETCH_TIMEOUT_MS: '20000' } });
   });
   afterAll(async () => {

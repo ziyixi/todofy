@@ -80,11 +80,12 @@ test_suite(
     visibility = ["//visibility:public"],
 )
 
+# The production configs alone, so that a change elsewhere in the repository selects neither test.
 copy_to_directory(
     name = "config_fixture",
-    srcs = ["//:repository_audit_files"],
+    srcs = ["//tools:app_configs"],
     out = "config_fixture",
-    include_srcs_patterns = ["**/wrangler*.toml"],
+    include_srcs_patterns = ["**/wrangler.toml"],
     root_paths = ["."],
 )
 

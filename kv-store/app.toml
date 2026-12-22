@@ -33,6 +33,29 @@ attempt_ms = 20000
 deadline_ms = 25000
 attempts = 3
 
+# What runs on a schedule (docs/service-catalog.md "Jobs"), on the job framework (docs/jobs.md).
+[plugins.jobs]
+
+[[jobs]]
+id = "kv-store-backup"
+title = "KV 存储每日整库备份"
+schedule = "35 11 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"            # today's whole copy covers yesterday's
+timeout_minutes = 30
+give_up_hours = 12             # half of the 24 hours in which the engine keeps a deleted value's bytes
+exclusive = "kv-sync"
+
+[[jobs]]
+id = "kv-store-flush"
+title = "KV 存储每小时增量备份"
+schedule = "17 * * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"            # one copy takes everything written since the last one
+timeout_minutes = 18
+give_up_hours = 2
+exclusive = "kv-sync"
+
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
 [platform]

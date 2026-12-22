@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_bazel_setup import DownloadService
+from test_bazel_setup import DownloadService, quick_retries
 from workflow_sources import ROOT, workflow_data
 
 STEP = "Install fixed Target Determinator"
@@ -26,11 +26,11 @@ def install_script(workflow=".github/workflows/ci.yml", job="changes"):
 
 
 def run_installer(directory, url):
-    """Replace only the URL and checksum in the workflow's own shell step, never run the binary."""
+    """Replace only the URL, the checksum and the retry wait in the workflow's own shell step, never run the binary."""
     script = install_script()
     if script.count(SOURCE) != 1 or script.count(SHA256) != 1:
         raise AssertionError("The installer source or checksum changed")
-    script = script.replace(SOURCE, url).replace(SHA256, hashlib.sha256(PAYLOAD).hexdigest())
+    script = quick_retries(script).replace(SOURCE, url).replace(SHA256, hashlib.sha256(PAYLOAD).hexdigest())
     temporary = Path(directory)
     runner = temporary / "runner"
     output = runner / "bazel-tools/target-determinator"

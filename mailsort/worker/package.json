@@ -5,17 +5,19 @@
   "type": "module",
   "description": "Worker \"mailsort\": the owner's Gmail sorting (MailsortState, one SQLite Durable Object that schedules itself with setAlarm) and its owner API (mailsort.ui.v2) behind Access.",
   "scripts": {
+    "ai": "node ../../tools/ai/compile.mjs ai/classify.prompt --ts ai/classify.ts",
     "postinstall": "node ../../proto/tools/ensure.mjs",
     "typecheck": "bazel test //mailsort/worker:typecheck_tests",
     "lint": "bazel test //mailsort/worker:lint",
     "test": "bazel test //mailsort/worker:unit_tests",
     "test:runtime": "bazel test //mailsort/worker:runtime_tests --nocache_test_results",
     "predev": "node ../../proto/tools/ensure.mjs",
-    "dev": "bazel build //mailsort/web:bundle && wrangler dev --assets ../../bazel-bin/mailsort/web/dist --config ../wrangler.test.toml --ip 127.0.0.1 --port 8795 --local-upstream 127.0.0.1:8795",
-    "test:smoke": "bazel test //mailsort/worker:smoke_test",
+    "dev": "pnpm run ai && bazel build //mailsort/web:bundle && wrangler dev --assets ../../bazel-bin/mailsort/web/dist --config ../wrangler.test.toml --ip 127.0.0.1 --port 8795 --local-upstream 127.0.0.1:8795",
+    "test:faults": "bazel test //mailsort/faults:check",
     "check": "bazel test //mailsort:check"
   },
   "dependencies": {
+    "@ziyixi/ai-kit": "workspace:*",
     "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/backup-kit": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",

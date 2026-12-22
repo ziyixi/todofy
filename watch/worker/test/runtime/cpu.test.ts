@@ -71,7 +71,7 @@ const OBJECT_ALARM_BOUND_MS = 0.25 * FREE_OBJECT_CPU_MS;
 /**
  * The wall-clock limits here. This test bounds CPU; wall time is the test machine's, and a timeout that trips on a slow
  * machine changes what a pass does: the page goes unread and its parse uncounted. A page request has production's
- * FETCH_TIMEOUT_MS (DEV_FETCH_TIMEOUT_MS: the harness's default is the 500 ms of the timeout tests). Its timer runs
+ * FETCH_TIMEOUT_MS (DEV_FETCH_TIMEOUT_MS: the harness's default is shorter). Its timer runs
  * until its body is read, which includes waiting for the isolate while other lanes (ALARM_CONCURRENCY) parse and diff
  * their pages: up to about 3 s in the worst pass on a GitHub runner (2026-10-02). Pages of that pass used to time out
  * on those runners even with a 60 s timer: Miniflare's loopback transport, not the pass, slowed them to a crawl

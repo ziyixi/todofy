@@ -1,25 +1,3 @@
-load("@protobuf//bazel:proto_library.bzl", "proto_library")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//proto/bazel:package.bzl", "api_package")
 
-package(default_visibility = ["//visibility:public"])
-
-proto_library(
-    name = "proto",
-    srcs = ["errors.proto"],
-    strip_import_prefix = "/proto",
-    deps = [],
-)
-
-alias(
-    name = "ts",
-    actual = "//proto/ts:common_errors_v1_ts",
-)
-
-alias(
-    name = "python",
-    actual = "//proto/python/src/ziyixi_proto:common_errors_v1_py",
-)
-
-exports_files(["errors.proto"])
-
-source_audit_files()
+api_package()

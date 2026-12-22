@@ -1,11 +1,13 @@
 /** Pure projection into Home ops-v1. Process health never claims provider success. */
+import { writeStatus, type SignalFacts } from '@ziyixi/ops-kit';
+import type { NewsletterConfigSync, WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
+import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
-import type { WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import type { Report } from './report.ts';
 import { failedJob, FRESH_MS, freshness, pullFailed, reportCodes, unready } from './report.ts';
 import { STATUS_APPS } from './status-apps.ts';
 import { releaseReady, runtimeHealthReady, workload } from './runtime.ts';
-import { configCounters, configState } from './newsletter-config.ts';
+import { configState } from './limits.ts';
 
 const HOUR_MS = 3_600_000;
 /**
@@ -63,19 +65,19 @@ function stoppedRun(newsletter: Report['newsletter'], failed: readonly WorkloadO
  * day's job failed (`daily_job_failed`): then `workload_job_failed` reports the same failure with its reason. Both
  * carry what the day's run ended with (runEnd).
  */
-function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: number): ops.Signal[] {
-  const signals: ops.Signal[] = [];
+function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: number): SignalFacts[] {
+  const signals: SignalFacts[] = [];
   const state = newsletter.latest_delivery_state;
   const since = newsletter.latest_delivery_time == null ? {} : { since: newsletter.latest_delivery_time };
   if (state === 'provider_accepted')
-    signals.push({ code: 'newsletter_delivery_accepted', severity: 'info', ...since, metrics: {} });
+    signals.push({ code: 'newsletter_delivery_accepted', severity: Severity.INFO, ...since, metrics: {} });
   if (state === 'rejected')
-    signals.push({ code: 'newsletter_delivery_rejected', severity: 'warning', ...since, metrics: {} });
+    signals.push({ code: 'newsletter_delivery_rejected', severity: Severity.WARNING, ...since, metrics: {} });
   if (deliveryOverdue(newsletter, now)) {
     const job = workload_inventory?.jobs?.find((item) => item.workload_key === DAILY_JOB);
     const failed = job !== undefined && failedJob(job) ? { daily_job_failed: 1 } : {};
     const metrics = { ...failed, ...dueRun(newsletter, now) };
-    signals.push({ code: 'newsletter_delivery_overdue', severity: 'warning', ...since, metrics });
+    signals.push({ code: 'newsletter_delivery_overdue', severity: Severity.WARNING, ...since, metrics });
   }
 
   const unknownCount = newsletter.unknown_count ?? 0;
@@ -84,7 +86,7 @@ function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: num
   if (unknownCount > 0)
     signals.push({
       code: 'newsletter_unknown',
-      severity: 'info',
+      severity: Severity.INFO,
       metrics: { unknown_count: unknownCount, ...revision },
     });
   const byKind = newsletter.unknown_by_kind;
@@ -95,7 +97,7 @@ function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: num
   if (delivery + notion > 0) {
     signals.push({
       code: 'newsletter_side_effect_unknown',
-      severity: 'warning',
+      severity: Severity.WARNING,
       metrics: { count: delivery + notion, delivery, notion, ...revision },
     });
   }
@@ -203,7 +205,7 @@ function workloadSignals(
   app: string,
   now: number,
   since: (code: string) => number | null,
-): ops.Signal[] {
+): SignalFacts[] {
   const deployments = alertedWorkloads(report.workload_inventory?.workloads ?? [], app);
   const jobs = alertedWorkloads(report.workload_inventory?.jobs ?? [], app);
   const notReady = deployments.filter(unready).length;
@@ -211,20 +213,20 @@ function workloadSignals(
   const failed = failedJobs.length;
   const pulls = [...deployments, ...jobs].filter(pullFailed).length;
   const settled = (code: string): boolean => (since(code) ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS;
-  const signals: ops.Signal[] = [];
+  const signals: SignalFacts[] = [];
   if (notReady > 0 && settled('workload_unready'))
-    signals.push({ code: 'workload_unready', severity: 'warning', metrics: { count: notReady } });
+    signals.push({ code: 'workload_unready', severity: Severity.WARNING, metrics: { count: notReady } });
   if (failed > 0) {
     const run = app === 'newsletter' ? stoppedRun(report.newsletter, failedJobs) : {};
     const metrics = { count: failed, ...namedJobs(failedJobs, NAMED_JOBS_MAX - Object.keys(run).length), ...run };
-    signals.push({ code: 'workload_job_failed', severity: 'warning', metrics });
+    signals.push({ code: 'workload_job_failed', severity: Severity.WARNING, metrics });
   }
   if (pulls > 0 && settled('workload_image_pull_failed'))
-    signals.push({ code: 'workload_image_pull_failed', severity: 'warning', metrics: { count: pulls } });
+    signals.push({ code: 'workload_image_pull_failed', severity: Severity.WARNING, metrics: { count: pulls } });
   return signals;
 }
 
-type Add = (code: string, severity?: ops.Severity, metrics?: Record<string, number>) => void;
+type Add = (code: string, severity?: Severity, metrics?: Record<string, number>) => void;
 
 /** How a status is served: the Worker's public host, and when each report code's current run began. */
 export interface StatusView {
@@ -245,49 +247,41 @@ export function statusSnapshot(
 ): ops.OpsStatus {
   const age = freshness(receivedAt, now);
   const fresh = age === 'fresh' ? report : null;
-  const signals: ops.Signal[] = [];
-  const add: Add = (code, severity = 'warning', metrics = {}) => {
+  const signals: SignalFacts[] = [];
+  const add: Add = (code, severity = Severity.WARNING, metrics = {}) => {
     signals.push({ code, severity, metrics });
   };
   if (age !== 'fresh') {
     const code = age === 'never_seen' ? 'host_never_seen' : age === 'stale' ? 'host_stale' : 'host_missing';
-    add(code, age === 'missing' ? 'critical' : 'warning');
+    add(code, age === 'missing' ? Severity.CRITICAL : Severity.WARNING);
   }
   const since = view.since ?? (() => null);
   if (fresh && app === 'codex-gateway') gatewaySignals(fresh, add);
   else if (fresh && app === 'newsletter') signals.push(...newsletterSignals(fresh, now, add));
   else if (fresh && app === 'fleet') fleetSignals(fresh, { now, since }, add);
   if (fresh) signals.push(...workloadSignals(fresh, app, now, since));
-  const rank = (severity: ops.Severity): number => (severity === 'critical' ? 0 : severity === 'warning' ? 1 : 2);
-  signals.sort((a, b) => rank(a.severity) - rank(b.severity) || a.code.localeCompare(b.code));
-  const modes: { maintenance: boolean } & Record<string, boolean> = { maintenance: false };
-  if (app === 'newsletter')
-    modes.deployment_paused = fresh !== null && ['draining', 'frozen'].includes(fresh.newsletter.drain_state);
-  return {
-    version: 'ops-v1',
-    app,
-    generated_at: new Date(now).toISOString(),
-    health: degraded(signals) ? 'degraded' : 'ok',
-    modes,
-    guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
-    signals,
-    counters: countersOf(app, fresh, receivedAt, now),
-    // The signed report carries no backup observation, so the time stays null rather than a guess
-    // (contracts/ops-v1/IMPLEMENTATION.md, "Fleet, Newsletter and Codex gateway").
-    last_backup_at: null,
-    ui_url: `https://${view.publicHost}/`,
-    capabilities: [],
-  };
+  return writeStatus(
+    { app, now, milliseconds: true, host: view.publicHost, capabilities: [], knownModes: { maintenance: false } },
+    () => ({
+      modes: {
+        maintenance: false,
+        ...(app === 'newsletter' && {
+          deployment_paused: fresh !== null && ['draining', 'frozen'].includes(fresh.newsletter.drain_state),
+        }),
+      },
+      signals,
+      degrades,
+      counters: countersOf(app, fresh, receivedAt, now),
+      // The signed report carries no backup observation, so the time stays null rather than a guess
+      // (contracts/ops-v1/IMPLEMENTATION.md, "Fleet, Newsletter and Codex gateway").
+      lastBackupAt: null,
+    }),
+  );
 }
 
 /** Historical outcomes and configuration checks do not change process availability. */
-function degraded(signals: readonly ops.Signal[]): boolean {
-  return signals.some(
-    (item) =>
-      item.severity !== 'info' &&
-      item.code !== 'newsletter_side_effect_unknown' &&
-      !item.code.startsWith('newsletter_config_'),
-  );
+function degrades({ code }: SignalFacts): boolean {
+  return code !== 'newsletter_side_effect_unknown' && !code.startsWith('newsletter_config_');
 }
 
 function gatewaySignals(report: Report, add: Add): void {
@@ -295,12 +289,12 @@ function gatewaySignals(report: Report, add: Add): void {
   const running = runtime?.process_state === 'running';
   // degraded: the gateway serves, but its own calls saw repeated model-auth failures (its /healthz login_state).
   if (running && runtime.health_state === 'degraded') add('codex_login_invalid');
-  else if (!running || runtime.health_state !== 'healthy') add('codex_gateway_unavailable', 'critical');
+  else if (!running || runtime.health_state !== 'healthy') add('codex_gateway_unavailable', Severity.CRITICAL);
   if (!runtime || !releaseReady(runtime)) add('deployment_pending');
 }
 
 /** Adds the newsletter's own signals and returns its outcome signals. */
-function newsletterSignals(report: Report, now: number, add: Add): ops.Signal[] {
+function newsletterSignals(report: Report, now: number, add: Add): SignalFacts[] {
   const runtime = workload(report, 'newsletter');
   const healthy =
     runtime?.process_state === 'running' &&
@@ -310,12 +304,12 @@ function newsletterSignals(report: Report, now: number, add: Add): ops.Signal[] 
     report.cluster.ready_count === 1 &&
     report.newsletter.state === 'healthy' &&
     report.newsletter.worker_healthy === true;
-  if (!healthy) add('newsletter_unavailable', 'critical');
+  if (!healthy) add('newsletter_unavailable', Severity.CRITICAL);
   if (!runtime || !releaseReady(runtime)) add('deployment_pending');
-  if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused', 'info');
+  if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused', Severity.INFO);
   const outcomes = newsletterOutcomes(report, now);
   const config = configState(report.newsletter.config_sync, now);
-  add(`newsletter_config_${config}`, config === 'failed' || config === 'stale' ? 'warning' : 'info');
+  add(`newsletter_config_${config}`, config === 'failed' || config === 'stale' ? Severity.WARNING : Severity.INFO);
   return outcomes;
 }
 
@@ -329,7 +323,8 @@ function fleetSignals(
     if (WORKLOAD_CODES.has(code)) continue;
     const unobserved = /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
     const critical = (code.startsWith('daemon_') && !unobserved) || code === 'cluster_unavailable';
-    add(code, critical ? 'critical' : code === 'workload_inventory_incomplete' ? 'info' : 'warning');
+    const quiet = code === 'workload_inventory_incomplete';
+    add(code, critical ? Severity.CRITICAL : quiet ? Severity.INFO : Severity.WARNING);
   }
 }
 
@@ -362,4 +357,21 @@ function workloadCounters(inventory: NonNullable<Report['workload_inventory']>, 
     workloads_unready: deployments.filter(unready).length,
     jobs_failed: jobs.filter(failedJob).length,
   };
+}
+
+/** Ops carries clocks as numbers; release identities remain in Fleet's authenticated owner view. */
+function configCounters(config: NewsletterConfigSync | null | undefined, now: number): Record<string, number> {
+  const counters: Record<string, number> = {};
+  if (config?.last_attempt_time) {
+    const attempt = Date.parse(config.last_attempt_time);
+    if (attempt <= now + 120_000) {
+      counters.newsletter_config_last_attempt_at = attempt / 1000;
+      counters.newsletter_config_attempt_age_seconds = Math.floor(Math.max(0, now - attempt) / 1000);
+    }
+  }
+  if (config?.last_success_time) {
+    const success = Date.parse(config.last_success_time);
+    if (success <= now + 120_000) counters.newsletter_config_last_success_at = success / 1000;
+  }
+  return counters;
 }

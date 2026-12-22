@@ -22,7 +22,7 @@ import {
   type OpHost,
   type Progress,
 } from '../src/op-runs.ts';
-import { buildOpsStatus, SCAN_STALE_SIGNAL_MS, STORAGE_CAPABILITIES, type StatusFacts } from '../src/ops-status.ts';
+import { SCAN_STALE_SIGNAL_MS, STORAGE_CAPABILITIES, storageStatus, type StatusFacts } from '../src/ops-status.ts';
 import { MAX_QUOTA_BYTES } from '../src/quota.ts';
 import { noteRefused, REFUSED_WARN, refusedState } from '../src/refusals.ts';
 import { dueJob, nextAlarm } from '../src/schedule.ts';
@@ -45,13 +45,16 @@ const facts = (change: Partial<StatusFacts> = {}): StatusFacts => ({
     state: 'ok',
     reconciled: NOW - HOUR,
   },
-  uiUrl: 'https://storage.example.test/',
   ...change,
 });
 
-/** The status read back strictly, as Home reads it. */
+/** The status read back strictly, as Home reads it; without facts, as when StorageState cannot read them. */
 function status(value?: StatusFacts): wire.OpsStatus {
-  const answer = buildOpsStatus(value, NOW);
+  const read = () => {
+    if (value === undefined) throw new Error('synthetic');
+    return value;
+  };
+  const answer = storageStatus('storage.example.test', read, NOW);
   fromWire(OpsStatusSchema, answer as never, { strict: true });
   return answer;
 }
@@ -80,7 +83,7 @@ describe('the ops-v1 status', () => {
     });
     expect(status()).toMatchObject({
       health: 'down',
-      capabilities: [],
+      capabilities: ['op_catalog'],
       counters: {},
       signals: [{ code: 'status_unavailable', severity: 'critical' }],
     });
@@ -216,7 +219,7 @@ describe('refused application keys (src/refusals.ts)', () => {
     // The next UTC day keeps yesterday's count for the warning; the day after, both are gone.
     const tomorrow = NOW + 24 * HOUR;
     const refusedAt = (at: number) => {
-      const answer = buildOpsStatus(facts({ refused: refusedState(store) }), at);
+      const answer = storageStatus(null, () => facts({ refused: refusedState(store) }), at);
       return {
         today: answer.counters.machine_refused_today,
         signals: answer.signals.filter((signal) => signal.code === 'machine_auth_refused'),

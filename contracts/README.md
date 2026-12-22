@@ -41,7 +41,7 @@ personal mail, tasks, browsing content or credentials.
 Current golden fixtures are exact producer bytes. Legacy schemas and `fixtures/legacy/` are frozen compatibility
 evidence: do not regenerate, reformat or delete them. Each contract states its unknown-field and version rules.
 
-- Mail Hero's fixture builder (`mail-hero/cloudflare/test/contract-fixtures.mjs`, `npm run contract:update` in that
+- Mail Hero's fixture builder (`mail-hero/worker/test/contract-fixtures.mjs`, `npm run contract:update` in that
   application) deliberately updates current mail fixtures. Review those changes with Todofy's consumer tests.
   Legacy fixture SHA-256 values are pinned on both sides. Every fixture has unique `event_id` and `message.id`;
   retries retain their original identity and bytes. Mail fixtures have no trailing newline, protected by

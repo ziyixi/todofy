@@ -114,6 +114,18 @@ test("an owner's mutation carries its Origin and the CSRF header", () => {
   });
 });
 
+test('a trigger is one statement, with the statements of its body', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'worker-test-'));
+  try {
+    const trigger =
+      "CREATE TRIGGER a_new AFTER INSERT ON a BEGIN\nSELECT CASE WHEN NEW.id='' THEN RAISE(ABORT,'empty') END;\nUPDATE b SET n=n+1;\nEND";
+    await writeFile(join(dir, '0001_init.sql'), `CREATE TABLE a(id TEXT);\n${trigger};\nINSERT INTO b VALUES(0);\n`);
+    assert.deepEqual(await migrationStatements(dir), ['CREATE TABLE a(id TEXT)', trigger, 'INSERT INTO b VALUES(0)']);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
 test('migrations apply in file order without comments and are recorded', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'worker-test-'));
   try {

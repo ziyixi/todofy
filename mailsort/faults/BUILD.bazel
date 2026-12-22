@@ -1,0 +1,19 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//mailsort:__subpackages__"])
+
+worker_faults(
+    fakes = ["//mailsort/worker/test:test_support"],
+    protos = [
+        "//proto/mailsort/ui/v2:ts",
+        "//proto/todofy/mail/v1:ts",
+    ],
+    vars = {
+        "GMAIL_CLIENT_ID": "synthetic-client.apps.example.com",
+        "GMAIL_CLIENT_SECRET": "synthetic-secret",
+        "GMAIL_REFRESH_TOKEN": "synthetic-refresh-token",
+        "MODE": "live",
+        "PUBLIC_HOST": "sort.example.com",
+    },
+    web = "//mailsort/web:bundle",
+)

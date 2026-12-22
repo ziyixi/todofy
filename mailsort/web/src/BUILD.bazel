@@ -6,6 +6,7 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_E
 package(default_visibility = ["//mailsort:__subpackages__"])
 
 COMMON_TEST_DATA = [
+    "//mailsort/web:ui_charts_links",
     "//mailsort/web:node_modules/@ziyixi/ui-kit",
     "//mailsort/web:package_json",
     "//mailsort/web/src/test:source_fakeServer_ts",
@@ -21,12 +22,14 @@ COMMON_TEST_DEPS = [
     ":src__app",
     ":src__components",
     "//mailsort/web:node_modules/@ziyixi/ui-dom",
-    ":src__flowchart",
     ":src__format",
+    ":src__mail",
     ":src__priorities",
+    ":src__views__budget",
     ":src__views__classifier",
     ":src__views__common",
     ":src__views__label-detail",
+    ":src__views__mail-detail",
     ":src__views__prompt",
     ":src__views__replay",
     "//proto/mailsort/ui/v2:ts",
@@ -61,21 +64,25 @@ copied_source_files(
         "api.ts",
         "app.test.ts",
         "app.ts",
+        "budget.test.ts",
         "check-layout.test.ts",
         "components.ts",
-        "flowchart.ts",
         "format.ts",
         "labels.test.ts",
+        "mail.test.ts",
+        "mail.ts",
         "main.ts",
         "overview.test.ts",
         "priorities.ts",
         "prompt.test.ts",
         "settings.test.ts",
         "unread-classification.test.ts",
+        "views/budget.ts",
         "views/classifier.ts",
         "views/common.ts",
         "views/label-detail.ts",
         "views/labels.ts",
+        "views/mail-detail.ts",
         "views/overview.ts",
         "views/prompt.ts",
         "views/replay.ts",
@@ -158,13 +165,38 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__flowchart",
-    srcs = [":flowchart.ts"],
+    name = "src__mail",
+    srcs = [":mail.ts"],
     deps = [
-        "//mailsort/web:node_modules/@ziyixi/ui-dom",
         ":src__priorities",
-        "//mailsort/web:node_modules/d3-sankey",
+        "//mailsort/web:node_modules/@ziyixi/ui-charts",
         "//proto/mailsort/ui/v2:ts",
+        "//proto/ts:protobuf-wkt",
+    ],
+)
+
+ts_source_library(
+    name = "src__views__budget",
+    srcs = [":views/budget.ts"],
+    deps = [
+        ":src__components",
+        ":src__format",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
+        "//proto/mailsort/ui/v2:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__views__mail-detail",
+    srcs = [":views/mail-detail.ts"],
+    deps = [
+        ":src__api",
+        ":src__components",
+        ":src__mail",
+        "//mailsort/web:node_modules/@ziyixi/ui-charts",
+        "//mailsort/web:node_modules/@ziyixi/ui-dom",
+        "//proto/mailsort/ui/v2:ts",
+        "//proto/ts:protobuf-wkt",
     ],
 )
 
@@ -217,12 +249,15 @@ ts_source_library(
         ":src__api",
         ":src__components",
         "//mailsort/web:node_modules/@ziyixi/ui-dom",
-        ":src__flowchart",
+        "//mailsort/web:node_modules/@ziyixi/ui-charts",
         ":src__format",
+        ":src__mail",
         ":src__priorities",
+        ":src__views__budget",
         ":src__views__classifier",
         ":src__views__common",
         ":src__views__label-detail",
+        ":src__views__mail-detail",
         ":src__views__prompt",
         ":src__views__replay",
         "//mailsort/web:node_modules/@ziyixi/ui-shell",
@@ -241,6 +276,7 @@ js_library(
     types = [":main.ts"],
     deps = [
         ":src__app",
+        "//mailsort/web:node_modules/@ziyixi/ui-charts",
         "//mailsort/web:node_modules/@ziyixi/ui-kit",
         "//mailsort/web:node_modules/@ziyixi/ui-shell",
         "//mailsort/web:node_modules/@ziyixi/ui-tokens",
@@ -254,13 +290,15 @@ js_library(
         ":src__app",
         ":src__components",
         "//mailsort/web:node_modules/@ziyixi/ui-dom",
-        ":src__flowchart",
         ":src__format",
+        ":src__mail",
         ":src__main",
         ":src__priorities",
+        ":src__views__budget",
         ":src__views__classifier",
         ":src__views__common",
         ":src__views__label-detail",
+        ":src__views__mail-detail",
         ":src__views__prompt",
         ":src__views__replay",
     ],
@@ -278,6 +316,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "src__budget_test",
+    config = "//mailsort/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "mailsort/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":budget.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
     name = "src__check-layout_test",
     config = "//mailsort/web:test_config",
     data = [
@@ -287,6 +336,7 @@ proto_vitest_test(
         "//mailsort/web:node_modules/vite",
         "//mailsort/web:package_json",
         "//mailsort/web:test_config",
+        "//mailsort/web:ui_charts_links",
         "//mailsort/web/src/test:source_fakeServer_ts",
         "//mailsort/web/src/test:source_setup_ts",
     ],
@@ -305,6 +355,17 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":labels.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__mail_test",
+    config = "//mailsort/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "mailsort/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":mail.test.ts"],
     deps = COMMON_TEST_DEPS,
 )
 
@@ -362,8 +423,10 @@ test_suite(
     name = "check",
     tests = [
         ":src__app_test",
+        ":src__budget_test",
         ":src__check-layout_test",
         ":src__labels_test",
+        ":src__mail_test",
         ":src__overview_test",
         ":src__prompt_test",
         ":src__settings_test",
@@ -377,8 +440,10 @@ test_suite(
     tags = ["unit"],
     tests = [
         ":src__app_test",
+        ":src__budget_test",
         ":src__check-layout_test",
         ":src__labels_test",
+        ":src__mail_test",
         ":src__overview_test",
         ":src__prompt_test",
         ":src__settings_test",

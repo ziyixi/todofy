@@ -99,6 +99,11 @@
   stroke-width: 2;
 }
 
+/* Dots that touch: a ring would cut the one before into a crescent, so they lie over each other like ink instead. */
+.pc-chart-crowded {
+  fill-opacity: 0.78;
+}
+
 .pc-chart-hit {
   fill: transparent;
 }

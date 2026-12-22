@@ -8,6 +8,7 @@ import sys
 import unittest
 from pathlib import Path
 
+from build_text import build_text
 from workflow_sources import jobs, release_jobs, workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
@@ -766,7 +767,9 @@ class ApplicationFiles(unittest.TestCase):
         run, which Deploy (desired.py, successful runs only) never folds, so the canary and every other user wait for
         all preflights without any job reading the check."""
         canaries = sorted(
-            path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
+            path.parent.name
+            for path in ROOT.glob("*/BUILD.bazel")
+            if '"recipe-canary:worker"' in build_text(path.parent.name)
         )
         self.assertEqual(canaries, ["newsletter-console"])
         check = self.jobs["worker-recipe-check"]

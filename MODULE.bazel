@@ -131,6 +131,7 @@ use_repo(
     "com_github_dlclark_regexp2_v2",
     "com_github_googleapis_api_linter_v2",
     "com_github_rhysd_actionlint",
+    "com_github_robfig_cron_v3",
     "com_google_cloud_go_longrunning",
     "org_golang_google_genproto",
     "org_golang_google_genproto_googleapis_api",

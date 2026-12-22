@@ -1,0 +1,26 @@
+load("//tools/service-kit:worker.bzl", "worker_sources")
+
+package(default_visibility = ["//mail-hero:__subpackages__"])
+
+worker_sources(
+    deps = [
+        "//contracts:ops-v1/runtime",
+        "//mail-hero/worker:node_modules/@noble/hashes",
+        "//mail-hero/worker:node_modules/parse5",
+        "//mail-hero/worker:node_modules/postal-mime",
+    ],
+    plugins = [
+        "//packages/backup-copy",
+        "//packages/edge-auth",
+        "//packages/ops-kit",
+    ],
+    protos = [
+        "//proto/mailhero/intake/v1:ts",
+        "//proto/mailhero/ui/v2:ts",
+        "//proto/mailhero/webhook/v1:ts",
+        "//proto/mailsort/tiers/v1:ts",
+        "//proto/todofy/mail/v1:ts",
+        "//proto/ts:filter",
+        "//proto/ts:http-client",
+    ],
+)

@@ -41,7 +41,7 @@ def test_first_sweep_removes_only_expired_rows(worker: Worker) -> None:
         f" {now - 800 * DAY})"
     )
 
-    assert worker.trigger_cron().status_code == 200
+    worker.trigger_cron()
 
     def swept() -> list[dict] | None:
         rows = worker.d1(

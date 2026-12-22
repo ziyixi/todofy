@@ -110,3 +110,16 @@ order = 4
 name = "dropbox_refresh_token"
 held_in = "do_state"
 vault = true
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.login]
+[plugins.status]

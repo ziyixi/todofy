@@ -10,10 +10,13 @@
  * The table and its states keep the names Watch stored them under: `intents`, and `recorded` for a created task.
  */
 import type { CreateInboxTaskRequest } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
+import { within } from '@ziyixi/worker-kit/dependency';
 import { DAY, freezeTask, outcomeOf, type NewTask, type TaskInbox } from './task.ts';
 
 /** Calls one `flush` makes to Tasks (each a service binding call). */
 const SENDS_PER_FLUSH = 3;
+/** How long one call is waited for, so that a silent Tasks never holds the app's alarm; then as after a lost answer. */
+const SEND_WAIT_MS = 10_000;
 /** A task still not created this long after it was added is given up (counted in ops-v1). */
 const GIVE_UP_MS = 7 * DAY;
 /** Settled rows (their IDs, states and codes; the request is cleared once it is settled) are kept this long. */
@@ -194,7 +197,8 @@ export class TaskOutbox {
     const attempts = row.attempts + 1;
     let result: { answer: unknown } | { error: unknown };
     try {
-      result = { answer: await this.tasks.createInboxTask(JSON.parse(row.payload) as CreateInboxTaskRequest) };
+      const sent = this.tasks.createInboxTask(JSON.parse(row.payload) as CreateInboxTaskRequest);
+      result = { answer: await within('Tasks', SEND_WAIT_MS, sent) };
     } catch (error) {
       result = { error };
     }

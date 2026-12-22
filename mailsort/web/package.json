@@ -18,15 +18,13 @@
   "dependencies": {
     "@ziyixi/owner-client": "workspace:*",
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-charts": "workspace:*",
     "@ziyixi/ui-dom": "workspace:*",
     "@ziyixi/ui-kit": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",
-    "@ziyixi/ui-tokens": "workspace:*",
-    "d3-sankey": "catalog:"
+    "@ziyixi/ui-tokens": "workspace:*"
   },
   "devDependencies": {
-    "@types/d3-sankey": "catalog:",
-    "@types/d3-shape": "catalog:",
     "@types/node": "catalog:",
     "jsdom": "catalog:",
     "typescript": "catalog:",

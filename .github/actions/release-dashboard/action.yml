@@ -25,14 +25,6 @@ inputs:
     description: "dashboard ops fix grant key"
     required: false
     default: ''
-  dashboard-alert-mail-api-key:
-    description: "dashboard alert mail api key"
-    required: false
-    default: ''
-  dashboard-alert-mail-from:
-    description: "dashboard alert mail from"
-    required: false
-    default: ''
   dashboard-worker-secrets:
     description: "dashboard worker secrets"
     required: false
@@ -73,8 +65,6 @@ runs:
         DASHBOARD_CF_ANALYTICS_TOKEN: ${{ inputs.dashboard-cf-analytics-token }}
         DASHBOARD_GITHUB_ACTIONS_TOKEN: ${{ inputs.dashboard-github-actions-token }}
         DASHBOARD_OPS_FIX_GRANT_KEY: ${{ inputs.dashboard-ops-fix-grant-key }}
-        DASHBOARD_ALERT_MAIL_API_KEY: ${{ inputs.dashboard-alert-mail-api-key }}
-        DASHBOARD_ALERT_MAIL_FROM: ${{ inputs.dashboard-alert-mail-from }}
         CF_API_TOKEN: ${{ inputs.cf-api-token }}
       shell: bash -e {0}
       run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/home-secrets.json"
@@ -116,6 +106,18 @@ runs:
         cf-api-token: ${{ inputs.cf-api-token }}
         host: ${{ steps.config.outputs.host }}
         access-issuer: ${{ steps.config.outputs.access_issuer }}
+    # A deploy keeps the secrets it does not name, so the retired mail's two (../app.toml) leave the Worker here, in one
+    # call that changes nothing once they are gone. Nothing reads them: a failed call leaves them for the next release.
+    - name: Delete the retired mail's secrets
+      if: inputs.required == 'true'
+      working-directory: .release-source/dashboard/worker
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cf-api-token }}
+      shell: bash -e {0}
+      run: |
+        echo '{"ALERT_MAIL_API_KEY": null, "ALERT_MAIL_FROM": null}' |
+          npx --no-install wrangler secret bulk --config ../wrangler.toml > /dev/null 2>&1 ||
+          echo '::warning::RETIRED_SECRETS_KEPT home'
     - name: Remove the secrets file
       if: always() && inputs.required == 'true'
       working-directory: .release-source/dashboard

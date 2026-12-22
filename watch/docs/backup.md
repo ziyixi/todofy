@@ -174,7 +174,7 @@ request or evidence index; otherwise `STORE_NOT_EMPTY`). It runs in bounded alar
 4. it counts every table against the manifest (the verification), then keeps the old state from acting again:
    notifications the backup had not delivered are marked delivered and open task requests end `superseded` (code
    `restored`) without being sent, so no burst of old tasks reaches Tasks; the changes stay in the inbox. The event
-   feed's sequence moves 2^32 ahead and its floor with it: a reader's saved position (Personal MCP's Dots) gets
+   feed's sequence moves 2^32 ahead and its floor with it: a reader's saved position (Personal MCP's) gets
    `CURSOR_EXPIRED` once, reports the gap and takes a new baseline, and no new event repeats a sequence it saw, so no
    old Work report is made again. The next alarm backs the restored store up (the evidence copies are already in the
    bucket, so it writes only its parts; after an `upload` into a new bucket, which has no `latest.json`, it copies

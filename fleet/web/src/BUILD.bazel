@@ -125,7 +125,7 @@ ts_source_library(
         "//fleet/web:node_modules/@ziyixi/ui-kit",
         "//fleet/web:node_modules/react",
         "//fleet/web:node_modules/react-dom",
-        "//fleet/worker/src:newsletter_config_web",
+        "//fleet/worker/src:limits_web",
         "//proto/fleet/telemetry/v1:ts",
         "//proto/fleet/ui/v1:ts",
         "//proto/platform/runtime/v1:ts",
@@ -173,7 +173,8 @@ _TEST_DATA = [
     ":test/nodes.ts",
     # @testing-library/jest-dom/vitest imports vitest from beside itself: the root workspace link.
     "//:node_modules/vitest",
-    "//fleet/deploy:public-navigation",
+    "//:node_modules/smol-toml",
+    "//fleet:config",
     "//fleet/web:node_modules/@testing-library/dom",
     "//fleet/web:node_modules/@testing-library/jest-dom",
     "//fleet/web:node_modules/@testing-library/react",

@@ -1,0 +1,39 @@
+---
+name: synthetic.answer
+description: Made up for the tests; every part of the format once.
+model: claude-haiku-5-5
+config:
+  effort: low
+  timeoutMs: 30000
+  maxOutputTokens: 500
+input:
+  schema:
+    topic: string
+    limit: integer
+    items(array): any
+    note: string, sent only when there is one
+    strict: boolean
+output:
+  format: json
+  schema:
+    answers(array):
+      id: string
+      verdict(enum): [yes, no]
+      score: number
+      remark?: string
+ai.caller: todofy
+ai.attempts: { content: 2, timeout: 4 }
+---
+{{! A comment never reaches the model. }}
+{{role "system" cache=true}}
+{{>guide}}
+{{role "system"}}
+Answer at most {{limit}} questions about {{topic}}.{{#if strict}} Say no when unsure.{{/if}}
+
+Keep the ids.
+{{#if note}}
+{{role "system"}}
+The reader's note: {{note}}
+{{/if}}
+{{role "user"}}
+{"items":{{json items}} }

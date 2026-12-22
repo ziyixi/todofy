@@ -31,6 +31,7 @@
  *
  * Pure functions and one fetch: HomeState's tick runs pollActions (state.ts) and the digest reads actionsConditions.
  */
+import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import workflowsJson from './actions-workflows.json';
 import { HOUR_MS, MINUTE_MS, iso, parseTimestamp } from './time.ts';
 
@@ -471,32 +472,8 @@ export function askedWaitMs(response: Response, now: number): number | null {
 
 /** The answer's text, at most `max` bytes of UTF-8; null when it is larger or not UTF-8 (the rest is not read). */
 export async function boundedText(response: Response, max: number): Promise<string | null> {
-  const declared = Number(response.headers.get('content-length') ?? '');
-  if (Number.isFinite(declared) && declared > max) {
-    await response.body?.cancel();
-    return null;
-  }
-  if (response.body === null) return '';
-  // A response body is bytes (the Workers types leave its chunks `any`).
-  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const bytes = await readCappedMessage(response, max);
+  if (bytes === null) return null;
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
   } catch {

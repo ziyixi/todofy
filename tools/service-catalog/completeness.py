@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scheduled_jobs
 from catalog import (
     CAPABILITIES,
     STORAGE_JOB_COPIES,
@@ -145,10 +146,10 @@ def k3s_objects(root: Path) -> list[dict]:
 
 
 def manifest_objects(paths: list[Path]) -> list[dict]:
-    """Each object in these k3s manifests, as kind, name, the BACKUP_DATABASES it names, the volume claims it mounts,
-    the in-cluster hosts it calls, its labels (with those its directory's kustomization.yaml adds) and, for a workload,
-    its Pods' labels (a plain line reader: the manifests keep `kind:` and the metadata name at fixed indents). The
-    private repository reads its own with it."""
+    """Each object in these k3s manifests, as kind, name, a CronJob's schedule and deadline in seconds, the
+    BACKUP_DATABASES it names, the volume claims it mounts, the in-cluster hosts it calls, its labels (with those its
+    directory's kustomization.yaml adds) and, for a workload, its Pods' labels (a plain line reader: the manifests keep
+    `kind:` and the metadata name at fixed indents). The private repository reads its own with it."""
     objects = []
     for path in paths:
         added = kustomize_labels(path)
@@ -157,12 +158,16 @@ def manifest_objects(paths: list[Path]) -> list[dict]:
             name = re.search(r"(?m)^metadata:\s*\n(?:[ ]{2}\S.*\n)*?[ ]{2}name:\s*(\S+)", document)
             if kind is None or name is None:
                 continue
+            schedule = re.search(r"(?m)^  schedule:\s*(.+?)\s*$", document)
+            deadline = re.search(r"(?m)^\s+activeDeadlineSeconds:\s*(\d+)", document)
             databases = re.search(r"- name: BACKUP_DATABASES\s*\n\s+value:\s*(\S+)", document)
             pods = POD_LABELS.get(kind.group(1), ("spec", "template", "metadata", "labels"))
             objects.append(
                 {
                     "kind": kind.group(1),
                     "name": name.group(1).strip("'\""),
+                    "schedule": schedule.group(1).strip("'\"") if schedule else "",
+                    "deadline": int(deadline.group(1)) if deadline else 0,
                     "databases": [item.split("=", 1)[0] for item in databases.group(1).split(",")] if databases else [],
                     "claims": sorted(set(CLAIM_NAME.findall(document))),
                     "hosts": sorted(set(CLUSTER_URL.findall(document))),
@@ -433,6 +438,14 @@ def job_findings(app: str, platform: dict, cronjobs: dict[str, dict], volumes: s
     return findings
 
 
+def look_findings(app: str, manifest: dict, cronjobs: dict[str, dict], where: str) -> list[Finding]:
+    """Each `[[jobs]]` of an app on the VPS has the CronJob that looks at it (docs/jobs.md)."""
+    if manifest["target"] != "vps":
+        return []
+    problems = (scheduled_jobs.look_problem(job, cronjobs.get(job["id"])) for job in manifest.get("jobs", []))
+    return [Finding("PLATFORM_EVIDENCE_MISSING", app, "jobs", f"{where}：{problem}") for problem in problems if problem]
+
+
 def ownership_findings(
     cronjobs: dict[str, dict], volumes: set[str], platforms: dict[str, dict | None], where: str
 ) -> list[Finding]:
@@ -610,6 +623,69 @@ def undeclared_copies(app: str, copy: dict | None, configs: list[dict]) -> list[
     ]
 
 
+# What a Worker's wrangler.toml may hold and still run elsewhere: what `workerd serve`, Cloudflare's own open runtime,
+# does by itself (its help), and what only says how Cloudflare publishes the Worker. A binding to another Worker is a
+# `[[dependencies]]` entry, which is a call over HTTP elsewhere.
+RUNS_ANYWHERE = frozenset(
+    {
+        "assets",
+        "compatibility_date",
+        "compatibility_flags",
+        "d1_databases",
+        "durable_objects",
+        "kv_namespaces",
+        "main",
+        "migrations",
+        "name",
+        "no_bundle",
+        "queues",
+        "r2_buckets",
+        "ratelimits",
+        "secrets_store_secrets",
+        "triggers",
+        "vars",
+        "workflows",
+    }
+)
+PUBLISHING = frozenset(
+    {
+        "account_id",
+        "build",
+        "find_additional_modules",
+        "limits",
+        "observability",
+        "placement",
+        "preview_urls",
+        "route",
+        "routes",
+        "rules",
+        "secrets",
+        "upload_source_maps",
+        "version_metadata",
+        "workers_dev",
+    }
+)
+
+
+def cloudflare_only_findings(app: str, platform: dict, configs: list[dict]) -> list[Finding]:
+    """An app names each feature only Cloudflare has with what it would use on the VPS, and nothing it does not use."""
+    used = {table for config in configs for table in config} - RUNS_ANYWHERE - PUBLISHING - {"services"}
+    named = set(platform["cloudflare_only"])
+    return [
+        Finding(
+            "PLATFORM_CLOUDFLARE_ONLY",
+            app,
+            "cloudflare_only",
+            f"{table} 只有 Cloudflare 有：改用框架的接口或插件，"
+            f'或在 [platform.cloudflare_only] 写 {table} = "<搬到 VPS 时改用什么>"',
+        )
+        for table in sorted(used - named)
+    ] + [
+        Finding("PLATFORM_CLOUDFLARE_ONLY", app, "cloudflare_only", f"应用没有用 {table}：删掉这一行")
+        for table in sorted(named - used)
+    ]
+
+
 def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[Finding]:
     """What a public app's Worker configs hold that its declaration cannot leave out: a backup bucket and a Storage
     copy binding are declared capabilities, and a stateless app that binds storage says why."""
@@ -768,6 +844,7 @@ def check(catalog: Catalog) -> list[Finding]:
         resources[app] = set(configured_stores(configs, claims).values())
         entry_ids = {entry["id"] for entry in catalog.apps[app]["entries"]}
         findings.extend(job_findings(app, platform, cronjobs, volumes, K3S_ROOT))
+        findings.extend(look_findings(app, catalog.apps[app], cronjobs, K3S_ROOT))
         backup, copy = active(platform, "backup"), active(platform, "second_copy")
         drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
         if backup is not None:
@@ -788,6 +865,7 @@ def check(catalog: Catalog) -> list[Finding]:
                 )
             )
         findings.extend(undeclared_findings(app, platform, configs))
+        findings.extend(cloudflare_only_findings(app, platform, configs))
         findings.extend(credential_findings(catalog, app, platform))
 
     findings.extend(shared_store_findings(resources))

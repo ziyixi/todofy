@@ -22,37 +22,25 @@ or a column that `BACKUP_TABLES` does not name.
 ### Schedule and steps
 
 The Alarm of one SQLite Durable Object, `LinksBackup` (binding `BACKUP_ALARM`, one object `backup-v1`,
-`worker/src/backup-alarm.ts`), runs the backup (`worker/src/backup-runner.ts`, storing its parts with
-[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)); there is no cron trigger. Each run reads the bucket's
-`state.json`, takes the step that is due and sets the next Alarm: five minutes later while a job runs, else the job's
-next start. A job starts every day at 05:25 UTC, and at once when the bucket holds no `state.json` yet: right after the
-release that bound the bucket, or after the state was lost. The object stores its Alarm and the run ledger of manual
-backups (below), nothing of the links.
+`worker/src/backup-object.ts`), runs the shared daily job of
+[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md) (`d1Backup`), the plugin `backup`; there is no cron
+trigger. `worker/src/backup.ts` says what is the app's own: the format, the tables, the change mark and the daily start,
+05:25 UTC. A job starts then, and at once when the object has no backup state yet: right after the release that brought
+it, or after the state was lost. The object keeps that state (its key `backup`), the second copy's and the run ledger of
+manual backups (below), nothing of the links.
 
-Every run sets the next Alarm, so once armed the backup depends on no other app. `arm()` sets the first one and brings
-back a lost one: Home's tick calls it through `Ops.status()`, which brings the Alarm forward to now while there is no
-backup state, and so does the owner's first request under `/_/` in each isolate; a short link never does. It needs no
-secret, credential or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`). Each run logs one
-line: the step, the next run's time and an error's name.
+Every Alarm sets the next one, so once armed the backup depends on no other app. `arm()` sets the first one and brings
+back a lost one: Home's tick calls it through `Ops.status()`, and so does the owner's first request under `/_/` in each
+isolate; a short link never does. It needs no secret, credential or binding to another app; "Infra apply" created the
+bucket (`infra/storage.tf`).
 
-Each run of a job is one bounded step, well under 50 D1 statements and within 10 ms of CPU, although an Alarm may use
-30 s (`test/runtime/cpu.test.ts` measures each kind of step, about 1 to 4 ms):
-
-1. The plan, one batch: the newest applied migration and the change mark (each table's row count and the newest
-   `links.update_time`).
-2. Export steps: pages of each table in key order, at most 100 rows and half a MiB each, until the step has read 30
-   statements or 128 KiB of rows; what a step read of a table is stored as one part. A table's cursor (the last key
-   stored) moves only after its part is stored, so a failed step reads the same pages again and overwrites the same
-   keys. D1 counts about three rows read per row copied (the window that bounds a page's size).
-3. The last step: the change mark again, a check that every part in the bucket has the size and SHA-256 the job
-   recorded, then `manifest.json` and `latest.json`, then retention.
-
-A failed step runs again five minutes later, and so does a run that could not read `state.json`. Three failed steps
-in a row fail the job; it starts again an hour later, or at the next daily slot after the third failed job in a row.
-A backup of a few hundred links and their revisions takes a handful of steps, under half an hour. At the app's caps
-(1,000 links with 20 kept revisions each and every field at its longest, some 70-80 MB of rows) a job needs about 600
-steps, about two days at one step every five minutes; the next starts at the following slot, so `backup_stale` may
-then show between two complete backups.
+Each step reads up to 4 MiB of rows, in pages of at most 1,000 rows and half a MiB, and the next one follows a second
+later, so a backup of the app at its caps (1,000 links with 20 kept revisions each and every field at its longest, some
+70-80 MB of rows) takes under a minute. The first step also reads the newest applied migration and the change mark (each
+table's row count and the newest `links.update_time`), the last one the change mark again, then writes `manifest.json`
+and `latest.json` and cleans up. A table's cursor (the last key stored) moves only after its part is stored, so a failed
+step reads the same pages again and overwrites the same keys, a minute later. Three failed steps in a row fail the job;
+it starts again an hour later, or at the next daily start after the third failed job in a row.
 
 ### Layout
 
@@ -61,7 +49,6 @@ backups/<job start>/<table>/<n>.ndjson.gz   one gzip part per table and step: on
                                             manifest's column order, rows in key order
 backups/<job start>/manifest.json           written last: a prefix without it is incomplete
 latest.json                                 {"key": "backups/<job start>/"}, after the manifest
-state.json                                  the running job's cursors, the last result and the last manual job's end
 ```
 
 `<job start>` is the UTC second the job started, e.g. `backups/2026-10-28T052500Z/`. The manifest (format
@@ -82,28 +69,25 @@ parts. Retention is in the code, not an R2 lifecycle rule: a stopped job never a
 
 Home can ask for a backup now through the `Ops` entrypoint: the ops.catalog.v1 operation `backup_now` (T1, no target,
 no until; `worker/src/ops-catalog.ts`, [ops-v1 implementation notes](../../contracts/ops-v1/IMPLEMENTATION.md#3i-links)).
-`runOp` records the run in `LinksBackup`'s own SQLite (`op_runs`: a started run kept 30 days, a refused one a day, at
-most 1,000 of each), idempotent per `run_id`, and brings the Alarm forward to now; the Alarm's next run starts the job,
-before a scheduled job that is due (which starts once the manual one ended). It is the daily job's own steps, five
-minutes apart: redirects and owner edits go on, nothing pauses. A manual job leaves the daily slot and a failed
-job's retries where they were; it ends like a scheduled one (`status`, `last_backup_at`, `backup_failed` and
-`backup_stale` follow its end: a success clears both, a failure raises `backup_failed`, which stays while the job
-runs) and `state.json` keeps its end (`manual`), from which the Alarm records the run `succeeded` (counters `rows` and
-`bytes`) or `failed` (the job's error code). `getOpRun` reads the ledger alone.
+`runOp` records the run in `LinksBackup`'s own SQLite (`op_runs`, [`@ziyixi/ops-kit`](../../packages/ops-kit/README.md)'s
+ledger: a started run kept 30 days, a refused one a day, at most 1,000 of each), idempotent per `run_id`, and starts the
+job at once. It is the daily job's own steps: redirects and owner edits go on, nothing pauses. A manual job leaves the
+daily start and a failed job's retries where they were; it ends like a scheduled one (a success clears `backup_failed`
+and `backup_stale`, a failure raises `backup_failed`), and the step that stores its end records the run `succeeded`
+(counters `rows`, `parts` and `bytes`) or `failed` with it. `getOpRun` reads the ledger alone.
 
 It starts at most once per UTC day (a failed run counts) and is refused without the bucket (`backup_unconfigured`),
-after a run this UTC day (`daily_cap`), while a job runs or is due now (`busy`: a scheduled one, a queued manual one,
-or no `state.json` yet, when the next run starts one at once) and when a complete backup finished less than 20 hours
+after a run this UTC day (`daily_cap`), while a job runs (`busy`) and when a complete backup finished less than 20 hours
 ago (`recent_backup`: under the day between two scheduled jobs, so a day whose job failed can always be backed up by
-hand). Only a run that every other rule lets start reads `state.json`. The app has no maintenance mode and no switch
-that keeps automatic backups off: the bucket's binding is the only one.
+hand). The app has no maintenance mode and no switch that keeps automatic backups off: the bucket's binding is the only
+one.
 
 ### What Home shows
 
 The 短链接 tile is the app's Ops answer (`worker/src/ops.ts`, contracts/ops-v1): `backup_age_seconds` and
 `last_backup_at` once a backup is complete, `backup_stale` (critical: no complete backup for 3 days, or 3 days after
-the first step while there is none) and `backup_failed` (warning: the last job that ended failed, or the bucket did
-not answer for `state.json`; a later job, manual, retry or daily, keeps it while it runs, until a complete backup).
+the first step while there is none) and `backup_failed` (warning: the last job that ended failed, or the backup's object
+did not answer; a later job, manual, retry or daily, keeps it while it runs, until a complete backup).
 Its `capabilities` name `op_catalog`: the same entrypoint runs `backup_now` (above). Beside it Home probes
 `/robots.txt` anonymously, so a broken Custom Domain or route shows on the same tile.
 
@@ -123,12 +107,11 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
   is create-only: a key already there with the same content is taken as copied, one with other content ends the copy
   `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it stopped at,
   reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended failed is
-  tried again from there an hour later, three times for a backup. The Alarm reads `state.json` a second time for it,
-  only with the binding.
+  tried again from there an hour later, three times for a backup.
 - The 短链接 tile reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed, and the warnings
   `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
-  Without the binding nothing is copied or reported. Its state is the object's key `second_copy`, beside the run
-  ledger: never in D1 or the bucket.
+  Without the binding nothing is copied or reported. Its state is the object's key `second_copy`, beside the backup's:
+  never in D1 or the bucket.
 - **New account.** Before its first copy the object checks the namespace (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
   like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
@@ -222,8 +205,8 @@ Keep the old database until the restored one has run for a while, then delete it
   it exists, and the launcher's 导出 file is another copy of the live links.
 - `request_log` holds a day of request IDs at most: a restored one is answered again only within a day of its
   first request, and the next write purges the older ones. A request repeated after that applies anew.
-- The backup's own `state.json` is not restored: a new bucket, or a lost state, starts a new job at Home's next
-  status call (or the owner's next visit) that arms the Alarm.
+- The backup job's own state is in no backup: without it (a new account) a new job starts at Home's next status call, or
+  the owner's next visit, that arms the Alarm. Until 2026-12 it was the bucket's `state.json`, which nothing reads now.
 - The run ledger of manual backups lives in `LinksBackup`'s SQLite, not in D1, so it is in no backup: a restore into a
   new database keeps it as it is, and in another account it starts empty (`getOpRun` answers `not_found` for an older
   run). The app has no restore mode: a `backup_now` while the steps above run backs up the database the Worker still
@@ -238,7 +221,8 @@ Keep the old database until the restored one has run for a while, then delete it
 The same commands work on a local copy: pass `--local --persist-to "$PRIV/d1"` in place of `--remote` to
 `migrations apply`, `execute` and `verify`, and any new UUID as the database id; `download --local --persist-to <dir>`
 reads a local bucket. `worker/test/runtime/backup.test.ts` runs the backup from the object's Alarm on real D1 and R2,
-downloads it with wrangler, restores it into a new local D1, verifies it and compares every table of the restored
-database with the original row for row; `bazel test //links/tools:check` covers the tool on synthetic data.
+restores it into an empty database with the tool's own SQL and compares every table with the original row for row;
+`bazel test //links/tools:check` covers the tool on synthetic data, and `bazel test //links/faults:check` the job while
+R2, Storage or the machine fails.
 
 The committed synthetic build/test path is `bazel test //links:check`. Runtime backup/restore tests and tool checks are selected as leaves from that facade; remote recovery commands above are separate authorized operator work.

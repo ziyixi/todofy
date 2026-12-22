@@ -95,32 +95,3 @@ export async function readText(bucket: R2Bucket, path: string): Promise<string |
 export async function deleteBlobs(bucket: R2Bucket, paths: readonly string[]): Promise<void> {
   for (let i = 0; i < paths.length; i += 1000) await bucket.delete(paths.slice(i, i + 1000).map(blobKey));
 }
-
-/** Reads a bounded payload, cancelling before buffering a body larger than its recorded size. */
-export async function readBounded(stream: ReadableStream<unknown>, limit: number): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      if (!(next.value instanceof Uint8Array)) throw new Error('invalid_content');
-      size += next.value.byteLength;
-      if (size > limit) {
-        await reader.cancel();
-        throw new Error('content_too_large');
-      }
-      chunks.push(next.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const result = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return result;
-}

@@ -538,18 +538,31 @@ describe('redirects, size and time', () => {
     ).toHaveLength(6);
   });
 
-  it('a body over 2 MiB is TOO_LARGE; an answer slower than the timeout is TIMEOUT', async () => {
+  it('a body over 2 MiB is TOO_LARGE', async () => {
     await at(clock + DAY);
     h.sites.set('https://large.example.com/p', {
       headers: { 'content-type': 'text/html' },
       body: `<html><body><p>${'x'.repeat(2 * 1024 * 1024 + 10)}</p></body></html>`,
     });
-    h.sites.set('https://slow.example.com/p', { headers: { 'content-type': 'text/html' }, body, delayMs: 1500 });
     await create('large', { uri: 'https://large.example.com/p' });
-    await create('slow', { uri: 'https://slow.example.com/p' });
     await h.run(clock);
     expect(await failureOf('large')).toBe(FailureReason.TOO_LARGE);
-    expect(await failureOf('slow')).toBe(FailureReason.TIMEOUT);
+  });
+
+  it('an answer slower than the timeout is TIMEOUT', async () => {
+    const slow = await startHarness({ bindings: { DEV_FETCH_TIMEOUT_MS: '500' } });
+    try {
+      slow.sites.set('https://slow.example.com/p', { headers: { 'content-type': 'text/html' }, body, delayMs: 1500 });
+      await slow.api.createWatch({
+        watchId: 'slow',
+        requestId: op(),
+        watch: { displayName: 'slow', uri: 'https://slow.example.com/p' },
+      });
+      await slow.run(T0);
+      expect((await slow.api.getWatch({ name: 'watches/slow' })).health?.lastFailure).toBe(FailureReason.TIMEOUT);
+    } finally {
+      await slow.dispose();
+    }
   });
 });
 
@@ -579,7 +592,7 @@ describe('the alarm', () => {
   });
 });
 
-// ---- fake-net proxy streaming & passthrough (formerly runtime/fake-net.test.ts) ----
+// ---- fake-net proxy streaming ----
 
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { BODY_SLICE_BYTES, FakeNet, type FakeHandler } from './fake-net.ts';
@@ -601,20 +614,7 @@ function syntheticBody(size: number): { bytes: Uint8Array; sum: number } {
 
 const FAKE_NET_READER = `
 export default {
-  async fetch(request, env) {
-    const path = new URL(request.url).pathname;
-    if (path === '/echo') {
-      const response = await fetch('https://echo.example.com/x?q=1', { method: 'POST', headers: { 'x-sent': 'yes' }, body: 'hello' });
-      return Response.json({ status: response.status, header: response.headers.get('x-answered'), body: await response.text() });
-    }
-    if (path === '/empty') {
-      const answers = [];
-      for (const url of ['https://echo.example.com/not-modified', 'https://echo.example.com/blank']) {
-        const response = await fetch(url);
-        answers.push({ status: response.status, body: response.body === null ? null : await response.text() });
-      }
-      return Response.json(answers);
-    }
+  async fetch(_request, env) {
     const response = await fetch('${FAKE_NET_PAGE}');
     const reader = response.body.getReader();
     let read = 0;
@@ -650,7 +650,7 @@ async function withReader<T>(
           name: 'reader',
           modules: true,
           script: FAKE_NET_READER,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           outboundService: 'fake-net',
           serviceBindings: {
             CONTROL: async (request: Request) => {
@@ -694,39 +694,5 @@ describe('the fake network', () => {
       (stalled?.served ?? Infinity) - (stalled?.read ?? 0),
       `bytes sent ahead of the stalled reader (a slice is ${String(BODY_SLICE_BYTES)})`,
     ).toBeLessThanOrEqual(FAKE_NET_MAX_AHEAD_BYTES);
-  });
-
-  it('passes the request (method, URL, headers, body) and the answer (status, headers, body, none, empty) through', async () => {
-    const seen: { url: string; method: string; sent: string | null; body: string }[] = [];
-    const answers = await withReader(
-      async (request) => {
-        seen.push({
-          url: request.url,
-          method: request.method,
-          sent: request.headers.get('x-sent'),
-          body: await request.text(),
-        });
-        if (request.url.endsWith('/not-modified')) return new Response(null, { status: 304 });
-        if (request.url.endsWith('/blank')) return new Response('');
-        return new Response('answered', { status: 201, headers: { 'x-answered': 'yes' } });
-      },
-      () => Promise.resolve(),
-      async (mf) => [
-        await (await mf.dispatchFetch('http://reader/echo')).json(),
-        await (await mf.dispatchFetch('http://reader/empty')).json(),
-      ],
-    );
-    expect(answers).toEqual([
-      { status: 201, header: 'yes', body: 'answered' },
-      [
-        { status: 304, body: null },
-        { status: 200, body: '' },
-      ],
-    ]);
-    expect(seen).toEqual([
-      { url: 'https://echo.example.com/x?q=1', method: 'POST', sent: 'yes', body: 'hello' },
-      { url: 'https://echo.example.com/not-modified', method: 'GET', sent: null, body: '' },
-      { url: 'https://echo.example.com/blank', method: 'GET', sent: null, body: '' },
-    ]);
   });
 });

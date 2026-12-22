@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -119,37 +119,47 @@ describe("the commit a release builds", () => {
 /**
  * A landing in a throwaway repository: main is a, then x (landed while the branch was open); the branch
  * forked at a, merged x in (the branch stays the first parent) and main was fast-forwarded to its tip.
+ * One `git fast-import` writes the five commits, a second apart unless x is given another date.
  */
-async function landing(xCommitterDate?: string) {
+async function landing(xCommitterDate = 1_700_000_002) {
   const root = await mkdtemp(path.join(tmpdir(), "website-green-commit-"));
-  const git = (args: string[], env: Record<string, string> = {}) =>
-    execFileSync("git", ["-c", "user.name=ci", "-c", "user.email=ci@example.org", ...args], {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...process.env, ...env },
-    }).trim();
-  const commit = async (name: string, env: Record<string, string> = {}) => {
-    await writeFile(path.join(root, name), name);
-    git(["add", "-A"]);
-    git(["commit", "-qm", name], env);
-    return git(["rev-parse", "HEAD"]);
-  };
-  git(["init", "-q"]);
-  const a = await commit("a");
-  git(["checkout", "-qb", "feature"]);
-  await commit("b1");
-  git(["checkout", "-q", "-"]);
-  const x = await commit("x", xCommitterDate ? { GIT_COMMITTER_DATE: xCommitterDate } : {});
-  git(["checkout", "-q", "feature"]);
-  git(["merge", "-q", "--no-ff", "--no-edit", x]);
-  const tip = await commit("t");
+  const git = (args: string[], input = "") =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8", input }).trim();
+  const commit = (mark: number, name: string, date: number, ...parents: string[]) =>
+    [
+      "commit refs/heads/main",
+      `mark :${mark}`,
+      `committer ci <ci@example.org> ${date} +0000`,
+      `data ${name.length}\n${name}`,
+      ...parents,
+      `M 100644 inline ${name}`,
+      `data ${name.length}\n${name}\n`,
+    ].join("\n");
+  git(["init", "-q", "-b", "main"]);
+  git(
+    ["fast-import", "--quiet", "--export-marks=marks"],
+    [
+      commit(1, "a", 1_700_000_000),
+      commit(2, "b1", 1_700_000_001, "from :1"),
+      commit(3, "x", xCommitterDate, "from :1"),
+      commit(4, "merge", 1_700_000_003, "from :2", "merge :3"),
+      commit(5, "t", 1_700_000_004, "from :4"),
+    ].join("\n"),
+  );
+  const marks = Object.fromEntries(
+    (await readFile(path.join(root, "marks"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => line.split(" ")),
+  ) as Record<string, string>;
+  const [a, x, tip] = [marks[":1"] ?? "", marks[":3"] ?? "", marks[":5"] ?? ""];
   return { root, a, x, tip, firstParents: git(["rev-list", "--first-parent", tip]).split("\n") };
 }
 
 describe("the candidates of main", () => {
   for (const [name, date] of [
     ["a landing that merged main into its branch", undefined],
-    ["the same landing with x dated before a (a clock that ran behind)", "2001-01-01T00:00:00Z"],
+    ["the same landing with x dated before a (a clock that ran behind)", 978_307_200],
   ] as const) {
     it(`release the previous main head after ${name}, not the branch's fork point`, async () => {
       const { root, a, x, tip, firstParents } = await landing(date);

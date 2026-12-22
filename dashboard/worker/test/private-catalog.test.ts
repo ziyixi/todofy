@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import fixture from './fixtures/private-catalog.json';
 import inventory from '../src/account-inventory.json';
-import { REGISTRY, registryView, outboundPerTick, outboundPerRefresh } from '../src/registry.ts';
+import { registryView } from '../src/registry-view.ts';
+import { REGISTRY, outboundPerTick, outboundPerRefresh } from '../src/registry.ts';
 import { DESIRED, compareDrift } from '../src/drift.ts';
 import {
   homeCatalog,

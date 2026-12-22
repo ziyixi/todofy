@@ -176,11 +176,11 @@ def main() -> None:
     if wrangler_command(argv) in ("deploy", "versions upload"):
         parser.error(
             "deploy only through CI or: node ../deploy/deploy-vars.mjs exec -- npx --no-install "
-            "wrangler deploy --config ../wrangler.toml (from cloudflare/)"
+            "wrangler deploy --config ../wrangler.toml (from worker/)"
         )
     result = subprocess.run(
-        [str(ROOT / "cloudflare/node_modules/.bin/wrangler"), *argv],
-        cwd=ROOT / "cloudflare",
+        [str(ROOT / "worker/node_modules/.bin/wrangler"), *argv],
+        cwd=ROOT / "worker",
         env=environment,
         check=False,
     )

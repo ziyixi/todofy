@@ -22,7 +22,9 @@
  * reads. Logs and the status carry app ids, counts and codes, never row content.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { evidenceFiles } from './drill-evidence.ts';
 import {
   fileNames,
   folderNames,
@@ -76,7 +78,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const KV_FAMILY = '__kv';
 /** How many of the newest backup folders a drill tries for a manifest. */
 const NEWEST_TRIES = 3;
-/** A part's table for a file a drill only checks (size and SHA-256), loading nothing: a native snapshot's files. */
+/** A part's table for a file a drill only checks (size and SHA-256), loading nothing: a snapshot's, or a shared one. */
 export const CHECK_ONLY = -1;
 /** Per-app counters stop past this many apps, so the status keeps within ops-v1's 32 counters. */
 const MAX_APP_COUNTERS = 12;
@@ -304,11 +306,12 @@ function validPart(
   );
 }
 
-/** A manifest's plan: a native snapshot's or kv-backup-v1's check-only files, or the tables of the shared shape. */
+/** A manifest's plan: a native snapshot's or kv-backup-v1's check-only files, or the shared shape's tables and files. */
 export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
   if (isRecord(manifest) && manifest.format === SNAPSHOT_FORMAT) return snapshotPlan(manifest, backup);
   if (isRecord(manifest) && manifest.format === KV_MANIFEST_FORMAT) return kvPlan(manifest, backup);
-  return tablesPlan(manifest, backup);
+  const plan = tablesPlan(manifest, backup);
+  return { tables: plan.tables, parts: [...plan.parts, ...evidencePlan(manifest, MAX_PARTS - plan.parts.length)] };
 }
 
 /**
@@ -340,6 +343,14 @@ function tablesPlan(manifest: unknown, backup: string): { tables: PlanTable[]; p
     );
   }
   return { tables, parts };
+}
+
+/** The first `room` files a manifest shares with other backups (drill-evidence.ts), as CHECK_ONLY parts. */
+function evidencePlan(manifest: unknown, room: number): PlanPart[] {
+  const files = isRecord(manifest) ? evidenceFiles(manifest) : null;
+  if (files === null) throw new DrillFailure('manifest_invalid');
+  if (files.some((file) => file.bytes > MAX_PART_BYTES)) throw new DrillFailure('too_large');
+  return files.slice(0, room).map((file) => ({ table: CHECK_ONLY, rows: 0, ...file }));
 }
 
 /** A native snapshot's plan (drill-snapshot.ts): no tables, and every file it names a CHECK_ONLY part. */
@@ -853,26 +864,9 @@ export function backupPrefix(value: unknown): string | null {
 
 /** A small JSON body (a manifest) read whole, at most `maxBytes`: one more byte is `too_large`. */
 export async function readBounded(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.byteLength;
-    if (length > maxBytes) {
-      await reader.cancel();
-      throw new DrillFailure('too_large');
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(length);
-  let at = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return all;
+  const bytes = await readCapped(body, maxBytes);
+  if (bytes === null) throw new DrillFailure('too_large');
+  return bytes;
 }
 
 const emptyBody = (): ReadableStream<Uint8Array> =>

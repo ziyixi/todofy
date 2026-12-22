@@ -363,7 +363,7 @@ class AppIsolation(unittest.TestCase):
             for name, targets in self.script_imports.items()
         }
         for name in (
-            "mail-hero/cloudflare/test/cpu/native-ops-cpu.test.mjs",
+            "mail-hero/worker/test/cpu/native-ops-cpu.test.mjs",
             "dashboard/worker/test/runtime/cpu.test.ts",
             "mail-hero/deploy/bundle-size.mjs",
             "dashboard/deploy/bundle-size.mjs",

@@ -9,6 +9,7 @@ import degraded from '../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degrad
 import shed from '../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
 import processing from '../../../contracts/ops-v1/fixtures/CanaryResult/processing-paused.json';
 import * as entrypoints from '../src/index.ts';
+import { Mail } from '../src/mail.ts';
 import { Ops } from '../src/ops.ts';
 import { fakes, type CoreReply } from './helpers.ts';
 
@@ -54,10 +55,6 @@ async function rejection(promise: Promise<unknown>): Promise<string> {
 }
 
 describe('the Ops entrypoint (contracts/ops-v1)', () => {
-  it('is exported by the Worker next to its default handlers', () => {
-    expect(entrypoints.Ops).toBe(Ops);
-  });
-
   it('answers status() with the core value, which must validate as OpsStatus', async () => {
     const { ops, core } = entrypoint(() => ({ ok: degraded }));
     const status = await ops.status();
@@ -168,5 +165,7 @@ describe('the entrypoints other Workers bind', () => {
     expect(methods.sort()).toEqual(['canaryResult', 'getOpRun', 'runOp', 'setGuard', 'status']);
     const named = Object.keys(entrypoints).filter((name) => name !== 'default');
     expect(named.sort()).toEqual(['Mail', 'Ops']);
+    expect(entrypoints.Mail).toBe(Mail);
+    expect(entrypoints.Ops).toBe(Ops);
   });
 });

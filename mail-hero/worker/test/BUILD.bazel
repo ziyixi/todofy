@@ -1,0 +1,139 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//mail-hero:__subpackages__"])
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//mail-hero:__subpackages__"],
+)
+
+# What every test may read: the app's sources and configuration, the workspace packages and what the tests share.
+COMMON = [
+    ":support",
+    "//mail-hero:config",
+    "//mail-hero/worker:application_sources",
+    "//mail-hero/worker:backup_copy_types_link",
+    "//mail-hero/worker:edge_auth_types_link",
+    "//mail-hero/worker:node_modules/esbuild",
+    "//mail-hero/worker:node_modules/jose",
+    "//mail-hero/worker:node_modules/miniflare",
+    "//mail-hero/worker:node_modules/smol-toml",
+    "//mail-hero/worker:ops_kit_types_link",
+    "//mail-hero/worker:package_json",
+    "//mail-hero/worker:proto_types_link",
+    "//mail-hero/worker:ui_shell_types_link",
+    "//mail-hero/worker:worker_kit_types_link",
+    "//mail-hero/worker/src:lib",
+    "//tools/worker-test:lib",
+]
+
+CONTRACT_CASES = ["//tools/backup-contract:lib"]
+
+MAIL_CONTRACT = ["//contracts:mail-received-v1/files"]
+
+# A test that runs the restore program on a backup the Worker wrote.
+RESTORE = ["//mail-hero/deploy/backup:native_restore_files"]
+
+PYTHON = [
+    "@python_3_14//:files",
+    "@python_3_14//:python3",
+]
+
+# A test's further inputs, by its name.
+EXTRA = {
+    "api-filter": [
+        "//proto/testdata:filter-cases.json_data",
+        "//proto/ts:filter",
+    ],
+    "configure-webhook": ["//mail-hero/deploy:configure-webhook"],
+    "contract-fixtures": MAIL_CONTRACT,
+    "contract-schema-dialect": MAIL_CONTRACT,
+    "native-backup-runner-runtime": RESTORE + ["//mail-hero/deploy:vars"],
+    "native-runtime": MAIL_CONTRACT,
+    "native-second-copy-runtime": RESTORE,
+    "ops-golden": [
+        ":golden/ops-v1.json",
+        "//contracts:ops-v1/legacy/ops-v1.schema.json_data",
+        "//contracts:ops-v1/validate",
+    ],
+    "retention-contract": CONTRACT_CASES,
+    "second-copy-contract": CONTRACT_CASES,
+}
+
+[js_test(
+    name = name + "_test",
+    chdir = "mail-hero/worker",
+    data = [":" + name + ".test.mjs"] + COMMON + PYTHON + EXTRA.get(name, []),
+    entry_point = ":" + name + ".test.mjs",
+    env = {"MAILHERO_TEST_PYTHON": "$(rootpath @python_3_14//:python3)"},
+    no_copy_to_bin = PYTHON,
+    node_options = [
+        "--import=./test/workers-module.mjs",
+        "--test",
+    ],
+    tags = ["unit"],
+) for name in [
+    file.removesuffix(".test.mjs")
+    for file in glob(["*.test.mjs"])
+]]
+
+[js_test(
+    name = "cpu_" + file.removeprefix("cpu/").removesuffix(".test.mjs") + "_test",
+    size = "large",
+    chdir = "mail-hero/worker",
+    data = [
+        ":" + file,
+        "//tools/workerd-cpu:lib",
+    ] + COMMON,
+    entry_point = ":" + file,
+    node_options = [
+        "--test",
+        "--test-concurrency=1",
+    ],
+    tags = [
+        "cpu",
+        "exclusive",
+        "external",
+        "workerd",
+    ],
+) for file in glob(["cpu/*.test.mjs"])]
+
+js_library(
+    name = "support",
+    srcs = glob(
+        ["**/*.mjs"],
+        exclude = ["**/*.test.mjs"],
+    ),
+)
+
+# What the configuration tests read: which compatibility date the tests' own Workers run with.
+js_library(
+    name = "runtime_metadata",
+    srcs = glob(["**/*.mjs"]),
+)
+
+js_library(
+    name = "lint_sources",
+    srcs = glob(["**/*.mjs"]),
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)
+
+test_suite(name = "check")
+
+test_suite(
+    name = "cpu_tests",
+    tags = ["cpu"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+)

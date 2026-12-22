@@ -72,6 +72,16 @@ js_library(
 )
 
 js_library(
+    name = "mail-received-v1/files",
+    srcs = glob(["mail-received-v1/**/*.json"]),
+)
+
+js_library(
+    name = "newsletter-ui-v1/fixtures",
+    srcs = glob(["newsletter-ui-v1/fixtures/**"]),
+)
+
+js_library(
     name = "ops-v1/invalid",
     srcs = glob(["ops-v1/fixtures/invalid/*/*.json"]),
 )

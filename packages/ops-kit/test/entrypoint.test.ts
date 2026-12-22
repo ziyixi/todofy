@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('cloudflare:workers', () => ({
   WorkerEntrypoint: class {
+    readonly ctx: unknown;
     readonly env: unknown;
-    constructor(_ctx: unknown, env: unknown) {
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
       this.env = env;
     }
   },
@@ -20,7 +22,7 @@ interface Env {
   readonly KEY?: string;
 }
 const env: Env = { NAME: 'synthetic', KEY: 'synthetic-key-value' };
-const context = {} as ExecutionContext;
+const context = { props: { app: 'other' } } as unknown as ExecutionContext;
 const ID = 'op-2026-11-28-0000a001';
 const RUN = { run_id: ID, op: 'backup_now', state: 'queued' } as unknown as OpRun;
 const GUARD = { level: 'normal' } as unknown as wire.GuardState;
@@ -36,6 +38,11 @@ function declared(declaration: Partial<OpsDeclaration<Env>>) {
 describe('status', () => {
   it("answers the app's status, read with its env", async () => {
     expect(await declared({}).status()).toEqual({ app: 'synthetic' });
+  });
+
+  it("answers for the app the binding's props name", async () => {
+    const other = (_env: Env, props: unknown) => Promise.resolve(props as wire.OpsStatus);
+    expect(await declared({ status: other }).status()).toEqual({ app: 'other' });
   });
 
   it('adds the fingerprints of the credentials the app declares', async () => {

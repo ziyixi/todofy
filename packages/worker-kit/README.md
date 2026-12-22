@@ -1,11 +1,26 @@
 # @ziyixi/worker-kit
 
-The shared code of an owner-app Worker whose owner API is answered by one Durable Object, compiled into each app that
-uses it: its front door, the Status responses of its own refusals and the metered SQLite store its object's store
-extends. It is a library, not a service: each app passes its own reason table, Status response, object, assets, extra
+The shared code of an owner-app Worker, compiled into each app that uses it: a whole app from its proto service, the
+front door under it, the Status responses of its own refusals, calls to other services within their limits and the
+metered SQLite store a Durable Object's store extends. It is a library, not a service: each app passes its own reason table, Status response, object, assets, extra
 routes, schema and request-log columns.
 
 ## What it holds
+
+`@ziyixi/worker-kit/owner-service` (`src/owner-service.ts`): `ownerService({ app, domain, api, reasons, pages })` is the
+Worker's fetch, and `ownerApi(Service, handlers)` its API, one function for each rpc of a proto service
+([docs/service-kit.md](../../docs/service-kit.md#a-new-service)). It puts the front door below in front of both. An app
+whose data one Durable Object holds passes `api: { object }` and answers there with `objectApi`.
+
+What an app has besides, it names: `machine` answers paths of other programs, which bring their own credential, before
+the login; `owner` answers paths outside the proto, such as a download, after it; `csp` replaces the pages' strict
+Content-Security-Policy. `ownerApi`'s `ready` runs before every handler and throws when the app cannot answer now
+(maintenance); its `refusal` turns the errors of the app's own modules into its reasons.
+[Mail Hero](../../mail-hero/worker/src/owner.ts) uses all of them.
+
+`@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
+declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `ownerApi`
+answers their `DependencyTimeout` as UNAVAILABLE.
 
 `createFrontDoor(options)` returns the Worker's fetch handler (`src/front-door.ts`, module comment for the full order):
 
@@ -20,7 +35,7 @@ routes, schema and request-log columns.
   without the app's dropped headers; any other `/api` path is NOT_FOUND;
 - `POST /__dev/clock` and `/__dev/step` for a bypassed local request when the app's `devClock` returns the object;
 - the UI's static files, with hashed `/assets/` cacheable;
-- the private headers (edge-auth, STRICT_CSP) on every response and one log line per refusal (request ID, status,
+- the private headers (edge-auth, STRICT_CSP or the app's `csp`) on every response and one log line per refusal (request ID, status,
   reason).
 
 `frontDoorError` builds the RpcError of a front-door reason from the app's table; `newRequestId` is the 16-hex request
@@ -64,7 +79,8 @@ to.
 
 ## Users
 
-Mailsort, Watch, Recall and Money, for all three parts (Watch and Money keep no recent errors). Links, Tasks, Home and the service-only
+The component library's site, the Newsletter console, Money and Mail Hero: `owner-service`. Mailsort, Watch, Recall and Money: the front
+door, the Status responses and the store (Watch and Money keep no recent errors). Links, Tasks, Home and the service-only
 Workers answer different route shapes and keep their own front doors; their stores and error answers differ too.
 
 ## Checks

@@ -23,6 +23,7 @@ Repository audit checks of workspace wiring and native proto dependency declarat
 """
 
 import ast
+import functools
 import json
 import os
 import re
@@ -45,6 +46,7 @@ except ModuleNotFoundError:
     ) from None
 
 sys.path.insert(0, str(Path(__file__).parent))
+from build_text import api_packages
 
 REPO = Path(__file__).absolute().parents[2]
 PROTO = REPO / "proto"
@@ -65,7 +67,8 @@ LINTER_TOOLS = PROTO / "tools" / "api-linter"
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
 
 
-def tracked(pattern: str) -> list[Path]:
+@functools.cache
+def tracked(pattern: str) -> tuple[Path, ...]:
     """Files matching a git pathspec glob that are or can be committed (not ignored: never installed or
     generated copies)."""
     out = subprocess.run(
@@ -84,11 +87,11 @@ def tracked(pattern: str) -> list[Path]:
         check=True,
         capture_output=True,
     ).stdout.decode()
-    return [
+    return tuple(
         REPO / name
         for name in out.split("\0")
         if name and (REPO / name).is_file() and not SKIP_PARTS & set(Path(name).parts)
-    ]
+    )
 
 
 def app_of(path: Path) -> str:
@@ -138,7 +141,7 @@ def ts_users() -> dict[Path, dict]:
 def importers_of(users: dict[Path, dict]) -> dict[Path, dict]:
     """package.json -> its data, for every other package whose own sources import a user's sources by a
     relative path (it compiles the generated code too, resolved through that user's node_modules)."""
-    roots = [manifest.parent for manifest in users]
+    roots = tuple(f"{manifest.parent}/" for manifest in users)
     found = {}
     for manifest in tracked("*package.json"):
         if manifest.name != "package.json" or app_of(manifest) == "proto" or manifest in users:
@@ -149,10 +152,9 @@ def importers_of(users: dict[Path, dict]) -> dict[Path, dict]:
             *tracked(f"{base.relative_to(REPO)}/*.tsx"),
         ]
         for source in sources:
-            targets = [(source.parent / spec).resolve() for spec in RELATIVE_IMPORT.findall(source.read_text())]
-            if any(
-                target.is_relative_to(root) and not target.is_relative_to(base) for target in targets for root in roots
-            ):
+            specs = RELATIVE_IMPORT.findall(source.read_text())
+            targets = [f"{os.path.normpath(source.parent / spec)}/" for spec in specs]
+            if any(target.startswith(roots) and not target.startswith(f"{base}/") for target in targets):
                 found[manifest] = json.loads(manifest.read_text())
                 break
     return found
@@ -233,15 +235,9 @@ def py_production_sources(pyproject: Path) -> list[Path]:
 
 
 def proto_metadata(package: str) -> dict:
-    build = PROTO / package / "BUILD.bazel"
-    calls = [
-        node
-        for node in ast.walk(ast.parse(build.read_text()))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "proto_library"
-    ]
-    if len(calls) != 1:
-        raise AssertionError(f"{package}: expected one package-scoped proto_library")
-    return {item.arg: ast.literal_eval(item.value) for item in calls[0].keywords}
+    """What `api_package()` gives the package's proto_library: its files and the packages of ours they import."""
+    api = api_packages()[package]
+    return {"srcs": [f"{name}.proto" for name in api.files], "deps": [f"//proto/{name}:proto" for name in api.imports]}
 
 
 def value_importers() -> dict[str, set[str]]:
@@ -586,7 +582,7 @@ class Users(unittest.TestCase):
         for source in sources:
             with self.subTest(source=str(source.relative_to(PROTO))):
                 build = source.parent / "BUILD.bazel"
-                self.assertTrue(build.is_file(), "IDL packages declare their own Bazel boundary")
+                self.assertIn("api_package()", build.read_text(), "IDL packages declare their own Bazel boundary")
                 self.assertIn(
                     source.name,
                     proto_metadata(source.parent.relative_to(PROTO).as_posix())["srcs"],

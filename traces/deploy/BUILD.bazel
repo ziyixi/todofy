@@ -1,0 +1,6 @@
+load("//tools/service-kit:worker.bzl", "worker_deploy")
+
+package(default_visibility = ["//traces:__subpackages__"])
+
+# The trace export is this app's alone: a change of the token's derivation releases it.
+worker_deploy(deps = ["//tools/cloud-config:trace-export"])

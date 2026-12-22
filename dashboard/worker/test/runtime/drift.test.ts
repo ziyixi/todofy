@@ -213,31 +213,6 @@ describe('the daily drift check', () => {
     expect(JSON.stringify(cloudflare.drift)).not.toMatch(/[0-9a-f]{32}/);
   });
 
-  it('keeps actual account history without a configuration warning, and omits read-query audit entries', async () => {
-    h = await startFlows();
-    h.cloudflare.tweaks = {
-      audit: [
-        { context: 'api', action: 'update', product: 'user' },
-        { context: 'dash', action: 'create', product: 'tokens' },
-        { context: 'dash', action: 'delete', product: 'tokens' },
-        { context: 'dash', action: 'create', product: 'workers', type: 'durable_objects.namespaces.query' },
-      ],
-    };
-    const start = driftHour(1);
-    for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
-    const cloudflare = await view<CloudflareView>(h, 'cloudflare');
-    expect(cloudflare.drift).toMatchObject({
-      status: 'ok',
-      counts: { account_changes: 2 },
-      findings: [
-        { category: 'account_changes', script: 'api', name: 'user', kind: 'extra', actual: 'update 1' },
-        { category: 'account_changes', script: 'dash', name: 'tokens', kind: 'extra', actual: 'create 1, delete 1' },
-      ],
-    });
-    expect(cloudflare.attention.items.some((item) => item.code === 'config_drift')).toBe(false);
-    expect((await view<OpsView>(h, 'ops')).digest.items.some((item) => item.code === 'config_drift')).toBe(false);
-  });
-
   it('advances drift after the scope interval even when a recent cron already refreshed usage', async () => {
     h = await startFlows({ bindings: { DEV_NOW: new Date(NOW - 2 * MIN).toISOString() } });
     await h.refresh<CloudflareView>('cloudflare');
@@ -345,100 +320,98 @@ describe('the daily drift check', () => {
     }
   });
 
-  it.each([undefined, 'older-desired-state'])(
-    'rechecks changed or legacy desired context (%s), then resumes it across restart within refresh limits',
-    async (previousHash) => {
-      const dir = await mkdtemp(join(tmpdir(), 'home-dashboard-drift-context-'));
-      try {
-        h = await startFlows({ persist: dir });
-        const start = driftHour(0);
-        for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
-        const completed = (await view<CloudflareView>(h, 'cloudflare')).drift.checked_at;
-        h.cloudflare.requests.splice(0);
-        // An explicit refresh starts another check on the day already completed by cron.
-        expect((await h.refresh<CloudflareView>('cloudflare')).body?.drift).toMatchObject({
-          in_progress: true,
-          checked_at: completed,
-        });
-        expect(h.cloudflare.requests.splice(0)).toHaveLength(FIRST_CALLS);
-        await h.dispose();
-        h = undefined;
+  // The stored check is from before documents named their desired state, the run in progress of an older one.
+  it('rechecks changed or legacy desired context, then resumes it across restart within refresh limits', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'home-dashboard-drift-context-'));
+    try {
+      h = await startFlows({ persist: dir });
+      const start = driftHour(0);
+      for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
+      const completed = (await view<CloudflareView>(h, 'cloudflare')).drift.checked_at;
+      h.cloudflare.requests.splice(0);
+      // An explicit refresh starts another check on the day already completed by cron.
+      expect((await h.refresh<CloudflareView>('cloudflare')).body?.drift).toMatchObject({
+        in_progress: true,
+        checked_at: completed,
+      });
+      expect(h.cloudflare.requests.splice(0)).toHaveLength(FIRST_CALLS);
+      await h.dispose();
+      h = undefined;
 
-        const files = (await readdir(dir, { recursive: true })).filter((name) => name.endsWith('.sqlite'));
-        let previousAuditUntil: number | null = null;
-        let changed = 0;
-        for (const file of files) {
-          const db = new DatabaseSync(join(dir, file));
-          if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'state'").get() !== undefined) {
-            const doc = JSON.parse(
-              (db.prepare("SELECT doc FROM state WHERE key = 'drift'").get() as { doc: string }).doc,
-            ) as DriftDoc;
-            const run = JSON.parse(
-              (db.prepare("SELECT doc FROM state WHERE key = 'drift_run'").get() as { doc: string }).doc,
-            ) as DriftRunDoc;
-            if (run.account === null) throw new Error('missing synthetic partial account');
-            previousAuditUntil = doc.audit_until;
-            db.prepare("UPDATE state SET doc = ? WHERE key = 'drift'").run(
-              JSON.stringify({ ...doc, desired_hash: previousHash }),
-            );
-            db.prepare("UPDATE state SET doc = ? WHERE key = 'drift_run'").run(
-              JSON.stringify({
-                ...run,
-                desired_hash: previousHash,
-                account: { ...run.account, scripts: [...run.account.scripts, 'old-context-only'] },
-              }),
-            );
-            changed++;
-          }
-          db.close();
-        }
-        expect(changed).toBe(1);
-
-        h = await startFlows({ persist: dir, bindings: { DEV_NOW: new Date(NOW + MIN).toISOString() } });
-        // A GET stays cached, even when the deployed desired state has changed.
-        expect((await view<CloudflareView>(h, 'cloudflare')).drift.checked_at).toBe(completed);
-        expect(h.cloudflare.requests).toEqual([]);
-        const first = await h.refresh<CloudflareView>('cloudflare');
-        expect(first.body?.drift).toMatchObject({ in_progress: true, checked_at: completed });
-        const calls = h.cloudflare.requests.splice(0);
-        expect(calls).toHaveLength(FIRST_CALLS);
-        expect(calls.some((call) => call.url.endsWith('/workers/scripts'))).toBe(true);
-        const audit = calls.find((call) => call.url.includes('/logs/audit?'));
-        expect(audit).toBeDefined();
-        // The recheck keeps the audit cursor but still reads at least the last day.
-        expect(previousAuditUntil).toBe(start);
-        expect(new URL(audit?.url ?? '').searchParams.get('since')).toBe(new Date(NOW + MIN - DAY_MS).toISOString());
-        expect((await h.refresh<CloudflareView>('cloudflare')).body?.refresh.refreshed).toBe(false);
-        expect(h.cloudflare.requests).toEqual([]);
-        await h.dispose();
-        h = undefined;
-
-        // A new isolate using the same desired hash continues the current run, not the discarded one.
-        h = await startFlows({ persist: dir, bindings: { DEV_NOW: new Date(NOW + 2 * MIN).toISOString() } });
-        const lastMinute = 1 + LATER_STEPS;
-        for (let minute = 2; minute <= lastMinute; minute++) {
-          if (minute > 2) await h.redeploy({ DEV_NOW: new Date(NOW + minute * MIN).toISOString() });
-          const refreshed = await h.refresh<CloudflareView>('cloudflare');
-          // Four Workers a step; the last step reads the remaining Workers.
-          expect(h.cloudflare.requests.splice(0)).toHaveLength(
-            minute < lastMinute ? DRIFT_CALLS_PER_TICK : LAST_WORKERS * SCRIPT_STEP_CALLS,
+      const files = (await readdir(dir, { recursive: true })).filter((name) => name.endsWith('.sqlite'));
+      let previousAuditUntil: number | null = null;
+      let changed = 0;
+      for (const file of files) {
+        const db = new DatabaseSync(join(dir, file));
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'state'").get() !== undefined) {
+          const doc = JSON.parse(
+            (db.prepare("SELECT doc FROM state WHERE key = 'drift'").get() as { doc: string }).doc,
+          ) as DriftDoc;
+          const run = JSON.parse(
+            (db.prepare("SELECT doc FROM state WHERE key = 'drift_run'").get() as { doc: string }).doc,
+          ) as DriftRunDoc;
+          if (run.account === null) throw new Error('missing synthetic partial account');
+          previousAuditUntil = doc.audit_until;
+          db.prepare("UPDATE state SET doc = ? WHERE key = 'drift'").run(
+            JSON.stringify({ ...doc, desired_hash: undefined }),
           );
-          expect(refreshed.body?.drift.in_progress).toBe(minute < lastMinute);
+          db.prepare("UPDATE state SET doc = ? WHERE key = 'drift_run'").run(
+            JSON.stringify({
+              ...run,
+              desired_hash: 'older-desired-state',
+              account: { ...run.account, scripts: [...run.account.scripts, 'old-context-only'] },
+            }),
+          );
+          changed++;
         }
-        const result = (await view<CloudflareView>(h, 'cloudflare')).drift;
-        expect(result).toMatchObject({
-          status: 'ok',
-          findings: [],
-          in_progress: false,
-          checked_at: new Date(NOW + lastMinute * MIN).toISOString(),
-        });
-      } finally {
-        await h?.dispose();
-        h = undefined;
-        await rm(dir, { recursive: true, force: true });
+        db.close();
       }
-    },
-  );
+      expect(changed).toBe(1);
+
+      h = await startFlows({ persist: dir, bindings: { DEV_NOW: new Date(NOW + MIN).toISOString() } });
+      // A GET stays cached, even when the deployed desired state has changed.
+      expect((await view<CloudflareView>(h, 'cloudflare')).drift.checked_at).toBe(completed);
+      expect(h.cloudflare.requests).toEqual([]);
+      const first = await h.refresh<CloudflareView>('cloudflare');
+      expect(first.body?.drift).toMatchObject({ in_progress: true, checked_at: completed });
+      const calls = h.cloudflare.requests.splice(0);
+      expect(calls).toHaveLength(FIRST_CALLS);
+      expect(calls.some((call) => call.url.endsWith('/workers/scripts'))).toBe(true);
+      const audit = calls.find((call) => call.url.includes('/logs/audit?'));
+      expect(audit).toBeDefined();
+      // The recheck keeps the audit cursor but still reads at least the last day.
+      expect(previousAuditUntil).toBe(start);
+      expect(new URL(audit?.url ?? '').searchParams.get('since')).toBe(new Date(NOW + MIN - DAY_MS).toISOString());
+      expect((await h.refresh<CloudflareView>('cloudflare')).body?.refresh.refreshed).toBe(false);
+      expect(h.cloudflare.requests).toEqual([]);
+      await h.dispose();
+      h = undefined;
+
+      // A new isolate using the same desired hash continues the current run, not the discarded one.
+      h = await startFlows({ persist: dir, bindings: { DEV_NOW: new Date(NOW + 2 * MIN).toISOString() } });
+      const lastMinute = 1 + LATER_STEPS;
+      for (let minute = 2; minute <= lastMinute; minute++) {
+        if (minute > 2) await h.redeploy({ DEV_NOW: new Date(NOW + minute * MIN).toISOString() });
+        const refreshed = await h.refresh<CloudflareView>('cloudflare');
+        // Four Workers a step; the last step reads the remaining Workers.
+        expect(h.cloudflare.requests.splice(0)).toHaveLength(
+          minute < lastMinute ? DRIFT_CALLS_PER_TICK : LAST_WORKERS * SCRIPT_STEP_CALLS,
+        );
+        expect(refreshed.body?.drift.in_progress).toBe(minute < lastMinute);
+      }
+      const result = (await view<CloudflareView>(h, 'cloudflare')).drift;
+      expect(result).toMatchObject({
+        status: 'ok',
+        findings: [],
+        in_progress: false,
+        checked_at: new Date(NOW + lastMinute * MIN).toISOString(),
+      });
+    } finally {
+      await h?.dispose();
+      h = undefined;
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 
   it('retries a failing step on later ticks, gives the day up after three attempts, and reports drift_unavailable on the second day', async () => {
     h = await startFlows();

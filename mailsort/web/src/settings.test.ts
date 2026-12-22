@@ -177,7 +177,7 @@ describe('automatic classification interval', () => {
     expect(server.settings.classificationIntervalMinutes).toBe(15);
   });
 
-  it('shows the configured cadence in overview and keeps an unavailable Codex schedule separate from Claude history', async () => {
+  it('shows the configured cadence and keeps an unavailable Codex schedule separate from Claude history', async () => {
     const server = new FakeServer();
     server.settings.classificationProvider = ClassificationProvider.CODEX;
     server.status = {
@@ -186,10 +186,9 @@ describe('automatic classification interval', () => {
         classificationIntervalMinutes: 60,
       }),
     };
-    const settings = await open(server);
-    expect(interval(settings).textContent).toContain('下批判断时间尚未提供');
-    expect(interval(settings).textContent).not.toContain('1 小时后');
-    const root = await open(server, '/overview');
+    const root = await open(server);
+    expect(interval(root).textContent).toContain('下批判断时间尚未提供');
+    expect(interval(root).textContent).not.toContain('1 小时后');
     expect(root.textContent).toContain('自动分类间隔 60 分钟，可在设置中调整');
     expect(root.querySelector('.status-line')?.textContent).toContain('下次 Gmail 维护 5 分钟后');
   });
@@ -288,6 +287,7 @@ describe('classification provider', () => {
 
   it('keeps Claude budget exhaustion and errors in history while Codex is selected', async () => {
     const server = new FakeServer();
+    server.settings.classificationProvider = ClassificationProvider.CODEX;
     server.status = {
       deferredCount: 4,
       classifier: create(ClassifierStatusSchema, {
@@ -309,14 +309,14 @@ describe('classification provider', () => {
         nextBatchTime: timestampFromMs(NOW + 3_600_000),
       }),
     };
-    const root = await open(server, '/overview');
+    const root = await open(server);
     const classifier = card(root);
     expect(classifier.textContent).toContain('VPS Codex · gpt-6.1-sol · medium');
     expect(classifier.textContent).toContain('已配置');
     expect(classifier.textContent).toContain('下批判断最早在 30 分钟后');
     expect(classifier.textContent).toContain('最近成功');
     expect(classifier.textContent).not.toContain('Claude 历史请求');
-    expect(classifier.querySelector('.warn')).toBeNull();
+    expect(classifier.querySelector('.warn:not([role="status"])')).toBeNull();
     const history = card(root, 'Claude 历史用量（当前未使用）');
     expect(history.textContent).toContain('本月费用 US$ 20.00 / 配置月上限 US$ 20.00');
     expect(history.textContent).toContain('Claude 历史请求：');
@@ -353,8 +353,7 @@ describe('classification provider', () => {
     expect(card(root).textContent).toContain('按 API 计费');
     expect(card(root).textContent).toContain('OpenAI API 尚未配置');
     expect(card(root).textContent).not.toContain('使用 Codex 订阅额度');
-    const overview = await open(server, '/overview');
-    expect(card(overview, 'Claude 历史用量（当前未使用）').textContent).toContain('当前使用 OpenAI API');
+    expect(card(root, 'Claude 历史用量（当前未使用）').textContent).toContain('当前使用 OpenAI API');
   });
 });
 

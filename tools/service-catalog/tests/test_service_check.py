@@ -55,6 +55,26 @@ def problems(*needs: dict, manifest: str = MANIFEST) -> list[str]:
     return check(tomllib.loads(manifest), tomllib.loads(CONFIG), BUNDLE, list(needs))
 
 
+class Platform(unittest.TestCase):
+    def test_a_store_the_worker_binds_is_declared(self):
+        config = tomllib.loads(CONFIG + '[[d1_databases]]\nbinding = "DB"\ndatabase_name = "notes"\n')
+        refused = check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])
+        self.assertEqual(
+            [problem.split()[0] for problem in refused], ["PLATFORM_STATE_NOTE_MISSING", "PLATFORM_DATA_MISSING"]
+        )
+
+    def test_a_feature_only_cloudflare_has_is_named_with_what_replaces_it(self):
+        config = tomllib.loads(CONFIG + '[browser]\nbinding = "BROWSER"\n')
+        named = MANIFEST + '[platform.cloudflare_only]\nbrowser = "VPS 上另跑一个浏览器服务"\n'
+        self.assertIn("browser 只有 Cloudflare 有", check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])[0])
+        self.assertEqual(check(tomllib.loads(named), config, BUNDLE, [AI]), [])
+        self.assertIn("应用没有用 browser", problems(AI, manifest=named)[0])
+
+    def test_a_call_to_another_service_is_a_dependency(self):
+        config = tomllib.loads(CONFIG + '[[services]]\nbinding = "TASKS"\nservice = "tasks"\n')
+        self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])[0])
+
+
 class Needs(unittest.TestCase):
     def test_an_app_may_use_one_plugin_more_than_once(self):
         self.assertEqual(problems(AI, AI), [])
@@ -131,6 +151,8 @@ class Sections(unittest.TestCase):
         config = {"name": "notes", "services": [{"binding": "ROUTER", "service": "model-router"}]}
         configs = {"notes": [config], "model-router": [{"name": "model-router"}]}
         sections = {"notes": service_sections(tomllib.loads(MANIFEST), "notes"), "model-router": router}
+        # The binding of another app's declared tools is written by the catalog, and that app declares it.
+        config["services"].append({"binding": "ASSISTANT_WATCH", "service": "watch"})
         check_dependencies(sections, configs)
         config["services"].append({"binding": "HOME", "service": "dashboard"})
         with self.assertRaisesRegex(SectionError, "undeclared service bindings"):

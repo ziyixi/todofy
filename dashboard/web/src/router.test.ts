@@ -15,6 +15,7 @@ describe('hash routes', () => {
     expect(parseHash('#/usage/worker/todofy-core')).toEqual({ view: 'usage', script: 'todofy-core' });
     expect(parseHash('#/backups')).toEqual({ view: 'backups' });
     expect(parseHash('#/releases')).toEqual({ view: 'releases' });
+    expect(parseHash('#/requests')).toEqual({ view: 'requests' });
     expect(parseHash('#/schedules')).toEqual({ view: 'schedules' });
     expect(parseHash('#/agreements')).toEqual({ view: 'agreements' });
     expect(parseHash('#/flows')).toEqual({ view: 'flows' });
@@ -78,6 +79,7 @@ describe('hash routes', () => {
       '#/usage/worker/home',
       '#/backups',
       '#/releases',
+      '#/requests',
       '#/schedules',
       '#/agreements',
       '#/flows',
@@ -96,6 +98,7 @@ describe('hash routes', () => {
       releases: 'home',
       usage: 'cloudflare',
       backups: 'ops',
+      requests: 'home',
       schedules: 'home',
       agreements: 'home',
       flows: 'flows',

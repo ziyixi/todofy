@@ -3,7 +3,7 @@
  */
 import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
-import type { LinksBackup } from './backup-alarm.ts';
+import type { LinksBackup } from './backup-object.ts';
 
 export interface Env {
   readonly DB: D1Database;
@@ -11,9 +11,9 @@ export interface Env {
   readonly ASSETS: Fetcher;
   /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
   readonly SHELL?: ShellAppsSource;
-  /** The private bucket links-backups: the daily backup (backup-runner.ts); none runs without it (local dev). */
+  /** The private bucket links-backups: the daily backup (backup.ts); none runs without it (local dev). */
   readonly BACKUPS?: R2Bucket;
-  /** The LinksBackup object whose Alarm runs the backup (backup-alarm.ts); none runs without it (local dev). */
+  /** The LinksBackup object whose Alarm runs the backup (backup-object.ts); none runs without it (local dev). */
   readonly BACKUP_ALARM?: DurableObjectNamespace<LinksBackup>;
   /** Storage's BackupObjects, props {app: links, namespace: links-copies}: the backup's second copy (second-copy.ts). */
   readonly BACKUP_COPIES?: BackupObjects;
