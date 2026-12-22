@@ -36,7 +36,7 @@ unittest_test(
         "//tasks:operations_test",
         "//todofy:operations_test",
         "//tools:app_configs",
-        "//tools/cloud-release:release_inputs",
+        "//tools/cloud-release:unit_files",
         "//watch:operations_test",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},

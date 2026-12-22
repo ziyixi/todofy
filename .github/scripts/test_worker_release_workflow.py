@@ -502,7 +502,8 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(set(deploy["env"]), {"CLOUDFLARE_API_TOKEN", "RELEASE_APP"})
         self.assertEqual(set(runs(recipe, "release.py check")["env"]), {"RELEASE_APP"})
         remove = runs(recipe, '"$RUNNER_TEMP"/*-secrets.json')
-        self.assertEqual((remove["if"], remove["run"]), ("always()", 'rm -f "$RUNNER_TEMP"/*-secrets.json'))
+        self.assertEqual(remove["if"], "always() && steps.preflight.outputs.required == 'true'")
+        self.assertEqual(remove["run"], 'rm -f "$RUNNER_TEMP"/*-secrets.json')
         self.assertEqual(recipe.index(remove), recipe.index(deploy) + 1)
 
     def test_source_selection_is_inside_the_app_lock_and_production_environment(self):

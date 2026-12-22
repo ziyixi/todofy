@@ -363,35 +363,6 @@ class CompositeActions(unittest.TestCase):
                 self.assertIn(f'"//.github/scripts:{script}"', build)
                 self.assertIn(f'"{script}"', exported)
 
-    def test_the_reader_selects_shared_steps_by_literal_inputs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            action = root / ".github/actions/example/action.yml"
-            action.parent.mkdir(parents=True)
-            action.write_text(
-                "runs:\n  using: composite\n  steps:\n"
-                "    - name: On\n      if: inputs.flag == 'true'\n      run: echo on\n"
-                "    - name: Off\n      if: inputs.flag != 'true' && inputs.paths != ''\n"
-                "      run: echo off ${{ inputs.paths }}\n"
-                "    - name: Always\n      if: always()\n      run: echo always\n"
-            )
-            call = (
-                "    steps:\n      - name: Example\n        if: steps.gate.outputs.ok == 'true'\n"
-                "        uses: ./.github/actions/example\n        with:\n          flag: 'true'\n          paths: ''\n"
-            )
-            expanded = expand_actions(call, root)
-            self.assertIn("run: echo on", expanded)
-            self.assertNotIn("echo off", expanded)
-            self.assertIn("if: steps.gate.outputs.ok == 'true'\n        run: echo on", expanded)
-            self.assertIn("if: always()\n        run: echo always", expanded)
-            expanded = expand_actions(
-                call.replace("'true'\n          paths: ''", "'false'\n          paths: /a /b"), root
-            )
-            self.assertNotIn("echo on", expanded)
-            self.assertIn("run: echo off /a /b", expanded)
-            with self.assertRaisesRegex(ValueError, "Unresolved action input"):
-                expand_actions(call.replace("          paths: ''\n", ""), root)
-
     def test_image_publication_uses_the_checked_artifact_run(self):
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
         services = sorted(path.parent.name for path in ROOT.glob("platform/k3s/*/release.properties"))

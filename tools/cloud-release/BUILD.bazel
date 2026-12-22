@@ -89,7 +89,7 @@ py_library(
 
 # What release_unit.py reads of every application, for the tests that run it on this repository.
 filegroup(
-    name = "release_inputs",
+    name = "unit_files",
     srcs = [
         "//config:github-secrets.toml",
         "//config:profile_inputs",

@@ -86,7 +86,7 @@ unittest_test(
 unittest_test(
     name = "test_release_steps_test",
     srcs = ["test_release_steps.py"],
-    data = ["//tools/cloud-release:release_inputs"],
+    data = ["//tools/cloud-release:unit_files"],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
         ".",

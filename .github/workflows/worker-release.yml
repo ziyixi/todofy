@@ -306,7 +306,7 @@ jobs:
           RELEASE_APP: ${{ inputs.app }}
         run: python3 tools/cloud-release/release.py deploy --app "$RELEASE_APP" --source-root .release-source
       - name: Remove the secrets files
-        if: always()
+        if: always() && steps.preflight.outputs.required == 'true'
         run: rm -f "$RUNNER_TEMP"/*-secrets.json
       - name: Check the public address
         if: steps.preflight.outputs.required == 'true'

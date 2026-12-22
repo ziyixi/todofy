@@ -1,9 +1,8 @@
 """Read local composite steps for the repository's existing workflow safety tests.
 
-This is a test reader, not a workflow generator. Only explicit local action calls, scalar inputs, steps a composite
-selects by literal inputs and exact app selectors are expanded. Native job gates, permissions and concurrency remain in
-the real workflow and are tested separately, with `evaluate` and `job_condition` below: an evaluator of the GitHub
-expressions those gates use, with GitHub's semantics.
+This is a test reader, not a workflow generator. Only explicit local action calls, scalar inputs and exact app selectors
+are expanded. Native job gates, permissions and concurrency remain in the real workflow and are tested separately, with
+`evaluate` and `job_condition` below: an evaluator of the GitHub expressions those gates use, with GitHub's semantics.
 """
 
 import functools
@@ -36,29 +35,6 @@ def steps(body: str) -> list[str]:
     return ["      - " + part for part in re.split(r"^      - ", body, flags=re.MULTILINE)[1:]]
 
 
-def select_by_literal_inputs(children: list[str], values: dict[str, str], action: str) -> list[str]:
-    """Keep or drop the steps a composite selects by literal inputs (`if: inputs.<name> == 'value'`, joined
-    with &&), as Actions does for this call. A condition on any other value stays for the caller's guard."""
-    term = r"inputs\.([a-z0-9-]+) ([!=]=) '([^']*)'"
-    selected = []
-    for child in children:
-        condition = re.search(r"^        if: (.+)\n", child, re.MULTILINE)
-        if condition is None or not re.fullmatch(term + r"(?: && " + term + r")*", condition.group(1)):
-            selected.append(child)
-            continue
-        comparisons = re.findall(term, condition.group(1))
-        for name, _, _ in comparisons:
-            if name not in values:
-                raise ValueError(f"Unresolved action input: {action} / {name}")
-        if any("${{" in values[name] for name, _, _ in comparisons):
-            selected.append(child)
-        elif all(
-            (values[name].strip("'\"") == expected) == (operator == "==") for name, operator, expected in comparisons
-        ):
-            selected.append(child.replace(condition.group(0), "", 1))
-    return selected
-
-
 def _input_substitution(values: dict[str, str], action: str) -> Callable[[re.Match[str]], str]:
     """re.sub's replacement for an action's input expression: the composite call's value, or an error naming it."""
 
@@ -87,13 +63,7 @@ def expand_actions(block: str, root: Path = ROOT) -> str:
         inner = action.split("  steps:\n", 1)[1]
         inner = "\n".join("  " + line if line else line for line in inner.splitlines()) + "\n"
         substitute = _input_substitution(values, call.group(1))
-        inner = re.sub(r"\$\{\{ fromJSON\(inputs\.([a-z0-9-]+)\) \}\}", substitute, inner)
         inner = re.sub(r"\$\{\{ inputs\.([a-z0-9-]+) \}\}", substitute, inner)
-        inner = "".join(select_by_literal_inputs(steps(inner), values, call.group(1)))
-        # The release action's guard is a bare expression; other inputs are full expressions.
-        if "inputs.required" in inner:
-            required = values["required"]
-            inner = inner.replace("inputs.required", required.removeprefix("${{ ").removesuffix(" }}"))
         guard = re.search(r"^        if: (.+)$", step, re.MULTILINE)
         if guard:
             # The shared installer has no per-step guard; its composite call supplies it.
