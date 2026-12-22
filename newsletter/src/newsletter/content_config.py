@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 import contextlib
+import dataclasses
 import fcntl
 import json
 import os
@@ -24,6 +25,7 @@ import newsletter.collection.instructions as newsletter_collection_instructions
 import newsletter.contracts as contracts
 import newsletter.email_templates as email_templates
 import newsletter.files as newsletter_files
+import newsletter.settings as newsletter_settings
 import newsletter.types as types
 import newsletter.workflow.content as content
 import newsletter.workflow.definition as newsletter_workflow_definition
@@ -59,6 +61,14 @@ DEFAULT_EDITORIAL = {
     "max_deep": 1,
     "max_research_candidates": 10,
 }
+# The models and efforts of the next run (optional: without it the service's
+# own settings apply). Every value is data the Router and the engine already
+# accept: an unknown job or effort is refused here, and the repository's check
+# holds each model to Newsletter's own list in the Router
+# (tests/test_config_values.py).
+MODELS_FILE = "models.yaml"
+MODELS_KEYS = frozenset({"model", "writing_model", "efforts"})
+_MODEL = re.compile(r"[a-z0-9@][a-z0-9._/-]{0,79}\Z")
 _DIRECTION = re.compile(r"discovery/([a-z0-9][a-z0-9_-]{0,63})\.md\Z")
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _REVISION = re.compile(r"(?:[0-9a-f]{40}|packaged)\Z")
@@ -71,7 +81,17 @@ class ContentConfigError(ValueError):
         super().__init__("CONTENT_CONFIG_INVALID")
 
 
-def _editorial(text: str) -> dict[str, int]:
+@dataclasses.dataclass(frozen=True)
+class RunModels:
+    """The models and per-job efforts one run is frozen with."""
+
+    model: str
+    writing_model: str
+    efforts: tuple[tuple[str, str], ...]
+
+
+def _plain_yaml(text: str) -> yaml.Node:
+    """Read a small YAML document without aliases, anchors or tags."""
     if len(text.encode()) > 4096:
         raise ContentConfigError()
     for token in yaml.scan(text):
@@ -80,18 +100,65 @@ def _editorial(text: str) -> dict[str, int]:
         ):
             raise ContentConfigError()
     node = yaml.compose(text, Loader=yaml.SafeLoader)
-    if not isinstance(node, yaml.MappingNode) or len(node.value) != len(
-        EDITORIAL_KEYS
-    ):
+    if node is None:
         raise ContentConfigError()
-    keys = []
+    return node
+
+
+def _scalars(node: yaml.Node) -> dict[str, str]:
+    """A mapping of unique plain keys to plain values, as written."""
+    if not isinstance(node, yaml.MappingNode):
+        raise ContentConfigError()
+    result: dict[str, str] = {}
     for key, value in node.value:
-        if not isinstance(key, yaml.ScalarNode) or not isinstance(
-            value, yaml.ScalarNode
+        if (
+            not isinstance(key, yaml.ScalarNode)
+            or not isinstance(value, yaml.ScalarNode)
+            or key.value in result
         ):
             raise ContentConfigError()
-        keys.append(key.value)
-    if len(set(keys)) != len(keys):
+        result[key.value] = value.value
+    return result
+
+
+def _models(text: str) -> RunModels:
+    node = _plain_yaml(text)
+    if not isinstance(node, yaml.MappingNode):
+        raise ContentConfigError()
+    # The efforts are the one nested mapping; the rest are plain names.
+    nested = [
+        value
+        for key, value in node.value
+        if isinstance(key, yaml.ScalarNode) and key.value == "efforts"
+    ]
+    if len(nested) != 1:
+        raise ContentConfigError()
+    names = _scalars(
+        yaml.MappingNode(
+            node.tag, [item for item in node.value if item[1] is not nested[0]]
+        )
+    )
+    efforts = tuple(sorted(_scalars(nested[0]).items()))
+    if (
+        set(names) != MODELS_KEYS - {"efforts"}
+        or not all(_MODEL.fullmatch(name) for name in names.values())
+        or not newsletter_settings.efforts_valid(efforts)
+    ):
+        raise ContentConfigError()
+    return RunModels(names["model"], names["writing_model"], efforts)
+
+
+def run_models(
+    settings: newsletter_settings.Settings, snapshot: types.Payload | None
+) -> RunModels:
+    """The bundle's models and efforts, or the service's own without them."""
+    if snapshot is not None and MODELS_FILE in snapshot["files"]:
+        return _models(snapshot["files"][MODELS_FILE])
+    return RunModels(settings.model, settings.writing_model, settings.efforts)
+
+
+def _editorial(text: str) -> dict[str, int]:
+    if len(_scalars(_plain_yaml(text))) != len(EDITORIAL_KEYS):
         raise ContentConfigError()
     result = yaml.safe_load(text)
     if not isinstance(result, dict) or set(result) != EDITORIAL_KEYS:
@@ -161,7 +228,12 @@ def _validate_files(files: object) -> tuple[dict[str, str], dict[str, int]]:
         if not isinstance(name, str) or not (
             name in REQUIRED_FILES
             or _DIRECTION.fullmatch(name)
-            or name in {"discovery/_sources/ai-ml.md", researcher.REGISTRY_FILE}
+            or name
+            in {
+                "discovery/_sources/ai-ml.md",
+                researcher.REGISTRY_FILE,
+                MODELS_FILE,
+            }
         ):
             raise ContentConfigError()
         if (
@@ -179,6 +251,8 @@ def _validate_files(files: object) -> tuple[dict[str, str], dict[str, int]]:
         researcher.validate_registry(
             selected[researcher.REGISTRY_FILE], {i.id for i in instructions}
         )
+    if MODELS_FILE in selected:
+        _models(selected[MODELS_FILE])
     definition = newsletter_workflow_definition.load_definition(
         selected["workflow.yaml"]
     )

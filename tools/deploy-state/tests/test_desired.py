@@ -11,6 +11,7 @@ import unittest
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 import bundle_image
@@ -153,7 +154,7 @@ class Plans(unittest.TestCase):
 
 
 class Fold(unittest.TestCase):
-    PREVIOUS = {  # noqa: RUF012
+    PREVIOUS: ClassVar[dict] = {
         "format": desired.FORMAT,
         "green": run(10, S0, T1),
         "units": {
@@ -205,7 +206,9 @@ class Fold(unittest.TestCase):
 
 
 class Judge(unittest.TestCase):
-    DESIRED = {"units": {"tasks": {"source": S2}, "todofy": {"source": S1}, "recall-extension": {"source": S2}}}  # noqa: RUF012
+    DESIRED: ClassVar[dict] = {
+        "units": {"tasks": {"source": S2}, "todofy": {"source": S1}, "recall-extension": {"source": S2}}
+    }
 
     def verdicts(self, observed: dict, holds: tuple = ()) -> dict:
         found = desired.judge(self.DESIRED, observed, holds, chain({}), NOW)
@@ -250,7 +253,7 @@ class Judge(unittest.TestCase):
 
 
 class Dispatch(unittest.TestCase):
-    DESIRED = {  # noqa: RUF012
+    DESIRED: ClassVar[dict] = {
         "dispatch": 20,
         "units": {"tasks": {"kind": "worker", "source": S1, "run": None}, "todofy": {"kind": "worker", "source": S3}},
     }
@@ -391,7 +394,7 @@ def branch(files: dict[str, str]) -> dict[str, object]:
 
 class Record(unittest.TestCase):
     CONFIG = desired.Config("shadow", ())
-    OBSERVED = {  # noqa: RUF012
+    OBSERVED: ClassVar[dict] = {
         "units": {
             "tasks": {"kind": "worker", "source": S1},
             "todofy": {"kind": "worker", "source": S0},
@@ -615,7 +618,7 @@ class Quarantine(unittest.TestCase):
 
 
 class ReleasePlan(unittest.TestCase):
-    UNITS = {"tasks", "todofy", "dashboard"}  # noqa: RUF012
+    UNITS: ClassVar[set[str]] = {"tasks", "todofy", "dashboard"}
 
     @staticmethod
     def desired(controller: str) -> dict:

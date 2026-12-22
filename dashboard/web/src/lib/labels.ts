@@ -374,7 +374,7 @@ export const QUOTA_UNIT: Readonly<Record<QuotaResource, QuotaUnit>> = {
 export const WINDOW_VIA: Readonly<Record<'owner_home' | 'agent' | 'owner_mcp', string>> = {
   owner_home: '你在 Home 上登记',
   agent: '运维 agent 登记',
-  owner_mcp: '经 Dot 登记',
+  owner_mcp: '经助理登记',
 };
 
 export function isQuotaId(value: string): value is QuotaResource {

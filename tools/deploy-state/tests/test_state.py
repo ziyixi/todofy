@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 import state
 from api import ReleaseError
@@ -437,7 +438,7 @@ class Checks(unittest.TestCase):
 
 
 class Publish(unittest.TestCase):
-    FILES = {"README.md": "x\n", "releases.json": "{}\n"}  # noqa: RUF012
+    FILES: ClassVar[dict[str, str]] = {"README.md": "x\n", "releases.json": "{}\n"}
 
     def branch(self, files: dict[str, str]) -> dict[str, object]:
         return {

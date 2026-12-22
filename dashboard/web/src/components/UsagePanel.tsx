@@ -209,7 +209,7 @@ function WindowsSection({ windows, now }: { windows: readonly UsageWindow[]; now
         <p className="small muted">
           登记一段预期的高用量（例如一次 backfill）：窗口覆盖的日子不再按异常生成事项，耗尽预测扣除它的预计增量；Home
           不会因此启停或取消任何工作。最多 {WINDOWS_OPEN_MAX} 个未结束的窗口，每个最长 {WINDOW_MAX_DAYS} 天；运维 agent
-          和 Dot 登记的窗口针对一项或全部额度，不填预计增量。
+          和助理登记的窗口针对一项或全部额度，不填预计增量。
         </p>
       </More>
       {windows.length === 0 ? (

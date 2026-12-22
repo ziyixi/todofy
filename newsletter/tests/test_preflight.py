@@ -8,6 +8,7 @@ import httpx
 import model_router_client as models
 import pytest
 
+import newsletter.content_config as content_config
 import newsletter.errors as errors
 import newsletter.model_client as model_client
 import newsletter.notion_api as notion_api
@@ -122,6 +123,30 @@ async def test_live_reads_router_capabilities_without_inference(live, router):
     report = await preflight.preflight(live, model_router=client)
     assert state.requests == ["models/list"]
     assert "model_router_capabilities" in report.checks
+
+
+async def test_the_active_bundle_names_the_models_the_router_must_have(
+    live, router, tmp_path
+):
+    client, state = router
+    root = tmp_path / "content-config"
+    live = dataclasses.replace(live, content_config_dir=root)
+    # Before the first installation the service's own models are checked.
+    await preflight.preflight(live, model_router=client)
+    files = {
+        **content_config.packaged_snapshot()["files"],
+        content_config.MODELS_FILE: (
+            "model: models/next\nwriting_model: models/writer\nefforts: {}\n"
+        ),
+    }
+    content_config.install_snapshot(
+        root, content_config.build_snapshot(files, "a" * 40)
+    )
+    with pytest.raises(preflight.PreflightError) as error:
+        await preflight.preflight(live, model_router=client)
+    assert error.value.code == "MODEL_UNAVAILABLE"
+    state.models = ["models/next", "models/writer"]
+    await preflight.preflight(live, model_router=client)
 
 
 @pytest.mark.parametrize(
