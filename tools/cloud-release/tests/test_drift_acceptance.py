@@ -832,69 +832,63 @@ class DriftAcceptance(unittest.TestCase):
                 self.assertEqual(self.refused(fixture), [{"script": "watch", **change}])
                 self.assertEqual(fixture.values, before)
 
-    def test_a_retirement_does_not_allow_other_names_kinds_apps_or_repairs(self):
-        for app, repair, name, kind in (
-            ("website-relay", False, "NOTION_TOKEN", "secret_text"),
-            ("mailsort", False, "AI_EXTRA", "ai"),
-            ("mailsort", False, "ai", "ai"),
-            ("mailsort", True, "AI", "ai"),
-            ("watch", False, "AI", "ai"),
-            ("mailsort", False, "RETIRED_API_KEY", "secret_text"),
+    def test_a_retirement_does_not_allow_other_names_scripts_or_repairs(self):
+        for app, script, repair, name, kind in (
+            ("website-relay", "ziyixi-notion-publish", False, "NOTION_TOKEN", "secret_text"),
+            ("dashboard", "home", False, "HOME_BACKUPS_EXTRA", "r2_bucket"),
+            ("dashboard", "home", False, "home_backups", "r2_bucket"),
+            ("dashboard", "home", True, "HOME_BACKUPS", "r2_bucket"),
+            ("watch", "watch", False, "HOME_BACKUPS", "r2_bucket"),
+            ("todofy", "todofy", False, "NATIVE_BACKUP_AT_UTC", "plain_text"),
+            ("dashboard", "home", False, "RETIRED_API_KEY", "secret_text"),
         ):
-            with self.subTest(app=app, repair=repair, name=name):
+            with self.subTest(script=script, repair=repair, name=name):
                 fixture = self.fixture(app)
-                fixture.bindings().append({"name": name, "type": kind})
+                fixture.bindings(script).append({"name": name, "type": kind})
                 self.assertEqual(
                     self.refused(fixture, repair=repair),
-                    [{"script": fixture.configs[0]["name"], "field": name, "reason": "BINDING_UNDECLARED"}],
+                    [{"script": script, "field": name, "reason": "BINDING_UNDECLARED"}],
                 )
 
-    def test_a_retired_binding_is_one_the_app_no_longer_declares(self):
-        # Only these exact owner-approved retirements may pass a normal release.
+    def test_a_retired_binding_is_one_its_worker_no_longer_declares(self):
+        # Only these exact retirements may pass a normal release.
         self.assertEqual(
             control.RETIRED_BINDINGS,
             {
-                "todofy": {"TASKS", "GEMINI_API_BASE", "GEMINI_EMAIL_MODELS", "GEMINI_MODELS"},
-                "mailsort": {"AI", "CODEX_ENDPOINT_URL", "COMPARISON_MODEL"},
-                "model-router": {"ANTHROPIC_MONTHLY_LIMIT_USD", "OPENAI_MONTHLY_LIMIT_USD"},
+                "home": {"HOME_BACKUPS"},
+                "mail-hero": {"NATIVE_BACKUP_AT_UTC"},
+                "todofy": {"TODOFY_PUBLIC_HOST"},
             },
         )
-        for app, names in control.RETIRED_BINDINGS.items():
-            for path in control.WORKERS[app]:
-                config = control.read_toml(ROOT / path)
-                declared = set(config.get("vars", {})) | {service["binding"] for service in config.get("services", [])}
-                if "binding" in config.get("ai", {}):
-                    declared.add(config["ai"]["binding"])
-                with self.subTest(app=app, path=path):
-                    self.assertFalse(names & declared)
+        declared = {}
+        for app in control.WORKERS:
+            _, _, _, desired = release_inputs(ROOT, app)
+            declared |= {script: {item["name"] for item in wanted["bindings"]} for script, wanted in desired.items()}
+        for script, names in control.RETIRED_BINDINGS.items():
+            with self.subTest(script=script):
+                self.assertFalse(names & declared[script])
 
-    def test_normal_todofy_release_retires_legacy_gemini_configuration(self):
-        fixture = self.fixture("todofy")
-        bindings = fixture.bindings("todofy-core")
-        bindings[:] = [item for item in bindings if item["name"] != "MODEL_ROUTER"]
-        retired = {
-            "GEMINI_API_BASE": "https://synthetic-model-api.example",
-            "GEMINI_EMAIL_MODELS": "synthetic-email",
-            "GEMINI_MODELS": "synthetic-report,synthetic-fallback",
-        }
-        bindings.extend({"name": name, "type": "plain_text", "text": value} for name, value in retired.items())
-        for script in ("todofy-core", "todofy"):
-            next(item for item in fixture.bindings(script) if item["name"] == "BUILD_SHA")["text"] = "b" * 40
-        required, result = self.check(fixture, repair=False)
-        self.assertTrue(required)
-        self.assertEqual(result["state"], "repairable")
-        self.assertEqual(
-            {(item["script"], item["field"]): item["reason"] for item in result["changes"]},
-            {
-                ("todofy-core", "MODEL_ROUTER"): "BINDING_MISSING",
-                **{("todofy-core", name): "RETIRED_BINDING" for name in retired},
-                ("todofy-core", "BUILD_SHA"): "BUILD_IDENTITY_CHANGED",
-                ("todofy", "BUILD_SHA"): "BUILD_IDENTITY_CHANGED",
-            },
-        )
-        for value in retired.values():
-            self.assertNotIn(value, json.dumps(result))
-        self.assert_readonly(fixture)
+    def test_a_normal_release_moves_a_worker_to_the_new_name_of_a_binding(self):
+        """The live version before the rename: each Worker has the old name and lacks the new one, if there is one."""
+        for app, script, new, old in (
+            ("dashboard", "home", "BACKUPS", {"name": "HOME_BACKUPS", "type": "r2_bucket", "bucket_name": "old"}),
+            ("todofy", "todofy", "PUBLIC_HOST", {"name": "TODOFY_PUBLIC_HOST", "type": "plain_text", "text": "old"}),
+            ("mail-hero", "mail-hero", None, {"name": "NATIVE_BACKUP_AT_UTC", "type": "plain_text", "text": "old"}),
+        ):
+            with self.subTest(script=script):
+                fixture = self.fixture(app)
+                bindings = fixture.bindings(script)
+                bindings[:] = [item for item in bindings if item["name"] != new]
+                bindings.append(old)
+                required, result = self.check(fixture, repair=False)
+                self.assertTrue(required)
+                self.assertEqual(result["state"], "repairable")
+                reasons = {(item["script"], item["field"], item["reason"]) for item in result["changes"]}
+                self.assertIn((script, old["name"], "RETIRED_BINDING"), reasons)
+                if new is not None:
+                    self.assertIn((script, new, "BINDING_MISSING"), reasons)
+                self.assertNotIn('"old"', json.dumps(result))
+                self.assert_readonly(fixture)
 
 
 if __name__ == "__main__":
