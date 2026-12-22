@@ -1,6 +1,7 @@
 # Public metadata for the independently released personal-cloud runtime package.
 version = 1
 id = "platform"
+domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-platform"
 

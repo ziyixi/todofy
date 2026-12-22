@@ -5,7 +5,7 @@ index of those files, not a runtime service or a second infrastructure controlle
 
 | Source | Owns |
 | --- | --- |
-| `<app>/app.toml` | Application identity, Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
+| `<app>/app.toml` | Application identity, its [domain](#domains), Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
 | The application's committed `wrangler.toml` | Worker name, Custom Domains, resources, bindings, ordinary configuration |
 | `infra/*.tf` outside the marked catalog regions | Resource identities, policy attachment, `prevent_destroy`, storage existence, outputs, encrypted state and provider configuration |
 | GitHub's production environment and application deploy wrappers | Secret values and operational switches |
@@ -61,6 +61,7 @@ the selected Worker's Custom Domain; only paths belong in the manifest.
 ```toml
 version = 1
 id = "example"                 # matches the enclosing app directory
+domain = "work"                # work, mail, info, money or platform
 target = "cloudflare"
 
 [[workers]]
@@ -177,6 +178,48 @@ calling inference. Login, quota and actual model results remain the caller's res
 Hostname and image-owner validation use the public profile in [`config/cloud.toml`](../config/cloud.toml).
 Personal settings and resource identities still do not belong in manifests. A provider field is not a
 general cross-application escape hatch: the schema allows only the two explicit checked Fleet adapters.
+
+## Domains
+
+The owner manages the apps as five groups, each named for one thing it does for them. An app's `domain` says which; it
+is required, in the private applications' `app.toml` too, and an app without one fails the catalog.
+
+<!-- BEGIN service-catalog domain-table -->
+| `domain` | Group | Public apps |
+| --- | --- | --- |
+| `work` | 做事 | `tasks` |
+| `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
+| `info` | 信息 | `newsletter`, `newsletter-console`, `recall`, `watch` |
+| `money` | 钱 | — |
+| `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `ui`, `website` |
+<!-- END service-catalog domain-table -->
+
+A domain says how apps depend on one another, not where they live: hosts, directories, data and releases stay each
+app's own. [`domains.py`](../tools/service-catalog/domains.py) reads what every app reaches at run time (Worker service
+bindings, shared Cloudflare resources, k3s volume claims, in-cluster addresses, imported proto contracts) and holds
+three rules between two domains (rule ISOLATION):
+
+1. No app reads another domain's storage: no shared D1, KV, R2, queue or Durable Object, and no mount of another
+   app's volume.
+2. The platform domain does not depend on a business domain. It may call one only through a contract the platform
+   owns or every app shares, as Home reads every app through `ops.v1`. Personal MCP is the one exception
+   (`FRONT_DOORS`): calling every app is its job, and it does so only through their proto services.
+3. Everything one app offers another is a proto service: each entrypoint class names its service in `INTERFACES`.
+
+`python3 tools/service-catalog/domains.py` prints each new finding and `--edges` every call between two domains;
+`.github/scripts/test_app_domains.py` runs it in the repository audits, and the private check runs it over the private
+applications with the public ones (`--private private`, codes only). What broke the rules when they were written is
+frozen in [`domain_baseline.json`](../tools/service-catalog/domain_baseline.json), which only shrinks: after fixing an
+entry, `python3 tools/service-catalog/domains.py --write-baseline` drops it, and nothing adds one. The entries today:
+
+| Entry | Why it breaks a rule | What removes it |
+| --- | --- | --- |
+| `platform -> newsletter (volume newsletter-data)` | The platform's backup job opens Newsletter's database | Newsletter writes its own backup, as the KV store's own job does |
+| `platform -> newsletter (http newsletter)` | The release daemon and the observer call Newsletter's own monitoring and drain routes | Newsletter answers contracts the platform owns (`ops.v1`, `platform.ops.v1`) for both |
+| `storage BackupObjects`, `dashboard ShellApps`, `personal-mcp NewsletterBridge`, `personal-mcp PrivateActionBridge` | An entrypoint with a TypeScript signature only | A proto service for it |
+
+Calls to a public host that a secret configures (Newsletter's to Todofy's machine routes and to Model Router) are not
+in any file these checks read.
 
 ## Operations
 
@@ -486,7 +529,7 @@ build/release dependencies consume it.
 
 ## Adding or changing a service
 
-A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话"` (or
+A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话" --domain <domain>` (or
 `bazel run //tools:new_app -- <id> …`, with the locked pnpm and Prettier) writes
 `<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
 budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and

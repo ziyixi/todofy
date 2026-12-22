@@ -37,9 +37,10 @@ fix = "Register the check here and cite its id in AGENTS.md; remove the entry to
 
 [[rule]]
 id = "ISOLATION"
-rule = "应用不互相导入代码、配置或测试工具；共享只经 contracts/、proto/、packages/，tools/ 只供测试、构建与部署。"
-check = [".github/scripts/test_app_isolation.py"]
-fix = "Move the code into packages/ (runtime) or tools/ (tests, build, deploy) and depend on it there."
+rule = "应用不互相导入代码、配置或测试工具；共享只经 contracts/、proto/、packages/，tools/ 只供测试、构建与部署。五个组（app.toml 的 domain）之间只走 proto 接口，不读彼此的存储，平台组不依赖业务组。"
+check = [".github/scripts/test_app_isolation.py", ".github/scripts/test_app_domains.py"]
+ledger = ["tools/service-catalog/domain_baseline.json"]
+fix = "Move the code into packages/ (runtime) or tools/ (tests, build, deploy) and depend on it there. Between domains: call a proto service (docs/service-catalog.md#domains); after a fix, python3 tools/service-catalog/domains.py --write-baseline drops the entry (it never adds one)."
 
 [[rule]]
 id = "SHARED-CODE"

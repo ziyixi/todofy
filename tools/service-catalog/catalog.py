@@ -553,9 +553,23 @@ class Catalog:
         return {worker["script"]: worker["config"] for worker in self.workers}
 
 
+# The five domains the owner manages the apps by, each for one thing it does for them, in the order every list shows
+# them (docs/service-catalog.md "Domains"). domains.py holds the rules of who may depend on whom.
+DOMAINS = {"work": "做事", "mail": "邮件", "info": "信息", "money": "钱", "platform": "平台"}
+
+
+def domain_of(data: dict, app: str) -> str:
+    """The manifest's `domain`, which every app names (public or private)."""
+    value = data.get("domain")
+    if not isinstance(value, str) or value not in DOMAINS:
+        fail(f"{app}.domain (one of {', '.join(DOMAINS)})")
+    return value
+
+
 MANIFEST_FIELDS = {
     "version",
     "id",
+    "domain",
     "target",
     "image",
     "workers",
@@ -682,6 +696,7 @@ def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, di
     data = fields(read_toml(manifest), MANIFEST_FIELDS, {"version", "id", "target", "entries"}, f"{app}.manifest")
     require(type(data["version"]) is int and data["version"] == 1, f"{app}.version")
     require(identifier(data["id"], f"{app}.id") == app, f"{app}.id")
+    domain_of(data, app)
     require(isinstance(data["target"], str) and data["target"] in {"cloudflare", "vps"}, f"{app}.target")
     for collection in ("workers", "access"):
         require(isinstance(data.get(collection, []), list), f"{app}.{collection}")
@@ -1352,16 +1367,34 @@ def cell(value: str) -> str:
     return value.replace("|", "\\|")
 
 
+def apps_by_domain(catalog: Catalog) -> list[str]:
+    """Every public app, in the domains' order and by id within one."""
+    order = list(DOMAINS)
+    return sorted(catalog.apps, key=lambda app: (order.index(catalog.apps[app]["domain"]), app))
+
+
+def domain_table_region(catalog: Catalog) -> str:
+    """docs/service-catalog.md's table of the domains and the public apps in each."""
+    members: dict[str, list[str]] = {domain: [] for domain in DOMAINS}
+    for app in apps_by_domain(catalog):
+        members[catalog.apps[app]["domain"]].append(f"`{app}`")
+    rows = ["| `domain` | Group | Public apps |", "| --- | --- | --- |"]
+    rows += [f"| `{domain}` | {DOMAINS[domain]} | {', '.join(apps) or '—'} |" for domain, apps in members.items()]
+    return "\n".join(rows)
+
+
 def app_table_region(catalog: Catalog) -> str:
-    """README.md's table of every public app: its first Home entry's name and description, and where it runs."""
+    """README.md's table of every public app, by domain: its first Home entry's name and description, and where it
+    runs."""
     entries = {entry["id"]: entry for entry in catalog.entries}
-    rows = ["| 应用 | 名称 | 说明 | 运行在 |", "| --- | --- | --- | --- |"]
-    for app, manifest in sorted(catalog.apps.items()):
+    rows = ["| 组 | 应用 | 名称 | 说明 | 运行在 |", "| --- | --- | --- | --- | --- |"]
+    for app in apps_by_domain(catalog):
+        manifest = catalog.apps[app]
         first = entries[manifest["entries"][0]["id"]] if manifest.get("entries") else None
         profile = (catalog.platform.get(app) or {}).get("profile")
         where = "VPS（k3s）" if profile == "vps-service" else "Cloudflare"
         name, description = (cell(first["name"]), cell(first["description"])) if first else ("—", "—")
-        rows.append(f"| [{app}]({app}/README.md) | {name} | {description} | {where} |")
+        rows.append(f"| {DOMAINS[manifest['domain']]} | [{app}]({app}/README.md) | {name} | {description} | {where} |")
     return "\n".join(rows)
 
 
@@ -1762,13 +1795,16 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
     check is //tools/service-catalog/tests:test_completeness, which has the documents)."""
     import ci_jobs  # here, not at the top: it imports this module
 
-    regions = {
-        "README.md": ("app-table", app_table_region(catalog)),
-        "docs/backup-second-copies.md": ("second-copy-table", second_copy_table_region(catalog)),
-        "docs/ci-cd.md": ("release-table", ci_jobs.release_table_region(catalog)),
-        "docs/service-catalog.md": ("platform-table", platform_table_region(catalog)),
-    }
-    return {path: replace_markdown_region((catalog.root / path).read_text(), *regions[path]) for path in GENERATED_DOCS}
+    documents = {path: (catalog.root / path).read_text() for path in GENERATED_DOCS}
+    for path, name, body in (
+        ("README.md", "app-table", app_table_region(catalog)),
+        ("docs/backup-second-copies.md", "second-copy-table", second_copy_table_region(catalog)),
+        ("docs/ci-cd.md", "release-table", ci_jobs.release_table_region(catalog)),
+        ("docs/service-catalog.md", "domain-table", domain_table_region(catalog)),
+        ("docs/service-catalog.md", "platform-table", platform_table_region(catalog)),
+    ):
+        documents[path] = replace_markdown_region(documents[path], name, body)
+    return documents
 
 
 # The lists outside the apps' directories that name every app (docs/service-catalog.md "Generated outputs"): the pnpm

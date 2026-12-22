@@ -1,6 +1,7 @@
 # Public metadata only. Hosts/resources remain in this app's committed Wrangler configs.
 version = 1
 id = "newsletter"
+domain = "info"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-newsletter"
 # The test that holds the `[[operations]]` below equal to the routes that run them (newsletter/src/newsletter/ops_api.py).

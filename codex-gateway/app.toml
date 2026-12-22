@@ -1,5 +1,6 @@
 version = 1
 id = "codex-gateway"
+domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-codex-gateway"
 

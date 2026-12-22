@@ -1,5 +1,6 @@
 version = 1
 id = "fleet"
+domain = "platform"
 target = "cloudflare"
 
 [[workers]]

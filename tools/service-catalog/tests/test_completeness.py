@@ -32,6 +32,7 @@ expected_daemons = ["k3s", "ssh", "cloudflared_platform"]
 def manifest(app: str, position: int, platform: str, signals: str = "[]") -> str:
     return f'''version = 1
 id = "{app}"
+domain = "work"
 target = "cloudflare"
 [[workers]]
 config = "{app}/wrangler.toml"
@@ -223,8 +224,15 @@ class RepositoryTests(unittest.TestCase):
         import ci_jobs
 
         loaded = catalog.load_catalog()
-        apps = [row.split("](", 1)[0].removeprefix("| [") for row in catalog.app_table_region(loaded).splitlines()[2:]]
-        self.assertEqual(apps, sorted(loaded.apps))
+        table = [row.split(" | ") for row in catalog.app_table_region(loaded).splitlines()[2:]]
+        apps = [cells[1].split("](", 1)[0].removeprefix("[") for cells in table]
+        self.assertEqual(sorted(apps), sorted(loaded.apps))
+        self.assertEqual(
+            [cells[0] for cells in table], [f"| {catalog.DOMAINS[loaded.apps[app]['domain']]}" for app in apps]
+        )
+        domains = catalog.domain_table_region(loaded)
+        self.assertEqual([line.split("`")[1] for line in domains.splitlines()[2:]], list(catalog.DOMAINS))
+        self.assertEqual([app for app in apps if domains.count(f"`{app}`") < 1], [])
         copies = {row.split(" | ")[0].strip("| `") for row in catalog.second_copy_table_region(loaded).splitlines()[2:]}
         self.assertEqual(
             copies, {app for app, block in loaded.platform.items() if block and block["state"] == "stateful"}
@@ -428,10 +436,20 @@ metadata:
                     "kind": "CronJob",
                     "name": "vps-backup",
                     "databases": ["demo", "other"],
+                    "claims": [],
+                    "hosts": [],
                     "labels": {"x": "y"},
                     "pod_labels": {},
                 },
-                {"kind": "PersistentVolumeClaim", "name": "demo-data", "databases": [], "labels": {}, "pod_labels": {}},
+                {
+                    "kind": "PersistentVolumeClaim",
+                    "name": "demo-data",
+                    "databases": [],
+                    "claims": [],
+                    "hosts": [],
+                    "labels": {},
+                    "pod_labels": {},
+                },
             ],
         )
 

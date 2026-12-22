@@ -111,30 +111,30 @@ flowchart TB
 
 ## 全部应用
 
-下表由 `tools/service-catalog/catalog.py` 根据各应用的 `app.toml` 自动生成（名称和说明即 Home 上的卡片）：
+应用按「替你做什么」分成五组：做事、邮件、信息、钱和平台；组之间怎么依赖见[服务目录](docs/service-catalog.md#domains)。下表由 `tools/service-catalog/catalog.py` 根据各应用的 `app.toml` 自动生成（名称和说明即 Home 上的卡片）：
 
 <!-- BEGIN service-catalog app-table -->
-| 应用 | 名称 | 说明 | 运行在 |
-| --- | --- | --- | --- |
-| [codex-gateway](codex-gateway/README.md) | Codex 推理 | VPS Codex 结构化推理服务 | VPS（k3s） |
-| [dashboard](dashboard/README.md) | 个人控制台 | 本页面：巡检、用量、金丝雀与摘要 | Cloudflare |
-| [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |
-| [kv-store](kv-store/README.md) | KV 存储 | VPS 共享 KV、Blob 与全文检索存储服务 | VPS（k3s） |
-| [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
-| [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
-| [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |
-| [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
-| [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；Notion 为异步备份 | VPS（k3s） |
-| [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与 Notion 备份 | Cloudflare |
-| [personal-mcp](personal-mcp/README.md) | 个人 MCP | ChatGPT 私有工具与事件订阅 | Cloudflare |
-| [platform](platform/README.md) | 平台运行时 | k3s 发布与运行状态 API；由 Fleet 展示状态 | VPS（k3s） |
-| [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |
-| [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
-| [tasks](tasks/README.md) | 任务 | 个人任务与规划 | Cloudflare |
-| [todofy](todofy/README.md) | 邮件 › 摘要 | 邮件摘要与每日报告 | Cloudflare |
-| [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
-| [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
-| [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
+| 组 | 应用 | 名称 | 说明 | 运行在 |
+| --- | --- | --- | --- | --- |
+| 做事 | [tasks](tasks/README.md) | 任务 | 个人任务与规划 | Cloudflare |
+| 邮件 | [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
+| 邮件 | [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |
+| 邮件 | [todofy](todofy/README.md) | 邮件 › 摘要 | 邮件摘要与每日报告 | Cloudflare |
+| 信息 | [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；Notion 为异步备份 | VPS（k3s） |
+| 信息 | [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与 Notion 备份 | Cloudflare |
+| 信息 | [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |
+| 信息 | [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
+| 平台 | [codex-gateway](codex-gateway/README.md) | Codex 推理 | VPS Codex 结构化推理服务 | VPS（k3s） |
+| 平台 | [dashboard](dashboard/README.md) | 个人控制台 | 本页面：巡检、用量、金丝雀与摘要 | Cloudflare |
+| 平台 | [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |
+| 平台 | [kv-store](kv-store/README.md) | KV 存储 | VPS 共享 KV、Blob 与全文检索存储服务 | VPS（k3s） |
+| 平台 | [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
+| 平台 | [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
+| 平台 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | ChatGPT 私有工具与事件订阅 | Cloudflare |
+| 平台 | [platform](platform/README.md) | 平台运行时 | k3s 发布与运行状态 API；由 Fleet 展示状态 | VPS（k3s） |
+| 平台 | [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
+| 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
+| 平台 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
 <!-- END service-catalog app-table -->
 
 ---
@@ -199,7 +199,7 @@ bazel run //proto:write_schemas
 bazel test //proto:check
 
 # 用标准模板新建一个 owner 应用（内部复用 Bazel 锁定的 Python、Prettier 与 pnpm）
-bazel run //tools:new_app -- <app-id> --name 应用名称 --description "一句话说明"
+bazel run //tools:new_app -- <app-id> --name 应用名称 --description "一句话说明" --domain work|mail|info|money|platform
 ```
 
 本地启动单个 Worker 调试时，只使用本地绑定、`--local` D1 与应用自己的 `.dev.vars`（不碰 `--remote`），具体命令与 origin 固定要求见各应用 README 或 [todofy/docs/dev-notes.md](todofy/docs/dev-notes.md)。

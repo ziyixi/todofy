@@ -1,0 +1,10 @@
+{
+  "known": [
+    "dashboard ShellApps",
+    "personal-mcp NewsletterBridge",
+    "personal-mcp PrivateActionBridge",
+    "platform -> newsletter (http newsletter)",
+    "platform -> newsletter (volume newsletter-data)",
+    "storage BackupObjects"
+  ]
+}

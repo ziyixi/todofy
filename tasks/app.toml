@@ -1,5 +1,6 @@
 version = 1
 id = "tasks"
+domain = "work"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
 operations_test = "tasks/worker/test/op-runs.test.ts"

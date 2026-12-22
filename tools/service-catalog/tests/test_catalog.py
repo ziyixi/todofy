@@ -16,6 +16,7 @@ import ci_jobs
 
 DEMO = """version = 1
 id = "demo"
+domain = "work"
 target = "cloudflare"
 [[workers]]
 config = "demo/wrangler.toml"
@@ -560,6 +561,9 @@ class CatalogTests(unittest.TestCase):
         for old, new in [
             ("version = 1", "version = true"),
             ('id = "demo"', 'id = "other"'),
+            ('domain = "work"\n', ""),
+            ('domain = "work"', 'domain = "tools"'),
+            ('domain = "work"', 'domain = ["work"]'),
             ('target = "cloudflare"', 'target = ["cloudflare"]'),
             ("position = 1", "position = true"),
             ("access = false", "access = 1"),
@@ -911,6 +915,7 @@ class CatalogTests(unittest.TestCase):
         (root / "newsletter").mkdir()
         manifest = """version = 1
 id = "newsletter"
+domain = "info"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-newsletter"
 [[entries]]
@@ -1000,6 +1005,7 @@ guard = false
         (root / "platform").mkdir()
         manifest = """version = 1
 id = "platform"
+domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-platform"
 [[entries]]
@@ -1027,6 +1033,7 @@ note = "合成：由服务器监控上报"
 
     NEWSLETTER = """version = 1
 id = "newsletter"
+domain = "info"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-newsletter"
 {test}[[entries]]

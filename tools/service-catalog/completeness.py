@@ -49,6 +49,10 @@ DRILL_EXCLUDED_LINE = re.compile(r"DRILL_EXCLUDED: ReadonlySet<string> = new Set
 DRILL_SIGNALS = ("restore_drill_failed", "restore_drill_stale")
 SWITCHER_LINE = re.compile(r"\{ id: '([a-z0-9-]+)', name: '[^']*', group: '([a-z]+)',")
 K3S_ROOT = "platform/k3s"
+# A volume claim a workload mounts, and an in-cluster address (`http://<service>[.<namespace>...]`), whose first label
+# is the Service's name (domains.py keeps the ones it knows).
+CLAIM_NAME = re.compile(r"\bclaimName:\s*['\"]?([a-z0-9-]+)")
+CLUSTER_URL = re.compile(r"\bhttp://([a-z][a-z0-9-]*)(?=[:/.\"'`\s]|$)", re.MULTILINE)
 # Fleet finds a VPS workload by its alias label, on the workload and on its Pods (the observer's discovery,
 # platform/src/personal_cloud/observer/discovery.py), and shows it under the app its part-of label names: an app.toml id
 # that declares [platform.vps]. The alias has the observer's shape (WORKLOAD_KEY in observer/metrics.py).
@@ -139,9 +143,10 @@ def k3s_objects(root: Path) -> list[dict]:
 
 
 def manifest_objects(paths: list[Path]) -> list[dict]:
-    """Each object in these k3s manifests, as kind, name, the BACKUP_DATABASES it names, its labels (with those its
-    directory's kustomization.yaml adds) and, for a workload, its Pods' labels (a plain line reader: the manifests keep
-    `kind:` and the metadata name at fixed indents). The private repository reads its own with it."""
+    """Each object in these k3s manifests, as kind, name, the BACKUP_DATABASES it names, the volume claims it mounts,
+    the in-cluster hosts it calls, its labels (with those its directory's kustomization.yaml adds) and, for a workload,
+    its Pods' labels (a plain line reader: the manifests keep `kind:` and the metadata name at fixed indents). The
+    private repository reads its own with it."""
     objects = []
     for path in paths:
         added = kustomize_labels(path)
@@ -157,6 +162,8 @@ def manifest_objects(paths: list[Path]) -> list[dict]:
                     "kind": kind.group(1),
                     "name": name.group(1).strip("'\""),
                     "databases": [item.split("=", 1)[0] for item in databases.group(1).split(",")] if databases else [],
+                    "claims": sorted(set(CLAIM_NAME.findall(document))),
+                    "hosts": sorted(set(CLUSTER_URL.findall(document))),
                     "labels": {**added, **block_mapping(document, ("metadata", "labels"))},
                     "pod_labels": block_mapping(document, pods) if kind.group(1) in WORKLOAD_KINDS else {},
                 }

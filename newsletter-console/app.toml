@@ -1,5 +1,6 @@
 version = 1
 id = "newsletter-console"
+domain = "info"
 target = "cloudflare"
 
 [[workers]]

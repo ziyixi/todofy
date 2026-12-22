@@ -1,5 +1,6 @@
 version = 1
 id = "mailsort"
+domain = "mail"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
 operations_test = "mailsort/worker/test/op-runs.test.ts"

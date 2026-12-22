@@ -1,5 +1,6 @@
 version = 1
 id = "storage"
+domain = "platform"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
 operations_test = "storage/worker/test/ops.test.ts"

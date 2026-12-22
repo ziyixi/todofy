@@ -1,5 +1,6 @@
 version = 1
 id = "recall"
+domain = "info"
 target = "cloudflare"
 # Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
 operations_test = "recall/worker/test/ops-catalog.test.ts"

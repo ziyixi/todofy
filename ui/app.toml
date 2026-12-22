@@ -1,5 +1,6 @@
 version = 1
 id = "ui"
+domain = "platform"
 target = "cloudflare"
 
 # Made by tools/new_app.py. Every cross-cutting feature reads this file (docs/service-catalog.md): Home's tile and
