@@ -39,7 +39,8 @@ binding = "{{binding}}"
 guard = false
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds no data yet: once it binds
-# storage, declare [platform.backup], [platform.second_copy] and [platform.restore_drill] (or why not).
+# storage, declare each store in [[platform.data]], and [platform.backup], [platform.second_copy] and
+# [platform.restore_drill] (or why not).
 [platform]
 profile = "owner-app"
 state = "stateless"

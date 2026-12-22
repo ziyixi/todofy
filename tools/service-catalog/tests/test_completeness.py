@@ -69,10 +69,16 @@ PUBLIC_HOST = "{app}.ziyixi.science"
 {extra}'''
 
 
-DEMO_PLATFORM = """[platform]
+def store(where: str, loss: str = "rebuildable", name: str = "演示数据", kind: str = "files", size: str = "1") -> str:
+    """One `[[platform.data]]` entry."""
+    return f'[[platform.data]]\nname = "{name}"\nkind = "{kind}"\nwhere = "{where}"\nloss = "{loss}"\nmax_gb = {size}\n'
+
+
+DEMO_DATA = store("r2:BACKUPS", name="演示备份")
+DEMO_PLATFORM = f"""[platform]
 profile = "owner-app"
 state = "stateful"
-[platform.backup]
+{DEMO_DATA}[platform.backup]
 binding = "BACKUPS"
 [platform.second_copy]
 namespace = "demo-copies"
@@ -91,10 +97,10 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "demo", namespace = "demo-copies" }
 """
-STORAGE_PLATFORM = """[platform]
+STORAGE_PLATFORM = f"""[platform]
 profile = "owner-app"
 state = "stateful"
-[platform.backup]
+{store("r2:STORAGE_BACKUPS", name="存储备份")}[platform.backup]
 binding = "STORAGE_BACKUPS"
 [platform.second_copy]
 opt_out = "single_copy_by_design"
@@ -360,7 +366,8 @@ class FindingTests(unittest.TestCase):
         fixture = Fixture(self)
         fixture.demo(
             platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
-            '[platform.switcher]\ngroup = "daily"\norder = 1\n',
+            + store("d1:DB", kind="table")
+            + '[platform.switcher]\ngroup = "daily"\norder = 1\n',
             bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\n'
             'database_id = "00000000-0000-0000-0000-000000000000"\n',
         )
@@ -370,7 +377,8 @@ class FindingTests(unittest.TestCase):
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         fixture.demo(
             platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\nnote = "只是缓存，可以重建"\n'
-            '[platform.switcher]\ngroup = "daily"\norder = 1\n',
+            + store("d1:DB", kind="table")
+            + '[platform.switcher]\ngroup = "daily"\norder = 1\n',
             bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\n'
             'database_id = "00000000-0000-0000-0000-000000000000"\n',
         )
@@ -439,7 +447,7 @@ metadata:
         """Fleet finds a workload by its alias, on it and on its Pods, and shows it under the app its part-of label
         names, which must declare [platform.vps]; aliases are unique."""
         fixture = Fixture(self)
-        fixture.demo(platform=DEMO_PLATFORM + "[platform.vps]\nvolumes = []\n")
+        fixture.demo(platform=DEMO_PLATFORM + "[platform.vps]\n")
         fixture.write(
             "platform/k3s/demo.yaml",
             workload("Deployment", "demo-web", "demo", alias="demo")
@@ -526,7 +534,7 @@ metadata:
             DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "platform-backup"').replace(
                 'namespace = "demo-copies"', 'by = "storage"'
             )
-        ) + "[platform.vps]\nvolumes = []\n"
+        ).replace(DEMO_DATA, "") + "[platform.vps]\nvolumes = []\n"
         fixture.demo(platform=platform, bindings="")
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
@@ -570,7 +578,7 @@ metadata:
 
     def test_a_self_drill_run_by_a_cronjob(self):
         fixture = Fixture(self)
-        on_vps = STORAGE_PLATFORM + "[platform.vps]\nvolumes = []\n"
+        on_vps = STORAGE_PLATFORM + "[platform.vps]\n"
         platform = on_vps.replace('by = "self"', 'by = "self"\njob = "storage-drill"')
         fixture.storage(platform=platform, signals="[]")
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "storage", "restore_drill")])
@@ -582,6 +590,7 @@ metadata:
     def test_a_backup_its_own_process_writes_reports_staleness(self):
         fixture = Fixture(self)
         platform = DEMO_PLATFORM.replace('binding = "BACKUPS"', 'process = "checkpoint"')
+        platform = platform.replace("r2:BACKUPS", "r2:ARCHIVE")
         fixture.demo(platform=platform, bindings=DEMO_BINDINGS.replace("BACKUPS", "ARCHIVE"))
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "backup")])
         fixture.demo(
@@ -600,7 +609,7 @@ metadata:
                 '[platform.switcher]\ngroup = "daily"\norder = 1\n',
                 '[platform.switcher]\nopt_out = "third_party_ui"\nnote = "第三方界面"\n',
             )
-            + '[platform.vps]\nvolumes = ["other-data"]\n'
+            + store("volume:other-data", kind="table")
         )
         other = catalog.platform_block(raw, "other")
         platforms = {**public, "other": other}
@@ -822,6 +831,120 @@ metadata:
         self.assertEqual(fixture.findings(), [("PLATFORM_CREDENTIAL_DUPLICATE", "demo", "held_credentials")])
 
 
+class DataStoreTests(unittest.TestCase):
+    """`[[platform.data]]` against what the app's files configure."""
+
+    D1 = '[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\n'
+
+    def test_each_kind_of_store_without_its_declaration(self):
+        fixture = Fixture(self)
+        fixture.demo(
+            bindings=DEMO_BINDINGS
+            + self.D1
+            + '[[r2_buckets]]\nbinding = "PAGES"\nbucket_name = "demo-pages"\n'
+            + '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["Kept", "Dropped", "Old"]\n'
+            + '[[migrations]]\ntag = "v2"\ndeleted_classes = ["Dropped"]\n'
+            + 'renamed_classes = [{ from = "Old", to = "New" }]\n'
+        )
+        hints = [f.hint for f in completeness.check(catalog.load_catalog(fixture.root))]
+        self.assertEqual(fixture.findings(), [("PLATFORM_DATA_MISSING", "demo", "data")] * 4)
+        for where in ("d1:DB", "r2:PAGES", "do:Kept", "do:New"):
+            self.assertTrue(any(f'where = "{where}"' in hint for hint in hints), where)
+        fixture.demo(
+            platform=DEMO_PLATFORM
+            + store("d1:DB", "irreplaceable", "主库", "table")
+            + store("r2:PAGES", "expires", "页面", size="0.5")
+            + store("do:Kept", name="甲", kind="table")
+            + store("do:New", name="乙", kind="table"),
+            bindings=(fixture.root / "demo/wrangler.toml").read_text().split("PUBLIC_HOST", 1)[1].split("\n", 1)[1],
+        )
+        self.assertEqual(fixture.findings(), [])
+
+    def test_a_class_bound_from_another_worker_is_that_workers(self):
+        fixture = Fixture(self)
+        fixture.demo(
+            bindings=DEMO_BINDINGS
+            + '[[durable_objects.bindings]]\nname = "OTHER"\nclass_name = "Theirs"\nscript_name = "storage"\n'
+        )
+        self.assertEqual(fixture.findings(), [])
+
+    def test_a_declared_store_nothing_configures(self):
+        fixture = Fixture(self)
+        fixture.demo(platform=DEMO_PLATFORM + store("d1:DB", kind="table"))
+        self.assertEqual(fixture.findings(), [("PLATFORM_DATA_UNKNOWN", "demo", "data")])
+
+    def test_two_bindings_of_one_bucket_are_one_store(self):
+        fixture = Fixture(self)
+        again = '[[r2_buckets]]\nbinding = "SAME"\nbucket_name = "demo-backups"\n'
+        fixture.demo(bindings=DEMO_BINDINGS + again)
+        self.assertEqual(fixture.findings(), [])
+        fixture.demo(platform=DEMO_PLATFORM + store("r2:SAME"), bindings=DEMO_BINDINGS + again)
+        self.assertEqual(fixture.findings(), [("PLATFORM_DATA_DUPLICATE", "demo", "data")])
+
+    def test_a_bucket_of_two_apps(self):
+        fixture = Fixture(self)
+        fixture.demo(bindings=DEMO_BINDINGS.replace("demo-backups", "storage-backups"))
+        self.assertEqual(fixture.findings(), [("PLATFORM_DATA_DUPLICATE", "", "data")])
+
+    def test_an_irreplaceable_store_without_a_backup(self):
+        fixture = Fixture(self)
+        fixture.storage(callers={"private-backup": "private-backup-copies"})
+        platform = (
+            '[platform]\nprofile = "owner-app"\nstate = "stateless"\nnote = "只是缓存"\n'
+            + store("d1:DB", "irreplaceable", kind="table")
+            + '[platform.switcher]\ngroup = "daily"\norder = 1\n'
+        )
+        fixture.demo(platform=platform, bindings=self.D1)
+        self.assertEqual(fixture.findings(), [("PLATFORM_DATA_UNPROTECTED", "demo", "data")])
+        fixture.demo(platform=platform.replace("irreplaceable", "expires"), bindings=self.D1)
+        self.assertEqual(fixture.findings(), [])
+
+    def test_volume_stores_are_the_apps_claims(self):
+        fixture = Fixture(self)
+        claim = "kind: PersistentVolumeClaim\nmetadata:\n  name: demo-data\n"
+        fixture.write("platform/k3s/demo.yaml", claim)
+        self.assertEqual(fixture.findings(), [("PLATFORM_UNOWNED", "", "vps")])
+        fixture.demo(platform=DEMO_PLATFORM + store("volume:demo-data", "irreplaceable", kind="table"))
+        self.assertEqual(fixture.findings(), [])
+        block = catalog.load_catalog(fixture.root).platform["demo"]
+        self.assertEqual(block["vps"], {"namespace": None, "volumes": ["demo-data"]})
+        fixture.write("platform/k3s/demo.yaml", "")
+        self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "vps")])
+
+    def test_a_private_app_is_checked_once_it_declares_a_store(self):
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        base = 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\nnote = "合成"\n'
+        fixture.write("private/alpha/app.toml", base)
+        fixture.write(
+            "private/alpha/wrangler.toml",
+            'name = "alpha"\n' + self.D1 + '[[r2_buckets]]\nbinding = "FILES"\nbucket_name = "alpha-files"\n',
+        )
+        public = catalog.load_catalog(fixture.root).platform
+
+        def findings() -> list[tuple[str, str, str]]:
+            return [(f.code, f.app, f.capability) for f in completeness.private_check(private, public)]
+
+        self.assertEqual(findings(), [])
+        fixture.write("private/alpha/app.toml", base + store("d1:DB", kind="table"))
+        self.assertEqual(findings(), [("PLATFORM_DATA_MISSING", "alpha", "data")])
+        fixture.write("private/alpha/app.toml", base + store("d1:DB", kind="table") + store("r2:FILES", name="文件"))
+        self.assertEqual(findings(), [])
+
+    def test_the_overview_names_the_resource_behind_each_store(self):
+        table = catalog.data_table_region(catalog.load_catalog(Fixture(self).root))
+        self.assertIn("| `demo` | 演示备份 | R2 `demo-backups` | rebuildable | 1 GB |", table)
+        self.assertTrue(table.endswith("Declared sizes by type of store: R2 2 GB in 2."))
+
+    def test_the_overview_has_every_public_store(self):
+        loaded = catalog.load_catalog()
+        rows = catalog.data_table_region(loaded).splitlines()[2:-2]
+        declared = sum(len(block["data"]) for block in loaded.platform.values() if block["data"])
+        self.assertEqual(len(rows), declared)
+        self.assertIn("| `tasks` | Tasks 任务库 | D1 `tasks` | irreplaceable | 1 GB |", rows)
+        self.assertIn("| `todofy` | todofy 调度状态 | Durable Object `TodofyCore` | rebuildable | 0.1 GB |", rows)
+
+
 class ShapeTests(unittest.TestCase):
     def refused(self, platform: str, field: str) -> None:
         fixture = Fixture(self)
@@ -853,6 +976,21 @@ class ShapeTests(unittest.TestCase):
         self.refused(base + '[platform.switcher]\ngroup = "misc"\norder = 1\n', "demo.platform.switcher group")
         self.refused(base + '[platform.switcher]\ngroup = "daily"\norder = 0\n', "demo.platform.switcher order")
         self.refused(base + '[platform.vps]\nvolumes = ["Bad"]\n', "demo.platform.vps volumes")
+        self.refused(base + "[platform.vps]\n", "demo.platform.vps")
+        self.refused(base + store("volume:a") + '[platform.vps]\nvolumes = ["a"]\n', "demo.platform.vps volumes")
+        self.refused(base + "[platform.data]\nx = 1\n", "demo.platform.data")
+        for bad in ("BACKUPS", "r2:", "r2:lower", "kv:NAME", "do:lower", "volume:Upper", "d1:DB/x"):
+            self.refused(base + store(bad), "demo.platform.data where")
+        self.refused(base + store("d1:DB"), "demo.platform.data kind")
+        self.refused(base + store("r2:FILES", kind="table"), "demo.platform.data kind")
+        self.refused(base + store("r2:FILES", loss="lost"), "demo.platform.data loss")
+        self.refused(base + store("r2:FILES", name="english only"), "demo.platform.data name")
+        self.refused(base + store("r2:FILES", name="长" * 25), "demo.platform.data name")
+        for size in ("0", "-1", "true", '"1"', "nan", "inf", "1001"):
+            self.refused(base + store("r2:FILES", size=size), "demo.platform.data max_gb")
+        self.refused(base + store("d1:DB", kind="table", size="11"), "demo.platform.data max_gb")
+        self.refused(base + store("r2:A") + store("r2:A", name="另一份"), "demo.platform.data where")
+        self.refused(base + store("r2:A") + store("r2:B"), "demo.platform.data name")
         self.refused(
             base + '[platform.restore_drill]\nby = "storage"\njob = "demo-drill"\n', "demo.platform.restore_drill job"
         )
@@ -911,6 +1049,9 @@ class ShapeTests(unittest.TestCase):
                 "profile": "owner-app",
                 "state": "stateful",
                 "note": None,
+                "data": [
+                    {"name": "演示备份", "kind": "files", "where": "r2:BACKUPS", "loss": "rebuildable", "max_gb": 1}
+                ],
                 "vps": None,
                 "held_credentials": [],
                 "capabilities": {

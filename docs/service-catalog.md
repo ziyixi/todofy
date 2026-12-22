@@ -247,6 +247,13 @@ fails CI on any finding.
 profile = "owner-app"          # owner-app | service | site | vps-service (the one profile of a VPS app)
 state = "stateful"             # stateless: no backup, second copy or drill; a stateless app with storage adds `note`
 
+[[platform.data]]              # one for each store the app has ("Data stores" below)
+name = "Demo 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.5
+
 [platform.backup]
 binding = "BACKUPS"            # an R2 binding of its Workers; or job = "<k3s CronJob>"; or archive = "<contract>";
                                # or process = "<name>": its own long-running process writes it
@@ -281,9 +288,10 @@ note = "副本格式特殊，Storage 月度演练还读不了"
 | `owner-app` (a page in the switcher) | required when stateful | required |
 | `service` | required when stateful | optional |
 | `site` | required when stateful | not used |
-| `vps-service` | required when stateful; also `[platform.vps] volumes` (its k3s volume claims) | not used |
+| `vps-service` | required when stateful | not used |
 
-Any other app whose data also lives on the VPS lists its volume claims the same way.
+An app whose data lives on the VPS, whatever its profile, names its k3s volume claims in `[[platform.data]]`; that also
+makes it one of the server's apps. One with workloads there and no volume writes an empty `[platform.vps]`.
 
 What every public app declares today (generated from the `[platform]` blocks by `catalog.py`; "—" is a capability its
 profile or state does not need):
@@ -312,6 +320,74 @@ profile or state does not need):
 | `website` | site | stateless | — | — | — | — | — |
 <!-- END service-catalog platform-table -->
 
+### Data stores
+
+An app's data may live in D1, in a Durable Object's SQLite, in R2 or in a VPS volume, and nothing but its
+configuration used to say which. `[[platform.data]]` names every one of them exactly once:
+
+| Field | Meaning |
+| --- | --- |
+| `name` | its Chinese name, at most 24 characters |
+| `kind` | `table` (D1, a Durable Object, a SQLite file on a volume) or `files` (R2, a directory on a volume) |
+| `where` | `d1:<binding>`, `r2:<binding>`, `do:<class>` or `volume:<k3s claim>` |
+| `loss` | what losing it costs: `irreplaceable`, nothing else holds it, so the app needs a backup; `rebuildable`, it is written again from another source (a backup bucket, from the data it copies); `expires`, it is deleted by age on its own |
+| `max_gb` | the size it should stay under, well above today's; a D1 database or Durable Object holds at most 10 GB |
+
+The check compares them with the bindings and migrations of the app's Workers and with the k3s claims. A new database,
+bucket, class or volume without its row fails CI with the `where` to add (`PLATFORM_DATA_MISSING`), as do a row nothing
+is configured for (`PLATFORM_DATA_UNKNOWN`), a store declared twice or by two apps (`PLATFORM_DATA_DUPLICATE`) and an
+irreplaceable store in an app without a backup (`PLATFORM_DATA_UNPROTECTED`). The declaration changes nothing at run
+time. A private application is checked once it declares its first store; until then its `[platform.vps] volumes` lists
+its claims.
+
+What every public app stores (generated from those declarations by `catalog.py`):
+
+<!-- BEGIN service-catalog data-table -->
+| App | Data | Store | If lost | At most |
+| --- | --- | --- | --- | --- |
+| `codex-gateway` | Codex 登录 | volume `newsletter-auth` | rebuildable | 1 GB |
+| `dashboard` | Home 巡检与运维状态 | Durable Object `HomeState` | irreplaceable | 0.5 GB |
+| `dashboard` | Home 备份 | R2 `home-backups` | rebuildable | 0.2 GB |
+| `fleet` | 服务器最近上报与指标 | Durable Object `FleetState` | rebuildable | 0.2 GB |
+| `kv-store` | KV、文件与全文索引 | volume `kv-store-data` | irreplaceable | 20 GB |
+| `links` | links 短链接库 | D1 `links` | irreplaceable | 0.1 GB |
+| `links` | links 备份 | R2 `links-backups` | rebuildable | 0.1 GB |
+| `links` | links 备份进度 | Durable Object `LinksBackup` | rebuildable | 0.1 GB |
+| `mail-hero` | mail-hero 主库 | D1 `mail-hero` | irreplaceable | 1 GB |
+| `mail-hero` | mail-hero 邮件存储 | R2 `mail-hero-store` | irreplaceable | 2 GB |
+| `mail-hero` | mail-hero 备份 | R2 `mail-hero-backups` | rebuildable | 1 GB |
+| `mail-hero` | mail-hero 调度状态 | Durable Object `MailCoordinator` | rebuildable | 0.1 GB |
+| `mailsort` | mailsort 分拣记录 | Durable Object `MailsortState` | irreplaceable | 0.5 GB |
+| `mailsort` | mailsort 备份 | R2 `mailsort-backups` | rebuildable | 0.5 GB |
+| `model-router` | Model Router 请求元数据 | D1 `model-router` | expires | 1 GB |
+| `model-router` | Model Router 七天请求内容 | R2 `model-router-request-bodies` | expires | 0.5 GB |
+| `model-router` | Model Router 每日备份 | R2 `model-router-backups` | rebuildable | 0.5 GB |
+| `model-router` | Model Router 任务进度 | Durable Object `RouterEngine` | rebuildable | 0.1 GB |
+| `newsletter` | Newsletter 期刊与归档 | volume `newsletter-data` | irreplaceable | 20 GB |
+| `newsletter` | Newsletter 编辑配置 | volume `newsletter-config` | rebuildable | 1 GB |
+| `personal-mcp` | Personal MCP 工作与订阅 | Durable Object `SubscriptionStore` | irreplaceable | 0.5 GB |
+| `personal-mcp` | Personal MCP 备份 | R2 `personal-mcp-backups` | rebuildable | 0.2 GB |
+| `platform` | VPS 发布状态 | volume `platform-state` | irreplaceable | 1 GB |
+| `platform` | VPS 观测上报状态 | volume `observer-state` | rebuildable | 0.0625 GB |
+| `recall` | recall 浏览记录与索引 | Durable Object `RecallState` | irreplaceable | 1 GB |
+| `recall` | recall 正文存储 | R2 `recall-store` | irreplaceable | 1.5 GB |
+| `storage` | Storage 文件目录 | Durable Object `StorageState` | irreplaceable | 0.5 GB |
+| `storage` | Storage 备份 | R2 `storage-backups` | rebuildable | 1.5 GB |
+| `tasks` | Tasks 任务库 | D1 `tasks` | irreplaceable | 1 GB |
+| `tasks` | Tasks 备份 | R2 `tasks-backups` | rebuildable | 0.2 GB |
+| `tasks` | Tasks 定时任务进度 | Durable Object `TaskJobs` | rebuildable | 0.1 GB |
+| `todofy` | todofy 主库 | D1 `todofy` | irreplaceable | 1 GB |
+| `todofy` | todofy 备份 | R2 `todofy-backups` | rebuildable | 1 GB |
+| `todofy` | todofy 调度状态 | Durable Object `TodofyCore` | rebuildable | 0.1 GB |
+| `watch` | Watch 监视与变化 | Durable Object `WatchState` | irreplaceable | 0.5 GB |
+| `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
+| `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
+
+Declared sizes by type of store: D1 4.1 GB in 5; Durable Object 4.2 GB in 12; R2 10 GB in 14; volume 43.0625 GB in 6.
+<!-- END service-catalog data-table -->
+
+### What the check compares
+
 What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob
 in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a `process` backup reports `backup_stale` among the entry's signals; a second copy is
 exactly one Storage `BackupObjects` binding with that namespace, whose pair Storage's `BACKUP_OBJECT_CALLERS` holds, and
@@ -330,7 +406,7 @@ claim belongs to exactly one declaration.
 
 Every k3s workload (Deployment, StatefulSet, DaemonSet, CronJob) says which app it belongs to, so Fleet shows it under
 that app without a list of its own: its `app.kubernetes.io/part-of` label (on the object, or added by its directory's
-`kustomization.yaml`) is the id of an app that declares `[platform.vps]`, and its `fleet.ziyixi.science/workload` alias
+`kustomization.yaml`) is the id of an app on the server (one with a `volume:` store or `[platform.vps]`), and its `fleet.ziyixi.science/workload` alias
 (lowercase, at most 32 characters, unique across both repositories) sits on it and on its Pods. A private workload names
 the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding. Fleet's
 alerts on those workloads (a Deployment not ready, a CronJob whose last run failed) follow from their state, so a new
@@ -376,7 +452,7 @@ Two lists other apps read follow the `[platform]` declarations: Storage's `BACKU
 props, plus the private applications' pairs as the file holds them) and the switcher's rows
 ([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: group and order from
 `[platform.switcher]`, name, icon, accent, host and path from the app's page entry). Fleet's app names
-([`fleet/web/src/apps.ts`](../fleet/web/src/apps.ts), region `vps-apps`: each app with `[platform.vps]` and its first
+([`fleet/web/src/apps.ts`](../fleet/web/src/apps.ts), region `vps-apps`: each app on the server and its first
 entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label. A new app with a second copy, a
 switcher row or k3s workloads edits only its own directory; regenerating writes them. The private applications' rows
 never enter that file: `.github/scripts/private_catalog.py` adds each private app's place (`[platform.switcher]` group
@@ -454,7 +530,7 @@ An actual Access change requires the normal reviewed OpenTofu plan and gated app
 Four documents carry generated tables (`catalog.GENERATED_DOCS`): the root [README](../README.md) every app's Home
 name, description and host (region `app-table`), [second copies](backup-second-copies.md) each stateful app's backup,
 second copy and restore drill (`second-copy-table`), [CI/CD](ci-cd.md) every release unit's job, predecessors and
-action (`release-table`), and this page's coverage table (`platform-table`); [rebuild.md](rebuild.md)'s plan and app
+action (`release-table`), and this page's coverage table (`platform-table`) and list of data stores (`data-table`); [rebuild.md](rebuild.md)'s plan and app
 table come from `rebuild_order.py`. The Markdown-free audit staging skips them; `test_completeness` and
 `//tools/new-app:new_app_test` check them with the documents.
 

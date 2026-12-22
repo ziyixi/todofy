@@ -82,6 +82,20 @@ expected_signals = [{ source = "recall", code = "op_paused" }, { source = "recal
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "recall 浏览记录与索引"
+kind = "table"
+where = "do:RecallState"
+loss = "irreplaceable"
+max_gb = 1
+
+[[platform.data]]
+name = "recall 正文存储"
+kind = "files"
+where = "r2:STORE"
+loss = "irreplaceable"
+max_gb = 1.5
+
 [platform.backup]
 archive = "recall-archive-v1"
 

@@ -64,6 +64,20 @@ cost = { source_requests = 322, model_microusd = 0 }
 profile = "vps-service"
 state = "stateful"
 
+[[platform.data]]
+name = "Newsletter 期刊与归档"
+kind = "table"
+where = "volume:newsletter-data"
+loss = "irreplaceable"
+max_gb = 20
+
+[[platform.data]]
+name = "Newsletter 编辑配置"
+kind = "files"
+where = "volume:newsletter-config"
+loss = "rebuildable"
+max_gb = 1
+
 [platform.backup]
 job = "platform-backup"
 
@@ -72,6 +86,3 @@ by = "storage"                 # Storage copies each daily backup from vps-copie
 
 [platform.restore_drill]
 by = "storage"
-
-[platform.vps]
-volumes = ["newsletter-config", "newsletter-data"]

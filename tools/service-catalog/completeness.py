@@ -35,6 +35,7 @@ from catalog import (
     read_toml,
     vault_checklist,
 )
+from stores import configured_stores
 
 # The capabilities each kind of app needs (docs/service-catalog.md "Platform capabilities"). A stateless app needs none
 # of the three data capabilities; an owner app has a page the switcher lists; a service may have one.
@@ -378,7 +379,7 @@ def declaration_findings(
                 "PLATFORM_CAPABILITY_MISSING",
                 app,
                 "vps",
-                f"在 {manifest} 写 [platform.vps] volumes = [...]（可以为空）",
+                f'在 {manifest} 给每个卷写 [[platform.data]] where = "volume:<卷名>"，没有卷就写 [platform.vps]',
             )
         )
     return findings
@@ -470,7 +471,7 @@ def ownership_findings(
                     "PLATFORM_UNOWNED",
                     "",
                     "vps",
-                    f"{where} 的卷 {volume} 要正好属于一个应用的 [platform.vps] volumes"
+                    f'{where} 的卷 {volume} 要正好由一个应用在 [[platform.data]] 里登记（where = "volume:{volume}"）'
                     f"（现在：{len(claimed.get(volume, []))} 个）",
                 )
             )
@@ -628,6 +629,60 @@ def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[F
     return findings
 
 
+def data_findings(app: str, platform: dict, manifest: str, configs: list[dict], volumes: set[str]) -> list[Finding]:
+    """Each D1 database, R2 bucket, Durable Object class and volume claim of the app is declared exactly once in
+    `[[platform.data]]`, each declaration names one of them, and what nothing else holds has a backup."""
+    stores = platform["data"] or []
+    configured = configured_stores(configs, volumes)
+    named = [row["where"] for row in stores]
+    findings = [
+        Finding("PLATFORM_DATA_UNKNOWN", app, "data", f"{manifest} 登记了 {where}，但应用的配置里没有它：删掉或改对")
+        for where in named
+        if where not in configured
+    ]
+    places: dict[str, list[str]] = {}
+    for where, resource in configured.items():
+        places.setdefault(resource, []).append(where)
+    for resource, wheres in sorted(places.items()):
+        times = sum(where in named for where in wheres)
+        if times == 0:
+            findings.append(
+                Finding(
+                    "PLATFORM_DATA_MISSING",
+                    app,
+                    "data",
+                    f'在 {manifest} 写 [[platform.data]]：where = "{min(wheres)}"，以及 name、kind、loss、max_gb',
+                )
+            )
+        elif times > 1:
+            findings.append(Finding("PLATFORM_DATA_DUPLICATE", app, "data", f"{resource} 登记了 {times} 次：只留一条"))
+    if active(platform, "backup") is None:
+        findings.extend(
+            Finding(
+                "PLATFORM_DATA_UNPROTECTED",
+                app,
+                "data",
+                f"{row['where']} 写着 irreplaceable，应用却没有备份：声明 stateful 和 [platform.backup]，或改 loss",
+            )
+            for row in stores
+            if row["loss"] == "irreplaceable"
+        )
+    return findings
+
+
+def shared_store_findings(resources: dict[str, set[str]]) -> list[Finding]:
+    """No bucket or database belongs to two apps (`resources`: app → the resources its configuration names)."""
+    owners: dict[str, list[str]] = {}
+    for app, names in sorted(resources.items()):
+        for name in names:
+            owners.setdefault(name, []).append(app)
+    return [
+        Finding("PLATFORM_DATA_DUPLICATE", "", "data", f"{name} 同时属于 {'、'.join(apps)}：一份数据只归一个应用")
+        for name, apps in sorted(owners.items())
+        if len(apps) > 1
+    ]
+
+
 def credential_findings(catalog: Catalog, app: str, platform: dict) -> list[Finding]:
     """Each held credential the app also keeps as a Worker secret, which needs no second entry."""
     credentials = {
@@ -691,6 +746,7 @@ def check(catalog: Catalog) -> list[Finding]:
     objects = k3s_objects(root)
     cronjobs = {o["name"]: o for o in objects if o["kind"] == "CronJob"}
     volumes = {o["name"] for o in objects if o["kind"] == "PersistentVolumeClaim"}
+    resources: dict[str, set[str]] = {}
 
     for app in sorted(catalog.apps):
         platform = catalog.platform.get(app)
@@ -698,6 +754,10 @@ def check(catalog: Catalog) -> list[Finding]:
         if platform is None:
             continue
         configs = app_configs(catalog, app)
+        # The claims it names; job_findings and ownership_findings hold them to the k3s files.
+        claims = set((platform["vps"] or {"volumes": []})["volumes"])
+        findings.extend(data_findings(app, platform, f"{app}/app.toml", configs, claims))
+        resources[app] = set(configured_stores(configs, claims).values())
         entry_ids = {entry["id"] for entry in catalog.apps[app]["entries"]}
         findings.extend(job_findings(app, platform, cronjobs, volumes, K3S_ROOT))
         backup, copy = active(platform, "backup"), active(platform, "second_copy")
@@ -722,6 +782,7 @@ def check(catalog: Catalog) -> list[Finding]:
         findings.extend(undeclared_findings(app, platform, configs))
         findings.extend(credential_findings(catalog, app, platform))
 
+    findings.extend(shared_store_findings(resources))
     findings.extend(unowned_findings(catalog, callers, rows))
     findings.extend(ownership_findings(cronjobs, volumes, catalog.platform, K3S_ROOT))
     findings.extend(workload_findings(objects, catalog.platform, K3S_ROOT))
@@ -945,6 +1006,10 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
         own_volumes = {o["name"] for o in objects[app] if o["kind"] == "PersistentVolumeClaim"} | generated[app]
         findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))
         findings.extend(private_evidence(app, platform, configs[app], sources[app]))
+        # An application that declares no store yet is not asked for them, so the private repository can add its
+        # declarations after this check is there.
+        if platform["data"] is not None:
+            findings.extend(data_findings(app, platform, manifest, configs[app], own_volumes))
     findings.extend(ownership_findings(cronjobs, volumes, platforms, "私有仓库"))
     return sorted(set(findings))
 
