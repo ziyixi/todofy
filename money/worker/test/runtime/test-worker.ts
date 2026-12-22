@@ -1,11 +1,10 @@
 /**
- * The Worker as it ships, its object with four more calls for the tests: `startBackup` brings the daily job forward,
- * `loseEverything` leaves the object as a new account's would be, empty and without a job's state, `upgradeFromFirst`
+ * The Worker as it ships, its object with four more calls for the tests: `startBackup` owes one more daily backup now,
+ * `loseEverything` makes the object a new account's, empty, without a job's state and just woken, `upgradeFromFirst`
  * takes the tables back to the first version and upgrades them as the first start of this release does, and
  * `restartAsleep` starts the object anew as a release does whose job is new to it, its former Alarm a day away.
  */
-import { BACKUP_KEY } from '@ziyixi/backup-kit';
-import { jobKey } from '@ziyixi/worker-jobs';
+import { jobKey, ScheduledJob } from '@ziyixi/worker-jobs';
 import { JOBS } from '../../src/jobs.ts';
 import { MoneyState as ShippedState } from '../../src/state.ts';
 import { Store } from '../../src/store.ts';
@@ -14,15 +13,15 @@ export { default, LedgerFeed, Ops } from '../../src/index.ts';
 
 export class MoneyState extends ShippedState {
   async startBackup(): Promise<void> {
-    this.ctx.storage.kv.delete(BACKUP_KEY);
+    new ScheduledJob(JOBS['money-backup'], this.ctx.storage.kv).owe(Date.now());
     await this.ctx.storage.setAlarm(Date.now());
   }
 
   async loseEverything(): Promise<void> {
-    await this.ctx.storage.deleteAlarm();
     for (const [key] of this.ctx.storage.kv.list()) this.ctx.storage.kv.delete(key);
     for (const table of ['transactions', 'net_worth', 'requests']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
     this.ctx.storage.sql.exec(`DELETE FROM meta WHERE key != 'schema_version'`);
+    await this.ctx.storage.setAlarm(Date.now());
   }
 
   async restartAsleep(): Promise<void> {

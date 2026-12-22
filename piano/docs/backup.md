@@ -37,7 +37,14 @@ newest copy back from Dropbox; until then every call answers `RESTORE_RUNNING`. 
 hour, and Home shows `maintenance_mode`. The store then has another name (`Shelf.uid`), by which the devices know that they
 have to send what they hold and the backup may not ([design.md](design.md) "How devices stay the same").
 
-A restore fills only an empty store. To name another backup than the newest, call it before the object has data:
+On a new account every call waits like this for up to a week while Storage says that it has no Dropbox yet: a device would
+send what it holds, and the backup would find the store in use. A Storage that does not answer at all keeps the shelf
+closed for an hour, and a copy that comes later is still restored while the shelf is empty. What was added first stays: Home shows
+`maintenance_mode` with `store_not_empty`, and the status names the older backup under `restore`. The call below with that
+name puts it in place, after a backup of what was added
+([backup-kit](../../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)).
+
+The call also takes another backup than the newest, before the object has data:
 
 ```sh
 cloudflared access login https://piano.ziyixi.science

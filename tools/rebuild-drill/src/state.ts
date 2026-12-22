@@ -15,7 +15,7 @@ const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes)
 export const PLATFORM = /^(?:_cf_|sqlite_|d1_)/u;
 /** Where the backup's own jobs are: how far each is, which a new account starts afresh. */
 const JOBS =
-  /^kv:(?:backup|backup_verify|drill|restore|restore_checked|restore_drill|second_copy|second_copy_pull|job:.*)$/u;
+  /^kv:(?:archive|backup|backup_verify|drill|restore|restore_checked|restore_drill|second_copy|second_copy_pull|job:.*)$/u;
 /** The backups themselves, in a bucket that may hold more. */
 export const BACKUP_FILES = /^(?:backups\/|latest\.json$)/u;
 

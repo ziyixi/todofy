@@ -134,7 +134,9 @@ async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
 async function newAccount(startsAt: number): Promise<void> {
   fresh = new Cloud({ folder: join(root, 'new'), launches, hosts: dropbox.hosts, startsAt });
   await fresh.start();
-  await fresh.pass(OWNER_NEEDS);
+  await fresh.pass(OWNER_NEEDS - HOUR);
+  for (const app of apps) await app.early?.(fresh);
+  await fresh.pass(HOUR);
   await connectDropbox(fresh);
   const connected = fresh.now;
   say('the new account runs, with Dropbox');

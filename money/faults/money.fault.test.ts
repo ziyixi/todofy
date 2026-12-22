@@ -11,8 +11,12 @@ import {
   eventually,
   expect,
   expectCall,
+  fail,
+  reply,
   serviceTest,
+  waitFor,
   type RunningService,
+  type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
@@ -21,30 +25,43 @@ import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTES = 60_000;
-const DAY = 24 * 60 * MINUTES;
+const HOUR = 60 * MINUTES;
+const DAY = 24 * HOUR;
 const STATE = { binding: 'MONEY', object: 'money-v1' };
 const today = new Date().toISOString().slice(0, 10);
 
-/** One day's hand-over, as the assistant makes it. */
+const INPUT: feed.ReplaceLedgerDaysRequest = {
+  start_day: today,
+  end_day: today,
+  transactions: [
+    {
+      key: 'row-1',
+      day: today,
+      merchant: 'Example Grocer',
+      amount_cents: 1250,
+      kind: 'spending',
+      category: 'Groceries',
+      parent_category: 'Food',
+      account: 'Example Checking',
+    },
+  ],
+  totals: { transaction_count: 1, income_cents: 0, spending_cents: 1250 },
+};
+const TAKEN = { ok: { transaction_count: 1 } };
+const give = (service: RunningService) => service.call(STATE, 'replaceLedgerDays', INPUT);
+
+/**
+ * One day's hand-over, as the assistant makes it. A new ledger first asks Storage whether there is a backup of itself;
+ * one that hears nothing asks again for an hour before it takes any.
+ */
 async function handOver(service: RunningService): Promise<void> {
-  const input: feed.ReplaceLedgerDaysRequest = {
-    start_day: today,
-    end_day: today,
-    transactions: [
-      {
-        key: 'row-1',
-        day: today,
-        merchant: 'Example Grocer',
-        amount_cents: 1250,
-        kind: 'spending',
-        category: 'Groceries',
-        parent_category: 'Food',
-        account: 'Example Checking',
-      },
-    ],
-    totals: { transaction_count: 1, income_cents: 0, spending_cents: 1250 },
-  };
-  expect(await service.call(STATE, 'replaceLedgerDays', input)).toMatchObject({ ok: { transaction_count: 1 } });
+  const taken = async () => expect(await give(service)).toMatchObject(TAKEN);
+  try {
+    await waitFor(taken, { timeout: 3000 });
+  } catch {
+    await service.advanceClock(1.1 * HOUR);
+    await eventually(taken);
+  }
 }
 
 const count = async (service: RunningService): Promise<number> =>
@@ -69,6 +86,19 @@ serviceTest(
   },
 );
 
+serviceTest('takes no hand-over for a week while Storage has no Dropbox', async ({ binding, start }) => {
+  expectCall(binding('BACKUP_COPIES')).willRepeatedly(fail('NOT_CONFIGURED'));
+  const service = await start();
+  expect(await give(service)).toEqual({ refused: 'unavailable' });
+  // The assistant comes again every day; the first one taken would keep the old ledger from coming back.
+  await service.advanceClock(2 * DAY);
+  await eventually(async () => expect(await count(service)).toBe(0));
+  expect(await give(service)).toEqual({ refused: 'unavailable' });
+  await service.advanceClock(6 * DAY);
+  await handOver(service);
+  expect(await count(service)).toBe(1);
+});
+
 serviceTest('opens the page while Home does not say which private apps there are', async ({ binding, start }) => {
   expectCall(binding('SHELL')).willRepeatedly(blackhole());
   const service = await start({ timeScale: 0.1 });
@@ -81,11 +111,27 @@ serviceTest('refuses a change that does not come from its own page', async ({ st
   expect((await service.fetch('/api/v1/ledger:import', { method: 'POST', body: '{}' })).status).toBe(403);
 });
 
+const copies = ({ binding }: ServiceTestContext) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+};
 backupFaults({ fill: handOver });
-loginFaults('https://money.ziyixi.science/api/v1/ledger');
-programsFaults('MoneyUiApi', MoneyUiService, {
-  read: (api) => api.getLedger({ name: 'ledger' }),
-  change: (api) =>
-    api.importLedger({ name: 'ledger', startDay: '2026-10-01', endDay: '2026-10-02', requestId: crypto.randomUUID() }),
+loginFaults('https://money.ziyixi.science/', ({ binding }) => {
+  expectCall(binding('SHELL')).willRepeatedly(reply([]));
 });
-statusFaults('money', []);
+programsFaults(
+  'MoneyUiApi',
+  MoneyUiService,
+  {
+    // A new ledger first looks for a backup of itself.
+    read: (api) => eventually(() => api.getLedger({ name: 'ledger' })),
+    change: (api) =>
+      api.importLedger({
+        name: 'ledger',
+        startDay: '2026-10-01',
+        endDay: '2026-10-02',
+        requestId: crypto.randomUUID(),
+      }),
+  },
+  copies,
+);
+statusFaults('money', [], copies);

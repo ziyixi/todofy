@@ -2,18 +2,25 @@
  * The trace store while Storage, R2 or the machine fails: the production bundle and its object, over days of the
  * Worker's own clock. Every span is invented.
  */
-import { createHash } from 'node:crypto';
-
 import type * as wire from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
-import { blackhole, callReal, expect, expectCall, fail, serviceTest, type RunningService } from '@ziyixi/service-test';
+import {
+  blackhole,
+  callReal,
+  eventually,
+  expect,
+  expectCall,
+  fail,
+  serviceTest,
+  type RunningService,
+} from '@ziyixi/service-test';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 import { otlpExport } from '../worker/test/spans.ts';
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const TOKEN = 'a-synthetic-token-of-the-exporters';
-const env = { INGEST_TOKEN_SHA256: createHash('sha256').update(TOKEN).digest('hex') };
 
 /** One request of a service, exported at `now`. */
 async function send(service: RunningService, trace: number, now = Date.now()): Promise<number> {
@@ -29,7 +36,7 @@ const requests = async (service: RunningService): Promise<number> => {
 
 serviceTest('keeps the requests it has when the machine dies', async ({ binding, start }) => {
   fakeBackupCopies(binding('BACKUP_COPIES'));
-  const service = await start({ env });
+  const service = await start();
   expect(await send(service, 1)).toBe(200);
   await service.kill();
   await service.restart();
@@ -38,7 +45,7 @@ serviceTest('keeps the requests it has when the machine dies', async ({ binding,
 
 serviceTest('takes exports over days in which Storage never answers', async ({ binding, start }) => {
   expectCall(binding('BACKUP_COPIES')).willRepeatedly(blackhole());
-  const service = await start({ env, timeScale: 0.005 });
+  const service = await start({ timeScale: 0.005 });
   for (const day of [0, 1, 2]) {
     expect(await send(service, day + 1, Date.now() + day * DAY)).toBe(200);
     await service.advanceClock(DAY);
@@ -47,10 +54,24 @@ serviceTest('takes exports over days in which Storage never answers', async ({ b
   expect(await send(service, 4, Date.now() + 3 * DAY)).toBe(200);
 });
 
+serviceTest('keeps the closed days while Storage has no Dropbox to ask for the archive', async ({ binding, start }) => {
+  const storage = fakeBackupCopies(binding('BACKUP_COPIES'));
+  const refused = expectCall(binding('BACKUP_COPIES')).willRepeatedly(fail('NOT_CONFIGURED'));
+  const service = await start();
+  expect(await send(service, 1)).toBe(200);
+  await service.advanceClock(3 * DAY);
+  await eventually(() => expect(refused.calls).toBeGreaterThan(1));
+  // An archived day would make this the archive, and the old one would never come back.
+  expect(service.output).not.toContain('"archive"');
+  expectCall(binding('BACKUP_COPIES')).willRepeatedly(storage.accept);
+  await service.advanceClock(HOUR);
+  await service.logged(/"archive":\{"day"/u);
+});
+
 serviceTest('archives a closed day once R2 takes files again', async ({ binding, start }) => {
   fakeBackupCopies(binding('BACKUP_COPIES'));
   expectCall(binding('BACKUPS'), { method: 'put' }).willOnce(fail()).willOnce(fail()).willRepeatedly(callReal());
-  const service = await start({ env });
+  const service = await start();
   expect(await send(service, 1)).toBe(200);
   await service.advanceClock(2 * DAY);
   for (const failed of [1, 2]) {
@@ -63,7 +84,7 @@ serviceTest('archives a closed day once R2 takes files again', async ({ binding,
 serviceTest('archives a closed day although R2 once never answered', async ({ binding, start }) => {
   fakeBackupCopies(binding('BACKUP_COPIES'));
   expectCall(binding('BACKUPS'), { method: 'put' }).willOnce(blackhole()).willRepeatedly(callReal());
-  const service = await start({ env, timeScale: 0.01 });
+  const service = await start({ timeScale: 0.01 });
   expect(await send(service, 1)).toBe(200);
   await service.advanceClock(2 * DAY);
   await binding('BACKUPS').called();

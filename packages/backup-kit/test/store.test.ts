@@ -6,7 +6,15 @@
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { expect, it, vi } from 'vitest';
 import { EVIDENCE_ROOT, LATEST, MANIFEST, RESTORE_KEY, sqlBackup, sqlRestore } from '../src/index.ts';
-import { PULL_PATIENCE_MS, RESTORE_AGAIN_MS, storeHost, storeReport, type StoreHost } from '../src/store.ts';
+import {
+  EXPECT_MS,
+  PULL_PATIENCE_MS,
+  RESTORE_AGAIN_MS,
+  SETTLED_KEY,
+  storeHost,
+  storeReport,
+  type StoreHost,
+} from '../src/store.ts';
 import { Bucket, clock, NOW, objectStorage, PREFIX } from './helpers.ts';
 
 vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -17,7 +25,7 @@ const job = sqlBackup({
   format: 'sample-backup-v1',
   schemaVersion: 1,
   clock,
-  excludedTables: [],
+  excludedTables: ['passing'],
   excluded: {},
   order: 'key',
   evidence: () => [
@@ -27,16 +35,21 @@ const job = sqlBackup({
 
 /** One object with its bindings; another `store` on the same ones is the object after it lost its data. */
 function store({ bucket = new Bucket(), copies = new FakeBackupObjects(), rows = [] as string[] } = {}) {
-  const { db, storage, values } = objectStorage('CREATE TABLE notes(id TEXT PRIMARY KEY, note TEXT);');
-  for (const id of rows) db.prepare('INSERT INTO notes VALUES (?, ?)').run(id, `note ${id}`);
+  const { db, storage, values } = objectStorage(`
+    CREATE TABLE notes(id TEXT PRIMARY KEY, note TEXT);
+    CREATE TABLE passing(id TEXT PRIMARY KEY);
+  `);
+  const write = (id: string) => db.prepare('INSERT INTO notes VALUES (?, ?)').run(id, `note ${id}`);
+  for (const id of rows) write(id);
   const host = storeHost(storage, { job, restore: sqlRestore(job), bucket: bucket.bucket, copies });
   const notes = () =>
     db
       .prepare('SELECT id FROM notes ORDER BY id')
       .all()
       .map((row) => row.id);
-  return { bucket, copies, host, notes, values };
+  return { bucket, copies, db, host, notes, values, write };
 }
+type Store = ReturnType<typeof store>;
 
 /** The object's Alarm from `now` on until `ready`, or until nothing is due that day; answers the last step's time. */
 async function run(host: StoreHost, now: number, ready = () => false): Promise<number> {
@@ -100,17 +113,129 @@ it('fetches the second copy first when the bucket is empty too', async () => {
   expect(bucket.objects.has(FILE)).toBe(true);
 });
 
+/** A new account's store while Storage refuses with `reason`; answers when it serves all the same. */
+async function away(copies: FakeBackupObjects, reason = 'NOT_CONFIGURED'): Promise<Store & { opened: number }> {
+  copies.fault = { refuse: reason };
+  const fresh = store({ copies });
+  return { ...fresh, opened: await run(fresh.host, NOW + DAY, () => !fresh.host.settling()) };
+}
+const maintenance = (host: StoreHost, now: number) =>
+  storeReport(host.report(now), now).signals.filter(({ code }) => code === 'maintenance_mode');
+
 it('waits an hour for a Storage that does not answer, and not at all for one that does not know the app', async () => {
-  const silent = new FakeBackupObjects();
-  silent.fault = { refuse: 'UNAVAILABLE' };
-  const waiting = store({ copies: silent }).host;
-  const settled = await run(waiting, NOW, () => !waiting.settling());
-  expect(settled - NOW).toBeGreaterThanOrEqual(PULL_PATIENCE_MS);
+  const { host: waiting, opened } = await away(new FakeBackupObjects(), 'UNAVAILABLE');
+  expect(opened - NOW - DAY).toBeGreaterThanOrEqual(PULL_PATIENCE_MS);
+  // A Storage that says nothing keeps nobody waiting any longer.
+  expect(waiting.expecting(opened)).toBe(false);
 
   const stranger = new FakeBackupObjects();
   stranger.fault = { refuse: 'CALLER_NOT_ALLOWED' };
   const { host } = store({ copies: stranger });
   expect((await run(host, NOW, () => !host.settling())) - NOW).toBeLessThan(PULL_PATIENCE_MS);
+});
+
+it.each(['NOT_CONFIGURED', 'UNAVAILABLE'])(
+  'still restores a copy that turns up after it opened, as long as it is empty (%s)',
+  async (reason) => {
+    const old = await backedUp();
+    const { host, notes, opened } = await away(old.copies, reason);
+    // Days later: Dropbox is connected.
+    const later = opened + 3 * DAY;
+    for (let now = opened; now < later; now = Math.max(host.due(now), now + 1)) await host.step(now);
+    expect(host.settling()).toBe(false);
+    expect(maintenance(host, later)).toEqual([]);
+    old.copies.fault = {};
+    const found = await run(host, later, () => host.settling());
+    // Nothing may write to it from here on, and the status says why.
+    expect(maintenance(host, found)).toMatchObject([{ metrics: {} }]);
+    await run(host, found, () => !host.settling());
+    expect(notes()).toEqual(['a', 'b']);
+    expect(maintenance(host, later)).toEqual([]);
+  },
+);
+
+it('is a new store for good once Storage says that there is no copy', async () => {
+  const copies = new FakeBackupObjects();
+  const { bucket, host, opened, write, notes } = await away(copies);
+  await bucket.bucket.put(FILE, new TextEncoder().encode('one'));
+  copies.fault = {};
+  const settled = await run(host, opened, () => copies.calls.length > 0 && !host.settling() && !host.expecting(opened));
+  write('first');
+  expect(host.settling()).toBe(false);
+  await run(host, settled + DAY);
+  expect(notes()).toEqual(['first']);
+  expect(host.status(settled + DAY)).toMatchObject({ state: 'succeeded', second_copy: { state: 'succeeded' } });
+  expect(host.report(settled + DAY).unrestored).toBeNull();
+});
+
+it('asks for patience with a Storage that is not ready yet, for a week', async () => {
+  const { host, opened, write } = await away(new FakeBackupObjects());
+  expect([opened, NOW + DAY + EXPECT_MS - 1].map((now) => host.expecting(now))).toEqual([true, true]);
+  expect(host.expecting(NOW + DAY + EXPECT_MS)).toBe(false);
+  // With rows of its own there is nothing to keep free any more.
+  write('first');
+  expect(host.expecting(opened)).toBe(false);
+});
+
+/** A store that took rows before Dropbox was connected, and the time when the older copy was there. */
+async function late(): Promise<Store & { now: number }> {
+  const old = await backedUp();
+  const fresh = await away(old.copies);
+  fresh.write('new');
+  fresh.db.prepare("INSERT INTO passing VALUES ('of the new rows')").run();
+  old.copies.fault = {};
+  const now = await run(fresh.host, fresh.opened, () => fresh.bucket.objects.has(PREFIX + MANIFEST));
+  return { ...fresh, now };
+}
+
+it('says that an older backup waits when rows came before it, and leaves both as they are', async () => {
+  const { host, notes, now } = await late();
+  expect(host.settling()).toBe(false);
+  expect(maintenance(host, now)).toMatchObject([{ metrics: { store_not_empty: 1 } }]);
+  expect(host.report(now).restoring).toBe(false);
+  expect(host.status(now).restore).toMatchObject({ backup: PREFIX, state: 'failed', error_code: 'store_not_empty' });
+  const rested = await run(host, now + DAY);
+  expect(notes()).toEqual(['new']);
+  expect(maintenance(host, rested)).toHaveLength(1);
+  // The bucket keeps it for 30 days.
+  expect(maintenance(host, rested + 31 * DAY)).toEqual([]);
+});
+
+it('puts the older backup in the place of the new rows when the owner names it, after a backup of those', async () => {
+  const { bucket, db, host, notes, now } = await late();
+  await expect(host.start('', now)).resolves.toMatchObject({ ok: false, code: 'store_not_empty' });
+  await expect(host.start(PREFIX, now)).resolves.toEqual({ ok: true });
+  expect(host.settling()).toBe(true);
+  expect(host.status(now).restore).toMatchObject({ backup: PREFIX, state: 'running' });
+  await expect(host.start(PREFIX, now)).resolves.toEqual({ ok: true });
+  await expect(host.start('backups/2026-01-01T000000Z/', now)).resolves.toMatchObject({ code: 'restore_running' });
+  const done = await run(host, now, () => !host.settling());
+  expect(notes()).toEqual(['a', 'b']);
+  expect(db.prepare('SELECT * FROM passing').all()).toEqual([]);
+  expect(maintenance(host, done)).toEqual([]);
+  expect(host.status(done).restore).toMatchObject({ backup: PREFIX, state: 'succeeded' });
+  // The rows that made room are in a backup of their own.
+  const others = [...bucket.objects.keys()].filter((key) => key.endsWith(MANIFEST) && key !== PREFIX + MANIFEST);
+  expect(others).toHaveLength(1);
+});
+
+it('keeps the new rows when the older backup cannot be read after all', async () => {
+  const { bucket, host, notes, now } = await late();
+  await bucket.bucket.put(PREFIX + MANIFEST, '{}');
+  await host.start(PREFIX, now);
+  const done = await run(host, now, () => !host.settling());
+  expect(notes()).toEqual(['new']);
+  expect(maintenance(host, done)).toHaveLength(1);
+});
+
+it('says so when the copy that was there could not be fetched', async () => {
+  const old = await backedUp();
+  const part = [...old.copies.objects.keys()].find((key) => key.startsWith(PREFIX) && key.endsWith('.gz')) ?? '';
+  old.copies.objects.delete(part);
+  const { host } = store({ copies: old.copies });
+  const opened = await run(host, NOW + DAY, () => !host.settling());
+  expect(maintenance(host, opened)).toMatchObject([{ metrics: { part_missing: 1 } }]);
+  expect(host.status(opened).restore).toMatchObject({ backup: PREFIX, state: 'failed', error_code: 'part_missing' });
 });
 
 it('tries a backup it cannot read, and a restore that failed, again an hour later', async () => {
@@ -119,8 +244,9 @@ it('tries a backup it cannot read, and a restore that failed, again an hour late
   const manifest = old.bucket.objects.get(PREFIX + MANIFEST);
   await old.bucket.bucket.put(PREFIX + MANIFEST, '{}');
   expect(old.bucket.objects.has(LATEST)).toBe(true);
-  const refused = await run(host, NOW + DAY, () => host.report().restoring);
+  const refused = await run(host, NOW + DAY, () => values.has(SETTLED_KEY));
   expect(host.settling()).toBe(true);
+  expect(host.report().restoring).toBe(true);
   expect(host.due(refused)).toBe(refused + RESTORE_AGAIN_MS);
 
   if (manifest === undefined) throw new Error('The backup has no manifest');

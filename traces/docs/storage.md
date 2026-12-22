@@ -54,6 +54,12 @@ the last 14 days back from their files. When the bucket is empty too, as on a ne
 back from Dropbox. Meanwhile the status is `maintenance_mode`; new exports are still taken, because they belong to the
 current day, which no backup holds. What cannot come back is the current day up to the loss.
 
+The first archived day would make the index a new one, and the old archive would not come back. So no day is archived for
+up to a week while Storage says that it has no Dropbox yet. If a day was archived first after all, the status says
+`maintenance_mode` with `store_not_empty`
+([backup-kit](../../packages/backup-kit/README.md#a-store-that-restores-itself-storehost)): the app has no owner page, so
+the old index then stays in the bucket's backup.
+
 ## Size and cost
 
 Measured on the mail chain: about 275 bytes of JSON a span and about 30 bytes in the archive. At 75,000 to 150,000 spans
