@@ -276,6 +276,16 @@ describe('timeline', () => {
     expect(host.querySelectorAll('text[text-anchor="middle"]').length).toBeLessThanOrEqual(5);
   });
 
+  it('lets dots that would touch lie over each other, and keeps what went wrong on top', () => {
+    const dot = (from: number, shape?: 'diamond') => ({ ...run, from, to: from, ...(shape && { shape }) });
+    const lanes = [{ name: '采集', runs: [dot(20), dot(20.5, 'diamond'), dot(21), dot(80)] }];
+    const { host } = paint(timeline({ ...options, lanes }));
+    expect(host.querySelectorAll('.pc-chart-crowded')).toHaveLength(2);
+    expect(host.querySelectorAll('.pc-chart-run circle.pc-chart-end')).toHaveLength(1);
+    const last = [...host.querySelectorAll('.pc-chart-run')].at(-1);
+    expect(last?.querySelector('path.pc-chart-end')).not.toBeNull();
+  });
+
   it('zooms with its buttons, keeps the zoom through an update, and leaves out runs outside the window', () => {
     const lanes = [
       {

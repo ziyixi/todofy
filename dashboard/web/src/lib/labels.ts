@@ -349,14 +349,14 @@ export const QUOTA: Readonly<Record<QuotaResource, string>> = {
   d1_rows_written: 'D1 写入行数',
   do_requests: 'Durable Objects 请求',
   do_duration: 'Durable Objects 时长',
-  do_rows_read: 'Durable Objects SQLite 读取行数',
-  do_rows_written: 'Durable Objects SQLite 写入行数',
+  do_rows_read: 'Durable Objects 读取行数',
+  do_rows_written: 'Durable Objects 写入行数',
   ai_neurons: 'Workers AI neurons',
   r2_class_a: 'R2 A 类操作',
   r2_class_b: 'R2 B 类操作',
   d1_storage: 'D1 存储（全部数据库）',
   d1_database_max: 'D1 最大单库',
-  do_storage: 'Durable Objects SQLite 存储',
+  do_storage: 'Durable Objects 存储',
   r2_storage: 'R2 存储',
 };
 

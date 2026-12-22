@@ -99,7 +99,7 @@ describe('用量 on its first screen', () => {
     const seen: [allowance: string, names: string[], never: string][] = [
       ['D1 读取行数', ['mail-hero 主库 · 邮件 › 收件', '未登记 · 8f14e45f'], IDS.mailHeroDb],
       [
-        'Durable Objects SQLite 写入行数',
+        'Durable Objects 写入行数',
         ['MailCoordinator · 邮件 › 收件', 'TodofyCore · 邮件 › 摘要', 'HomeState · 个人控制台', '未登记 · 01234567'],
         'a87ff679',
       ],
@@ -151,7 +151,7 @@ describe('用量 on its first screen', () => {
     );
     for (const [name, text] of [
       ['D1 写入行数', '未归类 18 行'],
-      ['Durable Objects SQLite 读取行数', '未归类 40 行'],
+      ['Durable Objects 读取行数', '未归类 40 行'],
       ['R2 A 类操作', '未归类操作 4 次'],
     ] as const) {
       const window_ = await openAllowance(name);
@@ -244,8 +244,9 @@ describe('a storage reading kept from an earlier answer', () => {
 
   it('says when it was read, on the first screen and in its window', async () => {
     await showCloudflare(kept());
-    expect(allowance('R2 存储')).toHaveTextContent('昨天 07:40 的读数');
-    expect(allowance('D1 存储（全部数据库）')).not.toHaveTextContent('的读数');
+    expect(allowance('R2 存储')).toHaveTextContent('昨天 07:40');
+    expect(allowance('R2 存储')).toHaveAccessibleName(/昨天 07:40 的读数/);
+    expect(allowance('D1 存储（全部数据库）')).not.toHaveTextContent('昨天');
     const window_ = await openAllowance('R2 存储');
     expect(window_).toHaveTextContent('已用 837 MB');
     expect(window_).toHaveTextContent('这是昨天 07:40 的读数：今天（UTC）还没有新的。');
