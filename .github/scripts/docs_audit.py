@@ -41,7 +41,7 @@ from private_name_scan import findings as scan
 from test_doc_references import REPO, stale_references, tracked_files
 from test_infra_config import ACCOUNT_ID, EMAIL
 from test_rules_registry import AGENTS, REGISTRY, citation_problems, load
-from test_wrangler_configs import LEGACY_VARIABLES, TOGGLES, assert_dev_commands_pin_their_origin, dev_commands
+from test_wrangler_configs import TOGGLES, assert_dev_commands_pin_their_origin, dev_commands
 from workflow_sources import effective_ci
 
 MIGRATION = re.compile(r"(?:[\w.-]+/)*migrations/\d{4}_[A-Za-z0-9_]+\.sql")
@@ -84,6 +84,31 @@ class DocDevCommands(unittest.TestCase):
         # The documented entry point is found (the scan still sees it).
         self.assertEqual(missing(["todofy/docs/dev-notes.md"], [path for path, _ in commands]), [])
         assert_dev_commands_pin_their_origin(self, [(shown(path), shown(command)) for path, command in commands])
+
+
+# The retired generators' required GitHub variables, still set in production: a revert of the committed-config layout
+# needs them (docs/history.md, "Committed-config rollback"), and nothing may read them now.
+LEGACY_VARIABLES = {
+    "CLOUDFLARE_ACCOUNT_ID",
+    "MAIL_HERO_PUBLIC_HOST",
+    "MAIL_HERO_D1_DATABASE_ID",
+    "MAIL_HERO_D1_DATABASE_NAME",
+    "MAIL_HERO_R2_BUCKET_NAME",
+    "MAIL_HERO_BACKUP_BUCKET_NAME",
+    "MAIL_HERO_ACCESS_ISSUER",
+    "MAIL_HERO_ACCESS_AUDIENCE",
+    "MAIL_HERO_WEBHOOK_ALLOWED_HOSTS",
+    "MAIL_HERO_INGEST_DAILY_MESSAGE_LIMIT",
+    "MAIL_HERO_INGEST_DAILY_BYTE_LIMIT",
+    "TODOFY_PUBLIC_HOST",
+    "TODOFY_D1_DATABASE_ID",
+    "TODOFY_HOOKS_HOSTS",
+    "TODOFY_ACCESS_ISSUER",
+    "TODOFY_ACCESS_AUDIENCE",
+    "DASHBOARD_PUBLIC_HOST",
+    "DASHBOARD_ACCESS_ISSUER",
+    "DASHBOARD_ACCESS_AUDIENCE",
+}
 
 
 class RollbackNote(unittest.TestCase):
