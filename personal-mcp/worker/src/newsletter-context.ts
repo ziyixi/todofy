@@ -1,7 +1,7 @@
 /**
  * What the daily newsletter may know about the owner's day (`NewsletterBridge.context`, index.ts), read right before
  * it renders an edition: `today` lists the open tasks that carry a real deadline or a time of day, for today and the
- * week ahead, and those the owner put on today without either; `agreements` what the owner has settled about
+ * two weeks ahead, and those the owner put on today without either; `agreements` what the owner has settled about
  * reminders. Todofy's hooks host relays the answer under the newsletter's existing credential.
  *
  * The rest has its own owner: overdue tasks and what is planned for later days belong to the morning brief, and mail
@@ -15,8 +15,8 @@ import { createTasksClient, type TaskToolEnv } from './tasks.ts';
 
 /** Where the owner lives: the days and times of the answer are read in this zone. */
 export const OWNER_TIME_ZONE = 'America/Los_Angeles';
-/** Today and the seven days after it. */
-export const CONTEXT_DAYS = 8;
+/** Today and the two weeks after it. */
+export const CONTEXT_DAYS = 15;
 /** Bounds of the answer; the newsletter shows far fewer. */
 export const MAX_DATED_TASKS = 40;
 const PAGE_SIZE = 100;

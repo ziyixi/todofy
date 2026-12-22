@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { postponeDelay, retryDelay, summaryGivesUp } from '../src/core/backoff.ts';
-import { carriedMails, pickCarried } from '../src/core/carryover.ts';
+import { aheadMails, carriedMails, pickCarried } from '../src/core/carryover.ts';
 import { ContractError, parseMailEvent } from '../src/core/contract.ts';
 import { briefOf, checkId, needsAction, nextPage, pageCursor, storedBrief } from '../src/core/mailbox.ts';
 import { dailySeries, dayValues, Key, Step, stepCounters, stepDataPoint, transitionKeys } from '../src/core/metrics.ts';
@@ -146,6 +146,36 @@ describe('carryover, mailbox & metrics', () => {
     expect(pageCursor(token)).toEqual([123, 'abc']);
     expect(checkId('abc_1')).toBe('abc_1');
     expect(() => checkId('tmp-1')).toThrow();
+  });
+
+  it('keeps the mails of what a stored list still has ahead, on the days of the owner', () => {
+    // 06:30 UTC on the 13th is still the 12th where the owner lives.
+    const now = Date.UTC(2031, 2, 13, 6, 30) / 1000;
+    const task = (rank: number, day: string | null, ...event_ids: string[]) => ({
+      rank,
+      title: 't',
+      reason: 'r',
+      kind: 'event',
+      ...(day === null ? {} : { day }),
+      event_ids,
+    });
+    const list = {
+      tasks: [
+        task(1, '2031-03-12', 'a', 'b'),
+        task(2, '2031-03-11', 'gone'),
+        task(3, null, 'undated'),
+        task(4, '2031-04-02', 'b', 'c'),
+      ],
+      model: 'm',
+      task_count: 4,
+      status: 'ok',
+      top_n: 10,
+      computed_at: '2031-03-12T12:45:00Z',
+      window_start: '2031-03-11T12:45:00Z',
+      window_end: '2031-03-12T12:45:00Z',
+    };
+    expect(aheadMails(JSON.stringify(list), now)).toEqual(['a', 'b', 'c']);
+    expect(() => aheadMails('{}', now)).toThrow();
   });
 
   it('builds metrics data points and daily series', () => {
