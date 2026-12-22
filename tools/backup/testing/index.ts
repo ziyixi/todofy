@@ -70,13 +70,13 @@ export function backupFaults({
     await service.logged(DONE, 2);
   });
 
-  serviceTest('finishes the backup when R2 fails twice on the way', async (test) => {
+  serviceTest('finishes the backup when R2 fails on the way, and then does not answer', async (test) => {
     const { binding, start } = test;
     answers(test);
     expectCall(binding(bucket), { method: 'put', key: /manifest\.json$/ })
       .willOnce(fail())
-      .willOnce(fail());
-    const service = await start();
+      .willOnce(blackhole());
+    const service = await start({ timeScale: 0.005 });
     await firstBackup(service);
     await service.logged(STEP_FAILED);
     await service.advanceClock(MINUTE);

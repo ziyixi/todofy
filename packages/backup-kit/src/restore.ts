@@ -23,6 +23,7 @@
  * keeps only the state, which stays unfinished for good: a scratch never serves, never backs itself up and never runs
  * the app's work, and the next drill starts over it. Logs carry keys, counts and codes only, never row content.
  */
+import { limitedBucket } from '@ziyixi/backup-copy';
 import { type FileSection, filesCheck, type FilesRestore, filesRestore, manifestFiles, restoreFiles } from './files.ts';
 import { LATEST, timestamp, type BackupStorage } from './job.ts';
 import { type CheckedPart, MANIFEST, sha256Hex } from './verify.ts';
@@ -616,7 +617,7 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
 
   async function startRestore(
     storage: BackupStorage,
-    bucket: R2Bucket | undefined,
+    bound: R2Bucket | undefined,
     named: string,
     now: number,
     options: { drill?: boolean } = {},
@@ -626,7 +627,8 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     const resumed = resume(storage, named, drill);
     if (resumed) return resumed;
     if (!backup.storeIsEmpty(storage.sql)) return refused('store_not_empty');
-    if (!bucket) return refused('backup_not_found');
+    if (!bound) return refused('backup_not_found');
+    const bucket = limitedBucket(bound);
     const prefix = await backupPrefix(bucket, named);
     if (prefix === null) return refused('backup_not_found');
     const read = await readManifest(bucket, prefix, format);
@@ -659,6 +661,6 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     restoreDue,
     restoreProgress,
     startRestore,
-    restoreStep: (storage, bucket, now) => restoreStep(context, storage, bucket, now),
+    restoreStep: (storage, bucket, now) => restoreStep(context, storage, bucket && limitedBucket(bucket), now),
   };
 }

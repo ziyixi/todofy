@@ -12,7 +12,6 @@ import { CANARY_MANUAL_PER_DAY, type AppErrorCode, type OpsApp, type QuotaPlan, 
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import type { CanaryRecord } from './canary.ts';
 import { buildSha, publicHost } from './config.ts';
-import { withLimits } from './dependencies.ts';
 import { TICK_STALE_MS } from './digest.ts';
 import type { CapabilityReport } from './capability-report.ts';
 import { homeBackup, type BackupHost } from './backup.ts';
@@ -360,7 +359,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   protected readonly ownedDo: ReadonlyMap<string, string>;
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, withLimits(env));
+    super(ctx, env);
     const catalog = homeCatalog(joinPrivateCatalog(env));
     this.registry = catalog.registry;
     this.policySetting = policySetting(env.DB, ctx.storage.kv, catalog.registry);

@@ -10,6 +10,7 @@
  * The object's KV holds the run and the last one that ended under `verify`, with the field names the apps always stored,
  * beside the backup's state: no backup holds it and no restore writes it.
  */
+import { limitedBucket } from '@ziyixi/backup-copy';
 import { BACKUP_KEY, type BackupStorage, type JobBase, type JobState, type ManifestShape } from './job.ts';
 import {
   CONTINUE_MS,
@@ -149,9 +150,10 @@ export async function runCheck(
   else {
     run.stepped = true;
     try {
-      const parts = await readParts(bucket, run.prefix, shape.format, shape.families);
+      const limited = limitedBucket(bucket);
+      const parts = await readParts(limited, run.prefix, shape.format, shape.families);
       if (typeof parts === 'string') result = end(state, run, parts, now);
-      else if (await verifyStep(bucket, parts, run)) result = end(state, run, null, now);
+      else if (await verifyStep(limited, parts, run)) result = end(state, run, null, now);
       run.errors = 0;
       run.next_at = now + CONTINUE_MS;
     } catch (error) {

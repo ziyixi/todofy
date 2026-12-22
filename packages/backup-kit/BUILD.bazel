@@ -13,7 +13,6 @@ package(default_visibility = ["//packages/backup-kit:__subpackages__"])
 exports_files(
     [
         "package.json",
-        "tsconfig.dom.json",
         "tsconfig.json",
         "vitest.config.ts",
     ],
@@ -55,6 +54,12 @@ workspace_package_link(
 workspace_package_link(
     name = "ops_kit_typecheck_link",
     src = "//packages/ops-kit:pkg",
+)
+
+# What backup-copy imports.
+workspace_package_link(
+    name = "worker_kit_typecheck_link",
+    src = "//packages/worker-kit:pkg",
 )
 
 # The app's daily backup (docs/service-plugins.md).
@@ -125,12 +130,6 @@ ts_config(
     src = "tsconfig.json",
 )
 
-ts_config(
-    name = "dom_compiler_config",
-    src = "tsconfig.dom.json",
-    deps = [":compiler_config"],
-)
-
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
@@ -155,6 +154,7 @@ ts_project(
         ":backup_copy_typecheck_link",
         ":ops_kit_typecheck_link",
         ":proto_typecheck_link",
+        ":worker_kit_typecheck_link",
         "//packages/backup-kit:node_modules/@cloudflare/workers-types",
         "//packages/backup-kit:node_modules/vitest",
         ":worker_jobs_link",
@@ -167,30 +167,12 @@ alias(
     actual = ":types_typecheck",
 )
 
-ts_project(
-    name = "types_dom",
-    srcs = ["//packages/backup-kit/src:typecheck_sources"],
-    extends = "//packages/backup-kit:compiler_config",
-    no_emit = True,
-    tsconfig = "//packages/backup-kit:dom_compiler_config",
-    deps = [
-        ":backup_copy_typecheck_link",
-        ":ops_kit_typecheck_link",
-        ":proto_typecheck_link",
-        "//packages/backup-kit:node_modules/@cloudflare/workers-types",
-    ],
-)
-
-alias(
-    name = "typecheck_dom",
-    actual = ":types_dom_typecheck",
-)
-
 package_lint(
     deps = [
         ":backup_copy_typecheck_link",
         ":ops_kit_typecheck_link",
         ":proto_typecheck_link",
+        ":worker_kit_typecheck_link",
         "//packages/backup-kit:node_modules/@cloudflare/workers-types",
         "//packages/backup-kit:node_modules/vitest",
         ":worker_jobs_link",

@@ -35,6 +35,13 @@ workspace_link(
     project = "packages/backup-kit",
 )
 
+# What backup-copy imports.
+workspace_link(
+    name = "worker_kit_test_link",
+    src = "//packages/worker-kit:pkg",
+    project = "packages/backup-kit",
+)
+
 vitest_test(
     name = "unit_test",
     config = "//packages/backup-kit:vitest_config",
@@ -43,6 +50,7 @@ vitest_test(
         ":helpers.ts",
         ":ops_kit_test_link",
         ":proto_test_link",
+        ":worker_kit_test_link",
         "//packages/backup-kit:package_metadata",
         "//packages/backup-kit:worker_jobs_link",
         "//packages/backup-kit:vitest_config",
@@ -62,7 +70,9 @@ vitest_test(
     name = "retention-contract_test",
     config = "//packages/backup-kit:vitest_config",
     data = [
+        ":backup_copy_test_link",
         ":helpers.ts",
+        ":worker_kit_test_link",
         "//tools/backup-contract:lib",
         "//packages/backup-kit:package_metadata",
         "//packages/backup-kit:vitest_config",
@@ -89,10 +99,7 @@ test_suite(
 
 test_suite(
     name = "typecheck_tests",
-    tests = [
-        "//packages/backup-kit:types_dom_typecheck_test",
-        "//packages/backup-kit:types_typecheck_test",
-    ],
+    tests = ["//packages/backup-kit:types_typecheck_test"],
 )
 
 test_suite(

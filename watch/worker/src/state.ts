@@ -113,11 +113,10 @@ const api = new HttpTranscoder(WatchUiService, handlers, API_OPTIONS);
 /** WatchState's own backup: common.backup.v1's BackupService (proto/README.md), beside the owner API. */
 const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS);
 
-/** The bindings, with a limit on every call of the two buckets. */
-function limitedBuckets({ BACKUPS, EVIDENCE_STORE, ...env }: Env): Env {
+/** The bindings, with a limit on every call of the evidence bucket; the backup's has its own (@ziyixi/backup-kit). */
+function limitedEvidence({ EVIDENCE_STORE, ...env }: Env): Env {
   return {
     ...env,
-    ...(BACKUPS && { BACKUPS: limited('R2', BACKUPS, BUCKET_WAIT_MS) }),
     ...(EVIDENCE_STORE && { EVIDENCE_STORE: limited('R2', EVIDENCE_STORE, BUCKET_WAIT_MS) }),
   };
 }
@@ -136,7 +135,7 @@ export class WatchState extends DurableObject<Env> {
   private passClock: number | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, limitedBuckets(env));
+    super(ctx, limitedEvidence(env));
     this.store = new Store(ctx.storage.sql);
     this.cache = new PreviewCache(this.store);
     const job = watchBackup(this.env.EVIDENCE_STORE);

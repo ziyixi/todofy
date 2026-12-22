@@ -22,6 +22,7 @@ export {
   type VerifyCounters,
   type VerifyProgress,
 } from './verify.ts';
+export { limitedBucket } from '@ziyixi/backup-copy';
 export {
   applyRetention,
   BACKUP_CONTINUE_MS,

@@ -15,13 +15,15 @@
     "check": "bazel test //storage:check"
   },
   "dependencies": {
+    "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/backup-kit": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/tracing": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",
-    "@ziyixi/worker-jobs": "workspace:*"
+    "@ziyixi/worker-jobs": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
