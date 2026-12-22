@@ -152,7 +152,7 @@ describe('应用', () => {
     expect(within(platform).getAllByRole('link').at(-1)).toHaveAttribute('href', '#/apps/home');
     // The owner's groups, in one order everywhere; how each stands beside its name.
     const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
-    expect(headings.slice(1)).toEqual(['做事', '邮件', '信息', '平台']);
+    expect(headings.slice(1)).toEqual(['做事', '邮件', '信息', '钱', '平台']);
     expect(apps).toHaveTextContent(/^邮件\d 个，都正常/);
     // Home itself is judged from the view's last tick (the home view has no entry for it), never 未知 once it ticked.
     expect(within(platform).getByRole('link', { name: /^个人控制台，.+：正常，查看应用页$/ })).toBeInTheDocument();
