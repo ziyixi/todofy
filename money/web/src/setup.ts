@@ -8,6 +8,8 @@ showDialogs();
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
+  // The chosen months are in the address.
+  history.replaceState(null, '', '/');
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });

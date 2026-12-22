@@ -1,5 +1,5 @@
 import { SAMPLE_BOOK as book, SAMPLE_WORTH } from '../test/sample.ts';
-import { lastDay, monthOf } from './months.ts';
+import { lastDay, monthNumber, monthOf } from './months.ts';
 import { worthDays, worthMonths, worthSum } from './worth.ts';
 
 const year = { from: monthOf('2026-01-01'), to: monthOf('2026-12-01') };
@@ -32,6 +32,15 @@ describe('worthMonths', () => {
   it('knows no savings, so no split, for a month the ledger does not have from its first day', () => {
     const months = worthMonths({ ...book, start: '2026-05-02' }, SAMPLE_WORTH, year);
     expect(months.map((each) => each.change !== null)).toEqual(Array.from({ length: 12 }, (_, at) => at >= 5));
+  });
+
+  it('knows no savings either for a month with days the ledger was never given', () => {
+    const missing = [
+      { start: '2026-04-29', end: '2026-05-01' },
+      { start: '2026-08-10', end: '2026-08-16' },
+    ];
+    const months = worthMonths({ ...book, missing }, SAMPLE_WORTH, year);
+    expect(months.filter((each) => each.change === null).map(({ month }) => monthNumber(month))).toEqual([4, 5, 8]);
   });
 
   /** One day a month's length: 100,000 dollars all through, and `more` on some days. */

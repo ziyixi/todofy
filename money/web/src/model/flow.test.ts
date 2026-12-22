@@ -8,14 +8,29 @@ const year = { from: monthOf('2026-01-01'), to: monthOf('2026-12-01') };
 const august = { from: monthOf('2026-08-01'), to: monthOf('2026-08-01') };
 const all = moves(book.rows);
 
-/** What runs into and out of every stop between the first and the last column. */
-function unbalanced({ stops, links }: Graph): string[] {
-  const sum = (side: 'from' | 'to', id: string) =>
-    links.filter((link) => link[side] === id).reduce((cents, link) => cents + link.value, 0);
-  return stops
-    .map(({ id }) => id)
-    .filter((id) => sum('from', id) > 0 && sum('to', id) > 0 && sum('from', id) !== sum('to', id));
+const sum = ({ links }: Graph, side: 'from' | 'to', id: string) =>
+  links.filter((link) => link[side] === id).reduce((cents, link) => cents + link.value, 0);
+
+/** The stops between the first and the last column that do not give out what they take in. */
+function unbalanced(graph: Graph): string[] {
+  const [into, out] = [(id: string) => sum(graph, 'to', id), (id: string) => sum(graph, 'from', id)];
+  // An account only passes money on; what a category or the savings are made of may be left out.
+  const between = (id: string) => id.startsWith('account:') || (into(id) > 0 && out(id) > 0);
+  return graph.stops.map(({ id }) => id).filter((id) => between(id) && into(id) !== out(id));
 }
+
+const row = (more: Partial<Row>): Row => ({
+  day: '2026-08-05',
+  month: august.from,
+  merchant: '店',
+  cents: 0,
+  kind: 'spending',
+  group: '甲',
+  category: '甲',
+  account: '一',
+  bank: { name: '一', ending: '' },
+  ...more,
+});
 
 describe('flowGraph', () => {
   it.each([
@@ -78,18 +93,6 @@ describe('flowGraph', () => {
 
 describe('a crowded ledger', () => {
   /** Six categories of eight parts each, paid from ten accounts, and savings sent to nine places and taken from seven. */
-  const row = (more: Partial<Row>): Row => ({
-    day: '2026-08-05',
-    month: august.from,
-    merchant: '店',
-    cents: 0,
-    kind: 'spending',
-    group: '甲',
-    category: '甲',
-    account: '一',
-    bank: { name: '一', ending: '' },
-    ...more,
-  });
   const groups = ['甲', '乙', '丙', '丁', '戊', '己'];
   const rows = [
     ...groups.flatMap((group, at) =>
@@ -121,6 +124,46 @@ describe('a crowded ledger', () => {
     const accounts = all.stops.filter(({ id }) => id.startsWith('account:')).map(({ name }) => name);
     expect(accounts).toHaveLength(7);
     expect(accounts).toContain(OTHER_ACCOUNTS);
+  });
+});
+
+describe('a refund on another card than the purchase', () => {
+  const pay = row({ kind: 'income', group: '工资', category: '工资', cents: -900_000 });
+  const food = row({ group: '吃', category: '外食', cents: 173_900, account: '甲卡' });
+  const trip = (cents: number, account: string) => row({ group: '旅行', category: '机票', cents, account });
+  const graph = (by: 'category' | 'account', rows: readonly Row[]) =>
+    flowGraph(
+      { ...book, rows, groups: ['吃', '旅行'].map((name) => ({ name, colour: 1 as const })) },
+      { range: august, moves: [], by },
+    );
+  const columns = ['category', 'account'] as const;
+
+  it.each(columns)('is taken off the purchase: by %s', (by) => {
+    const all = graph(by, [pay, food, trip(50_000, '乙卡'), trip(-20_000, '甲卡')]);
+    expect(unbalanced(all)).toEqual([]);
+    expect(sum(all, 'to', 'group:旅行')).toBe(30_000);
+    expect(sum(all, 'from', 'in')).toBe(all.income);
+  });
+
+  it.each(columns)('comes in on the left when it is larger than what was bought since: by %s', (by) => {
+    const all = graph(by, [pay, food, trip(32_000, '乙卡'), trip(-126_000, '甲卡')]);
+    expect(unbalanced(all)).toEqual([]);
+    expect(sum(all, 'from', 'group:旅行')).toBe(94_000);
+    expect(sum(all, 'from', 'in')).toBe(all.income + 94_000);
+    const accounts = all.stops.filter(({ id }) => id.startsWith('account:')).map(({ name }) => name);
+    expect(accounts).toEqual(by === 'account' ? ['甲卡'] : []);
+  });
+});
+
+describe('more sources than there is room for', () => {
+  it('opens the ones without a name of their own, and no others', () => {
+    const rows = ['一', '二', '三', '四', '五', '六', '七'].map((name, at) =>
+      row({ kind: 'income', group: name, category: name, cents: -1_000 * (9 - at) }),
+    );
+    const graph = flowGraph({ ...book, rows }, { range: august, moves: [], by: 'category' });
+    const other = graph.stops.find(({ name }) => name === '其他收入');
+    expect(sum(graph, 'from', other?.id ?? '')).toBe(1_000 * (4 + 3));
+    expect(graph.targets.get(other?.id ?? '')).toEqual({ view: 'source', name: '其他收入', of: ['六', '七'] });
   });
 });
 
