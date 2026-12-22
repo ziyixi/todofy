@@ -105,5 +105,5 @@ def serve(layouts: Layouts, port: int, pulls: dict[str, int]) -> ThreadingHTTPSe
     """Serves on 127.0.0.1:`port` from a daemon thread; `pulls` counts manifest reads per repository."""
     server = ThreadingHTTPServer(("127.0.0.1", port), handler(layouts, pulls))
     server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
     return server

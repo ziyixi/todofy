@@ -184,5 +184,5 @@ def serve(router: Router, host: str, port: int, certificate: Path, key: Path) ->
     server = ThreadingHTTPServer((host, port), handler(router))
     server.daemon_threads = True
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
     return server
