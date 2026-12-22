@@ -92,18 +92,19 @@ newsletter-trigger --send --timeout 7200
 | --- | --- |
 | 关注哪些领域、从哪些信源开始找 | `discovery/` |
 | 每期自动读取哪些公开订阅源作为线索 | `researcher.yaml` |
+| 用哪个模型、各工序的推理档位 | `models.yaml` |
 | 选题数量、论文比例、深读数量 | `editorial.yaml` |
 | 写作要求和读者偏好 | `policy/` |
 | 搜集、筛选的提示词 | `prompts/` |
 | 邮件排版 | `templates/edition.html.j2` |
 | 处理步骤、依赖和时间预算 | `workflow.yaml` |
 
-上表路径均相对于 `content-config/`。只改这个目录并推送到 `main` 后，GitHub 会校验并发布配置，不重建镜像。已部署的同步器每 15 分钟从公开仓库拉取一次，不需要 GitHub 密钥。通过检查的配置只影响下一次新运行，不会改写已有简报；更新失败时继续使用上一版。详见 [配置更新与回退](docs/content-config.md)。
+上表路径均相对于 `content-config/`。只改这个目录的提交合入 `main` 后，GitHub 立即校验并发布配置，不等完整 CI，也不重建镜像。已部署的同步器每 2 分钟从公开仓库读一次，不需要 GitHub 密钥。通过检查的配置只影响下一次新运行，不会改写已有简报；更新失败时继续使用上一版。详见 [配置更新与回退](docs/content-config.md)。
 
 ## 开发与维护
 
 项目采用 Python、FastAPI 和 SQLite，使用 uv 管理依赖。SQLite 保存完整运行记录和发送账本，Notion 是便于阅读的副本，不会把手工修改同步回服务。
-Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题、选题、审校、写稿及其修订都用 Codex 订阅的 `gpt-6.2-sol`（owner 2026-12-12；`settings.DEFAULT_MODEL` 与 `settings.DEFAULT_WRITING_MODEL`，k3s 部署的 `NEWSLETTER_MODEL`、`NEWSLETTER_WRITING_MODEL` 同值），由 VPS 上的 Codex 网关用既有 ChatGPT 登录执行，不用 API key；两者都冻结进运行快照，早先的快照没有写稿模型时全程用同一个模型。`NEWSLETTER_EFFORTS` 按工作设 effort（`purpose=effort`，逗号分隔，只限 low/medium/high，同样冻结进快照）：k3s 让找题用 `low`，选题、写稿、审校及其修订用 `medium`（2026-12-12 首次 Sol 6.2 运行里 `high` 的写稿常超过5分钟、最长14分钟不回，同一输入 `medium` 约1分钟）；没列出的工作不传 effort，由 Router 选默认值（Codex 保持模型自身默认 `low`，Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。`NEWSLETTER_BATCH=true`（只对 Claude 模型有效；2026-12-12 起 k3s 为 `false`）让这些会话走 Router 的 batch context：请求、搜索和抓取不变，token 半价，每轮提交后每20秒查一次结果；一轮排队超过 `NEWSLETTER_BATCH_PATIENCE_SECONDS`（默认2700）、运行到截止前2400秒、发布开始排空或连续3次查询失败时，关掉该会话并以普通流式会话重跑这次调用；单次查询失败只等下一次查询，调用方本身被拒（认证、权限、额度、参数）才直接失败。所以排队或丢一次查询只多花时间，不丢稿也不卡发布。batch 模式下同一 map 节点的条目一起提交（最多12个并行），节点不再按单次时限截断，由运行预算兜底。历史运行保留冻结输入，既有业务开关和发送账本保持原样。
+Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题、选题、审校、写稿及其修订都用 Codex 订阅的 `gpt-6.2-sol`（owner 2026-12-12；生产值在 [models.yaml](content-config/models.yaml)，没有它时用 `settings.DEFAULT_MODEL` 与 `settings.DEFAULT_WRITING_MODEL`，本地可用 `NEWSLETTER_MODEL`、`NEWSLETTER_WRITING_MODEL` 覆盖），由 VPS 上的 Codex 网关用既有 ChatGPT 登录执行，不用 API key；两者都冻结进运行快照，早先的快照没有写稿模型时全程用同一个模型。同一文件按工作设 effort（只限 low/medium/high，同样冻结进快照；本地用 `NEWSLETTER_EFFORTS`，`purpose=effort` 逗号分隔）：找题用 `low`，选题、写稿、审校及其修订用 `medium`（2026-12-12 首次 Sol 6.2 运行里 `high` 的写稿常超过5分钟、最长14分钟不回，同一输入 `medium` 约1分钟）；没列出的工作不传 effort，由 Router 选默认值（Codex 保持模型自身默认 `low`，Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。`NEWSLETTER_BATCH=true`（只对 Claude 模型有效；2026-12-12 起 k3s 为 `false`）让这些会话走 Router 的 batch context：请求、搜索和抓取不变，token 半价，每轮提交后每20秒查一次结果；一轮排队超过 `NEWSLETTER_BATCH_PATIENCE_SECONDS`（默认2700）、运行到截止前2400秒、发布开始排空或连续3次查询失败时，关掉该会话并以普通流式会话重跑这次调用；单次查询失败只等下一次查询，调用方本身被拒（认证、权限、额度、参数）才直接失败。所以排队或丢一次查询只多花时间，不丢稿也不卡发布。batch 模式下同一 map 节点的条目一起提交（最多12个并行），节点不再按单次时限截断，由运行预算兜底。历史运行保留冻结输入，既有业务开关和发送账本保持原样。
 
 ```sh
 make check    # Bazel完整检查：Ruff、mypy、结构、测试和离线安装包smoke

@@ -16,6 +16,7 @@ import {
 import { RequestRecordSchema, type RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { DAY, CONTENT_DAYS, timestamp, type Store } from './store.ts';
 import { admit, callerBudget, callOverBound, providerStop, type SpendProvider } from './budget.ts';
+import type { Claim } from './private-holds.ts';
 import {
   validateConfig,
   outputProblem,
@@ -69,10 +70,10 @@ export interface SpendHooks {
   /** The caller's ordinary calls running now (its budget.json in-flight limit's count). */
   readInflight(started: number): Promise<number>;
   /**
-   * Runs admission and the registration of the admitted call as one step for the caller, so two of its calls cannot
-   * both pass on the same count; returns a release for an in-flight count kept in memory (the private route's).
+   * Runs the admission and registration of a limited call (`claim`) so that two of the caller's calls cannot both pass
+   * on the same count; returns a release for a count kept in memory (the private route's, private-holds.ts).
    */
-  admitting<T>(work: () => Promise<T>): Promise<{ value: T; release: () => void }>;
+  admitting<T>(claim: Claim, work: () => Promise<T>): Promise<{ value: T; release: () => void }>;
   recordMonthCost(
     provider: SpendProvider,
     monthSuffix: string,
@@ -213,7 +214,8 @@ export async function checkCaller(hooks: SpendHooks, call: CallerCheck): Promise
 
 /**
  * Runs `work` after every earlier admission of the same key has settled: admission reads counts across awaits, so two
- * of a caller's calls admitted at once would otherwise both pass on the same count.
+ * of a caller's calls admitted at once would otherwise both pass on the same count. Only for a Durable Object's own
+ * `chains`: in a stateless Worker a request whose caller has gone ends, and its promise never settles for the others.
  */
 export async function serialized<T>(
   chains: Map<string, Promise<unknown>>,
@@ -269,7 +271,7 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
   const register = () =>
     admitAndRegister({ app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks });
   let release = (): void => undefined;
-  if (limited) ({ release } = await spendHooks.admitting(register));
+  if (limited) ({ release } = await spendHooks.admitting({ provider: limited, until: started + duration }, register));
   else await register();
   return { effective, app, route, started, duration, limited, spendMonthSuffix, value, trace, release };
 }

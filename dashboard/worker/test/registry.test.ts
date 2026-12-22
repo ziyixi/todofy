@@ -38,6 +38,7 @@ function contractSignals(): Record<string, string[]> {
     return [...line.replace(/\([^)]*\)/g, '').matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1] as string);
   };
   const every = row('every app');
+  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Todofy');
   return {
     'mail-hero': [...every, ...row('Mail Hero')],
     todofy: [...every, ...row('Todofy')],
@@ -49,6 +50,12 @@ function contractSignals(): Record<string, string[]> {
     storage: [...every, ...row('Storage')],
     // The console has no maintenance switch: only its own row.
     'newsletter-console': row('Newsletter console'),
+    // The rest raise no maintenance_mode, or name it in their own row.
+    tasks: [...row('Tasks'), ...copies],
+    links: [...row('links'), ...copies],
+    mailsort: [...row('mailsort'), ...copies],
+    recall: row('recall'),
+    'personal-mcp': [...row('Personal MCP'), ...copies],
   };
 }
 
@@ -88,6 +95,7 @@ describe('the registry', () => {
     expect(known['mail-hero']).toContain('endpoint_blocked');
     expect(known.todofy).toContain('gemini_budget_80');
     expect(known.watch).toContain('notify_unsettled');
+    expect(known.recall).toContain('archive_behind');
     expect(validateRegistry(REGISTRY, { knownSignals: known })).toEqual([]);
   });
 

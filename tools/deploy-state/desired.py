@@ -43,6 +43,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import releases
 import state
@@ -424,20 +425,20 @@ def read_previous(api: Reader, repository: str) -> dict | None:
 
 
 def registry_manifest(
-    name: str, tag: str, opener: Callable[..., object] = urllib.request.urlopen
+    name: str, tag: str, opener: Callable[..., Any] = urllib.request.urlopen
 ) -> tuple[str, dict[str, object]]:
     """The manifest the registry serves for `<name>:<tag>` and its digest (the body's SHA-256, which must be the one the
     registry names), read with an anonymous pull token (the packages are public). DEPLOY_IMAGE_MISSING when the tag
     does not exist, DEPLOY_IMAGE_UNREADABLE for any other failure."""
     try:
         token_url = f"https://{REGISTRY}/token?service={REGISTRY}&scope=repository:{name}:pull"
-        with opener(token_url, timeout=REGISTRY_SECONDS) as answer:  # type: ignore[attr-defined]
+        with opener(token_url, timeout=REGISTRY_SECONDS) as answer:
             token = json.load(answer)["token"]
         request = urllib.request.Request(
             f"https://{REGISTRY}/v2/{name}/manifests/{tag}",
             headers={"Authorization": f"Bearer {token}", "Accept": MANIFESTS},
         )
-        with opener(request, timeout=REGISTRY_SECONDS) as answer:  # type: ignore[attr-defined]
+        with opener(request, timeout=REGISTRY_SECONDS) as answer:
             named = answer.headers.get("Docker-Content-Digest")
             body = answer.read(MAX_MANIFEST_BYTES + 1)
         manifest = json.loads(body)

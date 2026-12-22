@@ -69,6 +69,8 @@ async function signingKey(env: Env): Promise<CryptoKey> {
   // salt and info are fixed so existing preview tokens and action signatures stay valid.
   // Keep only the current key. Validate before a cache hit, replace on rotation,
   // and let a failed derivation retry without evicting a newer key's promise.
+  // Requests may share this promise: Web Crypto derives in memory, so it settles before the request that made it can
+  // end. One that waits for I/O would never settle for the others once that request ended.
   const value = env.CREDENTIAL_KEY ?? '';
   if (!/^[0-9a-f]{64}$/i.test(value)) throw new Error('credential_key_not_configured');
   const normalized = value.toLowerCase();

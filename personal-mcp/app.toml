@@ -26,7 +26,7 @@ icon = "server"
 accent = "slate"
 access = true
 app_only_signals = ["backup_stale", "backup_failed", "backup_verify_failed", "maintenance_mode", "second_copy_failed", "second_copy_stale", "second_copy_missing",
-  "restore_drill_failed", "restore_drill_stale"]
+  "restore_drill_failed", "restore_drill_stale", "delivery_failed", "source_unavailable", "subscription_rejected"]
 order = 4
 worker = "personal-mcp"
 position = 31
