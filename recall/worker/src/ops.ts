@@ -1,15 +1,9 @@
 /**
- * The named WorkerEntrypoint "Ops" (contracts/ops-v1, ../../docs/design.md §9): status() for the dashboard "home",
- * reached only through its service binding (no public route). It forwards to RecallState, which writes the answer with
- * the wire codec (ops-status.ts). recall has no guard: setGuard always rejects with `invalid_input`, as Fleet's does.
- * With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1; wire JSON in and
- * out): runOp and getOpRun, read strictly here before RecallState is reached and answered by its run ledger
- * (ops-catalog.ts), which runs archive_sync_now.
+ * Recall's declared `Ops` (contracts/ops-v1, @ziyixi/ops-kit/entrypoint), which the dashboard reaches through its
+ * service binding. RecallState answers the status (ops-status.ts, ../../docs/design.md §9) and keeps the operation runs
+ * (ops-catalog.ts). Recall has no guard.
  */
-import { WorkerEntrypoint } from 'cloudflare:workers';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { answerGetOpRun, answerRunOp, withSecretFingerprints } from '@ziyixi/ops-kit';
+import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { RECALL_OBJECT, type Env } from './env.ts';
 
 /**
@@ -29,30 +23,13 @@ export const VAULT_CREDENTIALS = {
 } as const;
 // END service-catalog vault-credentials
 
-export class Ops extends WorkerEntrypoint<Env> implements catalog.OpCatalogService {
-  private object() {
-    return this.env.RECALL.get(this.env.RECALL.idFromName(RECALL_OBJECT));
-  }
+const recall = (env: Env) => env.RECALL.get(env.RECALL.idFromName(RECALL_OBJECT));
 
-  async status(): Promise<wire.OpsStatus> {
-    try {
-      return await withSecretFingerprints(await this.object().opsStatus(), VAULT_CREDENTIALS, this.env);
-    } catch {
-      throw new Error('unavailable');
-    }
-  }
-
-  setGuard(): never {
-    throw new Error('invalid_input');
-  }
-
-  /** runOp(input): `invalid_input` for an input the contract refuses, `unavailable` when the object fails. */
-  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return answerRunOp(input, async () => await this.object().runOp(input));
-  }
-
-  /** getOpRun(runId): the object's ledger only; `not_found` for a run this app has none of. */
-  getOpRun(runId: string): Promise<catalog.OpRun> {
-    return answerGetOpRun(runId, async (id) => await this.object().getOpRun(id));
-  }
-}
+export const Ops = opsEntrypoint<Env>({
+  status: (env) => recall(env).opsStatus(),
+  credentials: VAULT_CREDENTIALS,
+  runs: {
+    runOp: (env, input) => recall(env).runOp(input),
+    getOpRun: (env, runId) => recall(env).getOpRun(runId),
+  },
+});

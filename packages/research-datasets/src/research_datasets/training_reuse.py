@@ -301,6 +301,7 @@ def compute_whole_bundle_fingerprint(
         "config_fingerprint": config_fingerprint,
         "price_shard_raw_bytes": int(price_shard_raw_bytes),
         "prospective_next_session": next_str,
+        **({"macro_decision_ns": clocks.decision_at(clocks.day(next_str)).value} if next_str else {}),
         "calendar": list(manifest.get("calendar") or ()),
         "universe_sha256": hashlib.sha256(_canonical_json(manifest.get("universe"))).hexdigest(),
         "price_row_masks_sha256": hashlib.sha256(_canonical_json(manifest.get("price_row_masks"))).hexdigest(),

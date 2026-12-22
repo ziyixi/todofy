@@ -823,6 +823,7 @@ def _compatible_stores(
         _preloaded_macro_store is not None
         and max_d is None
         and tuple(_preloaded_macro_store.sessions) == tuple(cal.days)
+        and getattr(_preloaded_macro_store, "next_session", None) == cal.next_session
         and str(getattr(_preloaded_macro_store, "time_policy", "")) == eff_policy
     )
     use_preloaded_fund = _preloaded_fund_store is not None and max_d is None
@@ -1255,7 +1256,11 @@ def materialize(
             "benchmark": bench_id or "",
             "deduplicate_issuers": bool(deduplicate_issuers),
             "include_news_events": bool(include_news_events),
-            **({"next_session": next_d.isoformat()} if next_d is not None else {}),
+            **(
+                {"next_session": next_d.isoformat(), "macro_decision_ns": clocks.decision_at(next_d).value}
+                if next_d is not None
+                else {}
+            ),
             **({"include_final_session": True} if include_final_session else {}),
             **({"sec_clock": sec_clock} if sec_clock != "acceptance" else {}),
             **({"anchors_sha256": _preloaded_anchors.order_sha256} if _preloaded_anchors is not None else {}),

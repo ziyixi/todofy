@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { parseRunId, parseRunOpInput } from '@ziyixi/ops-kit';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { parse } from 'smol-toml';
 import { describe, expect, it, vi } from 'vitest';
@@ -42,8 +43,6 @@ import {
   OPERATION_TABLE,
   OPERATIONS,
   OpRunStore,
-  parseRunId,
-  parseRunOpInput,
   pauseRefusal,
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
@@ -479,7 +478,7 @@ describe('the Ops entrypoint', () => {
     counters: {},
   };
   /** Ops over a stub of WatchState that answers `outcome` (or throws), recording what reached it. */
-  function ops(outcome: OpRunOutcome | Error): { entry: Ops; reached: unknown[] } {
+  function ops(outcome: OpRunOutcome | Error): { entry: InstanceType<typeof Ops>; reached: unknown[] } {
     const reached: unknown[] = [];
     const answer = (value: unknown) => {
       reached.push(value);
@@ -488,7 +487,7 @@ describe('the Ops entrypoint', () => {
     };
     const stub = { opsRunOp: answer, opsGetOpRun: answer };
     const env = { WATCH: { idFromName: () => 'id', get: () => stub } } as unknown as Env;
-    return { entry: new (Ops as unknown as new (ctx: unknown, env: Env) => Ops)({}, env), reached };
+    return { entry: new Ops({} as ExecutionContext, env), reached };
   }
 
   it("answers the object's run and rejects with its code", async () => {

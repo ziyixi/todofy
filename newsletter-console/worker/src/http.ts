@@ -9,12 +9,11 @@ import { withShellApps } from '@ziyixi/ui-shell/inject';
 import {
   ACCESS_TOKEN_COOKIE,
   ACCESS_TOKEN_HEADER,
-  createAccessVerifier,
+  createOwnerAppAuth,
   readCookie,
   STRICT_CSP,
   accessRelogin,
   withPrivateHeaders,
-  type AccessPolicy,
 } from '@ziyixi/edge-auth';
 import { NewsletterUiService } from '@ziyixi/proto/newsletter/ui/v1/newsletter_ui_service_pb';
 import { HttpTranscoder, type PreEncoded } from '@ziyixi/proto/http-transcoder';
@@ -30,23 +29,21 @@ interface OwnerContext {
   /** How the forwarded read ended, for the log line. */
   outcome: UpstreamOutcome | null;
 }
-const verifier = createAccessVerifier();
+/** The owner checks (edge-auth's owner-app preset), with one verifier per isolate: the one owner identity Home's map gives. */
+const owner = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null);
 /** Hashed build output under /assets/ never changes, so the browser may keep it; everything else is no-store. */
 const IMMUTABLE = 'private, max-age=31536000, immutable';
-/**
- * Where edge-auth reads the login from. ownerAssertion() reads it by the same rule, so the token forwarded is the one
- * that was verified.
- */
-const TOKEN_SOURCE: AccessPolicy['tokenSource'] = { emptyHeader: 'use-cookie', cookie: 'last' };
 function error(code: Code, reason: string): RpcError {
   return new RpcError(code, reason, 'Newsletter console request failed.');
 }
 
-/** The assertion edge-auth verifies under TOKEN_SOURCE: the header unless it is empty, else the last Access cookie. */
+/**
+ * The assertion the owner-app preset verifies (its token source): the header unless it is empty, else the last Access
+ * cookie, so the token forwarded is the one that was verified.
+ */
 export function ownerAssertion(request: Request): string | null {
   const header = request.headers.get(ACCESS_TOKEN_HEADER);
-  const token =
-    header !== null && header !== '' ? header : readCookie(request, ACCESS_TOKEN_COOKIE, TOKEN_SOURCE.cookie);
+  const token = header !== null && header !== '' ? header : readCookie(request, ACCESS_TOKEN_COOKIE, 'last');
   return token === null || token === '' ? null : token;
 }
 
@@ -89,37 +86,8 @@ const api = new HttpTranscoder<typeof NewsletterUiService.method, OwnerContext>(
   },
 );
 
-/** The owner's Access policy: the one owner identity (and its aliases) Home's map gives the console. */
-function ownerPolicy(env: Env): AccessPolicy {
-  return {
-    issuer: env.ACCESS_ISSUER,
-    audience: env.ACCESS_AUDIENCE,
-    owner: env.ACCESS_OWNER,
-    aliases: env.ACCESS_OWNER_ALIASES,
-    emailMatch: 'case-insensitive',
-    nbfLeewaySeconds: 60,
-    tokenSource: TOKEN_SOURCE,
-    devBypass: {
-      enabled: env.DEV_AUTH_BYPASS === 'true',
-      hosts: 'loopback-http',
-      principal: env.ACCESS_OWNER ?? '',
-      whenNotLocal: 'refuse',
-    },
-  };
-}
-
-/** A request from nowhere, without a login: the verifier answers it from the policy alone, with no network. */
-const NO_LOGIN = 'https://newsletter-console.invalid/';
-
-/**
- * Whether an owner request can be verified at all (Ops reads it, ops.ts): the verifier answers a request without a
- * login `missing_token` only when the policy is complete. An incomplete one is `not_configured`, and a dev bypass
- * outside loopback `dev_bypass_refused`; either turns every owner request into UNAVAILABLE.
- */
-export async function ownerAuthConfigured(env: Env): Promise<boolean> {
-  const result = await verifier.verify(new Request(NO_LOGIN), ownerPolicy(env));
-  return !result.ok && result.failure === 'missing_token';
-}
+/** Whether an owner request can be verified at all (Ops reads it, ops.ts). */
+export const ownerAuthConfigured: (env: Env) => Promise<boolean> = owner.configured;
 
 function localRequest(request: Request, env: Env, url: URL): boolean {
   return (
@@ -161,7 +129,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   }
   const started = Date.now();
   const id = crypto.randomUUID();
-  const auth = await verifier.verify(request, ownerPolicy(env));
+  const auth = await owner.authenticate(request, env);
   if (!auth.ok) {
     // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
     const relogin = accessRelogin(request, auth, id);

@@ -1,12 +1,6 @@
 /** Owner Access and machine Bearer checks run before model request bodies are read. */
 import { withShellApps } from '@ziyixi/ui-shell/inject';
-import {
-  accessRelogin,
-  createAccessVerifier,
-  verifyCsrf,
-  withPrivateHeaders,
-  constantTimeEqual,
-} from '@ziyixi/edge-auth';
+import { accessRelogin, createOwnerAppAuth, withPrivateHeaders, constantTimeEqual } from '@ziyixi/edge-auth';
 import { statusBody } from '@ziyixi/proto/rpc-status';
 import { withCallerNames } from './caller-names.ts';
 import { Code, RpcError } from './errors.ts';
@@ -14,7 +8,8 @@ import { handlePrivateInference } from './engine.ts';
 import { privateCaller } from './catalog.ts';
 import type { Env } from './types.ts';
 
-const verifier = createAccessVerifier();
+/** The owner checks (edge-auth's owner-app preset), with one verifier per isolate. */
+const ownerAuth = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null);
 const machinePath =
   /^\/api\/model\/v1\/(models|generations:generate|embeddings:embed|conversations|conversations\/[0-9a-f-]+:(?:close|awaitTurn)|batches|batches\/[0-9a-f-]+(?::cancel)?)$/;
 export function errorResponse(error: RpcError): Response {
@@ -63,22 +58,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       throw new RpcError(Code.UNAUTHENTICATED, 'MODEL_AUTH', 'Invalid model client token.');
     return forward(request, env, 'newsletter');
   }
-  const auth = await verifier.verify(request, {
-    issuer: env.ACCESS_ISSUER,
-    audience: env.ACCESS_AUDIENCE,
-    owner: env.ACCESS_OWNER,
-    aliases: env.ACCESS_OWNER_ALIASES,
-    emailMatch: 'case-insensitive',
-    nbfLeewaySeconds: 60,
-    tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
-    jwks: { ttlMs: 600000, refreshCooldownMs: 60000 },
-    devBypass: {
-      enabled: env.DEV_AUTH_BYPASS === 'true',
-      hosts: 'loopback-http',
-      principal: env.ACCESS_OWNER ?? 'owner',
-      whenNotLocal: 'refuse',
-    },
-  });
+  const auth = await ownerAuth.authenticate(request, env);
   if (!auth.ok) {
     // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
     const relogin = accessRelogin(request, auth);
@@ -90,12 +70,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
     );
   }
   if (url.pathname.startsWith('/api/model/v1/')) {
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
-      const origins = [`https://${env.PUBLIC_HOST}`];
-      if (auth.bypassed) origins.push(url.origin);
-      if (!(await verifyCsrf(request, { allowedOrigins: origins })).ok)
-        throw new RpcError(Code.PERMISSION_DENIED, 'CSRF_FAILED', 'Refresh the page and retry.');
-    }
+    const reads = ['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+    if (!reads && (await ownerAuth.checkCsrf(request, env, auth.bypassed)) !== 'ok')
+      throw new RpcError(Code.PERMISSION_DENIED, 'CSRF_FAILED', 'Refresh the page and retry.');
     return forward(request, env, 'console', true);
   }
   if (url.pathname.startsWith('/api/')) return new Response(null, { status: 404 });

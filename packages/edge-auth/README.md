@@ -21,6 +21,19 @@ if (!result.ok) return accessRelogin(request, result, requestId) ?? appRefusal(r
 const mutation = await verifyCsrf(request, { allowedOrigins: ['https://app.example.com'] });
 ```
 
+An app whose only visitor is the owner does not write a policy. It takes the owner-app preset (SPEC §5.4) and keeps only
+its own answers to a refusal:
+
+```ts
+import { createOwnerAppAuth } from '@ziyixi/edge-auth';
+
+const owner = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null); // module scope
+const login = await owner.authenticate(request, env); // {ok, owner, bypassed} or {ok: false, failure, detail?}
+if (!login.ok) return accessRelogin(request, login, requestId) ?? appRefusal(login);
+await owner.checkCsrf(request, env, login.bypassed); // before a mutation body: 'ok' or 'failed'
+await owner.configured(env); // for the Ops status: can the settings verify an owner at all?
+```
+
 The package never reads `env`, never logs and never builds an error body. It returns a typed failure
 (with `detail`, the check that refused a token, for the app's log line), and each app maps it to its own status,
 code and message. The one response it builds is the page-load re-login (SPEC §5.6): a body-less redirect back

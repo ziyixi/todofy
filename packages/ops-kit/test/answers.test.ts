@@ -2,14 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   answerGetOpRun,
-  answerOutcome,
   answerRunOp,
   InvalidInput,
   LedgerFull,
   readOutcome,
   runOutcome,
   type OpRun,
-  type OpRunOutcome,
 } from '../src/index.ts';
 import { input } from './helpers.ts';
 
@@ -96,38 +94,5 @@ describe('runOutcome and readOutcome (the object answering an OpRunOutcome)', ()
     expect(readOutcome('op-2026-11-28-0000a004', ledger)).toEqual({ ok: RUN });
     expect(readOutcome('op-2026-11-28-0000a005', ledger)).toEqual({ error: 'not_found' });
     expect(asked).toEqual(['op-2026-11-28-0000a004', 'op-2026-11-28-0000a005']);
-  });
-});
-
-describe('answerOutcome (the entrypoint over such an object)', () => {
-  const parsed = () => undefined;
-
-  it("answers the object's run and rejects with its outcome's code", async () => {
-    expect(await answerOutcome(parsed, () => Promise.resolve({ ok: RUN }))).toBe(RUN);
-    for (const code of ['invalid_input', 'unavailable', 'not_found'] as const) {
-      const outcome: OpRunOutcome = { error: code };
-      expect(await rejection(answerOutcome(parsed, () => Promise.resolve(outcome)))).toBe(code);
-    }
-  });
-
-  it('rejects a refused input with invalid_input and any other failure to read it with unavailable', async () => {
-    let calls = 0;
-    const object = () => {
-      calls += 1;
-      return Promise.resolve({ ok: RUN });
-    };
-    const refused = () => {
-      throw new InvalidInput();
-    };
-    const broken = () => {
-      throw new TypeError('synthetic');
-    };
-    expect(await rejection(answerOutcome(refused, object))).toBe('invalid_input');
-    expect(await rejection(answerOutcome(broken, object))).toBe('unavailable');
-    expect(calls).toBe(0);
-  });
-
-  it('reports an object that fails (reset, bug) as unavailable, never its message', async () => {
-    expect(await rejection(answerOutcome(parsed, () => Promise.reject(new Error('not_found'))))).toBe('unavailable');
   });
 });
