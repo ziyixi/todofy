@@ -22,11 +22,11 @@
     },
     "fleet": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50872785899",
-      "source": "c30f705270863e699c45f6486bd57510df62864d",
-      "verified_at": "2026-12-21T18:47:20Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50934273343",
+      "source": "c4af4fc4477bf149cb32964e5ec36e3dfaf91966",
+      "verified_at": "2026-12-22T00:34:49Z",
       "versions": {
-        "fleet": "64f31ac7-d0d7-4b9f-8613-50edb56d9476"
+        "fleet": "6ee0d166-cec9-40cd-9bb5-6122ede2f226"
       }
     },
     "kv-store": {
