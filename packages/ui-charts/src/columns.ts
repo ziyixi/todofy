@@ -1,8 +1,12 @@
-/** Columns over days or hours, stacked by series, with an optional limit line. A column opens its day. */
+/**
+ * Columns over days or hours, stacked by series, with an optional limit line. A column opens its day. What goes away can
+ * hang under the same zero line, and a cursor can be dragged over the columns.
+ */
 import { max, sum } from 'd3-array';
 import { scaleBand, scaleLinear, type ScaleBand } from 'd3-scale';
 import { count, footLabel, LABEL_ROW, PLOT_TOP, valueLines } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
+import { drawCursor, type Cursor } from './cursor.ts';
 import { draw, ink, seriesColour, textWidth, type Colour } from './svg.ts';
 import type { Tip } from './tip.ts';
 
@@ -11,6 +15,8 @@ export interface ColumnSeries {
   /** One value per column; null where nothing was recorded. */
   readonly values: readonly (number | null)[];
   readonly colour?: Colour;
+  /** Hangs under the zero line: what ended, left or was sold beside what began. */
+  readonly down?: boolean;
 }
 
 export interface ColumnsOptions {
@@ -32,16 +38,19 @@ export interface ColumnsOptions {
   readonly pick?: (index: number) => void;
   /** Extra words for one column's tip (what happened that day). */
   readonly note?: (index: number) => string | undefined;
+  /** A line dragged from column to column. The columns are then read through it and open nothing themselves. */
+  readonly cursor?: Cursor;
 }
 
 const WIDEST = 24;
 const ROUND = 3;
 const SEAM = 1.5;
 
-/** A bar whose top corners are round. */
-function cap(x: number, y: number, width: number, height: number): string {
-  const r = Math.min(ROUND, height, width / 2);
-  return `M${x},${y + height}V${y + r}Q${x},${y} ${x + r},${y}H${x + width - r}Q${x + width},${y} ${x + width},${y + r}V${y + height}Z`;
+/** A bar from `from` to `to`, above or below it, whose far corners are round. */
+function cap(x: number, width: number, from: number, to: number): string {
+  const r = Math.min(ROUND, Math.abs(from - to), width / 2) * Math.sign(from - to);
+  const [round, right] = [Math.abs(r), x + width];
+  return `M${x},${from}V${to + r}Q${x},${to} ${x + round},${to}H${right - round}Q${right},${to} ${right},${to + r}V${from}Z`;
 }
 
 function columnTip(options: ColumnsOptions, index: number): Tip {
@@ -56,7 +65,8 @@ function columnTip(options: ColumnsOptions, index: number): Tip {
   const note = recorded.length === 0 ? '没有记录' : options.note?.(index);
   return {
     title: options.at[index] ?? '',
-    rows: rows.length > 1 ? [...rows, total] : rows,
+    // What began and what ended have no sum.
+    rows: rows.length > 1 && !series.some((each) => each.down) ? [...rows, total] : rows,
     ...(note === undefined ? {} : { note }),
   };
 }
@@ -68,19 +78,21 @@ interface Plot {
   readonly bottom: number;
 }
 
-function stack(group: SVGElement, options: ColumnsOptions, index: number, { x, y, bottom }: Plot): void {
+/** One column's parts, away from the zero line: up, or down for the series that hang under it. */
+function stack(group: SVGElement, options: ColumnsOptions, index: number, { x, y }: Plot, down: boolean): void {
   const width = Math.min(WIDEST, x.bandwidth());
   const left = (x(index) ?? 0) + (x.bandwidth() - width) / 2;
+  const side = down ? -1 : 1;
   const parts = options.series
-    .map((each, place) => ({ value: each.values[index] ?? 0, colour: each.colour ?? seriesColour(place) }))
-    .filter((part) => part.value > 0);
+    .map((each, place) => ({ ...each, value: each.values[index] ?? 0, colour: each.colour ?? seriesColour(place) }))
+    .filter((part) => part.value > 0 && (part.down ?? false) === down);
   let base = 0;
   parts.forEach((part, place) => {
-    const from = place === 0 ? bottom : y(base) - SEAM;
+    const from = place === 0 ? y(0) : y(base * side) - SEAM * side;
     base += part.value;
-    const to = Math.min(y(base), from - 1);
+    const to = down ? Math.max(y(-base), from + 1) : Math.min(y(base), from - 1);
     const shape =
-      place === parts.length - 1 ? cap(left, to, width, from - to) : `M${left},${from}V${to}H${left + width}V${from}Z`;
+      place === parts.length - 1 ? cap(left, width, from, to) : `M${left},${from}V${to}H${left + width}V${from}Z`;
     draw(group, 'path', { d: shape, fill: ink(part.colour) });
   });
 }
@@ -100,51 +112,78 @@ function footLabels(svg: SVGElement, options: ColumnsOptions, { x }: Plot, basel
   });
 }
 
+/** The scale, its zero line where the hanging series start, and the marks on it. */
+function scale(options: ColumnsOptions, top: number, bottom: number) {
+  const { at, series, axis = true, reference } = options;
+  const totals = (down: boolean) =>
+    at.map((_, index) => sum(series, (each) => ((each.down ?? false) === down ? (each.values[index] ?? 0) : 0)));
+  const [up, below] = [totals(false), totals(true)];
+  const reach = options.max ?? Math.max(max(up) ?? 0, reference?.value ?? 0);
+  const depth = max(below) ?? 0;
+  const above = scaleLinear([0, reach || (depth === 0 ? 1 : 0)], [0, 1]);
+  if (options.max === undefined && axis) above.nice(3);
+  // Only what stands is rounded up: a few that ended do not get a whole step of empty room.
+  const y = scaleLinear([-depth, above.domain()[1] ?? reach], [bottom, top]);
+  const whole = [...up, ...below].every(Number.isInteger);
+  return { y, ticks: axis ? y.ticks(3).filter((tick) => !whole || Number.isInteger(tick)) : [] };
+}
+
+/** One column with what lights up behind it while it is hovered. */
+function column(svg: SVGElement, frame: Frame, options: ColumnsOptions, index: number, plot: Plot): void {
+  const { series, selected, pick } = options;
+  const { x, y, top, bottom } = plot;
+  const group = draw(svg, 'g', { class: 'pc-chart-column' });
+  if (selected !== undefined && selected !== index) group.dataset.dim = '';
+  const step = x.step();
+  draw(group, 'rect', {
+    class: 'pc-chart-hit',
+    x: (x(index) ?? 0) - (step - x.bandwidth()) / 2,
+    y: top,
+    width: step,
+    height: bottom - top,
+  });
+  stack(group, options, index, plot, false);
+  stack(group, options, index, plot, true);
+  if (series.every((each) => each.values[index] == null)) {
+    const centre = (x(index) ?? 0) + x.bandwidth() / 2;
+    draw(group, 'line', { x1: centre - 2, x2: centre + 2, y1: y(0) - 1, y2: y(0) - 1, class: 'pc-chart-gap' });
+  }
+  if (options.cursor !== undefined) return;
+  frame.marks.add(group, {
+    tip: columnTip(options, index),
+    ...(pick === undefined ? {} : { pick: () => pick(index) }),
+  });
+}
+
 function paint(options: ColumnsOptions, frame: Frame): void {
-  const { at, series, height = 160, format = count, axis = true, reference, pick, selected } = options;
-  const totals = at.map((_, index) => sum(series, (each) => each.values[index] ?? 0));
+  const { at, height = 160, format = count, axis = true, reference } = options;
   const top = axis ? PLOT_TOP : 2;
   const bottom = height - (axis ? LABEL_ROW : 0);
-  const reach = options.max ?? Math.max(max(totals) ?? 0, reference?.value ?? 0);
-  const y = scaleLinear([0, reach || 1], [bottom, top]);
-  if (options.max === undefined && axis) y.nice(3);
-  const whole = totals.every(Number.isInteger);
-  const ticks = axis ? y.ticks(3).filter((tick) => !whole || Number.isInteger(tick)) : [];
-  const left = axis ? Math.max(24, ...ticks.map((tick) => textWidth(format(tick), 11) + 8)) : 0;
+  const { y, ticks } = scale(options, top, bottom);
+  // Under the zero line a value is counted too, without a sign.
+  const written = (value: number) => format(Math.abs(value));
+  const left = axis ? Math.max(24, ...ticks.map((tick) => textWidth(written(tick), 11) + 8)) : 0;
   const x = scaleBand(
     at.map((_, index) => index),
     [left, frame.width],
   ).paddingInner(0.3);
   const plot: Plot = { x, y, top, bottom };
   const svg = frame.svg(height);
-  if (axis) valueLines(svg, { ticks, y, left, right: frame.width, format });
-  at.forEach((_, index) => {
-    const group = draw(svg, 'g', { class: 'pc-chart-column' });
-    if (selected !== undefined && selected !== index) group.dataset.dim = '';
-    const step = x.step();
-    draw(group, 'rect', {
-      class: 'pc-chart-hit',
-      x: (x(index) ?? 0) - (step - x.bandwidth()) / 2,
-      y: top,
-      width: step,
-      height: bottom - top,
-    });
-    stack(group, options, index, plot);
-    if (series.every((each) => each.values[index] == null)) {
-      const centre = (x(index) ?? 0) + x.bandwidth() / 2;
-      draw(group, 'line', { x1: centre - 2, x2: centre + 2, y1: bottom - 1, y2: bottom - 1, class: 'pc-chart-gap' });
-    }
-    frame.marks.add(group, {
-      tip: columnTip(options, index),
-      ...(pick === undefined ? {} : { pick: () => pick(index) }),
-    });
-  });
+  if (axis) valueLines(svg, { ticks, y, left, right: frame.width, format: written });
+  at.forEach((_, index) => column(svg, frame, options, index, plot));
   if (reference !== undefined) {
     const line = y(reference.value);
     draw(svg, 'line', { x1: left, x2: frame.width, y1: line, y2: line, class: 'pc-chart-reference' });
     draw(svg, 'text', { x: frame.width, y: line - 5, 'text-anchor': 'end', class: 'pc-chart-over' }, reference.name);
   }
   if (axis) footLabels(svg, options, plot, height - 4);
+  if (options.cursor === undefined || at.length === 0) return;
+  drawCursor(svg, frame, options.cursor, {
+    ...{ count: at.length, left, right: frame.width, top, bottom },
+    middle: (index) => (x(index) ?? 0) + x.bandwidth() / 2,
+    nearest: (place) => Math.max(0, Math.min(at.length - 1, Math.floor((place - left) / x.step()))),
+    tip: (index) => columnTip(options, index),
+  });
 }
 
 export function columns(options: ColumnsOptions): Drawing {

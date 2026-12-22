@@ -20,6 +20,7 @@ _SOURCES = [
     ":axis.ts",
     ":chart.ts",
     ":columns.ts",
+    ":cursor.ts",
     ":flow.ts",
     ":grid.ts",
     ":index.ts",

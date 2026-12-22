@@ -20,7 +20,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 
 | Drawing    | For                                                               |
 | ---------- | ----------------------------------------------------------------- |
-| `columns`  | amounts by day or hour, stacked by series, with a dashed limit    |
+| `columns`  | amounts by day or hour, stacked, up or down, with a dashed limit  |
 | `timeline` | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom |
 | `flow`     | where an amount went, column to column (a Sankey diagram)         |
 | `systemMap` | the parts of a system, how each stands now, and what flows between them |
@@ -38,6 +38,8 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
   A detail opens in one window (`Detail`, `openDetail`) with its own chart first; picking inside changes that window.
 - **One tab stop per chart.** The arrow keys walk its marks by row and column, Enter opens, Escape hides the tip. A
   line reads point by point as a slider.
+- **A cursor follows the hand.** `columns({ cursor })` draws a line that a pointer, a finger or the arrow keys drag from
+  column to column. `onMove` runs for every column on the way, so the page can change while it is dragged.
 - **Colour.** A series takes the slots of `SERIES_ORDER` (seven, checked for colour-blind readers in both schemes); an
   eighth part goes into 其他. Status colours (`ok`, `warn`, `danger`) never stand for a series, and a state also differs
   in shape and in words.
