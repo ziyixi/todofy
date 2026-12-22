@@ -18,6 +18,7 @@ replacements:
     targets:
       - select:
           kind: Deployment
+          name: codex-gateway
         fieldPaths:
           - "spec.template.spec.containers.*.image"
   - source:
@@ -27,5 +28,6 @@ replacements:
     targets:
       - select:
           kind: Deployment
+          name: codex-gateway
         fieldPaths:
           - "spec.template.spec.containers.[name=codex-gateway].env.[name=CODEX_GATEWAY_RELEASE_REQUEST_ID].value"

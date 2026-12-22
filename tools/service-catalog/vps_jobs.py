@@ -19,11 +19,10 @@ from ci_jobs import plan_key
 
 # Services whose Deploy job is written by hand: why.
 HAND_KEPT = {
-    "newsletter": "its manifests are still written by hand",
     "platform": "it waits for the cluster operations of the private publisher",
 }
-# How long a release may take beside the time the old process has to finish: publishing it, the start of the new one
-# with a restore, and Flux's own tries.
+# How long a release may take beside the time the old process has to finish and the new one to start: publishing it, a
+# restore, and Flux's own tries.
 RELEASE_MINUTES = 25
 SHORTEST_MINUTES = 40
 
@@ -126,7 +125,8 @@ def _deploy_job(catalog: Catalog, app: str) -> str:
         ),
     ]
     condition = "${{ " + "\n      && ".join(conditions) + " }}"
-    minutes = max(SHORTEST_MINUTES, RELEASE_MINUTES + math.ceil(declared["stop_seconds"] / 60))
+    waits = math.ceil((declared["stop_seconds"] + declared.get("start_seconds", 0)) / 60)
+    minutes = max(SHORTEST_MINUTES, RELEASE_MINUTES + waits)
     return f"""  {app}-deploy:
     name: {app} deploy
     needs: [{needs}]

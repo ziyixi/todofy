@@ -60,6 +60,16 @@ class JobsTests(unittest.TestCase):
         self.assertEqual(jobs.looks({**GOOD, "schedule": "5,35 * * * *"}), "5,35 * * * *")
         self.assertEqual(jobs.looks({**GOOD, "schedule": "40 5,17 * * *"}), "40 * * * *")
 
+    def test_the_work_of_a_day_is_looked_at_only_on_that_day(self):
+        mail = {**GOOD, "schedule": "0 6 * * *", "time_zone": "America/Los_Angeles", "once_per": "day"}
+        self.assertEqual(jobs.looks({**mail, "give_up_hours": 15}), "0 6-20 * * *")
+        self.assertEqual((jobs.look_zone(mail), jobs.look_zone(GOOD)), ("America/Los_Angeles", "Etc/UTC"))
+        self.refused("once_per", once_per="week")
+        self.refused("once_per", once_per="day", give_up_hours=14)
+        self.refused("once_per", once_per="day", schedule="0 6,7 * * *")
+        with self.assertRaisesRegex(ValueError, "once_per"):
+            jobs.go_source([mail], "demo", "jobs")
+
     def test_the_go_package_asks_for_a_method_for_every_job(self):
         source = jobs.go_source([{**GOOD, "exclusive": "copies"}, {**GOOD, "id": "demo-2-day"}], "demo", "jobs")
         self.assertIn('{ID: "demo-backup", Schedule: "35 11 * * *", TimeZone: "Etc/UTC", CatchUp: "latest"', source)

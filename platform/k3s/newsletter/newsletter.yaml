@@ -1,0 +1,320 @@
+# Generated from newsletter/app.toml by tools/service-catalog/catalog.py; do not edit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: newsletter
+  labels:
+    fleet.ziyixi.science/workload: newsletter
+    app.kubernetes.io/part-of: newsletter
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: newsletter
+  template:
+    metadata:
+      labels:
+        app: newsletter
+        fleet.ziyixi.science/workload: newsletter
+    spec:
+      terminationGracePeriodSeconds: 1800
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        supplementalGroupsPolicy: Strict
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: newsletter
+          image: newsletter-release
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: newsletter-settings
+          env:
+            - name: NEWSLETTER_DATA_DIR
+              value: /var/lib/newsletter
+            - name: NEWSLETTER_CONTENT_CONFIG_DIR
+              value: /var/lib/newsletter-config
+            - name: TMPDIR
+              value: /tmp
+            - name: NEWSLETTER_BATCH
+              value: "false"
+            - name: NEWSLETTER_CONSOLE_PORT
+              value: "8081"
+            - name: NEWSLETTER_NOTES_ARCHIVE
+              value: todofy
+            - name: NEWSLETTER_NOTION
+              value: journal
+            - name: NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS
+              value: "7200"
+            - name: NEWSLETTER_RELEASE_REQUEST_ID
+              value: pending
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "3"
+              memory: "6Gi"
+          volumeMounts:
+            - name: newsletter-data
+              mountPath: /var/lib/newsletter
+            - name: newsletter-config
+              mountPath: /var/lib/newsletter-config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: console
+              containerPort: 8081
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - newsletter
+                  - admin
+                  - drain
+                  - stop
+                  - "--timeout"
+                  - "1680"
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+            failureThreshold: 5
+      volumes:
+        - name: newsletter-data
+          persistentVolumeClaim:
+            claimName: newsletter-data
+        - name: newsletter-config
+          persistentVolumeClaim:
+            claimName: newsletter-config
+        - name: tmp
+          emptyDir:
+            sizeLimit: "128Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: newsletter
+spec:
+  selector:
+    app: newsletter
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+    - name: console
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: newsletter-config-sync
+  labels:
+    fleet.ziyixi.science/workload: newsletter-config-sync
+    app.kubernetes.io/part-of: newsletter
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: newsletter-config-sync
+  template:
+    metadata:
+      labels:
+        app: newsletter-config-sync
+        fleet.ziyixi.science/workload: newsletter-config-sync
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        supplementalGroupsPolicy: Strict
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: initialize
+          image: newsletter-release
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - "-m"
+            - newsletter.config_sync
+          args:
+            - initialize
+          env:
+            - name: NEWSLETTER_CONTENT_CONFIG_DIR
+              value: /var/lib/newsletter-config
+            - name: TMPDIR
+              value: /tmp
+            - name: NEWSLETTER_CONFIG_REPOSITORY
+              value: ziyixi/todofy
+            - name: NEWSLETTER_CONFIG_POLL_SECONDS
+              value: "120"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: newsletter-config
+              mountPath: /var/lib/newsletter-config
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: config-sync
+          image: newsletter-release
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - "-m"
+            - newsletter.config_sync
+          args:
+            - run
+          env:
+            - name: NEWSLETTER_CONTENT_CONFIG_DIR
+              value: /var/lib/newsletter-config
+            - name: TMPDIR
+              value: /tmp
+            - name: NEWSLETTER_CONFIG_REPOSITORY
+              value: ziyixi/todofy
+            - name: NEWSLETTER_CONFIG_POLL_SECONDS
+              value: "120"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: newsletter-config
+              mountPath: /var/lib/newsletter-config
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: newsletter-config
+          persistentVolumeClaim:
+            claimName: newsletter-config
+        - name: tmp
+          emptyDir:
+            sizeLimit: "128Mi"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: newsletter-daily
+  labels:
+    fleet.ziyixi.science/workload: newsletter-daily
+    app.kubernetes.io/part-of: newsletter
+spec:
+  schedule: "0 6-20 * * *"
+  timeZone: America/Los_Angeles
+  suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 9180
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: newsletter-daily
+            fleet.ziyixi.science/workload: newsletter-daily
+        spec:
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            supplementalGroupsPolicy: Strict
+            seccompProfile:
+              type: RuntimeDefault
+          restartPolicy: Never
+          containers:
+            - name: daily
+              image: newsletter-release
+              imagePullPolicy: IfNotPresent
+              command:
+                - newsletter-trigger
+              args:
+                - "--send"
+                - "--timeout"
+                - "9000"
+              envFrom:
+                - secretRef:
+                    name: newsletter-trigger
+              env:
+                - name: TMPDIR
+                  value: /tmp
+                - name: NEWSLETTER_SERVICE_URL
+                  value: http://newsletter:8080
+                - name: NEWSLETTER_ALLOW_INTERNAL_HTTP
+                  value: "1"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              resources:
+                requests:
+                  cpu: "20m"
+                  memory: "64Mi"
+                limits:
+                  cpu: "250m"
+                  memory: "256Mi"
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: "128Mi"

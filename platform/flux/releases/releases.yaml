@@ -3,45 +3,6 @@
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
 metadata:
-  name: newsletter
-  namespace: flux-system
-spec:
-  interval: 1m
-  url: oci://ghcr.io/ziyixi/todofy-platform
-  ref:
-    tag: release-newsletter
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/ziyixi/todofy/\.github/workflows/deploy\.yml@refs/heads/main$
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: newsletter
-  namespace: flux-system
-  labels:
-    app.kubernetes.io/part-of: newsletter
-    fleet.ziyixi.science/workload: newsletter-delivery
-spec:
-  serviceAccountName: personal-cloud
-  sourceRef:
-    kind: OCIRepository
-    name: newsletter
-  path: ./
-  targetNamespace: personal-cloud
-  interval: 10m
-  retryInterval: 1m
-  # The engine finishes its running step before it stops, which takes up to 28 minutes (../../k3s/newsletter).
-  timeout: 40m
-  wait: true
-  prune: true
-  deletionPolicy: Orphan
----
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
   name: platform
   namespace: flux-system
 spec:
