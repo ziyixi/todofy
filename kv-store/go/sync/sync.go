@@ -705,7 +705,7 @@ func replaySubsequentDeltas(
 	return applied, nil
 }
 
-func stageBaseDatabase(dataDir, latestBase string, storage *gojobkit.StorageObjects) error {
+func stageBaseDatabase(targetDB, latestBase string, storage *gojobkit.StorageObjects) error {
 	baseRaw, err := storage.Read(latestBase, MaxManifestBytes)
 	if err != nil {
 		return err
@@ -714,46 +714,20 @@ func stageBaseDatabase(dataDir, latestBase string, storage *gojobkit.StorageObje
 	if err := json.Unmarshal(baseRaw, &baseDoc); err != nil || baseDoc.Format != KvManifestFormat || baseDoc.Kind != "base" {
 		return gojobkit.NewJobError("manifest_invalid")
 	}
-	_ = os.Remove(filepath.Join(dataDir, "kv.db-wal"))
-	_ = os.Remove(filepath.Join(dataDir, "kv.db-shm"))
-	tmpDB := filepath.Join(dataDir, ".tmp-restore.db")
-	defer func() { _ = os.Remove(tmpDB) }()
-	if err := restoreBaseFile(baseDoc, storage, tmpDB); err != nil {
-		return err
-	}
-	return os.Rename(tmpDB, filepath.Join(dataDir, "kv.db"))
+	return restoreBaseFile(baseDoc, storage, targetDB)
 }
 
-// RestoreFromStorage restores an empty dataDir (or overwrites when force=true) from Storage base + delta manifests.
-func RestoreFromStorage(dataDir string, storage *gojobkit.StorageObjects, force bool) (map[string]any, error) {
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+// buildRestoredDatabase writes the finished store (base, deltas, rebuilt index and backup metadata) to stagingDir/kv.db.
+func buildRestoredDatabase(
+	stagingDir string,
+	storage *gojobkit.StorageObjects,
+	manifestKeys []string,
+	latestBase string,
+) (map[string]any, error) {
+	if err := stageBaseDatabase(filepath.Join(stagingDir, "kv.db"), latestBase, storage); err != nil {
 		return nil, err
 	}
-	dbPath := filepath.Join(dataDir, "kv.db")
-	if !force {
-		if _, err := os.Stat(dbPath); err == nil {
-			return map[string]any{"status": "already_present", "db_path": dbPath}, nil
-		}
-	}
-	manifestKeys, err := storage.Keys("manifests/")
-	if err != nil {
-		return nil, err
-	}
-	sort.Strings(manifestKeys)
-	var bases []string
-	for _, k := range manifestKeys {
-		if baseManifestPattern.MatchString(k) {
-			bases = append(bases, k)
-		}
-	}
-	if len(bases) == 0 {
-		return map[string]any{"status": "empty_remote", "db_path": dbPath}, nil
-	}
-	latestBase := bases[len(bases)-1]
-	if err := stageBaseDatabase(dataDir, latestBase, storage); err != nil {
-		return nil, err
-	}
-	eng, err := engine.Open(dataDir, engine.Options{})
+	eng, err := engine.Open(stagingDir, engine.Options{})
 	if err != nil {
 		return nil, err
 	}
@@ -783,5 +757,64 @@ func RestoreFromStorage(dataDir string, storage *gojobkit.StorageObjects, force 
 		"deltas_applied": deltasApplied,
 		"dirty_seq":      restoredSeq,
 		"integrity":      integrity,
-	}, nil
+	}, eng.Close()
+}
+
+// moveRestoredDatabase puts the closed staging database in place as kv.db, the last step of a restore.
+func moveRestoredDatabase(stagingDir, dbPath string) error {
+	stagedDB := filepath.Join(stagingDir, "kv.db")
+	// Closing the last connection folds the WAL into the file; one left behind means that kv.db alone is not whole.
+	if _, err := os.Stat(stagedDB + "-wal"); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("restored kv.db still has a WAL")
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.Remove(dbPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return os.Rename(stagedDB, dbPath)
+}
+
+// RestoreFromStorage restores an empty dataDir (or overwrites when force=true) from Storage base + delta manifests.
+// kv.db appears only once the restore is complete, so an interrupted one starts over.
+func RestoreFromStorage(dataDir string, storage *gojobkit.StorageObjects, force bool) (map[string]any, error) {
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return nil, err
+	}
+	dbPath := filepath.Join(dataDir, "kv.db")
+	if !force {
+		if _, err := os.Stat(dbPath); err == nil {
+			return map[string]any{"status": "already_present", "db_path": dbPath}, nil
+		}
+	}
+	manifestKeys, err := storage.Keys("manifests/")
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(manifestKeys)
+	var bases []string
+	for _, k := range manifestKeys {
+		if baseManifestPattern.MatchString(k) {
+			bases = append(bases, k)
+		}
+	}
+	if len(bases) == 0 {
+		return map[string]any{"status": "empty_remote", "db_path": dbPath}, nil
+	}
+	stagingDir := filepath.Join(dataDir, ".tmp-restore")
+	if err := os.RemoveAll(stagingDir); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(stagingDir, 0o700); err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(stagingDir) }()
+	result, err := buildRestoredDatabase(stagingDir, storage, manifestKeys, bases[len(bases)-1])
+	if err != nil {
+		return nil, err
+	}
+	if err := moveRestoredDatabase(stagingDir, dbPath); err != nil {
+		return nil, err
+	}
+	return result, nil
 }

@@ -18,7 +18,8 @@ the refs and `git fsck`; a passed drill writes `drills/<year>/<time>.json`. Stor
 CODE_BACKUP_MODE=dry-run (every run but a scheduled or dispatched one on main) writes the same objects into a local
 folder and drills from there, with no Storage key. Logs carry counts and fixed codes only: never a ref name, a
 commit, a key or a URL. A repository that cannot be read keeps its previous entry in the manifest and fails the run
-once the manifest is written, so the other one is still backed up.
+once the manifest is written, so the other one is still backed up. So does one whose upload Storage refuses: each step
+sends what it queued before its entry is taken, so a manifest never names an object that was not stored.
 """
 
 from __future__ import annotations
@@ -474,6 +475,7 @@ def back_up_repository(
             store=context.store,
             full=context.full,
         )
+        context.store.flush()
         shutil.rmtree(path, ignore_errors=True)
     except JobError as error:
         context.problems.append(error.code)
@@ -484,9 +486,11 @@ def back_up_repository(
     releases = None
     if repository.api is not None:
         try:
-            entry["metadata"], releases = export_records(
+            metadata, exported = export_records(
                 context.store, repository, environ, now=context.now, prefix=context.prefix
             )
+            context.store.flush()
+            entry["metadata"], releases = metadata, exported
         except JobError as error:
             context.problems.append(error.code)
             entry["metadata"] = (previous or {}).get("metadata")
@@ -523,8 +527,9 @@ def back_up(
             if releases is not None:
                 try:
                     kept = [asset for asset in assets if asset["repository"] != repository.name]
-                    found, assets_uploaded = sync_assets(store, repository.name, releases, assets)
-                    assets = kept + found
+                    found, uploaded = sync_assets(store, repository.name, releases, assets)
+                    store.flush()
+                    assets, assets_uploaded = kept + found, uploaded
                 except JobError as error:
                     context.problems.append(error.code)
     if not entries:

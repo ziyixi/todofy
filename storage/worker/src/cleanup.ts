@@ -15,7 +15,9 @@
  *             `.storage-trash/<manifest id>/<key>` (a create-only Dropbox move: never autorenamed, never over an object).
  *             A move has no revision precondition, so what it moved is checked against the entry too. A root or entry
  *             that changed undoes the moves made so far (undoing) and fails the run.
- *   trashed   the batch waits GRACE_MS; until then `restore_trash` (T2, on Home only) moves it back (restoring).
+ *   trashed   the batch waits GRACE_MS; until then `restore_trash` (T2, on Home only) moves it back (restoring). That
+ *             switches the namespace's cleanup off, and no plan starts there until the owner switches it on (`paused`):
+ *             the next one would retire the same objects again.
  *   purging   after the grace period, while the namespace's cleanup is still switched on, each entry is deleted at
  *             exactly its trashed revision, and its bytes leave the namespace's quota total. Switched off, the purge
  *             pauses: the batch waits in the trash (a purging one goes back to trashed) until the owner switches it on.
@@ -70,6 +72,8 @@ const MANIFEST_ID = /^[a-z0-9][a-z0-9-]{7,63}$/;
 const CLEANUP_ON = 'SELECT namespace FROM namespaces WHERE cleanup = 1';
 /** A trashed batch a purge may take, as SQL on cleanup_batches. */
 const PURGEABLE = `phase = 'trashed' AND namespace IN (${CLEANUP_ON})`;
+/** A batch the owner moved back whose namespace's cleanup is still off, as SQL on cleanup_batches. */
+const RESTING = `restore_run <> '' AND namespace NOT IN (${CLEANUP_ON})`;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 export type Phase =
@@ -337,6 +341,15 @@ export class Cleanup {
     return next ?? Infinity;
   }
 
+  /** Whether `namespace` rests after a restore_trash: the owner has not switched its cleanup on again since. */
+  paused(namespace: string): boolean {
+    return (
+      this.storage.sql
+        .exec(`SELECT 1 FROM cleanup_batches WHERE namespace = ? AND ${RESTING} LIMIT 1`, namespace)
+        .toArray().length > 0
+    );
+  }
+
   /** A new batch for a run every refusal let through (state.ts); its first step reads the manifest at once. */
   start(namespace: string, manifestId: string, runId: string, now: number): void {
     this.storage.sql.exec(
@@ -344,7 +357,7 @@ export class Cleanup {
       now - ENTRY_RETENTION_MS,
     );
     this.storage.sql.exec(
-      "DELETE FROM cleanup_batches WHERE finished_at > 0 AND finished_at < ? AND phase IN ('purged', 'restored', 'failed')",
+      `DELETE FROM cleanup_batches WHERE finished_at > 0 AND finished_at < ? AND phase IN ('purged', 'restored', 'failed') AND NOT (${RESTING})`,
       now - BATCH_RETENTION_MS,
     );
     this.storage.sql.exec(
