@@ -18,6 +18,7 @@ copied_source_files(
         "backup.ts",
         "budget.ts",
         "catalog.ts",
+        "console-usage.ts",
         "engine.ts",
         "errors.ts",
         "executor.ts",
@@ -273,10 +274,23 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "console-usage",
+    srcs = [":console-usage.ts"],
+    deps = [
+        ":errors",
+        ":module_group_2",
+        ":store",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:protobuf",
+    ],
+)
+
+ts_source_library(
     name = "engine",
     srcs = [":engine.ts"],
     deps = [
         ":backup",
+        ":console-usage",
         ":errors",
         ":executor",
         ":generation",
@@ -344,6 +358,7 @@ js_library(
     name = "lib",
     deps = [
         ":backup",
+        ":console-usage",
         ":engine",
         ":errors",
         ":executor",

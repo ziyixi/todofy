@@ -50,6 +50,7 @@ copied_source_files(
         "runtime-left-calls.test.ts",
         "runtime-ops-catalog.test.ts",
         "runtime-spend.test.ts",
+        "runtime-usage.test.ts",
         "schema.test.ts",
         "settings.test.ts",
     ],
@@ -401,6 +402,23 @@ proto_vitest_test(
         "//model-router/worker/src:lib",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",
+        "//proto/ts:rpc-status",
+    ],
+)
+
+proto_vitest_test(
+    name = "runtime_usage_test",
+    config = "//model-router/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":runtime-usage.test.ts"],
+    deps = [
+        "//model-router/worker/src:lib",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf-wkt",
         "//proto/ts:rpc-status",
     ],
 )

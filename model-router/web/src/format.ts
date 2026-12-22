@@ -102,6 +102,30 @@ export function money(microusd: number): string {
   return `US$${(microusd / 1_000_000).toFixed(6)}`;
 }
 
+/** An amount on the overview: $62.0, $3.2, $0.04. */
+export function dollars(microusd: number): string {
+  const value = microusd / 1_000_000;
+  if (value === 0) return '$0';
+  if (value < 0.01) return '<$0.01';
+  return `$${value.toLocaleString('en-US', amountDigits(value))}`;
+}
+
+function amountDigits(value: number): Intl.NumberFormatOptions {
+  const digits = value >= 1000 ? 0 : value >= 1 ? 1 : 2;
+  return { minimumFractionDigits: digits, maximumFractionDigits: digits };
+}
+
+/** A call's time on the overview: 0.9 秒, 41 秒, 2.5 分. */
+export function seconds(ms: number): string {
+  if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)} 分`;
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} 秒`;
+}
+
+export function percent(share: number): string {
+  if (share > 0 && share < 0.001) return '<0.1%';
+  return `${(share * 100).toFixed(share > 0 && share < 0.1 ? 1 : 0)}%`;
+}
+
 export function cost(usage: Usage | undefined): string {
   if (usage?.billing_kind === 'platform_quota') return '平台配额';
   const subscription = usage?.billing_kind === 'subscription';

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
-import { estimate, totals, usagePoints } from './usage';
+import { addUp, DAY, daysToRead, monthFrom, OTHER, partsOf, seriesOf } from './usage';
+
 const bucket: UsageBucket = {
   time: '2026-10-26T00:00:00Z',
+  app: 'todofy',
   model: 'claude-opus-5-5',
   provider: 'anthropic',
   billing_kind: 'api',
@@ -15,97 +17,92 @@ const bucket: UsageBucket = {
   estimated_cost_microusd: 220,
   cost_available_count: 1,
 };
+const on = (day: string, changes: Partial<UsageBucket> = {}): UsageBucket => ({
+  ...bucket,
+  time: `${day}T00:00:00Z`,
+  ...changes,
+});
+const NOW = Date.parse('2026-10-26T12:00:00Z');
 
-describe('usage projections', () => {
-  it('keeps API and subscription equivalents separate without double-counting cached tokens', () => {
-    const result = totals([
-      bucket,
-      {
-        ...bucket,
-        model: 'gpt-6.1-sol',
-        provider: 'openai',
-        billing_kind: 'subscription',
-        estimated_cost_microusd: 500,
-      },
-    ]);
-    expect(result).toMatchObject({
-      requests: 2,
-      known: 2,
-      tokens: 240,
-      api: { value: 220 },
-      subscription: { value: 500 },
-    });
-  });
-  it('keeps known subtotals with unpriced request counts and preserves reported zero', () => {
+describe('adding up', () => {
+  it('keeps subscription value beside the API money', () => {
     expect(
-      estimate(
-        [bucket, { ...bucket, request_count: 2, estimated_cost_microusd: undefined, cost_available_count: 0 }],
-        'api',
-      ),
-    ).toEqual({ requests: 3, known: 1, missing: 2, value: 220 });
-    expect(estimate([{ ...bucket, estimated_cost_microusd: 0 }], 'api')).toEqual({
-      requests: 1,
-      known: 1,
-      missing: 0,
-      value: 0,
-    });
-    expect(estimate([], 'subscription')).toEqual({ requests: 0, known: 0, missing: 0 });
-  });
-  it('does not infer coverage from a legacy amount without the new count field', () => {
-    expect(estimate([{ ...bucket, cost_available_count: undefined }], 'api')).toEqual({
-      requests: 1,
-      known: 0,
-      missing: 1,
-    });
-  });
-  it('groups native models into UTC hours and leaves unknown consumption and cost as gaps', () => {
-    const points = usagePoints(
-      [
+      addUp([
         bucket,
-        {
-          ...bucket,
-          time: '2026-10-26T01:00:00Z',
-          usage_available_count: 0,
-          estimated_cost_microusd: undefined,
-          cost_available_count: 0,
-        },
-      ],
-      1,
-      '2026-10-26T02:15:00Z',
-    );
-    expect(points).toHaveLength(3);
-    expect(points[0]).toMatchObject({
-      time: '2026-10-26T00:00:00.000Z',
-      requests: 1,
-      input: 100,
-      output: 20,
-      apiCost: 220,
-    });
-    expect(points[1]).toMatchObject({ requests: 1, input: null, output: null, apiCost: null, apiUnpriced: 1 });
-    expect(points[2]).toMatchObject({ requests: 0, input: 0, output: 0, apiCost: 0 });
+        { ...bucket, provider: 'codex', billing_kind: 'subscription', request_count: 3, estimated_cost_microusd: 500 },
+      ]),
+    ).toMatchObject({ cost: 220, calls: 4, subscriptionCalls: 3, subscriptionValue: 500, input: 200, cached: 120 });
   });
-  it('graphs text tokens as complete beside embeddings, which report no tokens', () => {
-    const points = usagePoints(
-      [
-        bucket,
-        {
-          ...bucket,
-          model: '@cf/baai/bge-m3',
-          billing_kind: 'platform_quota',
-          input_tokens: 0,
-          output_tokens: 0,
-          usage_available_count: 0,
-        },
-      ],
-      1,
-      '2026-10-26T00:15:00Z',
-    );
-    expect(points[0]).toMatchObject({ requests: 2, input: 100, output: 20 });
+
+  it('counts successful calls without an estimate, not the failed ones', () => {
+    const unpriced = { ...bucket, request_count: 5, success_count: 3, failure_count: 2, cost_available_count: 1 };
+    expect(addUp([unpriced])).toMatchObject({ calls: 5, failures: 2, unpriced: 2 });
+    expect(addUp([{ ...bucket, success_count: 0, failure_count: 1 }])).toMatchObject({ unpriced: 0 });
   });
-  it('uses daily bins for longer ranges and refuses to graph incomplete token totals as complete', () => {
-    const points = usagePoints([{ ...bucket, request_count: 2, usage_available_count: 1 }], 7, '2026-10-26T12:30:00Z');
-    expect(points).toHaveLength(7);
-    expect(points[0]?.time).toBe('2026-10-20T00:00:00.000Z');
-    expect(points.at(-1)).toMatchObject({ requests: 2, input: null, output: null });
+
+  it('puts the smallest of more than seven parts together', () => {
+    const many = Array.from({ length: 9 }, (_, index) => ({
+      ...bucket,
+      app: `app-${String(index)}`,
+      estimated_cost_microusd: (index + 1) * 100,
+    }));
+    const parts = partsOf(many, 'app');
+    expect(parts.map((part) => part.id)).toEqual(['app-8', 'app-7', 'app-6', 'app-5', 'app-4', 'app-3', OTHER]);
+    expect(parts.at(-1)?.cost).toBe(600);
+  });
+});
+
+describe('series', () => {
+  const at = ['2026-10-24', '2026-10-25', '2026-10-26'].map((day) => Date.parse(`${day}T00:00:00Z`));
+
+  it('leaves a gap where nothing was recorded and a zero where only others spent', () => {
+    expect(
+      seriesOf([on('2026-10-24'), on('2026-10-26', { app: 'mailsort', estimated_cost_microusd: 900 })], {
+        at,
+        step: DAY,
+        split: 'app',
+      }),
+    ).toEqual([
+      { id: 'mailsort', values: [0, null, 900] },
+      { id: 'todofy', values: [220, null, 0] },
+    ]);
+  });
+
+  it('adds up what it is asked for', () => {
+    const subscription = on('2026-10-25', { billing_kind: 'subscription', request_count: 7 });
+    expect(seriesOf([subscription], { at, step: DAY, split: 'model' })).toEqual([]);
+    expect(seriesOf([subscription], { at, step: DAY, split: 'model', value: ({ calls }) => calls })).toEqual([
+      { id: 'claude-opus-5-5', values: [null, 7, null] },
+    ]);
+  });
+});
+
+describe('the month', () => {
+  it('reads four weeks at least and the whole month near its end', () => {
+    expect(daysToRead(Date.parse('2026-12-05T01:00:00Z'))).toBe(28);
+    expect(daysToRead(Date.parse('2026-12-31T23:00:00Z'))).toBe(31);
+  });
+
+  it('counts this UTC month only and looks ahead at the speed of the last seven complete days', () => {
+    const week = Array.from({ length: 7 }, (_, index) =>
+      on(`2026-10-${String(19 + index)}`, { estimated_cost_microusd: 700_000 }),
+    );
+    const month = monthFrom(
+      {
+        buckets: [on('2026-09-30', { estimated_cost_microusd: 9_000_000 }), ...week, on('2026-10-26')],
+        total_cap_microusd: 62_000_000,
+        caller_budgets: [
+          { key: 'todofy', cap_microusd: 5_000_000, estimated_cost_microusd: 1_000_000 },
+          { key: 'console', cap_microusd: 2_000_000 },
+        ],
+      },
+      NOW,
+    );
+    expect(month).toMatchObject({ daysInMonth: 31, daysLeft: 6, cap: 62_000_000, total: { cost: 4_900_220 } });
+    expect(month.days).toHaveLength(28);
+    // 5.5 days are left at 0.7 a day.
+    expect(month.forecast).toBeCloseTo(4_900_220 + 3_850_000);
+    expect(month.callers[0]?.forecast).toBeCloseTo(4_850_000);
+    expect(month.callers[1]).toEqual({ key: 'console', cap: 2_000_000 });
   });
 });

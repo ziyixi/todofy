@@ -11,6 +11,7 @@ import { Failure, Loading } from './components';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
 import '@ziyixi/ui-kit/kit.css';
+import '@ziyixi/ui-charts/charts.css';
 import './style.css';
 
 function currentRoute() {
@@ -24,12 +25,18 @@ function currentRoute() {
 export function App({ api = defaultApi }: { api?: RouterApi }) {
   const [route, setRoute] = useState(currentRoute);
   const [requestFilters, setRequestFilters] = useState(defaultFilters);
-  const [overviewFilters, setOverviewFilters] = useState(defaultFilters);
+  // From its first visit on, the playground stays on the page and is only hidden, so what was typed and the last answer
+  // are still there after a look at another tab.
+  const [playgroundOpened, setPlaygroundOpened] = useState(route.tab === 'playground');
   const [draft, setDraft] = useState<{ key: number; value: PlaygroundDraft }>({ key: 0, value: {} });
   const client = useQueryClient();
   const models = useQuery({ queryKey: ['router-models'], queryFn: () => api.listModels() });
   useEffect(() => {
-    const update = () => setRoute(currentRoute());
+    const update = () => {
+      const next = currentRoute();
+      setRoute(next);
+      if (next.tab === 'playground') setPlaygroundOpened(true);
+    };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
@@ -43,7 +50,6 @@ export function App({ api = defaultApi }: { api?: RouterApi }) {
   }
   function refresh() {
     if (route.tab === 'requests') setRequestFilters((current) => ({ ...current, toTime: new Date().toISOString() }));
-    if (route.tab === 'overview') setOverviewFilters((current) => ({ ...current, toTime: new Date().toISOString() }));
     void client.invalidateQueries({ queryKey: ['router-models'] });
     void client.invalidateQueries({ queryKey: ['router-usage'] });
     if (route.name) void client.invalidateQueries({ queryKey: ['router-request', route.name] });
@@ -69,15 +75,7 @@ export function App({ api = defaultApi }: { api?: RouterApi }) {
       <main id="main" tabIndex={-1}>
         {models.isPending && <Loading>正在读取模型目录…</Loading>}
         {models.error && <Failure error={models.error} retry={() => void models.refetch()} />}
-        {route.tab === 'overview' && (
-          <Overview
-            api={api}
-            models={models.data ?? []}
-            filters={overviewFilters}
-            onFilter={setOverviewFilters}
-            onRequest={selectRequest}
-          />
-        )}
+        {route.tab === 'overview' && <Overview api={api} models={models.data ?? []} />}
         {route.tab === 'requests' && (
           <Requests
             key={requestFilters.toTime}
@@ -90,8 +88,8 @@ export function App({ api = defaultApi }: { api?: RouterApi }) {
             onCopy={copyToPlayground}
           />
         )}
-        {route.tab === 'playground' && (
-          <>
+        {playgroundOpened && (
+          <div hidden={route.tab !== 'playground'}>
             <div className="page-heading">
               <div>
                 <p className="eyebrow">PLAYGROUND</p>
@@ -110,7 +108,7 @@ export function App({ api = defaultApi }: { api?: RouterApi }) {
                 void client.invalidateQueries({ queryKey: ['router-usage'] });
               }}
             />
-          </>
+          </div>
         )}
       </main>
       <footer className="app-footer">

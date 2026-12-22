@@ -326,6 +326,8 @@ function settledBatch({ id, app, row, results, usage, terminalStatus }: SettledB
     contentExpireTime: timestamp(row.startedMs + CONTENT_DAYS * DAY),
     contentAvailable: false,
     batch: true,
+    callCount: row.entryCount,
+    failedCallCount: failed,
   });
 }
 
