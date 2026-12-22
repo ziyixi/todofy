@@ -21,7 +21,17 @@ import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wir
 import { dollars, modelErrorExplanation, percent, seconds, stateLabel } from './format';
 import { CALLERS, callerLabel, featureLabel, modelShortName, providerName } from './names';
 import { openThing } from './opened';
-import { monthBuckets, OTHER, partsOf, seriesOf, type Budget, type Counts, type Month, type Split } from './usage';
+import {
+  isFull,
+  monthBuckets,
+  OTHER,
+  partsOf,
+  seriesOf,
+  type Budget,
+  type Counts,
+  type Month,
+  type Split,
+} from './usage';
 
 const HOUR = 3_600_000;
 
@@ -313,15 +323,18 @@ export function callBars(view: View): Drawing {
   });
 }
 
+/** What each limit has left, the ones that are used up first. */
 export function budgetBars(view: View, kind: 'callers' | 'providers'): Drawing {
+  const budgets = view.month[kind];
   return bars({
     label: kind === 'callers' ? '每个应用的上限' : '每个供应商的上限',
     columns: 2,
-    parts: view.month[kind].map((budget) => ({
+    parts: [...budgets.filter(isFull), ...budgets.filter((budget) => !isFull(budget))].map((budget) => ({
       name: kind === 'callers' ? view.nameOf('app', budget.key) : providerName(budget.key),
       value: budget.used ?? 0,
       text: budget.used === undefined ? '没读到' : dollars(budget.used),
-      sub: `上限 ${dollars(budget.cap)}`,
+      sub: `${isFull(budget) ? '到上限' : '上限'} ${dollars(budget.cap)}`,
+      ...(isFull(budget) ? { colour: 'danger' as const } : {}),
       ...budgetBar(budget),
       ...(kind === 'callers' ? { pick: () => openThing('app', budget.key) } : {}),
     })),

@@ -522,7 +522,8 @@ const consoleApi = new HttpTranscoder(
   ConsoleService,
   {
     listRequests: (req, ctx: ApiContext) => ctx.engine.store.list(req),
-    getRequest: (req, ctx) => ctx.engine.store.detail(resourceId(req.name, 'requests')),
+    // Any name the list answers: an hourly row of a private caller's calls has no UUID.
+    getRequest: (req, ctx) => ctx.engine.store.detail(req.name.slice('requests/'.length)),
     getUsage: (req, ctx) => ctx.engine.usage(req),
     getUsageDetail: (req, ctx) => usageDetail(ctx.engine.environment.DB, req),
   },

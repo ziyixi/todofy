@@ -56,6 +56,11 @@ export interface Budget {
   forecast?: number;
 }
 
+/** What counts toward the limit has reached it. */
+export function isFull({ used, cap }: Pick<Budget, 'used' | 'cap'>): boolean {
+  return used !== undefined && used >= cap;
+}
+
 export interface Month {
   now: number;
   /** UTC day starts, the last one today. */

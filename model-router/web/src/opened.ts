@@ -3,6 +3,7 @@
  * There is one detail window; opening another thing changes what it shows.
  */
 import { useSyncExternalStore } from 'react';
+import { closeWindow } from './window-history';
 
 const KINDS = ['app', 'model', 'day', 'speed', 'calls', 'budget', 'models'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -32,7 +33,7 @@ export function openThing(kind: Kind, id = ''): void {
 }
 
 export function closeOpened(): void {
-  window.location.hash = HOME;
+  closeWindow(HOME);
 }
 
 function subscribe(changed: () => void): () => void {

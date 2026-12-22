@@ -19,16 +19,15 @@ import { RequestDetail } from './RequestDetail';
 import {
   callHistory,
   callLegend,
-  chosen,
   explained,
   isShort,
   RANGES,
   recordGroups,
+  shownBuckets,
   timeOf,
-  within,
   type Calls,
+  type Choice,
   type Cut,
-  type RequestFilters,
 } from './requests';
 import { addUp, type Counts } from './usage';
 
@@ -68,16 +67,14 @@ function Why({ detail, month }: { detail: UsageDetail; month: boolean }) {
 }
 
 function List({ api, calls }: { api: RouterApi; calls: Calls }) {
-  const { filters, days, hours } = calls;
-  const time = timeOf(filters);
-  const [from, to] = time;
-  const { app, model, state } = filters;
+  const [from, to] = timeOf(calls.filters);
+  const { app, model, state } = calls.filters;
   const list = useRequests(api, { from, to, app, model, state });
   const records = list.data?.pages.flatMap((page) => page.requests ?? []) ?? [];
-  const shown = within(chosen(isShort(time) ? (hours ?? []) : days, filters), time);
+  const shown = shownBuckets(calls) ?? [];
   return (
     <Panel title="每一次" note="点开看内容。细条越满，比这个应用平时越慢">
-      <div aria-busy={list.isFetching}>
+      <div className="kept" aria-busy={list.isRefetching}>
         {list.isPending && <Loading>正在读取请求…</Loading>}
         {list.error && <Failure error={list.error} retry={() => void list.refetch()} />}
         {list.data && !records.length && <p className="muted small">这段时间里没有这样的请求。</p>}
@@ -99,22 +96,26 @@ function List({ api, calls }: { api: RouterApi; calls: Calls }) {
 export function Requests({
   api,
   models,
-  filters,
-  onFilter,
+  choice,
+  onChoose,
   selectedName,
-  onSelect,
+  onClose,
   onCopy,
 }: {
   api: RouterApi;
   models: readonly Model[];
-  filters: RequestFilters;
-  onFilter: (value: RequestFilters) => void;
+  choice: Choice;
+  onChoose: (choice: Choice) => void;
   selectedName?: string;
-  onSelect: (name?: string) => void;
+  onClose: () => void;
   onCopy: (draft: PlaygroundDraft) => void;
 }) {
   const [cut, setCut] = useState<Cut>('app');
-  const usage = useKeptUsage(api, filters.now);
+  const [openedAt] = useState(() => Date.now());
+  const usage = useKeptUsage(api);
+  // The time moves on with what was read, so a failed read leaves the page as it was.
+  const now = usage.dataUpdatedAt || openedAt;
+  const filters = useMemo(() => ({ ...choice, now }), [choice, now]);
   const time = timeOf(filters);
   const [from, to] = explained(time);
   const { app, model } = filters;
@@ -122,24 +123,30 @@ export function Requests({
   const calls = useMemo((): Calls | null => {
     const days = usage.data?.buckets;
     if (usage.data === undefined) return null;
-    const hours = detail.data?.buckets;
+    // An answer without a call has no list of them.
+    const hours = detail.data && (detail.data.buckets ?? []);
     const { speeds = [] } = usage.data;
     const naming = namingOf(days ?? [], models);
     return { days: days ?? [], ...(hours === undefined ? {} : { hours }), speeds, filters, naming, cut };
   }, [usage.data, detail.data, filters, models, cut]);
   const drawing = useMemo(
-    () => calls && callHistory(calls, (window) => onFilter({ ...filters, range: rangeOf(window) })),
-    [calls, filters, onFilter],
+    () => calls && callHistory(calls, (window) => onChoose({ ...choice, range: rangeOf(window) })),
+    [calls, choice, onChoose],
   );
-  const shown = calls && within(chosen(isShort(time) ? (calls.hours ?? []) : calls.days, filters), time);
+  const shown = calls && shownBuckets(calls);
   return (
     <>
       <h1 className="visually-hidden">请求</h1>
       {usage.isPending && <Loading>正在读取用量…</Loading>}
       {usage.error && <Failure error={usage.error} retry={() => void usage.refetch()} />}
-      {calls && drawing && shown && (
-        <div aria-busy={usage.isFetching || detail.isFetching}>
-          <Facts items={factsOf(addUp(shown))} />
+      {calls && drawing && (
+        <>
+          {shown && (
+            <div className="kept" aria-busy={usage.isRefetching}>
+              <Facts items={factsOf(addUp(shown))} />
+            </div>
+          )}
+          {!shown && detail.isPending && <Loading>正在读取这段时间…</Loading>}
           <Board>
             <Panel
               title={isShort(time) ? '每小时多少次调用' : '每天多少次调用'}
@@ -150,24 +157,26 @@ export function Requests({
                   range={filters.range}
                   now={filters.now}
                   ready={RANGES}
-                  onRange={(range) => onFilter({ ...filters, range })}
+                  onRange={(range) => onChoose({ ...choice, range })}
                 />
-                <Filters filters={filters} models={models} buckets={calls.days} onChange={onFilter} />
+                <Filters choice={choice} models={models} buckets={calls.days} onChange={onChoose} />
               </div>
-              <Chart drawing={drawing} />
-              <div className="request-legend">
-                <Legend items={callLegend(calls)} />
+              <div className="kept" aria-busy={usage.isRefetching}>
+                <Chart drawing={drawing} />
+                <div className="request-legend">
+                  <Legend items={callLegend(calls)} />
+                </div>
               </div>
             </Panel>
             <div className="request-list">
               <List api={api} calls={calls} />
             </div>
-            <div className="request-why">
+            <div className="request-why kept" aria-busy={detail.isRefetching}>
               {detail.error && <Failure error={detail.error} retry={() => void detail.refetch()} />}
               {detail.data && <Why detail={detail.data} month={from !== time[0]} />}
             </div>
           </Board>
-        </div>
+        </>
       )}
       {selectedName !== undefined && (
         <RequestDetail
@@ -176,7 +185,7 @@ export function Requests({
           api={api}
           models={models}
           speeds={usage.data?.speeds ?? []}
-          onClose={() => onSelect()}
+          onClose={onClose}
           onCopy={onCopy}
         />
       )}

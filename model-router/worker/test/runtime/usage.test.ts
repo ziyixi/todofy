@@ -248,4 +248,56 @@ describe('What the console draws of the recorded calls', () => {
     const { features } = await harness.owner.getUsageDetail({ app: 'private-app' });
     expect(features.map((row) => row.feature).sort()).toEqual(['private-app.even', 'private-app.odd']);
   });
+
+  it('keeps the reasons of a private caller’s failures of one hour apart', async () => {
+    const client = harness.forCaller('private-app');
+    const ask = async () =>
+      (await client.generate({ model: 'openai/gpt-6-luna', input: 'Synthetic', maxOutputTokens: 128 })).error?.reason;
+    // The first calls of an isolate are rows of their own; the ones after them share their hour's rows.
+    for (let index = 0; index < 8; index += 1) await ask();
+    const answered: Record<string, number> = {};
+    for (let index = 0; index < 40; index += 1) {
+      harness.openaiReplies.push(
+        index % 2
+          ? { status: 429, body: { error: { code: 'rate_limit_exceeded' } } }
+          : { status: 400, body: { error: { code: 'content_filter' } } },
+      );
+      const reason = present(await ask());
+      answered[reason] = (answered[reason] ?? 0) + 1;
+      harness.openaiReplies.splice(0);
+    }
+    expect(answered).toEqual({ MODEL_REFUSED: 20, MODEL_RATE_LIMIT: 20 });
+    const { failures } = await harness.owner.getUsageDetail({ app: 'private-app' });
+    expect(Object.fromEntries(failures.map((row) => [row.reason, row.failureCount]))).toEqual(answered);
+    const { requests } = await harness.owner.listRequests({ state: 'unsuccessful' });
+    expect(requests.map((row) => [row.generation?.error?.reason, row.callCount]).sort()).toEqual([
+      ['MODEL_RATE_LIMIT', 20],
+      ['MODEL_REFUSED', 20],
+    ]);
+  });
+
+  it('says how many calls a batch from before the count holds, and nothing of such an hour', async () => {
+    const batch = await seed({ app: 'private-jobs', batch: true, cost: 5000 });
+    await harness.db
+      .prepare('INSERT INTO batches (id,app,provider_batch,entry_count,created_ms) VALUES (?,?,?,?,?)')
+      .bind(batch, 'private-jobs', 'msgbatch_synthetic', 100, today)
+      .run();
+    await seed({ id: `private-rollup-${String(today)}-old-succeeded`, app: 'private-app', cost: 4000 });
+    const { buckets } = await harness.owner.getUsage({ days: 1 });
+    expect(buckets.map((row) => [row.app, row.requestCount, row.countPartial]).sort()).toEqual([
+      ['private-app', 1, true],
+      ['private-jobs', 100, false],
+    ]);
+    const { costliest } = await harness.owner.getUsageDetail({});
+    expect(costliest.map((row) => [row.app, row.callCount])).toEqual([
+      ['private-jobs', 100],
+      ['private-app', 0],
+    ]);
+    const { requests } = await harness.owner.listRequests({});
+    expect(requests.map((row) => [row.app, row.callCount]).sort()).toEqual([
+      ['private-app', 0],
+      ['private-jobs', 100],
+    ]);
+    expect((await harness.owner.getRequest({ name: `requests/${batch}` })).callCount).toBe(100);
+  });
 });

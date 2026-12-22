@@ -38,6 +38,11 @@
       "heading": "请求"
     },
     {
+      "name": "requests-day",
+      "path": "/#/requests?range=24h",
+      "heading": "请求"
+    },
+    {
       "name": "requests-one",
       "path": "/#/requests/00000000-0000-4000-8000-000000000002",
       "heading": "请求"
