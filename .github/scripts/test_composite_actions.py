@@ -326,9 +326,10 @@ class CompositeActions(unittest.TestCase):
         self.assertEqual(recipe[check]["env"], {"PRIVATE_CATALOG_FILE": "${{ runner.temp }}/private-catalog.json"})
         self.assertEqual(recipe[check]["if"], "steps.preflight.outputs.required == 'true'")
         # The archive stages its tools beside the compiled Worker (.compiled/tools/, tools/bazel/cloudflare.bzl).
-        build = (ROOT / "dashboard/BUILD.bazel").read_text()
+        build = build_text("dashboard")
         self.assertIn('":private_catalog_cli",', build.split("worker_artifact(", 1)[1].split("\n)\n", 1)[0])
-        self.assertIn('outs = ["tools/private-catalog.mjs"]', build)
+        self.assertIn('outs = ["tools/" + program + ".mjs"]', build)
+        self.assertIn('"private-catalog",', build)
 
     def test_home_checks_the_ops_policy_it_deploys_before_the_deploy(self):
         """A compiled ops policy Home's parser or registry refuses fails the release: the step runs the bundle the
@@ -350,9 +351,10 @@ class CompositeActions(unittest.TestCase):
         self.assertEqual(recipe[policy]["working-directory"], ".release-source/dashboard/worker")
         self.assertEqual(recipe[policy]["env"], {"OPS_POLICY_FILE": "${{ runner.temp }}/ops-policy.json"})
         self.assertEqual(recipe[policy]["if"], "steps.preflight.outputs.required == 'true'")
-        build = (ROOT / "dashboard/BUILD.bazel").read_text()
+        build = build_text("dashboard")
         self.assertIn('":ops_policy_cli",', build.split("worker_artifact(", 1)[1].split("\n)\n", 1)[0])
-        self.assertIn('outs = ["tools/ops-policy.mjs"]', build)
+        self.assertIn('outs = ["tools/" + program + ".mjs"]', build)
+        self.assertIn('"ops-policy",', build)
 
     def test_each_worker_release_declares_every_action_it_runs(self):
         """A change to an action a release runs selects that release, or the shared recipe it names: each release-<app>
@@ -472,7 +474,7 @@ class CompositeActions(unittest.TestCase):
     def test_home_declares_every_action_its_private_registration_runs(self):
         """Home's release runs the private catalogue action from worker-release.yml, outside release-dashboard, so
         that action and the local actions it calls are declared in Home's release target directly."""
-        build = (ROOT / "dashboard/BUILD.bazel").read_text().split('name = "release"', 1)[1].split("\n)\n", 1)[0]
+        build = build_text("dashboard").split('name = "release"', 1)[1].split("\n)\n", 1)[0]
         pending, used = ["private-catalog"], set()
         while pending:
             name = pending.pop()
@@ -488,7 +490,7 @@ class CompositeActions(unittest.TestCase):
     def test_home_declares_every_script_its_private_registration_runs(self):
         """The private catalogue action runs .github/scripts/private_catalog.py, which imports private_source.py to read
         the released private source; a change to either selects Home's release."""
-        build = (ROOT / "dashboard/BUILD.bazel").read_text().split('name = "release"', 1)[1].split("\n)\n", 1)[0]
+        build = build_text("dashboard").split('name = "release"', 1)[1].split("\n)\n", 1)[0]
         action = workflow_data(ROOT / ".github/actions/private-catalog/action.yml")
         scripts = set()
         for step in action["runs"]["steps"]:

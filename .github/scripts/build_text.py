@@ -33,7 +33,9 @@ def _declared(macro: str, app: str, call: str) -> str:
     """The macro's statements for this app, with the lists the call passes in the place of their parameters."""
     canary = re.search(r"^    canary = True,$", call, re.MULTILINE) is not None
     lists = dict(re.findall(r"^\s*(?:worker_\w+\()?(\w+) = (\[[^\[\]]*\])", call, re.MULTILINE))
-    body = _bodies()[macro].replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
+    named = re.search(r'\bworker_name = "([^"]+)"', call)
+    body = _bodies()[macro].replace('" + (worker_name or app)', f'{named[1] if named else app}"')
+    body = body.replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
     body = body.replace(CANARY, '["recipe-canary:worker"]' if canary else "[]")
     for parameter, value in lists.items():
         body = re.sub(rf"(?<=[=+] ){parameter}\b", value.replace("\\", r"\\"), body)

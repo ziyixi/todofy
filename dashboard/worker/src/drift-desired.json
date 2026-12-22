@@ -155,6 +155,11 @@
           "source": "config"
         },
         {
+          "name": "BACKUPS",
+          "type": "r2_bucket",
+          "source": "config"
+        },
+        {
           "name": "BACKUP_COPIES",
           "type": "service",
           "source": "config"
@@ -208,11 +213,6 @@
         {
           "name": "HOME",
           "type": "durable_object_namespace",
-          "source": "config"
-        },
-        {
-          "name": "BACKUPS",
-          "type": "r2_bucket",
           "source": "config"
         },
         {
