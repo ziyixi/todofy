@@ -167,14 +167,14 @@ describe('the assistant', () => {
     expect(await refusal(h.assistant.deleteBook({ name: `books/${A}` }))).toBe('METHOD_NOT_ALLOWED');
     expect(await refusal(h.assistant.convertBook({ name: `books/${A}` }))).toBe('METHOD_NOT_ALLOWED');
     const bad = [
-      h.assistant.listBooks({ filter: 'title:x' }),
-      h.assistant.listBooks({ filter: 'a b c d e f' }),
-      h.assistant.listBooks({ filter: 'a'.repeat(101) }),
-      h.assistant.listBooks({ pageSize: -1 }),
-      h.assistant.listBooks({ pageToken: 'none' }),
-      h.assistant.listPassages({ parent: `books/${A}`, startLetter: -1 }),
+      () => h.assistant.listBooks({ filter: 'title:x' }),
+      () => h.assistant.listBooks({ filter: 'a b c d e f' }),
+      () => h.assistant.listBooks({ filter: 'a'.repeat(101) }),
+      () => h.assistant.listBooks({ pageSize: -1 }),
+      () => h.assistant.listBooks({ pageToken: 'none' }),
+      () => h.assistant.listPassages({ parent: `books/${A}`, startLetter: -1 }),
     ];
-    for (const call of bad) expect(await refusal(call)).toBe('BAD_REQUEST');
+    for (const ask of bad) expect(await refusal(ask())).toBe('BAD_REQUEST');
     expect(await refusal(h.assistant.listSections({ parent: 'books/-' }))).toBe('NOT_FOUND');
   });
 });
