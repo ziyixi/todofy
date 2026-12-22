@@ -6,14 +6,8 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import { expect } from 'vitest';
-import {
-  BACKUP_KEY,
-  backupStatus,
-  runBackup,
-  type BackupPart,
-  type BackupState,
-  type BackupStorage,
-} from '../src/backup.ts';
+import { BACKUP_KEY, type BackupPart, type BackupState, type BackupStorage } from '@ziyixi/backup-kit';
+import { backupJob as job } from '../src/backup.ts';
 import { SCHEMA } from '../src/state.ts';
 
 export interface SqliteStore {
@@ -370,12 +364,12 @@ export interface Step {
   at: number;
 }
 
-/** One runBackup at `at`, with the state it left and when the next step is due. */
+/** One step of the job at `at`, with the state it left and when the next step is due. */
 export async function backupStep(store: SqliteStore, bucket: MemoryBucket, at: number): Promise<Step> {
-  await runBackup(store.storage, bucket.bucket, at);
+  await job.runBackup(store.storage, bucket.bucket, at);
   return {
     state: store.storage.kv.get<BackupState>(BACKUP_KEY),
-    due: backupStatus(store.storage, bucket.bucket).due,
+    due: job.backupStatus(store.storage, bucket.bucket).due,
     at,
   };
 }

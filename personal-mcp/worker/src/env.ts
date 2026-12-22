@@ -30,7 +30,7 @@ export interface Env
   BACKUPS?: R2Bucket;
   /**
    * Storage's BackupObjects, props {app: personal-mcp, namespace: personal-mcp-copies}: the second copy of the newest
-   * backup (second-copy.ts); without it there is none.
+   * backup (store.ts); without it there is none.
    */
   BACKUP_COPIES?: BackupObjects;
   PUBLIC_HOST: string;

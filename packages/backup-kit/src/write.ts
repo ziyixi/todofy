@@ -405,6 +405,9 @@ function manifestOf(config: SqlBackupConfig, sql: SqlStorage, job: Job, now: num
 
 export function sqlBackup(config: SqlBackupConfig): SqlBackup {
   const source: BackupSource<Job> = {
+    format: config.format,
+    families: ({ tables, kv }) =>
+      config.kvSkip === undefined || !Array.isArray(tables) ? tables : [...(tables as unknown[]), kv],
     runMinute: config.runMinute,
     manual: config.manual,
     empty: (storage) => storeIsEmpty(config, storage.sql),

@@ -1,15 +1,14 @@
 /**
- * Personal MCP's ops.catalog.v1 (src/op-runs.ts), its guard (src/guard.ts) and its Ops entrypoint (src/ops.ts) in Node:
+ * Personal MCP's operations (src/op-runs.ts), its guard (src/guard.ts) and its Ops entrypoint (src/ops.ts) in Node:
  * personal-mcp/app.toml's `[[operations]]` (tools/service-catalog) against the operation table the code runs, the
- * guard's `shed` and the capabilities guard and op_catalog; a run of backup_now in the shared ledger; the guard's input,
- * bound, idempotency, expiry and status; and the entrypoint's strict input and error codes. test/runtime/ops.test.ts runs backup_now and the guard through a
- * real service binding in workerd, and test/events.test.ts the Alarm's checks while shed. Synthetic values only.
+ * guard's `shed` and the capabilities guard and op_catalog; the guard's input, bound, idempotency and expiry; what the
+ * status says of the connection, the guard and the restore drill; and that a store error is `unavailable`. The run
+ * ledger, the refusals and the backup's own words are @ziyixi/ops-kit's and @ziyixi/backup-kit's, tested there;
+ * test/runtime/ops.test.ts runs the operations and the guard through a real service binding in workerd, and
+ * test/events.test.ts the Alarm's checks while shed. Synthetic values only.
  */
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { URL as NodeURL } from 'node:url';
-import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
@@ -18,15 +17,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('cloudflare:workers', () => ({
   WorkerEntrypoint: class {
+    ctx: unknown;
     env: unknown;
-    constructor(_ctx?: unknown, env?: unknown) {
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
       this.env = env;
     }
   },
 }));
 
 import type { Env } from '../src/env.ts';
-import { OPERATION_TABLE, OPERATIONS, OpRunStore, type BackupNowFacts } from '../src/op-runs.ts';
+import { OPERATION_TABLE } from '../src/op-runs.ts';
 import { buildOpsStatus, Ops, PERSONAL_MCP_CAPABILITIES } from '../src/ops.ts';
 import { DRILL_KEY, GUARD_KEY, STATE_KEYS } from '../src/backup.ts';
 import {
@@ -43,70 +44,7 @@ import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z');
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const iso = (time: number) => new Date(time).toISOString();
-const FACTS: BackupNowFacts = { configured: true, empty: false, active: false, lastComplete: NOW - 2 * DAY };
-
-/** An answer read back strictly with the contract's rules, as Home reads it. */
-function valid(run: catalog.OpRun): catalog.OpRun {
-  fromWire(OpRunSchema, run as never, { strict: true });
-  return run;
-}
-
-/** A ledger on node:sqlite whose backup_now facts and job the test sets. */
-function ledger() {
-  const database = new DatabaseSync(':memory:');
-  const sql = {
-    exec(query: string, ...bindings: unknown[]) {
-      const statement = database.prepare(query);
-      const rows =
-        statement.columns().length === 0
-          ? (statement.run(...(bindings as never[])), [])
-          : statement.all(...(bindings as never[]));
-      return { toArray: () => rows, one: () => rows[0] };
-    },
-  } as unknown as SqlStorage;
-  let savepoint = 0;
-  const transactionSync = <T>(closure: () => T): T => {
-    const name = `ops_test_${String(++savepoint)}`;
-    database.exec(`SAVEPOINT ${name}`);
-    try {
-      const result = closure();
-      database.exec(`RELEASE ${name}`);
-      return result;
-    } catch (error) {
-      database.exec(`ROLLBACK TO ${name}`);
-      database.exec(`RELEASE ${name}`);
-      throw error;
-    }
-  };
-  const host = {
-    facts: { ...FACTS },
-    started: [] as string[],
-    progress: 'queued' as 'queued' | 'running' | null,
-  };
-  const store = new OpRunStore(
-    { sql, transactionSync },
-    {
-      facts: () => host.facts,
-      start: (runId) => {
-        host.started.push(runId);
-        host.facts = { ...host.facts, active: true };
-      },
-      progress: () => host.progress,
-    },
-  );
-  return { store, host };
-}
-const input = (runId: string, extra: Record<string, unknown> = {}) => ({
-  run_id: runId,
-  op: 'backup_now',
-  target: null,
-  until: null,
-  reason: 'backup_stale',
-  via: 'agent',
-  ...extra,
-});
 
 /** What SubscriptionStore.status() answers for an idle store, with `guard` the shed in force. */
 function storeStatus(guard: Shed | null = null): NonNullable<Parameters<typeof buildOpsStatus>[0]> {
@@ -169,7 +107,7 @@ describe('the operations app.toml declares', () => {
     // The guard is ops-v1's setGuard (capability guard); every other operation is a run of this code's table.
     expect(manifest.operations.map((op) => [op.id, op.method])).toEqual([
       ['shed', 'set_guard'],
-      ...OPERATIONS.map((id) => [id, 'run_op']),
+      ...Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
     ]);
     // Home calls setGuard only on an app whose status has guard, and runOp only on one whose status has op_catalog.
     expect(PERSONAL_MCP_CAPABILITIES).toEqual(['guard', 'op_catalog']);
@@ -197,60 +135,6 @@ describe('the operations app.toml declares', () => {
       // The backup reads the store and writes its own bucket: no outside source, no model.
       expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
     }
-  });
-
-  it('names guard and op_catalog in a status the store answered, and nothing in the stand-in', () => {
-    const answered = buildOpsStatus(storeStatus(), NOW);
-    expect(answered.capabilities).toEqual(['guard', 'op_catalog']);
-    expect(buildOpsStatus(undefined, NOW).capabilities).toEqual([]);
-  });
-});
-
-// The ledger's own rules (idempotency, caps, retention, bounds, unknown operations) are packages/ops-kit's ledger.test.ts.
-describe('the op ledger', () => {
-  it('runs backup_now once per run_id and records the first end its job reports, backup_failed for no code', () => {
-    const { store, host } = ledger();
-    const id = 'op-2026-11-28-0001';
-    expect(valid(store.run(input(id), NOW))).toEqual({
-      run_id: id,
-      op: 'backup_now',
-      state: 'queued',
-      code: null,
-      started_at: '2026-11-28T12:00:00.000Z',
-      finished_at: null,
-      effect_until: null,
-      counters: {},
-    });
-    expect(store.run(input(id), NOW + 1000)).toMatchObject({ state: 'queued', started_at: '2026-11-28T12:00:00.000Z' });
-    expect(valid(store.run(input(id, { reason: 'owner_question' }), NOW))).toMatchObject({
-      state: 'refused',
-      code: 'run_id_reused',
-    });
-    expect(host.started).toEqual([id]);
-    host.progress = 'running';
-    expect(valid(store.read(id, NOW + 2000) as catalog.OpRun)).toMatchObject({ state: 'running', finished_at: null });
-    // The job's end is recorded once, in the step that stores it.
-    store.finishRun(
-      { runId: id, succeeded: true, code: null, counters: { rows: 42, parts: 11, bytes: 5120 } },
-      NOW + HOUR,
-    );
-    store.finishRun({ runId: id, succeeded: false, code: 'storage_error', counters: {} }, NOW + 2 * HOUR);
-    host.progress = null;
-    expect(valid(store.read(id, NOW + 3 * HOUR) as catalog.OpRun)).toEqual({
-      run_id: id,
-      op: 'backup_now',
-      state: 'succeeded',
-      code: null,
-      started_at: '2026-11-28T12:00:00.000Z',
-      finished_at: '2026-11-28T13:00:00.000Z',
-      effect_until: null,
-      counters: { rows: 42, parts: 11, bytes: 5120 },
-    });
-    host.facts = { ...FACTS };
-    host.progress = 'queued';
-    store.run(input('op-2026-11-29-0002'), NOW + DAY);
-    store.finishRun({ runId: 'op-2026-11-29-0002', succeeded: false, code: 'R2 failed', counters: {} }, NOW + DAY);
-    expect(store.read('op-2026-11-29-0002', NOW + DAY)).toMatchObject({ state: 'failed', code: 'backup_failed' });
   });
 });
 
@@ -399,77 +283,72 @@ describe('the restore drill', () => {
   });
 });
 
-describe('the Ops entrypoint', () => {
-  const run = {
-    run_id: 'op-2026-11-28-0030',
-    op: 'backup_now',
-    state: 'queued',
-    code: null,
-    started_at: iso(NOW),
-    finished_at: null,
-    effect_until: null,
-    counters: {},
-  };
-  function ops(stub: Record<string, unknown>) {
-    const calls: string[] = [];
-    const proxied = Object.fromEntries(
-      Object.entries(stub).map(([name, method]) => [
-        name,
-        (...args: unknown[]) => {
-          calls.push(name);
-          return (method as (...values: unknown[]) => unknown)(...args);
-        },
-      ]),
-    );
-    const entrypoint = new Ops(
-      {} as ExecutionContext,
-      { SUBSCRIPTIONS: { idFromName: () => ({}), get: () => proxied } } as unknown as Env,
-    );
-    return { entrypoint, calls };
-  }
+/** The entrypoint over a stand-in for the store. */
+function ops(stub: Record<string, () => Promise<unknown>>) {
+  const env = { SUBSCRIPTIONS: { idFromName: () => ({}), get: () => stub } };
+  return new Ops({} as ExecutionContext, env as unknown as Env);
+}
 
-  it("reads the input strictly before the store is reached, and answers the store's run", async () => {
-    const { entrypoint, calls } = ops({ runOp: () => Promise.resolve(run), getOpRun: () => Promise.resolve(null) });
-    await expect(entrypoint.runOp({ ...input('op-2026-11-28-0030'), via: 'anyone' } as never)).rejects.toThrow(
-      'invalid_input',
-    );
-    await expect(entrypoint.getOpRun('Not a run')).rejects.toThrow('invalid_input');
-    expect(calls).toEqual([]);
-    expect(await entrypoint.runOp(input('op-2026-11-28-0030') as never)).toEqual(run);
-    await expect(entrypoint.getOpRun('op-2026-11-28-0030')).rejects.toThrow('not_found');
-    expect(calls).toEqual(['runOp', 'getOpRun']);
-  });
-
-  it("reads setGuard strictly before the store is reached, and answers the store's guard", async () => {
-    const answer = {
-      level: 'shed',
-      reason: 'do_requests_high',
-      until: '2026-11-28T21:00:00Z',
-      set_at: '2026-11-28T12:00:00Z',
-      deferred: ['source_checks', 'work_watch_checks'],
-    };
-    const asked: unknown[] = [];
-    const { entrypoint, calls } = ops({
-      setGuard: (request: unknown) => {
-        asked.push(request);
-        return Promise.resolve(answer);
+it('says how the connection does: its counters, a rejected subscription and the sources it could not check', () => {
+  const failed = { ...storeStatus(), subscriptions: 2, deliveries: { pending: 1, accepted: 4, failed: 0 } };
+  const status = buildOpsStatus(
+    {
+      ...failed,
+      last_delivery: {
+        event_id: 'evt-1',
+        state: 'accepted',
+        attempts: 1,
+        accepted_at: NOW + 500,
+        error_code: null,
+        event_at: iso(NOW),
       },
-    });
-    await expect(
-      entrypoint.setGuard({ level: 'shed', reason: 'Free text', until: '2026-11-28T21:00:00Z' } as never),
-    ).rejects.toThrow(/^invalid_input$/);
-    expect(calls).toEqual([]);
-    expect(
-      await entrypoint.setGuard({ level: 'shed', reason: 'do_requests_high', until: '2026-11-28T21:00:00Z' }),
-    ).toEqual(answer);
-    expect(asked).toEqual([{ level: 'shed', reason: 'do_requests_high', until: Date.parse('2026-11-28T21:00:00Z') }]);
-    const failing = ops({ setGuard: () => Promise.reject(new Error('SQLITE_ERROR: synthetic')) });
-    await expect(failing.entrypoint.setGuard({ level: 'normal', reason: 'owner_clear', until: null })).rejects.toThrow(
-      /^unavailable$/,
-    );
-    const refusing = ops({ setGuard: () => Promise.reject(new Error('invalid_input')) });
-    await expect(refusing.entrypoint.setGuard({ level: 'normal', reason: 'owner_clear', until: null })).rejects.toThrow(
-      /^invalid_input$/,
-    );
+      sources: [
+        { name: 'task.changed', checked_at: NOW - 1000, error_code: 'source_unavailable' },
+        { name: 'mail.ready', checked_at: NOW, error_code: 'cursor_reset_required' },
+      ],
+      work: { open: 1, waiting: 0, pending_reports: 0 },
+      last_tool_at: NOW - 2000,
+      last_subscription_at: NOW - 3000,
+      last_subscription_request: {
+        method: 'events/subscribe',
+        phase: 'rejected',
+        rpc_code: -32015,
+        reason: 'challenge_failed',
+      },
+    },
+    NOW,
+  );
+  expect(status).toMatchObject({
+    health: 'degraded',
+    capabilities: ['guard', 'op_catalog'],
+    counters: {
+      active_subscriptions: 2,
+      pending_deliveries: 1,
+      accepted_deliveries: 4,
+      failed_deliveries: 0,
+      last_tool_at_ms: NOW - 2000,
+      last_subscription_at_ms: NOW - 3000,
+      last_source_check_at_ms: NOW,
+      last_event_at_ms: NOW,
+      last_delivery_at_ms: NOW + 500,
+    },
+    signals: [
+      { code: 'source_unavailable', severity: 'warning', metrics: { count: 2 } },
+      { code: 'subscription_rejected', severity: 'warning', metrics: { rpc_code: -32015 } },
+    ],
   });
+});
+
+it('is down, with no capability, while the store does not answer, whose own error never leaves it', async () => {
+  const broken = () => Promise.reject(new Error('SQLITE_ERROR: synthetic'));
+  const entrypoint = ops({ getOpsStatus: broken, setGuard: broken });
+  expect(await entrypoint.status()).toMatchObject({
+    health: 'down',
+    capabilities: [],
+    signals: [{ code: 'status_unavailable', severity: 'critical' }],
+  });
+  await expect(entrypoint.setGuard({ level: 'normal', reason: 'owner_clear', until: null })).rejects.toThrow(
+    /^unavailable$/,
+  );
+  await expect(entrypoint.setGuard(undefined as never)).rejects.toThrow(/^invalid_input$/);
 });

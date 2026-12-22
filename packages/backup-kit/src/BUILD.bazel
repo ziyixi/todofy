@@ -21,6 +21,11 @@ js_library(
     srcs = glob(["*.ts"]),
     types = glob(["*.ts"]),
     visibility = ["//visibility:public"],
+    deps = [
+        "//packages/backup-copy:lib",
+        "//packages/ops-kit:lib",
+        "//proto/ops/v1:ts",
+    ],
 )
 
 source_audit_files(

@@ -14,8 +14,7 @@ import {
   type QuotaRow,
 } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
-import type { CopyFacts } from '@ziyixi/backup-copy';
-import { backupConditions, drillConditions, type BackupFacts } from './backup.ts';
+import { backupConditions, drillConditions, type BackupReport } from './backup.ts';
 import type { DrillRecord } from '@ziyixi/backup-kit';
 import {
   CAPABILITY_REPORTS,
@@ -30,7 +29,6 @@ import { hoursLeft, reachesPercent, type DesiredGuard } from './guard.ts';
 import { DIGEST_ITEMS_MAX } from './idl.ts';
 import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
-import { secondCopyConditions } from './second-copy.ts';
 import { vaultCopyConditions, type CredentialReport, type ReportedCredential, type VaultCopy } from './vault-copy.ts';
 import type { StoreOverLimit } from './store-limits.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
@@ -85,8 +83,8 @@ export interface DigestInput {
   readonly probed?: Readonly<Record<string, AppHealthInput>>;
   /** The drift check (design-v2.md §10): its last result; absent in tests that predate it. */
   readonly drift?: { readonly configured: boolean; readonly doc: DriftDoc };
-  /** HomeState's own backup (backup.ts): null without its bucket; absent in tests that predate it. */
-  readonly backup?: BackupFacts | null;
+  /** HomeState's own backup, its second copy and its last verification (backup.ts); absent in tests that predate it. */
+  readonly backup?: BackupReport;
   /** GitHub Actions on main (github-actions.ts): its last reads; absent in tests that predate it. */
   readonly actions?: ActionsDoc;
   /** Unblinded private repository workflows from the release ledger; absent without a private catalogue. */
@@ -96,8 +94,6 @@ export interface DigestInput {
    * (or absent) when none was computed today.
    */
   readonly usageHistory?: Pick<ForecastDoc, 'anomalies' | 'forecasts'> | null;
-  /** Its second copy (second-copy.ts): `not_configured` without the binding; absent in tests that predate it. */
-  readonly secondCopy?: CopyFacts | null;
   /** Its monthly restore drill's record (restore.ts): null before the first drill; absent in tests that predate it. */
   readonly drill?: DrillRecord | null;
   /**
@@ -180,11 +176,9 @@ export function candidates(input: DigestInput): Candidate[] {
 /** Home's own conditions: its backup, second copy and restore drill, the workflows on main, and a shed guard. */
 function homeCandidates(input: DigestInput, out: Candidate[]): void {
   const { now } = input;
-  // Home's own backup, like an app's: stale (critical) or the last job failed (warning); its second copy failed or
-  // stale (warnings).
-  for (const condition of backupConditions(input.backup ?? null, now)) out.push({ source: 'dashboard', ...condition });
-  for (const condition of secondCopyConditions(input.secondCopy ?? null, now))
-    out.push({ source: 'dashboard', ...condition });
+  // Home's own backup, like an app's: stale (critical), or the last job, verification or second copy failed (warnings).
+  if (input.backup !== undefined)
+    for (const condition of backupConditions(input.backup, now)) out.push({ source: 'dashboard', ...condition });
   // Its monthly restore drill (restore.ts): the newest drill failed, or none passed for 35 days (warnings).
   for (const condition of drillConditions(input.drill ?? null, now)) out.push({ source: 'dashboard', ...condition });
 

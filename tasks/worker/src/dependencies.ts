@@ -10,6 +10,8 @@ import type { Env } from './env.ts';
 export const D1_WAIT_MS = 15_000;
 /** One call of the backup bucket; a step that failed is tried again. */
 export const BUCKET_WAIT_MS = 30_000;
+/** One read of Ops.status(): Home hears what is wrong before it stops waiting. */
+export const STATUS_WAIT_MS = 5000;
 /** One push to a device. */
 export const PUSH_WAIT_MS = 5000;
 

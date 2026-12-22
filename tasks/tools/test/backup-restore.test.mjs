@@ -1,7 +1,7 @@
 // tools/backup-restore.ts on node:sqlite: synthetic Tasks rows exported the way the backup stores them (gzip NDJSON
 // parts and a manifest, in Tasks' own format or the one Todofy's copies of Tasks had), downloaded through a stand-in
 // for `wrangler r2 object get`, turned into SQL and loaded into a database with only the migrations applied. The real
-// backup, download and wrangler commands run in tasks/worker/test/runtime/backup-runner.test.ts.
+// backup, download and wrangler commands run in tasks/worker/test/runtime/backup.test.ts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

@@ -47,6 +47,7 @@ export {
   type BackupFacts,
   type BackupJob,
   type BackupPart,
+  type BackupSignal,
   type BackupStorage,
   type JobState,
   type ManualEnd,

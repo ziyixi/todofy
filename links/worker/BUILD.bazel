@@ -7,7 +7,6 @@ package(default_visibility = ["//links:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 worker_code(
-    deps = ["//tools/backup-contract:types"],
     lint_data = ["//links/tools:restore_types"],
     runtime_deps = ["//links/tools:restore_types"],
     types_npm = ["smol-toml"],

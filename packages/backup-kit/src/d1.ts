@@ -1,16 +1,18 @@
 /**
- * The daily backup of a D1 database: what job.ts's job reads there and how the manifest holds it. The jobs of Links and
- * Tasks, which were two copies of one.
+ * The daily backup of a D1 database: what job.ts's job reads there and how the manifest holds it. Links
+ * and Tasks run it.
  *
  *   backups/<job start>/<table>/<n:05d>.ndjson.gz  one gzip part per table and step; a line is one row as a JSON array
- *                                                  of its columns, in primary-key order
+ *                                                  of its columns, in primary-key or rowid order
  *
  * The manifest holds the app's format and, in the app's own section, the newest applied migration, what the app reads to
  * tell that rows changed while the job ran (once when it plans, once when it ends) and each table with its columns, key
  * and parts, in the order a restore loads them.
  *
  * A D1 database has no snapshot a Worker could hold open, and the owner's edits go on while a job runs: a page reads the
- * rows after the last key stored, so each row is read once, and one written behind the cursor waits for the next day.
+ * rows after the last key stored, so each row is read once, and one written behind the cursor waits for the next day. With
+ * `order: 'rowid'` one batch fixes every table's newest row first, and no later row is read: rows of different tables that
+ * name each other were all there at that moment.
  */
 import {
   type AroundStep,
@@ -43,6 +45,13 @@ export interface D1BackupConfig {
   readonly runMinute: number;
   /** In restore order: a table is read before the ones that refer to its rows. */
   readonly tables: readonly D1Table[];
+  /**
+   * How the rows are read: by primary key, or by rowid up to the newest one when the job planned, for tables that have
+   * rowids and never lose a row.
+   */
+  readonly order?: 'key' | 'rowid';
+  /** Complete daily backups kept, when more than the kit's BACKUP_KEEP. */
+  readonly keep?: number;
   /** The section's member with the change marks, and how one is read. */
   readonly changes: { readonly field: string; readonly read: (db: D1Database) => Promise<unknown> };
   readonly around?: AroundStep;
@@ -53,7 +62,9 @@ interface Cursor {
   readonly name: string;
   readonly columns: readonly string[];
   readonly key: readonly string[];
-  /** The key of the last row stored; null before the first. */
+  /** By rowid: the newest row when the job planned; 0 without one. */
+  readonly max_rowid?: number;
+  /** The key (or the rowid) of the last row stored; null before the first. */
   last: readonly unknown[] | null;
   done: boolean;
   parts: BackupPart[];
@@ -61,8 +72,8 @@ interface Cursor {
 interface Job extends JobBase {
   schema_version: string;
   changes: unknown;
-  /** Null until the first step plans the tables. */
-  tables: Cursor[] | null;
+  /** Missing until the first step plans the tables. */
+  tables?: Cursor[];
 }
 
 // Plain literals: job.ts says why.
@@ -75,46 +86,72 @@ interface Page {
   readonly rows: readonly string[];
   readonly last: readonly unknown[] | null;
   readonly bytes: number;
+  /** No row is left after this page. */
+  readonly end: boolean;
 }
 
 /**
  * The rows after the cursor's. SQLite writes each row's JSON, so the Worker only joins the lines. The window runs in key
  * order and stops at the LIMIT; D1 counts each row it reads about three times (the table, the window, the subquery).
  */
-async function readPage(db: D1Database, { name, columns, key }: Cursor, last: Cursor['last']): Promise<Page> {
-  const keys = key.join(',');
+async function readPage(db: D1Database, cursor: Cursor, last: Cursor['last']): Promise<Page> {
+  const { name, columns, key, max_rowid: newestRow } = cursor;
+  const order = newestRow === undefined ? key : ['rowid'];
+  const keys = order.join(',');
   const row = `json_array(${columns.join(',')})`;
-  const after = last === null ? '' : `WHERE (${keys})>(${key.map(() => '?').join(',')})`;
+  const range = [
+    ...(last === null ? [] : [`(${keys})>(${order.map(() => '?').join(',')})`]),
+    ...(newestRow === undefined ? [] : ['rowid<=?']),
+  ];
   const { results } = await db
     .prepare(
-      `SELECT * FROM (SELECT ${keys},${row} AS _row,row_number() OVER w AS _n,
-        sum(length(CAST(${row} AS BLOB))+1) OVER w AS _bytes
-      FROM ${name} ${after} WINDOW w AS (ORDER BY ${keys} ROWS UNBOUNDED PRECEDING)
-      ORDER BY ${keys} LIMIT ?) WHERE _n=1 OR _bytes<=?`,
+      `SELECT * FROM (SELECT ${order.map((column, index) => `${column} AS _k${String(index)}`).join(',')},${row} AS _row,
+        row_number() OVER w AS _n,sum(length(CAST(${row} AS BLOB))+1) OVER w AS _bytes
+      FROM ${name} ${range.length ? `WHERE ${range.join(' AND ')}` : ''}
+      WINDOW w AS (ORDER BY ${keys} ROWS UNBOUNDED PRECEDING) ORDER BY ${keys} LIMIT ?) WHERE _n=1 OR _bytes<=?`,
     )
-    .bind(...(last ?? []), PAGE_ROWS, PAGE_BYTES)
+    .bind(...(last ?? []), ...(newestRow === undefined ? [] : [newestRow]), PAGE_ROWS, PAGE_BYTES)
     .all();
   const newest = results.at(-1);
   return {
     rows: results.map((result) => result._row as string),
-    last: newest ? key.map((column) => newest[column]) : last,
+    last: newest ? order.map((_, index) => newest[`_k${String(index)}`]) : last,
     bytes: (newest?._bytes as number | undefined) ?? 0,
+    // A page cut short by its rows or bytes may have rows after it: only the newest planned row, or an empty page, ends
+    // the table.
+    end: newest === undefined || newest._k0 === newestRow,
   };
 }
 
-async function plan(db: D1Database, config: D1BackupConfig, job: Job): Promise<void> {
+/** The newest rowid of each table, all at one moment; undefined for a backup in key order. */
+async function newestRows(db: D1Database, { order, tables }: D1BackupConfig): Promise<number[] | undefined> {
+  if (order !== 'rowid') return undefined;
+  const answers = await db.batch<{ n: number | null }>(
+    tables.map((table) => db.prepare(`SELECT max(rowid) AS n FROM ${table.name}`)),
+  );
+  return answers.map(({ results }) => results[0]?.n ?? 0);
+}
+
+async function plan(db: D1Database, config: D1BackupConfig, job: Job): Promise<Cursor[]> {
   const migration = await db
     .prepare('SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1')
     .first<{ name: string }>();
   job.schema_version = migration?.name ?? '';
   job.changes = await config.changes.read(db);
-  job.tables = config.tables.map((table) => ({ ...table, last: null, done: false, parts: [] }));
+  const newest = await newestRows(db, config);
+  return config.tables.map((table, index) => ({
+    ...table,
+    ...(newest && { max_rowid: newest[index] ?? 0 }),
+    last: null,
+    done: newest?.[index] === 0,
+    parts: [],
+  }));
 }
 
 /** Pages of the tables still open into one part each, until the step's bytes are spent. */
-async function exportStep(db: D1Database, bucket: R2Bucket, job: Job): Promise<void> {
+async function exportStep(tables: Cursor[], db: D1Database, bucket: R2Bucket, job: Job): Promise<void> {
   let bytes = BACKUP_STEP_BYTES;
-  for (const cursor of job.tables ?? []) {
+  for (const cursor of tables) {
     if (cursor.done || bytes <= 0) continue;
     const lines: string[] = [];
     let last = cursor.last;
@@ -124,8 +161,7 @@ async function exportStep(db: D1Database, bucket: R2Bucket, job: Job): Promise<v
       lines.push(...page.rows);
       bytes -= page.bytes;
       last = page.last;
-      // A page cut short by its rows or bytes may have rows after it: only an empty one ends the table.
-      done = page.rows.length === 0;
+      done = page.end;
     }
     if (lines.length) {
       const key = partKey(job.prefix, cursor.name, cursor.parts.length + 1);
@@ -145,10 +181,11 @@ async function manifestOf(db: D1Database, config: D1BackupConfig, job: Job, now:
     [config.section]: {
       schema_version: job.schema_version,
       [config.changes.field]: { start: job.changes, end },
-      tables: (job.tables ?? []).map(({ name, columns, key, parts }) => ({
+      tables: (job.tables ?? []).map(({ name, columns, key, max_rowid, parts }) => ({
         name,
         columns,
         key,
+        ...(max_rowid === undefined ? {} : { max_rowid }),
         rows: total(parts, 'rows'),
         bytes: total(parts, 'bytes'),
         parts,
@@ -159,15 +196,18 @@ async function manifestOf(db: D1Database, config: D1BackupConfig, job: Job, now:
 
 export function d1Backup(db: D1Database, config: D1BackupConfig): BackupJob {
   return backupJob<Job>({
+    format: config.format,
+    families: (manifest) => (manifest[config.section] as { tables?: unknown } | null | undefined)?.tables,
     runMinute: config.runMinute,
+    keep: config.keep,
     manual: true,
     empty: () => false,
-    start: () => ({ schema_version: '', changes: null, tables: null }),
-    planned: (job) => job.tables !== null,
+    start: () => ({ schema_version: '', changes: null }),
+    planned: (job) => job.tables !== undefined,
     exported: (job) => job.tables?.every((table) => table.done) === true,
     async step(job, _storage, bucket) {
-      if (job.tables === null) await plan(db, config, job);
-      await exportStep(db, bucket, job);
+      job.tables ??= await plan(db, config, job);
+      await exportStep(job.tables, db, bucket, job);
     },
     manifest: (job, now) => manifestOf(db, config, job, now),
     parts: (job) => (job.tables ?? []).flatMap((table) => table.parts),

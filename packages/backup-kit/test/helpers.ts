@@ -1,6 +1,7 @@
 /**
- * Fakes for the kit's tests: one Durable Object's SqlStorage, KV and transactionSync over node:sqlite and a Map, and an
- * R2 bucket in memory, as the backup job and the restore use them. Synthetic values only.
+ * Fakes for the kit's tests: one Durable Object's SqlStorage, KV and transactionSync over node:sqlite and a Map, a D1
+ * database over node:sqlite, and an R2 bucket in memory, as the backup, its check, its copy and the restore use them.
+ * Synthetic values only.
  */
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
@@ -91,10 +92,16 @@ export class Bucket {
     return Promise.resolve({
       key,
       size: data.byteLength,
+      etag: key,
+      body: new Blob([data.slice()]).stream(),
       text: () => Promise.resolve(text()),
       json: () => Promise.resolve(JSON.parse(text()) as unknown),
       arrayBuffer: () => Promise.resolve(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)),
     });
+  }
+  head(key: string) {
+    const data = this.objects.get(key)?.data;
+    return Promise.resolve(data ? { key, size: data.byteLength, etag: key } : null);
   }
   list(options: R2ListOptions) {
     this.lists.push(options);
@@ -127,6 +134,29 @@ export class Bucket {
   get bucket(): R2Bucket {
     return this as unknown as R2Bucket;
   }
+}
+
+/** D1's prepare, bind, all, first and batch over node:sqlite; `fail` rejects that many reads. */
+export function database(schema: string) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY, name TEXT);
+    INSERT INTO d1_migrations(name) VALUES ('0001_init.sql'), ('0002_notes.sql'); ${schema}`);
+  const control = { fail: 0, queries: 0 };
+  const read = (query: string, values: unknown[]) => {
+    control.queries += 1;
+    if (control.fail > 0) {
+      control.fail -= 1;
+      return Promise.reject(new Error('synthetic D1 failure'));
+    }
+    return Promise.resolve({ results: db.prepare(query).all(...(values as never[])) });
+  };
+  const statement = (query: string, values: unknown[] = []) => ({
+    bind: (...bound: unknown[]) => statement(query, bound),
+    all: () => read(query, values),
+    first: async () => (await read(query, values)).results[0] ?? null,
+  });
+  const batch = (statements: { all: () => Promise<unknown> }[]) => Promise.all(statements.map((each) => each.all()));
+  return { db, control, d1: { prepare: statement, batch } as unknown as D1Database };
 }
 
 /** Runs steps from `now` until the job ends; answers the time after the last step. */

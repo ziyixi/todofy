@@ -27,47 +27,34 @@
  * failed jobs in a row. A job never touches another backup; after its manifest, all but the newest KEEP complete
  * backups are deleted with every incomplete prefix older than it.
  *
- * Only the Alarm (this job, its verification and its second copy) and the owner's RestoreBackup (latest.json and the
- * manifest: restore.ts) call R2; the tick never does.
+ * The kit's host (`homeBackup`) runs it with what follows it: the check of the newest backup while a `backup_verify`
+ * runs (backup-verify.ts), and its second copy (docs/backup.md "Second copy"; docs/backup-second-copies.md) into Home's
+ * Dropbox namespace `home-copies` through Storage's BackupObjects (binding BACKUP_COPIES): the parts the manifest names,
+ * in its order, and the manifest last, so a table a backup leaves out is in no copy either. Their state is in
+ * HomeState's KV, which no backup holds and no restore writes.
+ *
+ * Only the Alarm (these steps) and the owner's RestoreBackup (latest.json and the manifest: restore.ts) call R2; the
+ * tick never does.
  * Logs carry keys, counts and codes only, never row content.
  */
+import type { BackupObjects } from '@ziyixi/backup-copy';
 import {
   BACKUP_CONTINUE_MS,
-  BACKUP_ERROR_RETRY_MS,
-  BACKUP_FAILED_RETRY_MS,
-  BACKUP_KEEP,
-  BACKUP_KEY,
-  BACKUP_MAX_FAILED_JOBS,
-  BACKUP_STALE_MS,
-  BACKUP_STEP_BYTES,
-  type BackupFacts as JobFacts,
-  type BackupState,
   type BackupStorage,
   drillOps,
   type DrillCondition,
   type DrillRecord,
   sqlBackup,
 } from '@ziyixi/backup-kit';
+import { backupHost, type BackupHost, backupParts, type BackupReport } from '@ziyixi/backup-kit/host';
+import { step } from '@ziyixi/tracing';
 import type { OpsSeverity } from './api-types.ts';
-import type { VerifyResult } from './backup-verify.ts';
 import { GUARD_EXCLUDED_TABLES } from './guardrails/schema.ts';
 import { PLATFORM_OPS_KEY_TABLES } from './platform-ops-key.ts';
 import { PASSKEY_TABLES } from './passkeys.ts';
 
-export {
-  BACKUP_KEY,
-  BACKUP_ROOT,
-  BACKUP_STALE_MS,
-  encodeValue,
-  LATEST,
-  MANIFEST,
-  rowLine,
-  sha256Hex,
-  timestamp,
-  type BackupPart,
-  type BackupState,
-  type BackupStorage,
-} from '@ziyixi/backup-kit';
+export { encodeValue, rowLine, type BackupStorage } from '@ziyixi/backup-kit';
+export type { BackupHost, BackupReport };
 
 export const BACKUP_FORMAT = 'home-backup-v1';
 /**
@@ -81,21 +68,10 @@ export const BACKUP_FORMAT = 'home-backup-v1';
  * the next day. 7: the status history's status_days (status-days.ts); an older backup restores with it empty.
  */
 export const SCHEMA_VERSION = 7;
-/** Complete backups kept, the new one included. */
-export const KEEP = BACKUP_KEEP;
-/** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */
-export const STEP_BYTES = BACKUP_STEP_BYTES;
-/** While a job runs, the next step comes this soon; after a failed step, ERROR_RETRY_MS. */
+/** The Alarm's next step comes this soon while something is due. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
-export const ERROR_RETRY_MS = BACKUP_ERROR_RETRY_MS;
-export const FAILED_RETRY_MS = BACKUP_FAILED_RETRY_MS;
-export const MAX_FAILED_JOBS = BACKUP_MAX_FAILED_JOBS;
 /** 05:47 UTC: clear of the other apps' daily backups (04:17 to 05:25) and of Home's half-hour ticks. */
 const RUN_MINUTE = 5 * 60 + 47;
-/** The last backup verification and the one running (backup-verify.ts). */
-export const VERIFY_KEY = 'verify';
-/** The second copy's state (second-copy.ts; @ziyixi/backup-copy's COPY_KEY). */
-export const SECOND_COPY_KEY = 'second_copy';
 /**
  * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens; the private key
  * Home signs the VPS operations method with (platform-ops-key.ts), which never leaves this object, so a restored store
@@ -109,20 +85,6 @@ export const EXCLUDED_TABLES: readonly string[] = [
   ...PASSKEY_TABLES,
 ];
 
-/** What the digest and GetBackupStatus report: none of it without the binding. */
-export interface BackupFacts extends JobFacts {
-  /** Failed jobs since the last complete one, a retry job running included. */
-  failed_jobs: number;
-  /** The newest verification that ended (backup-verify.ts), once there is one. */
-  verify?: VerifyResult;
-}
-/** One of Home's own conditions about its backup (digest.ts adds the source). */
-export interface BackupCondition {
-  readonly code: 'backup_stale' | 'backup_failed' | 'backup_verify_failed';
-  readonly severity: OpsSeverity;
-  readonly metrics: Readonly<Record<string, number>>;
-}
-
 export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
@@ -130,60 +92,31 @@ export const backupJob = sqlBackup({
   excludedTables: EXCLUDED_TABLES,
   excluded: { tables: EXCLUDED_TABLES },
   order: 'rowid',
+  around: (name, job, run) => step(`backup.${name}`, [`home-${job}`], run),
 });
-/** Every table of the store but SQLite's, Cloudflare's and EXCLUDED_TABLES, by name. */
-export const storeTables = backupJob.storeTables;
-/** No row in any table a backup holds: a new object, which a restore may fill. */
-export const storeIsEmpty = backupJob.storeIsEmpty;
-/** The first 05:47 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
-export const nextRun = backupJob.nextRun;
-/** Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due. */
-export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<void> =>
-  backupJob.runBackup(storage, bucket, now);
-
-/** The facts the digest and GetBackupStatus report, and when the next step is due: Infinity without the binding. */
-export function backupStatus(
+/** The whole backup, for HomeState's Alarm and its views: nothing without the bucket, no copy without BACKUP_COPIES. */
+export const homeBackup = (
   storage: BackupStorage,
-  bucket: R2Bucket | undefined,
-): { facts: BackupFacts | null; due: number } {
-  const { facts, due } = backupJob.backupStatus(storage, bucket);
-  if (!facts) return { facts, due };
-  const last = storage.kv.get<{ last: VerifyResult | null }>(VERIFY_KEY)?.last ?? null;
-  const failed = storage.kv.get<BackupState>(BACKUP_KEY)?.failed_jobs ?? 0;
-  return { facts: { ...facts, failed_jobs: failed, ...(last === null ? {} : { verify: last }) }, due };
-}
+  { BACKUPS: bucket, BACKUP_COPIES: copies }: { BACKUPS?: R2Bucket; BACKUP_COPIES?: BackupObjects },
+): BackupHost => backupHost(storage, { job: backupJob, bucket, copies });
+
+const SEVERITY = { critical: 'critical', warning: 'warning' } as const satisfies Record<string, OpsSeverity>;
 
 /**
- * Home's own conditions (digest.ts, source `dashboard`): backup_stale (critical) and backup_failed (warning), as Personal
- * MCP's Ops reports its own, and backup_verify_failed (warning) while the last verification failed. Nothing without the
- * binding. backup_failed holds from a failed job until a job completes, through the retry jobs too (Personal MCP's
- * clears while one runs): a reminder that closed and opened again around each retry would take a new attention
- * occurrence number every time.
+ * Home's own conditions (digest.ts, source `dashboard`), as an app's Ops reports its own: backup_stale (critical) and
+ * backup_failed (warning, from a failed job until one completes), backup_verify_failed while the last verification
+ * failed, and second_copy_failed, second_copy_missing and second_copy_stale (warnings). Nothing without the bucket.
  */
+export const backupConditions = (report: BackupReport, now: number) =>
+  backupParts(report, now, SEVERITY).flatMap((part): BackupCondition[] => part.signals);
+/** One of them (digest.ts adds the source). */
+export type BackupCondition = ReturnType<typeof backupParts<OpsSeverity>>[number]['signals'][number];
+
 /**
  * Home's own monthly restore drill (restore.ts drillStep; @ziyixi/backup-kit drill.ts), source `dashboard`: warnings
  * restore_drill_failed (the newest drill failed; its code is the metric, with age_hours) and restore_drill_stale (no
  * passed drill for 35 days, counted from the first drill while none has). Nothing before the first drill.
  */
 export function drillConditions(record: DrillRecord | null, now: number): DrillCondition<OpsSeverity>[] {
-  return drillOps<OpsSeverity>(record, now, { warning: 'warning' }).signals;
-}
-
-export function backupConditions(facts: BackupFacts | null, now: number): BackupCondition[] {
-  const out: BackupCondition[] = [];
-  const last = facts?.last_backup_at ?? null;
-  const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
-  const since = last ?? facts?.since ?? null;
-  if (since !== null && now - since > BACKUP_STALE_MS)
-    out.push({
-      code: 'backup_stale',
-      severity: 'critical',
-      metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 },
-    });
-  if ((facts?.failed_jobs ?? 0) > 0) out.push({ code: 'backup_failed', severity: 'warning', metrics: {} });
-  // The last verification failed (backup-verify.ts): each problem's count by its code, until a later one passes.
-  const verify = facts?.verify;
-  if (verify !== undefined && verify.code !== null)
-    out.push({ code: 'backup_verify_failed', severity: 'warning', metrics: { ...verify.failures } });
-  return out;
+  return drillOps<OpsSeverity>(record, now, SEVERITY).signals;
 }

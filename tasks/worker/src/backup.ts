@@ -1,20 +1,19 @@
 /**
- * What the daily backup reads (backup-runner.ts, docs/backup.md): every table a restore needs, with its columns. A
- * plan read fixes each table's max rowid, and pages read rowid ranges below it. Rows are never hard-deleted, so the
- * ranges stay stable; tools/backup-restore.ts turns the rows back into SQL.
+ * The daily backup of Tasks (../../docs/backup.md): every table of the D1 database that a restore needs, into the private
+ * bucket `tasks-backups` (binding BACKUPS). The job is the apps' shared one (@ziyixi/backup-kit `d1Backup`); this module
+ * holds what is Tasks': the format, the tables, when it runs and how many it keeps. ../../tools/backup-restore.ts turns
+ * the rows back into SQL.
  */
+import { type BackupJob, d1Backup, type D1Table } from '@ziyixi/backup-kit';
+import { step } from '@ziyixi/tracing';
 
-export interface BackupTable {
-  name: string;
-  columns: readonly string[];
-  key: readonly string[];
-}
+export const BACKUP_FORMAT = 'tasks-d1-backup-v1';
 /**
  * Every column of every table a restore needs, in restore order. task_labels is left out (its triggers rebuild it
  * from tasks.label_ids), and so is changes (inserts append it; a restore resets the readers' cursors).
  */
 // prettier-ignore
-export const BACKUP_TABLES: readonly BackupTable[] = [
+export const BACKUP_TABLES: readonly D1Table[] = [
   {
     name: 'projects',
     columns: [
@@ -154,89 +153,23 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     key: ['source', 'day'],
   },
 ];
-/**
- * Rows per page, and the bytes they may hold. The Worker's CPU grows with the bytes D1 hands it: about 6.5 reference ms
- * per MiB of quote-heavy receipts and 5 per MiB of CJK descriptions (test/runtime/cpu.test.ts), so the page query stops
- * at MAX_PAGE_BYTES of row JSON, half a MiB, well below Free's 10 ms. A task row holds at most about 50 KB.
- */
-export const PAGE_ROWS = 100;
-export const MAX_PAGE_BYTES = 512 << 10;
-
-const changeSequence = 'SELECT max(sequence) AS n FROM changes';
-/** D1 statements of a plan (one batch) and of a page (one batch). */
-export const PLAN_STATEMENTS = 2 + BACKUP_TABLES.length;
-export const PAGE_STATEMENTS = 2;
-
-export interface BackupPlan {
-  /** The newest applied migration. */
-  schema_version: string;
-  /** The newest change when the plan was read. */
-  change_sequence: number;
-  tables: (BackupTable & { max_rowid: number })[];
-}
-export interface BackupPage {
-  /** Each row as a JSON array in the columns' order. */
-  rows: string[];
-  /** The last rowid read; `after` when the page is empty. */
-  last: number;
-  /** Whether the range is done. */
-  done: boolean;
-  change_sequence: number;
-}
-
-/** The plan: the applied migration, the newest change and every table with its columns and max rowid. */
-export async function planBackup(db: D1Database): Promise<BackupPlan> {
-  const [schema, changes, ...maxima] = await db.batch<{
-    n: number | null;
-    name?: string;
-  }>([
-    db.prepare('SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1'),
-    db.prepare(changeSequence),
-    ...BACKUP_TABLES.map((table) => db.prepare(`SELECT max(rowid) AS n FROM ${table.name}`)),
-  ]);
-  return {
-    schema_version: schema?.results[0]?.name ?? '',
-    change_sequence: changes?.results[0]?.n ?? 0,
-    tables: BACKUP_TABLES.map((table, index) => ({
-      ...table,
-      max_rowid: maxima[index]?.results[0]?.n ?? 0,
-    })),
-  };
+/** The newest entry of the change feed: the restore tool warns when it moved while the job ran. */
+async function changeSequence(db: D1Database): Promise<number> {
+  return (await db.prepare('SELECT max(sequence) AS n FROM changes').first<number>('n')) ?? 0;
 }
 
 /**
- * One page of a table's rows with `after < rowid <= through`, in the columns a plan named (a job keeps the columns of
- * the release that planned it): at most PAGE_ROWS rows and about MAX_PAGE_BYTES, with the newest change at the time.
+ * Every day at 10:00 UTC. Rows are never hard-deleted, so a table is read by rowid up to its newest row when the job
+ * planned. Six weeks of daily backups stay.
  */
-export async function backupPage(
-  db: D1Database,
-  table: { name: string; columns: readonly string[] },
-  after: number,
-  through: number,
-): Promise<BackupPage> {
-  const known = BACKUP_TABLES.find((candidate) => candidate.name === table.name);
-  if (!known || !table.columns.length || !table.columns.every((column) => known.columns.includes(column)))
-    throw new Error('Unknown backup table or column');
-  const columns = table.columns.join(',');
-  // The window streams in rowid order and stops at the LIMIT; the first row is kept whatever its size.
-  const [page, changes] = await db.batch([
-    db
-      .prepare(
-        `SELECT * FROM (SELECT rowid AS _rid,${columns},row_number() OVER w AS _n,
-          sum(length(CAST(json_array(${columns}) AS BLOB))+1) OVER w AS _bytes
-        FROM ${table.name} WHERE rowid>? AND rowid<=? WINDOW w AS (ORDER BY rowid ROWS UNBOUNDED PRECEDING)
-        ORDER BY rowid LIMIT ?) WHERE _n=1 OR _bytes<=?`,
-      )
-      .bind(after, through, PAGE_ROWS, MAX_PAGE_BYTES),
-    db.prepare(changeSequence),
-  ]);
-  const rows = (page?.results ?? []) as Record<string, unknown>[];
-  const last = rows.length ? (rows[rows.length - 1]?._rid as number) : after;
-  return {
-    rows: rows.map((row) => JSON.stringify(table.columns.map((column) => row[column]))),
-    last,
-    // The plan's max rowid is a row (rows are never deleted), so a range ends on it; an empty page ends one too.
-    done: !rows.length || last >= through,
-    change_sequence: (changes?.results[0] as { n: number | null } | undefined)?.n ?? 0,
-  };
-}
+export const tasksBackup = (db: D1Database): BackupJob =>
+  d1Backup(db, {
+    format: BACKUP_FORMAT,
+    section: 'tasks',
+    runMinute: 10 * 60,
+    tables: BACKUP_TABLES,
+    order: 'rowid',
+    keep: 42,
+    changes: { field: 'change_sequence', read: changeSequence },
+    around: (name, job, run) => step(`backup.${name}`, [`tasks-${job}`], run),
+  });

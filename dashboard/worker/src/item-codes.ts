@@ -20,7 +20,6 @@ import { PROBE_ERRORS } from './probe.ts';
 import { PLATFORM_SIGNALS, REGISTRY } from './registry.ts';
 import { RENEWAL_CODE } from './connection-renewal.ts';
 import { SETTING_REFUSED_CODE } from './settings.ts';
-import type { SecondCopyCondition } from './second-copy.ts';
 import type { VaultCopyCondition } from './vault-copy.ts';
 import { VERIFY_DUE_CODE } from './verify-due.ts';
 import type { DrillCondition } from '@ziyixi/backup-kit';
@@ -31,10 +30,16 @@ function every<U extends string>() {
     list;
 }
 
-/** Home's own backup, second copy and restore drill (backup.ts, second-copy.ts, restore.ts). */
+/** Home's own backup, second copy and restore drill (backup.ts, restore.ts). */
 const DATA_CODES = [
-  ...every<BackupCondition['code']>()(['backup_stale', 'backup_failed', 'backup_verify_failed']),
-  ...every<SecondCopyCondition['code']>()(['second_copy_failed', 'second_copy_stale', 'second_copy_missing']),
+  ...every<BackupCondition['code']>()([
+    'backup_stale',
+    'backup_failed',
+    'backup_verify_failed',
+    'second_copy_failed',
+    'second_copy_stale',
+    'second_copy_missing',
+  ]),
   ...every<DrillCondition<string>['code']>()(['restore_drill_failed', 'restore_drill_stale']),
 ];
 

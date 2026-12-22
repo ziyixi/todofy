@@ -1,73 +1,39 @@
 /**
- * The real SubscriptionStore (schema, SQLite, KV) with its own Alarm switched off, so backup.test.ts, ops.test.ts and
- * second-copy.test.ts drive the backup, its second copy and the restore step by step at fixed clocks through the real
- * BACKUPS bucket. Bundled into workerd with the real Ops entrypoint, which reaches the `owner` object; synthetic rows
+ * The real SubscriptionStore (schema, SQLite, KV) with its own Alarm switched off, so backup.test.ts and
+ * ops.test.ts drive the backup and the restore step by step at fixed clocks through the real BACKUPS bucket. Bundled into workerd with the real Ops entrypoint, which reaches the `owner` object; synthetic rows
  * only. `/<object name>` with {method, args} calls one of the methods below (or the store's own) on that object.
  */
+import { BACKUP_KEY, DRILL_KEY } from '@ziyixi/backup-kit';
 import { SubscriptionStore } from '../../src/store.ts';
-import { BACKUP_KEY, backupStatus, MANIFEST, SECOND_COPY_KEY, STATE_KEYS, storeTables } from '../../src/backup.ts';
-import { DRILL_KEY } from '@ziyixi/backup-kit';
+import { backupJob, STATE_KEYS } from '../../src/backup.ts';
+import type { Env } from '../../src/env.ts';
 import { drillRecord, restoreState, restoreStep, startRestore, type DrillRecord } from '../../src/restore.ts';
 
 export { Ops } from '../../src/ops.ts';
 
-/** R2 calls to let through, then to fail, by method: a stand-in for a flaky bucket. */
-const failures = { put: 0, putAfter: 0, get: 0, getAfter: 0 };
-/** R2 calls made, each a subrequest of its invocation. */
-let calls = 0;
-/** The keys R2 get read, in order. */
-let gets: string[] = [];
+/** R2 reads to fail, a stand-in for a flaky bucket, and what another request does while the next one is read. */
+let failReads = 0;
+let onRead: (() => void) | undefined;
 
-function flaky(bucket: R2Bucket, onGet?: () => void, onPut?: () => void): R2Bucket {
-  const counted =
-    <T extends unknown[], R>(call: (...args: T) => R) =>
-    (...args: T): R => {
-      calls++;
-      return call(...args);
-    };
-  const wrap =
-    (method: 'put' | 'get') =>
-    (...args: unknown[]) => {
-      calls++;
-      if (method === 'get') gets.push(String(args[0]));
-      if (method === 'get') onGet?.();
-      else onPut?.();
-      const after = method === 'put' ? 'putAfter' : 'getAfter';
-      if (failures[method] > 0 && failures[after]-- <= 0) {
-        failures[method]--;
-        return Promise.reject(new Error(`Synthetic R2 ${method} failure`));
-      }
-      return (bucket[method] as (...values: unknown[]) => Promise<unknown>)(...args);
-    };
+function flaky(bucket: R2Bucket): R2Bucket {
   return {
-    put: wrap('put'),
-    get: wrap('get'),
-    head: counted(bucket.head.bind(bucket)),
-    list: counted(bucket.list.bind(bucket)),
-    delete: counted(bucket.delete.bind(bucket)),
+    put: bucket.put.bind(bucket),
+    head: bucket.head.bind(bucket),
+    list: bucket.list.bind(bucket),
+    delete: bucket.delete.bind(bucket),
+    get: (key: string) => {
+      onRead?.();
+      onRead = undefined;
+      if (failReads === 0) return bucket.get(key);
+      failReads--;
+      return Promise.reject(new Error('Synthetic R2 get failure'));
+    },
   } as unknown as R2Bucket;
 }
 
 /** Every value as JSON can hold it, a blob as its bytes. */
 function plain(row: unknown[]): unknown[] {
   return row.map((value) => (value instanceof ArrayBuffer ? { bytes: [...new Uint8Array(value)] } : value));
-}
-
-/** A manifest's family: its byte count and its parts'. */
-interface Family {
-  bytes: number;
-  parts: { key: string; bytes: number }[];
-}
-
-/** `size` bytes that never repeat a 4 MiB block: second-copy.test.ts computes the same ones. */
-function bigBytes(size: number): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(size);
-  let value = 1;
-  for (let index = 0; index < size; index++) {
-    value = (Math.imul(value, 1103515245) + 12345) >>> 0;
-    bytes[index] = value >>> 24;
-  }
-  return bytes;
 }
 
 const text = (seed: number, length: number) =>
@@ -100,6 +66,10 @@ function seedEntries(sql: SqlStorage, entries: number): void {
 }
 
 export class TestStore extends SubscriptionStore {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, { ...env, BACKUPS: flaky(env.BACKUPS as R2Bucket) });
+  }
+
   override async alarm(): Promise<void> {
     /* driven by the test */
   }
@@ -115,22 +85,8 @@ export class TestStore extends SubscriptionStore {
     }
   }
 
-  /** The R2 calls since the last time this was asked. */
-  r2Calls(): number {
-    const made = calls;
-    calls = 0;
-    return made;
-  }
-
-  /** The keys R2 get read since the last time this was asked. */
-  r2Gets(): string[] {
-    const read = gets;
-    gets = [];
-    return read;
-  }
-
-  fail(counts: Partial<typeof failures>): void {
-    Object.assign(failures, { put: 0, putAfter: 0, get: 0, getAfter: 0 }, counts);
+  failReads(count: number): void {
+    failReads = count;
   }
 
   exec(query: string, ...bindings: SqlStorageValue[]): unknown[] {
@@ -138,7 +94,7 @@ export class TestStore extends SubscriptionStore {
   }
 
   tables(): [string, string[]][] {
-    return storeTables(this.ctx.storage.sql).map((table) => [table.name, table.columns]);
+    return backupJob.storeTables(this.ctx.storage.sql).map((table) => [table.name, table.columns]);
   }
 
   /**
@@ -274,21 +230,11 @@ export class TestStore extends SubscriptionStore {
 
   /** One step of the backup, as the Alarm runs it (a manual job's end recorded in the run ledger). */
   async backupStep(now: number) {
-    await this.runBackupStep(now, flaky(this.env.BACKUPS as R2Bucket));
+    await this.backup.step(now);
     return {
       state: this.ctx.storage.kv.get(BACKUP_KEY) ?? null,
-      due: backupStatus(this.ctx.storage, this.env.BACKUPS).due,
+      due: backupJob.backupStatus(this.ctx.storage, this.env.BACKUPS).due,
     };
-  }
-
-  /** The second copy's state (second-copy.ts), null before the copy first ran with its binding. */
-  secondCopy() {
-    return this.ctx.storage.kv.get(SECOND_COPY_KEY) ?? null;
-  }
-
-  /** Deletes every row of the store's tables, as a new object holds none, so a restore may start. */
-  empty(): void {
-    for (const { name } of storeTables(this.ctx.storage.sql)) this.ctx.storage.sql.exec(`DELETE FROM "${name}"`);
   }
 
   /** The restore's state, read only. */
@@ -311,54 +257,17 @@ export class TestStore extends SubscriptionStore {
     } satisfies DrillRecord);
   }
 
-  /**
-   * Puts `size` synthetic bytes (bigBytes) under `key`, a part of the backup `prefix`, and makes its manifest name that
-   * size, so the second copy reads an object above one content-hash block from real R2 and streams it.
-   */
-  async bigPart(prefix: string, key: string, size: number): Promise<void> {
-    const bucket = this.env.BACKUPS as R2Bucket;
-    await bucket.put(key, bigBytes(size));
-    const object = await bucket.get(prefix + MANIFEST);
-    if (!object) throw new Error('No manifest');
-    const manifest = await object.json<{ tables: Family[]; kv: Family }>();
-    const family = [...manifest.tables, manifest.kv].find((item) => item.parts.some((part) => part.key === key));
-    const part = family?.parts.find((item) => item.key === key);
-    if (!family || !part) throw new Error('No such part');
-    family.bytes += size - part.bytes;
-    part.bytes = size;
-    await bucket.put(prefix + MANIFEST, JSON.stringify(manifest));
-  }
-
-  /**
-   * One step of the backup with Ops' runOp(`input`) arriving as the step's first R2 put starts: the ledger's write is
-   * synchronous, so it lands between the step's awaits, as a real request does.
-   */
-  async backupStepRacing(now: number, input: unknown) {
-    const racing: Promise<unknown>[] = [];
-    await this.runBackupStep(
-      now,
-      flaky(this.env.BACKUPS as R2Bucket, undefined, () => {
-        if (racing.length === 0) racing.push(this.runOp(input));
-      }),
-    );
-    const [run = null] = await Promise.all(racing);
-    return {
-      run,
-      state: this.ctx.storage.kv.get(BACKUP_KEY) ?? null,
-      due: backupStatus(this.ctx.storage, this.env.BACKUPS).due,
-    };
-  }
-
   /** With `racing`, another request writes to the store while the manifest is read. */
   beginRestore(backup: unknown, now: number, racing = false) {
-    const write = () => {
-      this.ctx.storage.sql.exec("INSERT OR IGNORE INTO test_events VALUES ('racing')");
-    };
-    return startRestore(this.ctx.storage, flaky(this.env.BACKUPS as R2Bucket, racing ? write : undefined), backup, now);
+    if (racing)
+      onRead = () => {
+        this.ctx.storage.sql.exec("INSERT OR IGNORE INTO test_events VALUES ('racing')");
+      };
+    return startRestore(this.ctx.storage, this.env.BACKUPS, backup, now);
   }
 
   async restoreStep(now: number) {
-    const next = await restoreStep(this.ctx.storage, flaky(this.env.BACKUPS as R2Bucket), now);
+    const next = await restoreStep(this.ctx.storage, this.env.BACKUPS, now);
     return { next, state: restoreState(this.ctx.storage) ?? null };
   }
 

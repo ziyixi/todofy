@@ -1,25 +1,15 @@
 /**
  * The daily backup (src/backup.ts) and the restore (src/restore.ts) on the real SubscriptionStore schema, Durable Object
  * SQLite and KV, and R2 in workerd, stepped at fixed clocks through test-store.ts: every table and KV key backed up,
- * restored into an empty object and compared row for row; the step budgets, a failed step repeated without duplicates,
- * a failed job, a failed restore resumed, refusals, the Ops view, the monthly restore drill in its scratch object and a
- * retired object (ops.test.ts holds the retention). Synthetic rows only.
+ * restored into an empty object and compared row for row; the step budgets, a failed restore resumed, refusals, the Ops
+ * view, the monthly restore drill in its scratch object, the backup waiting for a restore and a retired object. The job,
+ * its retries and its retention are @ziyixi/backup-kit's, tested there. Synthetic rows only.
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it } from 'vitest';
-import {
-  BACKUP_FORMAT,
-  CONTINUE_MS,
-  ERROR_RETRY_MS,
-  FAILED_RETRY_MS,
-  LATEST,
-  MANIFEST,
-  nextRun,
-  SCHEMA_VERSION,
-  STEP_BYTES,
-  type BackupPart,
-} from '../../src/backup.ts';
+import { CONTINUE_MS, LATEST, MANIFEST, STEP_BYTES, type BackupPart, type BackupState } from '@ziyixi/backup-kit';
+import { BACKUP_FORMAT, backupJob, SCHEMA_VERSION } from '../../src/backup.ts';
 import {
   DRILL_OBJECT,
   RESTORE_RETRY_MS,
@@ -32,7 +22,7 @@ import { cleanUp, json, startStore, type Dump, type Step, type Store } from './h
 
 const DAY = 86_400_000;
 /** The last 05:23 UTC slot before the run, so Ops sees a backup less than a day old. */
-const SLOT = nextRun(Date.now() - DAY);
+const SLOT = backupJob.nextRun(Date.now() - DAY);
 afterEach(cleanUp);
 
 interface Manifest {
@@ -244,7 +234,7 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
   ]);
   // An empty store (a new object waiting for its restore) writes no backup and keeps no stale clock.
   const step = await rt.call<Step>('fresh', 'backupStep', SLOT);
-  expect(step.state).toMatchObject({ status: 'never', since: null, job: null, next_run: nextRun(SLOT) });
+  expect(step.state).toMatchObject({ status: 'never', since: null, job: null, next_run: backupJob.nextRun(SLOT) });
   expect((await rt.bucket.list()).objects).toEqual([]);
 });
 
@@ -253,7 +243,7 @@ async function expectBoundedSteps(rt: Store, steps: readonly Step[]): Promise<vo
   const known = new Set<string>();
   for (const step of steps.slice(0, -1)) {
     const parts = [
-      ...(step.state?.job?.kv.parts ?? []),
+      ...(step.state?.job?.kv?.parts ?? []),
       ...(step.state?.job?.tables ?? []).flatMap((table) => table.parts),
     ].filter((part) => !known.has(part.key));
     let bytes = 0;
@@ -446,40 +436,6 @@ it('backs up every table and KV key in bounded steps, then restores them row for
   expect(await refused('target', prefix)).toMatchObject({ status: 409, error: 'store_not_empty' });
 });
 
-it('repeats a failed step from the parts stored, and fails a job after three failed steps in a row', async () => {
-  const rt = await startStore();
-  await rt.call('owner', 'seed', 300, 200);
-  const source = await rt.call<Dump>('owner', 'dump');
-  // The second part of the first step fails: the first part's cursor moved, the rest repeat.
-  await rt.call('owner', 'fail', { put: 1, putAfter: 1 });
-  const failed = await rt.call<Step>('owner', 'backupStep', SLOT);
-  expect(failed.due).toBe(SLOT + ERROR_RETRY_MS);
-  expect(failed.state?.job?.errors).toBe(1);
-  expect(failed.state?.job?.kv.parts).toHaveLength(1);
-  expect(failed.state?.job?.tables?.flatMap((table) => table.parts)).toEqual([]);
-  const steps = await rt.job('owner', SLOT + ERROR_RETRY_MS);
-  expect(steps.at(-1)?.state?.status).toBe('ok');
-  const manifest = await json<Manifest>(rt.bucket, `${steps.at(-1)?.state?.last_key ?? ''}${MANIFEST}`);
-  for (const table of manifest.tables) {
-    const rows: unknown[] = [];
-    for (const part of table.parts)
-      rows.push(...(await partLines(rt.bucket, part)).map((line) => JSON.parse(line) as unknown));
-    expect(rows, table.name).toEqual(asBackupRows(source[table.name] ?? []));
-  }
-
-  await rt.call('other', 'seed', 10, 10);
-  await rt.call('other', 'fail', { put: 100 });
-  let step: Step | undefined;
-  for (let index = 0; index < 3; index++)
-    step = await rt.call<Step>('other', 'backupStep', SLOT + index * ERROR_RETRY_MS);
-  expect(step?.state).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 1, job: null });
-  expect(step?.due).toBe(SLOT + 2 * ERROR_RETRY_MS + FAILED_RETRY_MS);
-  await rt.call('other', 'fail', {});
-  // Ops: the failed job is a warning (beside the seeded failed delivery's); it is not stale yet.
-  const ops = await rt.call<{ signals: { code: string }[] }>('other', 'getOpsStatus');
-  expect(ops.signals.map((signal) => signal.code)).toEqual(['backup_failed', 'delivery_failed']);
-});
-
 it('repeats a failed restore step without duplicates, fails after three, refuses other writes, and resumes', async () => {
   const rt = await startStore();
   await rt.call('owner', 'seed', 300, 200);
@@ -514,7 +470,7 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
   expect(ops.signals.map((signal) => signal.code)).toContain('maintenance_mode');
   await rt.call('target', 'exec', 'DELETE FROM event_sources WHERE rowid = ?', blocking);
   // Two more failed reads fail it; the owner's call with the same backup resumes it, another backup is refused.
-  await rt.call('target', 'fail', { get: 2 });
+  await rt.call('target', 'failReads', 2);
   await rt.call('target', 'restoreStep', SLOT);
   const failed = await rt.call<{ next: number | null; state: RestoreState }>('target', 'restoreStep', SLOT);
   expect(failed).toMatchObject({ next: null, state: { phase: 'failed', errors: 3 } });
@@ -599,4 +555,23 @@ it('reports the backup in Ops, and an object the Worker no longer routes to stay
   expect(after.signals.map((signal) => signal.code)).toEqual(['delivery_failed']);
   await rt.call('retired', 'seed', 5, 5);
   expect(await rt.call('retired', 'realAlarm')).toEqual({ alarm: null, backup: null });
+});
+
+it('starts no backup while a restore is unfinished, and one at once when it is done', async () => {
+  const rt = await startStore();
+  await rt.call('source', 'seed', 5, 5);
+  const prefix = (await rt.job('source', SLOT)).at(-1)?.state?.last_key ?? '';
+  expect(await rt.call('owner', 'beginRestore', prefix, Date.now())).toMatchObject({ status: 202 });
+  await rt.call('owner', 'failReads', 1);
+  const waiting = await rt.call<{ alarm: number; backup: BackupState | null }>('owner', 'realAlarm');
+  expect(waiting.backup).toBeNull();
+  expect(waiting.alarm - Date.now()).toBeGreaterThan(RESTORE_RETRY_MS / 2);
+  for (let index = 0; (await rt.call<{ phase: string }>('owner', 'restore')).phase === 'running'; index++) {
+    expect(index).toBeLessThan(20);
+    await rt.call('owner', 'realAlarm');
+  }
+  expect(await rt.call('owner', 'restore')).toMatchObject({ phase: 'done' });
+  const next = await rt.call<{ backup: BackupState | null }>('owner', 'realAlarm');
+  expect(next.backup?.since).not.toBeNull();
+  expect(next.backup?.job?.prefix ?? next.backup?.last_key).not.toBe(prefix);
 });

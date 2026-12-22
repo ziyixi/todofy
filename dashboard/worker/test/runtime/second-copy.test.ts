@@ -1,12 +1,11 @@
 /**
- * HomeState's second copy (src/second-copy.ts over @ziyixi/backup-copy) from its own Alarm in workerd: the real
- * HomeState (its probe, test/stubs/home-queue-probe.js, whose Alarm runs at pinned instants), its local bucket, and
- * Storage's BackupObjects faked behind a real service binding with Home's props (harness option `copies`). After the
- * backup's last step the Alarm copies the backup's parts in the manifest's order and the manifest last, byte for byte,
- * at most OBJECTS_PER_STEP an invocation; nothing while a restore is unfinished; a key there with other bytes refused
- * and raised as Home's own condition; the next day's backup in turn, the first never again; GetBackupStatus and
- * GetBackupOverview answering the copy; and without the binding no copy and no condition. Node's
- * test/second-copy.test.ts covers lost answers, existing keys and the hold during a backup job. Synthetic data only.
+ * HomeState's second copy (src/backup.ts, @ziyixi/backup-kit's host) from its own Alarm in workerd: the real HomeState
+ * (its probe, test/stubs/home-queue-probe.js, whose Alarm runs at pinned instants), its local bucket, and Storage's
+ * BackupObjects faked behind a real service binding with Home's props (harness option `copies`). After the backup's last
+ * step the Alarm copies the backup's parts in the manifest's order and the manifest last, byte for byte, at most
+ * OBJECTS_PER_STEP an invocation; nothing while a restore is unfinished; the next day's backup in turn, the first never
+ * again; and GetBackupStatus and GetBackupOverview answer the copy. What a copy does with lost answers, existing keys and
+ * a key with other bytes is tested with @ziyixi/backup-copy. Synthetic data only.
  */
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
@@ -21,7 +20,7 @@ import { HOME_COPY_PROPS, type QueueProbe } from './harness.ts';
 
 /**
  * @ziyixi/backup-copy's bound and its fake's view (GET /state), pinned here: the library names Workers types, which this
- * Node suite does not type-check against (runtime/tsconfig.json); Node's test/second-copy.test.ts holds the library's.
+ * Node suite does not type-check against (runtime/tsconfig.json).
  */
 const OBJECTS_PER_STEP = 10;
 interface FakeState {
@@ -34,7 +33,6 @@ interface FakeState {
 }
 /** Instants after any wall clock this suite runs on (so the Alarm the object arms is the one it computed); not 05:47. */
 const T = Date.parse('2030-01-01T12:00:00Z');
-const DAY = 86_400_000;
 const MIN = 60_000;
 /** The next day's backup slot (src/backup.ts runs at 05:47 UTC). */
 const NEXT_SLOT = Date.parse('2030-01-02T05:47:00Z');
@@ -52,12 +50,12 @@ afterEach(async () => {
   h = undefined;
 });
 
-/** Home with its bucket (and the fake BackupObjects when `copies`), and rows: a tick read every app. */
-async function start(copies = true): Promise<{ flows: FlowHarness; home: QueueProbe; bucket: Bucket }> {
+/** Home with its bucket and the fake BackupObjects, and rows: a tick read every app. */
+async function start(): Promise<{ flows: FlowHarness; home: QueueProbe; bucket: Bucket }> {
   const flows = await startFlows({
     queueProbe: true,
     backups: true,
-    copies,
+    copies: true,
     bindings: { CANARY_UTC_HOUR: '23', DEV_NOW: new Date(T).toISOString() },
   });
   h = flows;
@@ -86,7 +84,7 @@ async function newest(bucket: Bucket): Promise<{ prefix: string; manifest: Manif
 
 /** Alarms a second apart from `at` until `done` holds; answers the next instant and each Alarm's creates. */
 async function alarms(
-  flows: FlowHarness | null,
+  flows: FlowHarness,
   home: QueueProbe,
   at: number,
   done: () => Promise<boolean>,
@@ -94,9 +92,9 @@ async function alarms(
   const perAlarm: number[] = [];
   for (let step = 0; step < 40; step++) {
     if (await done()) return { at, perAlarm };
-    const before = flows === null ? 0 : (await creates(flows)).length;
+    const before = (await creates(flows)).length;
     await home.probeAlarm(at);
-    perAlarm.push(flows === null ? 0 : (await creates(flows)).length - before);
+    perAlarm.push((await creates(flows)).length - before);
     at += 1000;
   }
   throw new Error('The Alarm did not get there');
@@ -181,44 +179,15 @@ describe("HomeState's second copy", () => {
     const { flows, home, bucket } = await start();
     const at = (await alarms(flows, home, T + 1000, async () => (await bucket.get('latest.json')) !== null)).at;
     await home.probeKv('restore', { phase: 'failed' });
+    const { calls } = await fake(flows);
     for (let step = 0; step < 5; step++) await home.probeAlarm(at + step * 1000);
-    expect((await fake(flows)).calls).toEqual([]);
+    expect((await fake(flows)).calls).toEqual(calls);
+    expect(await creates(flows)).toEqual([]);
     await home.probeKv('restore', null);
     const { prefix } = await newest(bucket);
     await alarms(flows, home, at + 5000, async () =>
       (await fake(flows)).objects.some((object) => object.key === `${prefix}${MANIFEST}`),
     );
     expect((await creates(flows)).at(-1)?.key).toBe(`${prefix}${MANIFEST}`);
-  });
-
-  it('refuses a key that holds other bytes, never overwrites it, and Home raises second_copy_failed', async () => {
-    const { flows, home, bucket } = await start();
-    const at = (await alarms(flows, home, T + 1000, async () => (await bucket.get('latest.json')) !== null)).at;
-    const { prefix } = await newest(bucket);
-    const other = new TextEncoder().encode('{"other": "synthetic"}');
-    await flows.storage(`/preload?key=${encodeURIComponent(`${prefix}${MANIFEST}`)}`, { method: 'POST', body: other });
-    await alarms(flows, home, at, async () =>
-      (await fake(flows)).calls.some((call) => call.method === 'stat' && call.key === `${prefix}${MANIFEST}`),
-    );
-    expect(
-      new Uint8Array(
-        await (await flows.storage(`/object?key=${encodeURIComponent(`${prefix}${MANIFEST}`)}`)).arrayBuffer(),
-      ),
-    ).toEqual(other);
-    await flows.tick(T + 30 * MIN);
-    const items = (await home.probeDoc<{ items: OpsReportItem[] }>('digest'))?.items ?? [];
-    expect(items.find((item) => item.code === 'second_copy_failed')).toMatchObject({
-      source: 'dashboard',
-      severity: 'warning',
-      metrics: { copy_conflict: 1 },
-    });
-  });
-
-  it('without the binding copies nothing and raises nothing', async () => {
-    const { flows, home, bucket } = await start(false);
-    const at = (await alarms(null, home, T + 1000, async () => (await bucket.get('latest.json')) !== null)).at;
-    for (let step = 0; step < 5; step++) await home.probeAlarm(at + step * 1000);
-    await flows.tick(T + 3 * DAY);
-    expect((await digest(home)).filter((key) => key.includes('second_copy'))).toEqual([]);
   });
 });

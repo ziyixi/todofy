@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Restore a backup of Tasks (worker/src/backup-runner.ts; docs/backup.md) into a new, empty D1.
+ * Restore a backup of Tasks (worker/src/backup.ts; docs/backup.md) into a new, empty D1.
  *
  *   download  fetch a backup's manifest and parts from R2 with `wrangler r2 object get` into a private directory
  *           outside the repository, and check every part. By default the newest backup of `tasks-backups` (its
- *           latest.json); `--backup backups/<job start>` names a weekly one and `--backup manual/<job start>` the
- *           manual one (backup_now), and `--bucket todofy-backups` reads one of the older backups Todofy made of Tasks
+ *           latest.json); `--backup backups/<job start>` names an older one (`--backup manual/<job start>` a manual one
+ *           made before 2026-12-22), and `--bucket todofy-backups` reads one of the older backups Todofy made of Tasks
  *           (its `tasks` section) until they rotate out.
  *   config  write the restore target's wrangler config: its DB binding, the committed account and the absolute
  *           tasks/migrations. It refuses the production database's id or name, a path inside the repository and an

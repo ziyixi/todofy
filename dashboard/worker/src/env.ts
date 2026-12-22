@@ -111,7 +111,7 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
   readonly BACKUPS?: R2Bucket;
   /**
    * Storage's BackupObjects, props {app: home, namespace: home-copies}: the second copy of HomeState's newest backup
-   * (second-copy.ts); only HomeState's Alarm calls it. Absent in tests without it: nothing is copied.
+   * (backup.ts); only HomeState's Alarm calls it. Absent in tests without it: nothing is copied.
    */
   readonly BACKUP_COPIES?: BackupObjects;
   readonly ASSETS: Fetcher;

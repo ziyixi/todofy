@@ -1,27 +1,23 @@
-import { WorkerEntrypoint } from 'cloudflare:workers';
-import { create } from '@ziyixi/proto/protobuf';
-import { Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+/**
+ * Ops (contracts/ops-v1): Home's view of Personal MCP through its service binding, never a public route. The status says
+ * how the connection, its event sources, the backup and the restore drill do; with capability `guard` Home spaces the
+ * background checks out while it sheds (guard.ts), and with `op_catalog` the same entrypoint answers ops.catalog.v1
+ * (op-runs.ts) from the SubscriptionStore's run ledger.
+ */
+import { backupReport } from '@ziyixi/backup-kit/host';
+import { joinParts, type SignalFacts, type StatusPart, writeStatus } from '@ziyixi/ops-kit';
+import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
+import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { toWire } from '@ziyixi/proto/wire-json';
-import { answerGetOpRun, answerRunOp, OP_CATALOG_ERROR_CODES, opsCall, withSecretFingerprints } from '@ziyixi/ops-kit';
-import { backupOps, restoreDrillOps } from './backup.ts';
-import { verifyOps } from './backup-verify.ts';
-import { secondCopyOps } from './second-copy.ts';
+import { restoreDrillOps } from './backup.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
 import { guardOps, readGuardInput } from './guard.ts';
 import type { SubscriptionStore } from './store.ts';
 
 /** What the status names while the store answers it: ops-v1's guard (guard.ts) and ops.catalog.v1 operation runs (op-runs.ts). */
 export const PERSONAL_MCP_CAPABILITIES = ['guard', 'op_catalog'] as const;
-/** ops.catalog.v1's rejection codes and the wrapper that keeps a rejection to them (@ziyixi/ops-kit). */
-export { OP_CATALOG_ERROR_CODES, opsCall };
 
 type ConnectionStatus = Awaited<ReturnType<SubscriptionStore['status']>>;
-/** Signals come critical first, then by code (ops-v1). */
-const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
-
-type Item = { code: string; severity: Severity; metrics?: Record<string, number> };
 
 /** The connection's counters: subscriptions, deliveries, work, and when a tool, a subscription, a source and a delivery last ran. */
 function connectionCounters(status: ConnectionStatus, failed: number): Record<string, number> {
@@ -45,76 +41,52 @@ function connectionCounters(status: ConnectionStatus, failed: number): Record<st
   return counters;
 }
 
-/** The connection's own signals: no status, failed deliveries, a rejected subscription and unavailable sources. */
-function connectionSignals(status: ConnectionStatus | undefined, failed: number): Item[] {
-  const signals: Item[] = !status
-    ? [{ code: 'status_unavailable', severity: Severity.CRITICAL }]
-    : failed > 0
-      ? [{ code: 'delivery_failed', severity: Severity.WARNING, metrics: { count: failed } }]
-      : [];
-  if (status?.last_subscription_request?.phase === 'rejected')
+/** The connection's own signals: failed deliveries, a rejected subscription and unavailable sources. */
+function connectionSignals(status: ConnectionStatus, failed: number): SignalFacts[] {
+  const signals: SignalFacts[] = [];
+  if (failed > 0) signals.push({ code: 'delivery_failed', severity: Severity.WARNING, metrics: { count: failed } });
+  if (status.last_subscription_request?.phase === 'rejected')
     signals.push({
       code: 'subscription_rejected',
       severity: Severity.WARNING,
       metrics: { rpc_code: status.last_subscription_request.rpc_code ?? 0 },
     });
-  const sourceErrors = status?.sources.filter((source) => source.error_code !== null).length ?? 0;
+  const sourceErrors = status.sources.filter((source) => source.error_code !== null).length;
   if (sourceErrors)
     signals.push({ code: 'source_unavailable', severity: Severity.WARNING, metrics: { count: sourceErrors } });
   return signals;
 }
 
-/** The stored jobs' parts, in order: the backup, its verification, the second copy and the restore drill. */
-function jobOps(status: ConnectionStatus | undefined, now: number) {
-  const backup = backupOps(status?.backup ?? null, now);
-  return {
-    lastBackupAt: backup.lastBackupAt,
-    parts: [
-      backup,
-      verifyOps(status?.verify ?? null),
-      secondCopyOps(status?.second_copy ?? null, now),
-      restoreDrillOps(status?.drill ?? null, now),
-    ],
-  };
+function connectionOps(status: ConnectionStatus): StatusPart {
+  const failed = status.deliveries.failed ?? 0;
+  return { counters: connectionCounters(status, failed), signals: connectionSignals(status, failed) };
 }
 
-/** A restore that has not finished refuses every request: the app is in maintenance until it is done. */
-function inMaintenance(status: ConnectionStatus | undefined): boolean {
-  return status?.restore !== undefined && status.restore !== null && status.restore.phase !== 'done';
-}
-
+/** The status of what the store says, or of a store that does not answer: down, `status_unavailable`, no capability. */
 export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wire.OpsStatus {
-  const failed = status?.deliveries.failed ?? 0;
-  const counters: Record<string, number> = status ? connectionCounters(status, failed) : {};
-  const signals = connectionSignals(status, failed);
-  const jobs = jobOps(status, now);
-  for (const part of jobs.parts) {
-    Object.assign(counters, part.counters);
-    signals.push(...part.signals);
-  }
-  const guard = guardOps(status?.guard ?? null, now);
-  signals.push(...guard.signals);
-  const maintenance = inMaintenance(status);
-  if (maintenance) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
-  signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
-  // An info signal (the guard's shed) leaves the app ok.
-  const degraded = signals.some((signal) => signal.severity !== Severity.INFO);
-  return toWire(
-    OpsStatusSchema,
-    create(OpsStatusSchema, {
-      version: 'ops-v1',
-      app: 'personal-mcp',
-      generatedAt: new Date(now).toISOString(),
-      health: !status || maintenance ? Health.DOWN : degraded ? Health.DEGRADED : Health.OK,
-      modes: { maintenance },
-      guard: guard.guard,
-      capabilities: status ? [...PERSONAL_MCP_CAPABILITIES] : [],
-      counters,
-      signals,
-      ...(jobs.lastBackupAt ? { lastBackupAt: jobs.lastBackupAt } : {}),
-    }),
-  );
+  const frame = {
+    app: 'personal-mcp',
+    now,
+    host: null,
+    milliseconds: true,
+    capabilities: status ? PERSONAL_MCP_CAPABILITIES : [],
+    knownModes: { maintenance: false },
+  };
+  return writeStatus(frame, () => {
+    if (!status) throw new Error('unavailable');
+    const guard = guardOps(status.guard, now);
+    // A restore that has not finished refuses every request: the app is in maintenance until it is done.
+    const maintenance = status.restore !== null && status.restore.phase !== 'done';
+    const parts = joinParts(
+      connectionOps(status),
+      backupReport({ backup: status.backup, verify: status.verify, copy: status.second_copy }, now),
+      restoreDrillOps(status.drill, now),
+      { signals: [...guard.signals, ...(maintenance ? [MAINTENANCE] : [])] },
+    );
+    return { modes: { maintenance }, guard: guard.guard, down: maintenance, ...parts };
+  });
 }
+const MAINTENANCE: SignalFacts = { code: 'maintenance_mode', severity: Severity.CRITICAL };
 
 /**
  * The credentials app.toml marks for the owner's offline copy: status() reports their fingerprints, never a value
@@ -136,32 +108,18 @@ function store(env: Env): DurableObjectStub<SubscriptionStore> {
 }
 
 /**
- * Home reads this private binding; it does not trigger tool calls or source refreshes. Its methods are the generated
- * OpsService of ops_wire.ts and, with capability `op_catalog`, OpCatalogService of op_catalog_wire.ts
- * (proto/ops/catalog/v1; wire JSON in and out), whose runs SubscriptionStore keeps (op-runs.ts): an input is read
- * strictly here before the store is reached. setGuard (capability `guard`) spaces out the Alarm's source and Watch feed
- * checks while Home sheds (guard.ts).
+ * Home reads this private binding; it does not trigger tool calls or source refreshes. Every input is read strictly
+ * before the store is reached. setGuard spaces out the Alarm's source and Watch feed checks while Home sheds (guard.ts).
  */
-export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
-  async status(): Promise<wire.OpsStatus> {
-    let status: wire.OpsStatus;
-    try {
-      status = await store(this.env).getOpsStatus();
-    } catch {
-      status = buildOpsStatus();
-    }
-    return await withSecretFingerprints(status, VAULT_CREDENTIALS, this.env);
-  }
-
-  setGuard(input: wire.SetGuardInput): Promise<wire.GuardState> {
-    return opsCall(async () => await store(this.env).setGuard(readGuardInput(input)));
-  }
-
-  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return answerRunOp(input, async () => await store(this.env).runOp(input));
-  }
-
-  getOpRun(runId: string): Promise<catalog.OpRun> {
-    return answerGetOpRun(runId, async (id) => await store(this.env).getOpRun(id));
-  }
-}
+export const Ops = opsEntrypoint<Env>({
+  status: (env) =>
+    store(env)
+      .getOpsStatus()
+      .catch(() => buildOpsStatus()),
+  credentials: VAULT_CREDENTIALS,
+  setGuard: (env, input) => store(env).setGuard(readGuardInput(input)),
+  runs: {
+    runOp: (env, input) => store(env).runOp(input),
+    getOpRun: (env, runId) => store(env).getOpRun(runId),
+  },
+});

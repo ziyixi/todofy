@@ -13,6 +13,8 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
+import { backupFaults } from '@ziyixi/service-test/backup';
+import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const DAY = 24 * 60 * 60_000;
@@ -50,6 +52,14 @@ async function call(service: RunningService, method: string, params: Record<stri
 }
 const tool = (service: RunningService, name: string, args: Record<string, unknown> = {}) =>
   call(service, 'tools/call', { name, arguments: args });
+/** A record of the store's own: without one it has nothing to back up. */
+const record = (service: RunningService) =>
+  tool(service, 'inbox_add', {
+    kind: 'suggestion',
+    source: 'synthetic_run',
+    title: 'Synthetic item',
+    detail: 'Synthetic detail',
+  });
 const subscribe = (service: RunningService, name: string) =>
   call(service, 'events/subscribe', {
     name,
@@ -100,9 +110,7 @@ for (const binding of ['BACKUPS', 'BACKUP_COPIES'])
     fakeBackupCopies(context.binding('BACKUP_COPIES'));
     const service = await context.start({ timeScale: 0.05 });
     await subscribe(service, 'personal_cloud.test');
-    // A store without a record of its own has nothing to back up.
-    const item = { kind: 'suggestion', source: 'synthetic_run', title: 'Synthetic item', detail: 'Synthetic detail' };
-    await tool(service, 'inbox_add', item);
+    await record(service);
     const before = deliveries.calls.length;
     expectCall(context.binding(binding)).willRepeatedly(blackhole());
     await service.advanceClock(DAY);
@@ -110,3 +118,6 @@ for (const binding of ['BACKUPS', 'BACKUP_COPIES'])
     await tool(service, 'send_test_event', { request_id: crypto.randomUUID() });
     await deliveries.called(before + 1);
   });
+
+statusFaults('personal-mcp', []);
+backupFaults({ fill: record });

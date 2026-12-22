@@ -1,25 +1,13 @@
 /**
- * Home's backup_verify (src/backup-verify.ts) on HomeState's real schema in node:sqlite and a bucket in memory
- * (test/backup-fixture.ts): a real backup read back part by part in bounded steps, the refusals, a changed or missing
- * part, a manifest that is gone, failed reads, and the condition Home raises while the last verification failed. Home's
- * operation queue starts runs through startBackupVerify and reads them through backupVerifyOutcome
- * (test/runtime/op-queue.test.ts, in workerd); this file covers the functions themselves. Synthetic rows only.
+ * Home's backup_verify (src/backup-verify.ts) as its operation queue starts and reads it, on HomeState's real schema in
+ * node:sqlite and a bucket in memory (test/backup-fixture.ts): a run's start, end and counts, the refusals, and a run the
+ * release before this one left. The check itself is @ziyixi/backup-kit's, tested there; test/runtime/op-queue.test.ts
+ * runs it from the Alarm in workerd. Synthetic rows only.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import { backupConditions, backupStatus, MANIFEST } from '../src/backup.ts';
-import {
-  BACKUP_VERIFY_OPERATION,
-  CONTINUE_MS,
-  PARTS_PER_STEP,
-  VERIFY_ERRORS,
-  VERIFY_RETRY_MS,
-  backupVerifyOutcome,
-  lastVerify,
-  runVerify,
-  startBackupVerify,
-  verifyDue,
-  verifying,
-} from '../src/backup-verify.ts';
+import { MANIFEST } from '@ziyixi/backup-kit';
+import { afterEach, expect, it } from 'vitest';
+import { homeBackup } from '../src/backup.ts';
+import { BACKUP_VERIFY_OPERATION, backupVerifyOutcome, startBackupVerify } from '../src/backup-verify.ts';
 import {
   MemoryBucket,
   backupJob,
@@ -29,7 +17,6 @@ import {
   json,
   seed,
   type Manifest,
-  type SqliteStore,
 } from './backup-fixture.ts';
 
 const DAY = 86_400_000;
@@ -37,189 +24,88 @@ const SLOT = Date.parse('2026-11-28T05:47:00Z');
 const PREFIX = 'backups/2026-11-28T054700Z/';
 afterEach(closeStores);
 
-/** A store with a complete backup made at SLOT. */
-async function backedUp(): Promise<{ store: SqliteStore; bucket: MemoryBucket; manifest: Manifest; done: number }> {
+/** A store with a complete backup made at SLOT, its verification's start and its Alarm until nothing is due. */
+async function backedUp() {
   const store = homeStore();
   const bucket = new MemoryBucket();
   seed(store.database);
-  const steps = await backupJob(store, bucket, SLOT);
-  return { store, bucket, manifest: json<Manifest>(bucket, `${PREFIX}${MANIFEST}`), done: steps.at(-1)?.at ?? 0 };
+  await backupJob(store, bucket, SLOT);
+  const start = (run: string, at: number, restoring = false) =>
+    startBackupVerify(store.storage, bucket.bucket, run, at, restoring);
+  const finish = async (at: number) => {
+    const backup = homeBackup(store.storage, { BACKUPS: bucket.bucket });
+    for (let step = 0; step < 20 && backup.due() <= at + step * 1000; step++) await backup.step(at + step * 1000);
+  };
+  return { store, bucket, manifest: json<Manifest>(bucket, `${PREFIX}${MANIFEST}`), start, finish };
 }
-/** Steps the verification from `at` until it ends: the number of steps. */
-async function finish(store: SqliteStore, bucket: MemoryBucket, at: number): Promise<number> {
-  for (let steps = 1; steps < 100; steps++, at += CONTINUE_MS) {
-    await runVerify(store.storage, bucket.bucket, at);
-    if (!verifying(store.storage)) return steps;
-  }
-  throw new Error('The verification did not end');
-}
-const parts = (manifest: Manifest) => manifest.tables.flatMap((table) => table.parts);
 
-describe('a verification', () => {
-  it('reads the newest backup back part by part, in bounded steps, then passes with its counts', async () => {
-    const { store, bucket, manifest, done } = await backedUp();
-    const at = SLOT + 3_600_000;
-    expect(startBackupVerify(store.storage, bucket.bucket, 'op-2026-11-28-h0000001', at)).toEqual({
-      state: 'running',
-      code: null,
-      counters: {},
-      started_at: at,
-      finished_at: null,
-    });
-    expect(verifyDue(store.storage, bucket.bucket)).toBe(at);
-    const before = { ...bucket.calls };
-    expect(await finish(store, bucket, at)).toBe(Math.max(1, Math.ceil(parts(manifest).length / PARTS_PER_STEP)));
-    // A manifest read per step, and every part once; nothing written, listed or deleted.
-    const reads = Math.ceil(parts(manifest).length / PARTS_PER_STEP) + parts(manifest).length;
-    expect(bucket.calls).toEqual({ ...before, get: before.get + reads });
-    const outcome = backupVerifyOutcome(store.storage, 'op-2026-11-28-h0000001');
-    expect(outcome).toMatchObject({ state: 'succeeded', code: null, started_at: at });
-    expect(outcome.counters).toEqual({
-      parts: parts(manifest).length,
-      rows: manifest.tables.reduce((sum, table) => sum + table.rows, 0),
-      bytes: parts(manifest).reduce((sum, part) => sum + part.bytes, 0),
-      failed_parts: 0,
-    });
-    expect(lastVerify(store.storage)).toMatchObject({ prefix: PREFIX, backup_at: done, code: null });
-    expect(backupStatus(store.storage, bucket.bucket).facts?.verify).toMatchObject({
-      run_id: 'op-2026-11-28-h0000001',
-      code: null,
-    });
-    expect(
-      backupConditions(backupStatus(store.storage, bucket.bucket).facts, at).map((condition) => condition.code),
-    ).toEqual([]);
-    // The same run id answers its run; another the same UTC day is refused, and the next day's runs.
-    expect(startBackupVerify(store.storage, bucket.bucket, 'op-2026-11-28-h0000001', at + 1)).toMatchObject({
-      state: 'succeeded',
-    });
-    expect(startBackupVerify(store.storage, bucket.bucket, 'op-2026-11-28-h0000002', at + 2)).toMatchObject({
-      state: 'refused',
-      code: 'daily_cap',
-    });
-    expect(startBackupVerify(store.storage, bucket.bucket, 'op-2026-11-29-h0000003', at + DAY)).toMatchObject({
-      state: 'running',
-    });
-    expect(backupVerifyOutcome(store.storage, 'op-2026-11-28-h0000009')).toMatchObject({
-      state: 'lost',
-      code: 'run_lost',
-    });
-    expect(BACKUP_VERIFY_OPERATION).toEqual({
-      tier: 'T1',
-      undo: 'idempotent',
-      until_max_hours: null,
-      target: null,
-      per_utc_day: 1,
-      via: null,
-    });
+it('starts a run once, reads it until it ended with its counts, and refuses another that day', async () => {
+  const { store, manifest, start, finish } = await backedUp();
+  const at = SLOT + 3_600_000;
+  const running = { state: 'running', code: null, counters: {}, started_at: at, finished_at: null };
+  expect(start('op-2026-11-28-h0000001', at)).toEqual(running);
+  expect(start('op-2026-11-28-h0000001', at + 1)).toEqual(running);
+  expect(start('op-2026-11-28-h0000002', at + 1)).toMatchObject({ state: 'refused', code: 'daily_cap' });
+  await finish(at);
+  const parts = manifest.tables.flatMap((table) => table.parts);
+  const outcome = backupVerifyOutcome(store.storage, 'op-2026-11-28-h0000001');
+  expect(outcome).toMatchObject({ state: 'succeeded', code: null, started_at: at });
+  expect(outcome.finished_at).toBeGreaterThanOrEqual(at);
+  expect(outcome.counters).toEqual({
+    parts: parts.length,
+    rows: manifest.tables.reduce((sum, table) => sum + table.rows, 0),
+    bytes: parts.reduce((sum, part) => sum + part.bytes, 0),
+    failed_parts: 0,
   });
-
-  it('checks every part after a problem, counts the problems by code, and Home raises backup_verify_failed', async () => {
-    const { store, bucket, manifest } = await backedUp();
-    const [first, second] = parts(manifest);
-    if (!first || !second) throw new Error('Two parts expected');
-    bucket.objects.delete(first.key);
-    await bucket.put(second.key, 'not the part the manifest names');
-    const at = SLOT + 3_600_000;
-    startBackupVerify(store.storage, bucket.bucket, 'op-2026-11-28-h0000004', at);
-    await finish(store, bucket, at);
-    expect(backupVerifyOutcome(store.storage, 'op-2026-11-28-h0000004')).toMatchObject({
-      state: 'failed',
-      code: 'part_missing',
-      counters: { parts: parts(manifest).length, failed_parts: 2 },
-    });
-    expect(backupConditions(backupStatus(store.storage, bucket.bucket).facts, at)).toContainEqual({
-      code: 'backup_verify_failed',
-      severity: 'warning',
-      metrics: { part_missing: 1, sha256_mismatch: 1 },
-    });
+  expect(start('op-2026-11-28-h0000001', at + 2)).toEqual(outcome);
+  expect(start('op-2026-11-28-h0000002', at + 2)).toMatchObject({ state: 'refused', code: 'daily_cap' });
+  expect(start('op-2026-11-29-h0000003', at + DAY)).toMatchObject({ state: 'running' });
+  expect(backupVerifyOutcome(store.storage, 'op-2026-11-28-h0000009')).toMatchObject({
+    state: 'lost',
+    code: 'run_lost',
   });
-
-  it('fails without the manifest, retries a failed read, and ends storage_error after three in a row', async () => {
-    const { store, bucket } = await backedUp();
-    const at = SLOT + 3_600_000;
-    startBackupVerify(store.storage, bucket.bucket, 'op-2026-11-28-h0000005', at);
-    bucket.fail('get', VERIFY_ERRORS);
-    for (let attempt = 0; attempt < VERIFY_ERRORS; attempt++) {
-      // An Alarm before the retry is due takes no step.
-      await runVerify(store.storage, bucket.bucket, at + attempt * VERIFY_RETRY_MS - 1);
-      await runVerify(store.storage, bucket.bucket, at + attempt * VERIFY_RETRY_MS);
-    }
-    expect(backupVerifyOutcome(store.storage, 'op-2026-11-28-h0000005')).toMatchObject({
-      state: 'failed',
-      code: 'storage_error',
-    });
-    expect(backupConditions(backupStatus(store.storage, bucket.bucket).facts, at)).toContainEqual({
-      code: 'backup_verify_failed',
-      severity: 'warning',
-      metrics: { storage_error: 1 },
-    });
-    bucket.objects.delete(`${PREFIX}${MANIFEST}`);
-    startBackupVerify(store.storage, bucket.bucket, 'op-2026-11-29-h0000006', at + DAY);
-    await finish(store, bucket, at + DAY);
-    expect(backupVerifyOutcome(store.storage, 'op-2026-11-29-h0000006')).toMatchObject({
-      state: 'failed',
-      code: 'manifest_missing',
-    });
+  expect(BACKUP_VERIFY_OPERATION).toEqual({
+    tier: 'T1',
+    undo: 'idempotent',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: 1,
+    via: null,
   });
 });
 
-describe('the Alarm', () => {
-  it('leaves a running backup job to arm it while that job holds the verification', async () => {
-    const { store, bucket } = await backedUp();
-    // The next day's job falls due while a verification started a minute before it runs.
-    const at = backupStatus(store.storage, bucket.bucket).due;
-    startBackupVerify(store.storage, bucket.bucket, 'op-2026-11-29-h0000013', at - 60_000);
-    expect(verifyDue(store.storage, bucket.bucket)).toBe(at - 60_000);
-    await backupStep(store, bucket, at);
-    expect(backupStatus(store.storage, bucket.bucket).facts?.status).toBe('running');
-    // Held: only the backup's own next step arms the Alarm, not a past verification step every second.
-    expect(verifyDue(store.storage, bucket.bucket)).toBe(Infinity);
-    // Without the bucket the run is due, to end backup_unconfigured.
-    expect(verifyDue(store.storage, undefined)).toBe(at - 60_000);
-    await backupJob(store, bucket, at + 1000);
-    expect(verifyDue(store.storage, bucket.bucket)).toBe(at - 60_000);
-    expect(await finish(store, bucket, at + 2000)).toBeGreaterThan(0);
-    expect(backupVerifyOutcome(store.storage, 'op-2026-11-29-h0000013')).toMatchObject({ state: 'succeeded' });
-  });
+it('refuses without the bucket or a backup, and while a backup job, a restore or a verification runs', async () => {
+  const empty = homeStore();
+  const refused = (code: string) => ({ state: 'refused', code });
+  expect(startBackupVerify(empty.storage, undefined, 'op-1', SLOT)).toMatchObject(refused('backup_unconfigured'));
+  const { bucket: unused } = new MemoryBucket();
+  expect(startBackupVerify(empty.storage, unused, 'op-2', SLOT)).toMatchObject(refused('backup_missing'));
+  const { store, bucket, start, finish } = await backedUp();
+  expect(start('op-3', SLOT + 1000, true)).toMatchObject(refused('busy'));
+  // The next day's backup job runs: its first step stored it.
+  await backupStep(store, bucket, SLOT + DAY);
+  expect(start('op-4', SLOT + DAY + 500)).toMatchObject(refused('busy'));
+  await backupJob(store, bucket, SLOT + DAY + 1000);
+  // A refusal is not the day's run; a verification runs, and the next one waits.
+  expect(start('op-5', SLOT + DAY + 60_000)).toMatchObject({ state: 'running' });
+  expect(start('op-6', SLOT + 2 * DAY - 1000)).toMatchObject(refused('busy'));
+  await finish(SLOT + DAY + 60_000);
+  expect(backupVerifyOutcome(store.storage, 'op-5')).toMatchObject({ state: 'succeeded' });
 });
 
-describe('the refusals', () => {
-  it('refuses without the bucket or a backup, and while a backup job, a restore or a verification runs', async () => {
-    const empty = homeStore();
-    const bucket = new MemoryBucket();
-    expect(startBackupVerify(empty.storage, undefined, 'op-2026-11-28-h0000007', SLOT)).toMatchObject({
-      state: 'refused',
-      code: 'backup_unconfigured',
-    });
-    expect(startBackupVerify(empty.storage, bucket.bucket, 'op-2026-11-28-h0000008', SLOT)).toMatchObject({
-      state: 'refused',
-      code: 'backup_missing',
-    });
-    const { store, bucket: full } = await backedUp();
-    expect(startBackupVerify(store.storage, full.bucket, 'op-2026-11-28-h0000009', SLOT + 1000, true)).toMatchObject({
-      state: 'refused',
-      code: 'busy',
-    });
-    // The next day's backup job runs: its first step stored it.
-    await backupStep(store, full, SLOT + DAY);
-    expect(startBackupVerify(store.storage, full.bucket, 'op-2026-11-29-h0000010', SLOT + DAY + 500)).toMatchObject({
-      state: 'refused',
-      code: 'busy',
-    });
-    await backupJob(store, full, SLOT + DAY + 1000);
-    // A refusal is not the day's run; a verification runs, and the next one waits.
-    expect(startBackupVerify(store.storage, full.bucket, 'op-2026-11-29-h0000011', SLOT + DAY + 60_000)).toMatchObject({
-      state: 'running',
-    });
-    expect(startBackupVerify(store.storage, full.bucket, 'op-2026-11-30-h0000012', SLOT + 2 * DAY)).toMatchObject({
-      state: 'refused',
-      code: 'busy',
-    });
-    // A release removed the bucket meanwhile.
-    await runVerify(store.storage, undefined, SLOT + DAY + 61_000);
-    expect(backupVerifyOutcome(store.storage, 'op-2026-11-29-h0000011')).toMatchObject({
-      state: 'failed',
-      code: 'backup_unconfigured',
-    });
+it('goes on with a run of the release before, and knows the day it started', async () => {
+  const { store, start, finish } = await backedUp();
+  const at = SLOT + 3_600_000;
+  const run = { run_id: 'op-old', prefix: PREFIX, backup_at: SLOT + 1000, started_at: at, next_at: at, errors: 0 };
+  const counters = { parts: 0, rows: 0, bytes: 0, failed_parts: 0 };
+  // As that release stored it: with the day beside the run, and without the mark of a first step.
+  store.storage.kv.put('verify', {
+    job: { ...run, counters, failures: {}, code: null, offset: 0 },
+    last: null,
+    started_on: '2026-11-28',
   });
+  expect(backupVerifyOutcome(store.storage, 'op-old')).toMatchObject({ state: 'running', started_at: at });
+  await finish(at);
+  expect(backupVerifyOutcome(store.storage, 'op-old')).toMatchObject({ state: 'succeeded' });
+  expect(start('op-new', at + 60_000)).toMatchObject({ state: 'refused', code: 'daily_cap' });
 });

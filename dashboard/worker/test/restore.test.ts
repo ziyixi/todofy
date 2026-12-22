@@ -7,21 +7,33 @@
  * answer. The workerd suite (test/runtime/backup.test.ts) restores through the real Worker.
  */
 import { gzipSync } from 'node:zlib';
-import { FAILED_RETRY_MS, PULL_KEY, type BackupObjects, type CopyState, type PullState } from '@ziyixi/backup-copy';
+import {
+  COPY_KEY,
+  FAILED_RETRY_MS,
+  PULL_KEY,
+  type BackupObjects,
+  type CopyState,
+  type PullState,
+} from '@ziyixi/backup-copy';
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BACKUP_FORMAT,
   BACKUP_KEY,
-  CONTINUE_MS,
+  DRILL_KEY,
+  DRILL_POLL_MS,
   LATEST,
   MANIFEST,
-  SCHEMA_VERSION,
-  SECOND_COPY_KEY,
   sha256Hex,
-  storeIsEmpty,
   type BackupState,
+} from '@ziyixi/backup-kit';
+import {
+  BACKUP_FORMAT,
+  backupJob as job,
+  CONTINUE_MS,
+  drillConditions,
+  homeBackup,
+  SCHEMA_VERSION,
 } from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
@@ -39,9 +51,6 @@ import {
   startRestore,
   type DrillRecord,
 } from '../src/restore.ts';
-import { DRILL_KEY, DRILL_POLL_MS } from '@ziyixi/backup-kit';
-import { drillConditions } from '../src/backup.ts';
-import { runSecondCopy, secondCopyFacts } from '../src/second-copy.ts';
 import { HOME_OBJECT, HomeState, migrateCanaryId, SCHEMA } from '../src/state.ts';
 import {
   MemoryBucket,
@@ -626,7 +635,7 @@ describe('HomeState while a restore is unfinished', () => {
     expect(await started).toMatchObject({ ok: true });
     await expect(refresh).rejects.toThrow(RESTORE_RUNNING);
     expect(fetches).not.toHaveBeenCalled();
-    expect(storeIsEmpty(target.storage.sql)).toBe(true);
+    expect(job.storeIsEmpty(target.storage.sql)).toBe(true);
     await restoreAll(target, bucket);
     expect(restoreState(target.storage)?.phase).toBe('done');
   });
@@ -656,7 +665,7 @@ describe('HomeState reading the production ledger', () => {
       expect(await home.restoreBackup('')).toMatchObject({ ok: true });
       answer(new Response('', { status: 503 }));
       await expect(read).rejects.toThrow(RESTORE_RUNNING);
-      expect(storeIsEmpty(target.storage.sql)).toBe(true);
+      expect(job.storeIsEmpty(target.storage.sql)).toBe(true);
       await restoreAll(target, bucket);
       expect(restoreState(target.storage)?.phase).toBe('done');
     } finally {
@@ -673,14 +682,14 @@ describe('HomeState ticks', () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));
     vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
     expect(await home.tick(SLOT)).toEqual({ ran: true });
-    expect(storeIsEmpty(target.storage.sql)).toBe(false);
+    expect(job.storeIsEmpty(target.storage.sql)).toBe(false);
     expect(bucket.calls).toEqual({ put: 0, get: 0, head: 0, list: 0, delete: 0 });
     // No backup state yet: the first job is due at once, on the Alarm.
     expect(alarm.at).toBe(SLOT + CONTINUE_MS);
-    // An armed Alarm stays as it is.
-    alarm.at = SLOT + 5 * CONTINUE_MS;
+    // An Alarm that comes sooner stays as it is.
+    alarm.at = SLOT + CONTINUE_MS / 2;
     expect(await home.tick(SLOT + 30 * 60_000)).toEqual({ ran: true });
-    expect(alarm.at).toBe(SLOT + 5 * CONTINUE_MS);
+    expect(alarm.at).toBe(SLOT + CONTINUE_MS / 2);
     expect(bucket.calls).toEqual({ put: 0, get: 0, head: 0, list: 0, delete: 0 });
   });
 
@@ -691,12 +700,13 @@ describe('HomeState ticks', () => {
     const { home, alarm } = homeOn(target, bucket, copies);
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));
     vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
-    const copyState = () => target.storage.kv.get<CopyState>(SECOND_COPY_KEY);
+    const copyState = () => target.storage.kv.get<CopyState>(COPY_KEY);
     const backupState = () => target.storage.kv.get<BackupState>(BACKUP_KEY);
+    const backup = homeBackup(target.storage, { BACKUPS: bucket.bucket, BACKUP_COPIES: copies });
     /** Runs the copy's steps from `at` until no job runs, each when the last said, as the Alarm would. */
     const copyAll = async (at: number): Promise<void> => {
       for (let step = 0; step < 30; step++) {
-        await runSecondCopy(target.storage, bucket.bucket, copies, at);
+        await backup.step(at);
         const job = copyState()?.job;
         if (!job) return;
         at = job.next_at;
@@ -722,10 +732,20 @@ describe('HomeState ticks', () => {
       last: { started_at: SLOT, finished_at: SLOT, backup: PREFIX, code: '', rows: 1 },
     } satisfies DrillRecord);
     // As the release that binds BACKUP_COPIES finds the object: rows (a tick wrote them), no copy state yet, and the
-    // Alarm armed for the next daily slot. A tick arms it for the pull-back's check a second later, which lists the
+    // daily job and its Alarm waiting for the next slot. A tick arms it for the pull-back's check a second later, which lists the
     // namespace once and finds no copy; after it a tick leaves the slot's Alarm as it is.
+    target.storage.kv.put(BACKUP_KEY, {
+      since: null,
+      next_run: SLOT,
+      failed_jobs: 0,
+      status: 'never',
+      last_backup_at: null,
+      last_key: '',
+      error_code: '',
+      job: null,
+    } satisfies BackupState);
     expect(await tickWith(SLOT - 30 * 60_000, SLOT)).toBe(SLOT - 30 * 60_000 + CONTINUE_MS);
-    await runSecondCopy(target.storage, bucket.bucket, copies, SLOT - 30 * 60_000 + CONTINUE_MS);
+    await backup.step(SLOT - 30 * 60_000 + CONTINUE_MS);
     expect(target.storage.kv.get<PullState>(PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'none' });
     expect(copies.calls.map((call) => call.method)).toEqual(['list']);
     expect(await tickWith(SLOT - 20 * 60_000, SLOT)).toBe(SLOT);
@@ -792,7 +812,7 @@ describe('the monthly restore drill', () => {
     expect(state).toMatchObject({ drill: true, phase: 'done', error_code: '' });
     expect(state?.verification?.length).toBeGreaterThan(0);
     expect(state?.verification?.every((check) => check.ok)).toBe(true);
-    expect(storeIsEmpty(scratchStore.storage.sql)).toBe(true);
+    expect(job.storeIsEmpty(scratchStore.storage.sql)).toBe(true);
     expect([...scratchStore.storage.kv.list()].map(([key]) => key)).toEqual(['restore']);
     // It refuses every other call: it is no Home.
     await expect(scratch.home.readHome(0, Date.now())).rejects.toThrow(RESTORE_RUNNING);
@@ -810,9 +830,9 @@ describe('the monthly restore drill', () => {
 });
 
 describe('GetBackupStatus', () => {
-  /** The status without a second copy's binding (test/second-copy.test.ts and backup-overview.test.ts have one). */
+  /** The status without a second copy's binding (test/runtime/second-copy.test.ts has one). */
   const statusOf = (storage: SqliteStore['storage'], bucket: R2Bucket | undefined) =>
-    backupStatusView(storage, bucket, secondCopyFacts(storage, bucket, undefined), SLOT);
+    backupStatusView(storage, homeBackup(storage, bucket ? { BACKUPS: bucket } : {}).report(), SLOT);
   const NO_COPY = { state: 'not_configured' };
   /** A time as the wire profile writes it. */
   const wire = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
@@ -842,9 +862,11 @@ describe('GetBackupStatus', () => {
     // The backup overview's entry: the same without the restore.
     const target = homeStore();
     await starting(target, backed.bucket);
-    expect(backupStatusView(target.storage, backed.bucket.bucket, null, SLOT, { restore: false })).toEqual({
+    const report = homeBackup(target.storage, { BACKUPS: backed.bucket.bucket }).report();
+    expect(backupStatusView(target.storage, report, SLOT, { restore: false })).toEqual({
       name: 'backupStatus',
       state: 'never',
+      second_copy: NO_COPY,
     });
     const running = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
     expect(running.restore).toEqual({

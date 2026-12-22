@@ -14,6 +14,5 @@ worker_code(
     deps = [
         "//tasks/shared:build",
         "//tasks/shared:colors",
-        "//tools/backup-contract:types",
     ],
 )
