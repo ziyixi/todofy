@@ -17,7 +17,8 @@ stay. Details, exams, tests and the way back are in the private repository's han
 
 The prompt of Todofy's morning list (`todofy/worker/ai/daily-picks.prompt`) changes too. GPT-6.2 Sol, which writes the list
 since that evening, listed things that do not belong there (public lectures, a deposit's receipt), named one event twice
-and left out statements with a due date. The prompt now says so in its rules, for every model.
+and left out statements with a due date. The prompt now says so in its rules, for every model: the exam's held-back days
+go from 85.3% to 94.8%.
 
 ## Merge order
 
