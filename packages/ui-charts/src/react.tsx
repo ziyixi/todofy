@@ -4,7 +4,12 @@ import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode 
 import { mountChart, type ChartView, type Drawing } from './chart.ts';
 import type { Fact, FigureOptions, LegendItem, PanelOptions, Step } from './page.ts';
 import { ink } from './svg.ts';
-import { STATE_WORDS, stepNumber, type State } from './words.ts';
+import { StateMark } from './StateMark.tsx';
+import { stepNumber } from './words.ts';
+
+export { RangeBar, Records } from './lists-react.tsx';
+export { Rail, type RailGroup, type RailItem } from './Rail.tsx';
+export { StateMark };
 
 /**
  * One chart. It repaints when `drawing` is another value, so a page that renders often keeps the drawing in
@@ -38,10 +43,6 @@ export function Facts({ items }: { items: readonly Fact[] }) {
       ))}
     </p>
   );
-}
-
-export function StateMark({ state = 'ok' }: { state?: State }) {
-  return <i className="pc-state" data-state={state} role="img" aria-label={STATE_WORDS[state]} />;
 }
 
 function StepBody({ step, index }: { step: Step; index: number }) {
