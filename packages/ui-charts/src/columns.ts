@@ -1,6 +1,7 @@
 /**
  * Columns over days or hours, stacked by series, with an optional limit line. A column opens its day. What goes away can
- * hang under the same zero line, and a cursor can be dragged over the columns.
+ * hang under the same zero line, and a cursor can be dragged over the columns. A column far higher than the rest can be
+ * cut, so that the rest can still be read.
  */
 import { max, sum } from 'd3-array';
 import { scaleBand, scaleLinear, type ScaleBand } from 'd3-scale';
@@ -28,8 +29,12 @@ export interface ColumnsOptions {
   readonly series: readonly ColumnSeries[];
   readonly height?: number;
   readonly format?: (value: number) => string;
-  /** The top of the scale when the data should not set it. */
+  /** The top of the scale when the data should not set it. A higher column is cut there. */
   readonly max?: number;
+  /** Cuts the few columns far above the rest (`cutAt`): each ends in a break, its number over it. */
+  readonly cut?: boolean;
+  /** Writes each column's total over it, where the columns stand far enough apart. */
+  readonly figures?: boolean;
   /** A dashed line at a limit or an average. */
   readonly reference?: { readonly value: number; readonly name: string };
   /** False draws the columns alone, for a small card. */
@@ -47,6 +52,25 @@ export interface ColumnsOptions {
 const WIDEST = 24;
 const ROUND = 3;
 const SEAM = 1.5;
+/** The room of one number over a column. */
+const FIGURE = 13;
+/** How far a cut column stands over the scale, its break halfway. */
+const OVER = 18;
+/** So many times higher than the next lower one is out of all proportion. */
+const FAR = 10;
+
+/**
+ * Where to end the scale so that a few far higher values do not flatten the rest: the highest of the ordinary ones.
+ * Nothing when no value is ten times the next lower one, or when half of them are: then that is how they are.
+ */
+export function cutAt(values: readonly (number | null)[]): number | undefined {
+  const some = values.filter((value): value is number => value !== null && value > 0).sort((a, b) => a - b);
+  const first = some.findIndex((value, at) => {
+    const before = some[at - 1];
+    return before !== undefined && value >= FAR * before && some.length - at < some.length / 2;
+  });
+  return some[first - 1];
+}
 
 /** A bar from `from` to `to`, above or below it, whose far corners are round. */
 function cap(x: number, width: number, from: number, to: number): string {
@@ -78,10 +102,25 @@ interface Plot {
   readonly y: (value: number) => number;
   readonly top: number;
   readonly bottom: number;
+  /** What stands in each column. */
+  readonly totals: readonly number[];
+  /** A column over this value is cut, and ends here. */
+  readonly highest: number;
+  readonly peak: number;
+  /** The numbers written over the columns. */
+  readonly figures: ReadonlyMap<number, string>;
+}
+
+/** How high `value` stands in one column. The parts of a cut one keep their shares of it. */
+function heights({ y, totals, highest, peak }: Plot, index: number): (value: number) => number {
+  const total = totals[index] ?? 0;
+  return total > highest ? (value) => y(0) - (value / total) * (y(0) - peak) : y;
 }
 
 /** One column's parts, away from the zero line: up, or down for the series that hang under it. */
-function stack(group: SVGElement, options: ColumnsOptions, index: number, { x, y }: Plot, down: boolean): void {
+function stack(group: SVGElement, options: ColumnsOptions, index: number, plot: Plot, down: boolean): void {
+  const { x } = plot;
+  const y = down ? plot.y : heights(plot, index);
   const width = Math.min(WIDEST, x.bandwidth());
   const left = (x(index) ?? 0) + (x.bandwidth() - width) / 2;
   const side = down ? -1 : 1;
@@ -99,6 +138,40 @@ function stack(group: SVGElement, options: ColumnsOptions, index: number, { x, y
   });
 }
 
+/** The break that says a column goes on: a slanted gap where it leaves the scale. */
+function breakMark(group: SVGElement, index: number, { x, top, peak }: Plot): void {
+  const width = Math.min(WIDEST, x.bandwidth());
+  const left = (x(index) ?? 0) + (x.bandwidth() - width) / 2;
+  const slant = Math.min(6, width / 2);
+  const middle = (top + peak) / 2;
+  const d = `M${left - 1},${middle + slant / 2}L${left + width + 1},${middle - slant / 2}`;
+  draw(group, 'path', { d, class: 'pc-chart-break' });
+}
+
+/** The numbers that stand over the columns, each where it touches no other: a cut column's first, the highest of them. */
+function figureTexts(
+  options: ColumnsOptions,
+  { x, totals, highest }: Omit<Plot, 'figures'>,
+): ReadonlyMap<number, string> {
+  const { series, format = count, figures = false } = options;
+  const texts = new Map<number, string>();
+  const room: [number, number][] = [];
+  const falling = totals.map((_, index) => index).sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0));
+  for (const index of falling) {
+    const total = totals[index] ?? 0;
+    const cut = total > highest;
+    if (!cut && (!figures || series.every((each) => each.values[index] == null))) continue;
+    const text = format(total);
+    const wide = textWidth(text, 11) + 4;
+    const from = (x(index) ?? 0) + (x.bandwidth() - wide) / 2;
+    const free = cut ? room.every(([left, right]) => from >= right || from + wide <= left) : wide <= x.step();
+    if (!free) continue;
+    if (cut) room.push([from, from + wide]);
+    texts.set(index, text);
+  }
+  return texts;
+}
+
 /** Marks what sits under a column: every n-th, never so many that they touch, always the last one. */
 function footLabels(svg: SVGElement, options: ColumnsOptions, { x }: Plot, baseline: number): void {
   const { at, every = 1 } = options;
@@ -114,38 +187,59 @@ function footLabels(svg: SVGElement, options: ColumnsOptions, { x }: Plot, basel
   });
 }
 
-/** The scale, its zero line where the hanging series start, and the marks on it. */
-function scale(options: ColumnsOptions, top: number, bottom: number) {
-  const { at, series, axis = true, reference } = options;
+/** What stands and hangs in each column, and the value the scale should end at: `cuts` when some go past it. */
+function amounts({ at, series, reference, ...options }: ColumnsOptions) {
   const totals = (down: boolean) =>
     at.map((_, index) => sum(series, (each) => ((each.down ?? false) === down ? (each.values[index] ?? 0) : 0)));
   const [up, below] = [totals(false), totals(true)];
-  const reach = options.max ?? Math.max(max(up) ?? 0, reference?.value ?? 0);
+  const line = reference?.value ?? 0;
+  const ordinary = options.cut === true ? cutAt(up) : undefined;
+  const reach = options.max ?? Math.max(ordinary ?? max(up) ?? 0, line);
+  return { up, below, reach, cuts: up.some((total) => total > reach) };
+}
+
+/** The scale, its zero line where the hanging series start, the marks on it, and the room over it for what is cut. */
+function scale(options: ColumnsOptions, height: number) {
+  const { axis = true, figures = false } = options;
+  const { up, below, reach, cuts } = amounts(options);
+  const peak = (axis ? PLOT_TOP : 2) + (cuts || figures ? FIGURE : 0);
+  const top = peak + (cuts ? OVER : 0);
+  const bottom = height - (axis ? LABEL_ROW : 0);
   const depth = max(below) ?? 0;
   const above = scaleLinear([0, reach || (depth === 0 ? 1 : 0)], [0, 1]);
   if (options.max === undefined && axis) above.nice(3);
+  const highest = above.domain()[1] ?? reach;
   // Only what stands is rounded up: a few that ended do not get a whole step of empty room.
-  const y = scaleLinear([-depth, above.domain()[1] ?? reach], [bottom, top]);
+  const y = scaleLinear([-depth, highest], [bottom, top]);
   const whole = [...up, ...below].every(Number.isInteger);
-  return { y, ticks: axis ? y.ticks(3).filter((tick) => !whole || Number.isInteger(tick)) : [] };
+  const ticks = axis ? y.ticks(3).filter((tick) => !whole || Number.isInteger(tick)) : [];
+  return { ticks, plot: { y, top, bottom, totals: up, highest, peak } };
 }
 
 /** One column with what lights up behind it while it is hovered. */
 function column(svg: SVGElement, frame: Frame, options: ColumnsOptions, index: number, plot: Plot): void {
   const { series, selected, pick } = options;
-  const { x, y, top, bottom } = plot;
+  const { x, y, bottom, totals, highest, peak } = plot;
+  const [total, figure] = [totals[index] ?? 0, plot.figures.get(index)];
   const group = draw(svg, 'g', { class: 'pc-chart-column' });
   if (selected !== undefined && selected !== index) group.dataset.dim = '';
   const step = x.step();
   draw(group, 'rect', {
     class: 'pc-chart-hit',
     x: (x(index) ?? 0) - (step - x.bandwidth()) / 2,
-    y: top,
+    y: peak,
     width: step,
-    height: bottom - top,
+    height: bottom - peak,
   });
   stack(group, options, index, plot, false);
   stack(group, options, index, plot, true);
+  if (total > highest) breakMark(group, index, plot);
+  if (figure !== undefined) {
+    const centre = (x(index) ?? 0) + x.bandwidth() / 2;
+    const end = (x.range()[1] ?? 0) - textWidth(figure, 11) / 2;
+    const over = { x: Math.min(centre, end), y: heights(plot, index)(total) - 4, 'text-anchor': 'middle' };
+    draw(group, 'text', { ...over, class: 'pc-chart-figure' }, figure);
+  }
   if (series.every((each) => each.values[index] == null)) {
     const centre = (x(index) ?? 0) + x.bandwidth() / 2;
     draw(group, 'line', { x1: centre - 2, x2: centre + 2, y1: y(0) - 1, y2: y(0) - 1, class: 'pc-chart-gap' });
@@ -159,9 +253,8 @@ function column(svg: SVGElement, frame: Frame, options: ColumnsOptions, index: n
 
 function paint(options: ColumnsOptions, frame: Frame): void {
   const { at, height = 160, format = count, axis = true, reference } = options;
-  const top = axis ? PLOT_TOP : 2;
-  const bottom = height - (axis ? LABEL_ROW : 0);
-  const { y, ticks } = scale(options, top, bottom);
+  const { ticks, plot: scaled } = scale(options, height);
+  const { y, top, bottom } = scaled;
   // Under the zero line a value is counted too, without a sign.
   const written = (value: number) => format(Math.abs(value));
   const left = axis ? Math.max(24, ...ticks.map((tick) => textWidth(written(tick), 11) + 8)) : 0;
@@ -169,7 +262,7 @@ function paint(options: ColumnsOptions, frame: Frame): void {
     at.map((_, index) => index),
     [left, frame.width],
   ).paddingInner(0.3);
-  const plot: Plot = { x, y, top, bottom };
+  const plot: Plot = { x, ...scaled, figures: figureTexts(options, { x, ...scaled }) };
   const svg = frame.svg(height);
   if (axis) valueLines(svg, { ticks, y, left, right: frame.width, format: written });
   at.forEach((_, index) => column(svg, frame, options, index, plot));
