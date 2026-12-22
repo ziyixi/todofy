@@ -4,7 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import { scrubUrl } from '../../shared/scrub.ts';
 import { normalizeUrl, pageIdOf, URL_MAX_CHARS } from '../../shared/url.ts';
+import type { Context } from '../src/context.ts';
 import { beat, reconcile, tabChanged } from '../src/focus.ts';
+import { GAP_MS } from '../src/limits.ts';
 import { ownerDenylist } from '../src/store.ts';
 import { harness, MINUTE, SECOND, T0, WINDOW_ID_NONE } from './fake-chrome.ts';
 import { openSpan, openVisits, queuedVisits, spansOf } from './helpers.ts';
@@ -96,6 +98,11 @@ describe('revisions', () => {
 });
 
 describe('the ends of a visit', () => {
+  /** Beats as far apart as an open span bears (GAP_MS), from `T0` to before `end`. */
+  const beatUntil = async (ctx: Context, end: number) => {
+    for (let at = T0 + GAP_MS; at < end; at += GAP_MS) await beat(ctx, at);
+  };
+
   it('thirty minutes without focus: the next focus starts a new visit', async () => {
     const { browser, ctx } = await harness();
     const tab = browser.open(`${APP}/a`);
@@ -117,7 +124,7 @@ describe('the ends of a visit', () => {
     const { browser, ctx } = await harness();
     browser.open(`${APP}/dashboard`);
     await reconcile(ctx, T0);
-    for (let minute = 1; minute <= 6 * 60 + 1; minute++) await beat(ctx, T0 + minute * MINUTE);
+    await beatUntil(ctx, T0 + 6 * HOUR + MINUTE);
     const visits = await queuedVisits(ctx);
     const first = visits.find((visit) => spansOf(visit)[0]?.[0] === T0);
     const spans = first === undefined ? [] : spansOf(first);
@@ -133,7 +140,8 @@ describe('the ends of a visit', () => {
     const { browser, ctx } = await harness();
     browser.open(`${APP}/dashboard`);
     await reconcile(ctx, T0);
-    for (let minute = 1; minute < 6 * 60; minute++) await beat(ctx, T0 + minute * MINUTE);
+    await beatUntil(ctx, T0 + 6 * HOUR);
+    await beat(ctx, T0 + 6 * HOUR - MINUTE);
     await beat(ctx, T0 + 6 * HOUR + 30 * SECOND);
     const first = (await queuedVisits(ctx)).find((visit) => spansOf(visit)[0]?.[0] === T0);
     expect(first && spansOf(first).at(-1)?.[1]).toBe(T0 + 6 * HOUR);
