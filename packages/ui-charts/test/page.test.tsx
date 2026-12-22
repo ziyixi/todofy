@@ -20,7 +20,7 @@ const DAYS = columns({ label: '每天', at: ['12/10', '12/11'], series: [{ name:
 const FACTS = [{ name: '应用', value: '6' }];
 const STEPS = [
   { name: '收取', text: '65 封' },
-  { name: '分拣', text: '2 封重试过', state: 'warn', href: '#/sort' },
+  { name: '分拣', text: '2 封重试过', state: 'warn', current: true, href: '#/sort' },
 ] as const;
 const LETTERS = {
   label: '来信',
@@ -76,6 +76,7 @@ describe('the overview frame', () => {
     );
     const shape = (root: Element) => root.innerHTML.replace(/style="([^"]*?);?"/g, 'style="$1"').replace(/: /g, ':');
     expect(shape(container)).toBe(shape(plain));
+    expect(container.querySelector('[aria-current="step"]')?.textContent).toContain('分拣');
   });
 
   it('opens a detail over the page, changes what it shows, and gives the focus back', () => {

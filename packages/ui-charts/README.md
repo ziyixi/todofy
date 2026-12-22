@@ -22,7 +22,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 | ----------- | ------------------------------------------------------------------------------------------------------------------- |
 | `columns`   | amounts by day or hour, stacked, up or down, with a dashed limit; `figures` writes them, `cut` tames a huge one     |
 | `history`   | everything kept, and the part of it that is read: columns over a strip whose window is dragged like a stock chart's |
-| `timeline`  | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom                     |
+| `timeline`  | lines (from zero, or from their lowest) over lanes of runs on one time axis, in named groups if any; zoom           |
 | `flow`      | where an amount went, column to column (a Sankey diagram)                                                           |
 | `systemMap` | the parts of a system, how each stands now, and what flows between them                                             |
 | `matrix`    | one row per thing, one cell per day, by state; rows may stand in named groups                                       |

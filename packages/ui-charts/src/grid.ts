@@ -42,11 +42,14 @@ const CELL: Readonly<Record<CellState, { readonly colour: Colour; readonly word:
   unknown: { colour: 'quiet', word: '没有记录', tall: 0.28 },
 };
 const SEAM = 3;
-/** Between two groups of a matrix. */
+/** Between two groups of rows. */
 export const GROUP_GAP = 7;
 
 /** Where each row starts, with a gap before every group but the first; and where the last one ends. */
-function rowTops(rows: readonly MatrixRow[], rowHeight: number): { readonly tops: readonly number[]; bottom: number } {
+export function rowTops(
+  rows: readonly { readonly group?: string }[],
+  rowHeight: number,
+): { readonly tops: readonly number[]; bottom: number } {
   let gaps = 0;
   const tops = rows.map((row, line) => {
     if (line > 0 && row.group !== rows[line - 1]?.group) gaps += 1;

@@ -64,7 +64,7 @@ export function textWidth(text: string, size = 12): number {
   return Math.ceil(width);
 }
 
-/** `text` cut to `room` pixels with an ellipsis. */
+/** `text` cut to `room` pixels with an ellipsis, after a whole word where one fits. */
 export function fitText(text: string, room: number, size = 12): string {
   if (textWidth(text, size) <= room) return text;
   let kept = '';
@@ -72,7 +72,9 @@ export function fitText(text: string, room: number, size = 12): string {
     if (textWidth(`${kept}${character}…`, size) > room) break;
     kept += character;
   }
-  return `${kept}…`;
+  const inWord = /\w$/.test(kept) && /^\w/.test(text.slice(kept.length));
+  const whole = inWord ? kept.replace(/\W+\w+$/, '') : kept.trimEnd();
+  return `${whole}…`;
 }
 
 /**

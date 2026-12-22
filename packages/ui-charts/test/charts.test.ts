@@ -23,6 +23,7 @@ import {
 } from '../src/index.ts';
 import { GROUP_GAP } from '../src/grid.ts';
 import { places } from '../src/map-dots.ts';
+import { fitText } from '../src/svg.ts';
 
 /** Paints a drawing on the page; without a layout engine it is 720 px wide. */
 function paint(drawing: Drawing) {
@@ -312,6 +313,15 @@ describe('the keyboard', () => {
   });
 });
 
+describe('a text too long for its room', () => {
+  it('ends after a whole word, and after any Chinese character', () => {
+    expect(fitText('Todofy', 200)).toBe('Todofy');
+    expect(fitText('mail hero worker', 84)).toBe('mail hero…');
+    expect(fitText('邮件到任务的流程', 70)).toBe('邮件到任务…');
+    expect(fitText('abcdefghijklmnop', 60)).toMatch(/^abc\w*…$/);
+  });
+});
+
 describe('the tip', () => {
   it('shows what the pointer is on and goes when it leaves', () => {
     const { host } = paint(columns({ label: '次数', at: ['1'], series: [{ name: '次', values: [4] }] }));
@@ -381,6 +391,40 @@ describe('timeline', () => {
     expect(host.querySelectorAll('.pc-chart-run circle.pc-chart-end')).toHaveLength(1);
     const last = [...host.querySelectorAll('.pc-chart-run')].at(-1);
     expect(last?.querySelector('path.pc-chart-end')).not.toBeNull();
+  });
+
+  it('writes a group of lanes’ name once beside its first, with a gap before the next group', () => {
+    const lanes = ['邮件', '邮件', '平台'].map((group, index) => ({ name: `道 ${String(index)}`, group, runs: [] }));
+    const { host } = paint(timeline({ label: '两周', from: 0, to: 100, axis: 'number', laneHeight: 20, lanes }));
+    expect([...host.querySelectorAll('.pc-chart-group')].map((node) => node.textContent)).toEqual(['邮件', '平台']);
+    const [first = 0, second = 0, third = 0] = [...host.querySelectorAll('.pc-chart-rail')].map((rail) =>
+      Number(rail.getAttribute('y1')),
+    );
+    expect([second - first, third - second]).toEqual([20, 20 + GROUP_GAP]);
+  });
+
+  it('ends a band where the lanes end, under the dots on it', () => {
+    const band = { ...run, from: -50, to: 100, colour: 'ok-soft' as const };
+    const lanes = [{ name: '采集', runs: [{ ...run, from: 100, to: 100 }, band] }];
+    const { host } = paint(timeline({ ...options, lanes }));
+    const rail = host.querySelector('.pc-chart-rail');
+    const [under, over] = [...host.querySelectorAll('.pc-chart-run')];
+    const rect = under?.querySelector('rect:not(.pc-chart-hit)');
+    expect(Number(rect?.getAttribute('x'))).toBeCloseTo(Number(rail?.getAttribute('x1')), 0);
+    const end = Number(rect?.getAttribute('x')) + Number(rect?.getAttribute('width'));
+    expect(end).toBeCloseTo(Number(rail?.getAttribute('x2')), 0);
+    expect(over?.querySelector('circle')).not.toBeNull();
+  });
+
+  it('names a line beside its own last point, not at the edge it never reached', () => {
+    const series = [
+      { name: '到今天', values: [1, 2, 3] },
+      { name: '到昨天', values: [1, 2, null] },
+    ];
+    const { host } = paint(timeline({ ...options, lines: { at: [0, 50, 100], series } }));
+    const ends = [...host.querySelectorAll('circle.pc-chart-end')].map((dot) => Number(dot.getAttribute('cx')));
+    expect(ends).toHaveLength(2);
+    expect(Math.min(...ends)).toBeLessThan(Math.max(...ends) - 100);
   });
 
   it('zooms with its buttons, keeps the zoom through an update, and leaves out runs outside the window', () => {
@@ -568,6 +612,25 @@ describe('systemMap', () => {
     expect([dots(), dots(0)]).toEqual([0, 0]);
     expect(dots(0.2)).toBeGreaterThan(0);
     expect(dots(1)).toBeGreaterThan(dots(0.2));
+  });
+
+  it('scrolls rather than hide its lines: a map of many columns is wider, one of narrower stops less so', () => {
+    const across = (count: number, stopWidth?: number) =>
+      systemMap({
+        label: '系统',
+        stops: Array.from({ length: count }, (_, column) => ({
+          id: String(column),
+          name: '段',
+          text: '',
+          column,
+          row: 0,
+        })),
+        routes: [],
+        ...(stopWidth === undefined ? {} : { stopWidth }),
+      }).minWidth ?? 0;
+    expect(across(3)).toBe(across(4));
+    expect(across(6)).toBeGreaterThan(across(4));
+    expect(across(6, 110)).toBeLessThan(across(6));
   });
 
   it('holds everything at a broken stop, and moves nothing for who asked for less motion', () => {
