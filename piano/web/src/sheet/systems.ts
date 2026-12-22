@@ -54,8 +54,9 @@ function aligned(ink: Ink, upper: Staff, lower: Staff): boolean {
 /** Whether a line joins two staves: at their left end, or barlines that go through both. */
 function lined(ink: Ink, upper: Staff, lower: Staff): boolean {
   const left = Math.min(upper.left, lower.left);
-  for (let x = Math.max(2, Math.round(left - 1.2 * upper.gap)); x < left + 1.4 * upper.gap; x++)
-    if (joins(ink, upper, lower, x)) return true;
+  for (const end of new Set([left, Math.min(upper.ends[0], lower.ends[0])]))
+    for (let x = Math.max(2, Math.round(end - 1.2 * upper.gap)); x < end + 1.4 * upper.gap; x++)
+      if (joins(ink, upper, lower, x)) return true;
   let through = 0;
   let last = -Infinity;
   for (let x = Math.round(left + 2 * upper.gap); x <= Math.min(upper.right, lower.right); x++) {
@@ -81,6 +82,25 @@ function groups(ink: Ink, staves: readonly Staff[]): Staff[][] {
     else all.push([staff]);
   }
   return all;
+}
+
+/**
+ * The staves of a system as far as they go. Where all of them seem to end and only bend, the music behind that would be
+ * gone from the screen; one alone that ends too early does no harm.
+ */
+function whole(staves: readonly Staff[]): readonly Staff[] {
+  const play = 2 * (staves[0]?.gap ?? 1);
+  const left = Math.min(...staves.map((staff) => staff.left));
+  const right = Math.max(...staves.map((staff) => staff.right));
+  const [early, late] = [
+    Math.min(...staves.map(({ ends }) => ends[0])) < left - play,
+    Math.max(...staves.map(({ ends }) => ends[1])) > right + play,
+  ];
+  return staves.map((staff) => ({
+    ...staff,
+    left: early ? staff.ends[0] : staff.left,
+    right: late ? staff.ends[1] : staff.right,
+  }));
 }
 
 interface Part extends Core {
@@ -174,7 +194,7 @@ function coreOf(ink: Ink, { staves, staff }: ReturnType<typeof linesOf>, read: H
 }
 
 export function systemsOf(ink: Ink, staves: readonly Staff[], back = flat): System[] {
-  const lines = groups(ink, staves).map(linesOf);
+  const lines = groups(ink, staves).map(whole).map(linesOf);
   const heads = headsOf(ink, lines);
   const cores: Part[] = [];
   lines.forEach((system, index) => {

@@ -40,7 +40,7 @@ function parting(data: Uint8Array): number {
 }
 
 /** Sums over rectangles from the top left corner, one row and column larger than the page: 16 million points fit in. */
-function sums({ data, w, h }: Grey): Uint32Array {
+export function sums({ data, w, h }: Grey): Uint32Array {
   const total = new Uint32Array((w + 1) * (h + 1));
   for (let y = 0; y < h; y++) {
     let row = 0;

@@ -37,7 +37,7 @@ picture, so notes in pencil stay where they are. The two may lean differently: t
 both, and each keeps half of the difference. Words between examples or one staff that runs through keep a page whole,
 and an upright page is never asked. Exercises that stand in two columns all the way down a page wider than high are read
 one column after the other too. A picture of two pages is drawn once more, twice as wide, so that the signs of each page
-are as large as on a single one.
+are as large as on a single one; where the first look parted them, that one does as well, whatever it finds there.
 
 **A photographed page** (`src/sheet/flat.ts`). An open book bends towards its fold, and a phone held aslant makes one
 end of a page smaller than the other. Its staves are no straight lines then and its barlines not upright, but that is
@@ -46,6 +46,18 @@ seen (`upright.ts`), and all that goes on like a staff says together how it bend
 (`bow.ts`). It is read like that, and what was found is carried back: places and pencil count on the picture itself, and
 the rows that are copied from it keep their bend. A page that is straight is read as it is, to the point. Of two pages
 side by side each is laid flat for itself.
+
+A photograph also shows what is not the page. What is dark all over, wider and higher than any sign, is the table or the
+shadow in the fold: it is taken out first (`src/sheet/dark.ts`), for staves that end near it would go on into it. Where
+the edge of the picture cuts staves off and a strip of empty paper parts them from the rest, they are the other page of
+the open book: that strip and all beyond it are left out (`spread.ts`). When all staves of a system seem to end at the
+same early place, their lines only bend there, and are followed to where they do end (`staves.ts`).
+
+**A photograph in uneven light** (`src/sheet/even.ts`). Beside the fold of an open book the paper can be as dark as the ink
+is elsewhere, and the clefs stand just there. How light the paper is under the ink is measured in squares of four points,
+and each point is made lighter by as much as its paper lacks. Such a page is read both as it is and evened, and the
+reading that shows a clef on more of its staves counts. Old paper with its stains is not evened. In the dark of a fold
+where next to nothing is left of the light, a clef is still not found.
 
 **A photograph out of focus** (`src/sheet/clear.ts`). The lines of a staff are grey there and run into each other. How
 much of the way from dark to light one point goes says how blurred a page is; one that is less steep than a good scan is

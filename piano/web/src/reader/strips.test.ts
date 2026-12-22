@@ -16,7 +16,7 @@ vi.mock('../paper/source.ts', () => ({
     return Promise.resolve({
       canvas: { width: 1, height: 1 },
       setTransform: nothing,
-      fillRect: nothing,
+      clearRect: nothing,
       getImageData: () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }),
       putImageData: nothing,
     });

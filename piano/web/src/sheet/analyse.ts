@@ -1,8 +1,10 @@
 /** Reads a page of printed music: its systems and bars, in shares of the page's width so any size of it can use them. */
+import { litOf } from './dark.ts';
+import { even } from './even.ts';
 import { carried, flatOf, same, type Way } from './flat.ts';
 import { clear } from './clear.ts';
 import { inkOf, type Grey, type Ink } from './ink.ts';
-import { sidesOf, type Leaf } from './spread.ts';
+import { aloneOf, sidesOf, type Leaf } from './spread.ts';
 import { bottomOf, lineAt, measureOf, stavesOf, topOf, type Staff } from './staves.ts';
 import { systemsOf, type Box, type Clef, type Cut, type System } from './systems.ts';
 
@@ -131,22 +133,48 @@ function slopeOf(staff: Staff, way: Way): number {
 }
 
 /** The page of a picture, or the two that lie side by side on it, each read as if it were alone. */
-function pagesOf(ink: Ink): Page[] {
-  const measure = measureOf(ink);
-  const gap = measure?.gaps[0] ?? 1;
-  const sides = measure === null ? null : sidesOf(ink, gap);
+function pagesOf(picture: Ink, seen: number | undefined): Page[] {
+  const measure = measureOf(picture);
+  const gap = measure?.gaps[0];
+  if (gap === undefined) return [pageOf({ from: 0, ink: picture }, null)];
+  const ink = litOf(picture, gap);
+  const sides = sidesOf(ink, gap, seen);
   if (sides !== null) {
     const [left, right] = [pageOf(sides[0]), pageOf(sides[1])];
-    const ends = left.staves.some((staff) => left.way(staff.right, topOf(staff))[0] > right.from - gap);
-    const begins = right.staves.some((staff) => right.way(staff.left, topOf(staff))[0] < gap);
+    const ends = left.staves.some((staff) => left.way(staff.right, topOf(staff))[0] > right.from - 1.5 * gap);
+    const begins = right.staves.some((staff) => right.way(staff.left, topOf(staff))[0] < 1.5 * gap);
     // Where staves go on to the edge on both sides, they were cut through: it is one page.
-    if (left.staves.length + right.staves.length > 0 && !(ends && begins)) return [left, right];
+    const cut = seen === undefined && ends && begins;
+    if (left.staves.length + right.staves.length > 0 && !cut) return [left, right];
   }
-  return [pageOf({ from: 0, ink }, measure)];
+  const own = aloneOf(ink, gap);
+  return [own === picture ? pageOf({ from: 0, ink: own }, measure) : pageOf({ from: 0, ink: own })];
 }
 
-export function analyse(grey: Grey): PagePlace {
-  const pages = pagesOf(inkOf(clear(grey)));
+/** The staves that show what they begin with. One that shows nothing counts against a reading: it may be none. */
+const worthOf = (pages: readonly Page[]): number =>
+  pages
+    .flatMap(({ systems }) => systems)
+    .flatMap(({ staves, head }) =>
+      staves.map((_, index) => head.clefs.some(({ staff, sign }) => staff === index && sign !== null)),
+    )
+    .reduce((sum, known) => sum + (known ? 1 : -0.5), 0);
+
+/**
+ * A page in uneven light is read twice, as it is and evened: mostly the second shows more, but where a table is hardly
+ * darker than the shadow on the page its edge is in the way.
+ */
+function readOf(grey: Grey, gutter: number | undefined): Page[] {
+  const plain = (): Page[] => pagesOf(inkOf(clear(grey)), gutter);
+  const lit = even(grey);
+  if (lit === grey) return plain();
+  const [first, second] = [plain(), pagesOf(inkOf(clear(lit)), gutter)];
+  return worthOf(first) > worthOf(second) ? first : second;
+}
+
+/** `gutter` is where an earlier reading of the same picture found the two pages of a book parted. */
+export function analyse(grey: Grey, gutter?: number): PagePlace {
+  const pages = readOf(grey, gutter);
   // Two pages may lean differently: turned by the middle of both, each leans as little as one turn can make it.
   const slopes = pages
     .filter(({ staves }) => staves.length > 0)
