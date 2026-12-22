@@ -40,9 +40,12 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     manifests, any drill-proven base returned in `x-storage-proven-backup`, their deltas, and all referenced
     `objects/<sha256>` (`BACKUP_ROLLING_RETENTION`). An incomplete manifest leaves only once its key's time is 2 days
     old, and an unreferenced object only once every run for 2 days found it unreferenced (first-seen times in
-    `<data-dir>/.cleanup-unreferenced.json`, since a listing carries none).
+    `<data-dir>/.cleanup-unreferenced.json`, since a listing carries none). A manifest that could not be read is not
+    incomplete: that run retires nothing (`cleanup_skipped` in its result) and the next daily one plans again.
   - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
-    and rebuilds `kv_fts`.
+    and rebuilds `kv_fts` in `<data-dir>/.tmp-restore`; the finished file becomes `kv.db` as the last step, so an
+    interrupted restore starts over instead of being served without its deltas. The changelog numbers new writes after
+    the restored ones. Until `kv.db` exists `flush-delta` and `snapshot-base` fail instead of creating an empty one.
 
 - **Static Distroless container image (`go/cmd/kv-store/`, `BUILD.bazel`)**:
   - Built as a pure static `linux/amd64` Go binary on `gcr.io/distroless/static-debian12` (`user = 10001:10001`,
