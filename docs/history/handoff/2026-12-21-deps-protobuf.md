@@ -1,6 +1,6 @@
 # Python protobuf 7.37.1
 
-Branch: claude/deps-protobuf-20261221
+Branch: claude/deps-typescript-20261221
 Status: merged
 Updated: 2026-12-21
 Archived: 2026-12-21
