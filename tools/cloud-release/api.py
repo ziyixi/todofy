@@ -2,8 +2,10 @@
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from http.client import HTTPMessage
 from typing import IO, Protocol
 
@@ -12,6 +14,10 @@ MAX_BYTES = 1_000_000
 # page, so this answer keeps `status`, the counts and `merge_base_commit` and stays small however far apart the two
 # commits are; the first page of a day's merges passed MAX_BYTES (2026-12-11).
 COMPARE_PAGE = "?per_page=1&page=2"
+# A read the provider answered with one of these is asked again after each wait: on 2026-12-22 one 500 from GitHub
+# failed a release, which then waited out an hour. A write is never sent twice, and a refusal (4xx) is an answer.
+UNAVAILABLE = frozenset({500, 502, 503, 504})
+READ_AGAIN_SECONDS = (2, 8)
 
 
 class ReleaseError(ValueError):
@@ -44,12 +50,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Api:
-    def __init__(self, provider: str, token: str, opener: urllib.request.OpenerDirector | None = None) -> None:
+    def __init__(
+        self,
+        provider: str,
+        token: str,
+        opener: urllib.request.OpenerDirector | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         if provider not in {"cloudflare", "github"} or not token:
             raise ReleaseError("PROVIDER_CREDENTIAL_MISSING")
         self.provider, self.token = provider, token
         self.base = "https://api.cloudflare.com/client/v4" if provider == "cloudflare" else "https://api.github.com"
         self.opener = opener or urllib.request.build_opener(NoRedirect())
+        self.sleep = sleep
 
     def call(self, path: str, *, method: str = "GET", body: object = None, include_metadata: bool = False) -> object:
         data = None if body is None else json.dumps(body).encode()
@@ -84,6 +97,18 @@ class Api:
                 **({"X-GitHub-Api-Version": "2022-11-28"} if self.provider == "github" else {}),
             },
         )
+        waits = READ_AGAIN_SECONDS if method == "GET" else ()
+        for wait in waits:
+            try:
+                return self._answer(request, include_metadata)
+            except ReleaseError as error:
+                if http_status(error) not in UNAVAILABLE:
+                    raise
+            self.sleep(wait)
+        return self._answer(request, include_metadata)
+
+    def _answer(self, request: urllib.request.Request, include_metadata: bool) -> object:
+        method = request.get_method()
         try:
             with self.opener.open(request, timeout=30) as response:
                 raw = response.read(MAX_BYTES + 1)
