@@ -72,7 +72,9 @@ shared login directory. The SDK account must be the subscription account type. T
 versions, which CI checks.
 The final launch environment removes unrelated credentials. A dedicated process group covers hosted-tool
 children, and Linux parent-death notification handles abrupt server termination. Container restart discards
-its temporary files. Normal shutdown closes active contexts.
+its temporary files. After a stop signal the server keeps serving until no context is open, at most 30 minutes,
+then lets the turns still running answer; the Pod's grace period covers both. A release therefore interrupts nobody,
+and callers retry only through the minute or two in which the next Pod starts.
 No prompts, responses, private URLs, credentials or vendor error text are logged; access logging is disabled.
 
 Build the final OCI archive from the repository root:

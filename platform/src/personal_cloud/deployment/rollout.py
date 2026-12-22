@@ -19,8 +19,6 @@ MAX_BYTES = 64 * 1024
 # Each ledger unit and the workload keys its release selects.
 UNITS = {
     "runtime": frozenset({"newsletter", "platform-runtime"}),
-    "codex-gateway": frozenset({"codex-gateway"}),
-    "kv-store": frozenset({"kv-store"}),
 }
 FIELDS = frozenset({"release_id", "source_sha", "targets", "issued_at", "run", "mac"})
 RELEASE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -87,10 +85,10 @@ def parse(text: bytes, token: str) -> tuple[tuple[Authorized, ...], int]:
         or set(value) != {"format", "releases"}
         or value["format"] != FORMAT
         or not isinstance(value["releases"], dict)
-        or not set(value["releases"]) <= set(UNITS)
     ):
         raise RolloutUnavailable
-    found = [_entry(unit, entry, token) for unit, entry in value["releases"].items()]
+    # An entry of a unit this daemon no longer releases (one that moved to Flux) is none of its business.
+    found = [_entry(unit, entry, token) for unit, entry in value["releases"].items() if unit in UNITS]
     signed = sorted((item for item in found if item is not None), key=lambda item: (item.issued_at, item.unit))
     return tuple(signed), len(found) - len(signed)
 

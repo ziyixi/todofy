@@ -44,6 +44,8 @@ Each task has a rule, set when it is registered:
 An owed run is handed to the next task of the assistant that starts, whichever that is: by then there is quota again.
 It is handed out once in 45 minutes until it starts, so a run fired into another empty quota is fired again later, and
 a run starts at most twice. No credential is involved: the assistant fires its own task with its own scheduler tool.
+An assistant can fire only the triggers of its own scheduler, so a task whose assistant is another one is left to that
+one.
 
 A run is `waiting`, `owed`, `running`, `done`, `failed`, `unfinished` or `missed`, judged at each read
 (`worker/src/schedules.ts`). A task is watched from the first time it reports; before that nothing is known of its
@@ -57,6 +59,10 @@ cron as it is there (`CRON_TZ=<zone> <five fields>`, or five fields in UTC; read
 then on, one the list leaves out is stopped. The assistant calls it after it creates, changes or stops a task, and when
 a start answers `sync_due` (a week since the last one). `schedule_list` reads the registry. At most 40 tasks; runs are
 kept for 120 days.
+
+A task's key is its own, not an assistant's. `assistant` is a short code for whose scheduler holds its trigger now, or
+null when that is not known, which stops nothing. Another assistant takes a task over by listing the same key with a
+trigger of its own: the row follows it, and its past runs and rule stay.
 
 ## Agreements
 
@@ -78,4 +84,4 @@ may do.
 
 Home reads both through the `AssistantRecords` entrypoint (`assistant.records.v1`,
 [`records_service.proto`](../../proto/assistant/records/v1/records_service.proto)): the runs of the last 28 days, and
-every agreement with its versions. The entrypoint only reads. The tables are in the backup (schema 10).
+every agreement with its versions. The entrypoint only reads. The tables are in the backup (since schema 10).
