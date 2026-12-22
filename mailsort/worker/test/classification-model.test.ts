@@ -5,6 +5,8 @@ import {
   GenerateRequestSchema,
   GenerationSchema,
   type Generation,
+  type Usage,
+  UsageSchema,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { classifyEmails, ClassificationError } from '../src/classification-model.ts';
 import { CLASSIFIER_MODELS } from '../src/classifier-config.ts';
@@ -23,7 +25,19 @@ const EMAILS = [
 ];
 const PROMPT = { basePrompt: 'Synthetic base instructions.', personalRules: 'Synthetic personal rules.' };
 const ITEMS = [{ id: 'synthetic-a', bucket: 'P3', reason: '合成汇总适合周末核对。' }];
-function binding(overrides: Partial<Omit<Generation, '$typeName' | '$unknown'>> = {}) {
+type Reported = Partial<Omit<Usage, '$typeName' | '$unknown'>>;
+/** What the Router reports for a call billed by the API. */
+const API: Reported = {
+  available: true,
+  inputTokens: 150,
+  outputTokens: 50,
+  cachedInputTokens: 30,
+  cacheWriteTokens: 20,
+  estimatedCostMicrousd: 1506,
+  billingKind: 'api',
+};
+type Answer = Partial<Omit<Generation, '$typeName' | '$unknown' | 'usage'>>;
+function binding(answer: Answer = {}, usage: Reported = API) {
   return {
     fetch: vi.fn(async (request: Request) => {
       const input = fromWire(GenerateRequestSchema, await request.clone().json()).message;
@@ -34,16 +48,8 @@ function binding(overrides: Partial<Omit<Generation, '$typeName' | '$unknown'>> 
             name: `requests/${crypto.randomUUID()}`,
             model: input.model,
             output: JSON.stringify({ items: ITEMS }),
-            usage: {
-              available: true,
-              inputTokens: 150,
-              outputTokens: 50,
-              cachedInputTokens: 30,
-              cacheWriteTokens: 20,
-              estimatedCostMicrousd: 1506,
-              billingKind: 'api',
-            },
-            ...overrides,
+            usage: create(UsageSchema, usage),
+            ...answer,
           }),
         ),
       );
@@ -51,86 +57,49 @@ function binding(overrides: Partial<Omit<Generation, '$typeName' | '$unknown'>> 
   };
 }
 
-describe('Mailsort Model Router calls', () => {
-  it('sends the saved API route and effort and keeps reported API cost', async () => {
-    const router = binding();
-    const result = await classifyEmails(router, 'openai', EMAILS, PROMPT, {
-      classificationModel: 'openai/gpt-6.1-sol',
-      classificationEffort: 'high',
-    });
-    const sent = fromWire(GenerateRequestSchema, await router.fetch.mock.calls[0]?.[0].clone().json()).message;
-    expect(sent).toMatchObject({ model: 'openai/gpt-6.1-sol', effort: 'high', allowFallback: false });
-    expect(result).toMatchObject({ model: 'openai/gpt-6.1-sol', usage: { costMicros: 1506 } });
-  });
+/** The Router's own refusal, before any model ran. */
+function refusal(code: number, status: string, reason: string): Response {
+  const info = { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'model-router.example' };
+  return Response.json({ error: { code, status, message: 'Synthetic.', details: [info] } }, { status: code });
+}
 
+describe('Mailsort Model Router calls', () => {
   it.each([
     ['openai', 'openai/gpt-6.1-sol'],
     ['google', 'gemini-3.8-flash'],
     ['codex', 'gpt-6.1-sol'],
-  ] as const)(
-    'accepts a valid %s classification without an API estimate or a fabricated local cost',
-    async (provider, model) => {
-      const router = binding({
-        usage: {
-          $typeName: 'modelrouter.inference.v1.Usage',
-          available: true,
-          inputTokens: 150,
-          outputTokens: 50,
-          cachedInputTokens: 30,
-          cacheWriteTokens: 20,
-          billingKind: 'api',
-        },
-      });
-      const result = await classifyEmails(router, provider, EMAILS, PROMPT, {
-        classificationModel: model,
-        classificationEffort: 'medium',
-      });
-      expect(result).toMatchObject({ model, items: ITEMS });
-      expect(result.usage).toBeUndefined();
-      expect(result).not.toHaveProperty('costMicros');
-    },
-  );
+  ] as const)('sends the saved %s model and effort', async (provider, model) => {
+    const router = binding();
+    const result = await classifyEmails(router, provider, EMAILS, PROMPT, {
+      classificationModel: model,
+      classificationEffort: 'high',
+    });
+    const sent = fromWire(GenerateRequestSchema, await router.fetch.mock.calls[0]?.[0].clone().json()).message;
+    expect(sent).toMatchObject({ model, effort: 'high', allowFallback: false });
+    expect(result).toMatchObject({ model, items: ITEMS, usage: { costMicros: 1506 } });
+  });
 
-  it.each(['openai', 'google'] as const)(
-    'accepts a valid %s classification when API usage is unavailable',
-    async (provider) => {
-      const router = binding({
-        usage: {
-          $typeName: 'modelrouter.inference.v1.Usage',
-          available: false,
-          inputTokens: 0,
-          outputTokens: 0,
-          cachedInputTokens: 0,
-          cacheWriteTokens: 0,
-          billingKind: 'api',
-        },
-      });
-      const result = await classifyEmails(router, provider, EMAILS, PROMPT);
-      expect(result.items).toEqual(ITEMS);
-      expect(result.usage).toBeUndefined();
-    },
-  );
+  it.each<[string, Reported, number | undefined]>([
+    ['an API call without an estimate', { ...API, estimatedCostMicrousd: undefined }, undefined],
+    ['an API call without usage', { billingKind: 'api' }, undefined],
+    ['a subscription call without usage', { billingKind: 'subscription' }, undefined],
+    ['a subscription call', { ...API, billingKind: 'subscription', estimatedCostMicrousd: undefined }, 0],
+    ['a subscription call with a reference price', { ...API, billingKind: 'subscription' }, 0],
+  ])('accepts %s and never makes up its cost', async (_name, usage, costMicros) => {
+    const result = await classifyEmails(binding({}, usage), 'claude', EMAILS, PROMPT);
+    expect(result.items).toEqual(ITEMS);
+    if (costMicros === undefined) expect(result).not.toHaveProperty('usage');
+    else expect(result.usage).toMatchObject({ inputTokens: 150, outputTokens: 50, costMicros });
+  });
 
   it.each([
     ['invalid JSON', '{'],
     ['missing IDs', JSON.stringify({ items: [] })],
     ['foreign IDs', JSON.stringify({ items: [{ id: 'foreign-id', bucket: 'P3', reason: 'Synthetic' }] })],
-  ] as const)('still rejects %s when the API estimate is absent', async (_case, output) => {
-    const router = binding({
-      output,
-      usage: {
-        $typeName: 'modelrouter.inference.v1.Usage',
-        available: true,
-        inputTokens: 150,
-        outputTokens: 50,
-        cachedInputTokens: 30,
-        cacheWriteTokens: 20,
-        billingKind: 'api',
-      },
-    });
-    await expect(classifyEmails(router, 'openai', EMAILS, PROMPT)).rejects.toMatchObject({
+  ])('rejects %s and keeps the usage', async (_name, output) => {
+    await expect(classifyEmails(binding({ output }), 'openai', EMAILS, PROMPT)).rejects.toMatchObject({
       code: 'openai_bad_answer',
-      usage: undefined,
+      usage: { inputTokens: 150, costMicros: 1506 },
     });
   });
 
@@ -232,72 +201,9 @@ describe('Mailsort Model Router calls', () => {
   });
 
   it.each([
-    [
-      () =>
-        Response.json(
-          {
-            error: {
-              code: 503,
-              status: 'UNAVAILABLE',
-              message: 'Synthetic maintenance.',
-              details: [
-                {
-                  '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
-                  reason: 'MODEL_MAINTENANCE',
-                  domain: 'model-router.example',
-                },
-              ],
-            },
-          },
-          { status: 503 },
-        ),
-      'infrastructure',
-      'codex_unavailable',
-    ],
-    [
-      () =>
-        Response.json(
-          {
-            error: {
-              code: 401,
-              status: 'UNAUTHENTICATED',
-              message: 'Synthetic.',
-              details: [
-                {
-                  '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
-                  reason: 'MODEL_AUTH',
-                  domain: 'model-router.example',
-                },
-              ],
-            },
-          },
-          { status: 401 },
-        ),
-      'configuration',
-      'codex_auth',
-    ],
-    [
-      () =>
-        Response.json(
-          {
-            error: {
-              code: 403,
-              status: 'PERMISSION_DENIED',
-              message: 'Synthetic.',
-              details: [
-                {
-                  '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
-                  reason: 'CALLER_NOT_CONFIGURED',
-                  domain: 'model-router.example',
-                },
-              ],
-            },
-          },
-          { status: 403 },
-        ),
-      'configuration',
-      'codex_not_allowed',
-    ],
+    [() => refusal(503, 'UNAVAILABLE', 'MODEL_MAINTENANCE'), 'infrastructure', 'codex_unavailable'],
+    [() => refusal(401, 'UNAUTHENTICATED', 'MODEL_AUTH'), 'configuration', 'codex_auth'],
+    [() => refusal(403, 'PERMISSION_DENIED', 'CALLER_NOT_CONFIGURED'), 'configuration', 'codex_not_allowed'],
     [() => new Response('<html>synthetic gateway page</html>', { status: 502 }), 'infrastructure', 'codex_unavailable'],
     [
       () => {
@@ -311,92 +217,6 @@ describe('Mailsort Model Router calls', () => {
     async (answer, kind, code) => {
       const router = { fetch: vi.fn(() => Promise.resolve().then(answer)) };
       await expect(classifyEmails(router, 'codex', EMAILS, PROMPT)).rejects.toMatchObject({ kind, code });
-    },
-  );
-
-  it('retains usage when the app rejects missing or foreign message IDs', async () => {
-    const router = binding({
-      output: JSON.stringify({ items: [{ id: 'foreign-id', bucket: 'P3', reason: 'Synthetic' }] }),
-    });
-    await expect(classifyEmails(router, 'codex', EMAILS, PROMPT)).rejects.toMatchObject({
-      code: 'codex_bad_answer',
-      usage: { inputTokens: 150 },
-    });
-  });
-
-  it('does not claim subscription token usage when it is unavailable', async () => {
-    const router = binding({
-      usage: {
-        $typeName: 'modelrouter.inference.v1.Usage',
-        available: false,
-        inputTokens: 0,
-        outputTokens: 0,
-        cachedInputTokens: 0,
-        cacheWriteTokens: 0,
-        billingKind: 'subscription',
-      },
-    });
-    expect((await classifyEmails(router, 'codex', EMAILS, PROMPT)).usage).toBeUndefined();
-  });
-
-  it.each([true, false])(
-    'accepts valid Claude classification without an API cost (usage available: %s)',
-    async (available) => {
-      const router = binding({
-        usage: {
-          $typeName: 'modelrouter.inference.v1.Usage',
-          available,
-          inputTokens: 150,
-          outputTokens: 50,
-          cachedInputTokens: 30,
-          cacheWriteTokens: 20,
-          billingKind: 'api',
-        },
-      });
-      const result = await classifyEmails(router, 'claude', EMAILS, PROMPT);
-      expect(result.items).toEqual(ITEMS);
-      expect(result.usage).toBeUndefined();
-    },
-  );
-
-  it.each(['claude', 'codex'] as const)(
-    'accepts subscription usage without an API price under the saved %s choice',
-    async (provider) => {
-      const router = binding({
-        usage: {
-          $typeName: 'modelrouter.inference.v1.Usage',
-          available: true,
-          inputTokens: 150,
-          outputTokens: 50,
-          cachedInputTokens: 30,
-          cacheWriteTokens: 0,
-          billingKind: 'subscription',
-        },
-      });
-      expect(await classifyEmails(router, provider, EMAILS, PROMPT)).toMatchObject({
-        usage: { inputTokens: 150, outputTokens: 50, costMicros: 0 },
-      });
-    },
-  );
-
-  it.each(['claude', 'codex'] as const)(
-    'keeps subscription reference value out of API spend under the saved %s choice',
-    async (provider) => {
-      const router = binding({
-        usage: {
-          $typeName: 'modelrouter.inference.v1.Usage',
-          available: true,
-          inputTokens: 150,
-          outputTokens: 50,
-          cachedInputTokens: 30,
-          cacheWriteTokens: 0,
-          estimatedCostMicrousd: 999,
-          billingKind: 'subscription',
-        },
-      });
-      expect(await classifyEmails(router, provider, EMAILS, PROMPT)).toMatchObject({
-        usage: { inputTokens: 150, outputTokens: 50, costMicros: 0 },
-      });
     },
   );
 
