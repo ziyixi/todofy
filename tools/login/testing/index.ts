@@ -87,7 +87,7 @@ export function loginFaults(path: string): void {
   serviceTest('lets the owner in as soon as Access gives its keys again', async ({ mockHost, start }) => {
     const access = await fakeAccess(mockHost);
     expectCall(access.keys).willOnce(blackhole()).willOnce(garbage()).willRepeatedly(access.serve);
-    const service = await start({ env: access.env, timeScale: 0.02 });
+    const service = await start({ env: access.env, timeScale: 0.1 });
     const owner = await access.login();
     expect(await ask(service, owner)).toBe(503);
     expect(await ask(service, owner)).toBe(503);
@@ -97,7 +97,7 @@ export function loginFaults(path: string): void {
   serviceTest('keeps the owner in while Access is silent', async ({ mockHost, start }) => {
     const access = await fakeAccess(mockHost);
     expectCall(access.keys).willOnce(access.serve).willRepeatedly(blackhole());
-    const service = await start({ env: access.env, timeScale: 0.02 });
+    const service = await start({ env: access.env, timeScale: 0.1 });
     expect(await ask(service, await access.login())).toBe(200);
     expect(await ask(service, await access.login())).toBe(200);
     expect(await ask(service, await access.login('someone@example.com'))).toBe(401);
