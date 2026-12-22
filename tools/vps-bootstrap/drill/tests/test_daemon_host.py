@@ -19,8 +19,18 @@ import daemon_host
 TOKEN = "synthetic-release-token"
 
 
+class DaemonServer(ThreadingHTTPServer):
+    """The loopback server with the state its test sets."""
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), Daemon)
+        self.state: dict = {"armed": False, "code": "UNARMED", "posts": []}
+
+
 class Daemon(BaseHTTPRequestHandler):
     """The daemon's answers the drill reads, from the server's `state`."""
+
+    server: DaemonServer
 
     def log_message(self, *_args: object) -> None:
         pass
@@ -34,7 +44,7 @@ class Daemon(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:
-        state = self.server.state  # type: ignore[attr-defined]
+        state = self.server.state
         if self.path == "/api/v1/nodeStatus":
             self.answer(200, {"name": "nodeStatus", **state.get("plain", {})})
         elif self.path == "/api/v1/nodeStatus?view=host":
@@ -51,7 +61,7 @@ class Daemon(BaseHTTPRequestHandler):
             self.answer(404, {})
 
     def do_POST(self) -> None:
-        state = self.server.state  # type: ignore[attr-defined]
+        state = self.server.state
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         state["posts"].append((self.path, body))
         if self.path == "/api/v1/hostIntent:set":
@@ -77,9 +87,8 @@ class DaemonHost(unittest.TestCase):
             (control / "state", uid, gid, 0o700),
             (control / "status", uid, gid, 0o750),
         )
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Daemon)
-        self.server.state = {"armed": False, "code": "UNARMED", "posts": []}  # type: ignore[attr-defined]
-        self.state = self.server.state  # type: ignore[attr-defined]
+        self.server = DaemonServer()
+        self.state = self.server.state
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)

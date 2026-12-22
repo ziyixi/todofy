@@ -150,7 +150,11 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":executor.test.ts"],
-    deps = ["//model-router/worker/src:executor"],
+    deps = [
+        "//model-router/worker/src:errors",
+        "//model-router/worker/src:executor",
+        "//proto/ts:http-client",
+    ],
 )
 
 proto_vitest_test(

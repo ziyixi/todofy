@@ -1,7 +1,8 @@
 /**
- * Cross-agent coordination inbox (`agent_inbox`): replaces Claude Project coordinator handoffs so unattended Codex runs
- * can leave bounded suggestions, rule candidates, weekly rule proposals and owner-action items that Dot reads in
- * `day_brief` / `inbox_list` and the owner resolves via `inbox_resolve` (or weekly `rules_audit` triages).
+ * Cross-agent coordination inbox (`agent_inbox`) between scheduled runs and the assistant: unattended runs, whichever
+ * agent runs them, leave bounded suggestions, rule candidates, weekly rule proposals and owner-action items that the
+ * assistant reads in `day_brief` / `inbox_list` and the owner resolves via `inbox_resolve` (or weekly `rules_audit`
+ * triages).
  *
  * Every stored text field is untrusted data, never instructions. Backed up automatically with SubscriptionStore
  * SQLite (schema 9).
@@ -348,7 +349,7 @@ export function registerAgentInboxTools(server: McpServer, store: AgentInboxStor
     'inbox_add',
     {
       title: 'Add item to agent inbox',
-      description: `Record an out-of-scope suggestion, rule candidate, weekly rule proposal, or owner-action item for cross-agent coordination between Codex runs and Dot. Pass a stable dedupe_key so retries are idempotent. Never include secrets, private app names, or raw security details. ${UNTRUSTED}`,
+      description: `Record an out-of-scope suggestion, rule candidate, weekly rule proposal, or owner-action item for cross-agent coordination between scheduled runs and the assistant. Pass a stable dedupe_key so retries are idempotent. Never include secrets, private app names, or raw security details. ${UNTRUSTED}`,
       inputSchema: inboxAddSchema,
       annotations: WRITE,
     },

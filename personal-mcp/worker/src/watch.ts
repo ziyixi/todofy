@@ -170,7 +170,7 @@ function registerWatchCreate(server: McpServer, { client, work, beforeCreate }: 
     {
       title: 'Create a watch for work',
       description:
-        'Create a dedicated watch and attach it to an open work record. Preview first. HTTP is the default; browser uses Watch’s existing availability and quota limits. Captured evidence changes reach Dots independently of business triggers; Dots judges relevance. Notifications go through work.attention without creating Tasks. Retry with the same request_id and settings.',
+        'Create a dedicated watch and attach it to an open work record. Preview first. HTTP is the default; browser uses Watch’s existing availability and quota limits. Captured evidence changes reach the assistant independently of business triggers; the assistant judges relevance. Notifications go through work.attention without creating Tasks. Retry with the same request_id and settings.',
       inputSchema: z.strictObject({ work_id: workIdSchema, request_id: z.uuid(), ...settings }),
       annotations: write,
     },
