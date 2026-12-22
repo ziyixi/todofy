@@ -34,7 +34,8 @@ class Server(uvicorn.Server):
 
 
 def serve(app: App, executor: ModelExecutor) -> None:
-    port = int(os.environ.get("CODEX_GATEWAY_PORT", "8080"))
+    # Not CODEX_GATEWAY_PORT: Kubernetes gives that name the address of the Service codex-gateway.
+    port = int(os.environ.get("CODEX_GATEWAY_LISTEN_PORT", "8080"))
     traced = Traced(app, start("codex-gateway"))
     server = Server(uvicorn.Config(traced, host="0.0.0.0", port=port, access_log=False), executor)
     server.run()
