@@ -42,6 +42,7 @@ js_library(
         "//mailsort/deploy:__pkg__",
         "//newsletter-console/deploy:__pkg__",
         "//recall/deploy:__pkg__",
+        "//tasks/deploy:__pkg__",
         "//watch/deploy:__pkg__",
     ],
 )

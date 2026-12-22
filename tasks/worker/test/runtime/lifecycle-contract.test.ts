@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { startHarness, type Harness } from './harness.ts';
 
-// The traces contracts/task-lifecycle-v2 exports (built by Lean, so Bazel passes the path): every call's answer and
+// The traces contracts/task-lifecycle-v2 exports (built by Lean, so only Bazel has the file): every call's answer and
 // the trace's tasks and dependencies after it, which the Worker must match exactly.
 interface Call {
   call: 'edit' | 'complete' | 'reopen' | 'delete' | 'undelete';
@@ -39,12 +39,16 @@ interface Row {
   revision: number;
 }
 
-const CASES_PATH = process.env.TASK_LIFECYCLE_CASES;
-const contract = CASES_PATH
-  ? (JSON.parse(
-      readFileSync(resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', CASES_PATH), 'utf8'),
-    ) as { contract: string; statement: string; answers: string[]; cases: Case[] })
-  : undefined;
+const CASES_PATH = resolve(import.meta.dirname, '../../../../contracts/task-lifecycle-v2/cases.json');
+const contract =
+  process.env.TEST_SRCDIR || existsSync(CASES_PATH)
+    ? (JSON.parse(readFileSync(CASES_PATH, 'utf8')) as {
+        contract: string;
+        statement: string;
+        answers: string[];
+        cases: Case[];
+      })
+    : undefined;
 
 let harness: Harness;
 beforeAll(async () => {

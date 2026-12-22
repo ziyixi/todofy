@@ -38,6 +38,9 @@ _NO_EMIT = {
     "exclude": [],
 }
 
+# What a workspace package imports from npm, which has to be linked beside it.
+_KIT_NPM = {"task-dates": ["chrono-node", "rrule"]}
+
 def kit_link(kit):
     """The label of a workspace package's link in a Worker's root package: `edge-auth` -> `:edge_auth_types_link`."""
     return ":" + kit.replace("-", "_") + "_types_link"
@@ -112,7 +115,11 @@ def worker_package(
         runtime_dependencies = ["@bufbuild/protobuf"],
     )
     for kit in kits:
-        workspace_package_link(name = kit_link(kit)[1:], src = "//packages/" + kit + ":pkg")
+        workspace_package_link(
+            name = kit_link(kit)[1:],
+            src = "//packages/" + kit + ":pkg",
+            runtime_dependencies = _KIT_NPM.get(kit, []),
+        )
 
     ts_project(
         name = "types",
