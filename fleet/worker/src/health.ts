@@ -26,11 +26,15 @@ export const DELIVERY_UNSETTLED_MS = 2.5 * HOUR_MS;
 const DELIVERY_KINDS = ['delivery', 'packets'] as const;
 const NOTION_KINDS = ['notion_entities', 'notion_versions'] as const;
 
+/** The workload key of the CronJob that starts the daily edition. */
+const DAILY_JOB = 'newsletter-daily';
+
 /**
  * Business outcomes: only what the owner must act on warns. Every unknown record stays visible as info
- * with its counters; interrupted activities and workflow attempts alone never warn.
+ * with its counters; interrupted activities and workflow attempts alone never warn. A late edition says whether the
+ * day's job failed (`daily_job_failed`): then `workload_job_failed` reports the same failure with its reason.
  */
-function newsletterOutcomes(newsletter: Report['newsletter'], now: number): ops.Signal[] {
+function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: number): ops.Signal[] {
   const signals: ops.Signal[] = [];
   const state = newsletter.latest_delivery_state;
   const since = newsletter.latest_delivery_time == null ? {} : { since: newsletter.latest_delivery_time };
@@ -38,8 +42,11 @@ function newsletterOutcomes(newsletter: Report['newsletter'], now: number): ops.
     signals.push({ code: 'newsletter_delivery_accepted', severity: 'info', ...since, metrics: {} });
   if (state === 'rejected')
     signals.push({ code: 'newsletter_delivery_rejected', severity: 'warning', ...since, metrics: {} });
-  if (deliveryOverdue(newsletter, now))
-    signals.push({ code: 'newsletter_delivery_overdue', severity: 'warning', ...since, metrics: {} });
+  if (deliveryOverdue(newsletter, now)) {
+    const job = workload_inventory?.jobs?.find((item) => item.workload_key === DAILY_JOB);
+    const metrics: Record<string, number> = job !== undefined && failedJob(job) ? { daily_job_failed: 1 } : {};
+    signals.push({ code: 'newsletter_delivery_overdue', severity: 'warning', ...since, metrics });
+  }
 
   const unknownCount = newsletter.unknown_count ?? 0;
   // The revision names the batch, so Home reopens a dismissed reminder only when new records appear.
@@ -275,7 +282,7 @@ function newsletterSignals(report: Report, now: number, add: Add): ops.Signal[] 
   if (!healthy) add('newsletter_unavailable', 'critical');
   if (!runtime || !releaseReady(runtime)) add('deployment_pending');
   if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused', 'info');
-  const outcomes = newsletterOutcomes(report.newsletter, now);
+  const outcomes = newsletterOutcomes(report, now);
   const config = configState(report.newsletter.config_sync, now);
   add(`newsletter_config_${config}`, config === 'failed' || config === 'stale' ? 'warning' : 'info');
   return outcomes;

@@ -861,6 +861,7 @@ export function roundCases(): void {
       ]);
       expect(listed.explain[0]).toMatchObject({
         opened_at: guarded.opened_at,
+        signal: { app: 'mail-hero', code: 'synthetic_capacity', active: true, evidence: guarded.evidence },
         conclusion: planOf(guarded).conclusion,
         root_cause: planOf(guarded).root_cause,
         recommendation: planOf(guarded).recommendation.summary,

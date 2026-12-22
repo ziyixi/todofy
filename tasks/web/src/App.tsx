@@ -17,6 +17,8 @@ import { FocusTimer_State } from '@ziyixi/proto/tasks/ui/v1/focus_pb';
 import { api, describeError, EMPTY_CATALOG, type Catalog, type CatalogItem, type CatalogKind, type Task } from './api';
 import { todayDate } from './dates';
 import { isListView, readRoute, removeQueryParameter, setQueryParameter, type Route } from './routes';
+import { useListOrder } from './list-order';
+import { useCatalogOrder } from './useCatalogOrder';
 import { useTaskView } from './useTaskView';
 import { useTaskActions } from './useTaskActions';
 import { useTaskOpening, type EditorState, type TaskOpening } from './useTaskOpening';
@@ -133,6 +135,12 @@ function useCatalogAfterWrites(revision: number, catalog: CatalogState) {
   useEffect(() => {
     if (revision > 0) void fetchCatalog();
   }, [revision, fetchCatalog]);
+}
+
+/** The catalog's part in writes: read again after each one, and written when a project or section is dragged. */
+function useCatalogWrites(actions: TaskActions, catalog: CatalogState) {
+  useCatalogAfterWrites(actions.mutationRevision, catalog);
+  return useCatalogOrder(actions.offerUndo, catalog.refreshCatalog);
 }
 
 /**
@@ -394,6 +402,7 @@ interface PageProps {
     | 'setDate'
     | 'includeCompleted'
     | 'setIncludeCompleted'
+    | 'showCompletedMatches'
     | 'orderBy'
     | 'setOrderBy'
   >;
@@ -646,8 +655,16 @@ function useListState(route: Route, catalog: Catalog) {
   const [date, setDate] = useState('');
   const accountToday = todayDate(new Date(), catalog.timeZone || undefined);
   const upcomingDate = date || accountToday;
-  const [orderBy, setOrderBy] = useState('sort_order');
-  const [includeCompleted, setIncludeCompleted] = useState(false);
+  const [orderBy, setOrderBy] = useListOrder(route);
+  const [everyCompleted, setEveryCompleted] = useState(false);
+  // The query whose completed matches were asked for: they show for this one search, not in every list.
+  const [completedSearch, setCompletedSearch] = useState('');
+  const query = route.page === 'search' ? search.trim() : '';
+  const includeCompleted = everyCompleted || (query !== '' && query === completedSearch);
+  function setIncludeCompleted(show: boolean) {
+    setEveryCompleted(show);
+    setCompletedSearch('');
+  }
   const list = useTaskView(
     route,
     route.page === 'search' ? search : '',
@@ -665,6 +682,7 @@ function useListState(route: Route, catalog: Catalog) {
       setDate,
       includeCompleted,
       setIncludeCompleted,
+      showCompletedMatches: () => setCompletedSearch(query),
       orderBy,
       setOrderBy,
     },
@@ -745,7 +763,7 @@ export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const actions = useTaskActions(route, workspace.orderBy, list, accountToday, catalog);
   const { setSelected, setNotice } = actions;
-  useCatalogAfterWrites(actions.mutationRevision, catalogState);
+  const placeCatalogItem = useCatalogWrites(actions, catalogState);
   const opening = useTaskOpening({ route, upcomingDate: workspace.date, catalog, loadCatalog, setNotice });
   const { addTask } = opening;
   const mailLaunches = useLaunches(opening, catalog, setReviewRequest);
@@ -779,6 +797,7 @@ export function App() {
         onError={actions.setNotice}
         carried={(task) => (actions.selected.has(task.id) && actions.selected.size > 1 ? actions.selected.size : 1)}
         onDrop={(task, target) => dropTask(actions, catalog.timeZone, task, target)}
+        onPlace={placeCatalogItem}
       >
         <div className={`app-shell ${showSidebar ? 'sidebar-open' : ''}`}>
           {titlebar && (

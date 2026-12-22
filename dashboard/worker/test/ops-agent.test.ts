@@ -28,6 +28,8 @@ import {
 
 afterAll(closeStores);
 
+const iso = (at: number): string => new Date(at).toISOString();
+
 describe("Home's self-test item", () => {
   it('is created, then reset to new with its runs gone, from either connection while its switch is not off and a policy is loaded', async () => {
     const c = await setUp(draftPolicy);
@@ -478,9 +480,29 @@ describe("Home's self-test item", () => {
     ).toBe('ok');
     await approve(self.id, 5, LEASE_END);
     await approve(real.id, 6, LEASE_END + MINUTE);
+    // The condition went away after the plan was written, and its last evidence is not the plan's.
+    const evidence = { codes: [], metrics: { percent: 91 }, times: { recovered: iso(LEASE_END + HOUR) }, ids: {} };
+    const approved = c.h.items.get(real.number);
+    if (approved === null) throw new Error('missing synthetic item');
+    c.h.items.update(approved, { active: false, last_seen: LEASE_END + 2 * MINUTE, evidence });
     // One merge a day in the fixture: the fix run gets the real item, and the self-test item is never locked.
     const fixes = await call(c, 'agent', 'readFixes', {}, FIX);
-    expect(fixes).toMatchObject({ ok: true, code: null });
+    expect(fixes).toMatchObject({
+      ok: true,
+      code: null,
+      fixes: [
+        {
+          signal: {
+            app: 'mail-hero',
+            code: 'synthetic_capacity',
+            opened_at: iso(real.opened_at),
+            active: false,
+            last_seen: iso(LEASE_END + 2 * MINUTE),
+            evidence,
+          },
+        },
+      ],
+    });
     expect((fixes.fixes as { item: { id: string } }[]).map((fix) => fix.item.id)).toEqual([real.id]);
     expect(c.h.readRows('SELECT item FROM ops_fix_locks')).toEqual([{ item: real.number }]);
     expect(selftestItem(c).state).toBe('approved_pending_fix');

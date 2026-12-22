@@ -74,7 +74,10 @@ class ListTest(unittest.TestCase):
         workflow = workflow_data(REPO / ".github/workflows/tasks-mac.yml")
         self.assertIn("pnpm-workspace.yaml", workflow["on"]["push"]["paths"])
         jobs = workflow["jobs"]
-        self.assertEqual(jobs["build"]["if"], "needs.inputs.outputs.catalog_only != 'true'")
+        self.assertEqual(
+            jobs["build"]["if"],
+            "needs.inputs.outputs.catalog_only != 'true' && needs.inputs.outputs.own_changes != 'false'",
+        )
         script = next(step["run"] for step in jobs["inputs"]["steps"] if step.get("id") == "filter")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

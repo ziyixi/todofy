@@ -33,6 +33,8 @@ MAX_JOB_PAGES = 10
 OBJECT_ID = re.compile(r"[0-9a-f]{40}")
 GATE = "CI gate"
 PRIVATE_CHECK = "Private Bazel / Build and test pinned private sources"
+PRIVATE_PLAN = "Private Bazel / Plan and check private targets"
+PRIVATE_SHARDS = "Private Bazel / Test private targets shard "
 
 # Reuse rule on main pushes. `tree`, the default, reuses a green branch run of the same code tree (a squash merge keeps
 # the branch's tree); `sha`, the rollback, reuses only an exact-SHA green branch run, exactly as before tree reuse.
@@ -62,6 +64,7 @@ SHADOW_PREFIX = "REUSE_SHADOW "
 INCREMENTAL_DEPTH = 20
 INCREMENTAL_COMMITS = 4
 INCREMENTAL_PREFIX = "INCREMENTAL "
+PRIVATE_INCREMENTAL_PREFIX = "PRIVATE_INCREMENTAL "
 # Merged scope: a main push whose tree no green branch run has (main moved on before the merge) reads the pull
 # requests squash-merged since its base, newest first and at most MERGED_PULLS, for a green run at each one's head.
 # plan.py then drops the leaves such a run proved whose inputs are the same at that head as here.
@@ -69,6 +72,7 @@ MERGED = "merged"
 MERGED_PULLS = 4
 MERGED_ONTO_NEWER_MAIN = "MERGED_ONTO_NEWER_MAIN"
 MERGED_PREFIX = "MERGED_HEADS "
+PRIVATE_MERGED_PREFIX = "PRIVATE_MERGED_HEADS "
 SHADOW_KEYS = ("mode", "tree", "base", "scope", "reason", "run_id", "branch_head_sha")
 # The kinds with a built artifact, each reused (or built) as one unit with its own run ID output.
 ARTIFACT_KINDS = ("worker", "image", "extension")
@@ -767,35 +771,40 @@ def source_tree(head: str) -> str:
     return tree if result.returncode == 0 and OBJECT_ID.fullmatch(tree) else ""
 
 
+def branch_ancestors(env: Mapping[str, str]) -> list[str]:
+    """A branch push's first-parent ancestors that are not on main, nearest first (after `git merge origin/main` the
+    first parent is the branch's previous head)."""
+    return subprocess.run(
+        [
+            "git",
+            "rev-list",
+            "--first-parent",
+            f"--max-count={INCREMENTAL_DEPTH}",
+            env["GITHUB_SHA"] + "^",
+            "--not",
+            "origin/main",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+
+
 def verified_ancestor(
     env: Mapping[str, str], get: Callable[[str], dict], download: Callable[[str], bytes]
 ) -> tuple[str, str]:
     """A branch push's verified ancestor for an incremental plan, or ("", reason) for a full one.
 
-    The candidates are the push's first-parent ancestors that are not on main, nearest first (after `git merge
-    origin/main` the first parent is the branch's previous head), at most INCREMENTAL_COMMITS of them. The first
-    whose code tree has a green branch run (green_branch_runs: this workflow, a push, success, its `CI gate` passed)
-    with a readable push plan of that tree is returned. That run proved every leaf its own base affected, so a leaf
-    whose inputs are the same here as at that commit needs no new run, and one whose inputs are the same here as at
-    this push's base is main's to check, as for any branch run. Any failed lookup means a full plan.
+    The candidates are the nearest INCREMENTAL_COMMITS of branch_ancestors. The first whose code tree has a green
+    branch run (green_branch_runs: this workflow, a push, success, its `CI gate` passed) with a readable push plan of
+    that tree is returned. That run proved every leaf its own base affected, so a leaf whose inputs are the same here
+    as at that commit needs no new run, and one whose inputs are the same here as at this push's base is main's to
+    check, as for any branch run. Any failed lookup means a full plan.
     """
     if env.get("GITHUB_EVENT_NAME") != "push" or main_push(env):
         return "", "NOT_BRANCH_PUSH"
     try:
-        commits = subprocess.run(
-            [
-                "git",
-                "rev-list",
-                "--first-parent",
-                f"--max-count={INCREMENTAL_DEPTH}",
-                env["GITHUB_SHA"] + "^",
-                "--not",
-                "origin/main",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
+        commits = branch_ancestors(env)
         for commit in commits[:INCREMENTAL_COMMITS]:
             tree = source_tree(commit)
             if not tree:
@@ -814,10 +823,85 @@ def verified_ancestor(
     return "", "NO_GREEN_ANCESTOR" if commits else "NO_BRANCH_ANCESTOR"
 
 
-def incremental_line(ancestor: str, reason: str) -> str:
+def private_tests_passed(jobs: list[dict]) -> bool:
+    """Whether a finished branch run planned its private checks and every private test it planned passed.
+
+    The run itself may be red: until the pinned private commit is on the private main its pin job fails on purpose,
+    and so does the private check that gathers the jobs. That job starts last, so once it ended by itself every shard
+    is listed; a skipped shard entry is a plan without shards. A listing as long as the bound may be cut short."""
+    if len(jobs) >= MAX_JOB_PAGES * JOB_PAGE_SIZE:
+        return False
+    results = {job["name"]: job["conclusion"] for job in jobs if job["status"] == "completed"}
+    shards = [job["conclusion"] for job in jobs if job["name"].startswith(PRIVATE_SHARDS)]
+    return (
+        results.get(PRIVATE_CHECK) in ("success", "failure")
+        and results.get(PRIVATE_PLAN) == "success"
+        and (set(shards) == {"skipped"} or set(shards) == {"success"})
+    )
+
+
+def private_test_run(repository: str, workflow: int, commit: str, get: Callable[[str], dict]) -> str:
+    """The ID of a branch push run of this workflow for this commit that passed its private tests, or empty."""
+    query = urllib.parse.urlencode({"head_sha": commit, "event": "push", "per_page": 5})
+    for run in get(f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]:
+        if (
+            run["workflow_id"] == workflow
+            and run["event"] == "push"
+            and run["head_sha"] == commit
+            and run["head_branch"] not in (None, "main")
+            and private_tests_passed(run_jobs(repository, str(run["id"]), get))
+        ):
+            return str(run["id"])
+    return ""
+
+
+def private_ancestor(env: Mapping[str, str], get: Callable[[str], dict]) -> tuple[str, str]:
+    """A branch push's nearest earlier commit whose run of this workflow passed its private tests, or ("", reason).
+
+    Private Bazel's plan then keeps only the private leaves whose inputs also changed since that commit, as plan.py
+    does for the public ones (verified_ancestor). Any failed lookup means a full private plan."""
+    if env.get("GITHUB_EVENT_NAME") != "push" or main_push(env):
+        return "", "NOT_BRANCH_PUSH"
+    repository = env["GITHUB_REPOSITORY"]
+    try:
+        commits = branch_ancestors(env)
+        workflow = get(f"/repos/{repository}/actions/runs/{env['GITHUB_RUN_ID']}")["workflow_id"]
+        for commit in commits[:INCREMENTAL_COMMITS]:
+            if run := private_test_run(repository, workflow, commit, get):
+                return commit, f"run={run}"
+    except Exception:  # noqa: BLE001 - a failed lookup only means a full plan, never a failed run.
+        return "", "LOOKUP_FAILED"
+    return "", "NO_GREEN_ANCESTOR" if commits else "NO_BRANCH_ANCESTOR"
+
+
+def private_merged(env: Mapping[str, str], values: Mapping[str, str], get: Callable[[str], dict]) -> list[str]:
+    """The heads of the pull requests merged into main since the base whose runs passed their private tests, nearest
+    first: Private Bazel's plan drops the private leaves whose inputs one of them already had, as merged scope does for
+    the public ones (merged_heads). Tree mode only, and nothing when the private sources are already verified. A failed
+    read ends the lookup with the heads found so far."""
+    if not main_push(env) or reuse_mode(env) != "tree" or values["private_verified"] == "true":
+        return []
+    repository = env["GITHUB_REPOSITORY"]
+    heads: list[str] = []
+    commits: list[str] = []
+    outcome = "complete"
+    try:
+        commits = merged_commits(env["GITHUB_SHA"], values["base"])
+        workflow = get(f"/repos/{repository}/actions/runs/{env['GITHUB_RUN_ID']}")["workflow_id"]
+        for commit in commits:
+            pull = merged_pull(commit, get(f"/repos/{repository}/commits/{commit}/pulls"))
+            if pull is not None and private_test_run(repository, workflow, pull["head"]["sha"], get):
+                heads.append(pull["head"]["sha"])
+    except Exception:  # noqa: BLE001 - a failed lookup only means fewer reused leaves, never a failed run.
+        outcome = "LOOKUP_FAILED"
+    print(f"{PRIVATE_MERGED_PREFIX}commits={len(commits)} heads={len(heads)} lookup={outcome}", flush=True)
+    return heads
+
+
+def incremental_line(ancestor: str, reason: str, prefix: str = INCREMENTAL_PREFIX) -> str:
     if ancestor:
-        return f"{INCREMENTAL_PREFIX}ancestor={ancestor} {reason}"
-    return f"{INCREMENTAL_PREFIX}none reason={reason}"
+        return f"{prefix}ancestor={ancestor} {reason}"
+    return f"{prefix}none reason={reason}"
 
 
 def baseline_outputs(
@@ -1105,6 +1189,12 @@ def main(argv: list[str] | None = None) -> None:
         " 'true' allows the fast lane",
     )
     parser.add_argument(
+        "--private-ancestor",
+        action="store_true",
+        help="baseline: also name a branch push's nearest earlier commit whose run passed its private tests, or a main"
+        " push's merged pull request heads whose runs did",
+    )
+    parser.add_argument(
         "--reuse-run",
         default="",
         help="select: the baseline's reuse_run_id; empty keeps the exact-SHA artifact rule",
@@ -1132,6 +1222,11 @@ def main(argv: list[str] | None = None) -> None:
             ancestor, why = verified_ancestor(os.environ, *bounded_reads())
             print(incremental_line(ancestor, why), flush=True)
             values = {**values, "fast_lane": str(not reason).lower(), "verified_ancestor": ancestor}
+        if args.private_ancestor:
+            ancestor, why = private_ancestor(os.environ, bounded_reads()[0])
+            print(incremental_line(ancestor, why, PRIVATE_INCREMENTAL_PREFIX), flush=True)
+            merged = private_merged(os.environ, values, bounded_reads()[0])
+            values = {**values, "private_ancestor": ancestor, "private_merged": " ".join(merged)}
         write_outputs(values)
     else:
         if args.plan is None:

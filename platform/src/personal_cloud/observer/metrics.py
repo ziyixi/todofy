@@ -180,6 +180,19 @@ def filesystem(path: Path) -> dict[str, float] | None:
     return {"size_bytes": size, "used_bytes": used, "available_bytes": available}
 
 
+def host_disk_percent() -> float | None:
+    """The fuller of the host's root and K3s filesystems, judged as Fleet's disk_high judges each; None if unreadable.
+
+    The observer's own volume is left out: on ZFS it is a dataset of its own, whose few kilobytes read as 0%.
+    """
+    shares = []
+    for path in (path for role, path in FILESYSTEMS.items() if role != "state"):
+        usage = filesystem(path)
+        if usage is not None and (usable := usage["used_bytes"] + usage["available_bytes"]) > 0:
+            shares.append(usage["used_bytes"] / usable * 100)
+    return round(max(shares), 1) if shares else None
+
+
 def network(text: str | None) -> dict[str, float] | None:
     """Sum of the physical interfaces in /proc/<pid>/net/dev; bridges, veths and tunnels are excluded."""
     if text is None:

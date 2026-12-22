@@ -34,6 +34,7 @@ web = [
   "tasks/web/src/components/TaskSelectionBar.tsx",
   "tasks/web/src/components/GroupDatePicker.tsx",
   "tasks/web/src/components/TaskDrag.tsx",
+  "tasks/web/src/components/CatalogDrag.tsx",
   "tasks/web/src/components/UpcomingBoard.tsx",
   "tasks/web/src/components/CompletedHistory.tsx",
   "tasks/web/src/components/Sidebar.tsx",
@@ -79,12 +80,20 @@ id = "group.section-tools"
 title = "Edit and Add task beside each section's heading in a project; an empty section keeps its heading"
 
 [[screen.element]]
+id = "group.reorder"
+title = "A section's heading drags the section to another place in its project; a line shows where it lands"
+
+[[screen.element]]
 id = "row.date"
 title = "A row's date in its tone (overdue, today, tomorrow; quiet after) and a timed task's time on 24 hours"
 
 [[screen.element]]
 id = "row.meta"
 title = "One metadata line: date, repeat, children done, estimate, planning tags, then the labels in their colours"
+
+[[screen.element]]
+id = "row.completed"
+title = "On Completed tasks, a check and when the task was done at the start of the metadata line"
 
 [[screen.element]]
 id = "row.quick-edit"
@@ -103,12 +112,20 @@ id = "upcoming.board"
 title = "Upcoming as a board of day columns, a week at a time"
 
 [[screen.element]]
+id = "empty.completed"
+title = "A search with only completed matches: how many, as a link that shows them"
+
+[[screen.element]]
 id = "completed.history"
 title = "Completed history under the list"
 
 [[screen.element]]
 id = "sidebar.projects"
 title = "Projects in the sidebar as coloured dots, children indented"
+
+[[screen.element]]
+id = "sidebar.reorder"
+title = "A project drags to another place among its siblings; a line shows where it lands"
 
 [[screen]]
 id = "task.details"
@@ -300,6 +317,10 @@ title = "Filters first, then Labels, each heading with its count"
 [[screen.element]]
 id = "editor"
 title = "The project, section, label and filter editor"
+
+[[screen.element]]
+id = "editor.matches"
+title = "Under a filter's query, example queries and how many open tasks the query finds"
 
 [[screen]]
 id = "plan"

@@ -67,6 +67,14 @@ tasks_browser_test(
 )
 
 tasks_browser_test(
+    name = "browser_catalog_order_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/catalog-order.spec.ts",
+)
+
+tasks_browser_test(
     name = "browser_category_drag_test",
     config = "//tasks/web:browser_test_config",
     data = [
@@ -136,6 +144,14 @@ tasks_browser_test(
     ] + _BROWSER_RUNTIME_DATA,
     project = "tasks/web",
     spec = ":browser/idle-pause.spec.ts",
+)
+
+tasks_browser_test(
+    name = "browser_list_memory_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/list-memory.spec.ts",
 )
 
 tasks_browser_test(
