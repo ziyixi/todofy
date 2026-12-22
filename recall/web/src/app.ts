@@ -1,13 +1,13 @@
 /**
- * The UI's shell (../../docs/design.md §8.3): the shared sticky app bar with the app switcher, three tabs and one quiet
- * status line (the latest upload and the Dropbox backup, or the problem in the warning color), a toast, and a router
- * over the page's paths, whose URL always holds the state (reload and back work):
+ * The UI's shell (../../docs/design.md §8): the 阅读 suite's sticky bar with Recall's three pages and one quiet status
+ * line (the latest upload and the Dropbox backup, or the problem in the warning color), a toast, and a router over the
+ * page's paths, whose URL always holds the state (reload and back work):
  *
  *   /                      时间线: two weeks as charts over today's diary (?site=<host> opens that site's window)
  *   /day/<YYYY-MM-DD>      a day's hours and sessions (?hour=9 opens at that hour; / with ?hour= or ?device= is today's)
  *   /search?q=…&site=…     搜索: words and filters (query.ts)
  *   /pages/<id>?q=…        a page's detail, over the tab it came from (the tab stays marked)
- *   /settings              设置: devices, the extension's token, the Dropbox backup, storage, the denylist
+ *   /settings              设置: devices, the upload tokens, the Dropbox backup, storage, the site lists
  *
  * `/` anywhere focuses the search box. Back returns to where the owner was: each history entry keeps its scroll
  * position and what its view kept of itself (the search's results, the timeline's open session), in memory, and the

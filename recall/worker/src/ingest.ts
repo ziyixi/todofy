@@ -10,10 +10,10 @@
  *    page reduced to its site's root URL (its page ID computed again from it) without a title or text, a no-text
  *    page's text dropped;
  * 3. every string scrubbed again (shared/scrub.ts) and cut to its bound;
- * 4. skipped, as accepted, when it changes nothing: a visit revision not above the stored one, a second capture of a
- *    page on its UTC day, a capture with the page's latest text, a visit or capture that began before its page's
- *    deletion (the device's time moved to recall's clock by the batch's skew first), a later revision of a visit whose
- *    site became site-only since; refused as `id_conflict` when recall holds its ID with other content.
+ * 4. skipped, as accepted, when it changes nothing: a visit revision not above the stored one, a capture with the text
+ *    and the screenshot of its visit's latest one, a visit or capture that began before its page's deletion (the
+ *    device's time moved to recall's clock by the batch's skew first), a later revision of a visit whose site became
+ *    site-only since; refused as `id_conflict` when recall holds its ID with other content.
  *
  * The kept texts go to R2 first (gzip, with R2's SHA-256 check), then one transaction writes every row: the device,
  * the pages and sites, each new or changed visit and document with the feed's next seq, and the index rows. If the

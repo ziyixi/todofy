@@ -1,4 +1,4 @@
-// The Worker's surface in workerd (../../../docs/design.md §2.1, §8.1, §9): the machine routes' refusals answered by the
+// The Worker's surface in workerd (../../../docs/design.md §2.1, §8, §9): the machine routes' refusals answered by the
 // Worker alone (never reaching the object), token rotation, the owner API's settings (mask, etag, AIP-155, the owner's
 // two lists), names and errors, CSRF, the daily read budget, Access without the dev bypass (a machine token never
 // reaches the owner API), and ops-v1's signals.

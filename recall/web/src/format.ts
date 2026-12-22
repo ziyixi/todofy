@@ -1,5 +1,5 @@
 /**
- * The UI's words for times, durations and counts, in the browser's zone (../../docs/design.md §8.4-§8.7): `10月9日 周四`,
+ * The UI's words for times, durations and counts, in the browser's zone (../../docs/design.md §8): `10月9日 周四`,
  * `今天 14:20`, `28 分`, `4 小时 12 分`, `3 分钟前`.
  */
 import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';

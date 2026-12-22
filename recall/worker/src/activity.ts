@@ -1,5 +1,5 @@
 /**
- * GetActivity (../../docs/design.md §8.4): the focus of the last two weeks by the hour, for the charts of 时间线: every
+ * GetActivity (../../docs/design.md §8): the focus of the last two weeks by the hour, for the charts of 时间线: every
  * device together, each device, and the sites read most. Computed from the visits when asked: one scan of
  * visits(start_ms, id) as the timeline's (timeline.ts), at most ACTIVITY_MAX_VISITS rows, newest first, so an answer
  * over more says from when it counts. Hours are counted from the start the UI asked for, its own midnight.

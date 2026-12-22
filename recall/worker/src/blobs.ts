@@ -5,6 +5,8 @@
  * so a copy of the bucket is a copy of an archive's `blobs/`. Only RecallState writes and deletes; the Worker's blob
  * route reads.
  */
+import { within } from '@ziyixi/worker-kit/dependency';
+import { BUCKET_WAIT_MS } from './limits.ts';
 
 /** BlobPath of recall.archive.v1, for the texts recall writes. */
 export const TEXT_BLOB_PATH =
@@ -83,11 +85,20 @@ export async function putText(bucket: R2Bucket, path: string, stored: StoredText
   });
 }
 
+/** A blob's bytes, or null when R2 has no such object. The limit covers both: R2 may answer and its bytes never come. */
+export function readBlob(bucket: R2Bucket, path: string): Promise<Uint8Array | null> {
+  const read = async () => {
+    const object = await bucket.get(blobKey(path));
+    return object === null ? null : new Uint8Array(await object.arrayBuffer());
+  };
+  return within('R2', BUCKET_WAIT_MS, read());
+}
+
 /** A stored text read back (gunzipped and decoded), or null when R2 has no such object. */
 export async function readText(bucket: R2Bucket, path: string): Promise<string | null> {
-  const object = await bucket.get(blobKey(path));
-  if (object === null) return null;
-  const plain = await readAll(object.body.pipeThrough(new DecompressionStream('gzip')));
+  const bytes = await readBlob(bucket, path);
+  if (bytes === null) return null;
+  const plain = await readAll(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')));
   return new TextDecoder().decode(plain);
 }
 

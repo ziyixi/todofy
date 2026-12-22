@@ -115,7 +115,7 @@ describe('recall.ingest.v1', () => {
     expect(map?.visit?.urlTruncated).toBe(true);
     expect(mail?.visit).toMatchObject({ url: 'https://mail.google.com/', title: '' });
     // Every item went: none is left behind.
-    expect(await oldestItems(h.ctx.db, 10, Infinity, h.clock.time)).toEqual([]);
+    expect((await oldestItems(h.ctx.db, 10, Infinity, h.clock.time)).items).toEqual([]);
   });
 
   it('reads the heartbeat (a batch without items) with a label of 64 characters', async () => {

@@ -1,5 +1,5 @@
 /**
- * 页面详情 (`/pages/<id>`, ../../docs/design.md §8.6), over the tab it was opened from:
+ * 页面详情 (`/pages/<id>`, ../../docs/design.md §8), over the tab it was opened from:
  *
  * - The head: the title, the site and the URL (a link opening a new tab without a referrer; a hint when the scrubber
  *   took part of it out or it was cut), then the first and latest visit, the visits and the focus. Behind ⋯: 打开原网页,

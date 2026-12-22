@@ -1,7 +1,7 @@
 /**
  * The Worker's HTTP surface (../../docs/design.md §2.1): the shared owner-app front door (`@ziyixi/worker-kit`, its
- * module comment has the full order) with Recall's pieces. It stays thin (Workers Free: 10 ms of CPU per request): it never
- * parses an upload, a search or a feed page; it checks the caller and makes one call to RecallState.
+ * module comment has the full order) with Recall's pieces. It stays thin (the CPU test holds it under 10 ms a request):
+ * it never parses an upload, a search or a feed page; it checks the caller and makes one call to RecallState.
  *
  * - /api/machine/*: the machine routes, checked first and by their own bearer tokens (machine.ts), never by Access;
  * - GET /health: the build, without data;

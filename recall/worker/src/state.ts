@@ -12,7 +12,7 @@
  * - `fetch(request)`: the owner API (api.ts) through the shared transcoder, after Access, Origin and CSRF;
  * - `opsStatus()`: ops-v1 for Home (ops.ts, ops-status.ts);
  * - `runOp(input)`, `getOpRun(runId)`: ops.catalog.v1 for Home (ops.ts read the input), the run ledger of
- *   ops-catalog.ts, whose one operation, archive_sync_now, the alarm's next pass begins.
+ *   ops-catalog.ts: archive_sync_now, which the alarm's next pass begins, and pause_capture.
  *
  * Uploads, alarm runs and the Dropbox connection's changes go one at a time (they await R2 or Dropbox between their
  * reads and their transactions). The alarm runs once a day (ALARM_HOUR_UTC), a minute later again while work is left
