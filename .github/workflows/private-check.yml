@@ -315,7 +315,9 @@ jobs:
           key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-9.4.0-${{ runner.os }}-go-tools-
-      # A verified run compares the release inputs alone; the others select the checks too.
+      # A verified run compares the release inputs alone; the others select the checks too. The planner's output, its
+      # tools' and its traceback included, goes to a runner file: the log gets its fixed codes only, and a failure keeps
+      # all of it for the sealed failure output.
       - name: Select the pinned private checks and release inputs
         id: plan
         if: ${{ !inputs.verified || inputs.release }}
@@ -326,6 +328,8 @@ jobs:
           ANCESTOR: ${{ inputs.ancestor }}
           MERGED: ${{ inputs.merged }}
         run: |
+          log="$RUNNER_TEMP/private-plan.log"
+          trap 'rm -f "$log"' EXIT
           narrower=()
           if [ -n "$ORDER_HEAD" ]; then
             narrower=(--changed-from "$ORDER_HEAD")
@@ -343,7 +347,16 @@ jobs:
           fi
           checks=(--plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt" "${narrower[@]}")
           if [ "$VERIFIED" = true ]; then checks=(); fi
-          python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" "${checks[@]}"
+          status=0
+          python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" "${checks[@]}" > "$log" 2>&1 || status=$?
+          grep -E '^PRIVATE_(PLAN|INCREMENTAL)_[A-Z_]+$' "$log" || true
+          if [ "$status" != 0 ]; then
+            sed -n -E 's/^ValueError: (PRIVATE_PLAN_[A-Z_]+)$/::error::\1/p' "$log"
+            mkdir -p "$RUNNER_TEMP/private-failure-logs"
+            cp "$log" "$RUNNER_TEMP/private-failure-logs/plan.log"
+            echo "::error::PRIVATE_PLAN_FAILED"
+            exit "$status"
+          fi
           printf 'PRIVATE_PLAN_SUMMARY mode=%s count=%s total=%s release=%s verified=%s\n' \
             "$(awk -F= '$1=="run_mode"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$(awk -F= '$1=="test_count"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
@@ -528,9 +541,9 @@ jobs:
             fi
           fi
           exit "$status"
-      # A failing step above kept Bazel's, the query's or the drill's output in a runner directory instead of printing
-      # it, since it names private targets and quotes private test output; a passing test step keeps the failed
-      # attempts of a test that passed only on a retry the same way. Only its ciphertext leaves the runner:
+      # A failing step above kept the planner's, Bazel's, the query's or the drill's output in a runner directory
+      # instead of printing it, since it names private targets and quotes private test output; a passing test step
+      # keeps the failed attempts of a test that passed only on a retry the same way. Only its ciphertext leaves the runner:
       # sealed with keys derived from the private checkout's tree id (tools/bazel/ci/private_failure_logs.py) and
       # kept 3 days; the private repository's ci/failure_logs.py opens it from a checkout that holds the commit.
       - name: Seal the kept private failure output

@@ -278,7 +278,9 @@ plan job uploads a new index), not only the failed shard.
 Private Bazel output never reaches the public log. Bazel names private targets even when everything passes, so the
 build, the tests and the pinned rollback drill write their output to a runner file that the step deletes: a passing step
 prints none of it (the drill only its own fixed-code notices and warnings, `<PREFIX>_ROLLBACK_DRILL_<CODE>`), a failing
-one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
+one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. The plan step
+treats its planner's output the same way: the log shows fixed codes only, and a failure ends with `PRIVATE_PLAN_FAILED`,
+after the planner's own `PRIVATE_PLAN_<CODE>` when it refused its input. A failing job's
 last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
 artifact `private-failure-logs-<job>-<index>-<attempt>` (`<job>-order` in the order run), kept 3 days. Its keys are derived from the pinned private
 checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
@@ -390,8 +392,8 @@ and the private lane's Home comparison runs its source's generator, the one its 
 private commits.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
-public artifacts and logs; public logs carry private target names only in the output of a failing private check step
-(see above). Successful publication records its verified identity through GitHub Deployments.
+public artifacts and logs; the public logs name no private target, not even when a private check step fails (see
+above). Successful publication records its verified identity through GitHub Deployments.
 The main-only `Private operations` workflow remains available for recovery and explicit operating commands. Its one
 schedule (19:41 UTC on the 3rd of each month) runs only `restore-check`, the scratch off-site restore whose marker the
 private application's `/healthz/backup` probe reads (stale after 35 days); like a dispatch it counts as busy for the
