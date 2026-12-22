@@ -19,6 +19,12 @@ export interface Denylist {
 
 /** The meta key of the retention window: days, or `off` when every text stays in Cloudflare. */
 const RETENTION_KEY = 'text_retention_days';
+/** The meta keys of the owner's choices, each with the value a new recall has (null: none). */
+export const SETTINGS_META: Readonly<Record<string, string | null>> = {
+  denylist: null,
+  denylist_site_only: null,
+  [RETENTION_KEY]: String(TEXT_RETENTION_DEFAULT_DAYS),
+};
 
 /** A stored list of pattern texts (a row this code did not write reads as none). */
 function readList(store: Store, key: string): string[] {
@@ -67,8 +73,13 @@ export function writeSettings(store: Store, change: SettingsChange, now: number)
   if (change.siteOnly !== undefined) store.setMeta('denylist_site_only', JSON.stringify(change.siteOnly));
   if (change.retentionDays !== undefined)
     store.setMeta(RETENTION_KEY, change.retentionDays === null ? 'off' : String(change.retentionDays));
-  store.setMeta('denylist_etag', newEtag(now));
+  renewSettingsEtag(store, now);
   return readDenylist(store);
+}
+
+/** Changes the etag alone, for settings that came from elsewhere: every extension takes the lists again. */
+export function renewSettingsEtag(store: Store, now: number): void {
+  store.setMeta('denylist_etag', newEtag(now));
 }
 
 /** The owner's patterns, parsed (a stored text that no longer parses is skipped). */

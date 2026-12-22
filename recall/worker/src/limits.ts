@@ -76,6 +76,23 @@ export const DRILL_SUBREQUESTS = 2 + 1 + DRILL_NEWEST_DAYS + DRILL_SAMPLED_DAYS 
 export const DRILL_PASS_MS = 2 * MINUTE;
 /** The largest day file or blob a read-back reads whole. */
 export const DRILL_FILE_MAX_BYTES = 32 * MIB;
+/**
+ * The restore from the archive (archive-restore.ts). No recall wrote an archive before ARCHIVE_FIRST_DAY, so the search
+ * for day files ends there. One step asks for at most this many files and starts none after this long, so an upload
+ * waits for it no longer than the extension waits for its answer (25 s); the next step follows within WAKE_MS. Workers
+ * Paid: 10,000 subrequests an invocation.
+ */
+export const ARCHIVE_FIRST_DAY = '2026-10-01';
+export const RESTORE_STEP_CALLS = 200;
+export const RESTORE_STEP_MS = 10 * SECOND;
+export const RESTORE_TEXTS_AT_ONCE = 6;
+/**
+ * Left free above the archive's highest seq: more than recall can hand out between two passes (DAILY_ROW_BUDGET a day),
+ * so a change the archive never got keeps its seq to itself.
+ */
+export const RESTORE_SEQ_GAP = 1_000_000;
+/** settings.json read back: the owner's lists and token digests are far below it. */
+export const SETTINGS_MAX_BYTES = MIB;
 /** ops-v1's archive_behind: a change committed longer ago than this is not in Dropbox yet. */
 export const ARCHIVE_BEHIND_MS = DAY;
 /** A Dropbox call's timeout. */

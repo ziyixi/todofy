@@ -19,8 +19,10 @@ import type { Store } from './store.ts';
 export type TokenRoute = 'ingest' | 'export';
 export const TOKEN_ROUTES: readonly TokenRoute[] = ['ingest', 'export'];
 export const NAMED_TOKEN_MAX = 16;
-const NAMED_TOKEN_KEY = 'token_devices';
+export const NAMED_TOKEN_KEY = 'token_devices';
 const TOKEN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const DIGEST = /^[0-9a-f]{64}$/;
 
 interface NamedToken {
   readonly id: string;
@@ -34,6 +36,33 @@ export function namedTokens(store: Store): NamedToken[] {
   const value: unknown = JSON.parse(store.getMeta(NAMED_TOKEN_KEY) ?? '[]');
   if (!Array.isArray(value) || value.length > NAMED_TOKEN_MAX) throw new Error('invalid named token list');
   return value as NamedToken[];
+}
+
+/** What of the tokens a rebuilt recall takes back (archive-settings.ts): their digests and labels, by meta key. */
+export const TOKEN_META = [
+  ...TOKEN_ROUTES.flatMap((route) => [`token_${route}`, `token_label_${route}`]),
+  NAMED_TOKEN_KEY,
+];
+
+/** Adds the named tokens of a lost recall to this one's (inside the caller's transaction), as many as there is room. */
+export function takeNamedTokens(store: Store, value: string): void {
+  const current = namedTokens(store);
+  let taken: unknown;
+  try {
+    taken = JSON.parse(value);
+  } catch {
+    return;
+  }
+  if (!Array.isArray(taken)) return;
+  const missing = (taken as (Partial<NamedToken> | null)[]).filter(
+    (token): token is NamedToken =>
+      TOKEN_ID.test(token?.id ?? '') &&
+      DIGEST.test(token?.digest ?? '') &&
+      typeof token?.label === 'string' &&
+      typeof token.created_ms === 'number' &&
+      !current.some(({ id }) => id === token.id),
+  );
+  store.setMeta(NAMED_TOKEN_KEY, JSON.stringify([...current, ...missing].slice(0, NAMED_TOKEN_MAX)));
 }
 
 /** The UUID of a named token resource, or null for legacy/invalid names. */
@@ -76,8 +105,6 @@ interface StoredToken {
 
 /** The digests each route accepts. */
 export type RouteDigests = Readonly<Record<TokenRoute, readonly string[]>>;
-
-const DIGEST = /^[0-9a-f]{64}$/;
 
 /** The route a resource name `machineTokens/{route}` names, or null. */
 export function tokenRoute(name: string): TokenRoute | null {

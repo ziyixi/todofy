@@ -1,8 +1,7 @@
 /**
  * The Dropbox API v2 as recall uses it (../../docs/design.md §7.2): OAuth 2 with PKCE for an App-folder app (no app
- * secret), refresh tokens, `files/upload` (with Dropbox's content hash, which Dropbox checks), `files/download` (only
- * the archive's state.json, to see whose archive a folder holds), `users/get_current_account` (the display name) and
- * `auth/token/revoke`. Nothing here deletes a file. Every call has a timeout; every failure becomes a DropboxError
+ * secret), refresh tokens, `files/upload` (with Dropbox's content hash, which Dropbox checks), `files/download` (the
+ * archive's own files, by path), `users/get_current_account` (the display name) and `auth/token/revoke`. Nothing here deletes a file. Every call has a timeout; every failure becomes a DropboxError
  * with a code the status shows (backup.ts) and, for 429, Dropbox's Retry-After. No token, path or body is logged.
  */
 import { readCapped } from '@ziyixi/proto/read-capped';

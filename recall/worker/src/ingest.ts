@@ -536,7 +536,7 @@ function pageIdOfRowid(store: Store, rowid: number): string | undefined {
  * What a page's first record gives it: its URL, title and site, and its first visit's times and focus (a visit), or
  * its capture's time (a capture whose visit comes later).
  */
-interface PageSeed {
+export interface PageSeed {
   readonly pageId: string;
   readonly url: string;
   readonly urlTruncated: boolean;
@@ -569,6 +569,18 @@ function createPage(store: Store, totals: CounterDeltas, seed: PageSeed): PageRo
   writeIndexRow(store, row.rowid, seed, '', false);
   addDelta(totals, 'page_count', 1);
   return row;
+}
+
+/** A capture's live page, made (with its site's row) when recall does not have it yet. */
+export function pageOfCapture(store: Store, totals: CounterDeltas, seed: Omit<PageSeed, 'visit'>): PageRow {
+  const page = livePage(store, seed.pageId);
+  if (page !== undefined) return page;
+  store.run(
+    `INSERT INTO sites (host, host_key) VALUES (?, ?) ON CONFLICT (host) DO NOTHING`,
+    seed.site,
+    hostKey(seed.site),
+  );
+  return createPage(store, totals, { ...seed, visit: null });
 }
 
 /** Adds a visit (or a revision's growth) to its site's totals, creating the site's row with its first page. */
@@ -624,7 +636,7 @@ function pageChanges(
 }
 
 /** What applying a plan writes with: the store, the batch's counter deltas, its next seq, the time and the device. */
-interface Apply {
+export interface Apply {
   readonly store: Store;
   readonly totals: CounterDeltas;
   readonly nextSeq: () => number;
@@ -632,7 +644,7 @@ interface Apply {
   readonly device: Device;
 }
 
-function applyVisit({ store, totals, nextSeq, now, device }: Apply, plan: VisitPlan): Applied {
+export function applyVisit({ store, totals, nextSeq, now, device }: Apply, plan: VisitPlan): Applied {
   const deleted = deletedAt(store, plan.pageId);
   if (deleted !== null && plan.serverStartMs < deleted) return { outcome: 'skip' };
   const existing = store.one<{ revision: number; page_rowid: number; focus_seconds: number; start_ms: number }>(
@@ -681,16 +693,18 @@ function applyVisit({ store, totals, nextSeq, now, device }: Apply, plan: VisitP
 
 /** Stable IDs are immutable; only consecutive identical snapshots of the same visit are redundant. */
 export function documentSkip(store: Store, plan: DocumentPlan, compareLatest = true): Applied | null {
-  const existing = store.one<{ page_rowid: number; visit: string; text_sha256: string; screenshot_sha256: string }>(
-    `SELECT page_rowid, visit, text_sha256, screenshot_sha256 FROM documents WHERE id = ?`,
-    plan.id,
-  );
+  const existing = store.one<
+    Pick<DocumentRow, 'page_rowid' | 'visit' | 'text_bytes' | 'text_sha256' | 'screenshot_sha256'>
+  >(`SELECT page_rowid, visit, text_bytes, text_sha256, screenshot_sha256 FROM documents WHERE id = ?`, plan.id);
   if (existing !== undefined) {
     const holder = pageIdOfRowid(store, existing.page_rowid);
     if (holder === undefined) return { outcome: 'skip' };
     return holder === plan.pageId &&
       existing.visit === plan.visitId &&
-      existing.text_sha256 === plan.stored.textSha256 &&
+      // The archive a restore read the record from names the text's size only (archive-restore.ts).
+      (existing.text_sha256 === ''
+        ? existing.text_bytes === plan.stored.textBytes
+        : existing.text_sha256 === plan.stored.textSha256) &&
       existing.screenshot_sha256 === (plan.screenshot?.sha256 ?? '')
       ? { outcome: 'skip' }
       : { outcome: 'id_conflict' };
@@ -708,18 +722,19 @@ export function documentSkip(store: Store, plan: DocumentPlan, compareLatest = t
     : null;
 }
 
+/** When the page's latest searchable text was captured, or -Infinity when it has none. */
+export function latestTextMs(store: Store, page: PageRow): number {
+  const latest =
+    page.latest_text_document === null
+      ? undefined
+      : store.one<{ capture_ms: number }>(`SELECT capture_ms FROM documents WHERE id = ?`, page.latest_text_document);
+  return latest?.capture_ms ?? -Infinity;
+}
+
 function applyDocument({ store, totals, nextSeq, now, device }: Apply, plan: DocumentPlan): Applied {
   const skip = documentSkip(store, plan);
   if (skip !== null) return skip;
-  let page = livePage(store, plan.pageId);
-  if (page === undefined) {
-    store.run(
-      `INSERT INTO sites (host, host_key) VALUES (?, ?) ON CONFLICT (host) DO NOTHING`,
-      plan.site,
-      hostKey(plan.site),
-    );
-    page = createPage(store, totals, { ...plan, visit: null });
-  }
+  const page = pageOfCapture(store, totals, plan);
   const row = documentRow(plan, nextSeq(), now, page.rowid, device);
   store.insert('documents', row);
   addDelta(totals, 'document_count', 1);
@@ -729,11 +744,7 @@ function applyDocument({ store, totals, nextSeq, now, device }: Apply, plan: Doc
     Object.assign(changes, { latest_document: plan.id, latest_capture_ms: plan.captureMs });
   }
   // A visual-only snapshot never replaces the latest searchable text.
-  const latestText =
-    page.latest_text_document === null
-      ? undefined
-      : store.one<{ capture_ms: number }>(`SELECT capture_ms FROM documents WHERE id = ?`, page.latest_text_document);
-  if (plan.text.trim() !== '' && (latestText === undefined || plan.captureMs >= latestText.capture_ms)) {
+  if (plan.text.trim() !== '' && plan.captureMs >= latestTextMs(store, page)) {
     const indexed = indexedPart(plan.text);
     if (page.latest_text_sha256 !== plan.stored.textSha256 || page.text_indexed === 0) {
       writeIndexRow(store, page.rowid, page, indexed.text, true);

@@ -23,7 +23,7 @@
  */
 import { archiveConfirmations } from './backup.ts';
 import { deleteBlobs } from './blobs.ts';
-import { deleteIndexRow, writeIndexRow } from './fts.ts';
+import { deleteIndexRow, indexOverBudget, markOldestIndexed, writeIndexRow } from './fts.ts';
 import {
   ALARM_HOUR_UTC,
   DAY,
@@ -149,11 +149,6 @@ export async function purgeStep(store: Store, bucket: R2Bucket, transact: <T>(fn
   return store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined;
 }
 
-/** Whether the index holds more than its budget: too much text, or a database past STORAGE_HIGH_MIB. */
-export function indexOverBudget(store: Store): boolean {
-  return store.counter('indexed_text_bytes') > INDEXED_TEXT_BUDGET_BYTES || store.databaseSize > STORAGE_HIGH_MIB * MIB;
-}
-
 /**
  * One step of the index budget: up to DEMOTE_BATCH pages with the oldest indexed texts keep only their title and URL
  * in the index, and oldest_indexed_text_ms records where the text index now starts. Answers whether the index is still
@@ -175,12 +170,7 @@ export function demoteStep(store: Store, now: number): boolean {
     indexed -= page.text_indexed;
   }
   store.addCounter('indexed_text_bytes', indexed - store.counter('indexed_text_bytes'));
-  if (pages.length > 0) {
-    const oldest =
-      store.one<{ ms: number | null }>(`SELECT min(latest_capture_ms) AS ms FROM pages WHERE text_indexed > 0`)?.ms ??
-      null;
-    store.setMeta('oldest_indexed_text_ms', String(oldest ?? now));
-  }
+  if (pages.length > 0) markOldestIndexed(store, now);
   return pages.length > 0 && indexOverBudget(store);
 }
 

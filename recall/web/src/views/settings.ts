@@ -48,6 +48,8 @@ const BACKUP_ERRORS: Readonly<Record<string, readonly [string, boolean]>> = {
     '这个 Dropbox 应用文件夹里已有另一份 recall 的归档：新建一个 Dropbox 应用，断开后用它的 App key 连接',
     true,
   ],
+  archive_restoring: ['正在从归档读回以前的记录：先是浏览历史，再是正文搜索，不用做什么', false],
+  restore_other_folder: ['以前的记录还没读完：断开后用原来那个 Dropbox 应用的 App key 重新连接', true],
   dropbox_conflict: ['Dropbox 里有同名但内容不同的文件，没有覆盖它', true],
   dropbox_bad_request: ['Dropbox 拒绝了请求：断开后检查 App key 再连接', true],
   dropbox_revoke_failed: [
@@ -211,7 +213,7 @@ function connectBackup(ctx: ViewContext, backup: DropboxBackup | undefined): HTM
     el(
       'p',
       {},
-      '还没有连接。recall 会把归档（访问记录、正文、截图和删除记录）大约每小时写进你自己的 Dropbox 应用文件夹；NAS 再用 Cloud Drives 把它同步下来。连接一次：',
+      '还没有连接。recall 会把归档（访问记录、正文、截图和删除记录）大约每小时写进你自己的 Dropbox 应用文件夹；NAS 再用 Cloud Drives 把它同步下来。账户重建后用原来那个应用的 App key 连接，以前的记录会自己读回来。连接一次：',
     ),
     el(
       'ol',

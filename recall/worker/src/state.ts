@@ -55,10 +55,12 @@ import {
   type PassResult,
 } from './backup.ts';
 import { scannedSeq } from './archive.ts';
+import { unfinishedRestore } from './archive-restore.ts';
 import { documentIdOfPath } from './blobs.ts';
 import { dropboxEndpoints } from './dropbox.ts';
 import { buildSha, exportRoutesOn, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
+import { indexOverBudget } from './fts.ts';
 import { ingestBatch } from './ingest.ts';
 import {
   ALARM_BACKLOG_MS,
@@ -72,14 +74,7 @@ import {
 import { activePause, OpRunStore, parseRunId } from './ops-catalog.ts';
 import { recallStatus } from './ops-status.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
-import {
-  demoteStep,
-  indexOverBudget,
-  maintenanceAllowed,
-  nextDailyRun,
-  purgeStep,
-  retentionStep,
-} from './retention.ts';
+import { demoteStep, maintenanceAllowed, nextDailyRun, purgeStep, retentionStep } from './retention.ts';
 import { SearchCache } from './search.ts';
 import { Store, utcDay, type RowMeter } from './store.ts';
 import { heldDigests, pruneTokens, secretDigests, type RouteDigests, type TokenRoute } from './tokens.ts';
@@ -217,10 +212,11 @@ export class RecallState extends DurableObject<Env> {
    * One alarm pass at `now`: a purge step, the small tables' cleanup, an index budget step, the archive's pass to
    * Dropbox (and, once it wrote everything, the monthly read-back when due), then a retention step (texts past
    * the window the archive confirmed leave Cloudflare); then the next alarm:
-   * a minute while work is left, the archive's retry time, an hour while changes wait for the archive, else the daily
-   * run. A queued archive_sync_now run (ops-catalog.ts) begins with the archive's pass, which then skips recall's own
-   * backoff (never a wait Dropbox asked for), and is settled by how the pass ended (`alarm_failed` when the alarm
-   * fails before that, never after); one accepted while the pass ran brings the next alarm to now.
+   * a minute while work is left (a second while the records of a lost recall come back), the archive's retry time, an
+   * hour while changes wait for the archive, else the daily run. A queued archive_sync_now run (ops-catalog.ts) begins
+   * with the archive's pass, which then skips recall's own backoff (never a wait Dropbox asked for), and is settled by
+   * how the pass ended (`alarm_failed` when the alarm fails before that, never after); one accepted while the pass ran
+   * brings the next alarm to now.
    */
   step(now: number): Promise<StepResult> {
     return this.serially(async () => {
@@ -260,7 +256,9 @@ export class RecallState extends DurableObject<Env> {
         const retaining = allowed && (await retentionStep(this.store, this.env.STORE, this.transact, now));
         this.charge();
         let next = purging || demoting || retaining ? now + ALARM_BACKLOG_MS : nextDailyRun(now);
-        if (archive.state === 'more') next = Math.min(next, now + ALARM_BACKLOG_MS);
+        // A restore's steps are short and follow one another: the owner waits for the history.
+        if (archive.state === 'more')
+          next = Math.min(next, now + (unfinishedRestore(this.store) === null ? ALARM_BACKLOG_MS : WAKE_MS));
         else if (archive.state === 'retry') next = Math.min(next, archive.at);
         // A change committed while the pass ran (a deletion's tombstone) waits for the next hourly pass at most.
         else if (connected(this.store) && this.store.headSeq() > scannedSeq(this.store))

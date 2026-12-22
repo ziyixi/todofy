@@ -509,7 +509,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
         new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip')),
         DOCUMENT_MAX_BYTES,
       );
-      if (plain?.length !== row.text_bytes || (await sha256Hex(plain)) !== row.text_sha256)
+      // A restored record has no digest of its text; readContent checked the stored bytes against theirs.
+      const digest = plain?.length === row.text_bytes ? await sha256Hex(plain) : null;
+      if (digest === null || (row.text_sha256 !== '' && digest !== row.text_sha256))
         throw new DropboxError('blob_corrupt');
       text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(plain);
     } catch (failure) {
