@@ -428,6 +428,19 @@ func TestInterruptedRestoreStartsOver(t *testing.T) {
 	}
 }
 
+func TestARestoreFailsOnADeltaItCannotRead(t *testing.T) {
+	fake, storage := newSyncFixture(t)
+	_, deltas := uploadBaseAndDeltas(t, fake, storage)
+	whole := fake.objects[deltas[0]]
+	for name, damaged := range map[string][]byte{"cut short": whole[:len(whole)/2], "of no known format": []byte(`{"format":"other"}`)} {
+		fake.objects[deltas[0]] = damaged
+		dataDir := filepath.Join(t.TempDir(), "volume")
+		if res, err := RestoreFromStorage(dataDir, storage, false); err == nil {
+			t.Errorf("a delta %s: the restore must not call itself complete without its writes: %+v", name, res)
+		}
+	}
+}
+
 func TestWritesAfterARestoreAreFlushedAndRestoredAgain(t *testing.T) {
 	fake, storage := newSyncFixture(t)
 	base, _ := uploadBaseAndDeltas(t, fake, storage)
