@@ -19,6 +19,7 @@
     "@ziyixi/model-router-client": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/settings-kit": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*"
   },
   "devDependencies": {

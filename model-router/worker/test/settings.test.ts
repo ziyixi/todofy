@@ -28,27 +28,30 @@ it('has a budget for exactly the callers the Router admits', () => {
   }
 });
 
-/** A migrated database behind the one D1 call settings.ts makes; `fail` makes the next reads throw. */
+/** A migrated database behind the D1 calls settings-kit makes; `fail` makes the next reads throw. */
 function database() {
   const sql = new DatabaseSync(':memory:');
   sql.exec(text('../../migrations/0010_settings.sql'));
   const state = { reads: 0, fail: false };
-  const db = {
-    prepare: (statement: string) => ({
-      bind: (name: string) => ({
-        first: (column: string) => {
-          state.reads += 1;
-          if (state.fail) return Promise.reject(new Error('synthetic'));
-          return Promise.resolve(sql.prepare(statement).get(name)?.[column] ?? null);
-        },
+  /** The table as one isolate reaches it; another call is an isolate that starts later. */
+  const connect = () =>
+    ({
+      prepare: (statement: string) => ({
+        bind: (...values: string[]) => ({
+          first: () => {
+            state.reads += 1;
+            if (state.fail) return Promise.reject(new Error('synthetic'));
+            return Promise.resolve(sql.prepare(statement).get(...values) ?? null);
+          },
+          run: () => Promise.resolve(sql.prepare(statement).run(...values)),
+        }),
       }),
-    }),
-  } as unknown as D1Database;
+    }) as unknown as D1Database;
   const store = (body: string) => sql.prepare("UPDATE settings SET body = ? WHERE name = 'budget'").run(body);
   const drop = () => {
     sql.exec('DELETE FROM settings');
   };
-  return { db, state, store, drop };
+  return { db: connect(), connect, state, store, drop };
 }
 
 const small = (cap: number) =>
@@ -71,11 +74,12 @@ it('starts from the budget the migration holds, and takes a written one once its
 });
 
 it('keeps the last good budget over a refused, missing or unreadable one, and has none without it', async () => {
-  const { db, state, store, drop } = database();
+  const { db, connect, state, store, drop } = database();
   store(small(7));
   expect(await cap(db, 0)).toBe(7);
   store(small(20));
   expect(await cap(db, SETTINGS_TTL_MS)).toBe(7);
+  expect(await cap(connect(), SETTINGS_TTL_MS)).toBe(7);
   state.fail = true;
   expect(await cap(db, 2 * SETTINGS_TTL_MS)).toBe(7);
   state.fail = false;

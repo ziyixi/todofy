@@ -27,7 +27,7 @@ js_library(
     srcs = ["worker-secret-size.mjs"],
 )
 
-# The programs that //dashboard bundles for the release job.
+# The programs that //dashboard bundles for the release job and the pull request gate.
 [
     js_library(
         name = "source_" + program.replace("-", "_") + "_mjs",

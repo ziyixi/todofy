@@ -1308,7 +1308,7 @@ class CiJobsTests(unittest.TestCase):
         self.assertEqual(ci_jobs.release_input("required"), "${{ steps.preflight.outputs.required }}")
         self.assertEqual(ci_jobs.release_input("cf-api-token"), "${{ secrets.CF_DEPLOY_TOKEN }}")
         self.assertEqual(ci_jobs.release_input("demo-worker-secrets"), "${{ secrets.DEMO_WORKER_SECRETS }}")
-        self.assertEqual(ci_jobs.release_input("ops-policy-file"), "${{ runner.temp }}/ops-policy.json")
+        self.assertEqual(ci_jobs.release_input("private-catalog-file"), "${{ runner.temp }}/private-catalog.json")
 
     def test_a_release_action_must_take_required_and_lowercase_inputs(self):
         with tempfile.TemporaryDirectory() as directory:

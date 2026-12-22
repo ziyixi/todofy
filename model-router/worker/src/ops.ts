@@ -2,15 +2,18 @@
  * Ops (contracts/ops-v1): Home's view of Model Router through its service binding, never a public route: today's request
  * counts, RouterEngine's backup and restore drill facts and pause_background_callers' pause; no guard. With capability `op_catalog` the
  * same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1; wire JSON in and out): runOp and getOpRun, read strictly
- * here and answered by RouterEngine's run ledger (ops-catalog.ts), which runs backup_now and pause_background_callers.
+ * here and answered by RouterEngine's run ledger (ops-catalog.ts), which runs backup_now and pause_background_callers;
+ * and common.settings.v1's listSettings, which Home calls while the status carries setting_refused.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
 import { toWire } from '@ziyixi/proto/wire-json';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import type * as settings from '@ziyixi/proto/common/settings/v1/settings_wire';
 import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { answerGetOpRun, answerRunOp, withSecretFingerprints } from '@ziyixi/ops-kit';
+import { listSettings, refusedSettings } from '@ziyixi/settings-kit';
 import { drillReport } from './backup.ts';
 import {
   BATCH_BREACH_MS,
@@ -22,6 +25,7 @@ import {
   type Budget,
   type SpendProvider,
 } from './budget.ts';
+import { budgetSetting } from './settings.ts';
 import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
 import type { RouterEngine } from './engine.ts';
 import { MODEL_ROUTER_CAPABILITIES } from './ops-catalog.ts';
@@ -131,8 +135,8 @@ async function callersAtLimit(store: Store, budget: Budget, now: number): Promis
 /**
  * The spend and credential signals (model-router/docs/design.md "Ops signals"): anthropic_spend_80 and api_spend_limit
  * against the budget's provider stops, caller_spend_limit for callers at their monthly cap, provider_auth_failed for an API
- * key refused AUTH_FAILURES times in a row, machine_credential_short for a short Newsletter token; and the estimates'
- * counters.
+ * key refused AUTH_FAILURES times in a row, machine_credential_short for a short Newsletter token, setting_refused while
+ * the newest pushed budget is not the one in force; and the estimates' counters.
  */
 async function spendAndKeySignals(
   env: Env,
@@ -156,6 +160,14 @@ async function spendAndKeySignals(
       code: 'api_spend_limit',
       severity: Severity.WARNING,
       metrics: Object.fromEntries(stopped.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)])),
+    });
+  const refusedBudget = refusedSettings([budgetSetting(env.DB)]);
+  if (refusedBudget)
+    signals.push({
+      code: 'setting_refused',
+      severity: Severity.WARNING,
+      metrics: { count: refusedBudget.count },
+      since: new Date(refusedBudget.sinceMs).toISOString(),
     });
   const callers = await callersAtLimit(store, budget, now);
   if (callers) signals.push({ code: 'caller_spend_limit', severity: Severity.WARNING, metrics: { count: callers } });
@@ -262,5 +274,9 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
   /** getOpRun(runId): RouterEngine's ledger only; `not_found` for a run this app has none of. */
   getOpRun(runId: string): Promise<catalog.OpRun> {
     return answerGetOpRun(runId, async (id) => await engine(this.env).getOpRun(id));
+  }
+  /** listSettings(request): which budget this Worker uses, and why the newest one is not it (settings.ts). */
+  listSettings(request: settings.ListSettingsRequest): Promise<settings.ListSettingsResponse> {
+    return listSettings([request], [budgetSetting(this.env.DB)]);
   }
 }

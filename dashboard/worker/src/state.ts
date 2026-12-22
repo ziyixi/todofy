@@ -288,6 +288,7 @@ export class HomeState extends HomeTick {
         const doc = this.statusDoc(app);
         observed[app] = due.includes(app) ? polled[app] : doc.ok === true ? doc.status : null;
       }
+      await this.readRefused(now, observed);
       const usage = await this.pollUsage(now);
       this.refreshForecast(now);
       const drift = await this.runDrift(now).catch(() => {

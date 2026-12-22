@@ -13,15 +13,12 @@ worker_app(
         "//.github/scripts:private_catalog.py",
         "//.github/scripts:private_source.py",
     ],
-    tools = [
-        ":ops_policy_cli",
-        ":private_catalog_cli",
-    ],
+    tools = [":private_catalog_cli"],
     web = "//dashboard/web:bundle",
 )
 
-# What the release job checks before it publishes, each a program with Home's own parser that runs on plain Node: the
-# generated private catalogue, and the compiled ops policy. Neither prints a value.
+# Programs with Home's own parsers that run on plain Node: the release job checks the generated private catalogue with one
+# before it publishes, a pull request the compiled ops policy with the other. Neither prints a value.
 [
     js_run_binary(
         name = program.replace("-", "_") + "_cli",

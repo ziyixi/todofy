@@ -2,6 +2,7 @@
   "*": [
     "guard_shed",
     "op_paused",
+    "setting_refused",
     "status_unavailable"
   ],
   "mail-hero": [

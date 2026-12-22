@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  opsAgentPolicyBindings,
+  opsAgentPolicy,
   startHarness,
   type Harness,
   type OpsBinding,
@@ -64,7 +64,8 @@ async function start(status: 'draft' | 'approved' = 'draft'): Promise<{ h: Harne
   h = await startHarness({
     queueProbe: true,
     opsAgent: true,
-    bindings: { CANARY_ENABLED: 'false', ...(await opsAgentPolicyBindings(status)) },
+    policy: await opsAgentPolicy(status),
+    bindings: { CANARY_ENABLED: 'false' },
   });
   return { h, home: await h.queue() };
 }

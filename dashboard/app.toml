@@ -16,11 +16,12 @@ config = "dashboard/wrangler.toml"
 # OPS_FIX_GRANT_PUBLIC_KEY).
 personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN", "GITHUB_ACTIONS_TOKEN",
   "OPS_FIX_GRANT_KEY"]
-# The ops policy's parts (worker/src/ops-policy.ts OPS_POLICY_CHUNK_NAMES) and the private registration's
-# (worker/src/private-catalog.ts PRIVATE_CATALOG_CHUNK_NAMES): Cloudflare caps each variable at 5 KB.
+# PRIVATE_CATALOG*: the private registration's parts (worker/src/private-catalog.ts PRIVATE_CATALOG_CHUNK_NAMES):
+# Cloudflare caps each variable at 5 KB.
 # PLATFORM_OPS_*: worker/src/platform-ops-client.ts's operations bearer and Home's service token (infra/platform.tf).
-# ALERT_MAIL_*: the retired fallback mail's (docs/design.md §5.6). Nothing reads or sets them; the next release deletes
-# them from the Worker (.github/actions/release-dashboard), then their names and that step go.
+# ALERT_MAIL_*, OPS_POLICY_*: retired, the fallback mail's (docs/design.md §5.6) and those of the ops policy, which Home
+# reads from its D1 (§13). Nothing reads or sets them; the next release deletes them from the Worker
+# (.github/actions/release-dashboard), then their names and that step go.
 manual_secrets = [
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
   "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
@@ -32,9 +33,8 @@ manual_secrets = [
   "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
   "ALERT_MAIL_API_KEY", "ALERT_MAIL_FROM",
 ]
-# The ops policy's and the private registration's parts: every Home release writes them again from the selected private
-# source (deploy/ops-policy.mjs, deploy/private-catalog.mjs), so a rebuild needs no vaulted copy. The retired mail's two
-# need none either.
+# The private registration's parts: every Home release writes them again from the selected private source
+# (deploy/private-catalog.mjs), so a rebuild needs no vaulted copy; nor of the retired ones.
 release_secrets = [
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
   "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
@@ -333,6 +333,7 @@ attempts = 1
 [plugins.backup]
 [plugins.login]
 [plugins.second_copy]
+[plugins.settings]
 
 # Home's own operations (docs/service-catalog.md "Operations"): its existing code paths, which its operation queue runs
 # from the Alarm (worker/src/op-queue.ts HOME_OPERATIONS, docs/design.md §15). No binding reaches them.

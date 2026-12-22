@@ -19,7 +19,7 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { outboundPerRefresh, outboundPerTick } from '../../src/registry.ts';
 import { answerProbes, PATHS, startFlows, status, type FlowHarness } from './flows.ts';
-import { agentPolicyBindings, storeAgentMode, type QueueProbe, type StubApp } from './harness.ts';
+import { agentPolicy, storeAgentMode, type QueueProbe, type StubApp } from './harness.ts';
 import { CONFIG, FakeDaemon, ORIGIN } from '../platform-daemon.ts';
 
 /**
@@ -96,7 +96,7 @@ const opRun = (id: string, state: string, fields: Partial<catalog.OpRun> = {}): 
 });
 
 /**
- * A harness with HomeState's probe under a policy the agent may act under (agentPolicyBindings), its agent mode raised to
+ * A harness with HomeState's probe under a policy the agent may act under (agentPolicy), its agent mode raised to
  * allow_t1, Mail Hero reporting op_catalog, every status read at T by a tick.
  */
 async function start(
@@ -105,10 +105,10 @@ async function start(
   const flows = await startFlows({
     queueProbe: true,
     ...options,
+    policy: await agentPolicy(),
     bindings: {
       CANARY_UTC_HOUR: '23',
       DEV_NOW: new Date(T).toISOString(),
-      ...(await agentPolicyBindings()),
       ...options.bindings,
     },
   });
