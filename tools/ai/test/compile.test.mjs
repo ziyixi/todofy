@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { Dotprompt } from 'dotprompt';
 
 import { problems } from '../check-feature.mjs';
-import { compile, typescript } from '../compile.mjs';
+import { compile, needs, typescript } from '../compile.mjs';
 
 const DATA = join(import.meta.dirname, '../../../packages/ai-kit/testdata');
 const source = readFileSync(join(DATA, 'synthetic.prompt'), 'utf8');
@@ -98,6 +98,13 @@ test('what the two renderers do not implement is refused with its place', async 
     compile(source, () => 'Hello {{name}}'),
     /partial guide is plain text/,
   );
+});
+
+test('a service must wait for the Router longer than the model may take, and never repeat a paid call', async () => {
+  const { timeoutMs } = await compile(source, partial);
+  const [router] = needs({ timeoutMs }).dependencies;
+  assert.ok(router.attempt_ms > timeoutMs && router.deadline_ms >= router.attempt_ms);
+  assert.equal(router.attempts, 1);
 });
 
 test('a release needs an allowed model and a passed exam of exactly this prompt, model and effort', async () => {

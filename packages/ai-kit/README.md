@@ -17,6 +17,9 @@ ai_feature(name = "classify", visibility = ["//mailsort:__subpackages__"])
 ```
 
 - `:classify` is the TypeScript module, `:classify_json` the same data for Python and the exams. Neither is committed.
+- `:classify_needs` is what the feature asks of its service, for the service framework to hold against `app.toml`: the
+  Model Router, one attempt, and ten seconds more than the model may take. A caller that gave up first would read the
+  Router's timeout, which counts against the item, as an outage, which does not.
 - `:classify_check` holds the default model to its caller's allowlist and to a passed exam: an entry of
   `classify.scorecards.json` with this exact prompt, output format, model and effort. It calls no model. A feature
   without an exam says why in `unexamined`.

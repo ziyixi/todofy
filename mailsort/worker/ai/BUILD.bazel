@@ -3,7 +3,7 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 ai_feature(
     name = "classify",
-    unexamined = "its first exam is being set up (tools/evals)",
+    unexamined = "the model in use is a setting and has its own exam; this fallback for old settings has not been examined",
     visibility = ["//mailsort:__subpackages__"],
 )
 

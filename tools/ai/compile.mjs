@@ -5,7 +5,8 @@
  * Python must send the same bytes. Dotprompt's own parser and Picoschema reader do the reading; only the parts of the
  * template language that both renderers implement are accepted, and anything else fails with its line.
  *
- *   node tools/ai/compile.mjs <feature>.prompt [--ts <file>] [--json <file>]   (no option: the JSON on stdout)
+ *   node tools/ai/compile.mjs <feature>.prompt [--ts <file>] [--json <file>] [--needs <file>]
+ *   (no option: the JSON on stdout)
  *
  * A partial `{{>name}}` is the file `_name.prompt` beside the declaration, taken verbatim: the text an application may
  * replace at run time (the owner's saved prompt).
@@ -22,6 +23,12 @@ const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ROLES = ['system', 'user'];
 /** The types each use of a variable accepts. `if` takes only types whose emptiness means the same in both languages. */
 const USES = { text: ['string', 'integer'], if: ['boolean', 'string', 'array'] };
+
+/**
+ * How much longer than the model the caller waits. The Router ends the model at the request's own timeout and says so
+ * (MODEL_TIMEOUT, which counts against the item); a caller that gave up first would take it for an outage.
+ */
+const ANSWER_GRACE_MS = 10_000;
 
 class DeclarationError extends Error {}
 
@@ -172,20 +179,30 @@ export function typescript(feature) {
   return `// Compiled from ${feature.name}'s .prompt file by tools/ai/compile.mjs. Never edited or committed.\nexport const ${name} = ${JSON.stringify(feature, null, 2)} as const;\n`;
 }
 
+/** What the feature asks of the service it runs in, for the service framework to hold against its app.toml. */
+export function needs(feature) {
+  const waits = feature.timeoutMs + ANSWER_GRACE_MS;
+  const service = 'modelrouter.inference.v1.ModelService';
+  // One attempt: the item's own attempts are the application's to count, and a repeated call is paid twice.
+  const router = { app: 'model-router', service, attempt_ms: waits, deadline_ms: waits, attempts: 1 };
+  return { plugin: 'ai', dependencies: [router] };
+}
+
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { ts: { type: 'string' }, json: { type: 'string' } },
+    options: { ts: { type: 'string' }, json: { type: 'string' }, needs: { type: 'string' } },
   });
   const [file] = positionals;
   if (file === undefined)
-    throw new DeclarationError('usage: compile.mjs <feature>.prompt [--ts <file>] [--json <file>]');
+    throw new DeclarationError('usage: compile.mjs <feature>.prompt [--ts <file>] [--json <file>] [--needs <file>]');
   const partial = (name) => readFileSync(join(dirname(file), `_${name}.prompt`), 'utf8');
   const feature = await compile(readFileSync(file, 'utf8'), partial);
   const json = `${JSON.stringify(feature, null, 2)}\n`;
   if (values.ts !== undefined) writeFileSync(values.ts, typescript(feature));
   if (values.json !== undefined) writeFileSync(values.json, json);
-  if (values.ts === undefined && values.json === undefined) process.stdout.write(json);
+  if (values.needs !== undefined) writeFileSync(values.needs, `${JSON.stringify(needs(feature), null, 2)}\n`);
+  if (Object.keys(values).length === 0) process.stdout.write(json);
 }
 
 if (import.meta.main) {
