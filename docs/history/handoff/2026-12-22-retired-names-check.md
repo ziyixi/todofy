@@ -17,6 +17,10 @@ The same happened to Home on 2026-12-03.
 those of the base commit and fails for each name that is gone and not in `RETIRED_BINDINGS`. CI's Changes job runs it on
 branch pushes, next to the check of the handoff files. Secrets are left out: a deploy keeps them.
 
+A second gap showed the same day: the check of the shared release recipe on `main` also read an application whose first
+release had not succeeded, found no storage and left `main` red, which held Home's release back. It passes over such an
+application now (`unreleased` in `control.py`); its own first release still checks everything.
+
 ## Checked
 
 Run on the day's history without the list, it names exactly the three: `home HOME_BACKUPS`, `todofy TODOFY_PUBLIC_HOST` and

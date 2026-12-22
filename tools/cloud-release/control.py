@@ -417,6 +417,17 @@ def never_released(changes: list[dict[str, str]], desired: dict) -> bool:
     return bool(required) and required <= missing
 
 
+def unreleased(github: Api, repository: str, app: str) -> bool:
+    """Whether the application has no verified release yet."""
+    try:
+        last_good(github, repository, app)
+    except ReleaseError as error:
+        if str(error) != "VERIFIED_DEPLOYMENT_MISSING":
+            raise
+        return True
+    return False
+
+
 # The release workflow's test (.github/scripts/test_worker_release_workflow.py) passes the two clients positionally.
 def preflight(  # noqa: PLR0917
     source: Path, app: str, sha: str, repair: bool, cloud: Api, github: Api, check_only: bool = False
@@ -426,6 +437,11 @@ def preflight(  # noqa: PLR0917
     baseline = accepted["payload"] if accepted else None
     if accepted and accepted["sha"] != sha:
         raise ReleaseError("REPAIR_TARGET_CHANGED")
+    if check_only and not repair and unreleased(github, profile["repository"], app):
+        # The recipe's check on `main` finds nothing live to compare with, and the application's storage may not exist
+        # yet. Its own first release checks both; until then it holds back no other application.
+        print(json.dumps({"state": "unreleased", "changes": []}))
+        return False
     actual_resources = verify_resources(cloud, resources, configs)
     if baseline and actual_resources != baseline.get("persistent_resources"):
         raise ReleaseError("PERSISTENT_RESOURCE_IDENTITY_CHANGED")

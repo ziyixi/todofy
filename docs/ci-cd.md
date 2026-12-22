@@ -142,7 +142,8 @@ holds it until a later run on `main` succeeds.
 
 The check is narrow. It proves that each user's `prepare` and `preflight` still pass under the changed recipe and that
 no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a release
-would update. For Model Router it also runs the read-only owner-connection check every Model Router release runs, and a
+would update. An application still without a verified release passes unread: nothing of it is live, and its storage may
+not exist yet. For Model Router it also runs the read-only owner-connection check every Model Router release runs, and a
 missing connection fails it. It runs none of the shared deploy and secret helpers, `release.py`, cf-guard, the Access
 probe or `assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it
 changes what the other Workers deploy (a var or secret the shared helpers produce, a deploy flag), or when it touches

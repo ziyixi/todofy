@@ -633,6 +633,7 @@ desired = {"watch": {"bindings": []}}
 inputs = ({"repository": "example/cloud"}, {"account_id": "a" * 32, "zone_id": "b" * 32}, [config], desired)
 changes = {"changes": [{"field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"}]}
 with patch.object(control, "release_inputs", return_value=inputs), \\
+     patch.object(control, "unreleased", return_value=False), \\
      patch.object(control, "verify_resources", return_value={}), \\
      patch.object(control, "observe", return_value=changes), \\
      patch.object(control, "routes_differences", return_value=[]):
