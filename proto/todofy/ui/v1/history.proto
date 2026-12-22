@@ -1,5 +1,5 @@
-// Daily history for the budget page: the mail pipeline's counters per finished UTC day. Numbers only, never task or
-// mail text. See todofy_ui_service.proto for the API. The GTD ledger's days and reviews left on 2026-10-21
+// The mail pipeline by day: its counters per finished UTC day, and the ledger's events per day of the owner's time zone.
+// Numbers only, never task or mail text. See todofy_ui_service.proto for the API. The GTD ledger's days and reviews left on 2026-10-21
 // (retired.json): Tasks keeps GTD.
 //
 // (-- api-linter: core::0142::time-field-type=disabled
@@ -12,6 +12,7 @@ package todofy.ui.v1;
 
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
+import "todofy/ui/v1/status.proto";
 
 option java_multiple_files = true;
 option java_outer_classname = "HistoryProto";
@@ -51,4 +52,18 @@ message MetricDay {
   int32 todoist_create_count = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Footer lookups (each may read several pages); none since 2026-10-21.
   int32 todoist_lookup_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The mail events received on one local day, by the state they are in now.
+message MailEventDay {
+  // The day in the time zone asked for, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The unfinished ones, failed_summary among them.
+  ActiveCounts active_counts = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // complete.
+  int32 complete_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // ignored.
+  int32 ignored_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Those among all of them that need the owner (MailEvent.attention).
+  int32 attention_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

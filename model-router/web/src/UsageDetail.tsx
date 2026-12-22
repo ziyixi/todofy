@@ -2,12 +2,11 @@
  * The one detail window of the 模型 page: a chart first, then who, why and the costliest requests. A pick inside it
  * opens the next thing in the same window. What the summary does not hold is read once when it opens.
  */
-import { useQuery } from '@tanstack/react-query';
 import { count } from '@ziyixi/ui-charts';
 import { Chart, Detail, StateMark } from '@ziyixi/ui-charts/react';
 import { useMemo, type ReactNode } from 'react';
 import type { RequestRecord, UsageBucket, UsageDetail } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
-import type { DetailQuery, RouterApi } from './api';
+import type { RouterApi } from './api';
 import { Failure, Loading } from './components';
 import {
   budgetBars,
@@ -24,6 +23,8 @@ import {
 } from './drawings';
 import { count as exactly, dollars, percent, providerLabel, seconds, time } from './format';
 import { closeOpened, openThing, type Kind, type Opened } from './opened';
+import { useUsageDetail } from './queries';
+import { manyWords } from './requests';
 import { addUp, DAY, monthBuckets, type Split } from './usage';
 
 interface Shown {
@@ -85,19 +86,12 @@ function Hourly({ view, day, buckets }: { view: View; day: number; buckets: read
   );
 }
 
-function useDetail(api: RouterApi, query: DetailQuery) {
-  return useQuery({
-    queryKey: ['router-usage', 'detail', query.from, query.to, query.app, query.model],
-    queryFn: () => api.getUsageDetail(query),
-  });
-}
-
 /** What the window shows below its first chart, once it is read. */
 function Read({
   detail,
   children,
 }: {
-  detail: ReturnType<typeof useDetail>;
+  detail: ReturnType<typeof useUsageDetail>;
   children: (read: UsageDetail) => ReactNode;
 }) {
   if (detail.isPending) return <Loading>正在读取细节…</Loading>;
@@ -127,12 +121,9 @@ function Features({ read }: { read: UsageDetail }) {
   );
 }
 
-/** An hour of a private caller's calls, or a batch, is one record with many calls. */
+/** How many calls a record holds, or how long its one call took. */
 function requestWords(record: RequestRecord): string {
-  const many = record.call_count ?? 1;
-  if (record.batch) return `一批 ${count(many)} 次`;
-  if (many > 1) return `这一小时 ${count(many)} 次`;
-  return record.duration_ms ? seconds(record.duration_ms) : '1 次';
+  return manyWords(record) || (record.duration_ms ? seconds(record.duration_ms) : '1 次');
 }
 
 function Costliest({ view, read }: { view: View; read: UsageDetail }) {
@@ -214,7 +205,7 @@ function PartDetail({ api, view, id, split }: Shown & { split: Split }) {
     () => view.buckets.filter((bucket) => (split === 'app' ? bucket.app : bucket.model) === id),
     [view, split, id],
   );
-  const detail = useDetail(api, {
+  const detail = useUsageDetail(api, {
     from: days[0] ?? 0,
     to: (days.at(-1) ?? 0) + DAY,
     ...(split === 'app' ? { app: id } : { model: id }),
@@ -243,7 +234,7 @@ function PartDetail({ api, view, id, split }: Shown & { split: Split }) {
 
 function DayDetail({ api, view, id }: Shown) {
   const day = Date.parse(`${id}T00:00:00Z`);
-  const detail = useDetail(api, { from: day, to: day + DAY });
+  const detail = useUsageDetail(api, { from: day, to: day + DAY });
   const buckets = useMemo(() => view.buckets.filter((bucket) => Date.parse(bucket.time ?? '') === day), [view, day]);
   const total = addUp(buckets);
   if (!buckets.length) {
@@ -289,7 +280,7 @@ function Times({ view, read }: { view: View; read: UsageDetail }) {
 /** How long calls took, day by day; of every caller without an id. */
 function SpeedDetail({ api, view, id }: Shown) {
   const { days } = view.month;
-  const detail = useDetail(api, { from: days[0] ?? 0, to: (days.at(-1) ?? 0) + DAY, ...(id ? { app: id } : {}) });
+  const detail = useUsageDetail(api, { from: days[0] ?? 0, to: (days.at(-1) ?? 0) + DAY, ...(id ? { app: id } : {}) });
   const week = view.speeds.filter((speed) => !id || speed.app === id);
   const sum = (key: 'request_count' | 'failure_count' | 'batch_count') =>
     week.reduce((total, speed) => total + (speed[key] ?? 0), 0);

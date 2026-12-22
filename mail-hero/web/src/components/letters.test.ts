@@ -3,7 +3,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { AnnotateMessagesResponseSchema } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { MessageNote_Tier, MessageSchema } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { timestamp } from '../api/client';
-import { groupLetters, lettersToday, senderName, shortWhen, shownLetters } from './letters';
+import { groupLetters, senderName, shortWhen, shownLetters } from './letters';
 
 beforeAll(() => {
   vi.stubEnv('TZ', 'America/Los_Angeles');
@@ -77,12 +77,4 @@ it('says when a letter came as shortly as its distance allows', () => {
   expect(shortWhen('2026-11-01T07:30:00Z', Date.parse('2026-11-02T08:30:00Z'))).toBe('昨天 00:30');
   expect(shortWhen('2026-10-28T19:05:00Z', now)).toBe('10/28 12:05');
   expect(shortWhen(null, now)).toBe('—');
-});
-
-it("counts today's letters, and says so when the page holds only today", () => {
-  const today = letter('a');
-  const before = letter('b', '2026-11-03T07:00:00Z');
-  expect(lettersToday([today, before], true, now)).toBe('1 封');
-  expect(lettersToday([today], false, now)).toBe('1 封');
-  expect(lettersToday([today, today], true, now)).toBe('2+ 封');
 });

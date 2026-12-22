@@ -130,6 +130,12 @@ service MailHeroUiService {
     option (google.api.http) = {get: "/api/v2/messages:annotate"};
   }
 
+  // How many received messages each local day has under a filter of ListMessages (AIP-136): the chart over that list,
+  // where the owner picks the days to look at.
+  rpc SummarizeMessages(SummarizeMessagesRequest) returns (SummarizeMessagesResponse) {
+    option (google.api.http) = {get: "/api/v2/messages:summarize"};
+  }
+
   // A message (AIP-131). Was the `message` of GET /api/v1/messages/{id}.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -199,6 +205,12 @@ service MailHeroUiService {
   rpc ListDeliveries(ListDeliveriesRequest) returns (ListDeliveriesResponse) {
     option (google.api.http) = {get: "/api/v2/deliveries"};
     option (google.api.method_signature) = "";
+  }
+
+  // How many deliveries each local day made has under a filter of ListDeliveries, by the state they are in now
+  // (AIP-136): the chart over that list.
+  rpc SummarizeDeliveries(SummarizeDeliveriesRequest) returns (SummarizeDeliveriesResponse) {
+    option (google.api.http) = {get: "/api/v2/deliveries:summarize"};
   }
 
   // A delivery (AIP-131). Was the `delivery` of GET /api/v1/deliveries/{id}.
@@ -476,8 +488,8 @@ message ListMessagesRequest {
   //   (`delivery_state = RETRY_WAIT`; UNARRANGED: no delivery);
   // - `parse_state = <Message.ParseState>` (`parse_state = FAILED`);
   // - `has_attachments = true` or `false`;
-  // - `receive_time >= "<RFC 3339>"` and `receive_time <= "<RFC 3339>"`, a quoted time with its zone (`Z` or an
-  //   offset); a time that is not one, or not a calendar time, is BAD_REQUEST too.
+  // - `receive_time >= "<RFC 3339>"`, `receive_time <= "<RFC 3339>"` and `receive_time < "<RFC 3339>"`, a quoted time
+  //   with its zone (`Z` or an offset); a time that is not one, or not a calendar time, is BAD_REQUEST too.
   string filter = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
@@ -506,6 +518,24 @@ message AnnotateMessagesResponse {
   bool tiers_known = 2;
   // Todofy answered: a message without a brief has none. False: nothing is known about any brief.
   bool briefs_known = 3;
+}
+
+// Input of SummarizeMessages.
+message SummarizeMessagesRequest {
+  // Which messages to count: ListMessages' `filter`, read the same way.
+  string filter = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The IANA time zone of the days (`America/Los_Angeles`); empty means `UTC`. At most 64 characters of letters, digits
+  // and `_+-/`, a zone this Worker's Intl knows (INVALID_TIME_ZONE otherwise).
+  string time_zone = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of SummarizeMessages.
+message SummarizeMessagesResponse {
+  // Where the days start: when the oldest message kept arrived, whatever the filter, so the chart keeps its width from
+  // one search to the next; at most 1000 days ago. Absent while no message is kept.
+  google.protobuf.Timestamp start_time = 1;
+  // The days with a message that matches, oldest first; a day that is not here has none.
+  repeated MessageDay days = 2;
 }
 
 // Input of GetMessage.
@@ -602,6 +632,7 @@ message ListDeliveriesRequest {
   // - `state = <Delivery.State>`, the stored state's name without its prefix in upper case (`state = FAILED`; PAUSED is
   //   not a stored state);
   // - `message = "messages/<uuid>"`: the message's deliveries;
+  // - `create_time >= "<RFC 3339>"` and `create_time < "<RFC 3339>"`, a quoted time with its zone;
   // - the dashboard's drill-down, all three together: `attempt_result = <AttemptResult>` (the value name without its
   //   prefix in upper case: `attempt_result = RETRIED`), `attempt_finish_time >= "<RFC 3339>"` and
   //   `attempt_finish_time < "<RFC 3339>"` (quoted times with their zone). It lists the deliveries of real mail with at
@@ -619,6 +650,23 @@ message ListDeliveriesResponse {
   repeated Delivery deliveries = 1;
   // The next page's token; empty on the last page.
   string next_page_token = 2;
+}
+
+// Input of SummarizeDeliveries.
+message SummarizeDeliveriesRequest {
+  // Which deliveries to count: ListDeliveries' `filter`, read the same way.
+  string filter = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The time zone of the days, as in SummarizeMessagesRequest.
+  string time_zone = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of SummarizeDeliveries.
+message SummarizeDeliveriesResponse {
+  // Where the days start: when the oldest delivery kept was made, whatever the filter; at most 1000 days ago. Absent
+  // while no delivery is kept.
+  google.protobuf.Timestamp start_time = 1;
+  // The days with a delivery that matches, oldest first; a day that is not here has none.
+  repeated DeliveryDay days = 2;
 }
 
 // Input of GetDelivery.

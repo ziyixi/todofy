@@ -6,7 +6,9 @@ import type { Episode, EntryHistory, MapStop, Throughput } from '@ziyixi/proto/d
 import { formatDayTime, formatUtcDay } from '../lib/format';
 import { reasonLabel } from '../lib/labels';
 import { amount, dayCell, lastDays, stateRuns, stretches, within } from '../lib/overview';
+import { releaseRun } from '../lib/past';
 import { appHash, entryOf, readIn, type Reg } from '../lib/registry';
+import type { Release } from '../lib/release-history';
 import { httpsUrl } from '../lib/url';
 import { Row, Rows } from './ui';
 
@@ -19,6 +21,8 @@ export interface Picked {
   /** Which of the fourteen days, or null for all of them. */
   readonly day: number | null;
 }
+
+const NONE: readonly Release[] = [];
 
 type Span = 'hours' | 'days';
 
@@ -84,6 +88,7 @@ function States({
   title,
   history,
   startsAt,
+  releases,
   day,
   onDay,
   now,
@@ -91,6 +96,7 @@ function States({
   title: string;
   history: EntryHistory;
   startsAt: string;
+  releases: readonly Release[];
   day: number | null;
   onDay: (day: number | null) => void;
   now: Date;
@@ -113,6 +119,10 @@ function States({
   const picked = day === null ? undefined : days[day];
   const from = picked?.from ?? first?.from ?? now.getTime();
   const to = picked?.to ?? last?.to ?? now.getTime();
+  const live = useMemo(
+    () => releases.filter((release) => picked !== undefined && release.at >= picked.from && release.at < picked.to),
+    [releases, picked],
+  );
   const line = useMemo(
     () =>
       picked === undefined
@@ -121,9 +131,14 @@ function States({
             label: `${title}，${picked.label} 每半小时的状态`,
             from: picked.from,
             to: picked.to,
-            lanes: [{ name: picked.label, runs: stateRuns(within(all, picked)) }],
+            lanes: [
+              { name: '状态', runs: stateRuns(within(all, picked)) },
+              ...(live.length === 0
+                ? []
+                : [{ name: '上线', runs: live.map((release) => releaseRun(title, release, now)) }]),
+            ],
           }),
-    [title, picked, all],
+    [title, picked, all, live, now],
   );
   const episodes = history.episodes.filter(
     (episode) => Date.parse(episode.opened_at) < to && (episode.last_at === null || Date.parse(episode.last_at) > from),
@@ -167,6 +182,8 @@ export function EntryWindow({
   picked,
   history,
   startsAt,
+  releases = NONE,
+  here = false,
   now,
   onDay,
   onClose,
@@ -175,6 +192,10 @@ export function EntryWindow({
   picked: Picked;
   history: EntryHistory | undefined;
   startsAt: string;
+  /** Its releases of the two weeks, on the pages that read them. */
+  releases?: readonly Release[];
+  /** Opened on the app's own page: no way there. */
+  here?: boolean;
   now: Date;
   onDay: (day: number | null) => void;
   onClose: () => void;
@@ -189,9 +210,17 @@ export function EntryWindow({
         <p className="small muted">每天的数量从 {formatUtcDay(first.day)}开始记。</p>
       )}
       {history === undefined ? null : (
-        <States title={title} history={history} startsAt={startsAt} day={picked.day} onDay={onDay} now={now} />
+        <States
+          title={title}
+          history={history}
+          startsAt={startsAt}
+          releases={releases}
+          day={picked.day}
+          onDay={onDay}
+          now={now}
+        />
       )}
-      {entry === null ? null : <Links reg={reg} entry={entry} />}
+      {entry === null || here ? null : <Links reg={reg} entry={entry} />}
     </Detail>
   );
 }

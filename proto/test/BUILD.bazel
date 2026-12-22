@@ -161,6 +161,20 @@ vitest_test(
 )
 
 vitest_test(
+    name = "field_filter_test",
+    config = "//proto:vitest_config",
+    data = [
+        "//proto/testdata:filter-cases.json_data",
+        "//proto/ts:field-filter",
+        "//proto/ts:filter",
+    ],
+    env = {},
+    project = "proto",
+    runner = vitest.vitest_test,
+    tests = [":field-filter.test.ts"],
+)
+
+vitest_test(
     name = "filter_test",
     config = "//proto:vitest_config",
     data = [
@@ -285,12 +299,12 @@ vitest_test(
     name = "newsletter_ui_test",
     config = "//proto:vitest_config",
     data = [
-        "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
+        "//contracts:newsletter-ui-v1/fixtures/archive-status.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
         "//contracts:newsletter-ui-v1/fixtures/editions.json_data",
         "//contracts:newsletter-ui-v1/fixtures/model-calls.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/model-usage-30d.json_data",
+        "//contracts:newsletter-ui-v1/fixtures/model-usage.json_data",
         "//contracts:newsletter-ui-v1/fixtures/overview.json_data",
         "//contracts:newsletter-ui-v1/fixtures/recent-days.json_data",
         "//contracts:newsletter-ui-v1/fixtures/run-blocked-selection-timeout.json_data",
@@ -419,6 +433,16 @@ vitest_test(
     project = "proto",
     runner = vitest.vitest_test,
     tests = [":page-token.test.ts"],
+)
+
+vitest_test(
+    name = "time_zone_test",
+    config = "//proto:vitest_config",
+    data = ["//proto/ts:time-zone"],
+    env = {},
+    project = "proto",
+    runner = vitest.vitest_test,
+    tests = [":time-zone.test.ts"],
 )
 
 vitest_test(
@@ -561,6 +585,7 @@ test_suite(
         ":cross_language_test",
         ":doubles_and_maps_test",
         ":ensure_test",
+        ":field_filter_test",
         ":field_mask_test",
         ":filter_test",
         ":http_cases_test",
@@ -576,6 +601,7 @@ test_suite(
         ":read_capped_test",
         ":recall_archive_test",
         ":rpc_status_test",
+        ":time_zone_test",
         ":wire_enum_test",
         ":wire_profile_cases_test",
         ":wire_rules_test",

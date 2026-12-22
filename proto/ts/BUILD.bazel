@@ -27,6 +27,11 @@ proto_package(
 )
 
 js_library(
+    name = "field-filter",
+    types = ["field-filter.ts"],
+)
+
+js_library(
     name = "field-mask",
     types = ["field-mask.ts"],
     deps = [],
@@ -117,6 +122,11 @@ js_library(
 )
 
 js_library(
+    name = "time-zone",
+    types = ["time-zone.ts"],
+)
+
+js_library(
     name = "wire-json",
     types = ["wire-json.ts"],
     deps = [
@@ -141,6 +151,7 @@ js_library(
 js_library(
     name = "runtime",
     deps = [
+        ":field-filter",
         ":field-mask",
         ":filter",
         ":http-client",
@@ -152,6 +163,7 @@ js_library(
         ":protobuf-wkt",
         ":read-capped",
         ":rpc-status",
+        ":time-zone",
         ":wire-json",
         ":wire-rules",
     ],

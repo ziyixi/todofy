@@ -18,7 +18,9 @@ worker_sources(
         "//proto/todofy/mail/v1:ts",
         "//proto/todofy/report/v1:ts",
         "//proto/todofy/ui/v1:ts",
+        "//proto/ts:field-filter",
         "//proto/ts:http-client",
+        "//proto/ts:time-zone",
     ],
 )
 

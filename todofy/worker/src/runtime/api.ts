@@ -1,8 +1,9 @@
 /**
  * The ledger's readers behind the owner API, inside the coordinator.
  */
+import { offsetModifier, zoneFormat, zoneSegments } from '@ziyixi/proto/time-zone';
 import { DAY } from '../core/backoff.ts';
-import type { EventSummaryDict, LegacyTextDict, OverviewDict } from '../core/owner-ui.ts';
+import type { EventDayDict, EventFilter, EventSummaryDict, LegacyTextDict, OverviewDict } from '../core/owner-ui.ts';
 import { rfc3339 } from '../core/render.ts';
 import { ACTIVE_STATES } from '../core/sql/index.ts';
 import * as views from '../core/sql/views.ts';
@@ -39,6 +40,8 @@ export function eventSummary(row: Record<string, unknown>, now: number): EventSu
     attention:
       ALWAYS_ATTENTION_STATES.has(state) || (!TERMINAL_STATES.has(state) && createdAt <= now - ATTENTION_AGE_SECONDS),
     imported: Boolean(row['imported']),
+    subject: asStr(row['subject']) || null,
+    brief: asStr(row['brief']) || null,
   };
 }
 
@@ -97,9 +100,7 @@ export async function overviewData(env: Env, coordinator: ApiCoordinatorView): P
   };
 }
 
-export interface EventPageInput {
-  readonly attention: boolean;
-  readonly state: string | null;
+export interface EventPageInput extends EventFilter {
   readonly after: readonly [number, string] | null;
   readonly limit: number;
 }
@@ -113,16 +114,19 @@ export async function eventPage(
   const source = sourceId(env);
   let statement: D1PreparedStatement;
   if (input.attention) {
-    const [createdAt, eventId] = input.after ?? OLDEST_FIRST_START;
+    // A page starts after its cursor, the first one at the range's own start: (until, '') sorts before every event
+    // received in the second `until`.
+    const [createdAt, eventId] = input.after ?? [input.from ?? OLDEST_FIRST_START[0], ''];
     statement = db
       .prepare(views.ATTENTION_PAGE.sql)
-      .bind(source, now - ATTENTION_AGE_SECONDS, createdAt, eventId, input.limit + 1);
+      .bind(source, now - ATTENTION_AGE_SECONDS, createdAt, eventId, input.until ?? MAX_INTEGER, input.limit + 1);
   } else {
-    const [createdAt, eventId] = input.after ?? NEWEST_FIRST_START;
+    const [createdAt, eventId] = input.after ?? [input.until ?? NEWEST_FIRST_START[0], ''];
+    const range = [createdAt, eventId, input.from ?? OLDEST_FIRST_START[0], input.limit + 1];
     statement =
       input.state === null
-        ? db.prepare(views.RECENT_PAGE.sql).bind(source, createdAt, eventId, input.limit + 1)
-        : db.prepare(views.RECENT_PAGE_BY_STATE.sql).bind(source, input.state, createdAt, eventId, input.limit + 1);
+        ? db.prepare(views.RECENT_PAGE.sql).bind(source, ...range)
+        : db.prepare(views.RECENT_PAGE_BY_STATE.sql).bind(source, input.state, ...range);
   }
   const rows = (await statement.all()).results;
   let following: readonly [number, string] | null = null;
@@ -133,6 +137,50 @@ export async function eventPage(
     }
   }
   return [rows.slice(0, input.limit).map((row) => eventSummary(row, now)), following];
+}
+
+/** The days a summary goes back at most. */
+const SUMMARY_DAYS = 1000;
+
+/**
+ * The events each local day received, from the oldest one kept to today, and where those days start (null while there is
+ * no event). One statement per stretch of one UTC offset, in one batch: a day with a clock change is in two of them.
+ */
+export async function eventDays(
+  env: Env,
+  timeZone: string,
+): Promise<{ readonly start: string | null; readonly days: readonly EventDayDict[] }> {
+  const format = zoneFormat(timeZone);
+  const db = env.DB;
+  const source = sourceId(env);
+  const oldest = await db.prepare(views.OLDEST_EVENT.sql).bind(source).first<{ at: number }>();
+  if (oldest === null) return { start: null, days: [] };
+  const now = Math.floor(nowMs() / 1000);
+  const start = Math.min(Math.max(oldest.at, now - SUMMARY_DAYS * DAY), now);
+  // A sample a day: the range is years, and no zone changes its offset twice within a day.
+  const zone = zoneSegments(format, start * 1000, now * 1000, DAY * 1000);
+  const bounds = [start, ...zone.starts.slice(1).map((ms) => ms / 1000), MAX_INTEGER];
+  const answers = await db.batch<{ day: string; state: string; n: number; attention: number }>(
+    zone.offsets.map((offset, index) =>
+      db
+        .prepare(views.EVENT_DAYS.sql)
+        .bind(
+          offsetModifier(offset),
+          now - ATTENTION_AGE_SECONDS,
+          source,
+          bounds[index] ?? 0,
+          bounds[index + 1] ?? MAX_INTEGER,
+        ),
+    ),
+  );
+  const days = new Map<string, { day: string; counts: Record<string, number>; attention: number }>();
+  for (const { day, state, n, attention } of answers.flatMap((answer) => answer.results)) {
+    const entry = days.get(day) ?? { day, counts: {}, attention: 0 };
+    entry.counts[state] = (entry.counts[state] ?? 0) + n;
+    entry.attention += attention;
+    days.set(day, entry);
+  }
+  return { start: timestamp(start), days: [...days.values()] };
 }
 
 export async function legacyTextData(env: Env, key: string): Promise<LegacyTextDict | null> {

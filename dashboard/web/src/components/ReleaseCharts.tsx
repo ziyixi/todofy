@@ -2,12 +2,13 @@
  * 发布's charts and the windows they open (docs/design.md "Releases"): who went live when over two weeks, and how long a
  * commit takes from its merge to production. A click opens the commit, the unit or the day.
  */
-import { bars, columns, timeline, type TimelineLane, type TimelineRun } from '@ziyixi/ui-charts';
+import { bars, columns, timeline, type TimelineLane } from '@ziyixi/ui-charts';
 import { Board, Chart, Detail, Figure, Legend, Panel } from '@ziyixi/ui-charts/react';
 import { useMemo, type ReactNode } from 'react';
 import type { ReleasesView, UnitRelease } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { formatDayTime } from '../lib/format';
 import type { Day } from '../lib/overview';
+import { releaseRun } from '../lib/past';
 import { appHash, type Reg } from '../lib/registry';
 import {
   leads,
@@ -32,24 +33,6 @@ export type ReleasePick =
 
 type OnPick = (pick: ReleasePick) => void;
 
-/** A release that took more than one try stands out by shape and colour. */
-function releaseRun(name: string, release: Release, now: Date, onPick: OnPick): TimelineRun {
-  const again = release.attempt > 1;
-  const at = new Date(release.at).toISOString();
-  return {
-    from: release.at,
-    to: release.at,
-    colour: again ? 'warn' : 1,
-    shape: again ? 'diamond' : 'dot',
-    tip: {
-      title: name,
-      rows: [{ name: formatDayTime(at, now), value: shortSha(release.commit.source) }],
-      ...(again ? { note: `第 ${String(release.attempt)} 次才成功` } : {}),
-    },
-    pick: () => onPick({ kind: 'commit', source: release.commit.source }),
-  };
-}
-
 interface LanesProps {
   reg: Reg;
   units: readonly UnitRelease[];
@@ -69,7 +52,9 @@ function Lanes({ reg, units, all, days, now, onPick }: LanesProps) {
         name,
         count: own.length,
         note: own.length === 0 ? '没有' : `${String(own.length)} 次`,
-        runs: own.map((release) => releaseRun(name, release, now, onPick)),
+        runs: own.map((release) =>
+          releaseRun(name, release, now, () => onPick({ kind: 'commit', source: release.commit.source })),
+        ),
         pick: () => onPick({ kind: 'unit', unit: unit.unit }),
       };
     });

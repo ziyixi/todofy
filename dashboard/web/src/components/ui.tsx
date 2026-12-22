@@ -3,7 +3,7 @@
  * page's filters; the views' bar is TabBar), list, notice, section and layout. The status marks themselves are in
  * status.tsx. A page is made of these and the tokens only.
  */
-import { ChevronRight, CircleAlert, CircleCheck, CircleDashed, Info, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, Info, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { formatFullTime, formatRelative, formatTime } from '../lib/format';
 import { counterInfo, counterValue, isKnownCounter, type Tone } from '../lib/labels';
@@ -72,32 +72,6 @@ export function Card({
   );
 }
 
-/** A card that is one link (to a page of this site): the whole card opens it, its chevron says so. */
-export function CardLink({
-  href,
-  label,
-  tone,
-  className = '',
-  children,
-}: {
-  href: string;
-  label?: string;
-  tone?: CardTone;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <a
-      className={`card card-link${tone ? ` card-tone-${tone}` : ''} ${className}`.trim()}
-      href={href}
-      aria-label={label}
-    >
-      {children}
-      <ChevronRight className="chevron" size={16} aria-hidden="true" />
-    </a>
-  );
-}
-
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost' };
 
 export function Button({ variant = 'secondary', className = '', type = 'button', ...rest }: ButtonProps) {
@@ -153,29 +127,6 @@ export function Fact({ label, children }: { label: ReactNode; children: ReactNod
       <dt>{label}</dt>
       <dd>{children}</dd>
     </div>
-  );
-}
-
-/** One of the few numbers that matter: its word above, the number large, an optional line under it. */
-export interface StatItem {
-  readonly label: string;
-  readonly value: ReactNode;
-  readonly hint?: ReactNode;
-}
-
-/** A row of numbers in one band (at most three to a row). */
-export function Stats({ items, label }: { items: readonly StatItem[]; label: string }) {
-  if (items.length === 0) return null;
-  return (
-    <dl className="stats" aria-label={label}>
-      {items.map((item) => (
-        <div key={item.label} className="stat">
-          <dt className="stat-label">{item.label}</dt>
-          <dd className="stat-value">{item.value}</dd>
-          {item.hint !== undefined ? <dd className="stat-hint">{item.hint}</dd> : null}
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -321,31 +272,6 @@ export function Columns({ children, even = false }: { children: ReactNode; even?
 
 export function Column({ children }: { children: ReactNode }) {
   return <div className="col">{children}</div>;
-}
-
-/**
- * Cards of one kind, as many to a row as fit: a list (`<ul>` of `<li>`) when `list`. `narrow` for small cards (two to
- * a row on a phone); `fit` stretches a few cards across the whole row instead of leaving its end empty.
- */
-export function Grid({
-  children,
-  narrow = false,
-  fit = false,
-  list = false,
-  label,
-}: {
-  children: ReactNode;
-  narrow?: boolean;
-  fit?: boolean;
-  list?: boolean;
-  label?: string;
-}) {
-  const Box = list ? 'ul' : 'div';
-  return (
-    <Box className={`grid${narrow ? ' grid-narrow' : ''}${fit ? ' grid-fit' : ''}`} aria-label={label}>
-      {children}
-    </Box>
-  );
 }
 
 /** A page's filters: links, the current one marked, each with its count when it has one. */

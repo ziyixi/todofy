@@ -3,7 +3,6 @@
 import datetime
 
 import pytest
-import ziyixi_proto.newsletter.ui.v1.backup_status_pb as backup_pb
 import ziyixi_proto.newsletter.ui.v1.edition_pb as edition_pb
 import ziyixi_proto.newsletter.ui.v1.run_pb as run_pb
 import ziyixi_proto.newsletter.ui.v1.source_catalog_pb as catalog_pb
@@ -12,7 +11,6 @@ import newsletter.console_views as views
 
 KIND = run_pb.RunFailure_Kind
 STATE = catalog_pb.ConfigState_State
-REPLICA = backup_pb.Replica_State
 GRAPH = [
     {"id": "feeds", "type": "api_feed", "on_error": "continue", "params": {}},
     {
@@ -184,102 +182,12 @@ def test_optional_deep_technical_failure_remains_visible_in_ready_run(code):
     assert node.items[0].error_code == code
 
 
-@pytest.mark.parametrize(
-    ("entity", "versions", "outdated", "state"),
-    [
-        (None, [], False, REPLICA.NOT_STARTED),
-        (
-            {"create_state": "conflict", "error": "x"},
-            ["unknown"],
-            True,
-            REPLICA.CONFLICT,
-        ),
-        (
-            {"create_state": "ready", "error": "x", "page_id": "p"},
-            ["unknown"],
-            True,
-            REPLICA.UNKNOWN,
-        ),
-        (
-            {"create_state": "ready", "error": "x", "page_id": "p"},
-            ["done"],
-            True,
-            REPLICA.RETRYING,
-        ),
-        (
-            {"create_state": "ready", "page_id": "p"},
-            ["pending"],
-            True,
-            REPLICA.OUTDATED,
-        ),
-        (
-            {"create_state": "ready", "page_id": "p"},
-            ["done", "appending"],
-            False,
-            REPLICA.SYNCING,
-        ),
-        ({"create_state": "new"}, [], False, REPLICA.SYNCING),
-        (
-            {"create_state": "ready", "page_id": "p"},
-            ["done"],
-            False,
-            REPLICA.SYNCED,
-        ),
-    ],
-)
-def test_the_notion_copy_takes_the_first_state_that_applies(
-    entity, versions, outdated, state
-):
-    assert (
-        views.replica_state(
-            enabled=True,
-            entity=entity,
-            version_states=versions,
-            outdated=outdated,
-        )
-        == state
-    )
-    assert (
-        views.replica_state(
-            enabled=False,
-            entity=entity,
-            version_states=versions,
-            outdated=outdated,
-        )
-        == REPLICA.DISABLED
-    )
-
-
-def test_backup_times_compare_as_times_not_text():
+def test_canonical_times_compare_as_times_not_text():
     # A whole second is written without ".000", so text would order
     # 07:00:00.500Z before 07:00:00Z.
     whole, later = "2026-10-29T07:00:00Z", "2026-10-29T07:00:00.500Z"
-    records = [
-        (
-            backup_pb.Replica(state=REPLICA.SYNCING, last_progress_time=moment),
-            moment,
-        )
-        for moment in (whole, later)
-    ]
-    counts = views.replica_counts(
-        backup_pb.ReplicaCounts_Target.EDITIONS, records
-    )
-    assert counts.last_progress_time == later
-    assert counts.oldest_pending_time == whole
-    merged = views.merge_counts(
-        [
-            backup_pb.ReplicaCounts(
-                last_progress_time=whole, oldest_pending_time=later
-            ),
-            backup_pb.ReplicaCounts(
-                last_progress_time=later, oldest_pending_time=whole
-            ),
-        ]
-    )
-    assert (merged.last_progress_time, merged.oldest_pending_time) == (
-        later,
-        whole,
-    )
+    assert views.latest([later, whole]) == later
+    assert views.latest([]) is None
 
 
 @pytest.mark.parametrize(
@@ -874,12 +782,6 @@ def test_scalar_and_url_helpers_clamp_and_reject_unsafe_inputs():
     assert views.http_url("javascript:alert(1)") == ""
     assert views.http_url("ftp://example.org/file") == ""
     assert views.http_url(None) == ""
-    uid = "01234567-89ab-cdef-0123-456789abcdef"
-    assert views.notion_url(uid) == (
-        "https://www.notion.so/0123456789abcdef0123456789abcdef"
-    )
-    assert views.notion_url("not-a-uuid") == ""
-    assert views.notion_url(None) == ""
     assert (
         views.call_seconds(
             {
@@ -985,11 +887,6 @@ def test_frozen_usage_and_usage_groupings():
             },
         ),
     ]
-    days = views.usage_days(calls)
-    assert [(d.issue_date, d.model, d.usage.call_count) for d in days] == [
-        ("2026-10-28", "rep-model", 1),
-        ("2026-10-28", "req-model", 1),
-    ]
     nodes = views.usage_nodes(calls, GRAPH)
     assert [(n.node_id, n.purpose, n.budget_seconds) for n in nodes] == [
         ("discovery", "discovery", 240),
@@ -999,28 +896,7 @@ def test_frozen_usage_and_usage_groupings():
     assert nodes[1].max_seconds == 10.0
 
 
-def test_replica_story_outcomes_and_edition_body():
-    empty_rep = views.replica(
-        enabled=True, entity=None, version_states=[], outdated=False
-    )
-    assert empty_rep.state == REPLICA.NOT_STARTED
-    retrying_rep = views.replica(
-        enabled=True,
-        entity={
-            "create_state": "ready",
-            "error": "notion_rate_limited",
-            "attempts": 2,
-            "retry_at": "2026-10-28T15:00:00Z",
-            "progress_at": "2026-10-28T14:30:00Z",
-            "page_id": "01234567-89ab-cdef-0123-456789abcdef",
-        },
-        version_states=["done"],
-        outdated=False,
-    )
-    assert retrying_rep.state == REPLICA.RETRYING
-    assert retrying_rep.next_retry_time == "2026-10-28T15:00:00Z"
-    assert retrying_rep.notion_url.endswith("0123456789abcdef")
-
+def test_story_outcomes_and_edition_body():
     from_coverage = views.story_outcomes(
         [
             {
@@ -1083,24 +959,20 @@ def test_replica_story_outcomes_and_edition_body():
                     "published_at": "2026-10-28",
                 }
             ],
-            "chart": {
-                "kind": "bar",
-                "question": "Q",
-                "metric": "M",
-                "unit": "U",
-                "period": "P",
-                "caption": "C",
-                "alt_text": "A",
-                "limitations": ["CL"],
-                "rows": [
-                    {
-                        "label": "R1",
-                        "value": "10",
-                        "missing_reason": "",
-                        "references": [{"number": 1}],
-                    }
-                ],
+            "draft": {
+                "chart": {
+                    "kind": "bar",
+                    "question": "Q",
+                    "points": [
+                        {
+                            "label": "R1",
+                            "decimal_value": "10",
+                            "citations": ["p1/s1"],
+                        }
+                    ],
+                }
             },
+            "chart": {"limitations": ["CL"]},
             "reading": {
                 "reference": {"number": 1},
                 "reason": "Read this",
@@ -1111,4 +983,6 @@ def test_replica_story_outcomes_and_edition_body():
     )
     assert rich["references"][0].access_scope == "full_text"
     assert rich["chart"].points[0].reference_numbers == (1,)
+    assert rich["chart"].limitations == "CL"
+    assert rich["sections"][0].lead_reference == rich["references"][0]
     assert rich["recommended_reading"].reference_number == 1

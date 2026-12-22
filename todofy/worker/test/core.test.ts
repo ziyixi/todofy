@@ -255,8 +255,23 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
 
     expect(pageSize(0, 50, 100)).toBe(50);
     expect(etagVersion('12')).toBe(12);
-    expect(eventFilter('attention = true')).toEqual([null, true]);
-    expect(eventFilter('state = FAILED_SUMMARY')).toEqual(['failed_summary', false]);
+    expect(eventFilter('attention = true')).toEqual({ state: null, attention: true, from: null, until: null });
+    expect(
+      eventFilter(
+        'state = FAILED_SUMMARY receive_time >= "2026-10-01T00:00:00Z" receive_time < "2026-10-02T00:00:00.5Z"',
+      ),
+    ).toEqual({ state: 'failed_summary', attention: false, from: 1_790_812_800, until: 1_790_899_201 });
+    for (const refused of [
+      'state = failed_summary',
+      'state = "FAILED_SUMMARY"',
+      'state = COMPLETE attention = true',
+      'attention = false',
+      'invoice',
+      'receive_time > "2026-10-01T00:00:00Z"',
+      'receive_time >= "yesterday"',
+    ]) {
+      expect(() => eventFilter(refused), refused).toThrow(UiError);
+    }
     expect(eventCursor('{"at":10,"id":"11111111-1111-4111-8111-111111111111"}')).toEqual([
       10,
       '11111111-1111-4111-8111-111111111111',

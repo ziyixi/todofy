@@ -223,9 +223,11 @@ describe('migrations and query plans', () => {
       insertEvent(db, `${prefix}-old`, 'pending', { payload: '{}', created_at: cutoff - 1, canary_run_id: run });
       insertEvent(db, `${prefix}-done`, 'complete', { created_at: now, canary_run_id: run });
     }
-    const attention = db.prepare(viewsSql.ATTENTION_PAGE.sql).all(SOURCE, cutoff, -1, '', 10) as { event_id: string }[];
-    const recent = db.prepare(viewsSql.RECENT_PAGE.sql).all(SOURCE, 2 ** 52, '', 10) as { event_id: string }[];
-    const byState = db.prepare(viewsSql.RECENT_PAGE_BY_STATE.sql).all(SOURCE, 'complete', 2 ** 52, '', 10) as {
+    const attention = db.prepare(viewsSql.ATTENTION_PAGE.sql).all(SOURCE, cutoff, -1, '', 2 ** 52, 10) as {
+      event_id: string;
+    }[];
+    const recent = db.prepare(viewsSql.RECENT_PAGE.sql).all(SOURCE, 2 ** 52, '', -1, 10) as { event_id: string }[];
+    const byState = db.prepare(viewsSql.RECENT_PAGE_BY_STATE.sql).all(SOURCE, 'complete', 2 ** 52, '', -1, 10) as {
       event_id: string;
     }[];
     for (const rows of [attention, recent, byState]) {
@@ -234,6 +236,31 @@ describe('migrations and query plans', () => {
     }
     expect((db.prepare(viewsSql.ATTENTION_COUNT.sql).get(SOURCE, cutoff) as { n: number }).n).toBe(2);
     expect((db.prepare(viewsSql.RECEIVED_SINCE.sql).get(SOURCE, 0) as { n: number }).n).toBe(3);
+    expect(db.prepare(viewsSql.OLDEST_EVENT.sql).get(SOURCE)).toEqual({ at: cutoff - 1 });
+    expect(db.prepare(viewsSql.EVENT_DAYS.sql).all('+0 seconds', cutoff, SOURCE, 0, 2 ** 40)).toEqual([
+      { day: '1970-01-01', state: 'pending', n: 1, attention: 1 },
+      { day: '1970-01-02', state: 'complete', n: 1, attention: 0 },
+      { day: '1970-01-02', state: 'failed_summary', n: 1, attention: 1 },
+    ]);
+  });
+
+  it('counts an event on the day its receipt fell on in the zone, and not outside the range', () => {
+    insertEvent(db, 'late', 'complete', { created_at: 86_400 - 60 });
+    insertEvent(db, 'early', 'complete', { created_at: 86_400 + 60 });
+    const days = (offset: string, from: number): unknown[] =>
+      db.prepare(viewsSql.EVENT_DAYS.sql).all(offset, 0, SOURCE, from, 2 * 86_400);
+    expect(days('+0 seconds', 0)).toMatchObject([
+      { day: '1970-01-01', n: 1 },
+      { day: '1970-01-02', n: 1 },
+    ]);
+    expect(days('-28800 seconds', 0)).toMatchObject([{ day: '1970-01-01', n: 2 }]);
+    expect(days('+0 seconds', 86_400)).toMatchObject([{ day: '1970-01-02', n: 1 }]);
+  });
+
+  it("names a listed letter by its summary, and by the mail's own subject before there is one", () => {
+    insertEvent(db, 'raw', 'pending', { created_at: 1, payload: '{"message":{"subject":"The letter itself"}}' });
+    const row = db.prepare(viewsSql.RECENT_PAGE.sql).get(SOURCE, 2 ** 52, '', -1, 10);
+    expect(row).toMatchObject({ event_id: 'raw', subject: 'The letter itself', brief: null });
   });
 
   it.each(QUERIES)('query %s uses its declared index', (name, query) => {

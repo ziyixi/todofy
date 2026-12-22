@@ -3,12 +3,24 @@
   "now": "2026-09-28T12:05:00Z",
   "pages": [
     {
-      "name": "attention",
+      "name": "events",
+      "path": "/events"
+    },
+    {
+      "name": "events-today",
+      "path": "/events?range=1d"
+    },
+    {
+      "name": "events-attention",
       "path": "/attention"
     },
     {
-      "name": "events",
-      "path": "/events"
+      "name": "event-window",
+      "path": "/events?open=f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710102"
+    },
+    {
+      "name": "event-window-failed",
+      "path": "/events?open=f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001"
     },
     {
       "name": "event",
@@ -141,46 +153,6 @@
             "computed_at": "2026-09-28T11:30:00Z",
             "window_start": "2026-09-27T11:30:00Z",
             "window_end": "2026-09-28T11:30:00Z"
-          }
-        ]
-      }
-    },
-    "GET /api/v1/mailEvents?page_size=50": {
-      "status": 200,
-      "body": {
-        "mail_events": [
-          {
-            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001",
-            "state": "failed_summary",
-            "error_code": "summary_failed",
-            "attempt_count": 12,
-            "receive_time": "2026-09-28T08:00:00Z",
-            "update_time": "2026-09-28T08:02:10Z",
-            "attention": true
-          },
-          {
-            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710002",
-            "state": "completed",
-            "attempt_count": 1,
-            "receive_time": "2026-09-28T08:00:00Z",
-            "update_time": "2026-09-28T08:02:10Z",
-            "attention": false
-          }
-        ]
-      }
-    },
-    "GET /api/v1/mailEvents?page_size=50&filter=attention%20%3D%20true": {
-      "status": 200,
-      "body": {
-        "mail_events": [
-          {
-            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001",
-            "state": "failed_summary",
-            "error_code": "summary_failed",
-            "attempt_count": 12,
-            "receive_time": "2026-09-28T08:00:00Z",
-            "update_time": "2026-09-28T08:02:10Z",
-            "attention": true
           }
         ]
       }
@@ -563,8 +535,8 @@
         "state": "failed_summary",
         "error_code": "summary_failed",
         "attempt_count": 12,
-        "receive_time": "2026-09-28T08:00:00Z",
-        "update_time": "2026-09-28T08:02:10Z",
+        "receive_time": "2026-09-28T08:57:00Z",
+        "update_time": "2026-09-28T09:09:40Z",
         "attention": true,
         "version": 5,
         "etag": "5",
@@ -575,16 +547,61 @@
         "allowed_actions": ["retry_summary", "dismiss"],
         "transitions": [
           {
-            "transition_time": "2026-09-28T08:00:00Z",
+            "transition_time": "2026-09-28T08:57:00Z",
             "state": "pending",
             "actor": "worker"
           },
           {
-            "transition_time": "2026-09-28T08:00:20Z",
+            "transition_time": "2026-09-28T08:57:04Z",
+            "state": "summarizing",
+            "actor": "worker",
+            "prior_state": "pending"
+          },
+          {
+            "transition_time": "2026-09-28T08:57:34Z",
+            "state": "pending",
+            "actor": "worker",
             "prior_state": "summarizing",
+            "error_code": "summary_failed"
+          },
+          {
+            "transition_time": "2026-09-28T08:58:34Z",
+            "state": "summarizing",
+            "actor": "worker",
+            "prior_state": "pending"
+          },
+          {
+            "transition_time": "2026-09-28T08:59:13Z",
+            "state": "pending",
+            "actor": "worker",
+            "prior_state": "summarizing",
+            "error_code": "summary_failed"
+          },
+          {
+            "transition_time": "2026-09-28T09:01:13Z",
+            "state": "summarizing",
+            "actor": "worker",
+            "prior_state": "pending"
+          },
+          {
+            "transition_time": "2026-09-28T09:02:01Z",
+            "state": "pending",
+            "actor": "worker",
+            "prior_state": "summarizing",
+            "error_code": "summary_failed"
+          },
+          {
+            "transition_time": "2026-09-28T09:06:01Z",
+            "state": "summarizing",
+            "actor": "worker",
+            "prior_state": "pending"
+          },
+          {
+            "transition_time": "2026-09-28T09:09:40Z",
             "state": "failed_summary",
-            "error_code": "summary_failed",
-            "actor": "worker"
+            "actor": "worker",
+            "prior_state": "summarizing",
+            "error_code": "summary_failed"
           }
         ]
       }
@@ -624,6 +641,978 @@
             "provider": "openai",
             "configured": false,
             "kind": "text"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/mailEvents:summarize?time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "start_time": "2026-06-14T16:20:00Z",
+        "days": [
+          {
+            "day": "2026-06-14",
+            "complete_count": 28,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-06-15",
+            "complete_count": 70,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-06-16",
+            "complete_count": 57,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-06-17",
+            "complete_count": 49,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-06-18",
+            "complete_count": 58,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-06-19",
+            "complete_count": 68
+          },
+          {
+            "day": "2026-06-20",
+            "complete_count": 28
+          },
+          {
+            "day": "2026-06-21",
+            "complete_count": 22
+          },
+          {
+            "day": "2026-06-22",
+            "complete_count": 62,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-06-23",
+            "complete_count": 73,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-06-24",
+            "complete_count": 64,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-06-25",
+            "complete_count": 44,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-06-26",
+            "complete_count": 45
+          },
+          {
+            "day": "2026-06-27",
+            "complete_count": 24
+          },
+          {
+            "day": "2026-06-28",
+            "complete_count": 30,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-06-29",
+            "complete_count": 54,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-06-30",
+            "complete_count": 70,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-07-01",
+            "complete_count": 51,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-07-02",
+            "complete_count": 59
+          },
+          {
+            "day": "2026-07-03",
+            "complete_count": 58,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-07-04",
+            "complete_count": 27,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-07-05",
+            "complete_count": 36
+          },
+          {
+            "day": "2026-07-06",
+            "complete_count": 65,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-07-07",
+            "complete_count": 67,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-07-08",
+            "complete_count": 52
+          },
+          {
+            "day": "2026-07-09",
+            "complete_count": 61
+          },
+          {
+            "day": "2026-07-10",
+            "complete_count": 56,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-07-11",
+            "complete_count": 27
+          },
+          {
+            "day": "2026-07-12",
+            "complete_count": 34
+          },
+          {
+            "day": "2026-07-13",
+            "complete_count": 50
+          },
+          {
+            "day": "2026-07-14",
+            "complete_count": 58,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-07-15",
+            "complete_count": 56,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-07-16",
+            "complete_count": 63,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-07-17",
+            "complete_count": 54,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-07-18",
+            "complete_count": 26,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-07-19",
+            "complete_count": 32
+          },
+          {
+            "day": "2026-07-20",
+            "complete_count": 48
+          },
+          {
+            "day": "2026-07-21",
+            "complete_count": 44,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-07-22",
+            "complete_count": 68
+          },
+          {
+            "day": "2026-07-23",
+            "complete_count": 65
+          },
+          {
+            "day": "2026-07-24",
+            "complete_count": 57
+          },
+          {
+            "day": "2026-07-25",
+            "complete_count": 36
+          },
+          {
+            "day": "2026-07-26",
+            "complete_count": 27,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-07-27",
+            "complete_count": 47,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-07-28",
+            "complete_count": 74
+          },
+          {
+            "day": "2026-07-29",
+            "complete_count": 52,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-07-30",
+            "complete_count": 53
+          },
+          {
+            "day": "2026-07-31",
+            "complete_count": 50,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-08-01",
+            "complete_count": 36,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-02",
+            "complete_count": 31
+          },
+          {
+            "day": "2026-08-03",
+            "complete_count": 45
+          },
+          {
+            "day": "2026-08-04",
+            "complete_count": 50,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-08-05",
+            "complete_count": 44,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-06",
+            "complete_count": 54,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-08-07",
+            "complete_count": 55
+          },
+          {
+            "day": "2026-08-08",
+            "complete_count": 22,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-09",
+            "complete_count": 31
+          },
+          {
+            "day": "2026-08-10",
+            "complete_count": 62,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-08-11",
+            "complete_count": 63
+          },
+          {
+            "day": "2026-08-12",
+            "complete_count": 73,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-08-13",
+            "complete_count": 69
+          },
+          {
+            "day": "2026-08-14",
+            "complete_count": 70
+          },
+          {
+            "day": "2026-08-15",
+            "complete_count": 30,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-08-16",
+            "complete_count": 35,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-17",
+            "complete_count": 51
+          },
+          {
+            "day": "2026-08-18",
+            "complete_count": 48,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-19",
+            "complete_count": 49,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-08-20",
+            "complete_count": 71,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-21",
+            "complete_count": 46
+          },
+          {
+            "day": "2026-08-22",
+            "complete_count": 23
+          },
+          {
+            "day": "2026-08-23",
+            "complete_count": 29,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-08-24",
+            "complete_count": 51,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-08-25",
+            "complete_count": 51,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-26",
+            "complete_count": 59,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-27",
+            "complete_count": 49
+          },
+          {
+            "day": "2026-08-28",
+            "complete_count": 47,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-08-29",
+            "complete_count": 29,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-08-30",
+            "complete_count": 30,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-08-31",
+            "complete_count": 50
+          },
+          {
+            "day": "2026-09-01",
+            "complete_count": 67
+          },
+          {
+            "day": "2026-09-02",
+            "complete_count": 52,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-09-03",
+            "complete_count": 51
+          },
+          {
+            "day": "2026-09-04",
+            "complete_count": 49,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-09-05",
+            "complete_count": 29
+          },
+          {
+            "day": "2026-09-06",
+            "complete_count": 22
+          },
+          {
+            "day": "2026-09-07",
+            "complete_count": 71,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-09-08",
+            "complete_count": 64,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-09-09",
+            "complete_count": 188,
+            "active_counts": {
+              "failed_summary_count": 1
+            },
+            "attention_count": 1
+          },
+          {
+            "day": "2026-09-10",
+            "complete_count": 62
+          },
+          {
+            "day": "2026-09-11",
+            "complete_count": 58,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-09-12",
+            "complete_count": 32
+          },
+          {
+            "day": "2026-09-13",
+            "complete_count": 21
+          },
+          {
+            "day": "2026-09-14",
+            "complete_count": 58,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-09-15",
+            "complete_count": 53
+          },
+          {
+            "day": "2026-09-16",
+            "complete_count": 46,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-09-17",
+            "complete_count": 55
+          },
+          {
+            "day": "2026-09-18",
+            "complete_count": 71
+          },
+          {
+            "day": "2026-09-19",
+            "complete_count": 33,
+            "ignored_count": 1
+          },
+          {
+            "day": "2026-09-20",
+            "complete_count": 26,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-09-21",
+            "complete_count": 71,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-09-22",
+            "complete_count": 73
+          },
+          {
+            "day": "2026-09-23",
+            "complete_count": 70,
+            "ignored_count": 3
+          },
+          {
+            "day": "2026-09-24",
+            "complete_count": 44,
+            "ignored_count": 2
+          },
+          {
+            "day": "2026-09-25",
+            "complete_count": 55
+          },
+          {
+            "day": "2026-09-26",
+            "complete_count": 30
+          },
+          {
+            "day": "2026-09-27",
+            "complete_count": 22
+          },
+          {
+            "day": "2026-09-28",
+            "complete_count": 5,
+            "ignored_count": 1,
+            "active_counts": {
+              "pending_count": 1,
+              "failed_summary_count": 1
+            },
+            "attention_count": 1
+          }
+        ]
+      }
+    },
+    "GET /api/v1/mailEvents?page_size=100&filter=receive_time%20%3E%3D%20%222026-08-30T07%3A00%3A00.000Z%22%20AND%20receive_time%20%3C%20%222026-09-29T07%3A00%3A00.000Z%22": {
+      "status": 200,
+      "body": {
+        "mail_events": [
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710100",
+            "state": "complete",
+            "receive_time": "2026-09-28T11:52:00Z",
+            "subject": "水费账单",
+            "brief": "水费 48 元，周四前交。",
+            "update_time": "2026-09-28T11:52:27Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710101",
+            "state": "pending",
+            "receive_time": "2026-09-28T11:21:00Z",
+            "subject": "家长会报名",
+            "next_attempt_time": "2026-09-28T12:06:00Z",
+            "attempt_count": 2,
+            "error_code": "llm_quota",
+            "update_time": "2026-09-28T11:22:20Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710102",
+            "state": "complete",
+            "receive_time": "2026-09-28T10:15:00Z",
+            "subject": "航班改到 18:20",
+            "brief": "周五的航班推迟 40 分钟，登机口不变，不用改签。",
+            "update_time": "2026-09-28T10:15:20Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710103",
+            "state": "complete",
+            "receive_time": "2026-09-28T09:44:00Z",
+            "subject": "每周通讯",
+            "brief": "这一期讲城市里的老树，没有要做的事。",
+            "update_time": "2026-09-28T09:44:15Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001",
+            "state": "failed_summary",
+            "receive_time": "2026-09-28T08:57:00Z",
+            "subject": "Quarterly tax reminder",
+            "error_code": "summary_failed",
+            "attempt_count": 12,
+            "attention": true,
+            "update_time": "2026-09-28T09:09:40Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710105",
+            "state": "complete",
+            "receive_time": "2026-09-28T08:10:00Z",
+            "subject": "网费账单",
+            "brief": "网费 79 元，下周一自动扣款。",
+            "update_time": "2026-09-28T08:10:06Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710106",
+            "state": "complete",
+            "receive_time": "2026-09-28T07:23:00Z",
+            "subject": "体检预约提醒",
+            "brief": "周六上午九点，前一晚十点后不要吃东西。",
+            "update_time": "2026-09-28T07:23:06Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710107",
+            "state": "ignored",
+            "receive_time": "2026-09-28T07:17:00Z",
+            "subject": "检查用的合成信",
+            "update_time": "2026-09-28T07:17:08Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710108",
+            "state": "complete",
+            "receive_time": "2026-09-28T06:11:00Z",
+            "subject": "续租确认",
+            "brief": "房东同意续一年，租金不变，月底前签字。",
+            "update_time": "2026-09-28T06:11:07Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710109",
+            "state": "complete",
+            "receive_time": "2026-09-28T05:24:00Z",
+            "subject": "图书到期提醒",
+            "brief": "两本书周五到期，可以在网上续借一次。",
+            "update_time": "2026-09-28T05:30:52Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710110",
+            "state": "complete",
+            "receive_time": "2026-09-28T04:53:00Z",
+            "subject": "会议纪要：第三次",
+            "brief": "定了十月中旬交初稿，你负责第二部分。",
+            "update_time": "2026-09-28T04:53:09Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710111",
+            "state": "complete",
+            "receive_time": "2026-09-28T04:47:00Z",
+            "subject": "新的登录提醒",
+            "brief": "今天早上在你的电脑上登录，是你本人就不用管。",
+            "update_time": "2026-09-28T04:47:11Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710112",
+            "state": "complete",
+            "receive_time": "2026-09-28T04:33:00Z",
+            "subject": "信用卡账单",
+            "brief": "本期 612 元，十月 6 日前还。",
+            "update_time": "2026-09-28T04:33:24Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710113",
+            "state": "complete",
+            "receive_time": "2026-09-28T04:19:00Z",
+            "subject": "水费账单",
+            "brief": "水费 48 元，周四前交。",
+            "update_time": "2026-09-28T04:19:17Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710114",
+            "state": "complete",
+            "receive_time": "2026-09-28T03:57:00Z",
+            "subject": "家长会报名",
+            "brief": "下周二晚上七点，周日前在网页上报名。",
+            "update_time": "2026-09-28T03:57:23Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710115",
+            "state": "complete",
+            "receive_time": "2026-09-28T03:26:00Z",
+            "subject": "航班改到 18:20",
+            "brief": "周五的航班推迟 40 分钟，登机口不变，不用改签。",
+            "update_time": "2026-09-28T03:26:16Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710116",
+            "state": "complete",
+            "receive_time": "2026-09-28T03:12:00Z",
+            "subject": "每周通讯",
+            "brief": "这一期讲城市里的老树，没有要做的事。",
+            "update_time": "2026-09-28T03:12:10Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710117",
+            "state": "complete",
+            "receive_time": "2026-09-28T02:06:00Z",
+            "subject": "订单已发出",
+            "brief": "两件东西周三送到，放在前台。",
+            "update_time": "2026-09-28T02:06:09Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710118",
+            "state": "complete",
+            "receive_time": "2026-09-28T01:00:00Z",
+            "subject": "网费账单",
+            "brief": "网费 79 元，下周一自动扣款。",
+            "update_time": "2026-09-28T01:00:13Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710119",
+            "state": "complete",
+            "receive_time": "2026-09-28T00:46:00Z",
+            "subject": "体检预约提醒",
+            "brief": "周六上午九点，前一晚十点后不要吃东西。",
+            "update_time": "2026-09-28T00:46:37Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710120",
+            "state": "complete",
+            "receive_time": "2026-09-28T00:15:00Z",
+            "subject": "主分支构建通过",
+            "brief": "没有要做的事。",
+            "update_time": "2026-09-28T00:15:08Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710121",
+            "state": "complete",
+            "receive_time": "2026-09-27T23:53:00Z",
+            "subject": "续租确认",
+            "brief": "房东同意续一年，租金不变，月底前签字。",
+            "update_time": "2026-09-27T23:53:08Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710122",
+            "state": "complete",
+            "receive_time": "2026-09-27T23:39:00Z",
+            "subject": "图书到期提醒",
+            "brief": "两本书周五到期，可以在网上续借一次。",
+            "update_time": "2026-09-27T23:39:16Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710123",
+            "state": "complete",
+            "receive_time": "2026-09-27T23:33:00Z",
+            "subject": "会议纪要：第三次",
+            "brief": "定了十月中旬交初稿，你负责第二部分。",
+            "update_time": "2026-09-27T23:33:26Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710124",
+            "state": "complete",
+            "receive_time": "2026-09-27T23:11:00Z",
+            "subject": "新的登录提醒",
+            "brief": "今天早上在你的电脑上登录，是你本人就不用管。",
+            "update_time": "2026-09-27T23:11:33Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710125",
+            "state": "complete",
+            "receive_time": "2026-09-27T23:05:00Z",
+            "subject": "信用卡账单",
+            "brief": "本期 612 元，十月 6 日前还。",
+            "update_time": "2026-09-27T23:05:14Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710126",
+            "state": "complete",
+            "receive_time": "2026-09-27T22:43:00Z",
+            "subject": "水费账单",
+            "brief": "水费 48 元，周四前交。",
+            "update_time": "2026-09-27T22:43:40Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710127",
+            "state": "complete",
+            "receive_time": "2026-09-27T22:12:00Z",
+            "subject": "家长会报名",
+            "brief": "下周二晚上七点，周日前在网页上报名。",
+            "update_time": "2026-09-27T22:12:12Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710128",
+            "state": "complete",
+            "receive_time": "2026-09-27T21:25:00Z",
+            "subject": "航班改到 18:20",
+            "brief": "周五的航班推迟 40 分钟，登机口不变，不用改签。",
+            "update_time": "2026-09-27T21:25:16Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710129",
+            "state": "complete",
+            "receive_time": "2026-09-27T21:03:00Z",
+            "subject": "每周通讯",
+            "brief": "这一期讲城市里的老树，没有要做的事。",
+            "update_time": "2026-09-27T21:03:27Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710130",
+            "state": "complete",
+            "receive_time": "2026-09-27T20:16:00Z",
+            "subject": "订单已发出",
+            "brief": "两件东西周三送到，放在前台。",
+            "update_time": "2026-09-27T20:16:14Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710131",
+            "state": "complete",
+            "receive_time": "2026-09-27T20:10:00Z",
+            "subject": "网费账单",
+            "brief": "网费 79 元，下周一自动扣款。",
+            "update_time": "2026-09-27T20:10:33Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710132",
+            "state": "complete",
+            "receive_time": "2026-09-27T19:48:00Z",
+            "subject": "体检预约提醒",
+            "brief": "周六上午九点，前一晚十点后不要吃东西。",
+            "update_time": "2026-09-27T19:48:36Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710133",
+            "state": "complete",
+            "receive_time": "2026-09-27T19:42:00Z",
+            "subject": "主分支构建通过",
+            "brief": "没有要做的事。",
+            "update_time": "2026-09-27T19:42:24Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710134",
+            "state": "complete",
+            "receive_time": "2026-09-27T19:20:00Z",
+            "subject": "续租确认",
+            "brief": "房东同意续一年，租金不变，月底前签字。",
+            "update_time": "2026-09-27T19:20:19Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710135",
+            "state": "complete",
+            "receive_time": "2026-09-27T18:58:00Z",
+            "subject": "图书到期提醒",
+            "brief": "两本书周五到期，可以在网上续借一次。",
+            "update_time": "2026-09-27T18:58:23Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710136",
+            "state": "complete",
+            "receive_time": "2026-09-27T18:11:00Z",
+            "subject": "会议纪要：第三次",
+            "brief": "定了十月中旬交初稿，你负责第二部分。",
+            "update_time": "2026-09-27T18:11:06Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710137",
+            "state": "complete",
+            "receive_time": "2026-09-27T17:57:00Z",
+            "subject": "新的登录提醒",
+            "brief": "今天早上在你的电脑上登录，是你本人就不用管。",
+            "update_time": "2026-09-27T17:57:13Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710138",
+            "state": "complete",
+            "receive_time": "2026-09-27T17:43:00Z",
+            "subject": "信用卡账单",
+            "brief": "本期 612 元，十月 6 日前还。",
+            "update_time": "2026-09-27T17:43:06Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710139",
+            "state": "complete",
+            "receive_time": "2026-09-27T17:21:00Z",
+            "subject": "水费账单",
+            "brief": "水费 48 元，周四前交。",
+            "update_time": "2026-09-27T17:21:08Z"
+          }
+        ],
+        "next_page_token": "synthetic-page-2"
+      }
+    },
+    "GET /api/v1/mailEvents?page_size=100&filter=receive_time%20%3E%3D%20%222026-09-28T07%3A00%3A00.000Z%22%20AND%20receive_time%20%3C%20%222026-09-29T07%3A00%3A00.000Z%22": {
+      "status": 200,
+      "body": {
+        "mail_events": [
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710100",
+            "state": "complete",
+            "receive_time": "2026-09-28T11:52:00Z",
+            "subject": "水费账单",
+            "brief": "水费 48 元，周四前交。",
+            "update_time": "2026-09-28T11:52:27Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710101",
+            "state": "pending",
+            "receive_time": "2026-09-28T11:21:00Z",
+            "subject": "家长会报名",
+            "next_attempt_time": "2026-09-28T12:06:00Z",
+            "attempt_count": 2,
+            "error_code": "llm_quota",
+            "update_time": "2026-09-28T11:22:20Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710102",
+            "state": "complete",
+            "receive_time": "2026-09-28T10:15:00Z",
+            "subject": "航班改到 18:20",
+            "brief": "周五的航班推迟 40 分钟，登机口不变，不用改签。",
+            "update_time": "2026-09-28T10:15:20Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710103",
+            "state": "complete",
+            "receive_time": "2026-09-28T09:44:00Z",
+            "subject": "每周通讯",
+            "brief": "这一期讲城市里的老树，没有要做的事。",
+            "update_time": "2026-09-28T09:44:15Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001",
+            "state": "failed_summary",
+            "receive_time": "2026-09-28T08:57:00Z",
+            "subject": "Quarterly tax reminder",
+            "error_code": "summary_failed",
+            "attempt_count": 12,
+            "attention": true,
+            "update_time": "2026-09-28T09:09:40Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710105",
+            "state": "complete",
+            "receive_time": "2026-09-28T08:10:00Z",
+            "subject": "网费账单",
+            "brief": "网费 79 元，下周一自动扣款。",
+            "update_time": "2026-09-28T08:10:06Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710106",
+            "state": "complete",
+            "receive_time": "2026-09-28T07:23:00Z",
+            "subject": "体检预约提醒",
+            "brief": "周六上午九点，前一晚十点后不要吃东西。",
+            "update_time": "2026-09-28T07:23:06Z"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710107",
+            "state": "ignored",
+            "receive_time": "2026-09-28T07:17:00Z",
+            "subject": "检查用的合成信",
+            "update_time": "2026-09-28T07:17:08Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/mailEvents?page_size=100&filter=attention%20%3D%20true": {
+      "status": 200,
+      "body": {
+        "mail_events": [
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72000a",
+            "state": "failed_summary",
+            "error_code": "llm_request_rejected",
+            "attempt_count": 12,
+            "receive_time": "2026-09-09T17:20:00Z",
+            "update_time": "2026-09-10T03:02:10Z",
+            "attention": true,
+            "subject": "合同附件"
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001",
+            "state": "failed_summary",
+            "receive_time": "2026-09-28T08:57:00Z",
+            "subject": "Quarterly tax reminder",
+            "error_code": "summary_failed",
+            "attempt_count": 12,
+            "attention": true,
+            "update_time": "2026-09-28T09:09:40Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710102": {
+      "status": 200,
+      "body": {
+        "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710102",
+        "state": "complete",
+        "receive_time": "2026-09-28T10:15:00Z",
+        "subject": "航班改到 18:20",
+        "brief": "周五的航班推迟 40 分钟，登机口不变，不用改签。",
+        "update_time": "2026-09-28T10:15:20Z",
+        "version": 3,
+        "etag": "3",
+        "sender": "航空公司 <notice@example.com>",
+        "summary": "周五飞回来的航班推迟了 40 分钟，改到 18:20 起飞。登机口和座位都不变，不需要改签；想改到更早的一班，周四中午前可以在网页上免费改。",
+        "summary_model": "gemini-3.8-flash",
+        "transitions": [
+          {
+            "transition_time": "2026-09-28T10:15:00Z",
+            "state": "pending",
+            "actor": "worker"
+          },
+          {
+            "transition_time": "2026-09-28T10:15:03Z",
+            "prior_state": "pending",
+            "state": "summarizing",
+            "actor": "worker"
+          },
+          {
+            "transition_time": "2026-09-28T10:15:20Z",
+            "prior_state": "summarizing",
+            "state": "complete",
+            "actor": "worker"
           }
         ]
       }

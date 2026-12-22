@@ -31,13 +31,13 @@ import type {
   UsageSummary,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 
-export type TimeRange = 1 | 7 | 30 | 90;
-export interface RequestFilters {
-  days: TimeRange;
+/** Which requests to list: started in this time, and of one caller, model or state unless left empty. */
+export interface RequestQuery {
+  from: number;
+  to: number;
   app: string;
   model: string;
   state: string;
-  toTime: string;
 }
 /** One opened chart: a range of at most 31 days, of one caller or model unless left out. */
 export interface DetailQuery {
@@ -48,9 +48,10 @@ export interface DetailQuery {
 }
 export interface RouterApi {
   listModels: () => Promise<readonly Model[]>;
-  listRequests: (filters: RequestFilters, pageToken?: string) => Promise<ListRequestsResponse>;
+  listRequests: (query: RequestQuery, pageToken?: string) => Promise<ListRequestsResponse>;
   getRequest: (name: string) => Promise<RequestRecord>;
-  getUsage: (days: number) => Promise<UsageSummary>;
+  /** The daily buckets follow the days of `timeZone`, UTC when left out. */
+  getUsage: (days: number, timeZone?: string) => Promise<UsageSummary>;
   getUsageDetail: (query: DetailQuery) => Promise<UsageDetail>;
   generate: (request: GenerateRequest) => Promise<Generation>;
 }
@@ -113,23 +114,22 @@ async function request<T>(operation: () => Promise<T>): Promise<T> {
 
 export const api: RouterApi = {
   listModels: () => request(async () => toWire(ListModelsResponseSchema, await model.listModels({})).models ?? []),
-  listRequests: (filters, pageToken = '') =>
+  listRequests: ({ from, to, app, model: modelName, state }, pageToken = '') =>
     request(async () => {
-      const toTime = new Date(filters.toTime);
-      const fromTime = new Date(toTime.getTime() - filters.days * 86_400_000);
       const query = fromWire(ListRequestsRequestSchema, {
-        page_size: 25,
+        page_size: 30,
         ...(pageToken ? { page_token: pageToken } : {}),
-        ...(filters.app ? { app: filters.app } : {}),
-        ...(filters.model ? { model: filters.model } : {}),
-        ...(filters.state ? { state: filters.state } : {}),
-        from_time: fromTime.toISOString(),
-        to_time: toTime.toISOString(),
+        ...(app ? { app } : {}),
+        ...(modelName ? { model: modelName } : {}),
+        ...(state ? { state } : {}),
+        from_time: new Date(from).toISOString(),
+        to_time: new Date(to).toISOString(),
       }).message;
       return toWire(ListRequestsResponseSchema, await owner.listRequests(query));
     }),
   getRequest: (name) => request(async () => toWire(RequestRecordSchema, await owner.getRequest({ name }))),
-  getUsage: (days) => request(async () => toWire(UsageSummarySchema, await owner.getUsage({ days }))),
+  getUsage: (days, timeZone = '') =>
+    request(async () => toWire(UsageSummarySchema, await owner.getUsage({ days, timeZone }))),
   getUsageDetail: ({ from, to, app = '', model: modelName = '' }) =>
     request(async () => {
       const query = fromWire(GetUsageDetailRequestSchema, {

@@ -21,6 +21,8 @@ import {
   RecomputeReportRequestSchema,
   RecomputeReportResponseSchema,
   ReconcileMailEventRequestSchema,
+  SummarizeMailEventsRequestSchema,
+  SummarizeMailEventsResponseSchema,
   UpdateModelSettingsRequestSchema,
   type GetLatestReportsRequest,
   type GetLegacyTextRequest,
@@ -30,8 +32,10 @@ import {
   type ListMetricDaysRequest,
   type RecomputeReportRequest,
   type ReconcileMailEventRequest,
+  type SummarizeMailEventsRequest,
   type UpdateModelSettingsRequest,
 } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
+import { TimeZoneError } from '@ziyixi/proto/time-zone';
 import { WireJsonError } from '@ziyixi/proto/wire-json';
 import { ApiError } from '../core/api-errors.ts';
 import * as ui from '../core/owner-ui.ts';
@@ -108,10 +112,8 @@ async function handleListMailEvents(call: UiCall): Promise<UiResult> {
   const request = call.request as ListMailEventsRequest;
   const size = ui.pageSize(request.pageSize, EVENTS_DEFAULT, EVENTS_MAX);
   ui.checkListView(request.view);
-  const [state, attention] = ui.eventFilter(request.filter);
   const [items, following] = await api.eventPage(call.env, {
-    attention,
-    state,
+    ...ui.eventFilter(request.filter),
     after: ui.eventCursor(call.cursor),
     limit: size,
   });
@@ -122,6 +124,17 @@ async function handleListMailEvents(call: UiCall): Promise<UiResult> {
     }),
     nextCursor: ui.cursorText(cursor),
   };
+}
+
+async function handleSummarizeMailEvents(call: UiCall): Promise<UiResult> {
+  const request = call.request as SummarizeMailEventsRequest;
+  try {
+    const { start, days } = await api.eventDays(call.env, request.timeZone || 'UTC');
+    return { message: ui.mailEventDays(start, days) };
+  } catch (error) {
+    if (error instanceof TimeZoneError) throw new UiError(Reason.BAD_REQUEST);
+    throw error;
+  }
 }
 
 async function handleGetMailEvent(call: UiCall): Promise<UiResult> {
@@ -265,6 +278,12 @@ const METHODS: Readonly<Record<string, UiMethodEntry>> = {
     output: ListMailEventsResponseSchema,
     writes: false,
     run: handleListMailEvents,
+  },
+  SummarizeMailEvents: {
+    input: SummarizeMailEventsRequestSchema,
+    output: SummarizeMailEventsResponseSchema,
+    writes: false,
+    run: handleSummarizeMailEvents,
   },
   GetMailEvent: {
     input: GetMailEventRequestSchema,

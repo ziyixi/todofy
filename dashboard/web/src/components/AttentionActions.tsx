@@ -72,28 +72,6 @@ export function useAttentionFor(source: string, code: string, target?: Partial<T
   return attentionFor(useContext(AttentionContext), source, code, target);
 }
 
-/**
- * Whether an entry's warning tile shows as dismissed: every actionable signal of `source` has a dismissed reminder
- * and none of its reminders is open. Only a warning; a critical or unknown tile always shows as it is.
- */
-export function useSignalsDismissed(
-  source: string,
-  signals: readonly { code: string; severity: string }[],
-  level: string | undefined,
-): boolean {
-  const attention = useContext(AttentionContext);
-  if (level !== 'warning') return false;
-  const actionable = signals.filter((signal) => signal.severity !== 'info');
-  const pending = attention?.items.some((item) => item.source === source || item.target.entry === source);
-  return (
-    !pending &&
-    actionable.length > 0 &&
-    actionable.every(
-      (signal) => attentionFor(attention, source, signal.code, { entry: source })?.dismissed_at !== undefined,
-    )
-  );
-}
-
 /** Some reminder at `target` was dismissed, and no open one is at `target`, from the same source or for the same entry. */
 export function targetDismissed(attention: Attention | undefined, target: Partial<Target>): boolean {
   const dismissed = attention?.dismissed_items?.filter((item) => matchesTarget(item, target)) ?? [];
@@ -155,28 +133,16 @@ function Controls({ item }: { item: AttentionItem & { name: string; etag: string
   );
 }
 
-/**
- * A reminder's explanation and next step (when its code has its own), and its close or restore control. `compact` (the
- * strip outside 事项) folds the explanation under 说明 so the strip stays one line an item.
- */
-export function AttentionActions({ item, compact = false }: { item: AttentionItem; compact?: boolean }) {
+/** A reminder's explanation and next step (when its code has its own), and its close or restore control. */
+export function AttentionActions({ item }: { item: AttentionItem }) {
   const guidance = alertGuidance(item.code, item.source);
-  const text =
-    guidance === null ? null : (
-      <>
-        <p className="small">{guidance.explanation}</p>
-        <p className="small muted">下一步：{guidance.next}</p>
-      </>
-    );
   return (
     <div className={`attention-help${item.dismissed_at ? ' attention-help-dismissed' : ''}`}>
-      {text !== null && compact ? (
-        <details className="attention-more">
-          <summary>说明</summary>
-          {text}
-        </details>
-      ) : (
-        text
+      {guidance === null ? null : (
+        <>
+          <p className="small">{guidance.explanation}</p>
+          <p className="small muted">下一步：{guidance.next}</p>
+        </>
       )}
       {item.name && item.etag ? (
         <Controls key={item.etag} item={{ ...item, name: item.name, etag: item.etag }} />

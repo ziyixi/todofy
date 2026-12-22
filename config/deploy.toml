@@ -26,3 +26,8 @@ why = "The issue of December 22 is written and sent by the running version; the 
 unit = "codex-gateway"
 until = "2026-12-22T17:00:00Z"
 why = "The issue of December 22 is written through the running gateway"
+
+[[hold]]
+unit = "newsletter-console"
+until = "2026-12-22T17:00:00Z"
+why = "Its new pages read what the held Newsletter engine answers, so both move together"

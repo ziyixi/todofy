@@ -19,9 +19,10 @@ option java_multiple_files = true;
 option java_outer_classname = "RunProto";
 option java_package = "science.ziyixi.newsletter.ui.v1";
 
-// One run. ListRuns and the overview answer every field but `nodes`, `stories`, `dependencies`, `funnel`,
-// `headlines`, `consensus_leads`, `reference` and `must_know_candidates`, which GetRun adds.
-// SummarizeRecentDays adds `nodes`, `stories` without their reasons, and `funnel`.
+// One run. GetRun answers every field. The overview answers every field but `nodes`, `stories`, `dependencies`,
+// `funnel`, `headlines`, `consensus_leads`, `reference` and `must_know_candidates`; SummarizeRecentDays adds `nodes`,
+// `stories` without their reasons, and `funnel`. ListRuns answers the list view: `name`, `issue_date`, `trigger`,
+// `state`, `stop_reason`, the times, `edition`, `delivery_state`, `failure` and `usage`.
 message Run {
   option (google.api.resource) = {
     type: "news.ziyixi.science/Run"
@@ -505,6 +506,9 @@ message ReferenceEvent {
 message Dependency {
   // The interface.
   enum Kind {
+    reserved 5;
+    reserved "KIND_NOTION_BACKUP";
+
     // Never written.
     KIND_UNSPECIFIED = 0;
     // The feed sources' HTTP endpoints.
@@ -515,8 +519,8 @@ message Dependency {
     KIND_TODOFY = 3;
     // The mail provider.
     KIND_MAIL = 4;
-    // The Notion backup: an asynchronous copy, written after the record; nothing in it is copied back.
-    KIND_NOTION_BACKUP = 5;
+    // The archive in the owner's notes: a copy written after the record; nothing in it is copied back.
+    KIND_NOTES_ARCHIVE = 6;
   }
 
   // How it went.

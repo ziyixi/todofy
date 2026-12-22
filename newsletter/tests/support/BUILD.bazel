@@ -43,6 +43,7 @@ py_library(
         "//newsletter/src/newsletter:content_config",
         "//newsletter/src/newsletter:contracts",
         "//newsletter/src/newsletter:drain",
+        "//newsletter/src/newsletter:notes_archive",
         "//newsletter/src/newsletter:notion_journal",
         "//newsletter/src/newsletter:package",
         "//newsletter/src/newsletter:settings",

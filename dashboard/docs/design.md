@@ -434,17 +434,19 @@ Personal Cloud tokens in [`packages/ui-tokens`](../../packages/ui-tokens/README.
 ink `#1d2126`, muted text `#5a5f66` and accent `#2b5c8a`), light whatever the system is set to.
 `styles/tokens.test.ts` measures 4.5:1 for every word colour on the grounds it is written on and 3:1 for every status shape and entry icon. The base components are
 `styles/base.css`, with their React wrappers in `components/ui.tsx` and `components/status.tsx`: card, status mark
-(shape plus word, never colour alone), number, table (label and value rows on a phone, never a sideways scroll),
-button, tabs, list, notice, section and layout (two columns from 960 px, one on a phone in the same order), and the
-dialog and form field. 事项, 应用 and 备份 use only these. 总览, 请求追踪, 定时任务, 约定, 用量 and 发布 are drawn with the shared charts
+(shape plus word, never colour alone), table (label and value rows on a phone, never a sideways scroll),
+button, filters, list, notice, section and layout (two columns from 960 px, one on a phone in the same order), and the
+dialog and form field. They make the parts under 明细 and one item's page. Every page's first screen is drawn with the shared charts
 ([`packages/ui-charts`](../../packages/ui-charts/README.md)): facts, steps, a board of panels and figures, each chart with
-a readout on hover and a window on click. Their few rules and the older pages' (the strip, 流程, 用量's tables, 金丝雀)
+a readout on hover and a window on click; many records are dense lines under their day (`Records`), and the way between
+the apps is a list beside the page (`Rail`), never tiles. Their few rules and the older parts' (the reminders, 用量's tables, 金丝雀)
 are in `styles/app.css`. External fonts, gradients and status-only colour meanings are avoided. Text is never scaled with a chart: a chart is laid out for its
 width, and its labels stay at the page's size. A key or code without a Chinese name is never shown inline, only under a
 folded 原始计数. `styles/layout.test.ts` pins these rules.
 
-**No list of trouble above the charts.** 总览, 请求追踪, 定时任务, 约定, 用量 and 发布 show trouble as the colour and the shape of the part it is in
-and carry no strip; 事项, 应用, 流程 and 备份 keep it. What waits for the owner is a task in Tasks and an item on 事项.
+**No list of trouble above the charts.** Every page shows trouble as the colour and the shape of the part it is in.
+Home's own reminders, with their explanation and controls, are one part of 事项 (明细 › 提醒), and each stands with the app's
+signal it is about. What waits for the owner is a task in Tasks and an item on 事项.
 
 | Observation | Level rule |
 | --- | --- |
@@ -634,8 +636,8 @@ away by itself, and the brief listed it in full while it was present), an item t
 for the round, an owner's question has no condition and never closes this way, and nothing closes without a valid
 policy. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
 `conditionRecovered`) while Home has a valid policy (`awaitsClose`) asks nothing of the owner, even in `needs_owner`:
-事项 lists it after the others, quietly, the strip's count does not include it (§19), and the brief
-neither lists it nor speaks for it. Without a valid policy such an item stays among those waiting on Home's pages, as
+事项 lists it under its day, not among those that wait, the strip's count does not include it (§19), and the brief
+neither lists it nor speaks for it. Without a valid policy such an item counts as waiting on Home's pages, as
 nothing closes it then, but the brief does not list it either: the assistant asks nothing about a problem that went
 away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent, also when their
 facts were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy or when the
@@ -1221,62 +1223,69 @@ ceremonies through the real Worker with a synthetic P-256 authenticator made in 
 
 ## 19. Home's pages
 
-事项, 应用 and 备份 are the owner's view of the incident inbox, the apps and their backups, and Home's one way to do
+事项, 应用, 流程 and 备份 are the owner's view of the incident inbox, the apps, the flows and the backups, and Home's one way to do
 what only Home takes (`worker/src/ops-home.ts`, `web/src/views/`). They read the inbox and an app's record through their
 own owner API methods, never a cached view, and write only through the guardrails (§14) as the connection `home`, or
 through the owner methods Home already had (the guard, the canary, the website sync): the owner behind Access, each
 mutation checked for Origin and CSRF (§6) and carrying its request id, counted towards none of the owner's caps.
 
-- **事项**, its head: a line on the agent's health (the assistant's last read of the brief, the last round, the agent
-  mode, the policy when it is not approved) and, only while there are any, one line of the changes in effect: an
-  operation's, each with its end or 「直到你恢复」 and an undo where Home can run one (a shed so far, with a passkey proof for
-  that change: purpose `undo`), and a switch that the assistant or Home's own triggers lowered, until the owner raises
-  it (as the assistant's brief lists it); and one line of what the owner's passkeys did lately (§18), linked to the
-  passkeys. Then, in two columns on a wide screen and one on a phone and only while something waits, 「需要你处理」: the
-  guardrails' open incidents, then the items that need the owner, critical first and the longest waiting next, each a
-  card with one line of reason (the plan's conclusion, else the signal's name), its recommendation and one primary
-  action. After them, under 条件已恢复, the items that need the owner but only wait for Home to close them (§11,
-  `awaitsClose`: the condition recovered, a security item's too, while Home has a valid policy): a quiet card each (a
-  neutral 已恢复 mark, no severity, no action, the decisions on its page) saying 「Home 会自动关闭」. Without a valid policy a
-  recovered item keeps its card among the others, noted 「条件已恢复；Home 读不到运维策略，暂不自动关闭。」 GetOpsInbox lists those
-  that await their close last (each group critical first), so the page reads what its 20 left out as awaiting their
-  close once the list holds one, and as waiting otherwise; with nothing else waiting the section says so and points to
-  them. On the right the two switches and the agent's latest writes on items (each with its day when not today).
-- **The strip** ([design-v2 §1](design-v2.md)) still answers without the inbox (§11). While the inbox has something for
-  the owner, the page's quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
-  critical item among them) and links to 事项; beside reminders the strip names the same count.
+- **事项** (`#/items`), its first screen: the agent's health as facts (the assistant's last read of the brief, the last
+  round, the agent mode, the policy when it is not approved) and, only while there are any, the guardrails' open
+  incidents with their clearing; the way an item takes, as steps with how many stand at each (`#/items/state/<state>` lists
+  one step's; what is shelved or harmless is not on the way and has its filter beside the list only while there is any); and
+  the items of two weeks on one time axis, a lane an app by group, a band from an item's opening to its end or to now,
+  the agent's writes as dots on a lane of their own. A band or a dot leads to the item.
+- **事项**, its list: dense lines, the open ones or one state's, every app's or one group's (`#/items/group/<domain>`,
+  with or without a state after it; the account's and Home's own items are the platform's), 50 a page by number. Those that
+  wait for the owner come first under 等你决定, then the others under the day they opened. An item whose condition recovered
+  is not among those that wait (§11, `awaitsClose`: Home closes it) and says 条件已恢复. Each line is a link to the item in
+  full at `#/items/M-17`: its evidence (codes, metrics, times and ids as Home observed them, by their names), the plan
+  (conclusion, root cause, consequence, marked once as the agent's, and each option with its operation or the files a
+  code change may touch), its newest runs with their verification, its newest audit rows, and the decisions open now.
+- **事项**, 明细, one part at a time: 开关 (the two switches, and above them the changes in effect: an operation's, each with
+  its end or 「直到你恢复」 and an undo where Home can run one, a shed so far, with a passkey proof for that change, purpose
+  `undo`; and a switch that the assistant or Home's own triggers lowered, until the owner raises it, as the assistant's
+  brief lists it); what the agent did lately, by day; 提醒, Home's own reminders; and what the owner's passkeys did lately
+  (§18), only while there is any, linked to the passkeys.
+- **提醒** (the strip) still answers without the inbox (§11) and is the part shown first while a reminder is open. While the inbox
+  has something for the owner, its quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
+  critical item among them) and links to those items; beside reminders it names the same count, which the 事项 tab's badge shows too.
   The count is the incidents and the items that need the owner, less those that only wait for Home to close them,
-  which neither count nor make it critical. A code with guidance of its own (`lib/alert-guidance.ts`) is explained
-  on 事项 and folded under 说明 on the other tabs; a code without any gets no sentence.
-- **事项**, its list: the items as cards, the open ones or one state's (`#/items/state/<state>`; the filters offer the states
-  that have items, each with its count: a list, not an alarm), and every app's or one group's (`#/items/group/<domain>`,
-  with or without a state after it; the account's and Home's own items are the platform's), each card with its group's name, 50 a page by number, an open item whose condition
-  recovered marked 条件已恢复 on its card; one item in full at `#/items/M-17`: its evidence (codes, metrics, times and
-  ids as Home observed them, by their names), the plan (conclusion, root cause, consequence, marked once as the
-  agent's, and each option with its operation or the files a code change may touch), its newest runs with their
-  verification, its newest audit rows, and the decisions open now.
-- **应用** (`#/apps`): every entry with a page as a card with one status mark and its number (its reason first when it is
-  not ok; 未知 when the home view cannot be read), by the owner's group (an entry's `domain`), how the group's apps stand
-  beside its name (Home itself the last of 平台; the platform's declared unmonitored entries have no card). A card with its own address opens the app itself, with a 详情 link in its corner to its
-  page here; a background service's card opens its page. **An app's page** (`#/apps/<entry>`; reminders and items link here, and a reminder
-  about Home itself, an `ops` target without an entry, opens Home's page): its status, the entry's level as its card
-  says it with its reason (an ops-v1 app's own word on its health beside it where that differs; Home's own judged from
-  its last tick, as the Worker judges it), and the first three of its numbers (its own number, today's requests, its
-  open items, its last backup unless its status shows it reports none, its signals); then 信号 (its signals with their
-  reminders and metrics, its modes and every counter, each by its Chinese name; first the entry's own reason when its signals do not show it, a probe's
-  failure or a Worker's error rate; on Home's own page its own conditions, the strip's items of the source
-  `dashboard`), 操作 (the catalog's operations its app.toml declares, each with its tier, how a run is undone, its daily
+  which neither count nor make it critical. A code with guidance of its own (`lib/alert-guidance.ts`) is explained;
+  a code without any gets no sentence.
+- **应用** (`#/apps`): every entry with a page on one time axis over two weeks, by the owner's group (an entry's `domain`;
+  Home itself among 平台): how it stood (§21, §22), its releases as dots (§4.4; one that took more than one try stands out) and
+  today's requests. A name opens the app's page, a mark the day it is on, in the window 总览 opens. Beside it who had the most
+  requests today, who was not well for the longest and who was released most.
+- **An app's page** (`#/apps/<entry>`; reminders and items link here, and a reminder about Home itself, an `ops` target
+  without an entry, opens Home's page) stands beside the list of every app by group with how each stands (`AppRail`; on
+  a phone it is folded above the page). Its head: its name, the entry's level with its reason (an ops-v1 app's own word on its health
+  beside it where that differs; Home's own judged from its last tick, as the Worker judges it) and the ways to the app
+  itself. Then its facts (its own number, today's requests, its open items, its signals), its two weeks on one axis (what it
+  handled each whole day where the map counts it, how it stood, its releases, items, operations and backups), and three
+  cards: its last backup with its copy and verification, today's errors, its last release.
+- **An app's 明细**, one part at a time, 信号 first while something is wrong: 操作 (the catalog's operations its app.toml
+  declares, each with its tier, how a run is undone, its daily
   limit, and its description and latest runs with who asked folded under 说明, and the owner's path where Home has one: the guard's shed, the canary and the
   website sync, the first two also when the record cannot be read; every other operation runs through an item's fix
-  plan), 备份, 用量 (today's requests, errors and CPU of its Workers, and its storage resources) and 历史事项 (its items
-  in any state, newest first, as 事项's cards), and what the registry says about it (with Access and the flows it takes
-  part in). Home's own page adds the passkeys, the 网站同步 page the website sync.
-- **备份** (`#/backups`): every app's backup as it reports it, its last complete backup and its backup signals (ops-v1),
-  and Home's own (GetBackupStatus), in 应用's order; the apps that report none, and those whose status Home does not
-  read (未接入监控, or probed or linked only), are named once with why. Each card adds its second copy and newest
-  verification as GetBackupOverview answers them ([backup](backup.md#the-backup-overview); 已校验，未演练 when a
-  verification passed: the backup was read back, no restore was drilled), and nothing for what is not reported; an
-  app's page shows the same under 备份.
+  plan); 信号 (its signals with their
+  reminders and metrics, its modes and every counter, each by its Chinese name; first the entry's own reason when its signals do not show it, a probe's
+  failure or a Worker's error rate; on Home's own page its own conditions, the strip's items of the source
+  `dashboard`); 用量 (today's requests, errors and CPU of its Workers, and its storage resources); 历史事项 (its items
+  in any state, newest first, as 事项's lines); 备份; and what the registry says about it (with Access and the flows it takes
+  part in). Home's own page adds the passkeys and the VPS signing key, the 网站同步 page the website sync.
+- **流程** (`#/flows`): every flow on one map, by group, a line a flow and a card a stage with its own fact and how it
+  stands (部分接入 only in place of 正常, when Home sees fewer than half of its stages); beside it how long ago each flow
+  last went through, how long the canary took and which stages were busiest today. A stage or a flow opens one window
+  (`#/flows/<flow>/<stage>`): the flow's stages as steps, the canary's last ways where it has them, and the chosen stage's
+  signals, numbers, hours and links.
+- **备份** (`#/backups`): every app's backup as it reports it on one time axis, in 应用's order: a band from its last
+  complete backup to now, coloured by its backup signals (ops-v1; Home's own from GetBackupStatus), its second copy and
+  newest verification as dots, as GetBackupOverview answers them ([backup](backup.md#the-backup-overview)), and nothing for
+  what is not reported. The apps that report none, and those whose status Home does not read (未接入监控, or probed or linked
+  only), are named once with why. Three figures say how many have a backup of the last day, a second copy and one that was read back,
+  with the oldest of each. A row opens its window: the times in full and why one is missing (已校验，未演练 when a
+  verification passed: the backup was read back, no restore was drilled); an app's page shows the same under 备份.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (the assistant shows them in full, but decides none).

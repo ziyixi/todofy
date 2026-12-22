@@ -23,6 +23,7 @@ _SOURCES = [
     ":chart.ts",
     ":columns.ts",
     ":cursor.ts",
+    ":days.ts",
     ":flow.ts",
     ":flow-motion.ts",
     ":grid.ts",

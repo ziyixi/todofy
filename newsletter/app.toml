@@ -11,7 +11,7 @@ operations_test = "newsletter/tests/test_op_catalog_declared.py"
 id = "newsletter"
 # The engine; its owner pages are the Newsletter console's (newsletter-console/app.toml), which Home's row opens.
 name = "Newsletter 引擎"
-description = "每日中文简报引擎：采编与投递；Notion 为异步备份"
+description = "每日中文简报引擎：采编与投递；思源笔记里有存档"
 group = "services"
 icon = "newspaper"
 accent = "amber"

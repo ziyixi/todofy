@@ -33,7 +33,7 @@ export function PageHead({
   return (
     <div className="page-head">
       <div>
-        <div className="eyebrow">{eyebrow}</div>
+        {eyebrow !== undefined && <div className="eyebrow">{eyebrow}</div>}
         <h1>{title}</h1>
         {description && <p>{description}</p>}
       </div>
@@ -54,6 +54,9 @@ const deliveryLabels: Record<string, string> = {
   paused: '已暂停',
 };
 const parseLabels: Record<string, string> = { pending: '待解析', parsing: '解析中', ready: '可阅读', failed: '需处理' };
+
+/** The owner's word for a delivery state's wire name. */
+export const deliveryLabel = (state: string) => deliveryLabels[state] ?? '状态不明';
 
 /** A delivery or parse state by its wire name (`retry_wait`, `ready`; api/client.ts enumName). */
 export function Status({ state, kind = 'delivery' }: { state?: string | null; kind?: 'delivery' | 'parse' }) {

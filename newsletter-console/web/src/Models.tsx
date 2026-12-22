@@ -1,351 +1,160 @@
-import { useQuery } from '@tanstack/react-query';
-import type { ModelUsageDay, ModelUsageNode, UsageTotals } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
-import { read } from './api.ts';
-import { datesBetween, segmentRect, stackByModel, type Stacked } from './chart.ts';
-import { budgetSeconds, count, issueDate, microUsd, nodeNameById, purpose, wholeSeconds } from './format.ts';
-import { modelsHref, type UsageRange } from './route.ts';
+/**
+ * 模型: the tokens of every day by model, over the time that is read, and what each step of a run made of them. A step
+ * opens in one window; the address holds the time and the open step.
+ */
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { bars, columns, history, rangeOf, rangeSpan, type Span } from '@ziyixi/ui-charts';
+import { Board, Chart, Detail, Facts, Legend, Panel, RangeBar, Records } from '@ziyixi/ui-charts/react';
+import { useMemo } from 'react';
+import type { ModelUsageNode } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
+import type { SummarizeModelUsageResponse } from '@ziyixi/proto/newsletter/ui/v1/newsletter_ui_service_wire';
+import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
+import { read, recentDaysQuery } from './api.ts';
+import { budgetSeconds, count, nodeNameById, purpose, wholeSeconds } from './format.ts';
+import { goTo, modelsHref, openWindow, readTime, runHref, type ModelsPlace } from './route.ts';
+import { todayOf } from './runs.ts';
+import { datesOf, legendIn, RANGES, USUAL } from './times.ts';
+import { daysOf } from './today.ts';
+import {
+  limitBars,
+  spanText,
+  stepBars,
+  stepUsage,
+  tokensOf,
+  usageFacts,
+  usageHistory,
+  type StepUsage,
+} from './usage.ts';
+import { nodeDays } from './windows.ts';
 
-const RANGES: readonly UsageRange[] = [7, 30, 90];
-const NOT_RECORDED = '上线前未记录';
-/** The chart's drawing box; the SVG stretches it to the card's width, the labels around it are HTML. */
-const WIDTH = 720;
-const HEIGHT = 160;
+const purposeWords = (node: ModelUsageNode): string =>
+  node.max_seconds === undefined
+    ? '没有记用时'
+    : `一般 ${budgetSeconds(node.median_seconds ?? node.max_seconds)}，最慢 ${budgetSeconds(node.max_seconds)}`;
 
-/** 10/27 for the axis, where 10月27日 would not fit under a narrow bar. */
-const axisDate = (date: string): string => `${String(Number(date.slice(5, 7)))}/${String(Number(date.slice(8, 10)))}`;
-
-/** Which columns carry a date label: every one up to 10, else every week (30 days) or fortnight (90), and the last. */
-export function labelled(columns: number): (index: number) => boolean {
-  const step = columns <= 10 ? 1 : columns <= 31 ? 7 : 15;
-  return (index) => index === columns - 1 || (index % step === 0 && columns - 1 - index >= step / 2);
-}
-
-/** Whether the usage totals are whole, or a floor because some calls did not report their usage. */
-function usageNote(calls: number, complete: boolean | undefined): string {
-  if (calls === 0) return '没有调用';
-  return complete ? '每次调用都有完整用量' : '有调用的用量未完整记录，这是下限';
-}
-
-/** Whether every call has its start and end time. */
-function timedNote(calls: number, timed: number): string {
-  if (calls === 0) return '没有调用';
-  return timed < calls ? '更早的调用上线前未记录用时' : '每次调用都有开始与结束时间';
-}
-
-function Tiles({
-  totals,
-  days,
-  timed,
-}: {
-  totals: UsageTotals | undefined;
-  days: readonly ModelUsageDay[];
-  timed: number;
-}) {
-  const models = [...new Set(days.map((day) => day.model).filter((model): model is string => Boolean(model)))];
-  const cost = microUsd(totals?.estimated_cost_microusd);
-  const input = totals?.input_tokens ?? 0;
-  const cached = totals?.cached_input_tokens ?? 0;
-  const calls = totals?.call_count ?? 0;
+function StepWindow({ step, overview, onClose }: { step: StepUsage; overview: Overview; onClose: () => void }) {
+  const recent = useQuery(recentDaysQuery);
+  const drawing = useMemo(() => {
+    const days = daysOf(overview.days ?? [], recent.data?.runs ?? []);
+    const openRun = ({ id }: { id: string }) => {
+      const run = days.find((day) => day.date === id)?.status.run;
+      if (run) goTo(runHref(run));
+    };
+    return columns(nodeDays(days, step.id, openRun));
+  }, [overview.days, recent.data, step.id]);
+  const rows = step.purposes.map((node, index) => ({
+    id: String(index),
+    name: purpose(node.purpose) ?? '没有记用途',
+    text: purposeWords(node),
+    figures: [
+      `${count(node.usage?.call_count ?? 0)} 次`,
+      node.usage?.failed_count ? `${count(node.usage.failed_count)} 次` : '没有',
+      count(tokensOf(node.usage)),
+    ],
+  }));
   return (
-    <dl className="tiles" aria-label="用量">
-      <div>
-        <dt>调用</dt>
-        <dd className="value">
-          {count(calls)}
-          <span className="unit"> 次</span>
-        </dd>
-        <dd>
-          失败 {totals?.failed_count ?? 0} · 用量不完整 {totals?.partial_count ?? 0}
-        </dd>
-      </div>
-      <div>
-        <dt>输入 tokens</dt>
-        <dd className="value">{count(input)}</dd>
-        <dd>
-          缓存命中 {count(cached)}
-          {input > 0 ? `（${String(Math.round((cached / input) * 100))}%）` : ''}
-        </dd>
-      </div>
-      <div>
-        <dt>输出 tokens</dt>
-        <dd className="value">{count(totals?.output_tokens ?? 0)}</dd>
-        <dd>{usageNote(calls, totals?.complete)}</dd>
-      </div>
-      <div>
-        <dt>模型</dt>
-        <dd className="value">
-          {models.length}
-          <span className="unit"> 个</span>
-        </dd>
-        <dd className="models-list">{models.length ? models.join('、') : '没有调用'}</dd>
-      </div>
-      <div>
-        <dt>估算费用</dt>
-        <dd className="value">{cost ?? '未报告'}</dd>
-        <dd>Model Router 的估算；订阅额度不是账单</dd>
-      </div>
-      <div>
-        <dt>有用时记录</dt>
-        <dd className="value">
-          {count(timed)}
-          <span className="unit"> / {count(calls)} 次</span>
-        </dd>
-        <dd>{timedNote(calls, timed)}</dd>
-      </div>
-    </dl>
+    <Detail title={`${nodeNameById(step.id)}用的模型`} onClose={onClose}>
+      <p className="pc-detail-lead">
+        这段时间调用 {count(step.calls)} 次，{count(step.tokens)} tokens
+        {step.budget ? `，每次限 ${wholeSeconds(step.budget)}` : ''}。
+      </p>
+      <h3>最近 14 天，这一步每天用了多久</h3>
+      {recent.data === undefined ? (
+        <p className="muted">{recent.isError ? '暂时读不到。' : '正在读取…'}</p>
+      ) : (
+        <Chart drawing={drawing} />
+      )}
+      <h3>按用途</h3>
+      <Records label="按用途" figures={['调用', '失败', 'tokens']} groups={[{ title: '这段时间', rows }]} />
+    </Detail>
   );
 }
 
-function Bars({ stacked }: { stacked: Stacked }) {
-  const { columns, models, top, ticks } = stacked;
-  const series = (model: string): number => models.indexOf(model);
-  const shows = labelled(columns.length);
+interface TimeProps {
+  readonly usage: SummarizeModelUsageResponse;
+  readonly range: string;
+  readonly now: number;
+  readonly today: string;
+}
+
+function TimePanel({ usage, range, now, today }: TimeProps) {
+  const { days } = usage;
+  const options = useMemo(() => usageHistory(days ?? [], today), [days, today]);
+  const drawing = useMemo(
+    () =>
+      history({
+        ...options,
+        height: 210,
+        window: rangeSpan(range, now),
+        onWindow: (next: Span) => readTime(modelsHref({ time: rangeOf(next) })),
+      }),
+    [options, range, now],
+  );
+  return (
+    <Panel
+      title="每天用了多少 tokens"
+      note="读入加写出，按型号；点一根柱子只看那一天"
+      aside={<Legend items={legendIn(options, rangeSpan(range, now))} />}
+    >
+      <div className="page-range">
+        <RangeBar range={range} now={now} ready={RANGES} onRange={(time) => readTime(modelsHref({ time }))} />
+      </div>
+      <Chart drawing={drawing} />
+    </Panel>
+  );
+}
+
+function StepPanels({ steps, open }: { steps: readonly StepUsage[]; open: (id: string) => void }) {
+  const used = useMemo(() => bars(stepBars(steps, open)), [steps, open]);
+  const limits = useMemo(() => limitBars(steps, open), [steps, open]);
+  const slow = useMemo(() => bars(limits), [limits]);
   return (
     <>
-      <ul className="legend" aria-label="模型">
-        {models.map((model) => (
-          <li key={model}>
-            <span className={`swatch series-${String(series(model))}`} aria-hidden="true" />
-            {model}
-          </li>
-        ))}
-      </ul>
-      <div className="bars">
-        <div className="bars-scale" aria-hidden="true">
-          {ticks.map((tick) => (
-            <span key={tick} style={{ bottom: `${String((tick / top) * 100)}%` }}>
-              {tick === 0 ? '0' : count(tick)}
-            </span>
-          ))}
-        </div>
-        <svg
-          className="bars-plot"
-          viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`}
-          preserveAspectRatio="none"
-          role="img"
-          aria-label={`每日 tokens（输入加输出），按模型堆叠，共 ${String(columns.length)} 天；数值见下方表格`}
-        >
-          {ticks.map((tick) => {
-            const y = HEIGHT - (tick / top) * HEIGHT;
-            return (
-              <line
-                key={tick}
-                className="bars-grid"
-                x1={0}
-                x2={WIDTH}
-                y1={y}
-                y2={y}
-                vectorEffect="non-scaling-stroke"
-              />
-            );
-          })}
-          {columns.map((column, index) => (
-            <g key={column.date}>
-              <title>{`${issueDate(column.date)}：${column.total ? `${count(column.total)} tokens` : '没有调用'}${column.segments.map((segment) => `\n${segment.model} ${count(segment.value)}`).join('')}`}</title>
-              {column.segments.map((segment) => {
-                const rect = segmentRect(stacked, index, segment, { width: WIDTH, height: HEIGHT });
-                return (
-                  <rect
-                    key={segment.model}
-                    className={`series-${String(series(segment.model))}`}
-                    x={rect.x}
-                    y={rect.y}
-                    width={rect.width}
-                    height={rect.height}
-                  />
-                );
-              })}
-            </g>
-          ))}
-        </svg>
-        <div className="bars-axis" aria-hidden="true">
-          {columns.map((column, index) =>
-            shows(index) ? (
-              <span key={column.date} style={{ left: `${String(((index + 0.5) / columns.length) * 100)}%` }}>
-                {axisDate(column.date)}
-              </span>
-            ) : null,
-          )}
-        </div>
-      </div>
+      <Panel title="花在哪一步" note="点一步看它每天用了多久" span={7}>
+        {steps.length === 0 ? <p className="muted">这段时间没有调用模型。</p> : <Chart drawing={used} />}
+      </Panel>
+      <Panel title="最慢的一次离时限多远" note="时限是最近一次运行定下的" span={5}>
+        {limits.parts.length === 0 ? <p className="muted">这段时间没有记下用时。</p> : <Chart drawing={slow} />}
+      </Panel>
     </>
   );
 }
 
-function DayTable({ days }: { days: readonly ModelUsageDay[] }) {
+export function ModelsPage({ time, open, overview }: ModelsPlace & { overview: Overview }) {
+  const range = time ?? USUAL;
+  const now = Date.parse(overview.generate_time ?? '');
+  const { first, last } = datesOf(range, now);
+  const query = useQuery({
+    queryKey: ['modelUsage', first, last],
+    queryFn: () => read.modelUsage(first, last),
+    placeholderData: keepPreviousData,
+  });
+  const usage = query.data;
+  const steps = useMemo(() => stepUsage(usage?.nodes ?? []), [usage]);
+  const place = useMemo(() => (time === undefined ? {} : { time }), [time]);
+  const pick = useMemo(() => (id: string) => openWindow(modelsHref({ ...place, open: id })), [place]);
+  if (usage === undefined) {
+    return (
+      <p className={query.isPending ? 'muted' : 'notice'}>
+        {query.isPending ? '正在读取模型用量…' : '模型用量暂时读不到，稍后刷新。'}
+      </p>
+    );
+  }
+  const step = steps.find(({ id }) => id === open);
   return (
-    <details className="twin">
-      <summary>以表格查看</summary>
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">日期</th>
-              <th scope="col">模型</th>
-              <th scope="col" className="num">
-                调用
-              </th>
-              <th scope="col" className="num">
-                失败
-              </th>
-              <th scope="col" className="num">
-                输入
-              </th>
-              <th scope="col" className="num">
-                缓存命中
-              </th>
-              <th scope="col" className="num">
-                输出
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {days.map((day) => (
-              <tr key={`${day.issue_date ?? ''}/${day.model ?? ''}`}>
-                <td>{issueDate(day.issue_date)}</td>
-                <td>
-                  <code>{day.model || '未记录'}</code>
-                </td>
-                <td className="num">{day.usage?.call_count ?? 0}</td>
-                <td className="num">{day.usage?.failed_count ?? 0}</td>
-                <td className="num">{count(day.usage?.input_tokens ?? 0)}</td>
-                <td className="num">{count(day.usage?.cached_input_tokens ?? 0)}</td>
-                <td className="num">
-                  {count(day.usage?.output_tokens ?? 0)}
-                  {day.usage?.complete ? '' : '（下限）'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
-  );
-}
-
-const callSeconds = (value: number | undefined): string => (value === undefined ? NOT_RECORDED : budgetSeconds(value));
-
-/** A call's longest time against the newest frozen budget of its node: past it, or within its last fifth. */
-export function callBudgetNote(node: ModelUsageNode): string | null {
-  if (!node.budget_seconds || node.max_seconds === undefined) return null;
-  if (node.max_seconds > node.budget_seconds) return '▲ 超过节点预算';
-  return node.max_seconds > node.budget_seconds * 0.8 ? '▲ 接近节点预算' : null;
-}
-
-function Nodes({ nodes }: { nodes: readonly ModelUsageNode[] }) {
-  return (
-    <section className="card" aria-labelledby="nodes-title">
-      <header className="card-head">
-        <h2 id="nodes-title">按节点</h2>
-        <p className="muted">每次调用的用时；预算是范围内最新一次运行冻结的节点预算</p>
-      </header>
-      {nodes.length === 0 ? (
-        <p className="muted">这段时间没有模型调用。</p>
-      ) : (
-        <div className="table-scroll" role="region" aria-label="按节点表格" tabIndex={0}>
-          <table className="node-usage">
-            <thead>
-              <tr>
-                <th scope="col">节点 · 用途</th>
-                <th scope="col" className="num">
-                  调用
-                </th>
-                <th scope="col" className="num">
-                  中位用时
-                </th>
-                <th scope="col" className="num">
-                  最长 / 预算
-                </th>
-                <th scope="col" className="num">
-                  Tokens 输入 / 输出
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {nodes.map((node, index) => {
-                const usage = node.usage;
-                const note = callBudgetNote(node);
-                return (
-                  <tr key={index}>
-                    <th scope="row">
-                      {nodeNameById(node.node_id)}
-                      <span className="cell-sub">{purpose(node.purpose) ?? NOT_RECORDED}</span>
-                    </th>
-                    <td className="num">
-                      {usage?.call_count ?? 0}
-                      {usage?.failed_count ? (
-                        <span className="cell-sub bad-text">失败 {usage.failed_count}</span>
-                      ) : null}
-                    </td>
-                    <td className="num">{callSeconds(node.median_seconds)}</td>
-                    <td className="num">
-                      {node.max_seconds === undefined ? NOT_RECORDED : callSeconds(node.max_seconds)}
-                      {node.budget_seconds ? (
-                        <span className="muted"> / {wholeSeconds(node.budget_seconds)}</span>
-                      ) : null}
-                      {note ? <span className="cell-sub warn-text">{note}</span> : null}
-                    </td>
-                    <td className="num">
-                      {count(usage?.input_tokens ?? 0)} / {count(usage?.output_tokens ?? 0)}
-                      {usage?.complete ? null : <span className="cell-sub">下限</span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+    <div className="models" aria-busy={query.isPlaceholderData}>
+      <Facts items={usageFacts(usage)} />
+      <Board>
+        <TimePanel usage={usage} range={range} now={now} today={todayOf(overview)} />
+        <StepPanels steps={steps} open={pick} />
+      </Board>
+      <p className="muted small page-note">
+        {usage.first_issue_date ? `${spanText(usage)}。` : ''}
+        这是每日简报自己记的账，按发刊日算；用订阅的额度时，估算的钱不会真的付。
+      </p>
+      {step === undefined ? null : (
+        <StepWindow step={step} overview={overview} onClose={() => openWindow(modelsHref(place))} />
       )}
-    </section>
-  );
-}
-
-export function ModelsPage({ days }: { days: UsageRange }) {
-  const usage = useQuery({ queryKey: ['modelUsage', days], queryFn: () => read.modelUsage(days) });
-  const data = usage.data;
-  const span = datesBetween(data?.first_issue_date, data?.last_issue_date).length;
-  return (
-    <div className="page models">
-      <header className="page-head">
-        <div>
-          <h2>模型调用</h2>
-          <p className="muted">
-            {data?.first_issue_date
-              ? `${issueDate(data.first_issue_date)} – ${issueDate(data.last_issue_date)} · ${String(span)} 天，止于最近一次有运行的发刊日`
-              : '按发刊日统计，止于最近一次有运行的发刊日'}
-          </p>
-        </div>
-        <nav className="segmented" aria-label="时间范围">
-          {RANGES.map((range) => (
-            <a key={range} href={modelsHref(range)} aria-current={range === days ? 'page' : undefined}>
-              {range} 天
-            </a>
-          ))}
-        </nav>
-      </header>
-      {usage.isPending ? <p className="muted">正在读取模型用量…</p> : null}
-      {usage.isError ? <p className="notice">模型用量暂时读不到，稍后刷新。</p> : null}
-      {data ? (
-        <>
-          <Tiles totals={data.totals} days={data.days ?? []} timed={data.timed_call_count ?? 0} />
-          <section className="card usage-chart" aria-labelledby="usage-title">
-            <header className="card-head">
-              <h2 id="usage-title">每日 tokens</h2>
-              <p className="muted">输入加输出，按模型堆叠；没有柱的日子没有调用</p>
-            </header>
-            {data.first_issue_date ? (
-              <Bars stacked={stackByModel(data.days ?? [], data.first_issue_date, data.last_issue_date)} />
-            ) : (
-              <p className="muted">还没有运行。</p>
-            )}
-            {data.days?.length ? <DayTable days={data.days} /> : null}
-          </section>
-          <Nodes nodes={data.nodes ?? []} />
-          <p className="muted small footnote">
-            这里是 Newsletter 自己的调用账本；Model Router 的请求记录是另一份账本，从每次运行的「模型调用」可以打开。
-          </p>
-        </>
-      ) : null}
     </div>
   );
 }

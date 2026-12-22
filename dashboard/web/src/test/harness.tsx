@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 import { vi } from 'vitest';
 import { App } from '../App';
@@ -237,6 +237,13 @@ export function renderApp(hash = '') {
       <App />
     </QueryClientProvider>,
   );
+}
+
+/** Shows a part of a page's 明细, by its name in the row of them. */
+export async function openPart(name: string | RegExp): Promise<HTMLElement> {
+  const parts = await screen.findByRole('region', { name: '明细' });
+  fireEvent.click(await within(parts).findByRole('button', { name }));
+  return parts;
 }
 
 /** 32 synthetic bytes in base64url: a challenge or a proof. */

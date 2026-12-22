@@ -114,7 +114,7 @@ message ListRequestsRequest {
   // (-- api-linter: core::0132::request-unknown-fields=disabled
   //     aip.dev/not-precedent: These typed filters select indexed owner history queries. --)
   string model = 4 [(google.api.field_behavior) = OPTIONAL];
-  // Execution-state filter.
+  // Execution-state filter; `unsuccessful` selects failed, cancelled and interrupted together.
   // (-- api-linter: core::0132::request-unknown-fields=disabled
   //     aip.dev/not-precedent: These typed filters select indexed owner history queries. --)
   string state = 5 [(google.api.field_behavior) = OPTIONAL];
@@ -161,6 +161,10 @@ message GetUsageRequest {
   // (-- api-linter: core::0131::request-unknown-fields=disabled
   //     aip.dev/not-precedent: These typed filters select a bounded owner time-series query. --)
   string model = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The IANA time zone whose days the range and its daily buckets follow (`America/Los_Angeles`); empty means UTC.
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: These typed filters select a bounded owner time-series query. --)
+  string time_zone = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 // Query of one opened chart: a range, optionally of one caller and one model.
 // (-- api-linter: core::0131::request-name-required=disabled
@@ -189,7 +193,7 @@ message GetUsageDetailRequest {
 }
 // One time/caller/model bucket; unavailable estimates stay absent.
 message UsageBucket {
-  // UTC hour/day start, selected from the requested range.
+  // Start of its UTC hour, or of its day in the requested time zone. A day whose clocks change can have two buckets.
   // (-- api-linter: core::0142::time-field-names=disabled
   //     aip.dev/not-precedent: These owner telemetry keys retain their established names. --)
   google.protobuf.Timestamp time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];

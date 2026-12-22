@@ -3,10 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { api as defaultApi, type RouterApi } from './api';
-import { defaultFilters } from './Filters';
 import { Overview } from './Overview';
 import { Playground, type PlaygroundDraft } from './Playground';
 import { Requests } from './Requests';
+import { defaultFilters } from './requests';
 import { Failure, Loading } from './components';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
@@ -24,7 +24,7 @@ function currentRoute() {
 
 export function App({ api = defaultApi }: { api?: RouterApi }) {
   const [route, setRoute] = useState(currentRoute);
-  const [requestFilters, setRequestFilters] = useState(defaultFilters);
+  const [requestFilters, setRequestFilters] = useState(() => defaultFilters());
   // From its first visit on, the playground stays on the page and is only hidden, so what was typed and the last answer
   // are still there after a look at another tab.
   const [playgroundOpened, setPlaygroundOpened] = useState(route.tab === 'playground');
@@ -49,9 +49,10 @@ export function App({ api = defaultApi }: { api?: RouterApi }) {
     window.location.hash = '#/playground';
   }
   function refresh() {
-    if (route.tab === 'requests') setRequestFilters((current) => ({ ...current, toTime: new Date().toISOString() }));
+    if (route.tab === 'requests') setRequestFilters((current) => ({ ...current, now: Date.now() }));
     void client.invalidateQueries({ queryKey: ['router-models'] });
     void client.invalidateQueries({ queryKey: ['router-usage'] });
+    void client.invalidateQueries({ queryKey: ['router-requests'] });
     if (route.name) void client.invalidateQueries({ queryKey: ['router-request', route.name] });
   }
 
@@ -78,7 +79,6 @@ export function App({ api = defaultApi }: { api?: RouterApi }) {
         {route.tab === 'overview' && <Overview api={api} models={models.data ?? []} />}
         {route.tab === 'requests' && (
           <Requests
-            key={requestFilters.toTime}
             api={api}
             models={models.data ?? []}
             filters={requestFilters}

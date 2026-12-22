@@ -1,8 +1,8 @@
 // Mail Hero's owner API, mailhero.ui.v2 (proto/mailhero/ui/v2): one handler per rpc of MailHeroUiService, served by the
 // kit's transcoder (owner.ts) after the login. A handler reads its request (the
 // names, etags, update masks, filters and page tokens the IDL describes), calls the module that does the work
-// (api-messages.ts, api-deliveries.ts, api-endpoints.ts, api-settings.ts, api-delivery-stats.ts: plain inputs, D1 rows
-// out) and maps its rows to the API's messages (api-v2-mapping.ts). Every mutation runs under the coordinator's write
+// (api-messages.ts, api-deliveries.ts, api-endpoints.ts, api-settings.ts, api-delivery-stats.ts, api-days.ts: plain
+// inputs, D1 rows out) and maps its rows to the API's messages (api-v2-mapping.ts). Every mutation runs under the coordinator's write
 // lease (backup.ts withBackupWrite), as before.
 //
 // Errors are RpcErrors with a reason of mailhero.ui.v2.ErrorReason or common.errors.v1.CommonReason; REASONS gives each
@@ -12,7 +12,12 @@
 // dependencies (`scheduler_unavailable`, `logical_capacity`, ...); anything else is a bug, INTERNAL.
 import { create } from '@ziyixi/proto/protobuf';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
-import { AttemptBucketSchema, AttemptResult, DeliveryPayloadSchema } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
+import {
+  AttemptBucketSchema,
+  AttemptResult,
+  DeliveryDaySchema,
+  DeliveryPayloadSchema,
+} from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { Endpoint_AuthType, EndpointSchema } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
 import type { ErrorReason } from '@ziyixi/proto/mailhero/ui/v2/errors_pb';
 import {
@@ -27,14 +32,24 @@ import {
   ResendDeliveryResponseSchema,
   RotateEndpointCredentialResponseSchema,
   SendMessageResponseSchema,
+  SummarizeDeliveriesResponseSchema,
   SummarizeDeliveryAttemptsRequest_Granularity,
   SummarizeDeliveryAttemptsResponseSchema,
+  SummarizeMessagesResponseSchema,
   TestEndpointResponseSchema,
   UnblockEndpointResponseSchema,
   type MailHeroUiService,
 } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
-import { MessageSchema, ReceiveMode } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
+import { MessageDaySchema, MessageSchema, ReceiveMode } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { SettingsSchema } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
+import {
+  FilterError,
+  instantOf,
+  parseFilter,
+  restrictionsBy,
+  type Filter,
+  type Restriction,
+} from '@ziyixi/proto/field-filter';
 import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { decodePageToken, encodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
@@ -45,7 +60,6 @@ import { COMMON_REASONS, type ReasonEntry } from '@ziyixi/worker-kit/status';
 import type { Env } from './types.ts';
 import { withBackupWrite } from './backup.ts';
 import { DependencyError } from './dependencies.ts';
-import { FilterError, parseFilter, type Restriction } from './api-filter.ts';
 import { HttpError } from './security.ts';
 import { type Cursor, type Row } from './api-common.ts';
 import {
@@ -58,8 +72,9 @@ import {
   readMessageContent,
   reparseMessage,
   sendMessage,
-  type MessageQuery,
+  type MessageFilter,
 } from './api-messages.ts';
+import { deliveryDays, messageDays } from './api-days.ts';
 import { messageNotes } from './api-notes.ts';
 import {
   changeDelivery,
@@ -69,6 +84,7 @@ import {
   listDeliveries,
   readPayload,
   type AttemptResultName,
+  type DeliveryFilter,
   resendDelivery,
 } from './api-deliveries.ts';
 import {
@@ -82,7 +98,7 @@ import {
   updateEndpoint,
 } from './api-endpoints.ts';
 import { currentSettings, overview, patchSettings, previewRetention, setupStatus } from './api-settings.ts';
-import { deliveryRange, deliveryStats, parseInstant, type Counts } from './api-delivery-stats.ts';
+import { deliveryRange, deliveryStats, type Counts } from './api-delivery-stats.ts';
 import {
   API_PREFIX,
   bytes,
@@ -399,26 +415,14 @@ function tokenOf(cursor: Cursor | null, parameters: PageParameters): string {
 /** The longest filter a list takes, in characters. */
 export const FILTER_MAX = 400;
 
-function filterOf(text: string): { literals: readonly string[]; restrictions: readonly Restriction[] } {
+/** Reads a filter with `read`; what the grammar (proto/ts/field-filter.ts) or the list refuses is BAD_REQUEST. */
+function reading<T>(filter: string, read: (parsed: Filter) => T): T {
   try {
-    return parseFilter(text, FILTER_MAX);
+    return read(parseFilter(filter, FILTER_MAX));
   } catch (error) {
     if (error instanceof FilterError) bad();
     throw error;
   }
-}
-/** Each restriction's field at most once per comparator, and only the fields and comparators `allowed` names. */
-function restrictionsBy(
-  restrictions: readonly Restriction[],
-  allowed: Readonly<Record<string, readonly string[]>>,
-): Map<string, Restriction> {
-  const found = new Map<string, Restriction>();
-  for (const restriction of restrictions) {
-    const key = `${restriction.field} ${restriction.comparator}`;
-    if (!allowed[restriction.field]?.includes(restriction.comparator) || found.has(key)) bad();
-    found.set(key, restriction);
-  }
-  return found;
 }
 /** The names an AttemptResult takes in a filter, lower-cased as enumValue compares them. */
 const RESULT_NAMES = Object.keys(AttemptResult)
@@ -432,48 +436,63 @@ function enumValue(restriction: Restriction | undefined, names: readonly string[
   return name;
 }
 
-/**
- * The instant of a filter's time restriction (a quoted RFC 3339 string with its zone), as ISO UTC. A value that is not
- * one is outside the filter's grammar: BAD_REQUEST, as the filters' docs say (INVALID_TIME_RANGE is for a valid range
- * a method does not take).
- */
-function filterInstant(restriction: Restriction): string {
-  if (!restriction.quoted) bad();
-  try {
-    return parseInstant(restriction.value);
-  } catch (error) {
-    if (error instanceof HttpError) bad();
-    throw error;
-  }
+/** A filter's time restriction as ISO UTC; null when the filter leaves it out. */
+function isoInstant(restriction: Restriction | undefined): string | null {
+  return restriction === undefined ? null : new Date(instantOf(restriction)).toISOString();
 }
 
-/** ListMessages' filter (mail_hero_ui_service.proto) as the query of listMessages, without its page. */
-function messageFilter(filter: string): Omit<MessageQuery, 'limit' | 'cursor'> {
-  const { literals, restrictions } = filterOf(filter);
-  if (literals.length > 1) bad();
-  const by = restrictionsBy(restrictions, {
-    delivery_state: ['='],
-    parse_state: ['='],
-    has_attachments: ['='],
-    receive_time: ['>=', '<='],
+/** ListMessages' and SummarizeMessages' filter (mail_hero_ui_service.proto). */
+const messageFilter = (filter: string): MessageFilter =>
+  reading(filter, ({ literals, restrictions }) => {
+    if (literals.length > 1) bad();
+    const by = restrictionsBy(restrictions, {
+      delivery_state: ['='],
+      parse_state: ['='],
+      has_attachments: ['='],
+      receive_time: ['>=', '<=', '<'],
+    });
+    const attachment = by.get('has_attachments =');
+    if (attachment !== undefined && (attachment.quoted || !['true', 'false'].includes(attachment.value))) bad();
+    const literal = literals[0]?.trim().toLocaleLowerCase() ?? '';
+    return {
+      search: literal === '' ? null : literal,
+      deliveryState: enumValue(by.get('delivery_state ='), ['unarranged', ...DELIVERY_STATES]),
+      parseState: enumValue(by.get('parse_state ='), PARSE_STATES),
+      hasAttachment: attachment === undefined ? null : attachment.value === 'true',
+      receivedAfter: isoInstant(by.get('receive_time >=')),
+      receivedBefore: isoInstant(by.get('receive_time <=')),
+      receivedUntil: isoInstant(by.get('receive_time <')),
+    };
   });
-  const attachment = by.get('has_attachments =');
-  if (attachment !== undefined && (attachment.quoted || (attachment.value !== 'true' && attachment.value !== 'false')))
-    bad();
-  const time = (key: string) => {
-    const restriction = by.get(key);
-    return restriction === undefined ? null : filterInstant(restriction);
-  };
-  const literal = literals[0]?.trim().toLocaleLowerCase() ?? '';
-  return {
-    search: literal === '' ? null : literal,
-    deliveryState: enumValue(by.get('delivery_state ='), ['unarranged', ...DELIVERY_STATES]),
-    parseState: enumValue(by.get('parse_state ='), PARSE_STATES),
-    hasAttachment: attachment === undefined ? null : attachment.value === 'true',
-    receivedAfter: time('receive_time >='),
-    receivedBefore: time('receive_time <='),
-  };
-}
+
+/** ListDeliveries' and SummarizeDeliveries' filter. */
+const deliveryFilter = (filter: string): DeliveryFilter =>
+  reading(filter, ({ literals, restrictions }) => {
+    if (literals.length > 0) bad();
+    const by = restrictionsBy(restrictions, {
+      state: ['='],
+      message: ['='],
+      create_time: ['>=', '<'],
+      attempt_result: ['='],
+      attempt_finish_time: ['>=', '<'],
+    });
+    const message = by.get('message =');
+    if (message !== undefined && !message.quoted) bad();
+    const resultName = enumValue(by.get('attempt_result ='), RESULT_NAMES);
+    const result = resultName === null ? null : (resultName.toUpperCase() as AttemptResultName);
+    const from = by.get('attempt_finish_time >='),
+      to = by.get('attempt_finish_time <');
+    // The drill-down needs all three; a range without a result, or a result without its range, is refused.
+    if ((result === null) !== (from === undefined) || (from === undefined) !== (to === undefined)) bad();
+    return {
+      state: enumValue(by.get('state ='), DELIVERY_STATES),
+      messageID: message === undefined ? null : idOf(message.value, 'messages'),
+      result,
+      range: from === undefined || to === undefined ? null : deliveryRange(instantOf(from), instantOf(to)),
+      createdFrom: isoInstant(by.get('create_time >=')),
+      createdUntil: isoInstant(by.get('create_time <')),
+    };
+  });
 
 // ---- handlers ------------------------------------------------------------------------------------------------------
 
@@ -626,6 +645,14 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, Call> 
     });
   },
 
+  async summarizeMessages(request, { env }) {
+    const { start, days } = await messageDays(env, messageFilter(request.filter), request.timeZone || 'UTC');
+    return create(SummarizeMessagesResponseSchema, {
+      startTime: ts(start),
+      days: days.map((row) => create(MessageDaySchema, { day: row.day, messageCount: row.count })),
+    });
+  },
+
   async annotateMessages(request, { env }) {
     const ids = [...new Set(request.names)].map((name) => idOf(name, 'messages'));
     if (ids.length === 0 || ids.length > MAX_PAGE) bad();
@@ -683,33 +710,30 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, Call> 
 
   async listDeliveries(request, { env }) {
     const parameters = { filter: request.filter };
-    const { literals, restrictions } = filterOf(request.filter);
-    if (literals.length > 0) bad();
-    const by = restrictionsBy(restrictions, {
-      state: ['='],
-      message: ['='],
-      attempt_result: ['='],
-      attempt_finish_time: ['>=', '<'],
-    });
-    const message = by.get('message =');
-    if (message !== undefined && !message.quoted) bad();
-    const resultName = enumValue(by.get('attempt_result ='), RESULT_NAMES);
-    const result = resultName === null ? null : (resultName.toUpperCase() as AttemptResultName);
-    const from = by.get('attempt_finish_time >='),
-      to = by.get('attempt_finish_time <');
-    // The drill-down needs all three; a range without a result, or a result without its range, is refused.
-    if ((result === null) !== (from === undefined) || (from === undefined) !== (to === undefined)) bad();
     const page = await listDeliveries(env, {
-      state: enumValue(by.get('state ='), DELIVERY_STATES),
-      messageID: message === undefined ? null : idOf(message.value, 'messages'),
-      result,
-      range: from === undefined || to === undefined ? null : deliveryRange(filterInstant(from), filterInstant(to)),
+      ...deliveryFilter(request.filter),
       limit: pageSize(request.pageSize),
       cursor: cursorOf(request.pageToken, parameters),
     });
     return create(ListDeliveriesResponseSchema, {
       deliveries: page.items.map(toDelivery),
       nextPageToken: tokenOf(page.next, parameters),
+    });
+  },
+
+  async summarizeDeliveries(request, { env }) {
+    const { start, days } = await deliveryDays(env, deliveryFilter(request.filter), request.timeZone || 'UTC');
+    return create(SummarizeDeliveriesResponseSchema, {
+      startTime: ts(start),
+      days: days.map((row) =>
+        create(DeliveryDaySchema, {
+          day: row.day,
+          deliveredCount: row.delivered,
+          waitingCount: row.waiting,
+          failedCount: row.failed,
+          cancelledCount: row.cancelled,
+        }),
+      ),
     });
   },
 

@@ -204,6 +204,24 @@ describe('What the console draws of the recorded calls', () => {
     expect((await harness.owner.getUsageDetail({})).costliest).toHaveLength(3);
   });
 
+  it('adds the calls up by the days of the reader', async () => {
+    const zone = 'Asia/Tokyo';
+    const midnight = Math.floor((Date.now() + 9 * 3_600_000) / DAY) * DAY - 9 * 3_600_000;
+    await seed({ app: 'mailsort', started: midnight - 1 });
+    await seed({ started: midnight });
+    const { buckets } = await harness.owner.getUsage({ days: 2, timeZone: zone });
+    expect(buckets.map((row) => [row.app, row.time])).toEqual([
+      ['mailsort', at(midnight - DAY)],
+      ['todofy', at(midnight)],
+    ]);
+  });
+
+  it('lists every call that ended without a result under one filter', async () => {
+    for (const state of ['succeeded', 'failed', 'cancelled', 'interrupted']) await seed({ state });
+    const { requests } = await harness.owner.listRequests({ state: 'unsuccessful' });
+    expect(requests.map((row) => row.state).sort()).toEqual(['cancelled', 'failed', 'interrupted']);
+  });
+
   it('writes the number of calls into a private caller’s hourly row', async () => {
     const client = harness.forCaller('private-app');
     // The first calls of an isolate are rows of their own; the ones after them share their hour's row.

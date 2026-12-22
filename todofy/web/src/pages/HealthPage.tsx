@@ -1,5 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useOverview } from '../api/queries';
 import {
   backupErrors,
@@ -121,7 +122,11 @@ export function HealthPage() {
           {overview.data.backup && <Backup backup={overview.data.backup} />}
           <Section
             title="进行中的事件"
-            aside={<span className="muted small">需关注 {overview.data.attentionCount} 个</span>}
+            aside={
+              <Link className="link small" to="/events?state=attention&range=all">
+                需要关注 {overview.data.attentionCount} 封
+              </Link>
+            }
           >
             <ul className="count-grid">
               {activeCounts(overview.data).map(([state, count]) => (

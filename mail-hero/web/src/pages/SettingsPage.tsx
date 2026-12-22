@@ -246,7 +246,6 @@ export default function SettingsPage() {
   return (
     <>
       <PageHead
-        eyebrow="WORKSPACE · SETTINGS"
         title="设置"
         description="一个收信地址，清楚区分收件模式、自动交付和已存在的队列。"
         action={
