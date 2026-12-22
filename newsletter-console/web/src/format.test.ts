@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  archiveError,
+  archiveState,
   accessScope,
   budgetSeconds,
   callState,
   configState,
   count,
-  daysBetween,
   deliveryState,
   dependency,
   dependencyState,
@@ -20,7 +21,6 @@ import {
   editorialOrder,
   failureKind,
   hostOf,
-  httpsUrl,
   idOf,
   issueDate,
   leadStage,
@@ -33,8 +33,6 @@ import {
   purpose,
   REFERENCE_ORDER,
   referenceStage,
-  replicaState,
-  replicaTarget,
   runState,
   seconds,
   sectionKind,
@@ -63,7 +61,7 @@ describe('the vocabulary', () => {
     expect(runState('blocked')).toEqual({ label: '已停止', tone: 'bad' });
     expect(runState('failed')).toEqual({ label: '出错', tone: 'bad' });
     expect(deliveryState('brand_new')).toEqual({ label: 'brand_new', tone: 'warn' });
-    expect(replicaState('brand_new')).toEqual({ label: 'brand_new', tone: 'warn' });
+    expect(archiveState('brand_new')).toEqual({ label: 'brand_new', tone: 'warn' });
     expect(nodeName({ type: 'brand_new', node_id: 'custom' })).toBe('custom');
     expect(nodeName({ type: 'api_feed', node_id: 'custom' })).toBe('订阅源');
     expect(nodeName({ node_id: 'briefs' })).toBe('简讯');
@@ -84,7 +82,7 @@ describe('the vocabulary', () => {
     expect(deliveryState(undefined, EDITION_DELIVERY)).toEqual({ label: '状态未记录', tone: 'warn' });
   });
 
-  it('maps node, failure, stop, trigger, purpose, call, dependency, replica, config and drain states', () => {
+  it('maps node, failure, stop, trigger, purpose, call, dependency, archive, config and drain states', () => {
     expect(nodeState('succeeded')).toEqual({ label: '完成', tone: 'ok' });
     expect(nodeState('succeeded', true)).toEqual({ label: '部分失败', tone: 'warn' });
     expect(nodeState('failed', true)).toEqual({ label: '失败', tone: 'bad' });
@@ -138,9 +136,12 @@ describe('the vocabulary', () => {
     expect(dependencyState('failed', 1)).toEqual({ label: '失败', tone: 'bad' });
     expect(dependencyState(undefined, 1)).toEqual({ label: '无记录', tone: 'none' });
 
-    expect(replicaState('synced')).toEqual({ label: '已同步', tone: 'ok' });
-    expect(replicaState('conflict')).toEqual({ label: '有冲突', tone: 'bad' });
-    expect(replicaState(undefined)).toEqual({ label: '无记录', tone: 'none' });
+    expect(archiveState('stored')).toEqual({ label: '已存', tone: 'ok' });
+    expect(archiveState('retrying')).toEqual({ label: '没存成，会再试', tone: 'bad' });
+    expect(archiveState(undefined)).toEqual({ label: '无记录', tone: 'none' });
+    expect(archiveError('notes_archive_unavailable')).toBe('思源那边没有回答');
+    expect(archiveError('notes_archive_http_502')).toBe('没有存成（notes_archive_http_502）');
+    expect(archiveError(undefined)).toBeNull();
 
     expect(configState('current').label).toBe('与上次检查目标一致');
     expect(configState('brand_new')).toEqual({ label: 'brand_new', tone: 'warn', guidance: '' });
@@ -181,11 +182,6 @@ describe('the vocabulary', () => {
     expect(personalState('unavailable')).toEqual({ label: 'Todofy 没有可用回答', tone: 'warn' });
     expect(personalState('disabled')).toEqual({ label: '未启用', tone: 'none' });
     expect(personalState(undefined)).toEqual({ label: '无记录', tone: 'none' });
-
-    expect(replicaTarget('editions')).toBe('简报库');
-    expect(replicaTarget('materials')).toBe('材料库');
-    expect(replicaTarget('custom')).toBe('custom');
-    expect(replicaTarget(undefined)).toBe('全部');
 
     expect(sourceCode('ok')).toEqual({ label: '正常', tone: 'ok' });
     expect(sourceCode('timeout')).toEqual({ label: '超时', tone: 'bad' });
@@ -307,11 +303,6 @@ describe('dates and numbers', () => {
     expect(idOf('runs/00000000-0000-4000-8000-000000002800')).toBe('00000000-0000-4000-8000-000000002800');
     expect(idOf('plain')).toBe('plain');
     expect(idOf(undefined)).toBe('');
-
-    expect(daysBetween('2026-10-24T10:00:00Z', '2026-10-29T15:00:00Z')).toBe(5);
-    expect(daysBetween('2026-10-29T15:00:00Z', '2026-10-24T10:00:00Z')).toBe(0);
-    expect(daysBetween(undefined, '2026-10-29T15:00:00Z')).toBeUndefined();
-    expect(daysBetween('2026-10-24T10:00:00Z', 'bad')).toBeUndefined();
   });
 
   it('writes durations, counts and identities compactly', () => {
@@ -333,16 +324,12 @@ describe('dates and numbers', () => {
     expect(short(undefined)).toBe('未记录');
   });
 
-  it('turns only http and https URLs into links, and validates httpsUrl and hostOf', () => {
+  it('turns only http and https URLs into links, and names their hosts', () => {
     expect(webUrl('https://example.test/a')).toBe('https://example.test/a');
     expect(webUrl('http://example.test/b')).toBe('http://example.test/b');
     for (const value of ['javascript:alert(1)', 'data:text/html,x', 'notaurl', '', undefined]) {
       expect(webUrl(value)).toBeNull();
     }
-    expect(httpsUrl('https://www.notion.so/page')).toBe('https://www.notion.so/page');
-    expect(httpsUrl('http://www.notion.so/page')).toBeNull();
-    expect(httpsUrl('javascript:alert(1)')).toBeNull();
-    expect(httpsUrl(undefined)).toBeNull();
 
     expect(hostOf('https://sub.example.org:8443/path?a=1')).toBe('sub.example.org');
     expect(hostOf('http://example.org/a')).toBe('example.org');

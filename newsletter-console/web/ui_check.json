@@ -5,10 +5,24 @@
     {"name": "home", "path": "/#/"},
     {"name": "detail", "path": "/#/?open=direction-01-ai-ml"},
     {"name": "issues", "path": "/#/issues"},
+    {"name": "issues-subject", "path": "/#/issues?topic=world"},
+    {"name": "story", "path": "/#/issues?open=00000000-0000-4000-8000-000000000027.1"},
+    {"name": "issue", "path": "/#/issues/00000000-0000-4000-8000-000000000027"},
     {"name": "runs", "path": "/#/runs"},
+    {"name": "runs-open", "path": "/#/runs?open=00000000-0000-4000-8000-000000002800"},
+    {"name": "run", "path": "/#/runs/00000000-0000-4000-8000-000000002700"},
+    {"name": "run-must", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=must"},
+    {"name": "run-stories", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=stories"},
+    {"name": "run-calls", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=calls"},
+    {"name": "run-outside", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=outside"},
     {"name": "sources", "path": "/#/sources"},
+    {"name": "sources-direction", "path": "/#/sources?show=01-ai-ml"},
+    {"name": "sources-open", "path": "/#/sources?show=03-world&open=synthetic-world-feed"},
+    {"name": "sources-config", "path": "/#/sources?show=config"},
     {"name": "models", "path": "/#/models"},
-    {"name": "backup", "path": "/#/backup"}
+    {"name": "models-open", "path": "/#/models?open=discovery"},
+    {"name": "backup", "path": "/#/backup"},
+    {"name": "backup-day", "path": "/#/backup?open=2026-10-27"}
   ],
   "api": {
     "GET /api/v1/overview": {
@@ -71,11 +85,7 @@
           "topics": ["合成标题"],
           "section_count": 1,
           "delivery": {"state": "provider_accepted", "update_time": "2026-10-29T14:31:07.500Z"},
-          "backup": {
-            "state": "syncing",
-            "last_progress_time": "2026-10-29T15:00:00Z",
-            "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543210"
-          }
+          "archive": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"}
         },
         "days": [
           {
@@ -132,36 +142,26 @@
         "service": {
           "worker_healthy": true,
           "drain_state": "active",
-          "unknown_count": 2,
+          "unknown_count": 1,
           "unknown_category_counts": {
             "delivery": 0,
             "interrupted_activities": 0,
-            "notion_entities": 1,
-            "notion_versions": 1,
-            "packets": 0,
+            "notion_entities": 0,
+            "notion_versions": 0,
+            "packets": 1,
             "workflow_attempts": 0
           }
         },
         "config": {
           "active_revision": "89abcdef0123456789abcdef0123456789abcdef",
-          "active_digest": "ec7ce2faf70ab8292b908464432bc378e016831906e0b1a5138487b0c3da5fed",
+          "active_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
           "wanted_revision": "89abcdef0123456789abcdef0123456789abcdef",
           "last_sync_attempt_time": "2026-10-29T16:20:00Z",
           "last_sync_success_time": "2026-10-29T16:20:00Z",
           "revision_url": "https://github.com/ziyixi/newsletter/commit/89abcdef0123456789abcdef0123456789abcdef",
           "state": "current",
-          "wanted_digest": "ec7ce2faf70ab8292b908464432bc378e016831906e0b1a5138487b0c3da5fed",
+          "wanted_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
           "wanted_commit": "89abcdef0123456789abcdef0123456789abcdef"
-        },
-        "backup": {
-          "synced_count": 2,
-          "syncing_count": 2,
-          "outdated_count": 1,
-          "retrying_count": 2,
-          "unknown_count": 1,
-          "conflict_count": 1,
-          "last_progress_time": "2026-10-29T15:00:00Z",
-          "oldest_pending_time": "2026-10-24T14:31:00Z"
         },
         "week_usage": {
           "call_count": 19,
@@ -185,11 +185,12 @@
           {"kind": "todofy", "state": "ok"},
           {"kind": "mail", "state": "ok", "call_count": 1, "last_call_time": "2026-10-29T14:31:07.500Z"},
           {
-            "kind": "notion_backup",
-            "state": "unknown",
-            "call_count": 9,
-            "failed_count": 4,
-            "last_call_time": "2026-10-29T15:00:00Z"
+            "kind": "notes_archive",
+            "state": "attention",
+            "call_count": 8,
+            "failed_count": 2,
+            "last_call_time": "2026-10-29T14:32:00Z",
+            "error_code": "notes_archive_unavailable"
           }
         ],
         "latest_delivery": {
@@ -205,11 +206,7 @@
           "topics": ["合成标题"],
           "section_count": 1,
           "delivery": {"state": "provider_accepted", "update_time": "2026-10-29T14:31:07.500Z"},
-          "backup": {
-            "state": "syncing",
-            "last_progress_time": "2026-10-29T15:00:00Z",
-            "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543210"
-          }
+          "archive": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"}
         }
       }
     },
@@ -542,7 +539,12 @@
                 "state": "pending",
                 "budget_seconds": 420
               },
-              {"node_id": "publish", "type": "publish", "needs": ["story_plan", "briefs", "deep"], "state": "pending"}
+              {
+                "node_id": "publish",
+                "type": "publish",
+                "needs": ["story_plan", "briefs", "deep"],
+                "state": "pending"
+              }
             ],
             "funnel": [
               {
@@ -850,7 +852,12 @@
                 "state": "pending",
                 "budget_seconds": 420
               },
-              {"node_id": "publish", "type": "publish", "needs": ["story_plan", "briefs", "deep"], "state": "pending"}
+              {
+                "node_id": "publish",
+                "type": "publish",
+                "needs": ["story_plan", "briefs", "deep"],
+                "state": "pending"
+              }
             ]
           },
           {
@@ -1205,10 +1212,6 @@
             "state": "ready",
             "create_time": "2026-10-29T15:00:00Z",
             "end_time": "2026-10-29T15:20:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "89abcdef0123456789abcdef0123456789abcdef",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000291",
             "delivery_state": "not_requested",
             "usage": {}
@@ -1221,10 +1224,6 @@
             "create_time": "2026-10-29T14:00:00Z",
             "start_time": "2026-10-29T14:00:01Z",
             "end_time": "2026-10-29T14:30:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "89abcdef0123456789abcdef0123456789abcdef",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000029",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1234,25 +1233,7 @@
               "output_tokens": 5400,
               "estimated_cost_microusd": 5700,
               "complete": true
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "seed_count": 7,
-              "failures": [
-                {
-                  "source_id": "synthetic-world-feed",
-                  "issue_date": "2026-10-29",
-                  "code": "http_error",
-                  "entry_count": 0,
-                  "accepted_count": 0,
-                  "seed_count": 0
-                }
-              ]
-            },
-            "candidate_count": 4,
-            "selected_count": 2
+            }
           },
           {
             "name": "runs/00000000-0000-4000-8000-000000002800",
@@ -1263,10 +1244,6 @@
             "create_time": "2026-10-28T14:00:00Z",
             "start_time": "2026-10-28T14:00:01Z",
             "end_time": "2026-10-28T14:07:42Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "failure": {
               "node_id": "selection",
               "error_code": "timeout",
@@ -1282,14 +1259,7 @@
               "input_tokens": 24000,
               "cached_input_tokens": 8000,
               "output_tokens": 1800
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "failures": [{"source_id": "synthetic-arxiv", "issue_date": "2026-10-28", "code": "timeout"}]
-            },
-            "candidate_count": 5
+            }
           },
           {
             "name": "runs/00000000-0000-4000-8000-000000002700",
@@ -1299,10 +1269,6 @@
             "create_time": "2026-10-27T14:00:00Z",
             "start_time": "2026-10-27T14:00:01Z",
             "end_time": "2026-10-27T14:18:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000027",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1312,25 +1278,7 @@
               "output_tokens": 5400,
               "estimated_cost_microusd": 5700,
               "complete": true
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "seed_count": 7,
-              "failures": [
-                {
-                  "source_id": "synthetic-world-feed",
-                  "issue_date": "2026-10-27",
-                  "code": "http_error",
-                  "entry_count": 0,
-                  "accepted_count": 0,
-                  "seed_count": 0
-                }
-              ]
-            },
-            "candidate_count": 4,
-            "selected_count": 2
+            }
           },
           {
             "name": "runs/00000000-0000-4000-8000-000000002600",
@@ -1339,10 +1287,6 @@
             "state": "ready",
             "create_time": "2026-10-26T18:00:00Z",
             "end_time": "2026-10-26T18:05:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000026",
             "delivery_state": "simulated",
             "usage": {}
@@ -1355,10 +1299,6 @@
             "create_time": "2026-10-25T14:00:00Z",
             "start_time": "2026-10-25T14:00:01Z",
             "end_time": "2026-10-25T14:30:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000025",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1367,15 +1307,7 @@
               "cached_input_tokens": 12000,
               "output_tokens": 2700,
               "complete": true
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "failures": [{"source_id": "synthetic-world-feed", "issue_date": "2026-10-25", "code": "http_error"}]
-            },
-            "candidate_count": 4,
-            "selected_count": 2
+            }
           },
           {
             "name": "runs/00000000-0000-4000-8000-000000002400",
@@ -1385,10 +1317,6 @@
             "create_time": "2026-10-24T14:00:00Z",
             "start_time": "2026-10-24T14:00:01Z",
             "end_time": "2026-10-24T14:30:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000024",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1397,18 +1325,9 @@
               "cached_input_tokens": 12000,
               "output_tokens": 2700,
               "complete": true
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "failures": [{"source_id": "synthetic-world-feed", "issue_date": "2026-10-24", "code": "http_error"}]
-            },
-            "candidate_count": 4,
-            "selected_count": 2
+            }
           }
-        ],
-        "month": "2026-10"
+        ]
       }
     },
     "GET /api/v1/runs/00000000-0000-4000-8000-000000002800": {
@@ -1559,7 +1478,7 @@
           },
           {"kind": "todofy", "state": "ok"},
           {"kind": "mail", "state": "ok"},
-          {"kind": "notion_backup", "state": "ok"}
+          {"kind": "notes_archive", "state": "ok"}
         ],
         "funnel": [
           {
@@ -1752,12 +1671,7 @@
             "reason": "已发布独立核验的简讯。",
             "result": "approved"
           },
-          {
-            "story_id": "story-models",
-            "title": "合成选题：小模型",
-            "disposition": "deferred",
-            "reason": "保留继续跟进。"
-          }
+          {"story_id": "story-models", "title": "合成选题：小模型", "disposition": "deferred", "reason": "保留继续跟进。"}
         ],
         "dependencies": [
           {
@@ -1771,7 +1685,7 @@
           {"kind": "model_router", "state": "ok", "call_count": 5, "last_call_time": "2026-10-27T14:09:58Z"},
           {"kind": "todofy", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:00:03.250Z"},
           {"kind": "mail", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:20:12.345Z"},
-          {"kind": "notion_backup", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:40:00Z"}
+          {"kind": "notes_archive", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:22:00Z"}
         ],
         "funnel": [
           {
@@ -2091,12 +2005,7 @@
             "reason": "已发布独立核验的简讯。",
             "result": "approved"
           },
-          {
-            "story_id": "story-models",
-            "title": "合成选题：小模型",
-            "disposition": "deferred",
-            "reason": "保留继续跟进。"
-          }
+          {"story_id": "story-models", "title": "合成选题：小模型", "disposition": "deferred", "reason": "保留继续跟进。"}
         ],
         "dependencies": [
           {
@@ -2110,7 +2019,7 @@
           {"kind": "model_router", "state": "ok", "call_count": 5, "last_call_time": "2026-10-27T14:09:58Z"},
           {"kind": "todofy", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:00:03.250Z"},
           {"kind": "mail", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:20:12.345Z"},
-          {"kind": "notion_backup", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:40:00Z"}
+          {"kind": "notes_archive", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:22:00Z"}
         ],
         "funnel": [
           {
@@ -2271,7 +2180,7 @@
         ]
       }
     },
-    "GET /api/v1/runs/00000000-0000-4000-8000-000000002700/modelCalls": {
+    "GET /api/v1/runs/00000000-0000-4000-8000-000000002700/modelCalls?page_size=200": {
       "status": 200,
       "body": {
         "model_calls": [
@@ -2397,7 +2306,8 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "not_requested"},
-            "backup": {"state": "unknown"}
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
+            "archive": {"state": "waiting"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000029",
@@ -2412,11 +2322,8 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-29T14:31:07.500Z"},
-            "backup": {
-              "state": "syncing",
-              "last_progress_time": "2026-10-29T15:00:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543210"
-            }
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
+            "archive": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000271",
@@ -2430,11 +2337,8 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-28T02:05:00Z", "verification_count": 1},
-            "backup": {
-              "state": "outdated",
-              "last_progress_time": "2026-10-28T02:03:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543211"
-            }
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
+            "archive": {"state": "outdated", "store_time": "2026-10-28T02:00:30Z"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000027",
@@ -2453,11 +2357,51 @@
               "update_time": "2026-10-27T14:20:12.345Z",
               "verification_count": 1
             },
-            "backup": {
-              "state": "synced",
-              "last_progress_time": "2026-10-27T14:40:00Z",
-              "notion_url": "https://www.notion.so/0123456789abcdef0123456789abcdef"
-            }
+            "sections": [
+              {
+                "kind": "world",
+                "heading": "合成世界简报",
+                "paragraphs": [{"text": "合成段落，含不可信文本 <img src=x onerror=alert(1)>。"}],
+                "chart": {
+                  "kind": "bar",
+                  "question": "合成：两港吞吐",
+                  "metric": "吞吐",
+                  "unit": "万标箱",
+                  "period": "2026 年 10 月",
+                  "caption": "合成图注：两港一周的吞吐。",
+                  "alt_text": "合成图表替代文本。",
+                  "points": [{"label": "甲港", "decimal_value": "12.5"}, {"label": "乙港", "decimal_value": "8"}]
+                },
+                "lead_reference": {
+                  "title": "合成报告：港口吞吐",
+                  "url": "https://example.org/report",
+                  "access_scope": "abstract",
+                  "publication_date": "2026-10-26"
+                },
+                "reference_count": 2
+              },
+              {
+                "kind": "feature",
+                "heading": "合成研究进展",
+                "paragraphs": [{"text": "合成研究段落。"}],
+                "chart": {
+                  "kind": "steps",
+                  "question": "合成：推理改了哪一步",
+                  "period": "2026 年 10 月",
+                  "caption": "合成图注：只有中间一步变了。",
+                  "alt_text": "合成图表替代文本。",
+                  "points": [{"label": "旧方法：读入 → 逐词写 → 输出"}, {"label": "新方法：读入 → 新：并行写 → 输出"}]
+                },
+                "lead_reference": {
+                  "title": "合成论文：小模型推理",
+                  "url": "https://example.org/report",
+                  "access_scope": "abstract",
+                  "publication_date": "2026-10-26"
+                },
+                "reference_count": 1
+              }
+            ],
+            "archive": {"state": "stored", "store_time": "2026-10-27T14:22:00Z"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000026",
@@ -2472,10 +2416,8 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "simulated", "update_time": "2026-10-26T18:04:30Z"},
-            "backup": {
-              "state": "conflict",
-              "conflict_detail": "reason=notion_remote_body_conflict state=unknown observed=3 expected=0+3 first=2 kind=paragraph link_query len=24/22 at=9 char=U+0025/U+003A"
-            }
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
+            "archive": {"state": "removed", "store_time": "2026-10-26T18:06:00Z"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000025",
@@ -2490,12 +2432,12 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-25T14:31:00Z"},
-            "backup": {
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
+            "archive": {
               "state": "retrying",
-              "error_code": "notion_rate_limited",
+              "error_code": "notes_archive_unavailable",
               "attempt_count": 3,
-              "next_retry_time": "2026-10-29T16:40:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543212"
+              "next_retry_time": "2026-10-29T16:40:00Z"
             }
           },
           {
@@ -2511,7 +2453,8 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-24T14:31:00Z"},
-            "backup": {"state": "not_started"}
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
+            "archive": {"state": "waiting"}
           }
         ],
         "month": "2026-10"
@@ -2532,33 +2475,71 @@
         "topics": ["合成世界简报", "合成研究进展"],
         "section_count": 2,
         "delivery": {"state": "provider_accepted", "update_time": "2026-10-27T14:20:12.345Z", "verification_count": 1},
-        "backup": {
-          "state": "synced",
-          "last_progress_time": "2026-10-27T14:40:00Z",
-          "notion_url": "https://www.notion.so/0123456789abcdef0123456789abcdef"
-        },
         "sections": [
           {
             "kind": "world",
             "heading": "合成世界简报",
-            "paragraphs": [
-              {
-                "text": "合成段落，含不可信文本 <img src=x onerror=alert(1)>。",
-                "reference_numbers": [1, 2]
-              }
-            ],
-            "limitations": "合成边界说明。"
+            "paragraphs": [{"text": "合成段落，含不可信文本 <img src=x onerror=alert(1)>。", "reference_numbers": [1, 2]}],
+            "limitations": "合成边界说明。",
+            "chart": {
+              "kind": "bar",
+              "question": "合成：两港吞吐",
+              "metric": "吞吐",
+              "unit": "万标箱",
+              "period": "2026 年 10 月",
+              "caption": "合成图注：两港一周的吞吐。",
+              "alt_text": "合成图表替代文本。",
+              "points": [
+                {
+                  "label": "甲港",
+                  "decimal_value": "12.5",
+                  "reference_numbers": [1]
+                },
+                {
+                  "label": "乙港",
+                  "decimal_value": "8",
+                  "reference_numbers": [1]
+                }
+              ]
+            },
+            "lead_reference": {
+              "number": 1,
+              "title": "合成报告：港口吞吐",
+              "url": "https://example.org/report",
+              "access_scope": "abstract",
+              "publication_date": "2026-10-26"
+            },
+            "reference_count": 2
           },
           {
             "kind": "feature",
             "heading": "合成研究进展",
-            "paragraphs": [
-              {
-                "text": "合成研究段落。",
-                "reference_numbers": [3]
-              },
-              {"text": "无引用段落。"}
-            ]
+            "paragraphs": [{"text": "合成研究段落。", "reference_numbers": [3]}, {"text": "无引用段落。"}],
+            "chart": {
+              "kind": "steps",
+              "question": "合成：推理改了哪一步",
+              "period": "2026 年 10 月",
+              "caption": "合成图注：只有中间一步变了。",
+              "alt_text": "合成图表替代文本。",
+              "points": [
+                {
+                  "label": "旧方法：读入 → 逐词写 → 输出",
+                  "reference_numbers": [3]
+                },
+                {
+                  "label": "新方法：读入 → 新：并行写 → 输出",
+                  "reference_numbers": [3]
+                }
+              ]
+            },
+            "lead_reference": {
+              "number": 3,
+              "title": "合成论文：小模型推理",
+              "url": "https://example.org/report",
+              "access_scope": "abstract",
+              "publication_date": "2026-10-26"
+            },
+            "reference_count": 1
           }
         ],
         "chart": {
@@ -2625,12 +2606,7 @@
             "reason": "已发布独立核验的简讯。",
             "result": "approved"
           },
-          {
-            "story_id": "story-models",
-            "title": "合成选题：小模型",
-            "disposition": "deferred",
-            "reason": "保留继续跟进。"
-          }
+          {"story_id": "story-models", "title": "合成选题：小模型", "disposition": "deferred", "reason": "保留继续跟进。"}
         ],
         "usage": {
           "call_count": 5,
@@ -2640,7 +2616,8 @@
           "complete": true
         },
         "config_revision": "0123456789abcdef0123456789abcdef01234567",
-        "render_hash": "3be980f95c078f053420a84169e967ab64a56dc2b6abb63973296e7742d48896"
+        "render_hash": "3be980f95c078f053420a84169e967ab64a56dc2b6abb63973296e7742d48896",
+        "archive": {"state": "stored", "store_time": "2026-10-27T14:22:00Z"}
       }
     },
     "GET /api/v1/editions/00000000-0000-4000-8000-000000000027/rendering": {
@@ -2659,13 +2636,13 @@
         "generate_time": "2026-10-29T16:30:00Z",
         "config": {
           "active_revision": "89abcdef0123456789abcdef0123456789abcdef",
-          "active_digest": "ec7ce2faf70ab8292b908464432bc378e016831906e0b1a5138487b0c3da5fed",
+          "active_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
           "wanted_revision": "89abcdef0123456789abcdef0123456789abcdef",
           "last_sync_attempt_time": "2026-10-29T16:20:00Z",
           "last_sync_success_time": "2026-10-29T16:20:00Z",
           "revision_url": "https://github.com/ziyixi/newsletter/commit/89abcdef0123456789abcdef0123456789abcdef",
           "state": "current",
-          "wanted_digest": "ec7ce2faf70ab8292b908464432bc378e016831906e0b1a5138487b0c3da5fed",
+          "wanted_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
           "wanted_commit": "89abcdef0123456789abcdef0123456789abcdef"
         },
         "config_history": [
@@ -2856,100 +2833,116 @@
         "history_candidate_count": 1
       }
     },
-    "GET /api/v1/backupStatus": {
+    "GET /api/v1/archiveStatus": {
       "status": 200,
       "body": {
-        "name": "backupStatus",
+        "name": "archiveStatus",
         "generate_time": "2026-10-29T16:30:00Z",
         "enabled": true,
-        "targets": [
+        "issue_counts": {
+          "stored_count": 2,
+          "waiting_count": 2,
+          "outdated_count": 1,
+          "retrying_count": 1,
+          "removed_count": 1,
+          "last_store_time": "2026-10-29T14:32:00Z"
+        },
+        "material_counts": {
+          "stored_count": 2,
+          "waiting_count": 1,
+          "retrying_count": 1,
+          "last_store_time": "2026-10-27T14:21:30Z"
+        },
+        "issues": [
           {
-            "target": "editions",
-            "synced_count": 1,
-            "syncing_count": 2,
-            "outdated_count": 1,
-            "retrying_count": 1,
-            "unknown_count": 1,
-            "conflict_count": 1,
-            "last_progress_time": "2026-10-29T15:00:00Z",
-            "oldest_pending_time": "2026-10-24T14:31:00Z"
-          },
-          {
-            "target": "materials",
-            "synced_count": 1,
-            "retrying_count": 1,
-            "last_progress_time": "2026-10-29T14:50:00Z",
-            "oldest_pending_time": "2026-10-28T14:05:00Z"
-          }
-        ],
-        "exceptions": [
-          {
-            "target": "editions",
-            "edition": "editions/00000000-0000-4000-8000-000000000025",
-            "issue_date": "2026-10-25",
-            "title": "合成期刊 10/25",
-            "replica": {
-              "state": "retrying",
-              "error_code": "notion_rate_limited",
-              "attempt_count": 3,
-              "next_retry_time": "2026-10-29T16:40:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543212"
-            }
-          },
-          {
-            "target": "editions",
-            "edition": "editions/00000000-0000-4000-8000-000000000026",
-            "issue_date": "2026-10-26",
-            "title": "合成样张",
-            "replica": {
-              "state": "conflict",
-              "conflict_detail": "reason=notion_remote_body_conflict state=unknown observed=3 expected=0+3 first=2 kind=paragraph link_query len=24/22 at=9 char=U+0025/U+003A"
-            }
-          },
-          {
-            "target": "editions",
-            "edition": "editions/00000000-0000-4000-8000-000000000271",
-            "issue_date": "2026-10-27",
-            "title": "合成期刊：港口与小模型（修订）",
-            "replica": {
-              "state": "outdated",
-              "last_progress_time": "2026-10-28T02:03:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543211"
-            }
-          },
-          {
-            "target": "materials",
-            "title": "合成材料：港口吞吐",
-            "replica": {
-              "state": "retrying",
-              "error_code": "notion_unavailable",
-              "attempt_count": 1,
-              "next_retry_time": "2026-10-29T17:00:00Z"
-            }
-          },
-          {
-            "target": "editions",
             "edition": "editions/00000000-0000-4000-8000-000000000291",
             "issue_date": "2026-10-29",
+            "kind": "test",
             "title": "合成试刊 10/29",
-            "replica": {"state": "unknown"}
+            "copy": {"state": "waiting"}
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000029",
+            "issue_date": "2026-10-29",
+            "kind": "daily",
+            "title": "合成期刊 10/29",
+            "copy": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"},
+            "material_count": 1
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000271",
+            "issue_date": "2026-10-27",
+            "kind": "correction",
+            "title": "合成期刊：港口与小模型（修订）",
+            "copy": {"state": "outdated", "store_time": "2026-10-28T02:00:30Z"}
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000027",
+            "issue_date": "2026-10-27",
+            "kind": "daily",
+            "title": "合成期刊：港口与小模型",
+            "copy": {"state": "stored", "store_time": "2026-10-27T14:22:00Z"},
+            "material_count": 2
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000026",
+            "issue_date": "2026-10-26",
+            "kind": "test",
+            "title": "合成样张",
+            "copy": {"state": "removed", "store_time": "2026-10-26T18:06:00Z"}
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000025",
+            "issue_date": "2026-10-25",
+            "kind": "daily",
+            "title": "合成期刊 10/25",
+            "copy": {
+              "state": "retrying",
+              "error_code": "notes_archive_unavailable",
+              "attempt_count": 3,
+              "next_retry_time": "2026-10-29T16:40:00Z"
+            }
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000024",
+            "issue_date": "2026-10-24",
+            "kind": "daily",
+            "title": "合成期刊 10/24",
+            "copy": {"state": "waiting"}
           }
         ],
-        "import_error_counts": {"notion_research_import_failed": 1}
+        "material_days": [
+          {"date": "2026-10-29", "waiting_count": 1},
+          {"date": "2026-10-28", "failed_count": 1},
+          {"date": "2026-10-27", "stored_count": 2}
+        ],
+        "failed_materials": [
+          {
+            "title": "合成材料：航运保险",
+            "first_seen_date": "2026-10-28",
+            "copy": {
+              "state": "retrying",
+              "error_code": "notes_archive_refused_413",
+              "attempt_count": 2,
+              "next_retry_time": "2026-10-29T17:00:00Z"
+            }
+          }
+        ],
+        "unprepared_count": 1
       }
     },
-    "GET /api/v1/runs:summarizeModelUsage?day_count=7": {
+    "GET /api/v1/runs:summarizeModelUsage?first_issue_date=2026-09-30&last_issue_date=2026-10-29": {
       "status": 200,
       "body": {
-        "first_issue_date": "2026-10-23",
+        "first_issue_date": "2026-10-25",
         "last_issue_date": "2026-10-29",
         "totals": {
-          "call_count": 19,
+          "call_count": 16,
           "failed_count": 1,
           "partial_count": 1,
-          "input_tokens": 218000,
-          "cached_input_tokens": 72000,
-          "output_tokens": 18000,
+          "input_tokens": 182000,
+          "cached_input_tokens": 60000,
+          "output_tokens": 15300,
           "estimated_cost_microusd": 11400
         },
         "days": [
@@ -3016,10 +3009,10 @@
           {
             "node_id": "discovery",
             "usage": {
-              "call_count": 6,
-              "input_tokens": 72000,
-              "cached_input_tokens": 24000,
-              "output_tokens": 5400,
+              "call_count": 4,
+              "input_tokens": 48000,
+              "cached_input_tokens": 16000,
+              "output_tokens": 3600,
               "complete": true
             },
             "budget_seconds": 240
@@ -3043,12 +3036,12 @@
           {
             "node_id": "selection",
             "usage": {
-              "call_count": 3,
+              "call_count": 2,
               "failed_count": 1,
               "partial_count": 1,
-              "input_tokens": 24000,
-              "cached_input_tokens": 8000,
-              "output_tokens": 1800
+              "input_tokens": 12000,
+              "cached_input_tokens": 4000,
+              "output_tokens": 900
             },
             "budget_seconds": 420
           },

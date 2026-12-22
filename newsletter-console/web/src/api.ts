@@ -1,5 +1,5 @@
-import { queryOptions } from '@tanstack/react-query';
-import { BackupStatusSchema } from '@ziyixi/proto/newsletter/ui/v1/backup_status_pb';
+import { queryOptions, infiniteQueryOptions } from '@tanstack/react-query';
+import { ArchiveStatusSchema } from '@ziyixi/proto/newsletter/ui/v1/archive_status_pb';
 import { EditionRenderingSchema, EditionSchema } from '@ziyixi/proto/newsletter/ui/v1/edition_pb';
 import {
   ListEditionsResponseSchema,
@@ -12,7 +12,7 @@ import {
 import { OverviewSchema } from '@ziyixi/proto/newsletter/ui/v1/overview_pb';
 import { RunSchema } from '@ziyixi/proto/newsletter/ui/v1/run_pb';
 import { SourceCatalogSchema } from '@ziyixi/proto/newsletter/ui/v1/source_catalog_pb';
-import type { BackupStatus } from '@ziyixi/proto/newsletter/ui/v1/backup_status_wire';
+import type { ArchiveStatus } from '@ziyixi/proto/newsletter/ui/v1/archive_status_wire';
 import type { Edition, EditionRendering } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
 import type {
   ListEditionsResponse,
@@ -37,16 +37,16 @@ export const client = createHttpClient(NewsletterUiService, (call) =>
  */
 export const read = {
   overview: async (): Promise<Overview> => toWire(OverviewSchema, await client.getOverview({ name: 'overview' })),
-  runs: async (monthValue: string): Promise<ListRunsResponse> =>
-    toWire(ListRunsResponseSchema, await client.listRuns({ month: monthValue })),
+  runs: async (): Promise<ListRunsResponse> => toWire(ListRunsResponseSchema, await client.listRuns({})),
   run: async (name: string): Promise<Run> => toWire(RunSchema, await client.getRun({ name })),
   /** The run of each day of the overview's 14, with what the charts over days need. */
   recentDays: async (): Promise<SummarizeRecentDaysResponse> =>
     toWire(SummarizeRecentDaysResponseSchema, await client.summarizeRecentDays({})),
   modelCalls: async (parent: string): Promise<ListModelCallsResponse> =>
     toWire(ListModelCallsResponseSchema, await client.listModelCalls({ parent, pageSize: 200 })),
-  modelUsage: async (dayCount: number): Promise<SummarizeModelUsageResponse> =>
-    toWire(SummarizeModelUsageResponseSchema, await client.summarizeModelUsage({ dayCount })),
+  /** The use of every day, and of the range in total and by step; an empty end of it is the first or the last run's. */
+  modelUsage: async (firstIssueDate: string, lastIssueDate: string): Promise<SummarizeModelUsageResponse> =>
+    toWire(SummarizeModelUsageResponseSchema, await client.summarizeModelUsage({ firstIssueDate, lastIssueDate })),
   editions: async (monthValue: string): Promise<ListEditionsResponse> =>
     toWire(ListEditionsResponseSchema, await client.listEditions({ month: monthValue })),
   edition: async (name: string): Promise<Edition> => toWire(EditionSchema, await client.getEdition({ name })),
@@ -55,8 +55,8 @@ export const read = {
     toWire(EditionRenderingSchema, await client.getEditionRendering({ name: `${edition}/rendering` })),
   sourceCatalog: async (): Promise<SourceCatalog> =>
     toWire(SourceCatalogSchema, await client.getSourceCatalog({ name: 'sourceCatalog' })),
-  backupStatus: async (): Promise<BackupStatus> =>
-    toWire(BackupStatusSchema, await client.getBackupStatus({ name: 'backupStatus' })),
+  archiveStatus: async (): Promise<ArchiveStatus> =>
+    toWire(ArchiveStatusSchema, await client.getArchiveStatus({ name: 'archiveStatus' })),
 };
 
 /** While a run is queued or running, every page that shows it reads it again this often, until it ends. */
@@ -77,6 +77,19 @@ export const recentDaysQuery = queryOptions({
 
 /** The sources and their recent outcomes, on 来源 and in the first screen's windows about them. */
 export const sourceCatalogQuery = queryOptions({ queryKey: ['sourceCatalog'], queryFn: () => read.sourceCatalog() });
+
+/** The issues a month at a time, from `start` (empty: the newest) back; each answer names the month before it. */
+export const editionsQuery = (start: string) =>
+  infiniteQueryOptions({
+    queryKey: ['editions', start],
+    queryFn: ({ pageParam }) => read.editions(pageParam),
+    initialPageParam: start,
+    getNextPageParam: (last) => last.earlier_month || undefined,
+  });
+
+/** One issue with its whole text, in the reader and in the feed's window. */
+export const editionQuery = (name: string) =>
+  queryOptions({ queryKey: ['edition', name], queryFn: () => read.edition(name) });
 
 /** One run's read, on its own page. */
 export const runQuery = (name: string) =>

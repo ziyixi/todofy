@@ -153,8 +153,8 @@ def _dispatch(
             return reader.get_edition_rendering(message)
         case service_pb.GetSourceCatalogRequest():
             return reader.get_source_catalog(message)
-        case service_pb.GetBackupStatusRequest():
-            return reader.get_backup_status(message)
+        case service_pb.GetArchiveStatusRequest():
+            return reader.get_archive_status(message)
     raise ValueError("unsupported request")
 
 

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Records } from '@ziyixi/ui-charts/react';
 import type { ModelCall } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
 import type { DirectionFunnel, ReferenceCheck, Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import type { StoryOutcome } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
@@ -31,8 +32,8 @@ import {
   wholeSeconds,
 } from './format.ts';
 import { Mark } from './Mark.tsx';
-import { Dependencies } from './Service.tsx';
-import { issueHref, runHref, runsHref } from './route.ts';
+import { interfaceRows } from './runs.ts';
+import { issueHref, runHref, runsHref, type RunPart } from './route.ts';
 import { Timeline } from './Timeline.tsx';
 
 const ROUTER_REQUEST = /^requests\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -197,6 +198,20 @@ function Facts({ run }: { run: Run }) {
         </div>
       ) : null}
     </dl>
+  );
+}
+
+function Interfaces({ run }: { run: Run }) {
+  const called = run.dependencies ?? [];
+  return (
+    <section className="card" aria-labelledby="interfaces-title">
+      <h2 id="interfaces-title">外部接口</h2>
+      {called.length === 0 ? (
+        <p className="muted">没有留下记录。</p>
+      ) : (
+        <Records label="外部接口" figures={['调用', '最近一次']} groups={[interfaceRows(called, '这次运行')]} />
+      )}
+    </section>
   );
 }
 
@@ -699,7 +714,51 @@ function Delivery({ run }: { run: Run }) {
   );
 }
 
-export function RunPage({ id }: { id: string }) {
+const PARTS: readonly { value: RunPart; name: string }[] = [
+  { value: 'leads', name: '线索去向' },
+  { value: 'must', name: '必知追踪' },
+  { value: 'stories', name: '选题' },
+  { value: 'calls', name: '模型调用' },
+  { value: 'outside', name: '接口和投递' },
+];
+
+function Part({ run, part }: { run: Run; part: RunPart }) {
+  switch (part) {
+    case 'leads':
+      return <Funnel rows={run.funnel ?? []} />;
+    case 'must':
+      return <MustKnow run={run} />;
+    case 'stories':
+      return <Stories stories={run.stories ?? []} />;
+    case 'calls':
+      return <ModelCalls run={run} />;
+    case 'outside':
+      return (
+        <div className="pair">
+          <Interfaces run={run} />
+          <Delivery run={run} />
+        </div>
+      );
+  }
+}
+
+/** The run's records under the timeline, one kind at a time rather than one long page of all of them. */
+function Parts({ run, part }: { run: Run; part: RunPart }) {
+  return (
+    <>
+      <nav className="segmented" aria-label="这次运行的记录">
+        {PARTS.map(({ value, name }) => (
+          <a key={value} href={runHref(run.name, value)} aria-current={value === part ? 'page' : undefined}>
+            {name}
+          </a>
+        ))}
+      </nav>
+      <Part run={run} part={part} />
+    </>
+  );
+}
+
+export function RunPage({ id, part }: { id: string; part: RunPart }) {
   const name = `runs/${id}`;
   const run = useQuery(runQuery(name));
   const calls = useQuery(callsQuery(run.data));
@@ -715,11 +774,10 @@ export function RunPage({ id }: { id: string }) {
     );
   }
   const data = run.data;
-  const monthOf = data.issue_date?.slice(0, 7) ?? '';
   return (
     <div className="page run">
       <p className="crumb">
-        <a href={runsHref(monthOf)}>← 全部运行</a>
+        <a href={runsHref()}>← 全部运行</a>
       </p>
       <header className="page-head run-head">
         <div>
@@ -745,28 +803,7 @@ export function RunPage({ id }: { id: string }) {
         </header>
         <Timeline run={data} now={run.dataUpdatedAt} />
       </section>
-      <Funnel rows={data.funnel ?? []} />
-      <MustKnow run={data} />
-      {data.stories?.length ? (
-        <div className="pair">
-          <Dependencies
-            dependencies={data.dependencies ?? []}
-            title="外部调用"
-            note="这次运行调用了哪些接口，以及结果"
-          />
-          <Stories stories={data.stories} />
-        </div>
-      ) : (
-        // No story reached planning (the facts say how many were selected): the interfaces take the whole row.
-        <Dependencies
-          dependencies={data.dependencies ?? []}
-          title="外部调用"
-          note="这次运行调用了哪些接口，以及结果"
-          wide
-        />
-      )}
-      <ModelCalls run={data} />
-      <Delivery run={data} />
+      <Parts run={data} part={part} />
     </div>
   );
 }

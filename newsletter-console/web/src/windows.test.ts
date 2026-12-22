@@ -110,5 +110,12 @@ describe('one part of the newest run', () => {
     expect(arxiv?.cells[3]).toEqual({ state: 'danger', text: '超时' });
     expect(arxiv?.cells[4]).toEqual({ state: 'ok', text: '正常，30 条里收了 9 条' });
     expect(sourceGrid([{ id: 'new' }])).toBeNull();
+    // In a window that shows one thing already, a source opens nothing.
+    expect(grid.pick).toBeUndefined();
+    const opened = vi.fn();
+    const linked = sourceGrid([{ id: 'a', recent: [{ issue_date: '2026-10-29', code: 'ok' }] }], opened)!;
+    linked.pick?.(0, 0);
+    linked.rows[0]?.pickName?.();
+    expect(opened.mock.calls).toEqual([['a'], ['a']]);
   });
 });

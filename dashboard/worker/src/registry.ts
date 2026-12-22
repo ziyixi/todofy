@@ -191,7 +191,7 @@ const ENTRIES: readonly EntryDef[] = [
   {
     id: 'newsletter',
     name: 'Newsletter 引擎',
-    description: '每日中文简报引擎：采编与投递；Notion 为异步备份',
+    description: '每日中文简报引擎：采编与投递；思源笔记里有存档',
     domain: 'info',
     group: 'services',
     icon: 'newspaper',
@@ -341,7 +341,7 @@ const ENTRIES: readonly EntryDef[] = [
   {
     id: 'newsletter-console',
     name: '每日简报',
-    description: '期刊正文、运行、来源、模型调用与 Notion 备份',
+    description: '期刊正文、运行、来源、模型调用与思源存档',
     domain: 'info',
     group: 'apps',
     icon: 'newspaper',
@@ -846,7 +846,7 @@ const FLOWS: readonly FlowDef[] = [
     name: '每日 Newsletter',
     group: 'content',
     description:
-      '每日 07:00（洛杉矶）采编并投递，可选读取 Todofy 个人事项；Notion 是异步备份，详情见 Newsletter 控制台。',
+      '每日 07:00（洛杉矶）采编并投递，可选读取 Todofy 个人事项；思源笔记里有存档，详情见 Newsletter 控制台。',
     order: 2,
     stages: [
       { id: 'report', name: 'Todofy 个人事项', entry: 'todofy', workers: ['todofy'], signals: [] },
