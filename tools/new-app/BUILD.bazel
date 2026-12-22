@@ -41,6 +41,7 @@ filegroup(
         "//tools/service-catalog:completeness.py",
         "//tools/service-catalog:inventory.py",
         "//tools/service-catalog:rebuild_order.py",
+        "//tools/service-catalog:stores.py",
         "//tools/service-catalog/tests:catalog_regions",
     ],
 )

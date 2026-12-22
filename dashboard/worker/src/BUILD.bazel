@@ -170,6 +170,7 @@ filegroup(
     srcs = [
         ":capability-report.ts",
         ":drift-desired.json",
+        ":store-limits.ts",
     ],
     visibility = [
         "//tools/cloud-release/tests:__pkg__",
