@@ -335,6 +335,13 @@ attempts = 1
 [plugins.settings]
 [plugins.tracing]
 
+# Programs call this entrypoint with this access: whatever the pages can do but what only the owner does in person, which
+# proto/dashboard/ui/v1 marks EFFECT_PAGE_ONLY (programs/BUILD.bazel).
+[plugins.programs]
+entrypoint = "HomeUiApi"
+access = "read-write"
+personal = true
+
 # Home's own operations (docs/service-catalog.md "Operations"): its existing code paths, which its operation queue runs
 # from the Alarm (worker/src/op-queue.ts HOME_OPERATIONS, docs/design.md §15). No binding reaches them.
 [[operations]]

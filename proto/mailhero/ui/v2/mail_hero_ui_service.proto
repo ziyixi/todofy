@@ -19,10 +19,8 @@
 // `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Errors: errors.proto (Mail Hero's reasons) and
 // common/errors/v1/errors.proto (the reasons every API shares).
 //
-// Downloads are not in this service: the raw message (`GET /api/v2/messages/{message}/raw`) and an attachment's stored
-// copy (`GET /api/v2/messages/{message}/attachments/{part_id}`) stream bytes from the private R2 bucket, up to 25 MiB,
-// which neither the wire profile (no `bytes`, so no google.api.HttpBody) nor a Worker's 10 ms of CPU could carry as a
-// message. The Worker serves them next to the transcoder, behind the same authentication, as `Content-Disposition:
+// Downloads are a service of their own (mail_hero_files_service.proto): the raw message and an attachment's stored copy
+// stream bytes from the private R2 bucket, up to 25 MiB, which are no message of the wire profile. The Worker serves them next to the transcoder, behind the same authentication, as `Content-Disposition:
 // attachment`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a sandboxing CSP; their errors are the
 // same google.rpc.Status, with HTTP 410 for content that is gone (CONTENT_DELETED, RAW_EXPIRED, ATTACHMENT_OMITTED).
 // Message.raw_download_uri and Attachment.download_uri give the paths.
@@ -53,6 +51,7 @@ syntax = "proto3";
 
 package mailhero.ui.v2;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -108,6 +107,7 @@ service MailHeroUiService {
       patch: "/api/v2/{settings.name=settings}"
       body: "settings"
     };
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "settings,update_mask";
   }
 
@@ -153,6 +153,7 @@ service MailHeroUiService {
       patch: "/api/v2/{message.name=messages/*}"
       body: "message"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "message,update_mask";
   }
 
@@ -173,6 +174,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=messages/*}:send"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SEND;
     option (google.api.method_signature) = "name,endpoint,request_id";
   }
 
@@ -185,6 +187,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=messages/*}:reparse"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name,request_id";
   }
 
@@ -198,6 +201,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=messages/*}:clearContent"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name,etag,request_id";
   }
 
@@ -231,6 +235,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=deliveries/*}:retry"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SEND;
     option (google.api.method_signature) = "name,request_id";
   }
 
@@ -243,6 +248,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=deliveries/*}:cancel"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name,request_id";
   }
 
@@ -254,6 +260,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=deliveries/*}:resend"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SEND;
     option (google.api.method_signature) = "name,endpoint,message_etag,request_id";
   }
 
@@ -311,6 +318,7 @@ service MailHeroUiService {
       post: "/api/v2/endpoints"
       body: "endpoint"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "endpoint,request_id";
   }
 
@@ -324,6 +332,7 @@ service MailHeroUiService {
       patch: "/api/v2/{endpoint.name=endpoints/*}"
       body: "endpoint"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "endpoint,update_mask";
   }
 
@@ -335,6 +344,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=endpoints/*}:rotateCredential"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name,credential,etag";
   }
 
@@ -346,6 +356,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=endpoints/*}:unblock"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "name,etag";
   }
 
@@ -365,6 +376,7 @@ service MailHeroUiService {
       post: "/api/v2/{name=endpoints/*}:test"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SEND;
     option (google.api.method_signature) = "name,request_id";
   }
 }

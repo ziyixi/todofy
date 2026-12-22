@@ -139,6 +139,11 @@ attempts = 1
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.jobs]
 [plugins.login]
+# Programs call this entrypoint with this access: whatever the page can do but credentials (programs/BUILD.bazel).
+[plugins.programs]
+entrypoint = "MailHeroUiApi"
+access = "read-write"
+personal = true
 [plugins.second_copy]
 [plugins.status]
 [plugins.tracing]

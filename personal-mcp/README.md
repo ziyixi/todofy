@@ -21,6 +21,8 @@ bazel build //personal-mcp
 - 关系图审阅：经同一私有应用的 `GraphReviewApi`（`graph.review.v1`）列出每日审阅包、分页读取、留下逐条结论
   （第一条生效），包括当天的新关系和图得出的洞察；图的作业取回结论后拒掉不成立的关系、撤下不成立的洞察、
   转正官方来源的候选。只供定时审阅任务和 owner 要求的审阅使用。
+- 关系图代读：同一接口还分张发出要读的文档段和规则、收回答案（`graph_reading_*`），由 owner 订阅里的助理会话读，
+  不另花 API 的钱。答案和付费模型的走同一套核对，并记下是谁读的；同一段先交的答案算数，中途停下不丢已交的。
 - Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
   `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。它发刊前另读今天起十五天内带时间或截止日的
   任务，发出后交回已提醒过的事项，`day_brief` 当天把它们标成 `in_newsletter`，两边不重复。

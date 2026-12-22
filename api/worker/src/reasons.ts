@@ -64,6 +64,11 @@ const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
     'the grant names an app or a method that programs cannot be given',
     '这些权限里有程序用不了的应用或方法',
   ),
+  FILE_NOT_DESCRIBED: entry(
+    Code.INVALID_ARGUMENT,
+    "a call that sends a file needs the file's SHA-256 in x-part-sha256 and its length in content-length",
+    '发送文件的调用要带上文件的 SHA-256 和长度',
+  ),
   RESTORE_RUNNING: entry(
     Code.UNAVAILABLE,
     'a backup restore is running or did not finish',

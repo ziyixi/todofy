@@ -73,6 +73,11 @@ attempts = 1
 [plugins.backup]
 [plugins.jobs]
 [plugins.login]
+# Programs call this entrypoint with this access: whatever the page can do, its files included (programs/BUILD.bazel).
+[plugins.programs]
+entrypoint = "PianoApi"
+access = "read-write"
+personal = true
 [plugins.second_copy]
 [plugins.status]
 

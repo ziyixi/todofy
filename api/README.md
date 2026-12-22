@@ -32,6 +32,7 @@ rules of any app: [design](docs/design.md).
 | A program has to know | |
 | --- | --- |
 | A change needs `Idempotency-Key` | 8 to 128 printable characters, new for each change. After no answer, send the same call with the same key: it gets the first call's answer (`idempotency-replayed: true`) and nothing happens twice |
+| A file is the whole body | A method that takes one says so in the OpenAPI document. Send its SHA-256 in `x-part-sha256`, in lower-case hexadecimal digits: `curl … -X PUT -H "x-part-sha256: $(sha256sum part \| cut -d' ' -f1)" --data-binary @part` |
 | Errors | `google.rpc.Status`; branch on `details[].reason`: this app's in [`errors.proto`](../proto/api/ui/v1/errors.proto), else the called app's own |
 | `ANSWER_UNKNOWN` | The change may have been made and must not be sent twice: read the state first |
 | How often | 120 reads and 30 changes a minute for each program; 429 says in `Retry-After` when to go on |
