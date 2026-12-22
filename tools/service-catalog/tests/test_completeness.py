@@ -176,7 +176,13 @@ class Fixture:
         )
 
     def findings(self) -> list[tuple[str, str, str]]:
-        return [(f.code, f.app, f.capability) for f in completeness.check(catalog.load_catalog(self.root))]
+        """Every finding but the clocks', which have a test of their own."""
+        found = completeness.check(catalog.load_catalog(self.root))
+        return [(f.code, f.app, f.capability) for f in found if f.code != "PLATFORM_CLOCK"]
+
+    def clocks(self) -> list[tuple[str, str]]:
+        found = completeness.check(catalog.load_catalog(self.root))
+        return [(f.app, f.hint) for f in found if f.code == "PLATFORM_CLOCK"]
 
 
 class RepositoryTests(unittest.TestCase):
@@ -544,6 +550,31 @@ metadata:
             "resources:\n  - demo.yaml\ncommonLabels:\n  app.kubernetes.io/part-of: demo\n",
         )
         self.assertEqual(fixture.findings(), [])
+
+    def test_a_clock_is_the_look_of_a_job_or_a_poll(self):
+        """A Worker's cron and a CronJob each belong to a declared job, or are named as a poll with the reason."""
+        fixture = Fixture(self)
+        job = (
+            '[[jobs]]\nid = "demo-sync"\ntitle = "每日核对"\nschedule = "17 10 * * *"\ntime_zone = "Etc/UTC"\n'
+            'catch_up = "latest"\ntimeout_minutes = 1\ngive_up_hours = 22\n[plugins.jobs]\n'
+        )
+
+        def demo(cron: str, tables: str = "") -> list[tuple[str, str]]:
+            fixture.demo(platform=tables + DEMO_PLATFORM + "[platform.vps]\n")
+            fixture.write("demo/wrangler.toml", config("demo", f'{DEMO_BINDINGS}[triggers]\ncrons = ["{cron}"]\n'))
+            return fixture.clocks()
+
+        self.assertEqual([app for app, _ in demo("17 10 * * *")], ["demo"])
+        self.assertEqual(demo("17 * * * *", job), [])
+        # The job's own time as its trigger would never look again after a failure.
+        self.assertIn("17 10 * * *", demo("17 10 * * *", job)[0][1])
+        polls = '[platform.polls]\n"*/30 * * * *" = "漏一次由下一次补上"\n'
+        self.assertEqual(demo("*/30 * * * *", polls), [])
+        self.assertEqual(len(demo("5 * * * *", polls)), 2)  # one not named, and one named that is gone
+        # On the VPS: a job's CronJob has its name, another one is a poll.
+        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "demo-poll", "demo"))
+        self.assertIn("demo-poll", demo("17 * * * *", job)[0][1])
+        self.assertEqual(demo("17 * * * *", job + '[platform.polls]\ndemo-poll = "漏一次由下一次补上"\n'), [])
 
     def test_a_vps_backup_copied_by_storage(self):
         """by = "storage": Storage copies a VPS backup job's backups into its R2 bucket; it says so by reporting the
@@ -1093,6 +1124,7 @@ class ShapeTests(unittest.TestCase):
                 ],
                 "vps": None,
                 "cloudflare_only": {},
+                "polls": {},
                 "held_credentials": [],
                 "capabilities": {
                     "backup": {"opt_out": None, "form": "binding", "name": "BACKUPS", "every_hours": None},

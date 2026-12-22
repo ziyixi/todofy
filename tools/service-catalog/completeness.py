@@ -446,6 +446,29 @@ def look_findings(app: str, manifest: dict, cronjobs: dict[str, dict], where: st
     return [Finding("PLATFORM_EVIDENCE_MISSING", app, "jobs", f"{where}：{problem}") for problem in problems if problem]
 
 
+def clock_findings(app: str, manifest: dict, platform: dict, configs: list[dict], objects: list[dict]) -> list[Finding]:
+    """Each clock that wakes an app, a Worker's cron or a CronJob, is the look of one of its `[[jobs]]` or a poll it
+    names with its reason, so that nothing scheduled runs without a record (docs/jobs.md)."""
+    jobs = manifest.get("jobs", [])
+    crons = {cron for config in configs for cron in config.get("triggers", {}).get("crons", [])}
+    units = {o["name"] for o in objects if o["kind"] == "CronJob" and o["labels"].get(PART_OF_LABEL) == app}
+    looks = {scheduled_jobs.looks(job) for job in jobs} | {job["id"] for job in jobs}
+    named = set(platform["polls"])
+    return [
+        Finding(
+            "PLATFORM_CLOCK",
+            app,
+            "jobs",
+            f"定时触发 {clock} 没有登记：到点必须做的事写成 [[jobs]]（触发器每小时看一次），"
+            f'漏一次由下一次补上的写进 [platform.polls]："{clock}" = "<为什么漏了不要紧>"',
+        )
+        for clock in sorted((crons | units) - looks - named)
+    ] + [
+        Finding("PLATFORM_CLOCK", app, "jobs", f"[platform.polls] 的 {clock} 不是这个应用的定时触发：删掉这一行")
+        for clock in sorted(named - (crons | units))
+    ]
+
+
 def ownership_findings(
     cronjobs: dict[str, dict], volumes: set[str], platforms: dict[str, dict | None], where: str
 ) -> list[Finding]:
@@ -851,6 +874,7 @@ def check(catalog: Catalog) -> list[Finding]:
         entry_ids = {entry["id"] for entry in catalog.apps[app]["entries"]}
         findings.extend(job_findings(app, platform, cronjobs, volumes, K3S_ROOT))
         findings.extend(look_findings(app, catalog.apps[app], cronjobs, K3S_ROOT))
+        findings.extend(clock_findings(app, catalog.apps[app], platform, configs, objects))
         backup, copy = active(platform, "backup"), active(platform, "second_copy")
         drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
         if backup is not None:

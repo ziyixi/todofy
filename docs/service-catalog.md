@@ -490,6 +490,19 @@ browser = "搬到 VPS 时改用自己跑的无界面浏览器服务"
 One that is missing, or named and not used, fails CI and the app's own build (`PLATFORM_CLOUDFLARE_ONLY`). Bindings to
 other Workers need no line: they are `[[dependencies]]`.
 
+### Clocks
+
+Whatever wakes an app by the clock, a cron of its Worker or a CronJob on the VPS, is either the look of one of its
+[jobs](#jobs) or a poll, which it names under `[platform.polls]` with why a missed one owes nothing:
+
+```toml
+[platform.polls]
+"*/30 * * * *" = "巡检：漏一次由下一次补上"     # a Worker's cron line, or a CronJob's name
+```
+
+One that is neither, or a poll that no longer exists, fails CI (`PLATFORM_CLOCK`). A job's cron is its hourly look
+(`17 * * * *` for one due at 10:17), never its own time.
+
 ### What the check compares
 
 What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob

@@ -3,6 +3,9 @@ load("//tools/service-kit:worker.bzl", "worker_sources")
 package(default_visibility = ["//website-relay:__subpackages__"])
 
 worker_sources(
-    plugins = ["//packages/ops-kit"],
+    plugins = [
+        "//packages/ops-kit",
+        "//packages/worker-jobs",
+    ],
     protos = ["//proto/website/sync/v1:ts"],
 )
