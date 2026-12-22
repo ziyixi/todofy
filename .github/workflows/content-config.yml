@@ -1,8 +1,12 @@
 name: Newsletter Content Config
 
-# Branch CI already validates the configuration inside the candidate image (Bazel's newsletter container test), so
-# publication waits for a successful main CI; a manual run retries it.
+# A commit that changes the configuration publishes it at once: branch CI checked it (//newsletter:settings_check), and
+# the released image validates it again here. One that also changes the engine waits for the new image, so a successful
+# main CI starts the workflow again; that run also publishes what an earlier one could not. A manual run retries.
 on:
+  push:
+    branches: [main]
+    paths: ['newsletter/content-config/**']
   workflow_run: # zizmor: ignore[dangerous-triggers] only main's own push CI; validate checks the event, branch and result
     workflows: [CI and deploy]
     types: [completed]
@@ -12,8 +16,8 @@ on:
 permissions:
   contents: read
 
-# Publication is serialized. An old run also checks the current main SHA before
-# updating published; a late engine build must never roll configuration back.
+# Publication is serialized. A run also checks that main holds no newer configuration before updating published; a
+# late engine build must never roll configuration back.
 concurrency:
   group: newsletter-content-config-publish
   cancel-in-progress: false
@@ -46,7 +50,7 @@ jobs:
       - name: Defer mixed engine/config changes to Service CI
         if: steps.plan.outputs.ready != 'true'
         run: |
-          echo '::notice::No compatible released engine yet, or this run is stale. Mixed changes are validated in the candidate image by CI and deploy; successful main CI retries publication automatically.'
+          echo '::notice::The engine changed since its last tested commit. CI and deploy validates the configuration in the new image, and its success starts this workflow again.'
           echo 'No configuration published. See CI and deploy for candidate-engine validation.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.plan.outputs.ready == 'true'

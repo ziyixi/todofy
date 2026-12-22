@@ -42,7 +42,7 @@
     "tasks": 4,
     "tools": 1,
     "tools/backup-restore": 3,
-    "tools/bazel": 33,
+    "tools/bazel": 32,
     "tools/bundle-size": 2,
     "tools/cf-guard": 3,
     "tools/clock-reads": 1,

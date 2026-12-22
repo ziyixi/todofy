@@ -1,5 +1,17 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, machineToken, origin, sol, api, gemini, bge, seedCost } from './runtime-harness.ts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  startHarness,
+  machineToken,
+  origin,
+  generatePath,
+  sol,
+  api,
+  gemini,
+  bge,
+  seedCost,
+} from './runtime-harness.ts';
+import { batchReservationMicrousd } from '../src/providers/pricing.ts';
+import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { BUDGET_CALLERS, SPEND_PROVIDERS, budgetMonth, callerBudget, providerStop } from '../src/budget.ts';
 
 describe('Monthly spend limits and caller policies on the Router', () => {
@@ -287,4 +299,63 @@ it('accepts the optional previous Newsletter token and flags a short one', async
   } finally {
     await harness.dispose();
   }
+});
+
+describe('Private calls at the same time', () => {
+  it('give their in-flight slots back when their caller stopped waiting, once their time is over', async () => {
+    const harness = await startHarness();
+    try {
+      const call = (headers?: Record<string, string>) =>
+        harness.caller(
+          'private-jobs',
+          generatePath,
+          { model: 'openai/gpt-6-luna', input: 'Synthetic private call', max_output_tokens: 128, timeout_ms: 2_000 },
+          headers,
+        );
+      const limit = callerBudget('private-jobs', Date.now()).inflight;
+      const release = harness.holdOpenAI();
+      const left = Array.from({ length: limit }, () => call({ 'x-synthetic-cut': '1' }));
+      await vi.waitFor(() => {
+        expect(harness.calls).toHaveLength(limit);
+      }, 5_000);
+      harness.cutCallers();
+      for (const response of await Promise.all(left)) expect(response.status).toBe(499);
+      release();
+      await vi.waitFor(async () => {
+        expect((await call()).status).toBe(200);
+      }, 10_000);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30_000);
+
+  it('refuse at once a batch that does not fit beside one still being submitted', async () => {
+    const harness = await startHarness();
+    try {
+      const batch = () =>
+        harness.caller('private-app', '/api/model/v1/batches', {
+          entries: [{ id: 'e-1', request: { model: api, input: 'Synthetic', max_output_tokens: 16_000 } }],
+        });
+      const most = batchReservationMicrousd(api, 100, 16_000) ?? 0;
+      expect(most).toBeGreaterThan(0);
+      // Room for one such batch, not for two.
+      const cap = callerBudget('private-app', Date.now()).capMicrousd;
+      await seedCost(harness, cap - Math.round(1.5 * most), { app: 'private-app' });
+      const release = harness.holdOpenAI();
+      const first = batch();
+      await vi.waitFor(() => {
+        expect(harness.calls).toHaveLength(1);
+      }, 5_000);
+      // Answered while the first waits for its provider: no request waits for another's.
+      const second = await batch();
+      expect(second.status).toBe(429);
+      expect(parseStatus(second.status, await second.json())?.reason).toBe('CALLER_SPEND_LIMIT');
+      release();
+      expect((await first).status).toBe(200);
+      expect((await batch()).status).toBe(429);
+      expect(harness.openaiBatch.created).toBe(1);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30_000);
 });

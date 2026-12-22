@@ -329,14 +329,22 @@ class ConfigSync:
                         self.settings.repository
                     )
                     commit = source.resolve()
-                    report["wanted_commit"] = commit
-                    snapshot = source.fetch(commit)
-                    report.update(
-                        wanted_revision=snapshot["revision"],
-                        wanted_digest=snapshot["digest"],
+                    # A commit is immutable: the one already active needs no
+                    # second download, so a quiet poll is one small request.
+                    current = (
+                        report.get("error") is None
+                        and report.get("wanted_commit") == commit
+                        and report.get("wanted_digest") == active["digest"]
                     )
-                    if active["digest"] != snapshot["digest"]:
-                        content_config.install_snapshot(self.root, snapshot)
+                    report["wanted_commit"] = commit
+                    if not current:
+                        snapshot = source.fetch(commit)
+                        report.update(
+                            wanted_revision=snapshot["revision"],
+                            wanted_digest=snapshot["digest"],
+                        )
+                        if active["digest"] != snapshot["digest"]:
+                            content_config.install_snapshot(self.root, snapshot)
                 report.update(error=None, last_success=time.time())
             except (OSError, ValueError, TypeError, KeyError) as error:
                 report["error"] = (
