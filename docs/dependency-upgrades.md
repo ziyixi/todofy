@@ -45,8 +45,8 @@ The authoritative locks and the manual steps stay in [Workspace dependencies](de
 | Go modules (minor and patch) | Root `go.mod` | Renovate |
 | GitHub Actions | Digest-pinned actions outside the Worker release recipe | Renovate |
 | Formatters and linters | Prettier, ESLint and plugins, Stylelint, Ruff, mypy, zizmor | Renovate, after the weekly run reformats |
-| TypeScript | TypeScript 7 (catalog `@typescript/native`, `typescript.deps` in `MODULE.bazel`) and the 6.0 API alias (`typescript`) together | Renovate |
-| Lock file maintenance | `pnpm-lock.yaml` and `uv.lock` transitive versions, the month's first Monday | Renovate |
+| TypeScript | TypeScript 7 (catalog `@typescript/native`, `typescript.deps` in `MODULE.bazel`) and the 6.0 API alias (`typescript`) together; rules_ts refuses a version it does not list, so its patch moves too | Weekly run |
+| Lock file maintenance | `pnpm-lock.yaml` and `uv.lock` transitive versions, the month's first Monday; off for the module lock and infra's provider lock, because all managers share one branch and it waits for approval as soon as one of them does | Renovate |
 | Majors; minors of 0.x packages | One dashboard entry per package or monorepo | Weekly run |
 | Cloudflare toolchain | wrangler, workerd, Miniflare, Workers types, esbuild | Weekly run |
 | Node.js, Go, Python toolchains; Bazel and rules | `MODULE.bazel`, `.node-version`, `.python-version`, `.bazelversion`, `go.mod` toolchain, pnpm, uv | Weekly run |

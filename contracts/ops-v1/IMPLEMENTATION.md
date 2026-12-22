@@ -547,7 +547,7 @@ nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilit
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 The tests with faults (`newsletter-console/faults/`) cover it.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Todofy, Mail Hero)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Traces, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
 (binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, Todofy's core included;
@@ -601,6 +601,14 @@ informational. `unknown_revision` keys dismissal, so reducing a count does not r
 independently overdue once 09:30 America/Los_Angeles passes with no accepted delivery on that calendar day (before
 09:30, on the previous day), or 2.5 hours while the latest send is unknown;
 a rejected latest send reports `newsletter_delivery_rejected`. These observations never authorize an uncertain retry.
+
+## Traces
+
+Sources: `traces/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports an unfinished
+restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call of the `TracesState` object. An object that does not answer fails the call, which Home reads as an
+unreachable app. Counters are the requests and failed requests of the last day, the archived days, the backup's and the
+second copy's (§3l); no capabilities yet. `setGuard` is refused with `invalid_input`. Home binds the entrypoint as
+`TRACES_OPS`. No request's name or ID leaves through it.
 
 ## Model Router
 

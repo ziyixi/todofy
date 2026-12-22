@@ -23,7 +23,7 @@ beforeAll(async () => {
     convertV4MiniflareOptions({
       modules: true,
       script,
-      compatibilityDate: '2026-09-08',
+      compatibilityDate: '2026-12-16',
       compatibilityFlags: ['nodejs_compat'],
       outboundService: () => new Response('synthetic_only', { status: 502 }),
     }),

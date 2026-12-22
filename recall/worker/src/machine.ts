@@ -23,6 +23,7 @@
  * whether the blob was deleted (410) or lost (500).
  */
 import { constantTimeEqual } from '@ziyixi/edge-auth';
+import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import { machineError, toResponse, type MachineAnswer } from './answers.ts';
 import { BLOB_PATH, blobKey, contentDigest, hex, sha256Hex } from './blobs.ts';
 import { exportRoutesOn, RECALL_OBJECT, type Env } from './env.ts';
@@ -99,25 +100,6 @@ export async function checkBearer(request: Request, env: Env, route: TokenRoute)
   return secrets.length === 0 && digests.length === 0 ? 'none' : 'refused';
 }
 
-/** The body, or null when it passes `max` bytes (read as it streams, whatever Content-Length said). */
-async function readCapped(request: Request, max: number): Promise<ArrayBuffer | null> {
-  if (request.body === null) return new ArrayBuffer(0);
-  const reader = (request.body as ReadableStream<Uint8Array>).getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  return new Blob(chunks).arrayBuffer();
-}
-
 /** The blob route: R2's object as stored (gzip, no Content-Encoding), with its RFC 9530 digest. */
 async function blob(env: Env, path: string, requestId: string): Promise<Response | MachineAnswer> {
   if (!BLOB_PATH.test(path)) return machineError('NOT_FOUND', requestId);
@@ -178,12 +160,10 @@ async function machineAnswer(
   if (route.name === 'batches') {
     if ((request.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() !== 'application/gzip')
       return machineError('BAD_REQUEST', requestId);
-    const length = Number(request.headers.get('content-length') ?? '0');
-    if (Number.isFinite(length) && length > BATCH_MAX_WIRE_BYTES) return machineError('PAYLOAD_TOO_LARGE', requestId);
-    const body = await readCapped(request, BATCH_MAX_WIRE_BYTES);
+    const body = await readCappedMessage(request, BATCH_MAX_WIRE_BYTES);
     if (body === null) return machineError('PAYLOAD_TOO_LARGE', requestId);
     // RecallState logs the upload itself (batch ID, counts, a code).
-    return stub().ingest(body, requestId);
+    return stub().ingest(body.buffer, requestId);
   }
   if (route.name === 'changes') return stub().feed(url.search, requestId);
   return blob(env, route.blobPath ?? '', requestId);

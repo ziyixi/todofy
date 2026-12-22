@@ -3,6 +3,7 @@
  * encryption a browser's subscription asks for (RFC 8291, aes128gcm of RFC 8188) and one POST to its push service.
  * A VAPID token lasts 12 hours; Apple refuses one that lasts more than a day, and a subject that is not a URL or mailto.
  */
+import { PUSH_WAIT_MS } from './dependencies.ts';
 
 /** A VAPID key pair: the public point (uncompressed, base64url) and the private key as a JWK. */
 export interface VapidKeys {
@@ -163,7 +164,8 @@ export async function sendPush(
   });
   // A newer message with the same topic replaces one the device has not received yet.
   if (options.topic) headers.set('Topic', options.topic);
-  const response = await fetch(target.endpoint, { method: 'POST', headers, body, redirect: 'manual' });
+  const signal = AbortSignal.timeout(PUSH_WAIT_MS);
+  const response = await fetch(target.endpoint, { method: 'POST', headers, body, redirect: 'manual', signal });
   await response.body?.cancel();
   return {
     ok: response.status >= 200 && response.status < 300,

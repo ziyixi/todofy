@@ -22,7 +22,9 @@ The apps' backup formats share one shape, which is all a drill relies on: a mani
 `<name>-v<n>`, a `tables` list (at the top, or under the one key that holds it, as Tasks' `tasks` and the links app's
 `links`), each table with its `columns` and `parts` of `{key, rows, bytes, sha256}`, and Personal MCP's `kv` family of
 `[key, value]` rows. A part is gzip text, one JSON array per line, as wide as its table's columns; a value is null, a
-number, a string, `{"blob": base64}`, `{"base64": base64}` (Watch) or `{"real": "Infinity"}`.
+number, a string, `{"blob": base64}`, `{"base64": base64}` (Watch) or `{"real": "Infinity"}`. A manifest may also name
+files that many backups share, kept once under `evidence/` (`evidence: {root, objects: [{key, bytes, sha256}]}`: Watch's
+page copies, the trace store's day files); these are checked, not loaded (`worker/src/drill-evidence.ts`).
 
 ## How a drill runs
 
@@ -34,7 +36,8 @@ StorageState's Alarm runs the drill as one more job beside the backup, the objec
 2. **Load.** Each step reads the manifest again (its SHA-256 must be the planned one) and streams the next parts, at
    most 20 or 8 MiB of them: each part's bytes are counted and hashed as they pass, gunzipped and split into rows that
    go into the scratch in batches of at most 2,000 rows. At the part's end its size, SHA-256 and row count must be the
-   manifest's. Nothing is held whole but the manifest.
+   manifest's. Nothing is held whole but the manifest. The `evidence/` files come after the tables' parts, as many as
+   fit in the 10,000: each is read through and its size and SHA-256 compared.
 3. **Check.** When every part is in, each table's row count must equal the manifest's, and SQLite's `quick_check` must
    pass. Then the scratch is wiped.
 

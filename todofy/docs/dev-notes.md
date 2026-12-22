@@ -11,7 +11,12 @@ bazel test //todofy:check
 bazel build //todofy
 bazel test //todofy/tests/runtime:runtime_tests --local_test_jobs=1
 bazel test //todofy/tests/runtime:test_routing
+bazel test //todofy/faults:check
 ```
+
+`faults/` runs the core's release bundle while D1, R2, the Model Router, Storage or the notes application fails
+([service kit](../../docs/service-kit.md)). The core and its tests are the kit's macros; the gateway and the scenarios
+that need both Workers (`tests/runtime`) still have build files of their own.
 
 Bazel declares the compiled UI, fixed Node/workerd and synthetic upstreams. A scenario file runs whole,
 in its original order, with its own module-level server and state. Collection/runtime skips fail the target; native
@@ -36,7 +41,7 @@ pnpm exec wrangler dev -c gateway/wrangler.toml -c wrangler.toml \
 | Directory/module | Responsibility |
 | --- | --- |
 | `gateway/src/` | Host routing, authentication, CSRF, assets, cron and RPC/transcoder adapters |
-| `worker/src/core/` | Host-testable pure TypeScript rules, vocabulary, prompts, validation and SQL definitions |
+| `worker/src/core/` | Host-testable pure TypeScript rules, vocabulary, validation and SQL definitions |
 | `worker/src/runtime/coordinator.ts` | The only ledger writer; alarms, budgets, summary work and periodic ticks |
 | `worker/src/runtime/ledger.ts` | Frozen events, compare-and-set transitions and owner request receipts |
 | `worker/src/runtime/model.ts`, `model-settings.ts` | Provider-neutral Router calls and separate saved mail/report selections |
@@ -60,8 +65,8 @@ integration. Do not rename stored identities during build or doc cleanup.
 - Expected outcomes return plain result objects matching the gateway RPC contract (`gateway-contract.md`).
 - D1 uses `prepare(...).bind(...)`, `first/all/run` and atomic `batch`. DO SQLite uses synchronous
   `ctx.storage.sql.exec`. Alarms use epoch milliseconds; D1/business deadlines use Unix seconds.
-- `worker/src/runtime/util.ts` owns bounded stream reading (`readCapped` cancels oversized input without buffering
-  the rest).
+- A body from outside is read with `readCapped` (`@ziyixi/proto/read-capped`), which cancels an oversized one without
+  buffering the rest.
 - Model transport uses `@ziyixi/model-router-client`. A deadline bounds headers and body; cancellation aborts the
   binding request. Prompts, input fencing, business retry and token reservation remain Todofy's responsibility.
 - Use Vitest tests (`worker/test/`) for pure rules, SQL plans and contracts, real workerd tests (`tests/runtime/`) for

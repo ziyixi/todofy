@@ -88,6 +88,9 @@ export interface ServiceBinding {
 }
 
 export const SHIM = new URL('../shim/', import.meta.url);
+/** An argument of `service.call` that the method gets as a stream, as it gets a request's body. */
+export const streamed = (text: string): { readonly serviceTestStream: string } => ({ serviceTestStream: text });
+
 const DRIVER = 'service-test-driver';
 const OUTBOUND = 'service-test-outbound';
 const TYPES: Readonly<Record<string, 'ESModule' | 'CompiledWasm' | 'Data' | 'Text'>> = {
@@ -124,9 +127,9 @@ export function bindingKinds(options: WranglerOptions): Record<string, BindingKi
   };
 }
 
-/** The names the bundle exports: Wrangler's esbuild ends an ES module with one export list. */
+/** The names the bundle exports: Wrangler's esbuild ends an ES module with one export list; only licenses follow it. */
 function exportsOf(source: string): string[] {
-  const list = /export \{([^{}]*)\};?\s*(?:\/\/# sourceMappingURL=.*\s*)?$/u.exec(source)?.[1];
+  const list = [...source.matchAll(/^export \{([^{}]*)\};?$/gmu)].at(-1)?.[1];
   if (list === undefined) throw new Error('the bundle has no export list');
   return list
     .split(',')

@@ -33,13 +33,30 @@ const root = mkdtempSync(join(tmpdir(), 'worker-options-'));
 const alone = join(root, 'wrangler.toml');
 copyFileSync(config, alone);
 const { workerOptions: options, define } = workerOptions(alone);
-const selfHosted = Object.entries(readConfig({ config: alone }, { hideWarnings: true })).filter(([name]) =>
-  SELF_HOSTED.includes(name),
-);
+const declared = readConfig({ config: alone }, { hideWarnings: true });
+const { migrations } = declared;
+const selfHosted = Object.entries(declared).filter(([name]) => SELF_HOSTED.includes(name));
 rmSync(root, { recursive: true });
 
 const { bindings, compatibilityDate, compatibilityFlags, assets } = options;
-const { d1Databases, durableObjects, kvNamespaces, r2Buckets, ratelimits, serviceBindings } = options;
+const { d1Databases, kvNamespaces, r2Buckets, ratelimits, serviceBindings } = options;
+
+/** The Durable Object classes this Worker has after its migrations. */
+const classes = new Map();
+for (const migration of migrations) {
+  for (const name of migration.new_classes ?? []) classes.set(name, { useSQLite: false });
+  for (const name of migration.new_sqlite_classes ?? []) classes.set(name, { useSQLite: true });
+  for (const { from, to } of migration.renamed_classes ?? []) {
+    classes.set(to, classes.get(from));
+    classes.delete(from);
+  }
+  for (const name of migration.deleted_classes ?? []) classes.delete(name);
+}
+const durableObjects = { ...options.durableObjects };
+for (const { className } of Object.values(durableObjects)) classes.delete(className);
+// Only another Worker binds these (its `script_name`): here they go by the name of their class.
+for (const [className, storage] of classes) durableObjects[className] = { className, ...storage };
+
 const known = { bindings, d1Databases, durableObjects, kvNamespaces, r2Buckets, ratelimits, serviceBindings };
 const directory = assets === undefined ? undefined : relative(root, assets.directory);
 const result = {

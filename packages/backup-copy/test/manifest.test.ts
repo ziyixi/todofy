@@ -3,7 +3,7 @@
  * parts an app's backup-kit verification read.
  */
 import { expect, it } from 'vitest';
-import { familyParts, isCount, isRecord, manifestJson, partObjects } from '../src/index.ts';
+import { evidenceSource, familyParts, isCount, isRecord, manifestJson, partObjects } from '../src/index.ts';
 
 const PREFIX = 'backups/2026-11-28T100000Z/';
 
@@ -64,4 +64,29 @@ it('guards a JSON object and a count', () => {
   expect([null, undefined, 'x', 1].some(isRecord)).toBe(false);
   expect([0, 1, Number.MAX_SAFE_INTEGER].every(isCount)).toBe(true);
   expect([-1, 1.5, '1', null, Number.MAX_SAFE_INTEGER + 1].some(isCount)).toBe(false);
+});
+
+it("adds the evidence files a manifest names after its tables' parts, shared with other backups", () => {
+  const source = evidenceSource('app-backup-v1');
+  const manifest = {
+    format: 'app-backup-v1',
+    tables: [{ name: 'days', parts: [{ key: `${PREFIX}days/00001.ndjson.gz`, bytes: 10 }] }],
+    evidence: { root: 'evidence/', objects: [{ key: 'days/1.gz', bytes: 5 }], missing: [] },
+  };
+  expect(source.objects(JSON.stringify(manifest), PREFIX)).toEqual([
+    { key: `${PREFIX}days/00001.ndjson.gz`, bytes: 10 },
+    { key: 'evidence/days/1.gz', bytes: 5, shared: true },
+  ]);
+  expect(source.shared(JSON.stringify(manifest))).toEqual(new Set(['evidence/days/1.gz']));
+  const bare = JSON.stringify({ ...manifest, evidence: undefined });
+  expect(source.objects(bare, PREFIX)).toHaveLength(1);
+  expect(source.shared(bare)).toEqual(new Set());
+  for (const evidence of [
+    null,
+    { root: 'other/', objects: [] },
+    { root: 'evidence/', objects: [{ key: 1, bytes: 1 }] },
+  ]) {
+    expect(source.objects(JSON.stringify({ ...manifest, evidence }), PREFIX)).toBe('manifest_invalid');
+    expect(source.shared(JSON.stringify({ ...manifest, evidence }))).toEqual(new Set());
+  }
 });

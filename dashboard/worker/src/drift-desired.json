@@ -135,13 +135,13 @@
         {
           "name": "ALERT_MAIL_API_KEY",
           "type": "secret_text",
-          "source": "deploy",
+          "source": "manual",
           "optional": true
         },
         {
           "name": "ALERT_MAIL_FROM",
           "type": "secret_text",
-          "source": "deploy",
+          "source": "manual",
           "optional": true
         },
         {
@@ -513,6 +513,16 @@
         },
         {
           "name": "TODOFY",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "TRACES",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "TRACES_OPS",
           "type": "service",
           "source": "config"
         },
@@ -1188,6 +1198,11 @@
           "optional": true
         },
         {
+          "name": "ASSISTANT_WATCH",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "AUTOMATION_ACCESS_SERVICE_TOKENS",
           "type": "secret_text",
           "source": "manual",
@@ -1798,6 +1813,54 @@
         {
           "name": "TODOFY_PUBLIC_HOST",
           "type": "plain_text",
+          "source": "config"
+        }
+      ],
+      "personal": []
+    },
+    "traces": {
+      "config": "traces/wrangler.toml",
+      "workers_dev": false,
+      "preview_urls": false,
+      "custom_domains": [
+        "traces.ziyixi.science"
+      ],
+      "routes": [],
+      "crons": [],
+      "bindings": [
+        {
+          "name": "BACKUPS",
+          "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "BUILD_SHA",
+          "type": "plain_text",
+          "source": "deploy"
+        },
+        {
+          "name": "INGEST_TOKEN_SHA256",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "INGEST_TOKEN_SHA256_PREVIOUS",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "PUBLIC_HOST",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "TRACES",
+          "type": "durable_object_namespace",
           "source": "config"
         }
       ],

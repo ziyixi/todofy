@@ -25,6 +25,7 @@ import {
   type SourceName,
   type SourceState,
 } from './events.ts';
+import { withLimits } from './dependencies.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
 import { postSigned, validateCallback, verifyCallback } from './webhook.ts';
 import { buildOpsStatus } from './ops.ts';
@@ -113,7 +114,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   private readonly runs: OpRunStore;
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
+    super(ctx, withLimits(env));
     const hasTotals =
       ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='delivery_totals'").toArray()
         .length > 0;

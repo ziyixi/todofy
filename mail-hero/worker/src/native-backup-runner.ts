@@ -1,3 +1,4 @@
+import { readCapped } from '@ziyixi/proto/read-capped';
 import type { Env } from './types.ts';
 import { BackupState } from './backup-state.ts';
 import { canonicalJSON } from './backup.ts';
@@ -362,7 +363,7 @@ export class NativeBackupRunner {
     this.spent.subrequests++;
     const saved = await this.store().get(this.workKey(id, work));
     if (!saved) fail('native_backup_checkpoint_missing');
-    return JSON.parse(new TextDecoder().decode(await boundedBytes(saved.body, SOURCE_LIMIT))) as Progress;
+    return JSON.parse(new TextDecoder().decode(await sourceBytes(saved.body))) as Progress;
   }
   /** Finish a snapshot already running on the previous Worker without changing its identity or format. */
   private legacyProgress(run: Run, id: string): Progress {
@@ -440,7 +441,7 @@ export class NativeBackupRunner {
     this.spent.subrequests++;
     if (path.startsWith('database')) this.spent.queries++;
     if (!response?.ok) fail('native_backup_export_failed');
-    const bytes = await boundedBytes(response.body, SOURCE_LIMIT);
+    const bytes = await sourceBytes(response.body);
     this.ready(run);
     try {
       return { bytes, value: JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)) };
@@ -597,7 +598,7 @@ export class NativeBackupRunner {
     this.spent.bytes += file.bytes;
     const saved = await this.store().get(this.key(run, file.path));
     if (!saved || saved.size !== file.bytes) fail('native_backup_parsed_reference_invalid');
-    const bytes = await boundedBytes(saved.body, SOURCE_LIMIT);
+    const bytes = await sourceBytes(saved.body);
     if ((await sha256Bytes(bytes)) !== file.sha256) fail('native_backup_parsed_reference_invalid');
     let parsed: unknown;
     try {
@@ -967,30 +968,7 @@ export class NativeBackupRunner {
   }
 }
 
-async function boundedBytes(stream: ReadableStream<Uint8Array> | null, maximum: number): Promise<Uint8Array> {
-  if (!stream) return new Uint8Array();
-  const reader = stream.getReader(),
-    chunks: Uint8Array[] = [];
-  let length = 0;
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      length += next.value.byteLength;
-      if (length > maximum) {
-        await reader.cancel();
-        fail('native_backup_source_limit');
-      }
-      chunks.push(next.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const result = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return result;
+/** An export or a stored object this backup wrote; more than SOURCE_LIMIT is not one. */
+async function sourceBytes(stream: ReadableStream<Uint8Array> | null): Promise<Uint8Array> {
+  return (await readCapped(stream, SOURCE_LIMIT)) ?? fail('native_backup_source_limit');
 }

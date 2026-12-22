@@ -1,13 +1,10 @@
 /** What a recommended item carries besides its words: its kind, its day and the mails it comes from. */
+import { render } from '@ziyixi/ai-kit';
 import { RecommendedTaskKind } from '@ziyixi/proto/todofy/report/v1/report_pb';
 import { describe, expect, it } from 'vitest';
-import { recommendPrompt } from '../src/core/prompts.ts';
+import { dailyPicks } from '../ai/daily-picks.ts';
 import { ownerDay, recommendInput, type ReportMail } from '../src/core/report-mail.ts';
-import {
-  parseRecommendations,
-  recommendationFromAnswer,
-  recommendationResponseSchema,
-} from '../src/core/report-schema.ts';
+import { readRecommendations, recommendationFromAnswer, type DailyPick } from '../src/core/report-schema.ts';
 
 const mail = (event_id: string, age_days: number): ReportMail => ({
   event_id,
@@ -30,7 +27,8 @@ describe('recommended items', () => {
   it('reads what an item is, when it falls and which mails it comes from', () => {
     const mails = [mail('e1', 0), mail('e2', 0), mail('old', 6)];
     const item = { rank: 1, title: '午餐', reason: '已确认。' };
-    const read = (details: object) => parseRecommendations(JSON.stringify([{ ...item, ...details }]), 3, mails)?.[0];
+    const bare: DailyPick = { ...item, kind: 'todo', label: '', day: '', time: '', mails: [] };
+    const read = (details: Partial<DailyPick>) => readRecommendations([{ ...bare, ...details }], 3, mails)?.[0];
     expect(
       read({ kind: 'event', label: ' 示例餐厅午餐 ', day: '2031-03-14', time: '12:30', mails: [3, 1, 1, 9] }),
     ).toEqual({
@@ -44,10 +42,10 @@ describe('recommended items', () => {
     });
     expect(read({ kind: 'todo', mails: [3] })?.ageDays).toBe(6);
     // A wrong detail is left out; the item stays.
-    const plain = { ...item, kind: RecommendedTaskKind.UNSPECIFIED, eventIds: [] };
+    const plain = { ...item, kind: RecommendedTaskKind.TODO, eventIds: [] };
     expect(read({})).toEqual(plain);
-    expect(read({ kind: 'other', label: '', day: '2031-02-30', time: '12:30', mails: 'e1' })).toEqual(plain);
-    expect(read({ label: 'a'.repeat(41), day: '3月14日', time: '9:00', mails: [0, '1'] })).toEqual(plain);
+    expect(read({ day: '2031-02-30', time: '12:30' })).toEqual(plain);
+    expect(read({ label: 'a'.repeat(41), day: '3月14日', time: '9:00', mails: [0, 9] })).toEqual(plain);
   });
 
   it('sends the details an item has and leaves out the ones it lacks', () => {
@@ -57,7 +55,7 @@ describe('recommended items', () => {
       window_end: '2031-03-12T13:30:00Z',
     };
     const report = recommendationFromAnswer({
-      text: JSON.stringify([
+      picks: [
         {
           rank: 1,
           kind: 'account',
@@ -68,8 +66,8 @@ describe('recommended items', () => {
           time: '',
           mails: [1],
         },
-        { rank: 2, title: '付款', reason: '账单到期。' },
-      ]),
+        { rank: 2, kind: 'todo', title: '付款', label: '', reason: '账单到期。', day: '', time: '', mails: [] },
+      ],
       mails: [mail('e1', 0), mail('not an id', 1)],
       model: 'm1',
       topN: 3,
@@ -87,26 +85,24 @@ describe('recommended items', () => {
         event_ids: ['e1'],
         age_days: 0,
       },
-      { rank: 2, title: '付款', reason: '账单到期。' },
+      { rank: 2, title: '付款', reason: '账单到期。', kind: 'todo' },
     ]);
-    const properties = recommendationResponseSchema(3)['items'] as { properties: object; required: string[] };
-    expect(properties.required).toEqual(Object.keys(properties.properties));
   });
 
   it('shows the model examples its own parser accepts', () => {
-    const prompt = recommendPrompt(10, true);
+    const prompt = render(dailyPicks, { topN: 10, carryover: true, content: '' }).system[0]?.text ?? '';
     const answers = [...prompt.matchAll(/^输出：\n(\[.*\])$/gm)].map((match) => match[1] ?? '');
     expect(answers).toHaveLength(7);
     for (const answer of answers) {
-      const items = JSON.parse(answer) as Record<string, unknown>[];
+      const items = JSON.parse(answer) as DailyPick[];
       const shown = Array.from({ length: 4 }, (_, index) => mail(`e${String(index)}`, 0));
-      const read = parseRecommendations(answer, 10, shown);
+      const read = readRecommendations(items, 10, shown);
       expect(read).toHaveLength(items.length);
       items.forEach((item, index) => {
-        expect(read?.[index]?.label).toBe(item['label']);
-        expect(read?.[index]?.day ?? '').toBe(item['day']);
-        expect(read?.[index]?.startTime ?? '').toBe(item['time']);
-        expect(read?.[index]?.eventIds).toHaveLength((item['mails'] as unknown[]).length);
+        expect(read?.[index]?.label).toBe(item.label);
+        expect(read?.[index]?.day ?? '').toBe(item.day);
+        expect(read?.[index]?.startTime ?? '').toBe(item.time);
+        expect(read?.[index]?.eventIds).toHaveLength(item.mails.length);
         expect(read?.[index]?.kind).not.toBe(RecommendedTaskKind.UNSPECIFIED);
       });
     }

@@ -17,12 +17,7 @@ from catalog import load_catalog  # noqa: E402
 
 OLD = {
     "dashboard",
-    "mailsort",
-    "model-router",
-    "personal-mcp",
-    "tasks",
     "todofy",
-    "watch",
     "website",
 }
 

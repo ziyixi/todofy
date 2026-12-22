@@ -24,8 +24,7 @@ js_library(
     srcs = ["prepare-goals-import.ts"],
     deps = [
         ":todoist_export",
-        "//tasks/worker/src:goal-model",
-        "//tasks/worker/src:goal-validation",
+        "//tasks/worker/src:lib",
     ],
 )
 
@@ -36,25 +35,11 @@ js_library(
         "//packages/task-dates:lib",
         "//tasks/shared:build",
         "//tasks/shared:colors",
-        "//tasks/worker/src:catalog",
-        "//tasks/worker/src:model",
-        "//tasks/worker/src:task-validation",
+        "//tasks/worker/src:lib",
     ],
 )
 
-_D1_DATA = [
-    "//tasks/worker/test:runtime_harness",
-    "//tasks/worker:typecheck_proto_link",
-    "//tasks/worker:node_modules/@ziyixi/edge-auth",
-    "//tasks/worker:node_modules/@ziyixi/task-dates",
-    "//tasks/worker:node_modules/@ziyixi/backup-copy",
-    "//tasks/worker:node_modules/@ziyixi/backup-kit",
-    "//tasks/worker:ops_kit_types_link",
-    "//tasks/worker:ui_shell_types_link",
-    "//tasks:migrations",
-    # The harness's shared pieces (kept off :runtime_harness, which the Worker's release graph reaches).
-    "//tools/worker-test:lib",
-]
+_D1_DATA = ["//tasks/worker/test:local_worker"]
 
 js_test(
     name = "goals_import_test",
@@ -98,8 +83,7 @@ js_test(
     name = "backup_restore_test",
     data = [
         ":backup_restore",
-        "//tasks:migrations",
-        "//tasks:public_config",
+        "//tasks:config",
     ],
     entry_point = "test/backup-restore.test.mjs",
     node_options = ["--test"],

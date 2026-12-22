@@ -37,6 +37,9 @@ filegroup(
 test_suite(
     name = "check",
     tests = [
+        "//tools/ai:check",
+        "//tools/ai/testing:check",
+        "//tools/assistant:check",
         "//tools/backup-contract:check",
         "//tools/bazel/browser:install_dependencies_test",
         "//tools/bazel/go:check",
@@ -97,6 +100,7 @@ APP_TEST_DATA = [
     "//storage:config",
     "//tasks:config",
     "//todofy:config",
+    "//traces:config",
     "//ui:config",
     "//watch:config",
     "//website:config",
@@ -128,6 +132,9 @@ source_audit_files(
         "deploy-probes/**",
     ],
     deps = [
+        "//tools/ai:source_audit_files",
+        "//tools/ai/testing:source_audit_files",
+        "//tools/assistant:source_audit_files",
         "//tools/backup-contract:source_audit_files",
         "//tools/backup-restore:source_audit_files",
         "//tools/bazel:source_audit_files",

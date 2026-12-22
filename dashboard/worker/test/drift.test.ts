@@ -101,7 +101,9 @@ async function fullCheck(tweaks: LiveTweaks = {}, desired: DesiredState = DESIRE
   const { fetcher, calls } = api(tweaks, desired);
   let run: DriftRunDoc = newDriftRun(AT('02:00'), previous);
   const perTick: number[] = [];
-  for (let tick = 0; tick < 5 && !runComplete(run); tick++) {
+  // The account step and then at least one Worker a tick, however many Workers there are.
+  const most = Object.keys(desired.workers).length + 1;
+  for (let tick = 0; tick < most && !runComplete(run); tick++) {
     const before = calls.length;
     const result = await advanceRun(run, TOKEN, SYNTHETIC_ACCOUNT, fetcher, desired);
     expect(result.error).toBeNull();

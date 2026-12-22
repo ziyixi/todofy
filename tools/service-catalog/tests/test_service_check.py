@@ -151,6 +151,8 @@ class Sections(unittest.TestCase):
         config = {"name": "notes", "services": [{"binding": "ROUTER", "service": "model-router"}]}
         configs = {"notes": [config], "model-router": [{"name": "model-router"}]}
         sections = {"notes": service_sections(tomllib.loads(MANIFEST), "notes"), "model-router": router}
+        # The binding of another app's declared tools is written by the catalog, and that app declares it.
+        config["services"].append({"binding": "ASSISTANT_WATCH", "service": "watch"})
         check_dependencies(sections, configs)
         config["services"].append({"binding": "HOME", "service": "dashboard"})
         with self.assertRaisesRegex(SectionError, "undeclared service bindings"):

@@ -3,6 +3,7 @@
  * newsletter's notes for the owner's assistants, relayed to Personal MCP's NewsletterBridge (NEWSLETTER_NOTES), and the
  * newsletter's archive copies, relayed to the notes application's ArchiveDocument (NEWSLETTER_ARCHIVE).
  */
+import { within } from '@ziyixi/worker-kit/dependency';
 import { answer, type ReportKind } from './coordinator.ts';
 import { base64DecodeStrict, matchesAny, sha256Hex, utf8 } from './crypto.ts';
 import { csv, flag, variable, type NewsletterNotes } from './env.ts';
@@ -18,6 +19,9 @@ const EDITION_PATH = /^\/api\/newsletter\/editions\/(\d{4}-\d{2}-\d{2})$/;
 /** An archive copy: at most 200,000 characters of Markdown and four images of 1.5 MiB, in base64. */
 const MAX_ARCHIVE_BYTES = 9 * 1024 * 1024;
 const DAY_S = 86_400;
+/** How long the two applications behind the newsletter's routes get, as ../../app.toml declares. */
+const NEWSLETTER_NOTES_MS = 10_000;
+const NEWSLETTER_ARCHIVE_MS = 60_000;
 
 /**
  * The UTC hour (YYYY-MM-DDTHH) in which the core last answered a failed Basic login with 429.
@@ -131,7 +135,7 @@ async function fromNotes(ctx: Context, read: (notes: NewsletterNotes) => Promise
   const notes = ctx.env.NEWSLETTER_NOTES;
   if (!notes) return errorResponse(ctx.requestId, 503, 'not_configured');
   try {
-    return jsonResponse(await read(notes));
+    return jsonResponse(await within('newsletter_notes', NEWSLETTER_NOTES_MS, read(notes)));
   } catch {
     return errorResponse(ctx.requestId, 503, 'unavailable');
   }
@@ -162,7 +166,9 @@ async function putEdition(ctx: Context, issueDate: string): Promise<Response> {
   if (typeof body !== 'object' || body === null || Array.isArray(body))
     return errorResponse(requestId, 400, 'invalid_request');
   try {
-    return jsonResponse(await notes.putEdition({ ...body, issue_date: issueDate }));
+    return jsonResponse(
+      await within('newsletter_notes', NEWSLETTER_NOTES_MS, notes.putEdition({ ...body, issue_date: issueDate })),
+    );
   } catch (error) {
     if (error instanceof Error && error.message.includes('invalid_input'))
       return errorResponse(requestId, 400, 'invalid_request');
@@ -196,7 +202,7 @@ async function archive(ctx: Context): Promise<Response> {
   if (typeof body !== 'object' || body === null || Array.isArray(body))
     return errorResponse(requestId, 400, 'invalid_request');
   try {
-    return jsonResponse(await target.archiveDocument(body));
+    return jsonResponse(await within('newsletter_archive', NEWSLETTER_ARCHIVE_MS, target.archiveDocument(body)));
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (message.includes('invalid_input')) return errorResponse(requestId, 400, 'invalid_request');

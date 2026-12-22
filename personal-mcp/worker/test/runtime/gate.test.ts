@@ -16,6 +16,7 @@ import {
   type TaskChange,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { PollMailReadyResponseSchema } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
+import assistantCatalog from '../../src/assistant-catalog.json' with { type: 'json' };
 
 const secret = `whsec_${btoa('s'.repeat(32))}`;
 const callback = { mode: 'webhook', url: 'https://receiver.example.org/callback', secret };
@@ -66,7 +67,6 @@ async function start(persist: string, received: unknown[], options: RuntimeOptio
     conditions: ['workerd', 'worker', 'browser'],
     target: 'es2024',
     external: ['cloudflare:workers', 'node:*'],
-    loader: { '.md': 'text' },
     write: false,
     logLevel: 'silent',
   });
@@ -80,7 +80,7 @@ async function start(persist: string, received: unknown[], options: RuntimeOptio
           name: 'personal-mcp',
           script: output.text,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
           serviceBindings: {
@@ -88,6 +88,7 @@ async function start(persist: string, received: unknown[], options: RuntimeOptio
             TODOFY_MAIL: options.mail ?? (() => new Response(null, { status: 503 })),
             RECALL: () => new Response(null, { status: 503 }),
             WATCH: options.watch ?? (() => new Response(null, { status: 503 })),
+            ASSISTANT_WATCH: options.watch ?? (() => new Response(null, { status: 503 })),
             HOME: { name: 'home-fixture', entrypoint: 'HomeApi' },
           },
           bindings: {
@@ -118,14 +119,14 @@ async function start(persist: string, received: unknown[], options: RuntimeOptio
         {
           name: 'ops-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `export default { async fetch(request, env) { return Response.json(await env.OPS.status()); } }`,
           serviceBindings: { OPS: { name: 'personal-mcp', entrypoint: 'Ops' } },
         },
         {
           name: 'home-fixture',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `import { WorkerEntrypoint } from 'cloudflare:workers';
         export class HomeApi extends WorkerEntrypoint {
           async readHome(input) {
@@ -625,9 +626,11 @@ it('discovers tools/events and preserves the subscription across a restart, then
     'work.attention',
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
-  expect(tools.tools).toHaveLength(76);
+  const declared = assistantCatalog.tables.flatMap((table) => table.tools.map((tool) => tool.name));
+  expect(tools.tools).toHaveLength(72 + declared.length);
   expect(tools.tools.map((tool) => tool.name)).toEqual(
     expect.arrayContaining([
+      ...declared,
       'action_notice_get',
       'action_notice_confirm',
       'inbox_add',
@@ -642,7 +645,6 @@ it('discovers tools/events and preserves the subscription across a restart, then
       'work_get',
       'work_checkpoint',
       'work_report',
-      'watch_preview',
       'watch_create',
       'watch_control',
       'watch_read',
@@ -782,6 +784,24 @@ it('keeps Step identities across restart after a partial native write and report
     counters: { active_subscriptions: 0, pending_deliveries: 0 },
   });
   expect(JSON.stringify(ops)).not.toContain('Synthetic');
+});
+
+it('checks and sends a declared tool in the Workers runtime, which allows no compiled validator', async () => {
+  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-test-'));
+  directories.push(persist);
+  const asked: string[] = [];
+  const mf = await start(persist, [], {
+    watch: ({ url }) => {
+      asked.push(new URL(url).pathname);
+      return Response.json({ name: 'watches/synthetic' });
+    },
+  });
+  const read = (args: Record<string, unknown>) => ({ name: 'watch_get', arguments: args });
+  const answered = await call<ToolReply>(mf, 'tools/call', read({ name: 'watches/synthetic' }));
+  expect(answered.structuredContent).toEqual({ name: 'watches/synthetic' });
+  for (const args of [{}, { name: 'watches/one/two' }, { name: 'watches/synthetic', more: true }])
+    expect(await (await request(mf, 'tools/call', read(args))).text()).toMatch(/invalid/i);
+  expect(asked).toEqual(['/api/v1/watches/synthetic']);
 });
 
 it('lists no events and refuses subscriptions while the push path is frozen, with tools and unsubscribe unchanged', async () => {

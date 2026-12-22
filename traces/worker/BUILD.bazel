@@ -1,0 +1,9 @@
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//traces/worker:wrangler/package_json.bzl", wrangler = "bin")
+load("//tools/service-kit:worker.bzl", "worker_code")
+
+package(default_visibility = ["//traces:__subpackages__"])
+
+npm_link_all_packages(name = "node_modules")
+
+worker_code(wrangler = wrangler.wrangler_binary)

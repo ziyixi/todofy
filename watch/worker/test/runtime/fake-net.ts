@@ -127,7 +127,7 @@ export class FakeNet {
       name,
       modules: true,
       script: PROXY_SCRIPT,
-      compatibilityDate: '2026-09-08',
+      compatibilityDate: '2026-12-16',
       serviceBindings: { NODE: (request: Request) => this.service(request) },
     };
   }

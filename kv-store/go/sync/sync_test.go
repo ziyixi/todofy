@@ -14,6 +14,7 @@ import (
 
 	"github.com/ziyixi/todofy/kv-store/go/engine"
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
+	"github.com/ziyixi/todofy/packages/go-jobkit/durable"
 )
 
 type fakeStorage struct {
@@ -63,8 +64,11 @@ func (f *fakeStorage) handlePut(spec gojobkit.RequestSpec) gojobkit.Response {
 	for _, item := range batch.Objects {
 		chunk := append([]byte(nil), spec.Body[offset:offset+item.SizeBytes]...)
 		offset += item.SizeBytes
-		if _, exists := f.objects[item.Key]; exists {
-			return gojobkit.Response{Status: 409, Body: []byte("exists")}
+		if stored, exists := f.objects[item.Key]; exists {
+			if !bytes.Equal(stored, chunk) {
+				return gojobkit.Response{Status: 409, Body: []byte("exists")}
+			}
+			continue
 		}
 		f.revSeq++
 		f.objects[item.Key] = chunk
@@ -143,6 +147,36 @@ func mustOK(t *testing.T, msg string, err error) {
 	}
 }
 
+// copyAt runs one of the store's jobs at a time, once more than its schedule asks, and returns what the look says.
+func copyAt(t *testing.T, eng *engine.Engine, storage *gojobkit.StorageObjects, id string, nowSec int64) map[string]any {
+	t.Helper()
+	handler := BackupJob(eng, storage, SnapshotChunkBytes)
+	if id == flushJob {
+		handler = DeltaJob(eng, storage, DeltaPageRows, SnapshotChunkBytes)
+	}
+	var out bytes.Buffer
+	_, err := durable.Execute(declaredJob(id), handler, durable.Options{
+		Dir: JobsDir(eng.DataDir), Extra: true, Out: &out, Now: func() time.Time { return time.Unix(nowSec, 0) },
+	})
+	mustOK(t, id, err)
+	said := lastLine(t, out.String())
+	if said["state"] != durable.StateDone {
+		t.Fatalf("%s: %v", id, said)
+	}
+	return said
+}
+
+// newest is the last key Storage has with this in it, or none.
+func (f *fakeStorage) newest(part string) string {
+	last := ""
+	for key := range f.objects {
+		if strings.Contains(key, part) && key > last {
+			last = key
+		}
+	}
+	return last
+}
+
 func verifyRestoredState(t *testing.T, restoredDir string, storage *gojobkit.StorageObjects, bigBlob []byte) {
 	t.Helper()
 	bigSHA := sha256Hex(bigBlob)
@@ -191,9 +225,8 @@ func TestBackupDeltaRestoreAndRollingCleanup(t *testing.T) {
 	})
 	mustOK(t, "open", err)
 
-	clean, err := FlushDelta(eng, storage, FlushOptions{NowSec: 1_797_000_000})
-	mustOK(t, "clean flush", err)
-	if clean["status"] != "clean" || len(fake.calls) != 0 {
+	clean := copyAt(t, eng, storage, flushJob, 1_797_000_000)
+	if clean["ops"] != 0.0 || len(fake.calls) != 0 {
 		t.Fatalf("expected clean zero-req flush: %+v calls=%d", clean, len(fake.calls))
 	}
 
@@ -204,20 +237,18 @@ func TestBackupDeltaRestoreAndRollingCleanup(t *testing.T) {
 	})
 	mustOK(t, "put", err)
 
-	baseRes, err := FlushDelta(eng, storage, FlushOptions{NowSec: 1_797_000_100})
-	mustOK(t, "first flush base", err)
-	if baseRes["status"] != "base_uploaded" {
-		t.Fatalf("expected base_uploaded, got %+v", baseRes)
+	baseRes := copyAt(t, eng, storage, flushJob, 1_797_000_100)
+	baseManifest := fake.newest("-base.json")
+	if baseRes["snapshot_chunks"] != 1.0 || baseManifest == "" {
+		t.Fatalf("a store without a base must get one, got %+v", baseRes)
 	}
-	baseManifest := baseRes["manifest"].(string)
 	if _, ok := fake.objects["objects/"+sha256Hex(bigBlob)]; !ok {
 		t.Fatalf("expected big blob uploaded")
 	}
 
 	callsAfterBase := len(fake.calls)
-	clean2, err := FlushDelta(eng, storage, FlushOptions{NowSec: 1_797_000_200})
-	mustOK(t, "clean flush 2", err)
-	if clean2["status"] != "clean" || len(fake.calls) != callsAfterBase {
+	clean2 := copyAt(t, eng, storage, flushJob, 1_797_000_200)
+	if clean2["ops"] != 0.0 || len(fake.calls) != callsAfterBase {
 		t.Fatalf("expected zero-req clean flush after base: %+v", clean2)
 	}
 
@@ -225,10 +256,10 @@ func TestBackupDeltaRestoreAndRollingCleanup(t *testing.T) {
 	mustOK(t, "put k2", err)
 	_, _, err = eng.BatchDelete("alpha", []string{"k1"})
 	mustOK(t, "delete k1", err)
-	deltaRes, err := FlushDelta(eng, storage, FlushOptions{NowSec: 1_797_003_700})
-	mustOK(t, "delta flush", err)
-	if deltaRes["status"] != "delta_uploaded" || deltaRes["base_manifest"] != baseManifest {
-		t.Fatalf("delta flush: %+v", deltaRes)
+	deltaRes := copyAt(t, eng, storage, flushJob, 1_797_003_700)
+	delta := string(fake.objects[fake.newest("-delta.json")])
+	if deltaRes["ops"] != 2.0 || !strings.Contains(delta, `"base_manifest":"`+baseManifest+`"`) {
+		t.Fatalf("delta flush: %+v %s", deltaRes, delta)
 	}
 	_ = eng.Close()
 
@@ -269,10 +300,9 @@ func TestRollingCleanupGraceAndBoundedDrain(t *testing.T) {
 		blob := bytes.Repeat([]byte(fmt.Sprintf("day-%d-blob-", day)), 6000)
 		_, _, err = eng.BatchPut("alpha", []engine.PutSpec{{Key: "active-doc", Value: blob}})
 		mustOK(t, "put day", err)
-		res, err := SnapshotBase(eng, storage, SnapshotOptions{NowSec: float64(1_797_000_000 + day*86_400)})
-		mustOK(t, "snapshot day", err)
+		copyAt(t, eng, storage, backupJob, 1_797_000_000+int64(day)*86_400)
 		if day == 1 {
-			fake.provenBackup = res["manifest"].(string)
+			fake.provenBackup = fake.newest("-base.json")
 		}
 	}
 
@@ -281,33 +311,25 @@ func TestRollingCleanupGraceAndBoundedDrain(t *testing.T) {
 		fake.objects[objKey] = []byte("orphan")
 		fake.revisions[objKey] = fmt.Sprintf("rev-orphan-%d", idx)
 	}
-	seen, err := SnapshotBase(eng, storage, SnapshotOptions{NowSec: float64(1_797_000_000 + 10*86_400)})
-	mustOK(t, "seen snapshot", err)
-	if seen["cleanup_manifest"] != nil {
-		raw := fake.objects[*seen["cleanup_manifest"].(*string)]
-		if strings.Contains(string(raw), "objects/0000") {
-			t.Fatalf("fresh orphan should not be retired on first sight")
-		}
+	copyAt(t, eng, storage, backupJob, 1_797_000_000+10*86_400)
+	if strings.Contains(string(fake.objects[fake.newest(".storage-cleanup/")]), "objects/0000") {
+		t.Fatalf("fresh orphan should not be retired on first sight")
 	}
 	_, err = os.Stat(filepath.Join(dataDir, UnreferencedLedger))
 	mustOK(t, "ledger missing", err)
 
-	drain1, err := SnapshotBase(eng, storage, SnapshotOptions{NowSec: float64(1_797_000_000 + 12*86_400)})
-	mustOK(t, "drain1", err)
-	if drain1["cleanup_entries"] != 1000 {
+	drain1 := copyAt(t, eng, storage, backupJob, 1_797_000_000+12*86_400)
+	if drain1["cleanup_entries"] != 1000.0 {
 		t.Fatalf("expected 1000 bounded cleanup entries, got %+v", drain1)
 	}
-	manifestKey := *drain1["cleanup_manifest"].(*string)
 	var doc gojobkit.CleanupManifest
-	mustOK(t, "unmarshal cleanup", json.Unmarshal(fake.objects[manifestKey], &doc))
+	mustOK(t, "unmarshal cleanup", json.Unmarshal(fake.objects[fake.newest(".storage-cleanup/")], &doc))
 	for _, entry := range doc.Entries {
 		delete(fake.objects, entry.Key)
 	}
-	drain2, err := SnapshotBase(eng, storage, SnapshotOptions{NowSec: float64(1_797_000_000 + 13*86_400)})
-	mustOK(t, "drain2", err)
-	count := drain2["cleanup_entries"].(int)
+	count := copyAt(t, eng, storage, backupJob, 1_797_000_000+13*86_400)["cleanup_entries"].(float64)
 	if count <= 0 || count >= 200 {
-		t.Fatalf("expected second drain in (0,200), got %d", count)
+		t.Fatalf("expected second drain in (0,200), got %v", count)
 	}
 }
 
@@ -330,27 +352,25 @@ func missingKeys(t *testing.T, dataDir string, keys ...string) []string {
 }
 
 // uploadBaseAndDeltas stores one base ("base") and two hourly deltas ("delta-1" with two writes, "delta-2").
-func uploadBaseAndDeltas(t *testing.T, storage *gojobkit.StorageObjects) (string, []string) {
+func uploadBaseAndDeltas(t *testing.T, fake *fakeStorage, storage *gojobkit.StorageObjects) (string, []string) {
 	t.Helper()
 	eng, err := engine.Open(filepath.Join(t.TempDir(), "src"), engine.Options{})
 	mustOK(t, "open source", err)
 	defer eng.Close()
 	putKeys(t, eng, "base")
-	base, err := SnapshotBase(eng, storage, SnapshotOptions{NowSec: 1_797_000_000})
-	mustOK(t, "base", err)
+	copyAt(t, eng, storage, backupJob, 1_797_000_000)
 	var deltas []string
 	for i, keys := range [][]string{{"delta-1a", "delta-1b"}, {"delta-2"}} {
 		putKeys(t, eng, keys...)
-		res, err := FlushDelta(eng, storage, FlushOptions{NowSec: float64(1_797_003_600 + i*3600)})
-		mustOK(t, "delta", err)
-		deltas = append(deltas, res["manifest"].(string))
+		copyAt(t, eng, storage, flushJob, 1_797_003_600+int64(i)*3600)
+		deltas = append(deltas, fake.newest("-delta.json"))
 	}
-	return base["manifest"].(string), deltas
+	return fake.newest("-base.json"), deltas
 }
 
 func TestInterruptedRestoreStartsOver(t *testing.T) {
 	fake, storage := newSyncFixture(t)
-	base, deltas := uploadBaseAndDeltas(t, storage)
+	base, deltas := uploadBaseAndDeltas(t, fake, storage)
 	for _, force := range []bool{false, true} {
 		dataDir := filepath.Join(t.TempDir(), "volume")
 		if force {
@@ -390,8 +410,8 @@ func TestInterruptedRestoreStartsOver(t *testing.T) {
 }
 
 func TestWritesAfterARestoreAreFlushedAndRestoredAgain(t *testing.T) {
-	_, storage := newSyncFixture(t)
-	base, _ := uploadBaseAndDeltas(t, storage)
+	fake, storage := newSyncFixture(t)
+	base, _ := uploadBaseAndDeltas(t, fake, storage)
 	first := filepath.Join(t.TempDir(), "first")
 	restored, err := RestoreFromStorage(first, storage, false)
 	mustOK(t, "restore", err)
@@ -404,10 +424,10 @@ func TestWritesAfterARestoreAreFlushedAndRestoredAgain(t *testing.T) {
 	if seq <= restored["dirty_seq"].(int64) {
 		t.Fatalf("a new write got sequence %d, not after the restored %v", seq, restored["dirty_seq"])
 	}
-	flushed, err := FlushDelta(eng, storage, FlushOptions{NowSec: 1_797_014_400})
-	mustOK(t, "flush after restore", err)
-	if flushed["status"] != "delta_uploaded" || flushed["ops"] != 1 || flushed["base_manifest"] != base {
-		t.Fatalf("the first write after a restore was not uploaded: %+v", flushed)
+	flushed := copyAt(t, eng, storage, flushJob, 1_797_014_400)
+	delta := string(fake.objects[fake.newest("-delta.json")])
+	if flushed["ops"] != 1.0 || !strings.Contains(delta, `"base_manifest":"`+base+`"`) {
+		t.Fatalf("the first write after a restore was not uploaded: %+v %s", flushed, delta)
 	}
 
 	second := filepath.Join(t.TempDir(), "second")
@@ -425,27 +445,26 @@ func TestCleanupPlansNothingWhileAManifestCannotBeRead(t *testing.T) {
 	defer eng.Close()
 	snapshot := func(day int) map[string]any {
 		putKeys(t, eng, fmt.Sprintf("day-%d", day))
-		res, err := SnapshotBase(eng, storage, SnapshotOptions{NowSec: float64(1_797_000_000 + day*86_400)})
-		mustOK(t, "snapshot", err)
-		return res
+		return copyAt(t, eng, storage, backupJob, 1_797_000_000+int64(day)*86_400)
 	}
 	for day := 1; day <= 5; day++ {
 		snapshot(day)
 	}
-	kept := snapshot(6)["manifest"].(string)
+	snapshot(6)
+	kept := fake.newest("-base.json")
 	snapshot(7)
 	snapshot(8)
 
 	fake.refused = map[string]bool{kept: true}
 	refused := snapshot(9)
-	if refused["status"] != "base_uploaded" || refused["cleanup_skipped"] != "read_refused" || refused["cleanup_entries"] != 0 {
+	if refused["cleanup_skipped"] != "read_refused" || refused["cleanup_entries"] != 0.0 {
 		t.Fatalf("expected the cleanup to be skipped: %+v", refused)
 	}
 
 	fake.refused = nil
 	fake.objects[kept] = []byte("{}")
-	broken := snapshot(10)
-	raw := string(fake.objects[*broken["cleanup_manifest"].(*string)])
+	snapshot(10)
+	raw := string(fake.objects[fake.newest(".storage-cleanup/")])
 	if !strings.Contains(raw, kept) {
 		t.Fatalf("a manifest that was read and is malformed still leaves: %s", raw)
 	}

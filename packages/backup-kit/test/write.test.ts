@@ -200,6 +200,41 @@ it('reads by primary key with row filters, without the KV family or the manual t
   expect(bucket.lists[0]?.include).toBeUndefined();
 });
 
+it('names the evidence files the rows point at, by their keys under evidence/, and refuses any other key', async () => {
+  const { storage, db } = objectStorage(`
+    CREATE TABLE files (key TEXT PRIMARY KEY, bytes INTEGER, rows INTEGER, sha256 TEXT) WITHOUT ROWID;
+    INSERT INTO files VALUES ('evidence/days/1.gz', 5, 2, '${'0'.repeat(64)}');
+  `);
+  const backup = sqlBackup({
+    format: 'evidence-backup-v1',
+    schemaVersion: 1,
+    runMinute: 0,
+    excludedTables: [],
+    excluded: {},
+    order: 'key',
+    evidence: (sql) =>
+      sql.exec<Record<string, SqlStorageValue>>('SELECT key, bytes, rows, sha256 FROM files').toArray() as never,
+  });
+  const bucket = new Bucket();
+  await runJob(backup, storage, bucket, NOW);
+  const prefix = `backups/${timestamp(NOW).replaceAll(':', '')}/`;
+  expect((JSON.parse(bucket.text(prefix + MANIFEST)) as { evidence: unknown }).evidence).toEqual({
+    root: 'evidence/',
+    objects: [{ key: 'days/1.gz', sha256: '0'.repeat(64), bytes: 5 }],
+    missing: [],
+  });
+  db.exec("UPDATE files SET key = 'elsewhere/1.gz'");
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  const other = new Bucket();
+  let now = NOW + 86_400_000;
+  for (let step = 0; step < 5; step++) {
+    await backup.runBackup(storage, other.bucket, now);
+    now = backup.backupStatus(storage, other.bucket).due;
+  }
+  expect([...other.objects.keys()].filter((key) => key.endsWith(MANIFEST))).toEqual([]);
+  log.mockRestore();
+});
+
 it('splits a store larger than a step into parts, by rowid up to the planned max', async () => {
   const { storage, db } = objectStorage('CREATE TABLE big (id INTEGER PRIMARY KEY, pad TEXT);');
   const pad = 'x'.repeat(1 << 20);

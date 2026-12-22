@@ -1,5 +1,6 @@
+import { readCapped } from '@ziyixi/proto/read-capped';
 import type { Env } from './types.ts';
-import { backupStatus, readBody } from './backup.ts';
+import { backupStatus } from './backup.ts';
 import { HttpError } from './security.ts';
 import { isNativeBackupKey, retainedBackupKeys } from './backup-retention.ts';
 export { retainedBackupKeys } from './backup-retention.ts';
@@ -27,10 +28,9 @@ function isObject(value: unknown): value is Input {
 const matches = (pattern: RegExp, value: unknown): value is string => typeof value === 'string' && pattern.test(value);
 async function body(request: Request): Promise<Input> {
   if (request.body === null) return fail(400, 'invalid_backup_request');
-  const text = await readBody(request, 64 * 1024);
-  if (text === null) return fail(413, 'backup_request_too_large');
+  const bytes = (await readCapped(request.body, 64 * 1024)) ?? fail(413, 'backup_request_too_large');
   try {
-    const value: unknown = JSON.parse(text);
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
     if (!isObject(value)) return fail(400, 'invalid_backup_request');
     return value;
   } catch {

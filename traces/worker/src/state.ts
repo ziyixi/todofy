@@ -1,0 +1,109 @@
+/**
+ * TracesState (../../docs/storage.md): the single SQLite-backed Durable Object "traces-v1". The Worker checks an
+ * export's token and reads it first, then makes one call here; Home's questions come through the TracesApi entrypoint.
+ *
+ * Its one Alarm takes one step at a time: the restore of its own index first, then the archive of a closed day, then
+ * the index's backup and its second copy. Exports are taken all the while, a restore included: they only ever touch
+ * the current day, which no backup holds.
+ */
+import { DurableObject } from 'cloudflare:workers';
+import type * as wire from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+import { Archive } from './archive.ts';
+import { IndexBackup, type BackupReport } from './backup.ts';
+import type { Env } from './env.ts';
+import { getWork, listDays, listRequests, summarizeRequests, type Answer } from './query.ts';
+import type { Chunk } from './rows.ts';
+import { Store } from './store.ts';
+
+/** The Alarm's steps come at least this far apart. */
+const ALARM_STEP_MS = 1000;
+const RECEIVED_KEY = 'received_at';
+
+/** What the Ops status reads (ops-status.ts). */
+export interface StateReport extends BackupReport {
+  /** When the last export arrived (ms), or null before the first. */
+  readonly receivedAt: number | null;
+  readonly requests: number;
+  readonly failed: number;
+  readonly archivedDays: number;
+  /** How many days a closed day has waited for the archive. */
+  readonly lateDays: number;
+}
+
+export class TracesState extends DurableObject<Env> {
+  private readonly store: Store;
+  private readonly archive: Archive;
+  private readonly backup: IndexBackup;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.store = new Store(ctx.storage);
+    this.archive = new Archive(ctx.storage, env.BACKUPS, this.store);
+    this.backup = new IndexBackup(ctx.storage, env.BACKUPS, env.BACKUP_COPIES);
+    void ctx.blockConcurrencyWhile(async () => {
+      this.store.migrate();
+      // The first Alarm, and one that was lost: a running object always has its next one set.
+      if ((await ctx.storage.getAlarm()) === null) await this.arm(Date.now());
+    });
+  }
+
+  /** When the archive may take its step: never before it is known whether the index has to be restored. */
+  private archiveDue(now: number): number {
+    return this.backup.settling() ? Infinity : this.archive.due(now);
+  }
+
+  /** Sets the Alarm for the next step, never before `notBefore`; none when nothing is due. */
+  private async arm(notBefore: number): Promise<void> {
+    const now = Date.now();
+    const due = Math.min(this.backup.due(now), this.archiveDue(now));
+    if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, notBefore));
+    else await this.ctx.storage.deleteAlarm();
+  }
+
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    try {
+      if (this.archiveDue(now) <= now) await this.archive.step(now);
+      else await this.backup.step(now);
+    } catch (error) {
+      // R2 or Storage did not answer where a step has no retry of its own.
+      console.log(JSON.stringify({ alarm: { error: error instanceof Error ? error.name : 'unknown' } }));
+      await this.ctx.storage.setAlarm(now + 60 * ALARM_STEP_MS);
+      return;
+    }
+    await this.arm(Date.now() + ALARM_STEP_MS);
+  }
+
+  receive(chunks: readonly Chunk[]): void {
+    const now = Date.now();
+    this.store.receive(chunks, now);
+    this.ctx.storage.kv.put(RECEIVED_KEY, now);
+  }
+
+  listDays(): wire.ListDaysResponse {
+    return listDays(this.store, Date.now());
+  }
+
+  listRequests(input: unknown): Promise<Answer<wire.ListRequestsResponse>> {
+    return listRequests(this.store, this.archive, input, Date.now());
+  }
+
+  summarizeRequests(input: unknown): Promise<Answer<wire.SummarizeRequestsResponse>> {
+    return summarizeRequests(this.store, this.archive, input, Date.now());
+  }
+
+  getWork(input: unknown): Promise<Answer<wire.GetWorkResponse>> {
+    return getWork(this.store, this.archive, input, Date.now());
+  }
+
+  report(): StateReport {
+    const now = Date.now();
+    return {
+      receivedAt: this.ctx.storage.kv.get<number>(RECEIVED_KEY) ?? null,
+      ...this.store.recent(now),
+      archivedDays: this.store.archivedDays().length,
+      lateDays: this.archive.lateDays(now),
+      ...this.backup.report(),
+    };
+  }
+}

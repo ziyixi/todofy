@@ -19,6 +19,7 @@ def _api(files, imports = [], wire = False, python = False, go = False):
 
 API_PACKAGES = {
     "assistant/records/v1": _api(files = ["records_service"], imports = ["common/wire/v1"], wire = True),
+    "assistant/tools/v1": _api(files = ["tools"], imports = ["common/wire/v1"]),
     "common/backup/v1": _api(files = ["backup", "backup_service", "errors"], imports = ["common/wire/v1"], wire = True),
     "common/errors/v1": _api(files = ["errors"], python = True),
     "common/jobs/v1": _api(files = ["jobs"], imports = ["common/operations/v1", "common/wire/v1"], wire = True),
@@ -42,6 +43,7 @@ API_PACKAGES = {
             "registry",
             "release_history",
             "releases_view",
+            "requests_view",
             "system_overview",
             "usage",
         ],
@@ -50,6 +52,7 @@ API_PACKAGES = {
             "common/backup/v1",
             "common/wire/v1",
             "ops/v1",
+            "traces/query/v1",
             "website/sync/v1",
         ],
         wire = True,
@@ -138,6 +141,7 @@ API_PACKAGES = {
         wire = True,
         python = True,
     ),
+    "traces/query/v1": _api(files = ["traces_query_service"], imports = ["common/wire/v1"], wire = True),
     "watch/ui/v1": _api(
         files = ["activity", "change", "errors", "snapshot", "watch", "watch_ui_service"],
         imports = ["common/backup/v1"],

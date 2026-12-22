@@ -30,6 +30,20 @@ export function callerLabel(caller: string | undefined): string {
   return GIVEN.get(caller) ?? CALLER_NAMES[caller] ?? caller;
 }
 
+/** What the applications of this repository ask a model for; `<app>.<feature>` as the caller names it. */
+const FEATURE_NAMES: Readonly<Record<string, string>> = {
+  'mailsort.classify': '给邮件分级',
+  'todofy.daily-picks': '每天挑出要看的邮件',
+  'todofy.daily-summary': '写每天的总结',
+  'todofy.mail-summary': '写一封邮件的摘要',
+};
+
+/** A feature's name; one without a name here keeps the caller's, without the application in front. */
+export function featureLabel(feature: string): string {
+  if (!feature) return '没写用途';
+  return FEATURE_NAMES[feature] ?? feature.slice(feature.indexOf('.') + 1);
+}
+
 /** A model's short name: Haiku 5.5, or Sol 6.2（订阅） for the one the subscription pays. */
 export function modelShortName(id: string, models: readonly Model[]): string {
   const model = models.find((each) => each.id === id);

@@ -96,6 +96,8 @@ message RequestRecord {
   int32 call_count = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
   // A settled private batch's entries that did not succeed.
   int32 failed_call_count = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What the caller asked it for (GenerateRequest.feature); a batch says it when all its entries agree.
+  string feature = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Indexed bounded history query.
@@ -263,6 +265,17 @@ message FailureCount {
   // Calls.
   int32 failure_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
+// What the calls for one thing came to.
+message FeatureUsage {
+  // `<app>.<feature>` (GenerateRequest.feature); empty for the calls whose caller did not say.
+  string feature = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Calls.
+  int32 request_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Calls that ended without a result.
+  int32 failure_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // API estimate in microUSD; a subscription's calls add nothing.
+  int32 estimated_cost_microusd = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
 // What one opened chart shows beyond the summary.
 message UsageDetail {
   // Metadata of the requests with the largest API estimates, largest first.
@@ -273,6 +286,8 @@ message UsageDetail {
   repeated CallSpeed speeds = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Hourly buckets, only for a range of at most a day; the summary holds the daily ones.
   repeated UsageBucket buckets = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What the calls were for, the largest API estimate first.
+  repeated FeatureUsage features = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 // Filtered time series and the owner's current budgets independent of those filters.
 message UsageSummary {

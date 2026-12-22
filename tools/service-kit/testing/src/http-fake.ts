@@ -148,6 +148,7 @@ export class HttpFake {
   readonly #routes: { readonly method: string; readonly path: string; readonly mock: AnyMock }[] = [];
   readonly #services: ((request: Incoming) => Promise<Decision | null>)[] = [];
   readonly #rpcs = new Map<string, { readonly method: DescMethod; readonly mock: AnyMock }>();
+  readonly #mocked = new Map<string, Record<string, AnyMock>>();
   #origin = '';
 
   constructor(id: string, host: FakeHost) {
@@ -206,9 +207,15 @@ export class HttpFake {
     return { action, wire };
   }
 
-  /** Mocks every rpc of a proto service, whether it is called over HTTP or through a service binding. */
+  /**
+   * Mocks every rpc of a proto service, whether it is called over HTTP or through a service binding. A service mocked
+   * before keeps its mocks: a helper that gives the defaults and a test that expects calls speak of the same ones.
+   */
   service<D extends DescService>(service: D): MockService<D> {
+    const known = this.#mocked.get(service.typeName);
+    if (known !== undefined) return known as unknown as MockService<D>;
     const methods: Record<string, AnyMock> = {};
+    this.#mocked.set(service.typeName, methods);
     for (const method of service.methods) {
       const mock: AnyMock = new MockMethod(`${this.id}.${method.name}`, this.#host.mocks);
       methods[method.localName] = mock;

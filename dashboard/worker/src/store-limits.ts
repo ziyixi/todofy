@@ -30,6 +30,7 @@ export const STORE_LIMITS_GB: Readonly<Record<string, number>> = {
   'r2:storage-backups': 1.5,
   'r2:tasks-backups': 0.2,
   'r2:todofy-backups': 1,
+  'r2:traces-backups': 5,
   'r2:watch-backups': 0.3,
   'r2:watch-evidence': 0.5,
   // END service-catalog store-limits

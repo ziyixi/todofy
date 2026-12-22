@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Todofy core Worker (Worker \"todofy-core\"): hosts the TodofyCore Durable Object.",
   "scripts": {
+    "ai": "for f in mail-summary daily-summary daily-picks; do node ../../tools/ai/compile.mjs ai/$f.prompt --ts ai/$f.ts; done",
     "postinstall": "node ../../proto/tools/ensure.mjs",
     "typecheck": "bazel test //todofy/worker:typecheck_tests",
     "test": "bazel test //todofy/worker:unit_tests",
@@ -12,16 +13,19 @@
     "check": "bazel test //todofy:check"
   },
   "dependencies": {
+    "@ziyixi/ai-kit": "workspace:*",
     "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/model-router-client": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
-    "@ziyixi/proto": "workspace:*"
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
     "@types/node": "catalog:",
     "smol-toml": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
   }
 }

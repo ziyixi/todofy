@@ -146,6 +146,8 @@ func writePlainJSON(buf *bytes.Buffer, v any) {
 type RunOptions struct {
 	Out   io.Writer
 	Clock func() time.Time
+	// StopIsClean lets a main that returned within its grace after SIGTERM say itself how the job ended.
+	StopIsClean bool
 }
 
 // Run wraps a job's main function, emitting started/done/failed JSON lines and converting SIGTERM to code "deadline".
@@ -155,7 +157,7 @@ func Run(job string, mainFn func() (map[string]any, error), opts RunOptions) (in
 
 // RunContext is Run for a main that can be stopped: SIGTERM ends its context, and the main then has up to grace to
 // return (to record that it failed, say) before the process goes on to its exit. Whatever it returns by then, the job
-// failed with code "deadline".
+// failed with code "deadline", unless opts.StopIsClean.
 func RunContext(
 	job string,
 	grace time.Duration,
@@ -203,13 +205,16 @@ func RunContext(
 	select {
 	case <-sigCh:
 		cancel()
+		res = outcome{err: NewJobError("deadline")}
 		if grace > 0 {
 			select {
-			case <-doneCh:
+			case ended := <-doneCh:
+				if opts.StopIsClean {
+					res = ended
+				}
 			case <-time.After(grace):
 			}
 		}
-		res = outcome{err: NewJobError("deadline")}
 	case res = <-doneCh:
 	}
 

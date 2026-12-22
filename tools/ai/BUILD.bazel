@@ -1,0 +1,57 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+npm_link_all_packages(name = "node_modules")
+
+# ai_feature (defs.bzl) runs them in the package that calls it: any app's, the private ones' too.
+_USERS = ["//visibility:public"]
+
+# Compiles a feature's .prompt file.
+js_binary(
+    name = "compile",
+    data = [
+        ":node_modules/dotprompt",
+        ":node_modules/handlebars",
+        ":package.json",
+    ],
+    entry_point = "compile.mjs",
+    visibility = _USERS,
+)
+
+js_library(
+    name = "check_feature",
+    srcs = ["check-feature.mjs"],
+    visibility = _USERS,
+)
+
+js_library(
+    name = "compiler",
+    srcs = [
+        "check-feature.mjs",
+        "compile.mjs",
+        "package.json",
+    ],
+    visibility = ["//tools/ai/test:__pkg__"],
+    deps = [
+        ":node_modules/dotprompt",
+        ":node_modules/handlebars",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":lint",
+        "//tools/ai/test:compile_test",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = ["//tools/ai/test:source_audit_files"],
+)
+
+scripts_lint(visibility = ["//tools:__pkg__"])

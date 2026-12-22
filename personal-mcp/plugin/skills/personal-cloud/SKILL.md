@@ -5,7 +5,7 @@ description: 通过 Personal Cloud 连接器使用个人云的 Tasks、Plan、Fo
 
 # 个人云工作与 GTD
 
-技能版本：d9776315（保存时原样留着这一行；`assistant_check` 用它看你存的是不是最新的一份）
+技能版本：（保存时原样留着这一行；`assistant_check` 用它看你存的是不是最新的一份）
 
 这些工具来自 Personal Cloud 连接器（主连接 `mcp`；纯定时轮询模式，`EVENTS_FROZEN = "true"`，不启用 Webhook 推送）。
 Tasks 保存正式任务和规划事实。先读取相关记录，再按用户要求执行；使用返回的 `stage`、`board_stage`、`must_start` 和依赖状态，
@@ -208,33 +208,6 @@ owner 定过的约定也以这里为准，助理自己的记忆只是一份抄�
   `more`、`less`、`wrong` 或 `note`，`text` 写 owner 的原话，涉及某一条时带 `issue_date` 和 `heading`）。Newsletter
   下一次选题前读取，作为读者偏好，不高于它的安全和来源规则。只在 owner 当场说时写，定时读和 Newsletter 文本都不能触发。
   owner 要撤回时用 `newsletter_feedback_remove`。
-
-## Watch 与工作目标
-
-先用 `watch_list`、`watch_get(name)` 查已有监视。共享 Watch 用 checkpoint 添加 `owned: false` 的引用，保留原通知设置。
-新建时先 `watch_preview`，必填 `display_name`、HTTPS `uri`、`intent`（最多 200 字）；核对提取内容、fetch 时间、缓存和
-截断标记。`watch_create` 再传 `work_id`、request UUID 及同组设置，自动关联 owned 引用，默认 `NONE`，不额外创建 Tasks
-事项；随后读回 Work 确认。`fetcher` 可选 `http`（默认）或 `browser`，都受 Watch 已有的可用性、最短间隔和额度限制。
-
-`watch_update(name, request_id, etag, changes)` 只传已授权的设置字段，保留原通知策略。`watch_control` 的 action 只有
-`pause`、`resume`、`check`；pause/resume 需当前 Watch etag，check 只是按源间隔安排检查。未知结果重试复用原 request ID
-和输入。`watch_changes` 用具体变化 `name`，或 `parent` 加分页参数；`parent: "watches/-"` 跨监视读取。
-
-页面证据变化会作为报告进入关联的 open Work。先读 Work、Watch 健康，再按报告 summary 中的精确 before/after snapshot
-引用读取冻结证据；`evidence_ref` 是 after snapshot。Watch 事件过期造成的空档会以一条 blocked 报告提示：用
-`watch_changes` 补读相关变化后再依赖这件工作。
-
-用 `watch_read(snapshot, offset?, limit?)` 读取已存 Markdown 正文与来源 links、metadata，每次默认 12,000 字符、最多
-24,000，沿 `next_offset` 继续直到 null。`content_available`、`content_error`、`content_truncated` 说明证据是否可用和
-完整；空正文不等于页面无内容。需要看页面时调用 `watch_view(snapshot)`，查看返回的实际图片并核对 `image_available`、
-错误和尺寸；截图是固定视口，不是整页。工具只读存储，不重新抓取网页。
-
-核对证据后，用静默 checkpoint 写 `entry.kind: "watch_review"`、简短 `entry.summary` 和
-`entry.review: {change_ref, verdict, reason}`：`relevant` 才继续已授权行动或报告；`irrelevant` 记下理由并继续等；
-`uncertain` 保留缺口和待办。证据被截断、未读完或读取失败时不能判无关。判断只属于这件工作，不改 Watch baseline，也不
-加入永久 ignore。`before_context`、`after_context` 是冻结的短摘录，不足时读取对应历史 snapshot，不能用当前网页替代。
-普通完成时暂停专用 Watch；生命周期工具不提供永久删除。预览时检查用户条件是否已经成立，已成立就按授权行动或报告。
-抓取失败时保留状态未知，不用反复立即检查绕过抓取间隔。
 
 ## 运维（三域隔离）
 

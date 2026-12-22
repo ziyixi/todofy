@@ -75,11 +75,24 @@ tsx.tsx_test(
     ],
 )
 
+tsx.tsx_test(
+    name = "trace-export_test",
+    args = [
+        "--test",
+        "tools/cloud-config/tests/trace-export.test.mjs",
+    ],
+    data = [
+        "trace-export.test.mjs",
+        "//tools/cloud-config:trace-export",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":lint",
         ":test_cloud_config",
+        ":trace-export_test",
         ":worker-deploy_test",
         ":worker-secrets_test",
     ],

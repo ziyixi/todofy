@@ -28,7 +28,7 @@ export async function buildWorker(options) {
 }
 
 export function createMiniflare(options) {
-  const base = { compatibilityDate: '2026-09-07', modules: true };
+  const base = { compatibilityDate: '2026-12-16', modules: true };
   const v4 = options.workers
     ? {
         host: '127.0.0.1',

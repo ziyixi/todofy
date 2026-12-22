@@ -17,6 +17,7 @@ py_library(
     imports = ["."],
     # The private repository's sets load their keys with it.
     visibility = ["//visibility:public"],
+    deps = ["//packages/ai-kit/python/src/ai_kit:package"],
 )
 
 unittest_test(

@@ -35,6 +35,9 @@ import {
   TRIGGER,
 } from './job.ts';
 
+/** Where a bucket and its second copy hold files that many backups name (the manifest's `evidence`). */
+export const EVIDENCE_ROOT = 'evidence/';
+
 export interface StoreTable {
   name: string;
   /** CREATE TABLE as SQLite keeps it. */
@@ -101,6 +104,12 @@ export interface SqlBackupConfig {
   kvSkip?: readonly string[];
   /** Manual backups: the manifest says what started the job, and retention keeps the newest manual one. */
   manual?: boolean;
+  /**
+   * Files the store's rows name under EVIDENCE_ROOT, outside every backup's folder: the app writes each once and never
+   * changes it. The manifest lists them, so the second copy holds each once and Storage's retention keeps it there
+   * while a backup that stays names it. The app deletes its own bucket's.
+   */
+  evidence?: (sql: SqlStorage) => readonly BackupPart[];
 }
 
 /** A value as the parts hold it: text, numbers and NULL as they are, a blob as {"blob": "<base64>"}. */
@@ -351,8 +360,17 @@ async function exportStep(config: SqlBackupConfig, job: Job, storage: BackupStor
   for (const read of reads) read.store(read.lines.length ? await storePart(bucket, read.key, read.lines) : null);
 }
 
+/** The manifest's `evidence`: the files' keys under their root, as Watch's backups write them. */
+function evidenceOf(files: readonly BackupPart[]) {
+  const objects = files.map(({ key, bytes, sha256 }) => {
+    if (!key.startsWith(EVIDENCE_ROOT)) throw new Error('evidence_key');
+    return { key: key.slice(EVIDENCE_ROOT.length), sha256, bytes };
+  });
+  return { root: EVIDENCE_ROOT, objects, missing: [] };
+}
+
 /** The complete backup's manifest: each table (by name) and the KV family with their parts, rows and bytes. */
-function manifestOf(config: SqlBackupConfig, job: Job, now: number) {
+function manifestOf(config: SqlBackupConfig, sql: SqlStorage, job: Job, now: number) {
   const trigger = job.manual === undefined ? 'scheduled' : 'manual';
   const tables = [...(job.tables ?? [])]
     .sort((a, b) => (a.name < b.name ? -1 : 1))
@@ -378,6 +396,7 @@ function manifestOf(config: SqlBackupConfig, job: Job, now: number) {
     ...(config.manual ? { [TRIGGER]: trigger } : {}),
     tables,
     ...(kv ? { kv } : {}),
+    ...(config.evidence ? { evidence: evidenceOf(config.evidence(sql)) } : {}),
     excluded: config.excluded,
   };
 }
@@ -394,7 +413,7 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
     planned: (job) => job.tables !== null,
     exported: (job) => job.tables?.every((table) => table.done) === true && (job.kv?.done ?? true),
     step: (job, storage, bucket) => exportStep(config, job, storage, bucket),
-    manifest: (job, now) => manifestOf(config, job, now),
+    manifest: (job, now, storage) => manifestOf(config, storage.sql, job, now),
     parts: (job) => [...(job.tables ?? []).flatMap((table) => table.parts), ...(job.kv?.parts ?? [])],
   };
   return {

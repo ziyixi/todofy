@@ -126,7 +126,6 @@ async function start(root: string, received: unknown[], fixture: Sources, backup
     conditions: ['workerd', 'worker', 'browser'],
     target: 'es2024',
     external: ['cloudflare:workers', 'node:*'],
-    loader: { '.md': 'text' },
     write: false,
     logLevel: 'silent',
   });
@@ -157,7 +156,7 @@ async function start(root: string, received: unknown[], fixture: Sources, backup
           name: 'personal-mcp',
           script: output.text,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
           ...(backups ? { r2Buckets: { BACKUPS: 'personal-mcp-backups' } } : {}),
@@ -191,14 +190,14 @@ async function start(root: string, received: unknown[], fixture: Sources, backup
         {
           name: 'ops-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: 'export default { async fetch(request, env) { return Response.json(await env.OPS.status()); } }',
           serviceBindings: { OPS: { name: 'personal-mcp', entrypoint: 'Ops' } },
         },
         {
           name: 'home-fixture',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `import { WorkerEntrypoint } from 'cloudflare:workers';
         export class HomeApi extends WorkerEntrypoint { readHome() { return ${JSON.stringify(home)}; } }
         export default { fetch() { return new Response(null, { status: 404 }); } };`,

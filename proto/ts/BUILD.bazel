@@ -78,6 +78,7 @@ js_library(
         ":http-path",
         ":http-rule",
         ":node_modules/@bufbuild/protobuf",
+        ":read-capped",
         ":rpc-status",
         ":wire-json",
     ],
@@ -99,6 +100,11 @@ js_library(
     name = "protobuf",
     types = ["protobuf.ts"],
     deps = [":node_modules/@bufbuild/protobuf"],
+)
+
+js_library(
+    name = "read-capped",
+    types = ["read-capped.ts"],
 )
 
 js_library(
@@ -144,6 +150,7 @@ js_library(
         ":page-token",
         ":protobuf",
         ":protobuf-wkt",
+        ":read-capped",
         ":rpc-status",
         ":wire-json",
         ":wire-rules",

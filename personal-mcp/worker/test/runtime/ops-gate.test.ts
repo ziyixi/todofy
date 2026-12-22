@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import assistantCatalog from '../../src/assistant-catalog.json' with { type: 'json' };
 import { OPS_ANSWERS, OPS_INPUTS, OPS_METHODS } from '../ops-answers.ts';
 
 type Role = 'main' | 'ops_agent' | 'ops_owner';
@@ -32,8 +33,9 @@ const AUDIENCES: Record<Role, string> = {
 const OWNER = 'owner@example.org';
 const SERVICE_TOKEN = 'synthetic-agent-client.access';
 const AUTOMATION_TOKEN = 'synthetic-automation-client.access';
-/** The main connection's tools, exactly: no operations tool ever joins them. */
+/** The main connection's tools, exactly: those the apps declare, and these. No operations tool ever joins them. */
 const MAIN_TOOLS = [
+  ...assistantCatalog.tables.flatMap((table) => table.tools.map((tool) => tool.name)),
   'action_notice_confirm',
   'action_notice_get',
   'agreement_retire',
@@ -97,11 +99,7 @@ const MAIN_TOOLS = [
   'watch_changes',
   'watch_control',
   'watch_create',
-  'watch_get',
-  'watch_list',
-  'watch_preview',
   'watch_read',
-  'watch_update',
   'watch_view',
   'work_checkpoint',
   'work_context',
@@ -110,7 +108,7 @@ const MAIN_TOOLS = [
   'work_get',
   'work_list',
   'work_report',
-];
+].sort();
 /** The operations agent's tools, exactly: the ops round's, the fix runs' and Home's self-test reset. */
 const AGENT_TOOLS = [
   'ops_checkin',
@@ -165,11 +163,11 @@ const homeCalls: { method: string; props: unknown; input: unknown }[] = [];
 let homeThrows: string | null = null;
 
 beforeAll(async () => {
-  const pair = await crypto.subtle.generateKey(
+  const pair = (await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
     ['sign', 'verify'],
-  );
+  )) as CryptoKeyPair;
   const { n, e } = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as { n?: string; e?: string };
   if (n === undefined || e === undefined) throw new Error('No public key');
   jwks = { keys: [{ kty: 'RSA', n, e, kid: 'synthetic-kid', alg: 'RS256', use: 'sig' }] };
@@ -193,7 +191,6 @@ beforeAll(async () => {
     conditions: ['workerd', 'worker', 'browser'],
     target: 'es2024',
     external: ['cloudflare:workers', 'node:*'],
-    loader: { '.md': 'text' },
     write: false,
     logLevel: 'silent',
   });
@@ -209,7 +206,7 @@ beforeAll(async () => {
           name: 'personal-mcp',
           script: output.text,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
           serviceBindings: {
@@ -246,7 +243,7 @@ beforeAll(async () => {
           // method's synthetic answer, or throws what the test names.
           name: 'home-ops',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `import { WorkerEntrypoint } from 'cloudflare:workers';
         const ANSWERS = ${JSON.stringify(OPS_ANSWERS)};
         export class OpsAgentApi extends WorkerEntrypoint {
@@ -275,7 +272,7 @@ beforeAll(async () => {
           // Home's read of the assistant's records, through a real binding to their entrypoint.
           name: 'records-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `export default { async fetch(request, env) {
         return Response.json(await env.RECORDS[new URL(request.url).pathname.slice(1)]({}));
       } };`,

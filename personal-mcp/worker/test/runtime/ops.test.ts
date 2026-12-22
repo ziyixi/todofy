@@ -43,7 +43,6 @@ async function start() {
     conditions: ['workerd', 'worker', 'browser'],
     target: 'es2024',
     external: ['cloudflare:workers', 'node:*'],
-    loader: { '.md': 'text' },
     write: false,
     logLevel: 'silent',
   });
@@ -57,7 +56,7 @@ async function start() {
           name: 'personal-mcp',
           script: output.text,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           durableObjects: { SUBSCRIPTIONS: { className: 'TestStore', useSQLite: true } },
           r2Buckets: { BACKUPS: 'personal-mcp-backups' },
@@ -80,7 +79,7 @@ async function start() {
           // Home's side of the binding: the method and its arguments in, the answer or the rejection's message out.
           name: 'ops-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `export default { async fetch(request, env) {
       const { method, args } = await request.json();
       try { return Response.json({ ok: await env.OPS[method](...args) }); }

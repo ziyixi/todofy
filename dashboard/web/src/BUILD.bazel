@@ -45,6 +45,8 @@ COMMON_TEST_DEPS = [
     ":src__components__PlatformKeyPanel",
     ":src__components__Quotas",
     ":src__components__ReleaseCharts",
+    ":src__components__RequestCharts",
+    ":src__components__RequestDetails",
     ":src__components__ScheduleDetails",
     ":src__components__ScheduleFigure",
     ":src__components__UsageBoard",
@@ -66,6 +68,7 @@ COMMON_TEST_DEPS = [
     ":src__lib__registry",
     ":src__lib__release-history",
     ":src__lib__releases",
+    ":src__lib__requests",
     ":src__lib__schedules",
     ":src__lib__url",
     ":src__lib__usage",
@@ -78,6 +81,7 @@ COMMON_TEST_DEPS = [
     ":src__views__ItemsView",
     ":src__views__OverviewView",
     ":src__views__ReleasesView",
+    ":src__views__RequestsView",
     ":src__views__SchedulesView",
     "//dashboard/web:node_modules/@tanstack/react-query",
     "//dashboard/web:node_modules/@testing-library/jest-dom",
@@ -170,6 +174,8 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__PlatformKeyPanel",
     ":src__components__Quotas",
     ":src__components__ReleaseCharts",
+    ":src__components__RequestCharts",
+    ":src__components__RequestDetails",
     ":src__components__ScheduleDetails",
     ":src__components__ScheduleFigure",
     ":src__components__UsageBoard",
@@ -191,6 +197,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__lib__registry",
     ":src__lib__release-history",
     ":src__lib__releases",
+    ":src__lib__requests",
     ":src__lib__schedules",
     ":src__lib__url",
     ":src__lib__usage",
@@ -203,6 +210,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__views__ItemsView",
     ":src__views__OverviewView",
     ":src__views__ReleasesView",
+    ":src__views__RequestsView",
     ":src__views__SchedulesView",
     "//dashboard/web:node_modules/@ziyixi/ui-charts",
     "//dashboard/web:ui_charts_links",
@@ -284,6 +292,8 @@ copied_source_files(
         "components/PlatformKeyPanel.tsx",
         "components/Quotas.tsx",
         "components/ReleaseCharts.tsx",
+        "components/RequestCharts.tsx",
+        "components/RequestDetails.tsx",
         "components/ScheduleDetails.tsx",
         "components/ScheduleFigure.tsx",
         "components/UsageBoard.tsx",
@@ -314,6 +324,7 @@ copied_source_files(
         "lib/release-history.test.ts",
         "lib/release-history.ts",
         "lib/releases.ts",
+        "lib/requests.ts",
         "lib/schedules.ts",
         "lib/url.ts",
         "lib/usage.test.ts",
@@ -340,6 +351,8 @@ copied_source_files(
         "views/OverviewView.tsx",
         "views/ReleasesView.test.tsx",
         "views/ReleasesView.tsx",
+        "views/RequestsView.test.tsx",
+        "views/RequestsView.tsx",
         "views/SchedulesView.test.tsx",
         "views/SchedulesView.tsx",
     ] + ["//dashboard/web/src/test:typecheck_project_srcs"],
@@ -1152,6 +1165,69 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__lib__requests",
+    srcs = [":lib/requests.ts"],
+    deps = [
+        ":src__lib__format",
+        ":src__lib__registry",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/traces/query/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__RequestCharts",
+    srcs = [":components/RequestCharts.tsx"],
+    deps = [
+        ":src__components__ui",
+        ":src__lib__registry",
+        ":src__lib__requests",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/@ziyixi/ui-kit",
+        "//dashboard/web:node_modules/react",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/traces/query/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__RequestDetails",
+    srcs = [":components/RequestDetails.tsx"],
+    deps = [
+        ":src__api__client",
+        ":src__api__queries",
+        ":src__components__DetailRows",
+        ":src__components__RequestCharts",
+        ":src__lib__registry",
+        ":src__lib__requests",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/@ziyixi/ui-kit",
+        "//dashboard/web:node_modules/react",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/traces/query/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__views__RequestsView",
+    srcs = [":views/RequestsView.tsx"],
+    deps = [
+        ":src__api__client",
+        ":src__api__queries",
+        ":src__components__RequestCharts",
+        ":src__components__RequestDetails",
+        ":src__components__ui",
+        ":src__lib__format",
+        ":src__lib__registry",
+        ":src__lib__requests",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/@ziyixi/ui-kit",
+        "//dashboard/web:node_modules/react",
+        "//proto/dashboard/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__App",
     srcs = [":App.tsx"],
     deps = [
@@ -1172,6 +1248,7 @@ ts_source_library(
         ":src__views__ItemsView",
         ":src__views__OverviewView",
         ":src__views__ReleasesView",
+        ":src__views__RequestsView",
         ":src__views__SchedulesView",
         "//dashboard/web:node_modules/@ziyixi/ui-shell",
         "//dashboard/web:node_modules/lucide-react",
@@ -1397,6 +1474,17 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":views/BackupsView.test.tsx"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__views__RequestsView_test",
+    config = "//dashboard/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":views/RequestsView.test.tsx"],
     deps = COMMON_TEST_DEPS,
 )
 
@@ -1795,6 +1883,7 @@ test_suite(
         ":src__views__ItemsView_test",
         ":src__views__OverviewView_test",
         ":src__views__ReleasesView_test",
+        ":src__views__RequestsView_test",
         ":src__views__SchedulesView_test",
         "//dashboard/web/src/test:check",
     ],
@@ -1838,6 +1927,7 @@ test_suite(
         ":src__views__ItemsView_test",
         ":src__views__OverviewView_test",
         ":src__views__ReleasesView_test",
+        ":src__views__RequestsView_test",
         ":src__views__SchedulesView_test",
         "//dashboard/web/src/test:unit_tests",
     ],

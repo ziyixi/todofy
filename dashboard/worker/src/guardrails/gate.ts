@@ -1,7 +1,7 @@
 /**
  * Home's server-side guardrails (docs/design.md §14, DESIGN 4.2 #2 to #9 and #11): every write of the ops agent
- * (`/ops`) and of the owner through Duet (`/ops-owner`) on the inbox goes through here, and nothing it decides comes
- * from a call's arguments but bounded ids and codes. The connection (`via`) is the caller's binding's, never an
+ * (`/ops`) and of the owner through the assistant (`/ops-owner`) on the inbox goes through here, and nothing it decides
+ * comes from a call's arguments but bounded ids and codes. The connection (`via`) is the caller's binding's, never an
  * argument a role could claim. Each write runs in one SQLite transaction with its audit row, a refused one included
  * (one whose arguments are malformed, a missing or non-object one included, writes nothing: `invalid_input`).
  *
@@ -12,11 +12,11 @@
  * the rule's checks; a fix plan's ids, versions and fingerprints are Home's (fingerprint.ts). The fix runs' tools lock
  * approved items in the fix-run window and report under the lock.
  *
- * `/ops-owner` (Duet): writes need the MCP command switch `allow` (lowering a switch works at `read_only` too) and a
- * request id (idempotency.ts), and count towards the owner's caps. An approval names the option's id and fingerprint
- * and spends a one-time token from the owner's item read; Home computes the fingerprint again against the item's
- * condition, waits until the round that wrote the plan is past its lease maximum (writerEnded), and refuses what only
- * Home takes (a Home-only operation, an owner's question's operation, a code change that touches a guarded path, a
+ * `/ops-owner` (the assistant): writes need the MCP command switch `allow` (lowering a switch works at `read_only` too)
+ * and a request id (idempotency.ts), and count towards the owner's caps. An approval names the option's id and
+ * fingerprint and spends a one-time token from the owner's item read; Home computes the fingerprint again against the
+ * item's condition, waits until the round that wrote the plan is past its lease maximum (writerEnded), and refuses what
+ * only Home takes (a Home-only operation, an owner's question's operation, a code change that touches a guarded path, a
  * security item) with Home's path. ops_command takes only tightening (command.ts). Its item read shows every item in
  * full, the security class's too, with the agent's view of it: the owner sees all, only Home decides a security item.
  *

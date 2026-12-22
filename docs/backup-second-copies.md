@@ -2,7 +2,7 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch, Money, Todofy and Home copy theirs with the shared
+Personal MCP, the links app, Mailsort, Watch, Money, Traces, Todofy and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
 shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
 restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
@@ -41,6 +41,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `storage` | binding `STORAGE_BACKUPS` | one copy by design | by self |
 | `tasks` | binding `BACKUPS` | `tasks-copies` | by storage |
 | `todofy` | binding `BACKUPS` | `todofy-copies` | by storage |
+| `traces` | binding `BACKUPS` | `traces-copies` | by storage |
 | `watch` | binding `BACKUPS` | `watch-copies` | by self |
 <!-- END service-catalog second-copy-table -->
 
@@ -301,8 +302,8 @@ names, the object files at their shared path, against its size and SHA-256
 Storage keeps the successful prefix across failed drills. Mail Hero's restore code has separate tests.
 
 The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/go/sync/retention.go`) plans its own too: immediately
-after committing a daily base manifest while still holding `<data-dir>/.sync.lock`
-(so zero concurrent upload is in flight), `kv-store` reads any drill-proven base manifest key from Storage's
+after committing a daily base manifest, in the same [job](jobs.md)
+(so zero concurrent upload is in flight: its two jobs exclude each other), `kv-store` reads any drill-proven base manifest key from Storage's
 `x-storage-proven-backup` list response header, keeps the newest seven complete base manifests plus the drill-proven
 base, their deltas and all referenced `objects/<sha256>`, and commits `.storage-cleanup/kv-rolling-<UTC time>.json`
 (at most 1,000 entries per batch, rooted at the newest and drill-proven base manifests). An incomplete manifest leaves

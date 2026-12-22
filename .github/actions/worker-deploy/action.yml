@@ -15,7 +15,7 @@ inputs:
     description: The application's Worker directory (worker, or mail-hero's cloudflare)
     required: true
   tools-directory:
-    description: The application's directory of deploy-vars.mjs and bundle-size.mjs (deploy, or model-router's tools)
+    description: The application's directory of deploy-vars.mjs and bundle-size.mjs
     required: true
   bundle-size:
     description: "'true' holds the dry run's bundle to the guard every Worker shares (tools/bundle-size)"

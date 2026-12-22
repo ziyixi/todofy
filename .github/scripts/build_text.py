@@ -28,9 +28,12 @@ def _bodies() -> dict[str, str]:
     return {name: textwrap.dedent(body) for name, body in macro.findall(MACROS.read_text(encoding="utf-8"))}
 
 
-def _declared(macro: str, app: str, canary: bool) -> str:
+def _declared(macro: str, app: str, canary: bool, lists: dict[str, str]) -> str:
+    """The macro's statements for this app, with the lists the call passes in the place of their parameters."""
     body = _bodies()[macro].replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
     body = body.replace(CANARY, '["recipe-canary:worker"]' if canary else "[]")
+    for parameter, value in lists.items():
+        body = re.sub(rf"(?<=[=+] ){parameter}\b", lambda _, value=value: value, body)
     return body.replace('" + app + "', app).replace('" + app', f'{app}"').replace("= app,", f'= "{app}",')
 
 
@@ -44,7 +47,8 @@ def build_text(package: str) -> str:
     # worker_app audits the sources of every part whose check it runs.
     checked = re.findall(r'"//([^:"]+):check"', text) if "worker_app" in calls else []
     canary = re.search(r"^    canary = True,$", text, re.MULTILINE) is not None
-    declared = [_declared(name, package.split("/")[0], canary) for name in calls]
+    lists = dict(re.findall(r"^\s*(?:worker_\w+\()?(\w+) = (\[[^\[\]]*\])", text, re.MULTILINE)) if calls else {}
+    declared = [_declared(name, package.split("/")[0], canary, lists) for name in calls]
     return "\n".join([text, *declared, *(f'"//{part}:source_audit_files"' for part in checked)])
 
 

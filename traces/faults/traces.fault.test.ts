@@ -1,0 +1,69 @@
+/**
+ * The trace store while Storage, R2 or the machine fails: the production bundle and its object, over days of the
+ * Worker's own clock. Every span is invented.
+ */
+import { createHash } from 'node:crypto';
+
+import type * as wire from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+import {
+  blackhole,
+  callReal,
+  expect,
+  expectCall,
+  fail,
+  serviceTest,
+  type RunningService,
+} from '@ziyixi/service-test';
+import { statusFaults } from '@ziyixi/service-test/status';
+import { fakeBackupCopies } from '@ziyixi/service-test/storage';
+import { otlpExport } from '../worker/test/spans.ts';
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const TOKEN = 'a-synthetic-token-of-the-exporters';
+const env = { INGEST_TOKEN_SHA256: createHash('sha256').update(TOKEN).digest('hex') };
+
+/** One request of a service, exported at `now`. */
+async function send(service: RunningService, trace: number, now = Date.now()): Promise<number> {
+  const body = JSON.stringify(otlpExport('mail-hero', [{ trace, id: trace, start: now - 1000, ms: 300 }]));
+  const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
+  return (await service.fetch('/v1/traces', { method: 'POST', headers, body })).status;
+}
+
+const requests = async (service: RunningService): Promise<number> => {
+  const answer = (await service.call({ entrypoint: 'TracesApi' }, 'listRequests', {})) as wire.ListRequestsResponse;
+  return answer.requests.length;
+};
+
+serviceTest('keeps the requests it has when the machine dies', async ({ binding, start }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+  const service = await start({ env });
+  expect(await send(service, 1)).toBe(200);
+  await service.kill();
+  await service.restart();
+  expect(await requests(service)).toBe(1);
+});
+
+serviceTest('takes exports over days in which Storage never answers', async ({ binding, start }) => {
+  expectCall(binding('BACKUP_COPIES')).willRepeatedly(blackhole());
+  const service = await start({ env, timeScale: 0.005 });
+  for (const day of [0, 1, 2]) {
+    expect(await send(service, day + 1, Date.now() + day * DAY)).toBe(200);
+    await service.advanceClock(DAY);
+  }
+  await binding('BACKUP_COPIES').called();
+  expect(await send(service, 4, Date.now() + 3 * DAY)).toBe(200);
+});
+
+serviceTest('archives a closed day once R2 takes files again', async ({ binding, start }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+  expectCall(binding('BACKUPS'), { method: 'put' }).willOnce(fail()).willOnce(fail()).willRepeatedly(callReal());
+  const service = await start({ env });
+  expect(await send(service, 1)).toBe(200);
+  await service.advanceClock(2 * DAY);
+  await service.advanceClock(10 * MINUTE);
+  await service.advanceClock(10 * MINUTE);
+  await service.logged(/"archive"/u);
+});
+
+statusFaults('traces', []);

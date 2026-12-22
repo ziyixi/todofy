@@ -1,3 +1,4 @@
+import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import type { Env } from './types.ts';
 import { coordinatorRequest } from './capacity.ts';
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
@@ -64,20 +65,6 @@ export async function authenticateBackupRequest(request: Request, env: Env): Pro
   if (!value.startsWith('Bearer ') || !(await equalSecret(value.slice(7), env.BACKUP_TOKEN)))
     throw new HttpError(401, 'backup_unauthorized', '备份凭据无效');
 }
-/** A request's body as text, or null for one longer than `limit` bytes. */
-export async function readBody(request: Request, limit: number): Promise<string | null> {
-  const body = request.body as ReadableStream<Uint8Array> | null;
-  if (body === null) return '';
-  const decoder = new TextDecoder();
-  let text = '',
-    length = 0;
-  for await (const chunk of body) {
-    length += chunk.byteLength;
-    if (length > limit) return null;
-    text += decoder.decode(chunk, { stream: true });
-  }
-  return text + decoder.decode();
-}
 async function handleBackupAPI(request: Request, env: Env): Promise<Response> {
   const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
   await authenticateBackupRequest(request, env);
@@ -89,10 +76,12 @@ async function handleBackupAPI(request: Request, env: Env): Promise<Response> {
   if (!/^\/(writers|reconcile-writer|native\/run|native\/status)$/.test(action))
     return new Response(null, { status: 404, headers });
   if (!['GET', 'POST'].includes(request.method)) return new Response(null, { status: 405, headers });
-  if (request.method === 'POST' && Number(request.headers.get('Content-Length') ?? 0) > 16 * 1024)
-    return new Response(null, { status: 413, headers });
-  const body = request.method === 'POST' ? await readBody(request, 16 * 1024) : '';
-  if (body === null) return new Response(null, { status: 413, headers });
+  let body: string | undefined;
+  if (request.method === 'POST') {
+    const raw = await readCappedMessage(request, 16 * 1024);
+    if (raw === null) return new Response(null, { status: 413, headers });
+    body = new TextDecoder().decode(raw);
+  }
   const response = await env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch(
     `https://coordinator/backup${action}${url.search}`,
     {

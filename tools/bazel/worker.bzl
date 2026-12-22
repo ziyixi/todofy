@@ -23,6 +23,7 @@ WORKER_PROTOS = [
     "//proto/ts:page-token",
     "//proto/ts:protobuf",
     "//proto/ts:protobuf-wkt",
+    "//proto/ts:read-capped",
     "//proto/ts:rpc-status",
     "//proto/ts:wire-json",
 ]
@@ -37,6 +38,9 @@ _NO_EMIT = {
     "include": [],
     "exclude": [],
 }
+
+# What a workspace package imports from npm, which has to be linked beside it.
+_KIT_NPM = {"task-dates": ["chrono-node", "rrule"]}
 
 def kit_link(kit):
     """The label of a workspace package's link in a Worker's root package: `edge-auth` -> `:edge_auth_types_link`."""
@@ -90,22 +94,27 @@ def worker_package(
     # An app whose tests all run the real Worker (<app>/faults) has no test directory. One whose tests are plain Node test
     # files (test/*.test.mjs) has the directory without a Vitest configuration: nothing in it takes part in a type check.
     has_tests = bool(native.subpackages(include = ["test"], allow_empty = True))
-    vitest_configs = native.glob(["vitest.config.ts", "vitest.runtime.config.ts"], allow_empty = True)
-    has_vitest = bool(vitest_configs)
-    runtime_types = runtime_types and has_vitest
+    has_vitest = bool(native.glob(["vitest.config.ts"], allow_empty = True))
     links = [kit_link(kit) for kit in kits]
     node_modules = [":node_modules/" + name for name in npm]
     types_node_modules = [":node_modules/" + name for name in types_npm]
 
+    # An app tested in workerd from outside this package has no runtime configuration, and no Miniflare of its own.
+    runtime_config = native.glob(["vitest.runtime.config.ts"], allow_empty = True)
+    runtime_npm = [":node_modules/esbuild", ":node_modules/miniflare"] if runtime_config else []
+    runtime_types = runtime_types and bool(runtime_config)
+    configs = (["vitest.config.ts"] if has_vitest else []) + runtime_config
+
     native.exports_files(
-        ["package.json", "tsconfig.json"] + vitest_configs,
+        ["package.json", "tsconfig.json"] + configs,
         visibility = ["//" + app + ":__subpackages__"],
     )
     native.alias(name = "package_json", actual = ":package_metadata")
     js_library(name = "package_metadata", srcs = [":package.json"])
     if has_vitest:
         js_library(name = "test_config", srcs = ["vitest.config.ts"])
-        js_library(name = "runtime_test_config", srcs = ["vitest.runtime.config.ts"])
+    if runtime_config:
+        js_library(name = "runtime_test_config", srcs = runtime_config)
     native.alias(name = "lib", actual = lib)
 
     proto_package(name = "proto_types_package", deps = [lib] + protos)
@@ -115,12 +124,19 @@ def worker_package(
         runtime_dependencies = ["@bufbuild/protobuf"],
     )
     for kit in kits:
-        workspace_package_link(name = kit_link(kit)[1:], src = "//packages/" + kit + ":pkg")
+        workspace_package_link(
+            name = kit_link(kit)[1:],
+            src = "//packages/" + kit + ":pkg",
+            runtime_dependencies = _KIT_NPM.get(kit, []),
+        )
+
+    # All of them, for a bundle or a test the macros do not declare.
+    native.filegroup(name = "package_links", srcs = links + [":proto_types_link"])
 
     ts_project(
         name = "types",
-        srcs = types_srcs + vitest_configs + [worker + "/src:types_srcs"] + ([worker + "/test:types_srcs"] if has_vitest else []),
-        data = types_data + vitest_configs,
+        srcs = types_srcs + configs + [worker + "/src:types_srcs"] + ([worker + "/test:types_srcs"] if has_vitest else []),
+        data = types_data + configs,
         no_emit = True,
         resolve_json_module = resolve_json_module,
         tsconfig = ":worker_config",
@@ -148,11 +164,9 @@ def worker_package(
     )
 
     ts_config(name = "worker_config", src = ":tsconfig.json", deps = [_WORKER_TSCONFIG])
-    runtime_types_deps = links + node_modules + deps + runtime_deps + [
+    runtime_types_deps = links + node_modules + deps + runtime_deps + runtime_npm + [
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
-        ":node_modules/esbuild",
-        ":node_modules/miniflare",
         ":node_modules/vitest",
         ":proto_types_link",
         "//:node_modules/@cloudflare/workers-types",
@@ -180,12 +194,10 @@ def worker_package(
 
     eslint_test(
         name = "lint",
-        data = links + node_modules + types_node_modules + deps + lint_data + [
+        data = links + node_modules + types_node_modules + deps + lint_data + runtime_npm + [
             ":application_sources",
             ":node_modules/@cloudflare/workers-types",
             ":node_modules/@types/node",
-            ":node_modules/esbuild",
-            ":node_modules/miniflare",
             ":node_modules/typescript",
             ":node_modules/wrangler",
             ":package.json",

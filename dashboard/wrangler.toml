@@ -8,7 +8,7 @@
 # (DASHBOARD_PASSKEY_REGISTRATION_UNTIL; `closed` unless an instant at most 2 hours ahead) and PASSKEY_RECOVERY
 # (DASHBOARD_PASSKEY_RECOVERY; `off` unless `reset`), and passes ACCESS_OWNER and ACCESS_OWNER_ALIASES and
 # CF_ANALYTICS_TOKEN (GitHub environment secrets) as Worker secrets with --secrets-file, with the optional
-# GITHUB_ACTIONS_TOKEN, OPS_FIX_GRANT_KEY, ALERT_MAIL_API_KEY and ALERT_MAIL_FROM when set (docs/setup.md).
+# GITHUB_ACTIONS_TOKEN and OPS_FIX_GRANT_KEY when set (docs/setup.md).
 # A plain `wrangler deploy` of this file DELETES BUILD_SHA, CANARY_ENABLED, PASSKEY_REGISTRATION_UNTIL (which
 # closes the passkey registration window) and PASSKEY_RECOVERY (which turns it off).
 #
@@ -19,7 +19,7 @@
 name = "home"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-08"
+compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 # The Access-protected custom domain (Cloudflare Access app "Home"); vars.PUBLIC_HOST names the same host.
@@ -147,6 +147,11 @@ entrypoint = "Ops"
 binding = "MONEY"
 service = "money"
 entrypoint = "Ops"
+
+[[services]]
+binding = "TRACES_OPS"
+service = "traces"
+entrypoint = "Ops"
 # END service-catalog ops-bindings
 
 # The assistant's schedule registry and the owner's agreements (assistant.records.v1), read for their two pages only.
@@ -154,6 +159,12 @@ entrypoint = "Ops"
 binding = "ASSISTANT_RECORDS"
 service = "personal-mcp"
 entrypoint = "AssistantRecords"
+
+# What the services ran, how long it took and what failed (traces.query.v1), read for the page 请求 only.
+[[services]]
+binding = "TRACES"
+service = "traces"
+entrypoint = "TracesApi"
 
 # The website relay's own sync contract (proto/website/sync/v1): its evidence and the owner's sync requests.
 [[services]]
