@@ -140,12 +140,16 @@ export function dump(database: DatabaseSync): Record<string, unknown[][]> {
   return out;
 }
 
+/** `seed`'s usage rows and their padding for about 6 MB: more than a backup's or a restore's step takes. */
+const STEPS: readonly [rows: number, padding: number] = [3000, 2000];
+
 /**
- * Every StorageState table with synthetic rows: `usage_daily` (WITHOUT ROWID) big enough that a job takes more than one
- * step, text with quotes, newlines and CJK, NULLs, and the metadata a backup leaves out: the Dropbox connection with its
- * refresh token and a pending authorization (the cursor-signing key is the store's own).
+ * Every StorageState table with synthetic rows: `usage_daily` (WITHOUT ROWID), by default big enough that a job takes
+ * more than one step (its outcome padded), text with quotes, newlines and CJK, NULLs, and the metadata a backup leaves
+ * out: the Dropbox connection with its refresh token and a pending authorization (the cursor-signing key is the store's
+ * own).
  */
-export function seed(target: StateStore, usageRows = 50_000): void {
+export function seed(target: StateStore, usageRows?: number): void {
   const { store, quota, database } = target;
   const at = Date.parse('2026-11-20T00:00:00Z');
   store.set('connection', {
@@ -205,14 +209,15 @@ export function seed(target: StateStore, usageRows = 50_000): void {
     database.prepare(`INSERT INTO usage_daily(day,client_id,operation,outcome,requests,objects,upload_bytes,download_bytes,max_batch)
     VALUES (?,?,?,?,?,?,?,?,?)`);
   const operations = ['stat', 'list', 'get', 'head', 'put', 'batch_create'];
-  for (let index = 0; index < usageRows; index++) {
+  const [rows, padding] = usageRows === undefined ? STEPS : [usageRows, 0];
+  for (let index = 0; index < rows; index++) {
     const day = new Date(at - Math.floor(index / 60) * 86_400_000).toISOString().slice(0, 10);
     // Within a day, each of 60 rows is one credential (10) and operation (6).
     usage.run(
       day,
       `00000000-0000-4000-8000-0000000${String(index % 10).padStart(5, '0')}`,
       operations[Math.floor((index % 60) / 10)] ?? 'stat',
-      index % 7 === 0 ? 'failed' : 'ok',
+      (index % 7 === 0 ? 'failed' : 'ok') + ' '.repeat(padding),
       index,
       index % 3,
       index * 10,

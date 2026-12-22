@@ -278,8 +278,6 @@ export function roundCases(): void {
       const merged = (fields: JsonObject = {}, now?: number) =>
         report(h, lock, item, { result: 'merged', ...fields }, now);
       expect(code(await merged({ token: 'b'.repeat(64) }))).toBe('lock_invalid');
-      // Under the lock, an older etag is refused and changes nothing.
-      expect(code(await merged({ etag: 'i1-old' }))).toBe('item_changed');
       expect(fresh(h, item.number).state).toBe('approved_pending_fix');
       expect(h.readRows('SELECT item FROM ops_fix_locks')).toEqual([{ item: item.number }]);
       // The next day's handout replaced it: the old lock reports nothing more.

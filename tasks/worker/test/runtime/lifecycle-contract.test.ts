@@ -66,6 +66,16 @@ async function answerOf(response: Response): Promise<string> {
   return `${String(response.status)} ${text}`;
 }
 
+/**
+ * Runs a batch whose statements stay referenced until it answers: Miniflare frees a statement's proxy once the test
+ * drops it, and a batch that reaches workerd after that fails.
+ */
+async function batch(statements: D1PreparedStatement[]): Promise<D1Result<Record<string, unknown>>[]> {
+  const results = await harness.db.batch<Record<string, unknown>>(statements);
+  expect(results).toHaveLength(statements.length);
+  return results;
+}
+
 async function setUp(trace: Case): Promise<string[]> {
   const ids: string[] = [];
   for (const [index, parent] of trace.parents.entries()) {
@@ -78,7 +88,7 @@ async function setUp(trace: Case): Promise<string[]> {
   }
   const now = Date.now();
   if (trace.edges.length)
-    await harness.db.batch(
+    await batch(
       trace.edges.map(([task, pre]) =>
         harness.db
           .prepare('INSERT INTO task_dependencies(task_id,prerequisite_id,created_at,updated_at) VALUES(?,?,?,?)')
@@ -88,27 +98,31 @@ async function setUp(trace: Case): Promise<string[]> {
   return ids;
 }
 
-async function rows(ids: string[]): Promise<Row[]> {
-  const found = await harness.db
-    .prepare(
-      'SELECT id,title,completed,completed_at,deleted_at,revision FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
-    )
-    .bind(JSON.stringify(ids))
-    .all<Row>();
-  const byId = new Map(found.results.map((row) => [row.id, row]));
-  return ids.map((id) => byId.get(id) as Row);
-}
-
-async function edgeStamps(trace: Case, ids: string[]): Promise<(number | null)[]> {
-  const stamps: (number | null)[] = [];
-  for (const [task, pre] of trace.edges) {
-    const edge = await harness.db
-      .prepare('SELECT deleted_at FROM task_dependencies WHERE task_id=? AND prerequisite_id=?')
-      .bind(ids[task], ids[pre])
-      .first<{ deleted_at: number | null }>();
-    stamps.push(edge?.deleted_at ?? null);
-  }
-  return stamps;
+/** The trace's tasks and when each of its dependencies was deleted, both in the trace's order. */
+async function snapshot(trace: Case, ids: string[]): Promise<{ rows: Row[]; edges: (number | null)[] }> {
+  const list = JSON.stringify(ids);
+  const [tasks, dependencies] = await batch([
+    harness.db
+      .prepare(
+        'SELECT id,title,completed,completed_at,deleted_at,revision FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
+      )
+      .bind(list),
+    harness.db
+      .prepare(
+        'SELECT task_id,prerequisite_id,deleted_at FROM task_dependencies WHERE task_id IN (SELECT value FROM json_each(?))',
+      )
+      .bind(list),
+  ]);
+  const byId = new Map((tasks?.results as unknown as Row[]).map((row) => [row.id, row]));
+  const edges = dependencies?.results as { task_id: string; prerequisite_id: string; deleted_at: number | null }[];
+  return {
+    rows: ids.map((id) => byId.get(id) as Row),
+    edges: trace.edges.map(([task, pre]) => {
+      const edge = edges.find((item) => item.task_id === ids[task] && item.prerequisite_id === ids[pre]);
+      if (!edge) throw new Error('A dependency is gone');
+      return edge.deleted_at;
+    }),
+  };
 }
 
 async function send(call: Call, id: string, etag: string): Promise<Response> {
@@ -130,6 +144,42 @@ async function send(call: Call, id: string, etag: string): Promise<Response> {
   }
 }
 
+/** Traces share nothing but the database, so this many run at once. */
+const CONCURRENT_TRACES = 8;
+
+async function replay(trace: Case, number: number): Promise<void> {
+  const ids = await setUp(trace);
+  let current = (await snapshot(trace, ids)).rows;
+  const base = current.map((row) => row.revision);
+  // Each call writes one time; the contract numbers it by the call (call k at k + 1), so a time is named by the
+  // first call after which it appears.
+  const times = new Map<number, number>();
+  const named = (stamp: number | null, call: number) => {
+    if (stamp === null) return null;
+    if (!times.has(stamp)) times.set(stamp, call + 1);
+    return times.get(stamp) ?? null;
+  };
+  for (const [index, call] of trace.calls.entries()) {
+    await pause();
+    const etag = call.fresh === false ? '999999' : String(current[call.task]?.revision);
+    const answer = await answerOf(await send(call, ids[call.task] ?? '', etag));
+    const now = await snapshot(trace, ids);
+    current = now.rows;
+    const after: After = {
+      answer,
+      tasks: current.map((row, task) => ({
+        title: Number(row.title.replace('Lifecycle ', '')),
+        done: row.completed === 1,
+        done_at: named(row.completed_at, index),
+        deleted_at: named(row.deleted_at, index),
+        rev: row.revision - (base[task] ?? 0),
+      })),
+      edges: now.edges.map((stamp) => named(stamp, index)),
+    };
+    expect(after, `case ${String(number)}, call ${String(index)}: ${JSON.stringify(call)}`).toEqual(trace.after[index]);
+  }
+}
+
 test.skipIf(!contract)(
   'every lifecycle call answers and leaves the tasks and dependencies as task-lifecycle-v2 says',
   { timeout: 600_000 },
@@ -137,38 +187,16 @@ test.skipIf(!contract)(
     if (!contract) return;
     expect(contract.contract).toBe('task-lifecycle-v2');
     expect(contract.cases.length).toBeGreaterThan(50);
-    for (const [number, trace] of contract.cases.entries()) {
-      const ids = await setUp(trace);
-      const base = (await rows(ids)).map((row) => row.revision);
-      // Each call writes one time; the contract numbers it by the call (call k at k + 1), so a time is named by the
-      // first call after which it appears.
-      const times = new Map<number, number>();
-      const named = (stamp: number | null, call: number) => {
-        if (stamp === null) return null;
-        if (!times.has(stamp)) times.set(stamp, call + 1);
-        return times.get(stamp) ?? null;
-      };
-      for (const [index, call] of trace.calls.entries()) {
-        await pause();
-        const before = await rows(ids);
-        const etag = call.fresh === false ? '999999' : String(before[call.task]?.revision);
-        const answer = await answerOf(await send(call, ids[call.task] ?? '', etag));
-        const now = await rows(ids);
-        const after: After = {
-          answer,
-          tasks: now.map((row, task) => ({
-            title: Number(row.title.replace('Lifecycle ', '')),
-            done: row.completed === 1,
-            done_at: named(row.completed_at, index),
-            deleted_at: named(row.deleted_at, index),
-            rev: row.revision - (base[task] ?? 0),
-          })),
-          edges: (await edgeStamps(trace, ids)).map((stamp) => named(stamp, index)),
-        };
-        expect(after, `case ${String(number)}, call ${String(index)}: ${JSON.stringify(call)}`).toEqual(
-          trace.after[index],
-        );
-      }
-    }
+    let replayed = 0;
+    const traces = contract.cases.entries();
+    await Promise.all(
+      Array.from({ length: CONCURRENT_TRACES }, async () => {
+        for (const [number, trace] of traces) {
+          await replay(trace, number);
+          replayed++;
+        }
+      }),
+    );
+    expect(replayed).toBe(contract.cases.length);
   },
 );

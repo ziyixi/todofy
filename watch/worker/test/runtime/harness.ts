@@ -64,7 +64,8 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
   ACCESS_OWNER_ALIASES: '',
   DEV_AUTH_BYPASS: 'true',
   DEV_MANUAL_ALARMS: 'true',
-  DEV_FETCH_TIMEOUT_MS: '500',
+  // Far above any fake answer on a busy machine; the case of a slow answer sets its own.
+  DEV_FETCH_TIMEOUT_MS: '10000',
 };
 
 /** The page the fake ASSETS serves for every path (the real one is web/dist/index.html). */
@@ -247,6 +248,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             WATCH: {
               className: 'WatchState',
               useSQLite: true,
+              // The test's clock lives in the object's memory, which workerd drops after ten idle seconds.
+              unsafePreventEviction: true,
               ...(options.splitObject === true ? { scriptName: OBJECT_WORKER } : {}),
             },
           },
@@ -284,7 +287,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
                 compatibilityDate: COMPATIBILITY_DATE,
                 compatibilityFlags: ['nodejs_compat'],
                 ...(Object.keys(r2Buckets).length > 0 ? { r2Buckets } : {}),
-                durableObjects: { WATCH: { className: 'WatchState', useSQLite: true } },
+                durableObjects: { WATCH: { className: 'WatchState', useSQLite: true, unsafePreventEviction: true } },
                 serviceBindings: { ASSETS: () => new Response('', { status: 404 }), ...copies },
                 bindings,
                 outboundService: FAKE_NET_WORKER,

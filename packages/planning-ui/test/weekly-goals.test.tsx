@@ -100,6 +100,9 @@ it('reads a second save out again, though its message is the same', async () => 
     name: 'Edit work goal: First synthetic goal',
   });
   expect(status()).toBe('Work goal saved');
+  const texts: (string | null)[] = [];
+  const region = new MutationObserver(() => texts.push(status()));
+  region.observe(goals.getByRole('status'), { characterData: true, childList: true, subtree: true });
   input = await edit(goals, 'Edit work goal: First synthetic goal');
   fireEvent.change(input, { target: { value: 'Second synthetic goal' } });
   fireEvent.keyDown(input, { key: 'Enter' });
@@ -107,8 +110,8 @@ it('reads a second save out again, though its message is the same', async () => 
     name: 'Edit work goal: Second synthetic goal',
   });
   // Cleared, then set again: the region changes, so it is read out a second time.
-  expect(status()).toBe('');
-  await waitFor(() => expect(status()).toBe('Work goal saved'));
+  await waitFor(() => expect(texts).toEqual(['', 'Work goal saved']));
+  region.disconnect();
 });
 
 it("writes nothing for an input method's Enter, an unchanged line or Esc", async () => {

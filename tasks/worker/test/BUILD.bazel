@@ -5,15 +5,19 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_E
 
 package(default_visibility = ["//tasks:__subpackages__"])
 
-COMMON_TEST_DATA = [
-    "//tasks/worker:package_json",
-    "//tasks/worker:test_config",
+RUNTIME_DATA = [
     ":backup-copy_link",
     ":backup-kit_link",
+    ":edge-auth_link",
     ":ops-kit_link",
-    ":cloudflare-workers.ts",
+    ":runtime_harness",
+    ":runtime_proto_link",
     ":task-dates_link",
     ":ui-shell_link",
+    "//tasks:migrations",
+    "//tasks/worker:package_json",
+    "//tasks/worker:runtime_test_config",
+    "//tools/worker-test:lib",
 ]
 
 exports_files(
@@ -58,108 +62,78 @@ copied_source_files(
     ),
 )
 
+# Holds the test tasks/app.toml names as `operations_test` (//tasks:operations_test), op-runs.test.ts.
 proto_vitest_test(
-    name = "colors_test",
+    name = "unit_test",
     config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
+    data = [
+        ":backup-copy_link",
+        ":backup-kit_link",
+        ":cloudflare-workers.ts",
+        ":ops-kit_link",
+        ":task-dates_link",
+        ":ui-shell_link",
+        "//tasks/worker:node_modules/smol-toml",
+        "//tasks/worker:package_json",
+        "//tasks/worker:test_config",
+        "//tasks:public_config",
+    ],
     project = "tasks/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [":colors.test.ts"],
-    deps = ["//tasks/shared:colors"],
-)
-
-proto_vitest_test(
-    name = "filters_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":filters.test.ts"],
-    deps = ["//tasks/worker/src:filters"],
-)
-
-proto_vitest_test(
-    name = "goal-model_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":goal-model.test.ts"],
+    tests = [
+        ":backup-verify.test.ts",
+        ":colors.test.ts",
+        ":filters.test.ts",
+        ":goal-model.test.ts",
+        ":goal-validation.test.ts",
+        ":inbox-routes.test.ts",
+        ":mac-app.test.ts",
+        ":mail.test.ts",
+        ":model.test.ts",
+        ":op-runs.test.ts",
+        ":ops.test.ts",
+        ":planning.test.ts",
+        ":receipts.test.ts",
+        ":review.test.ts",
+        ":schedule.test.ts",
+        ":second-copy.test.ts",
+        ":startup.test.ts",
+        ":task-validation.test.ts",
+        ":web-push.test.ts",
+    ],
     deps = [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
         "//proto/tasks/ui/v1:ts",
-        "//proto/ts:protobuf",
-        "//tasks/worker/src:goal-model",
-    ],
-)
-
-proto_vitest_test(
-    name = "goal-validation_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":goal-validation.test.ts"],
-    deps = [
-        "//tasks/worker/src:goal-model",
-        "//tasks/worker/src:goal-validation",
-    ],
-)
-
-proto_vitest_test(
-    name = "inbox-routes_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":inbox-routes.test.ts"],
-    deps = ["//tasks/worker/src:inbox-routes"],
-)
-
-proto_vitest_test(
-    name = "mail_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":mail.test.ts"],
-    deps = [
         "//proto/todofy/mail/v1:ts",
         "//proto/ts:protobuf",
-        "//tasks/worker/src:mail",
-    ],
-)
-
-proto_vitest_test(
-    name = "model_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":model.test.ts"],
-    deps = ["//tasks/worker/src:model"],
-)
-
-proto_vitest_test(
-    name = "backup-verify_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":backup-verify.test.ts"],
-    deps = [
-        "//proto/ops/v1:ts",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+        "//tasks/shared:colors",
         "//tasks/worker/src:backup-runner",
         "//tasks/worker/src:backup-verify",
         "//tasks/worker/src:env",
+        "//tasks/worker/src:filters",
+        "//tasks/worker/src:goal-model",
+        "//tasks/worker/src:goal-validation",
+        "//tasks/worker/src:gtd",
+        "//tasks/worker/src:inbox-routes",
+        "//tasks/worker/src:jobs",
+        "//tasks/worker/src:mac-app",
+        "//tasks/worker/src:mac-app-api",
+        "//tasks/worker/src:mail",
+        "//tasks/worker/src:model",
         "//tasks/worker/src:op-runs",
+        "//tasks/worker/src:ops",
+        "//tasks/worker/src:planning",
+        "//tasks/worker/src:receipts",
+        "//tasks/worker/src:review",
+        "//tasks/worker/src:schedule",
+        "//tasks/worker/src:second-copy",
+        "//tasks/worker/src:startup",
+        "//tasks/worker/src:task-validation",
+        "//tasks/worker/src:web-push",
     ],
 )
 
@@ -167,7 +141,15 @@ proto_vitest_test(
 proto_vitest_test(
     name = "retention-contract_test",
     config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA + ["//tools/backup-contract:lib"],
+    data = [
+        ":backup-copy_link",
+        ":backup-kit_link",
+        ":cloudflare-workers.ts",
+        ":ops-kit_link",
+        "//tasks/worker:package_json",
+        "//tasks/worker:test_config",
+        "//tools/backup-contract:lib",
+    ],
     project = "tasks/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
@@ -178,173 +160,6 @@ proto_vitest_test(
         "//tasks/worker/src:env",
         "//tasks/worker/src:op-runs",
     ],
-)
-
-proto_vitest_test(
-    name = "second-copy_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":second-copy.test.ts"],
-    deps = [
-        "//proto/ops/v1:ts",
-        "//tasks/worker/src:backup-runner",
-        "//tasks/worker/src:backup-verify",
-        "//tasks/worker/src:second-copy",
-    ],
-)
-
-proto_vitest_test(
-    name = "mac-app_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":mac-app.test.ts"],
-    deps = [
-        "//proto/ops/v1:ts",
-        "//proto/tasks/ui/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:rpc-status",
-        "//tasks/worker/src:env",
-        "//tasks/worker/src:mac-app",
-        "//tasks/worker/src:mac-app-api",
-    ],
-)
-
-proto_vitest_test(
-    name = "op-runs_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA + [
-        "//tasks:public_config",
-        "//tasks/worker:node_modules/smol-toml",
-    ],
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":op-runs.test.ts"],
-    deps = [
-        "//tasks/worker/src:backup-runner",
-        "//tasks/worker/src:env",
-        "//tasks/worker/src:op-runs",
-    ],
-)
-
-proto_vitest_test(
-    name = "ops_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":ops.test.ts"],
-    deps = [
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//tasks/worker/src:env",
-        "//tasks/worker/src:gtd",
-        "//tasks/worker/src:jobs",
-        "//tasks/worker/src:op-runs",
-        "//tasks/worker/src:ops",
-    ],
-)
-
-proto_vitest_test(
-    name = "planning_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":planning.test.ts"],
-    deps = ["//tasks/worker/src:planning"],
-)
-
-proto_vitest_test(
-    name = "receipts_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":receipts.test.ts"],
-    deps = [
-        "//proto/tasks/ui/v1:ts",
-        "//proto/ts:wire-json",
-        "//tasks/worker/src:receipts",
-    ],
-)
-
-proto_vitest_test(
-    name = "review_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":review.test.ts"],
-    deps = [
-        "//tasks/worker/src:gtd",
-        "//tasks/worker/src:review",
-    ],
-)
-
-proto_vitest_test(
-    name = "schedule_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":schedule.test.ts"],
-    deps = [
-        "//tasks/worker/src:env",
-        "//tasks/worker/src:gtd",
-        "//tasks/worker/src:jobs",
-        "//tasks/worker/src:review",
-        "//tasks/worker/src:schedule",
-    ],
-)
-
-proto_vitest_test(
-    name = "startup_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":startup.test.ts"],
-    deps = ["//tasks/worker/src:startup"],
-)
-
-proto_vitest_test(
-    name = "task-validation_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":task-validation.test.ts"],
-    deps = [
-        "//proto/tasks/ui/v1:ts",
-        "//proto/ts:protobuf",
-        "//tasks/worker/src:model",
-        "//tasks/worker/src:task-validation",
-    ],
-)
-
-proto_vitest_test(
-    name = "web-push_test",
-    config = "//tasks/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":web-push.test.ts"],
-    deps = ["//tasks/worker/src:web-push"],
 )
 
 workspace_link(
@@ -436,40 +251,54 @@ test_suite(
     tags = ["unit"],
 )
 
-[vitest_test(
-    name = "runtime_" + test.removeprefix("runtime/").removesuffix(".test.ts") + "_test",
+# Every runtime test but the two below runs whenever the Worker, its harness or a migration changes.
+vitest_test(
+    name = "runtime_test",
     size = "large",
     config = "//tasks/worker:runtime_test_config",
-    data = [
-        ":backup-copy_link",
-        ":backup-kit_link",
-        ":ops-kit_link",
-        ":edge-auth_link",
-        ":runtime_harness",
-        ":runtime_proto_link",
-        ":task-dates_link",
-        ":ui-shell_link",
-        "//tasks:migrations",
-        "//tasks/worker:package_json",
-        "//tasks/worker:runtime_test_config",
-        "//tools/worker-test:lib",
-    ] + ([
-        "//tasks/worker:wrangler",
-        "//tasks/tools:backup_restore",
+    data = RUNTIME_DATA + [
         "//tasks:public_config",
-    ] if test.endswith("/backup-runner.test.ts") else []) + ([
-        # Built by Lean, so this test runs on Linux x86-64 only.
-        "//contracts/task-lifecycle-v2:cases",
-    ] if test.endswith("/lifecycle-contract.test.ts") else []),
-    env = {"BAZEL_WRANGLER": "$(rootpath //tasks/worker:wrangler)"} if test.endswith("/backup-runner.test.ts") else (
-        {"TASK_LIFECYCLE_CASES": "$(rootpath //contracts/task-lifecycle-v2:cases)"} if test.endswith("/lifecycle-contract.test.ts") else {}
-    ),
+        "//tasks/tools:backup_restore",
+        "//tasks/worker:wrangler",
+    ],
+    env = {"BAZEL_WRANGLER": "$(rootpath //tasks/worker:wrangler)"},
     project = "tasks/worker",
     runner = vitest.vitest_test,
-    tags = ["workerd"] + ([
+    tags = ["workerd"],
+    tests = glob(
+        ["runtime/*.test.ts"],
+        exclude = [
+            "runtime/cpu.test.ts",
+            "runtime/lifecycle-contract.test.ts",
+        ],
+    ),
+)
+
+# Its cases are built by Lean, so this test runs on Linux x86-64 only.
+vitest_test(
+    name = "runtime_lifecycle-contract_test",
+    size = "large",
+    config = "//tasks/worker:runtime_test_config",
+    data = RUNTIME_DATA + ["//contracts/task-lifecycle-v2:cases"],
+    env = {"TASK_LIFECYCLE_CASES": "$(rootpath //contracts/task-lifecycle-v2:cases)"},
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["workerd"],
+    tests = ["runtime/lifecycle-contract.test.ts"],
+)
+
+vitest_test(
+    name = "runtime_cpu_test",
+    size = "large",
+    config = "//tasks/worker:runtime_test_config",
+    data = RUNTIME_DATA,
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = [
         "cpu",
         "exclusive",
         "external",
-    ] if test.endswith("/cpu.test.ts") else []),
-    tests = [test],
-) for test in glob(["runtime/*.test.ts"])]
+        "workerd",
+    ],
+    tests = ["runtime/cpu.test.ts"],
+)

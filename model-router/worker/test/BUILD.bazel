@@ -67,28 +67,62 @@ copied_source_files(
     ),
 )
 
+# Holds the test model-router/app.toml names as `operations_test` (//model-router:operations_test), ops-catalog.test.ts.
 proto_vitest_test(
-    name = "backup_test",
+    name = "unit_test",
     config = "//model-router/worker:test_config",
     data = [
+        ":provider-fixtures.ts",
         "//model-router/migrations:0001_router.sql_data",
+        "//model-router/migrations:0003_missing_cost_estimates.sql_data",
         "//model-router/migrations:0005_openai_started_index.sql_data",
         "//model-router/migrations:0006_claude_started_index.sql_data",
         "//model-router/migrations:0008_gemini_started_index.sql_data",
+        "//model-router/worker:node_modules/smol-toml",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
         "//model-router/worker:runtime_model_router_client_link",
         "//model-router/worker:runtime_ops_kit_link",
         "//model-router/worker:runtime_ui_shell_link",
+        "//model-router:config",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [":backup.test.ts"],
+    tests = [
+        ":backup.test.ts",
+        ":claude-turns.test.ts",
+        ":executor.test.ts",
+        ":openai.test.ts",
+        ":ops-catalog.test.ts",
+        ":pricing.test.ts",
+        ":private-holds.test.ts",
+        ":providers.test.ts",
+        ":schema.test.ts",
+    ],
     deps = [
         "//model-router/tools:backup-restore",
         "//model-router/worker/src:backup",
+        "//model-router/worker/src:errors",
+        "//model-router/worker/src:executor",
+        "//model-router/worker/src:module_group_2",
+        "//model-router/worker/src:ops-catalog",
+        "//model-router/worker/src:private-holds",
+        "//model-router/worker/src:providers_claude",
+        "//model-router/worker/src:providers_common",
+        "//model-router/worker/src:providers_gemini",
+        "//model-router/worker/src:providers_openai",
+        "//model-router/worker/src:providers_pricing",
+        "//model-router/worker/src:providers_usage",
+        "//model-router/worker/src:providers_workers-ai",
+        "//model-router/worker/src:schema",
         "//model-router/worker/src:store",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
     ],
 )
 
@@ -115,169 +149,6 @@ proto_vitest_test(
     ],
 )
 
-proto_vitest_test(
-    name = "claude_turns_test",
-    config = "//model-router/worker:test_config",
-    data = [
-        ":provider-fixtures.ts",
-        "//model-router/worker:node_modules/vitest",
-        "//model-router/worker:package_json",
-        "//model-router/worker:runtime_model_router_client_link",
-        "//model-router/worker:runtime_ops_kit_link",
-        "//model-router/worker:runtime_ui_shell_link",
-    ],
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":claude-turns.test.ts"],
-    deps = [
-        "//model-router/worker/src:module_group_2",
-        "//model-router/worker/src:providers_claude",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ts:protobuf",
-    ],
-)
-
-proto_vitest_test(
-    name = "executor_test",
-    config = "//model-router/worker:test_config",
-    data = [
-        "//model-router/worker:node_modules/vitest",
-        "//model-router/worker:package_json",
-        "//model-router/worker:runtime_model_router_client_link",
-        "//model-router/worker:runtime_ops_kit_link",
-        "//model-router/worker:runtime_ui_shell_link",
-    ],
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":executor.test.ts"],
-    deps = [
-        "//model-router/worker/src:errors",
-        "//model-router/worker/src:executor",
-        "//proto/ts:http-client",
-    ],
-)
-
-proto_vitest_test(
-    name = "openai_test",
-    config = "//model-router/worker:test_config",
-    data = [
-        "//model-router/worker:node_modules/vitest",
-        "//model-router/worker:package_json",
-        "//model-router/worker:runtime_model_router_client_link",
-        "//model-router/worker:runtime_ops_kit_link",
-        "//model-router/worker:runtime_ui_shell_link",
-    ],
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":openai.test.ts"],
-    deps = [
-        "//model-router/worker/src:module_group_2",
-        "//model-router/worker/src:providers_openai",
-        "//model-router/worker/src:providers_usage",
-        "//model-router/worker/src:schema",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ts:protobuf",
-    ],
-)
-
-proto_vitest_test(
-    name = "ops-catalog_test",
-    config = "//model-router/worker:test_config",
-    data = [
-        "//model-router:config",
-        "//model-router/worker:node_modules/smol-toml",
-        "//model-router/worker:node_modules/vitest",
-        "//model-router/worker:package_json",
-        "//model-router/worker:runtime_model_router_client_link",
-        "//model-router/worker:runtime_ops_kit_link",
-        "//model-router/worker:runtime_ui_shell_link",
-    ],
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":ops-catalog.test.ts"],
-    deps = [
-        "//model-router/worker/src:backup",
-        "//model-router/worker/src:ops-catalog",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ts:wire-json",
-    ],
-)
-
-proto_vitest_test(
-    name = "pricing_test",
-    config = "//model-router/worker:test_config",
-    data = [
-        "//model-router/migrations:0001_router.sql_data",
-        "//model-router/migrations:0003_missing_cost_estimates.sql_data",
-        "//model-router/worker:node_modules/vitest",
-        "//model-router/worker:package_json",
-        "//model-router/worker:runtime_model_router_client_link",
-        "//model-router/worker:runtime_ops_kit_link",
-        "//model-router/worker:runtime_ui_shell_link",
-    ],
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":pricing.test.ts"],
-    deps = [
-        "//model-router/worker/src:module_group_2",
-        "//model-router/worker/src:providers_pricing",
-        "//model-router/worker/src:providers_usage",
-    ],
-)
-
-proto_vitest_test(
-    name = "private-holds_test",
-    config = "//model-router/worker:test_config",
-    data = [
-        "//model-router/worker:node_modules/vitest",
-        "//model-router/worker:package_json",
-        "//model-router/worker:runtime_model_router_client_link",
-        "//model-router/worker:runtime_ops_kit_link",
-        "//model-router/worker:runtime_ui_shell_link",
-    ],
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":private-holds.test.ts"],
-    deps = [
-        "//model-router/worker/src:private-holds",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ts:protobuf",
-    ],
-)
-
-proto_vitest_test(
-    name = "providers_test",
-    config = "//model-router/worker:test_config",
-    data = [
-        ":provider-fixtures.ts",
-        "//model-router/worker:node_modules/vitest",
-        "//model-router/worker:package_json",
-        "//model-router/worker:runtime_model_router_client_link",
-        "//model-router/worker:runtime_ops_kit_link",
-        "//model-router/worker:runtime_ui_shell_link",
-    ],
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":providers.test.ts"],
-    deps = [
-        "//model-router/worker/src:module_group_2",
-        "//model-router/worker/src:providers_claude",
-        "//model-router/worker/src:providers_common",
-        "//model-router/worker/src:providers_gemini",
-        "//model-router/worker/src:providers_usage",
-        "//model-router/worker/src:providers_workers-ai",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ts:protobuf",
-    ],
-)
-
 # planDailyPrune against contracts/backup-retention-v1's cases (built by Lean, so Linux x86-64 only).
 proto_vitest_test(
     name = "retention-contract_test",
@@ -297,6 +168,7 @@ proto_vitest_test(
     deps = ["//model-router/worker/src:backup"],
 )
 
+# Every file here runs the whole Worker in workerd over a fresh database.
 proto_vitest_test(
     name = "runtime_test",
     config = "//model-router/worker:test_config",
@@ -304,11 +176,18 @@ proto_vitest_test(
     project = "model-router/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [":runtime.test.ts"],
+    tests = [
+        ":runtime-callers.test.ts",
+        ":runtime-left-calls.test.ts",
+        ":runtime-ops-catalog.test.ts",
+        ":runtime-spend.test.ts",
+        ":runtime.test.ts",
+    ],
     deps = [
         "//model-router/worker/src:backup",
         "//model-router/worker/src:lib",
         "//proto/modelrouter/inference/v1:ts",
+        "//proto/ops/catalog/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:rpc-status",
     ],
@@ -336,94 +215,6 @@ proto_vitest_test(
         "//model-router/worker/src:store",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:protobuf",
-    ],
-)
-
-proto_vitest_test(
-    name = "runtime_callers_test",
-    config = "//model-router/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":runtime-callers.test.ts"],
-    deps = [
-        "//model-router/worker/src:lib",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:rpc-status",
-    ],
-)
-
-proto_vitest_test(
-    name = "runtime_ops_catalog_test",
-    config = "//model-router/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":runtime-ops-catalog.test.ts"],
-    deps = [
-        "//model-router/worker/src:backup",
-        "//model-router/worker/src:lib",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:rpc-status",
-    ],
-)
-
-proto_vitest_test(
-    name = "runtime_left_calls_test",
-    config = "//model-router/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":runtime-left-calls.test.ts"],
-    deps = [
-        "//model-router/worker/src:lib",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:rpc-status",
-    ],
-)
-
-proto_vitest_test(
-    name = "runtime_spend_test",
-    config = "//model-router/worker:test_config",
-    data = COMMON_TEST_DATA,
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":runtime-spend.test.ts"],
-    deps = [
-        "//model-router/worker/src:lib",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:rpc-status",
-    ],
-)
-
-proto_vitest_test(
-    name = "schema_test",
-    config = "//model-router/worker:test_config",
-    data = [
-        "//model-router/worker:node_modules/vitest",
-        "//model-router/worker:package_json",
-        "//model-router/worker:runtime_model_router_client_link",
-        "//model-router/worker:runtime_ops_kit_link",
-        "//model-router/worker:runtime_ui_shell_link",
-    ],
-    project = "model-router/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":schema.test.ts"],
-    deps = [
-        "//model-router/worker/src:schema",
-        "//proto/modelrouter/inference/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:rpc-status",
     ],
 )
 

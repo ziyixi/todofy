@@ -37,7 +37,7 @@ const PREFIX = 'backups/2026-11-28T061300Z/';
 afterEach(closeStores);
 
 /** A seeded store and its complete backup. */
-async function backedUp(usageRows = 50_000): Promise<{ source: StateStore; bucket: MemoryBucket; manifest: Manifest }> {
+async function backedUp(usageRows?: number): Promise<{ source: StateStore; bucket: MemoryBucket; manifest: Manifest }> {
   const source = stateStore();
   const bucket = new MemoryBucket();
   seed(source, usageRows);
@@ -102,8 +102,7 @@ describe('a restore', () => {
     expect(target.quota.limit()).toBe(400 * 10 ** 9);
     // No backup state: the store backs itself up at once.
     expect(target.kv.has(BACKUP_KEY)).toBe(false);
-    // 50,000 rows backed up, restored and read back: about 3 s alone, past vitest's 5 s default on a busy CI runner.
-  }, 30_000);
+  });
 
   it('restores a schema version 1 backup, from before the manifest cleanup, with cleanup off in every namespace', async () => {
     // The release before the cleanup: no cleanup tables and no cleanup switch on the namespaces.
