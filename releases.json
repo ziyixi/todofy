@@ -87,11 +87,11 @@
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50993786493",
-      "source": "a9299385b155b3595866cb915fdaa9d9d837e7fa",
-      "verified_at": "2026-12-22T07:04:20Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51000941409",
+      "source": "20c409b1147f6dd690be7ba3e3832042021521e9",
+      "verified_at": "2026-12-22T07:41:35Z",
       "versions": {
-        "personal-mcp": "924d6b10-054c-4223-9ef7-d34ce989e18b"
+        "personal-mcp": "43c81964-45e3-4a62-bc1f-0154df9b95c0"
       }
     },
     "platform": {
