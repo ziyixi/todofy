@@ -152,6 +152,7 @@ async function decided(call, real, signal) {
       const value = await real();
       // The test ends the process on hearing this, or never answers: the service does not see the value.
       if (decision.then !== undefined) await ask({ ...call, then: decision.then });
+      if (decision.fail !== undefined) throw new Error(decision.fail);
       return value;
     }
     case 'reply':
