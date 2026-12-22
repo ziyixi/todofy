@@ -76,6 +76,10 @@ js_library(
 js_library(
     name = "private_catalog_fixture",
     srcs = ["fixtures/private-catalog.json"],
+    visibility = [
+        "//dashboard:__subpackages__",
+        "//tools/service-catalog/tests:__pkg__",
+    ],
 )
 
 # The synthetic compiled ops policy the release step's check runs against (//dashboard/deploy:ops-policy_test).
