@@ -408,7 +408,7 @@ button.named-book {
   white-space: nowrap;
 }
 
-.found header small {
+.found small {
   color: var(--pc-subtle);
 }
 
@@ -476,7 +476,7 @@ mark {
   gap: 12px;
 }
 
-.bin small {
+.bin li small {
   display: block;
   color: var(--pc-subtle);
 }

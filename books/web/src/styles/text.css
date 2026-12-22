@@ -47,21 +47,18 @@
   text-indent: 1.4em;
 }
 
-.text:lang(zh) p {
-  text-indent: 2em;
-}
-
-.text p + p:has(> img:only-child) {
-  text-indent: 0;
-}
-
 .text :is(h1, h2, h3, h4) + p,
 .text li > p {
   text-indent: 0;
 }
 
-.text:lang(zh) :is(h1, h2, h3, h4) + p {
+.text:lang(zh) p,
+.text.upright p {
   text-indent: 2em;
+}
+
+.text p + p:has(> img:only-child) {
+  text-indent: 0;
 }
 
 .text blockquote {
@@ -328,10 +325,6 @@
   writing-mode: vertical-rl;
   text-orientation: mixed;
   hyphens: manual;
-}
-
-.text.upright p {
-  text-indent: 2em;
 }
 
 .text.upright h1 {

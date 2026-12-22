@@ -15,13 +15,18 @@ from tests import books
 class SmallBook(unittest.TestCase):
     """What the files of the small book hold."""
 
+    book: Converted
+    files: dict[str, bytes]
+    about: dict
+    rows: list[list[str]]
+
     @classmethod
     def setUpClass(cls) -> None:
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         path = Path(folder.name) / "book.pdf"
         books.small_book(path)
-        cls.book: Converted = convert(path)
+        cls.book = convert(path)
         cls.files = {file.path: file.body for file in files(path, cls.book)}
         cls.about = json.loads(cls.files["book.json"])
         cls.rows = [json.loads(cls.files[chapter["f"]]) for chapter in cls.about["chapters"]]

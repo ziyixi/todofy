@@ -19,12 +19,17 @@ from tests import books
 PART = 4096
 
 
+def not_a_pdf(path: Path) -> None:
+    path.write_bytes(b"no file of that kind " * 99)
+
+
 class FakeShelf:
     """Plays the Worker: hands out one file and keeps what comes back."""
 
     def __init__(self, file: bytes) -> None:
-        self.file, self.calls, self.files = file, [], {}
-        self.lost_at = ""
+        self.file, self.lost_at = file, ""
+        self.calls: list[tuple[str, dict]] = []
+        self.files: dict[str, bytes] = {}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/api/convert/v1/")
@@ -80,7 +85,7 @@ class TurnTest(unittest.TestCase):
 
     def test_a_file_without_a_book_says_why(self) -> None:
         cases: dict[str, Callable[[Path], None]] = {
-            "not_a_pdf": lambda path: path.write_bytes(b"no file of that kind " * 99) and None,
+            "not_a_pdf": not_a_pdf,
             "locked": books.locked,
             "pictures_only": books.pictures_only,
         }
