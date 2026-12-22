@@ -18,7 +18,7 @@
     },
     "dashboard": {
       "desired": "59cdffb9823c6b800bc4a044f51a2a5025543771",
-      "observed": "6bdc1c5437f4ccf4ea31f377bd2fbd914895f146",
+      "observed": "8cc0af6b3b4107aa6840a606b322d7b5469dd592",
       "state": "due"
     },
     "fleet": {
@@ -63,8 +63,8 @@
     },
     "newsletter-console": {
       "desired": "8cc0af6b3b4107aa6840a606b322d7b5469dd592",
-      "observed": "2632245e7417b271aea26956966a12b75abbac3e",
-      "state": "due"
+      "observed": "8cc0af6b3b4107aa6840a606b322d7b5469dd592",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "2632245e7417b271aea26956966a12b75abbac3e",
@@ -83,7 +83,7 @@
     },
     "private": {
       "desired": "38a7e5eed4386ed365b1f68e642b63527bb4e034",
-      "observed": "6bdc1c5437f4ccf4ea31f377bd2fbd914895f146",
+      "observed": "8cc0af6b3b4107aa6840a606b322d7b5469dd592",
       "state": "due"
     },
     "recall": {
@@ -133,8 +133,8 @@
     },
     "website-relay": {
       "desired": "59cdffb9823c6b800bc4a044f51a2a5025543771",
-      "observed": "2632245e7417b271aea26956966a12b75abbac3e",
-      "state": "due"
+      "observed": "59cdffb9823c6b800bc4a044f51a2a5025543771",
+      "state": "converged"
     }
   },
   "dispatch": 50744431773,
@@ -147,7 +147,7 @@
     "tree": "100017b7e833c23908c64888dd7cdbf3b9c452db"
   },
   "holds": [],
-  "run": 51167609474,
+  "run": 51170756698,
   "units": {
     "books": {
       "check": {
