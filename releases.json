@@ -3,11 +3,11 @@
   "units": {
     "books": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51139629829",
-      "source": "15cd2097384d924471e748006aae467c974c7ce3",
-      "verified_at": "2026-12-22T18:56:04Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51142807737",
+      "source": "3284880e3c6ec5af603f4c63b7726a4f358a07f5",
+      "verified_at": "2026-12-22T19:01:26Z",
       "versions": {
-        "books": "0fa74603-1873-4eeb-95cc-a63f8c7be5ae"
+        "books": "d34a3ce7-6d74-45dc-b6d6-6f4088f29a31"
       }
     },
     "books-convert": {
@@ -50,13 +50,13 @@
     },
     "kv-store": {
       "images": {
-        "kv-store": "sha256:ecbe1bdfd6ec7c3a47916b1aa363c7646ec5b20867d7282f5af3a0e8445043d8"
+        "kv-store": "sha256:d44e63d27cc280c643c66d89bf6eae3ac20f0363c51116de5f78a3ef35bd5ae0"
       },
       "kind": "vps",
-      "release": "releases/b6780b3a-a034-4805-a1ca-e203d0a2a9c3",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51139629829",
-      "source": "15cd2097384d924471e748006aae467c974c7ce3",
-      "verified_at": "2026-12-22T18:53:38Z"
+      "release": "releases/2066c2fc-a571-434d-9dce-8ccd7bf5c726",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51142807737",
+      "source": "3284880e3c6ec5af603f4c63b7726a4f358a07f5",
+      "verified_at": "2026-12-22T19:03:49Z"
     },
     "links": {
       "kind": "worker",
@@ -78,11 +78,11 @@
     },
     "mailsort": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51139629829",
-      "source": "15cd2097384d924471e748006aae467c974c7ce3",
-      "verified_at": "2026-12-22T18:57:45Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51142807737",
+      "source": "3284880e3c6ec5af603f4c63b7726a4f358a07f5",
+      "verified_at": "2026-12-22T19:02:22Z",
       "versions": {
-        "mailsort": "3b2b94f7-5bba-4d8f-a204-69ce966b0647"
+        "mailsort": "5d991912-ef99-4043-97fc-973332f69c80"
       }
     },
     "model-router": {
@@ -115,11 +115,11 @@
     },
     "newsletter-console": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51139629829",
-      "source": "15cd2097384d924471e748006aae467c974c7ce3",
-      "verified_at": "2026-12-22T18:57:52Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51142807737",
+      "source": "3284880e3c6ec5af603f4c63b7726a4f358a07f5",
+      "verified_at": "2026-12-22T19:03:46Z",
       "versions": {
-        "newsletter-console": "0dbc1318-eb91-49b0-952c-a52f70177f56"
+        "newsletter-console": "575b24b3-d378-4edc-86a2-98de8e0cadf5"
       }
     },
     "personal-mcp": {
@@ -152,12 +152,39 @@
     },
     "private": {
       "kind": "private",
+      "private_units": {
+        "b1d258fae267e79d": {
+          "action": "released",
+          "desired": "01ad97c47c19f01503a960e6abd42af9f93a7895",
+          "reason": "changed",
+          "run_id": "51142478941",
+          "source": "01ad97c47c19f01503a960e6abd42af9f93a7895",
+          "verified_at": "2026-12-22T19:02:56Z"
+        },
+        "c034e5e1c379cbd6": {
+          "action": "released",
+          "desired": "01ad97c47c19f01503a960e6abd42af9f93a7895",
+          "reason": "changed",
+          "run_id": "51142478941",
+          "source": "01ad97c47c19f01503a960e6abd42af9f93a7895",
+          "verified_at": "2026-12-22T19:02:56Z"
+        },
+        "c27a5a9b5d99f1e1": {
+          "action": "released",
+          "desired": "01ad97c47c19f01503a960e6abd42af9f93a7895",
+          "reason": "changed",
+          "run_id": "51142478941",
+          "source": "01ad97c47c19f01503a960e6abd42af9f93a7895",
+          "verified_at": "2026-12-22T19:02:56Z"
+        }
+      },
       "private_workflows": {
         "3b683bd32d68e25a": {
           "at": "2026-12-22T04:03:52Z",
           "conclusion": "success"
         }
       },
+      "released_source": "3284880e3c6ec5af603f4c63b7726a4f358a07f5",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51139978251",
       "source": "15cd2097384d924471e748006aae467c974c7ce3",
       "unverified": {
