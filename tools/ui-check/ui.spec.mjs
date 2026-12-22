@@ -45,7 +45,7 @@ const TYPES = {
 // large the name beside it is: an app that sets its own size on the root makes every shared part smaller or larger.
 const VIEWS = [
   { name: '1440', width: 1440, switcher: '23, 18 at 18px' },
-  { name: '390', width: 390, switcher: '12, 14 at 18px' },
+  { name: '390', width: 390, switcher: '12, 14 at 15px' },
 ];
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
