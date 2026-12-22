@@ -56,8 +56,8 @@ const CODE_BACKUP_LATE = guide(
 
 /** No passing monthly restore drill. */
 const RESTORE_DRILL_MISSING = guide(
-  '每月的恢复演练把最新的完整备份恢复进一个临时对象、逐行读回核对，然后清空它；最近一次没有通过，或 35 天没有通过的演练。备份校验通过不等于能恢复。',
-  '按提醒里的结果码查看（backup_not_found：没有完整备份；分片或核对不符：备份与清单不一致；演练超时：6 小时没恢复完）；修复后演练一天后自动重试，通过后该问题恢复。',
+  '每月的恢复演练把最新的完整备份恢复进一个临时对象、逐行读回核对，然后清空它；最近一次没有通过，或 35 天没有通过的演练；新应用是 3 天还没有第一份备份。备份校验通过不等于能恢复。',
+  '按提醒里的结果码查看（backup_not_found、no_backup：没有完整备份；分片或核对不符：备份与清单不一致；演练超时：6 小时没恢复完）；修复后演练一天后自动重试，通过后该问题恢复。',
 );
 
 /** Mail processing or delivery records that need handling. */

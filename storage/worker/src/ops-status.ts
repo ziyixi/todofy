@@ -10,7 +10,7 @@
  * provider_error (warning, any other reason), quota_warning (warning, from 80% of the quota) and quota_exceeded
  * (critical, at the quota: tier-B writes are refused), scan_stale (warning: no object scan set the namespace totals
  * for SCAN_STALE_SIGNAL_MS while Dropbox is connected), and restore_drill_failed and restore_drill_stale (warning,
- * drill.ts with Storage's own drill from restore.ts; metric `apps`), vps_backup_stale (warning, vps-backup.ts; metric `has_backup`),
+ * drill.ts with Storage's own drill from restore.ts; metrics `apps`, `app_<app>`, `reason_<reason>`), vps_backup_stale (warning, vps-backup.ts; metric `has_backup`),
  * vps_copy_stale (warning, vps-copy.ts), code_backup_stale and code_drill_stale (warning, code-backup.ts; metrics
  * `has_backup`, `has_drill`), copy_retention_failed (warning, copy-retention.ts: a second copy's rolling retention
  * keeps failing; metric `namespaces`) and machine_auth_refused (warning, refusals.ts: many refused application keys in
