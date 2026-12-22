@@ -8,8 +8,8 @@
  * - `GET /originals/{book}`: the owner's file as it came, put together again;
  * - the converter's `GET …/books/{book}/parts/{part}` and `PUT …/books/{book}/files/{path}`, under a lease.
  */
-import { CSRF_HEADER, ownerAppOrigins, verifyCsrf } from '@ziyixi/edge-auth';
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
+import { PART_SHA256_HEADER, partKey as keyBelow, pouredParts, putPart } from '@ziyixi/worker-kit/file-parts';
 import { booksState, type Env } from './env.ts';
 import { CONVERTED_FILE_MAX_BYTES } from './limits.ts';
 import { booksError } from './reasons.ts';
@@ -26,8 +26,7 @@ const TYPES: Readonly<Record<string, string>> = { json: 'application/json; chars
 const SHA256 = /^[0-9a-f]{64}$/;
 
 export const originalsPrefix = (book: string): string => `evidence/originals/${book}/`;
-export const partKey = (book: string, part: number): string =>
-  `${originalsPrefix(book)}${String(part).padStart(3, '0')}`;
+export const partKey = (book: string, part: number): string => keyBelow(originalsPrefix(book), part);
 export const revisionPrefix = (book: string, revision: number): string => `${book}/${String(revision)}/`;
 
 /** The groups a pattern took from a path that matched it. */
@@ -35,38 +34,17 @@ function taken(pattern: RegExp, path: string): readonly string[] | null {
   return pattern.exec(path)?.slice(1) ?? null;
 }
 
-/** Whether a request that is no JSON comes from the owner's page: the same checks as the API's (edge-auth SPEC §4). */
-async function fromPage({ request, env, url }: Context): Promise<boolean> {
-  const headers = new Headers({ 'content-type': 'application/json' });
-  for (const name of ['origin', CSRF_HEADER]) headers.set(name, request.headers.get(name) ?? '');
-  // The login passed already; on the loopback it did by the development bypass.
-  const allowedOrigins = ownerAppOrigins(env.PUBLIC_HOST ?? null, url, env.DEV_AUTH_BYPASS === 'true');
-  return (await verifyCsrf(new Request(url, { method: 'PUT', headers }), { allowedOrigins })).ok;
-}
-
 const done = (): Routed => ({ response: Response.json({}) });
 
-async function upload(context: Context, book: string, part: number): Promise<Routed> {
-  const { request, env, fail } = context;
-  if (!(await fromPage(context))) return fail(booksError('CSRF_FAILED'));
-  const sha256 = request.headers.get('x-part-sha256') ?? '';
-  if (!SHA256.test(sha256)) return fail(booksError('BAD_REQUEST', 'x-part-sha256 is not a SHA-256'));
-  const state = booksState(env);
-  const expected = await state.expectPart(book, part);
-  if ('refused' in expected) return fail(booksError(expected.refused));
-  if (expected.ok.sha256 !== sha256) {
-    const { bytes } = expected.ok;
-    if (request.body === null || Number(request.headers.get('content-length')) !== bytes)
-      return fail(booksError('BAD_REQUEST', 'the part is not as long as it should be'));
-    try {
-      await env.BACKUPS.put(partKey(book, part), request.body, { sha256 });
-    } catch {
-      return fail(booksError('BAD_REQUEST', 'the part is not what its SHA-256 says'));
-    }
-    const kept = await state.keepPart(book, { part, bytes, sha256 });
-    if ('refused' in kept) return fail(booksError(kept.refused));
-  }
-  return done();
+function upload(context: Context, book: string, part: number): Promise<Routed> {
+  const state = booksState(context.env);
+  return putPart(context, {
+    bucket: context.env.BACKUPS,
+    key: partKey(book, part),
+    error: booksError,
+    expect: () => state.expectPart(book, part),
+    keep: (kept) => state.keepPart(book, { part, ...kept }),
+  });
 }
 
 async function converted({ env, fail, head }: Context, key: string, type: string): Promise<Routed> {
@@ -76,30 +54,15 @@ async function converted({ env, fail, head }: Context, key: string, type: string
   return { response: new Response(head ? null : object.body, { headers }), asset: true };
 }
 
-/** The parts of a file one after another. */
-async function pour(bucket: R2Bucket, keys: readonly string[], into: WritableStream<Uint8Array>): Promise<void> {
-  for (const key of keys) {
-    const object = await bucket.get(key);
-    if (object === null) {
-      await into.abort(new Error('a part is missing'));
-      return;
-    }
-    await object.body.pipeTo(into, { preventClose: true });
-  }
-  await into.close();
-}
-
 async function original({ env, fail }: Context, book: string): Promise<Routed> {
   const found = await booksState(env).original(book);
   if ('refused' in found) return fail(booksError(found.refused));
   const { bytes, parts, title } = found.ok;
-  const { readable, writable } = new FixedLengthStream(bytes);
   const keys = Array.from({ length: parts }, (_, part) => partKey(book, part));
-  // The answer is on its way when a part fails: the download then breaks off, which its length shows.
-  void pour(env.BACKUPS, keys, writable).catch(() => undefined);
+  const file = await pouredParts(env.BACKUPS, keys, bytes);
   const name = encodeURIComponent(`${title.replace(/[\\/:*?"<>|\n]+/g, ' ').trim() || 'book'}.pdf`);
   return {
-    response: new Response(readable, {
+    response: new Response(file, {
       headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename*=UTF-8''${name}` },
     }),
   };
@@ -144,20 +107,13 @@ export async function converterFiles(context: Context, path: string): Promise<Ro
   const length = Number(request.headers.get('content-length') ?? Number.NaN);
   if (request.body === null || !(length > 0 && length <= CONVERTED_FILE_MAX_BYTES))
     return fail(booksError('BAD_REQUEST', 'the file has no length, or is too large'));
-  const sha256 = request.headers.get('x-part-sha256') ?? '';
-  if (!SHA256.test(sha256)) return fail(booksError('BAD_REQUEST', 'x-part-sha256 is not a SHA-256'));
+  const sha256 = request.headers.get(PART_SHA256_HEADER) ?? '';
+  if (!SHA256.test(sha256)) return fail(booksError('BAD_REQUEST', `${PART_SHA256_HEADER} is not a SHA-256`));
   await env.FILES.put(revisionPrefix(to, revision) + file, request.body, {
     sha256,
     httpMetadata: { contentType: TYPES[type ?? ''] ?? '' },
   });
   return done();
-}
-
-/** Deletes up to a page of the objects under `prefix`; whether none is left. */
-export async function deletePage(bucket: R2Bucket, prefix: string): Promise<boolean> {
-  const { objects, truncated } = await bucket.list({ prefix });
-  if (objects.length > 0) await bucket.delete(objects.map(({ key }) => key));
-  return !truncated;
 }
 
 /** What a conversion left under `prefix`: its files and their size. */

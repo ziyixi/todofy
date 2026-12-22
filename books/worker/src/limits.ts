@@ -19,6 +19,7 @@ export const STRETCH_SLACK = 40;
 
 /** Text bounds, in UTF-16 code units. */
 export const TITLE_MAX = 300;
+export const ADDRESS_MAX = 2000;
 export const FOLDER_TITLE_MAX = 60;
 export const BLOCK_MAX = 40;
 export const DEVICE_MAX = 40;
@@ -30,6 +31,16 @@ export const QUERY_MAX = 100;
 export const MATCHES_COUNTED = 500;
 export const MATCHES_SHOWN = 6;
 export const MATCH_AROUND = 48;
+/** The words of a list's filter, and the longest filter: every word quoted, with its escapes. */
+export const FILTER_WORDS_MAX = 5;
+export const FILTER_MAX = 1200;
+/** What one page of a list holds: `usual` where the caller does not say, `most` where they ask for more. */
+export const PAGE_BOOKS = { usual: 20, most: 100 };
+export const PAGE_MARKS = { usual: 50, most: 100 };
+export const PAGE_SECTIONS = { usual: 200, most: 500 };
+export const PAGE_PASSAGES = { usual: 100, most: 200 };
+/** The text one page of marks or passages holds, in UTF-16 code units; a single longer one still comes whole. */
+export const PAGE_LETTERS = 24_000;
 /** The longest range QueryReadingDays reads, in days. */
 export const DAYS_MAX = 3661;
 
@@ -44,8 +55,23 @@ export const STUCK_MS = 120 * MINUTE_MS;
 /** The largest converted file, and the most of them a book has. */
 export const CONVERTED_FILE_MAX_BYTES = 32 * 1024 * 1024;
 export const CONVERTED_FILES_MAX = 20_000;
-/** The converter's largest JSON request. */
+/** The converter's largest JSON request, and the largest picture of a scanned page. */
 export const CONVERT_BODY_BYTES = 64 * 1024;
+export const PAGE_PICTURE_BYTES = 1_500_000;
+/** A book whose scanned pages nobody could read just now waits this long before the converter gets it again. */
+export const READER_WAIT_MS = 10 * MINUTE_MS;
+
+/**
+ * A file from a web address: how long one answer or its next bytes are waited for, how long the whole may take (the
+ * platform ends an Alarm after 15 minutes), the redirects followed, how often it is tried and the time between.
+ */
+export const ANSWER_WAIT_MS = 30_000;
+export const FETCH_MS = 12 * MINUTE_MS;
+export const REDIRECTS_MAX = 5;
+export const FETCH_TRIES = 3;
+export const FETCH_AGAIN_MS = MINUTE_MS;
+/** What a site is told of who asks. */
+export const USER_AGENT = 'Mozilla/5.0 (compatible; ziyixi-books/1.0; personal reading app)';
 
 /** A deleted book comes back until then. */
 export const PURGE_MS = 30 * DAY_MS;

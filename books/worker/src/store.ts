@@ -12,7 +12,7 @@ import type { Item } from './arrangement.ts';
 import { DAY_MS, DEVICES_MAX, MATCHES_COUNTED } from './limits.ts';
 import type { Span } from './stretches.ts';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS books (
     id TEXT PRIMARY KEY,
@@ -105,6 +105,23 @@ const SCHEMA_V1: readonly string[] = [
     PRIMARY KEY (book, seq)
   ) WITHOUT ROWID`,
 ];
+const SCHEMA_V2: readonly string[] = [
+  // The marks of every book by when they were made.
+  `CREATE INDEX IF NOT EXISTS marks_made ON marks (created_at, book, id)`,
+  // The books whose file comes from a web address, and when the shelf asks there next; null once it needs not.
+  `CREATE TABLE IF NOT EXISTS sources (
+    book TEXT PRIMARY KEY,
+    uri TEXT NOT NULL,
+    tries INTEGER NOT NULL,
+    due_at INTEGER
+  ) WITHOUT ROWID`,
+  // What reading a scanned book's pages took so far (pages.ts), over all its conversions.
+  `CREATE TABLE IF NOT EXISTS readings (
+    book TEXT PRIMARY KEY,
+    pages INTEGER NOT NULL,
+    cost_microusd INTEGER NOT NULL
+  ) WITHOUT ROWID`,
+];
 
 /** Tables no backup holds: what is under way, and what the converted files say again. */
 export const DERIVED_TABLES: readonly string[] = ['jobs', 'passages'];
@@ -145,6 +162,17 @@ export interface PartRow extends Row {
   part: number;
   bytes: number;
   sha256: string;
+}
+export interface SourceRow extends Row {
+  book: string;
+  uri: string;
+  tries: number;
+  due_at: number | null;
+}
+export interface ReadingRow extends Row {
+  book: string;
+  pages: number;
+  cost_microusd: number;
 }
 export interface PlaceRow extends Row {
   book: string;
@@ -202,6 +230,27 @@ export interface Passage extends Row {
   text: string;
 }
 
+/** Which paragraphs of a book are asked for. */
+export interface Stretch {
+  readonly words: readonly string[];
+  /** Only paragraphs after this one's number; -1 for the first. */
+  readonly after: number;
+  /** Only those that end after this letter of the book, and start before that one (0 for the book's end). */
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Where a mark stands among all, by when it was made. */
+export type MarkAt = Pick<MarkRow, 'created_at' | 'book' | 'id'>;
+
+/** The condition that `text` holds each of `words`: in lower case, or as it was typed, for SQLite folds ASCII only. */
+function holding(text: string, words: readonly string[]): { readonly sql: string; readonly values: string[] } {
+  return {
+    sql: words.map(() => `AND (instr(lower(${text}), ?) > 0 OR instr(${text}, ?) > 0)`).join(' '),
+    values: words.flatMap((word) => [word.toLowerCase(), word]),
+  };
+}
+
 export class Store extends MeteredStore {
   constructor(sql: SqlStorage) {
     // No call of this app logs its answer: each one names what it makes, so repeating it changes nothing more.
@@ -213,6 +262,7 @@ export class Store extends MeteredStore {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     const version = Number(this.getMeta('schema_version') ?? 0);
     if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
+    if (version < 2) for (const statement of SCHEMA_V2) this.sql.exec(statement);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     this.takeMeter();
   }
@@ -257,6 +307,48 @@ export class Store extends MeteredStore {
 
   putPart(book: string, part: PartRow): void {
     this.put('parts', { book, ...part });
+  }
+
+  dropParts(book: string): void {
+    this.run(`DELETE FROM parts WHERE book = ?`, book);
+  }
+
+  source(book: string): SourceRow | undefined {
+    return this.one<SourceRow>(`SELECT * FROM sources WHERE book = ?`, book);
+  }
+
+  putSource(source: SourceRow): void {
+    this.put('sources', source);
+  }
+
+  /** The web addresses the books' files come from. */
+  addresses(): ReadonlyMap<string, string> {
+    const rows = this.all<{ book: string; uri: string }>(`SELECT book, uri FROM sources`);
+    return new Map(rows.map(({ book, uri }) => [book, uri]));
+  }
+
+  /** What a model read of each book's pages, and what it cost. */
+  readings(): ReadonlyMap<string, ReadingRow> {
+    return new Map(this.all<ReadingRow>(`SELECT * FROM readings`).map((row) => [row.book, row]));
+  }
+
+  addReading({ book, pages, cost_microusd }: ReadingRow): void {
+    this.run(
+      `INSERT INTO readings (book, pages, cost_microusd) VALUES (?, ?, ?)
+        ON CONFLICT (book) DO UPDATE SET pages = pages + excluded.pages,
+          cost_microusd = cost_microusd + excluded.cost_microusd`,
+      book,
+      pages,
+      cost_microusd,
+    );
+  }
+
+  /** The files the shelf still has to fetch, for books that are there. */
+  wanted(): SourceRow[] {
+    return this.all<SourceRow>(
+      `SELECT sources.* FROM sources JOIN books ON books.id = sources.book
+        WHERE due_at IS NOT NULL AND deleted_at IS NULL ORDER BY due_at, book`,
+    );
   }
 
   /** The parts of every book whose file is still on its way. */
@@ -326,6 +418,21 @@ export class Store extends MeteredStore {
     return this.run(`DELETE FROM marks WHERE book = ? AND id = ?`, book, id) > 0;
   }
 
+  /** Marks of `book`, or of every book on the shelf, that hold `words`, the one made last first: those after `after`. */
+  marksMade(book: string | null, words: readonly string[], after: MarkAt | null, limit: number): MarkRow[] {
+    const held = holding(`quote || char(10) || note`, words);
+    return this.all<MarkRow>(
+      `SELECT * FROM marks
+        WHERE ${book === null ? 'book IN (SELECT id FROM books WHERE deleted_at IS NULL)' : 'book = ?'}
+          ${after === null ? '' : 'AND (created_at, book, id) < (?, ?, ?)'} ${held.sql}
+        ORDER BY created_at DESC, book DESC, id DESC LIMIT ?`,
+      ...(book === null ? [] : [book]),
+      ...(after === null ? [] : [after.created_at, after.book, after.id]),
+      ...held.values,
+      limit,
+    );
+  }
+
   /** How many marks each book has. */
   markCounts(): ReadonlyMap<string, number> {
     const rows = this.all<{ book: string; n: number }>(`SELECT book, COUNT(*) AS n FROM marks GROUP BY book`);
@@ -365,15 +472,24 @@ export class Store extends MeteredStore {
     });
   }
 
-  /** The first MATCHES_COUNTED paragraphs of a book that hold `words` (lower case, or as they were typed). */
+  /** The first MATCHES_COUNTED paragraphs of a book that hold `words`. */
   search(book: string, words: string): Passage[] {
-    return this.all<Passage>(
-      `SELECT chapter, block, page, letter, text FROM passages
-        WHERE book = ? AND (instr(lower(text), ?) > 0 OR instr(text, ?) > 0) ORDER BY seq LIMIT ?`,
+    return this.passages(book, { words: [words], after: -1, from: 0, to: 0 }, MATCHES_COUNTED);
+  }
+
+  /** The first `limit` paragraphs of a book within `where`, in its order. */
+  passages(book: string, { words, after, from, to }: Stretch, limit: number): (Passage & { seq: number })[] {
+    const held = holding('text', words);
+    return this.all<Passage & { seq: number }>(
+      `SELECT seq, chapter, block, page, letter, text FROM passages
+        WHERE book = ? AND seq > ? AND letter + length(text) > ? ${to === 0 ? '' : 'AND letter < ?'} ${held.sql}
+        ORDER BY seq LIMIT ?`,
       book,
-      words.toLowerCase(),
-      words,
-      MATCHES_COUNTED,
+      after,
+      from,
+      ...(to === 0 ? [] : [to]),
+      ...held.values,
+      limit,
     );
   }
 
@@ -394,7 +510,7 @@ export class Store extends MeteredStore {
   /** Removes a book for good; the days it was read on stay in the owner's history. */
   purge(book: string): void {
     this.run(`DELETE FROM books WHERE id = ?`, book);
-    for (const table of ['parts', 'places', 'stretches', 'marks', 'jobs', 'passages'])
+    for (const table of ['parts', 'sources', 'readings', 'places', 'stretches', 'marks', 'jobs', 'passages'])
       this.run(`DELETE FROM ${table} WHERE book = ?`, book);
   }
 }

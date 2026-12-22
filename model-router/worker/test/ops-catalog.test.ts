@@ -120,6 +120,6 @@ describe('pause_background_callers', () => {
   });
 
   it("holds the apps' callers and never the owner's console", () => {
-    expect(BACKGROUND_CALLERS).toEqual(['mailsort', 'todofy', 'newsletter']);
+    expect(BACKGROUND_CALLERS).toEqual(['mailsort', 'todofy', 'books', 'newsletter']);
   });
 });

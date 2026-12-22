@@ -13,19 +13,22 @@ import {
 import {
   Book_Failure as Failure,
   Book_State as State,
+  type Book,
   type Place,
   type Shelf,
 } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color as Color, type Mark } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
-import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
+import { dayStart, namedFields } from '@ziyixi/worker-kit/request';
 import { arranged, rearranged, type Item } from './arrangement.ts';
+import { addressOf, fileless, order } from './fetch.ts';
+import { originalsPrefix } from './files.ts';
 import {
   AGE_SECONDS_MAX,
   BLOCK_MAX,
@@ -44,6 +47,7 @@ import {
   STRETCHES_MAX,
   TITLE_MAX,
 } from './limits.ts';
+import { listHandlers } from './lists.ts';
 import {
   bookName,
   markMessage,
@@ -54,6 +58,7 @@ import {
   shelfMessage,
 } from './messages.ts';
 import { bad, booksError } from './reasons.ts';
+import { bookOf, counts, ID, idsOf, text } from './requests.ts';
 import type { BookRow, MarkRow, Store } from './store.ts';
 import { lettersIn, merged, type Span } from './stretches.ts';
 
@@ -72,60 +77,7 @@ type Call = OwnerCall<ApiState>;
 
 // ---- reading a request ---------------------------------------------------------------------------------------------
 
-const ID = /^[a-z0-9-]{8,40}$/;
 const FOLDER_ID = /^[a-z0-9-]{1,40}$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-/** The IDs of a resource name, where its pattern (`books/*`) has a star. */
-function idsOf(name: string, pattern: string): string[] {
-  const parts = name.split('/');
-  const shape = pattern.split('/');
-  if (parts.length !== shape.length) throw booksError('NOT_FOUND');
-  return parts.filter((part, i) => {
-    if (shape[i] === '*' ? !ID.test(part) : part !== shape[i]) throw booksError('NOT_FOUND');
-    return shape[i] === '*';
-  });
-}
-
-function text(value: string, most: number, what: string, needed = false): string {
-  if (value.length > most || (needed && value.trim() === '')) bad(`${what} is empty or too long`);
-  return value;
-}
-
-function counts(...values: readonly number[]): void {
-  if (values.some((value) => value < 0)) bad('a count is negative');
-}
-
-/** The first moment of a day (ms), refused when it is none. */
-function dayStart(day: string): number {
-  const at = DAY.test(day) ? Date.parse(`${day}T00:00:00Z`) : Number.NaN;
-  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== day) bad('a day is not YYYY-MM-DD');
-  return at;
-}
-
-/** The fields an update names, each one of `known`. */
-function masked<F extends string>(
-  mask: { readonly paths: readonly string[] } | undefined,
-  known: readonly F[],
-): Set<F> {
-  let paths: '*' | readonly string[];
-  try {
-    paths = updatePaths(mask);
-  } catch (error) {
-    if (error instanceof FieldMaskError) bad(error.message);
-    throw error;
-  }
-  if (paths === '*') return new Set(known);
-  if (paths.some((path) => !(known as readonly string[]).includes(path))) bad('update_mask names an unknown field');
-  return new Set(paths as readonly F[]);
-}
-
-/** A book that is there; `live` for one that is not deleted. */
-function bookOf(store: Store, name: string, { live = true, pattern = 'books/*' } = {}): BookRow {
-  const row = store.book(idsOf(name, pattern)[0] ?? '');
-  if (row === undefined || (live && row.deleted_at !== null)) throw booksError('NOT_FOUND');
-  return row;
-}
 
 function shelfName(name: string): void {
   if (name !== 'shelf') throw booksError('NOT_FOUND');
@@ -175,10 +127,24 @@ function newBook(id: string, title: string, author: string, sizeBytes: number, n
   };
 }
 
+/** The web address a new book's file comes from, or null for one the page sends, whose size is then checked. */
+function sentAddress({ sourceUri, sizeBytes }: Book): string | null {
+  if (sourceUri === '') {
+    if (sizeBytes < 1 || sizeBytes > FILE_MAX_BYTES) throw booksError('FILE_TOO_LARGE');
+    return null;
+  }
+  const address = addressOf(sourceUri);
+  if (address === null) throw booksError('ADDRESS_REFUSED');
+  if (sizeBytes !== 0) bad('the size of a file from an address is not known yet');
+  return address;
+}
+
 /** A part of a file still on its way: how long it must be, and the SHA-256 of the one that is here. */
 export function expectedPart(store: Store, id: string, part: number): { bytes: number; sha256: string } | null {
   const book = store.book(id);
   if (book === undefined || book.deleted_at !== null || book.state !== State.UPLOADING) return null;
+  // The shelf fetches this one itself.
+  if (store.source(id) !== undefined) return null;
   const bytes = Math.min(PART_BYTES, book.size_bytes - part * PART_BYTES);
   return bytes > 0 ? { bytes, sha256: store.parts(id).find((kept) => kept.part === part)?.sha256 ?? '' } : null;
 }
@@ -203,7 +169,7 @@ const shelfHandlers: Pick<
 
   updateShelf({ shelf, updateMask }, { env }) {
     shelfName(shelf?.name ?? '');
-    masked(updateMask, ['items', 'etag']);
+    namedFields(updateMask, ['items', 'etag']);
     const sent = sentItems(shelf);
     const { store } = env;
     return Promise.resolve(
@@ -219,24 +185,29 @@ const shelfHandlers: Pick<
     );
   },
 
-  createBook({ book, bookId }, { env, now }) {
+  async createBook({ book, bookId }, { env, now }) {
     if (book === undefined || !ID.test(bookId)) bad('book or book_id is not valid');
-    if (book.sizeBytes < 1 || book.sizeBytes > FILE_MAX_BYTES) throw booksError('FILE_TOO_LARGE');
+    const address = sentAddress(book);
     const title = text(book.title.trim(), TITLE_MAX, 'title', true);
     const author = text(book.author.trim(), TITLE_MAX, 'author');
     const { store } = env;
-    return Promise.resolve(
-      env.transact(() => {
-        const known = store.book(bookId);
-        if (known !== undefined && known.size_bytes !== book.sizeBytes) bad('the book_id is another file’s');
-        if (known === undefined && store.books().length >= BOOKS_MAX) throw booksError('SHELF_FULL');
-        // The same file again: the book as it is, and back on the shelf if it was deleted.
-        const row =
-          known === undefined ? newBook(bookId, title, author, book.sizeBytes, now) : { ...known, deleted_at: null };
-        store.putBook(row);
-        return oneBook(store, row);
-      }),
-    );
+    const answer = env.transact(() => {
+      const known = store.book(bookId);
+      const from = store.source(bookId)?.uri ?? null;
+      if (known !== undefined && (from !== address || (from === null && known.size_bytes !== book.sizeBytes)))
+        bad('the book_id is another file’s');
+      if (known === undefined && store.books().length >= BOOKS_MAX) throw booksError('SHELF_FULL');
+      // The same file again: the book as it is, and back on the shelf if it was deleted.
+      const row =
+        known === undefined ? newBook(bookId, title, author, book.sizeBytes, now) : { ...known, deleted_at: null };
+      store.putBook(row);
+      // The parts of a book that was here once wait to be deleted: they are this one's now.
+      if (known === undefined) store.dropLeftover(originalsPrefix(bookId));
+      if (address !== null && (known === undefined || fileless(known))) order(store, row, address, now);
+      return oneBook(store, store.book(bookId) ?? row);
+    });
+    await env.arm();
+    return answer;
   },
 
   async finishUpload(request, { env, now }) {
@@ -245,7 +216,7 @@ const shelfHandlers: Pick<
       const book = bookOf(store, request.name);
       if (book.state === State.UPLOADING) {
         const here = store.parts(book.id).reduce((sum, { bytes }) => sum + bytes, 0);
-        if (here !== book.size_bytes) throw booksError('PARTS_MISSING');
+        if (here !== book.size_bytes || store.source(book.id) !== undefined) throw booksError('PARTS_MISSING');
         store.enqueue(book, now);
       }
       return oneBook(store, store.book(book.id) ?? book);
@@ -256,7 +227,7 @@ const shelfHandlers: Pick<
 
   updateBook({ book, updateMask }, { env, now }) {
     if (book === undefined) bad('book is missing');
-    const fields = masked(updateMask, ['title', 'author']);
+    const fields = namedFields(updateMask, ['title', 'author']);
     const { store } = env;
     return Promise.resolve(
       env.transact(() => {
@@ -280,27 +251,29 @@ const shelfHandlers: Pick<
     return answer;
   },
 
-  undeleteBook(request, { env, now }) {
+  async undeleteBook(request, { env, now }) {
     const { store } = env;
-    return Promise.resolve(
-      env.transact(() => {
-        const row = { ...bookOf(store, request.name, { live: false }), deleted_at: null, updated_at: now };
-        store.putBook(row);
-        return oneBook(store, row);
-      }),
-    );
+    const answer = env.transact(() => {
+      const row = { ...bookOf(store, request.name, { live: false }), deleted_at: null, updated_at: now };
+      store.putBook(row);
+      return oneBook(store, row);
+    });
+    await env.arm();
+    return answer;
   },
 
-  convertBook(request, { env, now }) {
+  async convertBook(request, { env, now }) {
     const { store } = env;
-    return Promise.resolve(
-      env.transact(() => {
-        const book = bookOf(store, request.name);
-        if (book.state === State.UPLOADING) throw booksError('WRONG_STATE');
-        if (book.state === State.READY || book.state === State.FAILED) store.enqueue(book, now);
-        return oneBook(store, store.book(book.id) ?? book);
-      }),
-    );
+    const answer = env.transact(() => {
+      const book = bookOf(store, request.name);
+      if (book.state === State.UPLOADING) throw booksError('WRONG_STATE');
+      const from = store.source(book.id);
+      if (fileless(book) && from !== undefined) order(store, book, from.uri, now);
+      else if (book.state === State.READY || book.state === State.FAILED) store.enqueue(book, now);
+      return oneBook(store, store.book(book.id) ?? book);
+    });
+    await env.arm();
+    return answer;
   },
 };
 
@@ -393,7 +366,7 @@ const readingHandlers: Pick<
 
   updateMark({ mark, updateMask, allowMissing }, { env, now }) {
     if (mark === undefined) bad('mark is missing');
-    const fields = masked(updateMask, ['color', 'note']);
+    const fields = namedFields(updateMask, ['color', 'note']);
     const [book = '', id = ''] = idsOf(mark.name, 'books/*/marks/*');
     const { store } = env;
     return Promise.resolve(
@@ -447,7 +420,7 @@ const readingHandlers: Pick<
   },
 };
 
-export const handlers: Handlers = { ...shelfHandlers, ...readingHandlers };
+export const handlers: Handlers = { ...shelfHandlers, ...readingHandlers, ...listHandlers };
 
 // ---- the backup ----------------------------------------------------------------------------------------------------
 

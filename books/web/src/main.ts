@@ -6,7 +6,14 @@ import '@ziyixi/ui-charts/charts.css';
 import './styles/shelf.css';
 import './styles/reader.css';
 import './styles/text.css';
+import { startOffline } from '@ziyixi/offline-shell';
 import { App } from './app.ts';
 
 const root = document.getElementById('app');
-if (root !== null) void new App(root).start();
+if (root !== null) {
+  const app = new App(root);
+  void app.start();
+  const shell = startOffline({ onUpdate: () => app.renew(() => shell.apply()) });
+  // An app on the home screen may keep its books when the device runs short of room; a browser's tab does not ask.
+  if (matchMedia('(display-mode: standalone)').matches) void navigator.storage.persist().catch(() => undefined);
+}

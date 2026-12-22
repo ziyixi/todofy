@@ -150,6 +150,16 @@ message Instruction {
   bool cache = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
+// A picture the model looks at together with the input.
+message Picture {
+  // image/jpeg, image/png or image/webp, as the bytes are.
+  string mime_type = 1 [(google.api.field_behavior) = REQUIRED];
+  // The file in standard base64, without a data URL prefix.
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: The shared wire JSON profile has no bytes scalar; keep the bounded image opaque. --)
+  string data_base64 = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
 // One invocation. A conversation turn supplies conversation instead of model/options.
 message GenerateRequest {
   // Router catalog model ID; omitted for an existing context.
@@ -177,6 +187,10 @@ message GenerateRequest {
   // What the caller asks this for, as `<app>.<feature>` in lower case and at most 64 characters. The model never sees
   // it; the owner's usage adds up by it.
   string feature = 11 [(google.api.field_behavior) = OPTIONAL];
+  // Pictures the model sees after the input, in this order: at most four and 2 MiB of base64 together, for an OpenAI
+  // API model and an independent generation only (not a conversation's turn, not a batch's entry). Each counts as input
+  // tokens by its size, 3,000 at most. A record of the request keeps their kinds, never the files.
+  repeated Picture pictures = 12 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Counts include cache reads/writes in input and any thinking in output.

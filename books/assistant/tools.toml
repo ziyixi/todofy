@@ -1,0 +1,42 @@
+# What the owner's assistant may do with the shelf (tools/assistant/README.md): read it. Books, marks and places are
+# changed on the shelf's own page. A book's words are its author's, and so is the title a file brings.
+service = "books.ui.v1.BooksUiService"
+
+[[tools]]
+name = "books_list"
+title = "List books"
+method = "ListBooks"
+description = "The books on the owner's shelf, the one read or added last first. place says where the owner is: place.letter of letter_count letters, and place.finished once the last page was open; a book without place was never opened. A book can be read here once its state is STATE_READY."
+untrusted = true
+fields = ["filter", "page_size", "page_token"]
+
+[[tools]]
+name = "books_sections"
+title = "Read a book's contents"
+method = "ListSections"
+description = "The headings of one book in its order, each with the letter its text starts at. Read a chapter with books_text from its letter to the next heading's."
+untrusted = true
+fields = ["parent", "page_size", "page_token"]
+
+[[tools]]
+name = "books_text"
+title = "Read or search a book's text"
+method = "ListPassages"
+description = "The paragraphs of a book in its order, from start_letter to end_letter; or, with a filter, those that hold its words, in one book or in every book (parent books/-). Each has its page in the file: name it when you use what it says. Read on with next_page_token, and only as far as the question needs."
+untrusted = true
+fields = ["parent", "filter", "start_letter", "end_letter", "page_size", "page_token"]
+
+[[tools]]
+name = "books_marks"
+title = "Read marks and notes"
+method = "ListMarks"
+description = "What the owner marked in one book or in every book (parent books/-), the mark made last first. quote is the book's text; note is what the owner wrote about it, empty when they only marked it. letter puts the marks of one book in its order."
+untrusted = true
+fields = ["parent", "filter", "page_size", "page_token"]
+
+[[tools]]
+name = "books_days"
+title = "Read the reading history"
+method = "QueryReadingDays"
+description = "How long and how many letters the owner read of each book on each day of a range. name is always shelf."
+fields = ["name", "start_day", "end_day"]

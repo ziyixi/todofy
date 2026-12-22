@@ -39,8 +39,8 @@ tag = "v1"
 new_sqlite_classes = ["BooksState"]
 
 # Both created by "Infra apply" (infra/storage.tf). BACKUPS holds the owner's own files and the daily backup of every
-# table but the search's (worker/src/backup.ts, docs/backup.md); FILES the converted books, which the converter makes
-# again from the owner's files. Private: only the Worker reads them.
+# table but the search's (worker/src/backup.ts, docs/backup.md); FILES the converted books and what was read off scanned
+# pages, which the converter makes again from the owner's files. Private: only the Worker reads them.
 [[r2_buckets]]
 binding = "BACKUPS"
 bucket_name = "books-backups"
@@ -48,6 +48,14 @@ bucket_name = "books-backups"
 [[r2_buckets]]
 binding = "FILES"
 bucket_name = "books-files"
+
+# The one gateway to every model, under this app's own name and allowance: it reads the pages of scanned books
+# (worker/src/pages.ts).
+[[services]]
+binding = "MODEL_ROUTER"
+service = "model-router"
+entrypoint = "Inference"
+props = { app = "books" }
 
 # The second copy of the owner's files and the newest backup (docs/backup.md "Second copy"), into Storage's namespace
 # that these props name (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no delete.

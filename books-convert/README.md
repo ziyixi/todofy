@@ -10,11 +10,16 @@ Every 30 seconds the program asks the shelf for the book that has waited longest
 ([`books.convert.v1`](../proto/books/convert/v1/books_convert_service.proto)), reads its file, converts it, sends the
 files back and says that it is done. Nothing calls the program; its one port answers `/healthz`. While it works it
 tells the shelf how far it is, which also keeps the book its own. When it stops half way, the shelf gives the book out
-again ten minutes later, three times at most. A file that cannot be converted (locked, damaged, only pictures, too long)
+again ten minutes later, three times at most. A file that cannot be converted (locked, damaged, without a word, too long)
 ends with a reason from the shelf's list, which the owner reads there.
 
+A scanned book has no letters to read. Its pages go to the shelf as pictures, which has a model read them
+([scanned books](../books/docs/design.md#scanned-books)), and come back as the blocks of a page. While nobody can read
+them, the book goes back to wait.
+
 The conversion runs in a process of its own with a limit on memory (`apart.py`): a file made to break the PDF library
-ends that process, not the service. No network is needed for it, no model is asked, and nothing of a book is logged.
+ends that process, not the service. That process needs no network: it leaves the pictures of a scanned book in its folder,
+and the service has them read. Nothing of a book is logged.
 
 | Path | What it does |
 | --- | --- |
@@ -23,6 +28,7 @@ ends that process, not the service. No network is needed for it, no model is ask
 | `apart.py`, `write.py`, `files.py` | The process of its own, and the files it leaves |
 | `book.py`, `survey.py`, `stitch.py` | What is true of the whole book: its text size, running heads, chapters, text that goes on over a page |
 | `page.py`, `columns.py`, `flow.py` | One page: columns and reading order, then headings, paragraphs, lists and notes |
+| `scan.py` | A scanned book: its pages as pictures, and what a model read off them as blocks |
 | `tables.py`, `code.py`, `formulas.py`, `shapes.py` | What is not running text. A formula and a figure become a picture, with the formula's letters beside it for the search |
 | `read.py`, `glyphs.py`, `letters.py`, `styles.py` | What the file says about its letters, put right |
 
@@ -32,8 +38,8 @@ together.
 
 ## Limits
 
-A page without a text layer stays a picture of the page. A scan of a whole book is refused, because reading pictures
-takes a model. On the service's one core and 1.75 GiB, a book of 883 pages takes about a minute, and the largest one
+In a book with a text, a page without one stays a picture of the page. In a scanned book six pages are read at a time, so
+300 pages take some minutes, most of them the model's. On the service's one core and 1.75 GiB, a book of 883 pages takes about a minute, and the largest one
 measured, 3,251 pages and 7,282 files, seven and a half minutes and 0.75 GiB.
 
 ## Working on it

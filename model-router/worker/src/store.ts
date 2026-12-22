@@ -17,6 +17,7 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
 import { capWindowStart, type Budget, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
+import { withoutFiles } from './pictures.ts';
 import { currentBudget } from './settings.ts';
 import type { Env } from './types.ts';
 import { Code, RpcError, invalid } from './errors.ts';
@@ -377,7 +378,7 @@ export class Store {
     if (value.contentAvailable)
       await this.env.REQUEST_BODIES.put(
         key,
-        JSON.stringify({ request: toWire(GenerateRequestSchema, request), output: '' }),
+        JSON.stringify({ request: toWire(GenerateRequestSchema, withoutFiles(request)), output: '' }),
         {
           httpMetadata: { contentType: 'application/json' },
         },
@@ -407,7 +408,7 @@ export class Store {
         await this.env.REQUEST_BODIES.put(
           `requests/${value.app}/${id}.json`,
           JSON.stringify({
-            request: toWire(GenerateRequestSchema, request),
+            request: toWire(GenerateRequestSchema, withoutFiles(request)),
             output: generation.output,
             ...(generation.observations ? { observations: toWire(ObservationsSchema, generation.observations) } : {}),
           }),

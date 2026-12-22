@@ -49,7 +49,8 @@ class Converted:
         return sum(self.lost.values()) / self.words if self.words else 0
 
 
-def _outline(doc: pymupdf.Document) -> Outline:
+def outline_of(doc: pymupdf.Document) -> Outline:
+    """The file's own table of contents."""
     out = Outline()
     for level, title, page in doc.get_toc():
         if page > 0 and (text := plain(title).strip()):
@@ -67,7 +68,7 @@ def convert(
 ) -> Converted:
     """Read the file page by page and write it as chapters."""
     doc = pymupdf.open(path)
-    seen, outline, joiner = survey(doc), _outline(doc), Joiner()
+    seen, outline, joiner = survey(doc), outline_of(doc), Joiner()
     outlined = sum(map(len, outline.entries.values())) >= 3
     pictures: list[Picture] = []
 

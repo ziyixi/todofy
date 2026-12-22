@@ -8,13 +8,15 @@ import type { Book } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { errorMessage } from './api.ts';
 import { keep, kept } from './device.ts';
 import { sign } from './icons.ts';
+import { network, type State } from './network.ts';
 import { Outbox } from './reading.ts';
 import { openBook, type OpenBook } from './reader/open.ts';
 import { SearchPage, type Found } from './search.ts';
 import { SettingsPage } from './settings.ts';
+import { addMenu } from './shelf/add.ts';
 import { idOf, lastPlace, Library, readable } from './shelf/library.ts';
 import { ShelfPage } from './shelf/page.ts';
-import { forgetFiles } from './text.ts';
+import { forgetFiles, openText, type Text } from './text.ts';
 import { upload } from './upload.ts';
 
 const SEARCH_WAIT = 250;
@@ -40,15 +42,25 @@ function wordsIn(at: string): string {
 const fail = (error: unknown): void => {
   toast(errorMessage(error), { tone: 'danger' });
 };
+/** What the shelf says over its books while the service does not answer. */
+const AWAY: Readonly<Record<State, string>> = {
+  here: '',
+  away: '连不上书架，这是上次的样子。存在这台设备上的书照样能读。',
+  login: '登录过期了。存在这台设备上的书照样能读。',
+};
+/** Whether the owner's browser is told to load little. */
+const thrifty = (): boolean =>
+  (navigator as { readonly connection?: { readonly saveData?: boolean } }).connection?.saveData === true;
 const isPdf = (file: File): boolean => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 
 export class App {
   private readonly root: HTMLElement;
-  private readonly library = new Library();
   private readonly outbox = new Outbox();
+  private readonly library = new Library(this.outbox);
   private readonly shelf: ShelfPage;
   private readonly search: SearchPage;
   private readonly settings: SettingsPage;
+  private readonly notice = el('div', { class: 'notice', role: 'status', hidden: true });
   private readonly main = el('main');
   private readonly desk = el('div', { class: 'desk' });
   private readonly field = el('input', {
@@ -64,6 +76,10 @@ export class App {
   /** What a search result asked for, used once by the book it opens. */
   private lead: Found | null = null;
   private uploads: Promise<void> = Promise.resolve();
+  /** How many files are still on their way to the shelf. */
+  private bringing = 0;
+  /** Goes over to a newer version of the page, once one waits. */
+  private renewal: (() => void) | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -72,12 +88,14 @@ export class App {
       library,
       outbox,
       (id) => this.go(`book/${id}`),
-      () => this.file.click(),
+      (anchor) => this.offer(anchor),
     );
     this.search = new SearchPage(library, (found) => this.follow(found));
     this.settings = new SettingsPage(library);
     library.onChange = () => this.draw();
     library.onError = fail;
+    library.kept.onChange = () => this.draw();
+    network.onChange = () => this.draw();
     outbox.onPlaces = (book, places) => {
       if (this.book?.reading.book === book) this.book.reading.heard(places);
     };
@@ -86,6 +104,12 @@ export class App {
 
   async start(): Promise<void> {
     const brand = el('span', { class: 'pc-switcher' });
+    const label = el('span', { class: 'add' }, sign('add'), el('span', {}, '添加书'));
+    const adding = kitButton(label, () => this.offer(adding), {
+      kind: 'primary',
+      'aria-label': '添加书',
+      'aria-haspopup': 'menu',
+    });
     this.desk.append(
       el(
         'header',
@@ -98,14 +122,12 @@ export class App {
           el(
             'div',
             { class: 'pc-appbar-end' },
-            kitButton(el('span', { class: 'add' }, sign('add'), el('span', {}, '添加书')), () => this.file.click(), {
-              kind: 'primary',
-              'aria-label': '添加书',
-            }),
+            adding,
             kitButton(sign('sliders'), () => this.go('settings'), { kind: 'quiet', 'aria-label': '设置' }),
           ),
         ),
       ),
+      this.notice,
       this.main,
       this.file,
     );
@@ -114,7 +136,7 @@ export class App {
     this.main.append(el('p', { class: 'quiet', role: 'status' }, '正在打开书架…'));
     this.listen();
     try {
-      await this.library.load();
+      await this.look();
     } catch (error) {
       this.main.replaceChildren(
         emptyState(
@@ -128,6 +150,31 @@ export class App {
     void this.library.loadDays().catch(fail);
     void this.outbox.flush();
     this.route();
+  }
+
+  /** Reads the shelf, and renews the login when only that stands in the way. */
+  private async look(): Promise<void> {
+    const { library } = this;
+    try {
+      await library.load();
+    } finally {
+      if (network.state === 'login' && this.wanted === '') network.login();
+    }
+    if (network.state !== 'here') return;
+    void library.kept.tidy(new Map(library.shelved.map((book) => [idOf(book), book.revision]))).catch(() => undefined);
+  }
+
+  /** A newer version of the page waits: it takes over while nobody looks and nothing would be lost. */
+  renew(apply: () => void): void {
+    this.renewal = apply;
+    this.settle();
+  }
+
+  private settle(): void {
+    if (document.visibilityState === 'visible' || this.bringing > 0) return;
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement) return;
+    this.renewal?.();
   }
 
   private listen(): void {
@@ -148,11 +195,15 @@ export class App {
       this.file.value = '';
     });
     addEventListener('hashchange', () => this.route());
-    addEventListener('online', () => void this.outbox.flush());
+    addEventListener('online', () => {
+      void this.outbox.flush();
+      void this.look().catch(() => undefined);
+    });
     document.addEventListener('visibilitychange', () => {
       // The last page turned leaves with the page; coming back, another device may have moved on.
       void this.outbox.flush();
-      if (document.visibilityState === 'visible' && this.wanted === '') void this.library.load().catch(() => undefined);
+      this.settle();
+      if (document.visibilityState === 'visible' && this.wanted === '') void this.look().catch(() => undefined);
     });
     addEventListener('dragover', (event) => {
       if (event.dataTransfer?.types.includes('Files') !== true) return;
@@ -217,11 +268,32 @@ export class App {
 
   private draw(): void {
     if (this.wanted !== '') return;
+    this.drawNotice();
     const page = pageOf(hash());
     if (page === 'shelf') this.shelf.draw();
     if (page === 'settings') this.settings.draw();
     const { root } = { shelf: this.shelf, search: this.search, settings: this.settings }[page];
     if (this.main.firstElementChild !== root || this.main.childElementCount !== 1) this.main.replaceChildren(root);
+  }
+
+  private drawNotice(): void {
+    const { state } = network;
+    this.notice.hidden = state === 'here';
+    if (this.notice.dataset['state'] === state) return;
+    this.notice.dataset['state'] = state;
+    const again = state === 'login' ? kitButton('重新登录', () => network.login(true), { size: 's' }) : '';
+    this.notice.replaceChildren(AWAY[state], again);
+  }
+
+  /** The book's text; without the service, the one on this device, also when the shelf knows a newer one. */
+  private async textOf(id: string, revision: number): Promise<Text> {
+    try {
+      return await openText(id, revision);
+    } catch (error) {
+      const here = this.library.kept.find(id);
+      if (here === undefined || here.revision === revision) throw error;
+      return openText(id, here.revision);
+    }
   }
 
   private async read(id: string): Promise<void> {
@@ -238,7 +310,8 @@ export class App {
     const host = el('div', { class: 'open-book' });
     this.root.append(host);
     try {
-      const opening = { book: id, revision: book.revision, spot: lead?.spot ?? null, last: lastPlace(book) };
+      const text = await this.textOf(id, book.revision);
+      const opening = { text, spot: lead?.spot ?? null, last: lastPlace(book) };
       const open = await openBook(host, opening, this.outbox, () =>
         this.go(this.search.words === '' ? '' : searchFor(this.search.words)),
       );
@@ -252,12 +325,15 @@ export class App {
       if (lead?.all === true) open.search(lead.words);
       else if (lead?.spot != null) open.flash(lead.spot.block, lead.words);
       this.greet();
+      // From now on it opens without a network.
+      if (!thrifty() && text.revision === book.revision) void this.library.kept.keep(book).catch(() => undefined);
     } catch (error) {
       host.remove();
       // A book that was converted again has new files under a new number.
       await this.library.load().catch(() => undefined);
       if (this.wanted === id) {
-        fail(error);
+        if (network.state === 'here') fail(error);
+        else toast('现在连不上书架，这本书也没有存在这台设备上', { tone: 'danger' });
         this.go('');
       }
     }
@@ -285,10 +361,14 @@ export class App {
     forgetFiles();
     const fresh = async (): Promise<void> => {
       await this.outbox.flush();
-      await this.library.load();
+      await this.look();
       await this.library.loadDays();
     };
     void fresh().catch(() => undefined);
+  }
+
+  private offer(anchor: HTMLElement): void {
+    addMenu(this.library, anchor, () => this.file.click());
   }
 
   /** Takes files to the shelf, one after the other. */
@@ -300,6 +380,7 @@ export class App {
   }
 
   private async bring(file: File): Promise<void> {
+    this.bringing++;
     try {
       let known = false;
       const tell = (book: Book, share: number): void => {
@@ -314,6 +395,8 @@ export class App {
       if (!known) toast(`《${book.title}》已经在书架上了`, { tone: 'info' });
     } catch (error) {
       fail(error);
+    } finally {
+      this.bringing--;
     }
   }
 }
