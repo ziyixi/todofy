@@ -2049,6 +2049,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "src__service-worker_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2 + ["//tasks/web:public_assets"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":service-worker.test.ts"],
+    deps = ["//tasks/web:node_modules/vitest"],
+)
+
+proto_vitest_test(
     name = "src__mail-api_test",
     config = "//tasks/web:test_config",
     data = COMMON_TEST_DATA_3,

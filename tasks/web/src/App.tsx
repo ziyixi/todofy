@@ -35,7 +35,7 @@ import { PhoneTabBar } from './components/PhoneTabBar';
 import { QuickAddSheet } from './components/QuickAddSheet';
 import { NotificationsDialog } from './components/NotificationsDialog';
 import { usePushSync } from './push';
-import { useOutdated } from './outdated';
+import { useServed, type Served } from './outdated';
 import { useLaunchQueue, type Launch } from './launch';
 import { TitleBar, useTitlebarOverlay } from './titlebar';
 // The app's own styles come before the task dialog's and Plan's, as when those two loaded on demand.
@@ -689,28 +689,33 @@ async function dropTask(actions: TaskActions, timeZone: string, task: Task, targ
   return actions.dropInList(task, target);
 }
 
-/** The main page: the pull indicator, the banners, the route's page and Plan/Focus. */
+/**
+ * The main page: the pull indicator, the banners, the route's page and Plan/Focus. Once a newer build serves Tasks the
+ * reload prompt stands above them; it takes their place when that build no longer has a route this one calls.
+ */
 function MainContent({
   phone,
   pull,
-  outdated,
+  served,
   session,
   reviewRequest,
   page,
 }: {
   phone: boolean;
   pull: { offset: number; refreshing: boolean };
-  outdated: boolean;
+  served: Served;
   session: ReturnType<typeof usePlanningSession>;
   reviewRequest: number;
   page: PageProps;
 }) {
+  const shown = served !== 'gone';
   return (
     <main className={session.planningPage ? 'main-content planning-content' : 'main-content'}>
       {phone && <PullIndicator offset={pull.offset} refreshing={pull.refreshing} />}
-      {!outdated && <Banners catalog={page.catalog} actions={page.actions} openTask={page.opening.openTask} />}
-      {outdated ? <ReloadPrompt updated /> : <PageContent {...page} />}
-      {!outdated && (session.planningPage || session.focusSession) && (
+      {served !== 'current' && <ReloadPrompt updated />}
+      {shown && <Banners catalog={page.catalog} actions={page.actions} openTask={page.opening.openTask} />}
+      {shown && <PageContent {...page} />}
+      {shown && (session.planningPage || session.focusSession) && (
         <PlanningContent
           route={page.route}
           session={session}
@@ -739,9 +744,8 @@ export function App() {
   const [reviewRequest, setReviewRequest] = useReviewRequest(route.page);
   const session = usePlanningSession(route);
   const titlebar = useTitlebarOverlay();
-  // A newer build serves Tasks, so this tab's bundle may call routes it no longer has: the page and its
-  // errors give way to the reload prompt.
-  const outdated = useOutdated();
+  // A newer build may serve Tasks, and this tab's bundle may call routes it no longer has.
+  const served = useServed();
   const searchRef = useRef<HTMLInputElement>(null);
   const actions = useTaskActions(route, workspace.orderBy, list, accountToday, catalog);
   const { setSelected, setNotice } = actions;
@@ -812,7 +816,7 @@ export function App() {
           <MainContent
             phone={phone}
             pull={pull}
-            outdated={outdated}
+            served={served}
             session={session}
             reviewRequest={reviewRequest}
             page={{

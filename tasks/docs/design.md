@@ -379,6 +379,8 @@ The manifest (`web/public/manifest.webmanifest`) keeps `display: standalone` and
   hold: a reload reopens it, closing removes it. Chrome also queues the launch that created a window, whose URL the
   load path has handled, so a first launch equal to the document's URL is skipped. Home's `/` only focuses the
   window. In a plain tab the consumer is never called and links load as pages, as before.
+  A tapped notification goes the same way: the service worker focuses the open window and hands it the link, and the
+  page answers. Only a page that does not answer within two seconds (one from before this, or none) is navigated.
 - `display_override: ["window-controls-overlay", "standalone"]`. When the owner hides Chrome's title bar, a strip
   in its place drags the window (`app-region: drag`) and continues the sidebar's and the page's colours to the
   window's top edge (the page's paper below 760px). Inside the titlebar area, clear of the traffic lights and Chrome's own
@@ -527,8 +529,9 @@ only inside the encrypted push; logs carry none.
 
 A tab opened before a release keeps its old bundle. Every authenticated answer names the Worker's build
 (`BUILD_TREE`, the code tree, or `BUILD_SHA` from a release before it) in `x-tasks-build`, and the release stamps the
-web with the same code tree. When an answer comes from another build, the tab shows "Tasks was updated." with Reload in place of the page and its errors. Where either
-build is unnamed (development, a manual build), an unknown route (404 "Unknown API route", or 405) does the same
+web with the same code tree. When an answer comes from another build, the tab shows "Tasks was updated." with Reload
+above the page, which goes on working, so nothing being typed is lost. When Tasks no longer knows a route the tab calls
+(404 "Unknown API route", or 405), the prompt takes the place of the page and its errors
 (`web/src/outdated.ts`, `shared/build.ts`).
 
 ## Synthetic interface references
