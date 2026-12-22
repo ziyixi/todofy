@@ -723,18 +723,22 @@ function MessageHead({
   );
 }
 
-/** The sanitized HTML in a sandboxed frame that loads nothing, or why there is none. */
+/**
+ * The sanitized HTML in a sandboxed frame that loads nothing, or why there is none. The frame may only open the
+ * mail's links, each in a tab of its own that knows nothing of this page (safeHTML in the Worker's parser.ts adds
+ * target and rel); it runs no script, sends no form and shares no origin.
+ */
 function HtmlPane({ content, parseNotice }: { content: MessageContent; parseNotice: ParseNotice }) {
   return (
     <div role="tabpanel" className="html-pane">
       {content.html ? (
         <>
           <div className="privacy-note">
-            <AlertTriangle size={16} /> HTML 在隔离窗口中展示，远程资源被禁用。
+            <AlertTriangle size={16} /> HTML 在隔离窗口中展示，远程资源被禁用；链接会在新标签页打开。
           </div>
           <iframe
             title="邮件安全 HTML 预览"
-            sandbox=""
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
             referrerPolicy="no-referrer"
             srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'none'; font-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">${content.html}`}
           />

@@ -39,6 +39,18 @@ function open(
   return fake;
 }
 
+it('lets a link of the HTML open in a tab of its own, and nothing else', async () => {
+  const link = '<a href="https://example.test/verify" target="_blank" rel="noopener noreferrer">Verify</a>';
+  open({}, { html: link });
+  fireEvent.click(await screen.findByRole('tab', { name: '安全 HTML' }));
+  const frame = screen.getByTitle<HTMLIFrameElement>('邮件安全 HTML 预览');
+  // No allow-scripts, allow-forms or allow-same-origin, and the frame still loads nothing.
+  expect(frame.getAttribute('sandbox')?.split(' ')).toEqual(['allow-popups', 'allow-popups-to-escape-sandbox']);
+  expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'; img-src 'none'");
+  expect(frame.getAttribute('srcdoc')).toContain(link);
+  expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
+});
+
 it('goes back to the inbox as it was left', async () => {
   open({}, undefined, '?q=%E7%A7%9F%E7%BA%A6&range=all');
   const back = await screen.findByRole('link', { name: /返回收件箱/ });
