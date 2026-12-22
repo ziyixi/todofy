@@ -255,3 +255,41 @@ it('syncs periodic weekly reports and queues defer actions alongside confirmatio
     note: 'Skip this week',
   });
 });
+
+it('refuses, before queueing, the amounts a deferral or an empty fills list would lose', async () => {
+  const store = new ActionNoticeStore(createTestWorkStorage());
+  const call = createToolCaller('confirm-amounts-test', (server) => {
+    registerActionNoticeTools(server, store);
+  });
+  const notice = {
+    notice_id: 'cycle-snap4-run4',
+    due: true,
+    status_label: '周期已到期',
+    title: '周期操作提醒',
+    summary: 'Synthetic summary',
+    items: [],
+    due_at: '2026-12-20T00:00:00Z',
+    countdown_days: 0,
+    updated_at: '2026-12-19T22:05:00Z',
+  };
+  store.sync('private-app', { notice }, '2026-12-19T22:05:00Z');
+  const fill = { symbol: 'SYNA', side: 'buy', shares: '1', price_usd: '10' };
+  const confirm = (input: Record<string, unknown>) =>
+    call('action_notice_confirm', { request_id: uuid(30), notice_id: notice.notice_id, ...input });
+  for (const [input, says] of [
+    [{ action: 'defer', cash_flow_usd: '+500' }, 'not recorded'],
+    [{ action: 'defer', fills: [fill] }, 'not recorded'],
+    [{ action: 'defer', cash_usd: '100' }, 'not recorded'],
+    [{ cash_flow_usd: '+500', fills: [] }, 'empty fills list'],
+  ] as const) {
+    const refused = await confirm(input);
+    expect(refused.error !== undefined || refused.result?.isError === true, JSON.stringify(input)).toBe(true);
+    expect(JSON.stringify(refused)).toContain(says);
+  }
+  expect(store.sync('private-app', {}, '2026-12-19T22:06:00Z').pending_confirmations).toEqual([]);
+  // The same amounts go with a confirmation, and the refused calls did not use the request ID.
+  expect((await confirm({ cash_flow_usd: '+500', fills: [fill] })).result?.structuredContent).toMatchObject({
+    replayed: false,
+    confirmation: { state: 'pending', cash_flow_usd: '+500', fills_count: 1 },
+  });
+});

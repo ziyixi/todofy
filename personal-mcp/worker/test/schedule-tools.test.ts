@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
-import { AgreementStore } from '../src/agreements.ts';
 import { registerOpsAgentTools } from '../src/ops-agent-tools.ts';
 import { registerOpsOwnerTools } from '../src/ops-owner-tools.ts';
 import { registerAssistantRecordTools, runStarted, SCHEDULE_INSTRUCTIONS } from '../src/schedule-tools.ts';
-import { type Evidence, ScheduleStore } from '../src/schedules.ts';
-import { createTestWorkStorage, createToolCaller, listTools } from './harness.ts';
+import type { Evidence, ScheduleStore } from '../src/schedules.ts';
+import { createToolCaller, listTools } from './harness.ts';
 import { OPS_ANSWERS } from './ops-answers.ts';
+import { createTestRecords } from './records.ts';
 
 const DAY = 24 * 60 * 60_000;
 
@@ -23,8 +23,7 @@ function dueNow(task: string, evidence: Evidence) {
 }
 
 function setup() {
-  const storage = createTestWorkStorage();
-  const records = { schedules: new ScheduleStore(storage), agreements: new AgreementStore(storage) };
+  const records = createTestRecords();
   const call = createToolCaller('records-test', (server) => {
     registerAssistantRecordTools(server, records);
   });

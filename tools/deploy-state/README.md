@@ -47,6 +47,13 @@ starts no workflow for a push made with that token, so a record never starts CI 
 branch, and `main` never changes: its protection requires a green `CI gate` for every commit, which a record could not
 have without running CI.
 
+## Settings that waited for a release
+
+A setting in a new format is published only once the version in production can read it
+([Settings](../../docs/ci-cd.md#settings)). `state.py --github-output` compares the version each setting's reader runs
+with the one the branch named before (`SETTINGS_WORKFLOWS`), and the job `Publish the settings that waited for a
+release` starts the workflows of those that changed. They write nothing when nothing waits.
+
 ## Output
 
 Fixed codes and counts: `DEPLOY_STATE releases=<n> none=<n> unverified=<n>`, `DEPLOY_STATE_VARIABLES drift=<n>` and one
@@ -144,6 +151,8 @@ every Deploy release reads what to run.
   `failed` (with `failures`, `failed_at`, `retry_at`) until 1, 2, 4 … hours after that start, at most a day (less 10
   minutes, so the hourly run retries), releases nothing and fails the Deploy run (`Fail while a release waits after its
   failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
+  Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`
+  and are not released ahead of it, while every other unit goes on; a hold on the failed unit lets them go.
   An archive older than 7 days is gone:
   `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
   `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,

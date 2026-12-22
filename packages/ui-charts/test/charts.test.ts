@@ -14,6 +14,7 @@ import {
   timeline,
   type Drawing,
 } from '../src/index.ts';
+import { GROUP_GAP } from '../src/grid.ts';
 import { places } from '../src/map-dots.ts';
 
 /** Paints a drawing on the page; without a layout engine it is 720 px wide. */
@@ -108,6 +109,33 @@ describe('the keyboard', () => {
     expect(cells[3]?.getAttribute('aria-label')).toBe('存储 12/11，重试后成功');
     press(document.activeElement, 'ArrowRight');
     expect(document.activeElement).toBe(cells[3]);
+  });
+
+  it('writes a group’s name once beside its first row, with a gap before the next; without groups nothing moves', () => {
+    const cells = [{ state: 'ok' }] as const;
+    const draw = (groups: readonly (string | undefined)[]) =>
+      paint(
+        matrix({
+          label: '一天',
+          at: ['12/11'],
+          rowHeight: 20,
+          rows: groups.map((group, index) => ({
+            name: `行 ${String(index)}`,
+            cells,
+            ...(group === undefined ? {} : { group }),
+          })),
+        }),
+      ).host;
+    const tops = (host: Element) =>
+      [...host.querySelectorAll('.pc-chart-hit')].map((rect) => Number(rect.getAttribute('y')));
+    const grouped = draw(['邮件', '邮件', '平台']);
+    expect([...grouped.querySelectorAll('.pc-chart-group')].map((node) => node.textContent)).toEqual(['邮件', '平台']);
+    const [first = 0, second = 0, third = 0] = tops(grouped);
+    expect([second - first, third - second]).toEqual([20, 20 + GROUP_GAP]);
+    const plain = draw([undefined, undefined, undefined]);
+    expect(plain.querySelector('.pc-chart-group')).toBeNull();
+    const [a = 0, b = 0, c = 0] = tops(plain);
+    expect([b - a, c - b]).toEqual([20, 20]);
   });
 
   it('keeps the focused mark through a repaint', () => {
@@ -230,6 +258,87 @@ describe('flow', () => {
     ]);
     seen?.dispatchEvent(new MouseEvent('click'));
     expect(pickStop).toHaveBeenCalledWith('a');
+  });
+
+  it('leaves a number to the tip where the next column is too near to print it', () => {
+    const chain = Array.from({ length: 9 }, (_, column) => ({
+      id: String(column),
+      name: '一个长名字',
+      column,
+      text: '$1,234',
+    }));
+    const steps = chain.slice(1).map((stop, index) => ({ from: String(index), to: stop.id, value: 1 }));
+    const { host } = paint(flow({ label: '去向', stops: chain, links: steps }));
+    const printed = [...host.querySelectorAll('.pc-chart-stop')].map((stop) => stop.textContent);
+    expect(printed).toEqual([...Array<string>(8).fill('一个长名字'), '一个长名字 $1,234']);
+    expect(names(host, 'img')).toContain('一个长名字，$1,234');
+  });
+
+  describe('that moves', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** Frames run only when the test asks, `ms` later. */
+    function clock(reduced: boolean) {
+      let now = 1000;
+      let waiting: FrameRequestCallback[] = [];
+      vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+      vi.stubGlobal('requestAnimationFrame', (step: FrameRequestCallback) => waiting.push(step));
+      vi.spyOn(performance, 'now').mockImplementation(() => now);
+      return {
+        pending: () => waiting.length,
+        after: (ms: number) => {
+          now += ms;
+          const steps = waiting;
+          waiting = [];
+          for (const step of steps) step(now);
+        },
+      };
+    }
+    const shape = (host: Element) => host.querySelector('.pc-chart-ribbon')?.getAttribute('d');
+    const grains = (host: Element) => [...host.querySelectorAll('.pc-chart-grains circle')];
+    const shown = (host: Element) => grains(host).filter((grain) => Number(grain.getAttribute('opacity')) > 0);
+    const other = [
+      { from: 'in', to: 'a', value: 9 },
+      { from: 'in', to: 'b', value: 1 },
+    ];
+
+    it('glides from the last amounts to the new ones, then comes to rest', () => {
+      const time = clock(false);
+      const { host, view } = paint(flow({ label: '去向', stops, links, moving: true }));
+      time.after(700);
+      const first = shape(host);
+      view.update(flow({ label: '去向', stops, links: other, moving: true }));
+      expect(shape(host)).toBe(first);
+      time.after(310);
+      const midway = shape(host);
+      expect(midway).not.toBe(first);
+      expect(shown(host).length).toBeGreaterThan(0);
+      time.after(400);
+      const still = shape(paint(flow({ label: '去向', stops, links: other })).host);
+      expect(shape(host)).toBe(still);
+      expect(midway).not.toBe(still);
+      time.after(10_000);
+      expect(shown(host)).toEqual([]);
+      expect(time.pending()).toBe(0);
+    });
+
+    it('lets grains run again on the lit path only', () => {
+      const time = clock(false);
+      const { host } = paint(flow({ label: '去向', stops, links, moving: true }));
+      time.after(10_000);
+      host.querySelectorAll('.pc-chart-stop')[1]?.dispatchEvent(new MouseEvent('pointerenter'));
+      time.after(16);
+      expect(shown(host).length).toBeGreaterThan(0);
+      expect(shown(host).length).toBeLessThan(grains(host).length);
+    });
+
+    it('stands still for a reader who asked for less motion', () => {
+      const time = clock(true);
+      const { host } = paint(flow({ label: '去向', stops, links, moving: true }));
+      expect(shape(host)).toBe(shape(paint(flow({ label: '去向', stops, links })).host));
+      expect(grains(host)).toEqual([]);
+      expect(time.pending()).toBe(0);
+    });
   });
 });
 

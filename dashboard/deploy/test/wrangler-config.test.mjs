@@ -30,6 +30,7 @@ const KEYS = [
   'durable_objects',
   'migrations',
   'r2_buckets',
+  'd1_databases',
   'services',
   'triggers',
   'vars',
@@ -43,9 +44,13 @@ test('observability is on, with its default logs', () => {
 
 entryCase({ APP, config });
 
-test('the Durable Object, its backup bucket, the Ops service bindings, its second copy and the one cron (no TaskInbox: Home creates no task)', () => {
+test('the Durable Object, its settings database, its backup bucket, the Ops service bindings, its second copy and the one cron (no TaskInbox: Home creates no task)', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'HOME', class_name: 'HomeState' }] });
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['HomeState'] }]);
+  // The settings pushed without a release (worker/src/settings.ts), nothing else.
+  const [{ database_id, ...database }, ...others] = config.d1_databases;
+  assert.match(database_id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.deepEqual([database, others], [{ binding: 'DB', database_name: 'home', migrations_dir: 'migrations' }, []]);
   // HomeState's own backup bucket (docs/backup.md), and no other: Home reads no app's storage.
   assert.deepEqual(config.r2_buckets, [{ binding: 'HOME_BACKUPS', bucket_name: 'home-backups' }]);
   // Each app's Ops binding is generated from its app.toml (tools/service-catalog/catalog.py, region `ops-bindings`):

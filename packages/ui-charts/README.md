@@ -24,7 +24,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 | `timeline` | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom |
 | `flow`     | where an amount went, column to column (a Sankey diagram)         |
 | `systemMap` | the parts of a system, how each stands now, and what flows between them |
-| `matrix`   | one row per thing, one cell per day, by state                     |
+| `matrix`   | one row per thing, one cell per day, by state; rows may stand in named groups |
 | `heat`     | weekday by hour, light to dark                                    |
 | `ring`     | parts of a total with its number in the middle and a row each     |
 | `bars`     | a ranking, or how much of a limit is used and where it will stand |
@@ -43,7 +43,9 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
   in shape and in words.
 - **Narrow pages.** Columns, grids and lines fit a phone; `flow` scrolls sideways under 540 px, `systemMap` under 720.
 - **Motion says something.** Only `systemMap` moves by itself: dots all travel at one speed, closer together where more
-  went along, and none on a line nothing counts, to a broken stop, or for a reader who asked for less motion.
+  went along, and none on a line nothing counts, to a broken stop, or for a reader who asked for less motion. `flow` with
+  `moving` glides to newly chosen amounts and lets small grains run for a few seconds, or along the lit path; it stands
+  still for that reader too.
 - Labels are measured by a rule of thumb (`textWidth`), so a chart needs no canvas and paints the same in a test. Without
   a layout engine it is 720 px wide.
 

@@ -108,3 +108,16 @@ def register(
             },
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get(
+        "/internal/monitoring/daily-run",
+        dependencies=[fastapi.Depends(authenticate)],
+    )
+    async def daily_run() -> responses.JSONResponse:
+        # Apart from the status: its readers refuse a key they do not know,
+        # and the release daemon would then hold the engine as unhealthy.
+        database = cast(storage.Store, app.state.store)
+        return responses.JSONResponse(
+            {"version": 1, "run": monitoring.daily_run(database)},
+            headers={"Cache-Control": "no-store"},
+        )

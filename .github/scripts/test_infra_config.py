@@ -56,7 +56,6 @@ INFRA = REPO / "infra"
 sys.path.insert(0, str(INFRA / "scripts"))
 import bootstrap_state  # noqa: E402
 import infra_state  # noqa: E402
-import reconcile_policy  # noqa: E402
 
 # A Cloudflare account or zone ID and an email address: neither is committed under infra/. docs_audit.InfraDocPrivacy
 # applies the same two patterns to infra's Markdown, which is not an input of this audit.
@@ -528,8 +527,9 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]", code)
 
     def test_platform_services_tunnel_routes_data_plane_workloads_by_cluster_dns(self):
-        """The data-plane K3s tunnel routes codex-gateway, kv-store and Newsletter console read API to in-cluster
-        Services with their application audiences, and exports only its tunnel ID via sensitive handoff."""
+        """The cluster's tunnel routes codex-gateway, kv-store, the Newsletter console read API, the release daemon and
+        the Kubernetes API to in-cluster addresses with their application audiences, and exports only its tunnel ID via
+        sensitive handoff. The host's older tunnel routes nothing, and the hostnames leave it first."""
         code = (INFRA / "platform.tf").read_text()
         tunnel = re.search(
             r'resource "cloudflare_zero_trust_tunnel_cloudflared" "platform_services" \{(.*?)^\}',
@@ -555,10 +555,16 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("prevent_destroy = true", config_block)
         ingress = re.search(r"ingress = \[\n(.*?)^    \]", config_block, re.DOTALL | re.MULTILINE).group(1)
         rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.DOTALL | re.MULTILINE)
+
+        def path(rule: str) -> str | None:
+            found = re.search(r'path     = "([^"]+)"', rule)
+            return found and found.group(1)
+
         self.assertEqual(
             [
                 (
-                    re.search(r'path     = "([^"]+)"', rule).group(1),
+                    re.search(r"hostname = local\.platform_(\w+)_hostname", rule).group(1),
+                    path(rule),
                     re.search(r'service  = "([^"]+)"', rule).group(1),
                     re.search(r"aud_tag   = \[(.+)\]$", rule, re.MULTILINE).group(1),
                 )
@@ -566,27 +572,59 @@ class MatchesTheApps(unittest.TestCase):
             ],
             [
                 (
+                    "services",
                     "^/api/codex/v1/",
                     "http://codex-gateway.personal-cloud.svc.cluster.local:8080",
                     "cloudflare_zero_trust_access_application.codex_gateway.aud",
                 ),
                 (
+                    "services",
                     "^/api/kv/v1/",
                     "http://kv-store.personal-cloud.svc.cluster.local:8080",
                     "cloudflare_zero_trust_access_application.kv_store.aud",
                 ),
                 (
+                    "services",
                     "^/api/newsletter/v1/",
                     "http://newsletter.personal-cloud.svc.cluster.local:8081",
                     'cloudflare_zero_trust_access_application.owner["newsletter-console"].aud',
                 ),
+                (
+                    "runtime",
+                    "^/api/ops/v1/",
+                    "http://platform-runtime.personal-cloud.svc.cluster.local:8080",
+                    "cloudflare_zero_trust_access_application.platform_ops.aud",
+                ),
+                (
+                    "runtime",
+                    None,
+                    "http://platform-runtime.personal-cloud.svc.cluster.local:8080",
+                    'cloudflare_zero_trust_access_application.platform_machine["runtime"].aud',
+                ),
+                (
+                    "k3s_api",
+                    None,
+                    "tcp://kubernetes.default.svc.cluster.local:443",
+                    "cloudflare_zero_trust_access_application.k3s_api.aud",
+                ),
             ],
         )
         for rule in rules:
-            self.assertIn("hostname = local.platform_services_hostname", rule)
             self.assertIn("required  = true", rule)
             self.assertIn("team_name = local.platform_access_team", rule)
         self.assertTrue(ingress.rstrip().endswith('{ service = "http_status:404" },'))
+        host_tunnel = re.search(
+            r'resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" \{(.*?)^\}',
+            code,
+            re.DOTALL | re.MULTILINE,
+        ).group(1)
+        self.assertIn('ingress = [{ service = "http_status:404" }]', host_tunnel)
+        self.assertIn("depends_on = [cloudflare_dns_record.platform]", host_tunnel)
+        hostnames = re.search(
+            r'resource "cloudflare_dns_record" "platform" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
+        ).group(1)
+        self.assertIn('"${cloudflare_zero_trust_tunnel_cloudflared.platform_services.id}.cfargotunnel.com"', hostnames)
+        self.assertIn("depends_on = [cloudflare_zero_trust_tunnel_cloudflared_config.platform_services]", hostnames)
         kv_app = re.search(
             r'resource "cloudflare_zero_trust_access_application" "kv_store" \{(.*?)^\}',
             code,
@@ -721,7 +759,7 @@ class MatchesTheApps(unittest.TestCase):
         rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.DOTALL | re.MULTILINE)
         [ops] = [rule for rule in rules if 'path     = "^/api/ops/v1/"' in rule]
         self.assertIn("hostname = local.platform_runtime_hostname", ops)
-        self.assertIn('service  = "http://127.0.0.1:18765"', ops)
+        self.assertIn('service  = "http://platform-runtime.personal-cloud.svc.cluster.local:8080"', ops)
         self.assertIn("required  = true", ops)
         self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.platform_ops.aud]", ops)
         self.assertIn("team_name = local.platform_access_team", ops)
@@ -777,17 +815,10 @@ class MatchesTheApps(unittest.TestCase):
         self.assertNotIn("k3s_api", (INFRA / "outputs.tf").read_text())
         ingress = re.search(r"ingress = \[\n(.*?)^    \]", code, re.DOTALL | re.MULTILINE).group(1)
         rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.DOTALL | re.MULTILINE)
-        self.assertEqual(
-            [re.search(r'service  = "([^"]+)"', rule).group(1) for rule in rules],
-            [
-                "http://127.0.0.1:18765",
-                "http://127.0.0.1:18765",
-                "tcp://127.0.0.1:6443",
-            ],
-        )
         api = rules[-1]
         self.assertIn("hostname = local.platform_k3s_api_hostname", api)
         self.assertNotIn("path", api)
+        self.assertIn('service  = "tcp://kubernetes.default.svc.cluster.local:443"', api)
         self.assertIn("required  = true", api)
         self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.k3s_api.aud]", api)
         self.assertIn("team_name = local.platform_access_team", api)
@@ -797,18 +828,9 @@ class MatchesTheApps(unittest.TestCase):
 
     def test_each_runtime_path_of_an_owner_application_has_its_pinned_tunnel_rule(self):
         """An owner application's destination on the data-plane tunnel host (the console's read path into Newsletter)
-        is routed by exactly one rule in platform_services with that application's audience, while the host tunnel
-        keeps only control-plane rules listed in reconcile_policy.PATH_RULES."""
+        is routed by exactly one rule in platform_services with that application's audience."""
         owner = hcl_map((INFRA / "access.tf").read_text(), "owner_apps")
         code = (INFRA / "platform.tf").read_text()
-        platform_block = re.search(
-            r'resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" \{(.*?)^\}',
-            code,
-            re.DOTALL | re.MULTILINE,
-        ).group(1)
-        ingress = re.search(r"ingress = \[\n(.*?)^    \]", platform_block, re.DOTALL | re.MULTILINE).group(1)
-        rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.DOTALL | re.MULTILINE)
-        paths = [re.search(r'path     = "([^"]+)"', rule) for rule in rules]
         services_block = re.search(
             r'resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform_services" \{(.*?)^\}',
             code,
@@ -830,20 +852,9 @@ class MatchesTheApps(unittest.TestCase):
                     )
                     self.assertIn("required  = true", services_rules[index])
                     self.assertEqual(code.count(f'service  = "{service}"'), 1)
-        self.assertEqual(
-            [found.group(1) for found in paths if found], [rule[0] for rule in reconcile_policy.PATH_RULES]
-        )
         # cloudflared searches the path with the regex: each is the destination's prefix, anchored at the start.
-        for path, _, _, destination in reconcile_policy.PATH_RULES:
-            with self.subTest(path=path):
-                self.assertTrue(destination.endswith("/*"))
-                self.assertEqual(path, "^" + destination[:-1])
-                self.assertIsNotNone(re.search(path, destination[:-1] + "x"))
-                self.assertIsNone(re.search(path, "/prefix" + destination[:-1] + "x"))
-        services = re.findall(r'service  = "([^"]+)"', ingress)
-        self.assertEqual(
-            services[: len(reconcile_policy.PATH_RULES)], [rule[1] for rule in reconcile_policy.PATH_RULES]
-        )
+        for path in filter(None, services_paths):
+            self.assertRegex(path.group(1), r"^\^/api/[a-z]+/v1/$")
 
     def test_every_worker_that_checks_access_has_an_application_of_its_name(self):
         """The access_aud output is keyed by Worker name; a Worker whose ACCESS_AUDIENCE no application key matches

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -145,8 +146,13 @@ func runSyncCommand(cmd string, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	dataDir := resolveDataDir(*dataDirFlag)
+	// Opening would create an empty kv.db, which an unfinished restore would then take for a restored one.
+	if _, err := os.Stat(filepath.Join(dataDir, "kv.db")); err != nil {
+		return fmt.Errorf("%s needs a restored or served kv.db: %w", cmd, err)
+	}
 	maxBlobMB := int64(envInt("KV_MAX_LOCAL_BLOB_MB", engine.DefaultMaxLocalBlobBytes/(1024*1024)))
-	eng, err := engine.Open(resolveDataDir(*dataDirFlag), engine.Options{
+	eng, err := engine.Open(dataDir, engine.Options{
 		MaxLocalBlobBytes: maxBlobMB * 1024 * 1024,
 	})
 	if err != nil {

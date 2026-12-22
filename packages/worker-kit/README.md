@@ -32,6 +32,9 @@ google.rpc.Status response of a refusal the Worker writes itself (the front door
 ErrorInfo with the API's domain, the request ID and the LocalizedMessage, `no-store` and `nosniff`, the error's own
 headers (Allow, Retry-After), no body for HEAD.
 
+`COMMON_REASONS` holds the common.errors.v1 reasons with their code, developer message and zh-CN copy; an app's table
+spreads it first, adds its own reasons and may override an entry (`NOT_FOUND`, to name what is missing).
+
 The same module provides `cursorOf` for page tokens. The app validates its own cursor shape and supplies its own
 bad-request error. `ownerResponse` returns a matched response as received, logs only the request ID, status and
 reason of a refusal, and uses the app's own transcoder and reason table for an unmatched route.
@@ -53,7 +56,7 @@ use.
 
 ## What stays in the app
 
-Its reason table (codes, developer messages, localized copy) and API domain, its API prefix and body limit, which
+Its own reasons (codes, developer messages, localized copy) and API domain, its API prefix and body limit, which
 object answers the API, its machine routes, retired-API answer and callbacks, and its Access settings (`auth.ts`,
 edge-auth's owner-app preset). In its store: the schema and its migrations (the `meta` and `requests` tables included),
 every other table, the retention (old request rows too), the backup and restore, and any budget the rows are charged
@@ -61,7 +64,7 @@ to.
 
 ## Users
 
-Mailsort, Watch and Recall, for all three parts (Watch keeps no recent errors). Links, Tasks, Home and the service-only
+Mailsort, Watch, Recall and Money, for all three parts (Watch and Money keep no recent errors). Links, Tasks, Home and the service-only
 Workers answer different route shapes and keep their own front doors; their stores and error answers differ too.
 
 ## Checks

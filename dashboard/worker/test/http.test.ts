@@ -23,6 +23,7 @@ import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
 import { handlers, REASONS } from '../src/api.ts';
 import { API_DOMAIN } from '../src/http.ts';
+import { REGISTRY } from '../src/registry.ts';
 import { RESTORE_RUNNING } from '../src/restore.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from '../src/website-sync.ts';
 import { accessClaims, testIssuer, type TestIssuer } from '../../../tools/worker-test/jwt.mts';
@@ -545,6 +546,14 @@ describe('CSRF and mutations', () => {
     expect(body).toEqual({ guard: guardOf('normal') });
     expectWire(OverrideGuardResponseSchema, body);
     expect(calls.guard).toEqual([`mail-hero:normal:${REQUEST_ID}`]);
+  });
+
+  it('takes the override of every app the registry guards', async () => {
+    const { env, calls } = makeEnv();
+    const guarded = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
+    for (const { id: app } of guarded)
+      expect((await mutate(env, PATHS.guard, { level: 'shed', app })).status, app).toBe(200);
+    expect(calls.guard).toEqual(guarded.map(({ id }) => `${id}:shed:null`));
   });
 
   it('refuses malformed bodies with BAD_REQUEST before calling the object', async () => {

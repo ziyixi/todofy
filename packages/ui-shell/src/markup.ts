@@ -37,7 +37,7 @@ export function switcherHtml(options: SwitcherHtmlOptions): string {
   const apps = shellApps(options.extra ?? []);
   const current = switcherCurrent(apps, options.current);
   const rows = switcherRows(apps, options.here);
-  const sections = GROUPS.map((group) => {
+  const lists = GROUPS.map((group) => {
     const members = rows.filter((row) => row.group === group.id);
     if (members.length === 0) return '';
     const items = members.map((app) => {
@@ -48,13 +48,13 @@ export function switcherHtml(options: SwitcherHtmlOptions): string {
         `${chipHtml(app)}<span>${escape(app.name)}</span>${mark}</a></li>`
       );
     });
-    return `<section><h2 class="pc-switcher-group">${escape(group.name)}</h2><ul>${items.join('')}</ul></section>`;
+    return `<ul aria-label="${escape(group.name)}">${items.join('')}</ul>`;
   });
   return (
     `<details class="pc-switcher"><summary class="pc-switcher-button" aria-label="${escape(current.name)}，切换应用">` +
     `${chipHtml(current)}<span class="pc-switcher-name">${escape(current.name)}</span>` +
     `${iconHtml('chevron-down', 'pc-icon pc-switcher-caret')}</summary>` +
-    `<nav class="pc-switcher-menu" aria-label="个人云应用">${sections.join('')}</nav></details>`
+    `<nav class="pc-switcher-menu" aria-label="个人云应用">${lists.join('')}</nav></details>`
   );
 }
 

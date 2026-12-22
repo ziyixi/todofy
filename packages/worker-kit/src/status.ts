@@ -1,19 +1,49 @@
 /**
  * The google.rpc.Status answers an owner-app Worker writes for its own refusals (the front door's and its service
- * entrypoint's, before the object's transcoder), built from the app's API domain and reason table. The table, its codes
- * and its user-facing copy stay in the app (its reasons.ts); `localize` is the same function the app gives its
+ * entrypoint's, before the object's transcoder), built from the app's API domain and reason table. The table is the
+ * app's (its reasons.ts), over the shared entries of COMMON_REASONS; `localize` is the same function the app gives its
  * transcoder, so a refusal reads the same whichever side wrote it.
  */
+import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import type { Transcoded } from '@ziyixi/proto/http-transcoder';
 import { decodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
 import type { JsonValue } from '@ziyixi/proto/protobuf';
-import { statusBody, RpcError, type Code } from '@ziyixi/proto/rpc-status';
+import { statusBody, RpcError, Code } from '@ziyixi/proto/rpc-status';
 
 /** A reason's user-facing copy (google.rpc.LocalizedMessage). */
 export interface LocalizedMessage {
   locale: string;
   message: string;
 }
+
+/** A reason of an owner API: its code, its developer message and its zh-CN copy. */
+export interface ReasonEntry {
+  readonly code: Code;
+  readonly message: string;
+  readonly zh: string;
+}
+
+const entry = (code: Code, message: string, zh: string): ReasonEntry => ({ code, message, zh });
+
+/**
+ * The reasons every owner API shares (common.errors.v1), which an app's table spreads first: `{ ...COMMON_REASONS,
+ * <its own> }`. An app that names what was not found overrides NOT_FOUND.
+ */
+export const COMMON_REASONS: Readonly<Record<Exclude<keyof typeof CommonReason, 'UNSPECIFIED'>, ReasonEntry>> = {
+  BAD_REQUEST: entry(Code.INVALID_ARGUMENT, 'the request is not valid', '请求内容不正确'),
+  NOT_FOUND: entry(Code.NOT_FOUND, 'no such resource', '找不到这一项'),
+  METHOD_NOT_ALLOWED: entry(Code.UNIMPLEMENTED, 'this method is not allowed on this path', '不支持该请求方法'),
+  INTERNAL: entry(Code.INTERNAL, 'internal error', '服务出错了，请稍后刷新页面'),
+  UNAVAILABLE: entry(Code.UNAVAILABLE, 'the service is unavailable; repeat the request', '服务暂时不可用，请稍后再试'),
+  UNAUTHORIZED: entry(Code.UNAUTHENTICATED, 'no valid Cloudflare Access login for the owner', '未登录或凭据无效'),
+  CSRF_FAILED: entry(
+    Code.PERMISSION_DENIED,
+    'the CSRF token or Origin is not valid',
+    '页面安全令牌已失效，请刷新后重试',
+  ),
+  ACCESS_NOT_CONFIGURED: entry(Code.UNAVAILABLE, 'the Access settings are incomplete', 'Cloudflare Access 配置不完整'),
+  NOT_CONFIGURED: entry(Code.UNAVAILABLE, 'a required secret is missing', '服务缺少必需的密钥配置'),
+};
 
 /** What `statusResponses` builds for one owner API. */
 export interface StatusResponses {
@@ -33,8 +63,8 @@ export function statusResponses(
   reasons: Readonly<Record<string, { readonly zh: string }>>,
 ): StatusResponses {
   const localize = (reason: string): LocalizedMessage | undefined => {
-    const entry = Object.hasOwn(reasons, reason) ? reasons[reason] : undefined;
-    return entry === undefined ? undefined : { locale: 'zh-CN', message: entry.zh };
+    const found = Object.hasOwn(reasons, reason) ? reasons[reason] : undefined;
+    return found === undefined ? undefined : { locale: 'zh-CN', message: found.zh };
   };
   const errorResponse = (error: RpcError, requestId: string, head = false): Response => {
     const body = statusBody(error, { domain, requestId, localized: localize(error.reason) });

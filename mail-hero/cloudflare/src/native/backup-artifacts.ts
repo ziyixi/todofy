@@ -5,6 +5,7 @@ import { isNativeBackupKey, retainedBackupKeys } from './backup-retention.ts';
 export { retainedBackupKeys } from './backup-retention.ts';
 import { validNativeMarker } from './native-backup-artifacts.ts';
 import { assertBackupArtifactCapacity } from './backup-artifact-capacity.ts';
+import { archivePage, hasArchive } from './deletion-journal.ts';
 
 const PART_SIZE = 16 * 1024 * 1024,
   MAX_SIZE = 8 * 1024 * 1024 * 1024;
@@ -92,14 +93,15 @@ function metadata(value: Upload): Record<string, string> {
   };
 }
 /** The independently stored journal survives loss or rollback of the live D1.
- * It deliberately contains only random IDs, scope and timestamps. */
+ * It deliberately contains only random IDs, scope and timestamps. The time is also metadata, so that a snapshot reads
+ * the journal from its listing (deletion-journal.ts). */
 export async function recordDeletion(env: Env, id: string, scope: 'raw' | 'content', deletedAt: string): Promise<void> {
   if (!env.BACKUP_STORE) return;
   if (!UUID.test(id) || !Number.isFinite(Date.parse(deletedAt))) throw new Error('invalid_deletion_record');
   await env.BACKUP_STORE.put(
     `deletion-journal/${id}/${scope}.json`,
     JSON.stringify({ id, scope, deleted_at: deletedAt }),
-    { httpMetadata: { contentType: 'application/json' } },
+    { httpMetadata: { contentType: 'application/json' }, customMetadata: { deleted_at: deletedAt } },
   );
 }
 /** What one route gets: the request, its URL and the private backup bucket. */
@@ -321,19 +323,26 @@ async function listNativeObjects({ url, store }: Call): Promise<Response> {
   }
   return respond({ version: 2, objects, cursor: page.truncated ? page.cursor : null, complete: !page.truncated });
 }
+/** A cursor of the deletions route that goes on in the archive, after the journal's last page. */
+const ARCHIVE_CURSOR = 'archive:';
+/** Every deletion: the journal's pages, then the archive's. Entries only move from the first to the second, so a reader
+ * cannot miss one that moves while it reads. */
 async function deletions({ url, store }: Call): Promise<Response> {
-  const page = await store.list({
-    prefix: 'deletion-journal/',
-    limit: 20,
-    cursor: url.searchParams.get('cursor') ?? undefined,
-  });
+  const cursor = url.searchParams.get('cursor') ?? undefined;
+  if (cursor?.startsWith(ARCHIVE_CURSOR)) {
+    const archived = await archivePage(store, cursor.slice(ARCHIVE_CURSOR.length));
+    const next = archived.cursor === null ? null : ARCHIVE_CURSOR + archived.cursor;
+    return respond({ items: archived.items, cursor: next, complete: next === null });
+  }
+  const page = await store.list({ prefix: 'deletion-journal/', limit: 20, cursor });
   const items: unknown[] = [];
   for (const entry of page.objects) {
     const value = await store.get(entry.key);
     if (!value) return fail(503, 'deletion_journal_incomplete');
     items.push(await value.json());
   }
-  return respond({ items, cursor: page.truncated ? page.cursor : null, complete: !page.truncated });
+  const next = page.truncated ? page.cursor : (await hasArchive(store)) ? ARCHIVE_CURSOR : null;
+  return respond({ items, cursor: next, complete: next === null });
 }
 /** The legacy snapshots listed (one page), and those a receipt confirms with the same backup and hashes. */
 async function confirmedSnapshots(store: R2Bucket): Promise<{ listed: number; confirmed: R2Object[] }> {

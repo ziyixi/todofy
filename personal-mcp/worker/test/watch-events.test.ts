@@ -163,6 +163,51 @@ it("reads at the shed's spacing when the Alarm asks for it, and follows a full p
   expect(f.calls).toHaveLength(4);
 });
 
+it('reads on to the end of the feed for a Work tool, and says so when its bound comes first', async () => {
+  // Every Watch together has `head` events; only the one before the last is about the linked Watch.
+  let head = 350;
+  const f = fixture((query) => {
+    if (query.get('baseline') === 'true') return { cursor: '0' };
+    const after = Number(query.get('cursor'));
+    const last = Math.min(after + 100, head);
+    return {
+      cursor: String(last),
+      has_more: last < head,
+      events: Array.from({ length: last - after }, (_, index) => {
+        const sequence = after + index + 1;
+        return event(sequence, 'evidence_changed', sequence === head - 1 ? WATCH : 'watches/unlinked');
+      }),
+    };
+  });
+  const work = f.create(8);
+  await f.source.refresh();
+  advance();
+  // One call answers with the change, though it waited behind three full pages.
+  await f.source.refresh();
+  expect(f.cursor()).toEqual({ state: '350', error_code: null });
+  expect(f.store.get({ work_id: work.id }).pending_reports.map((report) => report.report_id)).toEqual(['watch:349']);
+  expect(f.source.status()).not.toHaveProperty('caught_up');
+  // The Alarm still reads one page at a time, and a feed longer than a call's six pages is not taken for the end.
+  head = 1200;
+  advance();
+  const calls = f.calls.length;
+  await f.source.refresh(WATCH_POLL_INTERVAL_MS);
+  expect(f.calls).toHaveLength(calls + 1);
+  expect(f.source.status()).toMatchObject({ error_code: null, caught_up: false });
+  vi.setSystemTime(Date.now() + 1000);
+  await f.source.refresh();
+  expect(f.calls).toHaveLength(calls + 7);
+  expect(f.source.status()).toMatchObject({ error_code: null, caught_up: false });
+  expect(f.store.get({ work_id: work.id }).pending_reports).toHaveLength(1);
+  vi.setSystemTime(Date.now() + 1000);
+  await f.source.refresh();
+  expect(f.source.status()).not.toHaveProperty('caught_up');
+  expect(f.store.get({ work_id: work.id }).pending_reports.map((report) => report.report_id)).toEqual([
+    'watch:349',
+    'watch:1199',
+  ]);
+});
+
 it('routes captured evidence changes only to linked open work and leaves a kind it does not know', async () => {
   const f = fixture((query) =>
     query.get('baseline') === 'true'

@@ -184,6 +184,7 @@ tsx.tsx_test(
         "scripts/content/notion/convert.ts",
         "scripts/content/notion/media.ts",
         "scripts/content/notion/pagination.ts",
+        "scripts/content/notion/picture.ts",
         "scripts/content/notion/types.ts",
         "scripts/content/notion/withdrawal.ts",
         "scripts/content/prepare.ts",

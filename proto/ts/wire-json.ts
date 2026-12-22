@@ -89,7 +89,15 @@ import {
 import { closed as closedOption, method as methodOption } from './common/wire/v1/wire_pb.ts';
 import { FieldMaskError, formatFieldMask, parseFieldMask } from './field-mask.ts';
 import { field_behavior, FieldBehavior } from './google/api/field_behavior_pb.ts';
-import { byNumber, isRuleless, keepsOrder, reachableMessages, ruleViolation, writesEmpty } from './wire-rules.ts';
+import {
+  byNumber,
+  isRuleless,
+  keepsOrder,
+  reachableMessages,
+  ruledFields,
+  ruleViolation,
+  writesEmpty,
+} from './wire-rules.ts';
 
 export { fieldRules, formatMatches } from './wire-rules.ts';
 
@@ -381,6 +389,7 @@ export function prepareWire(desc: DescMessage): void {
   isRuleless(desc);
   for (const message of reachableMessages(desc)) {
     byNumber(message);
+    ruledFields(message);
     fieldsByName(message);
     for (const field of message.fields) {
       required(field);
@@ -530,6 +539,18 @@ export function fromWire<Desc extends DescMessage>(
   const violation = ruleViolation(reflect(schema, message), options.strict !== true, unrecognized);
   if (violation !== null) throw new WireJsonError(violation);
   return { message, unrecognized };
+}
+
+/**
+ * The wire JSON a consumer keeps of an answer it read: in field order, without the fields this build does not know.
+ * Exactly `toWire(schema, fromWire(schema, json).message, { lenient: true })`, but the value rules are checked once:
+ * writing checks the message the read has just checked, by the same rules, unless the read skipped something (an enum
+ * name this build does not know leaves its field without a value, which a REQUIRED one may not be).
+ */
+export function conformWire<Desc extends DescMessage>(schema: Desc, json: unknown): WireOf<Desc> {
+  const { message, unrecognized } = fromWire(schema, json);
+  if (unrecognized.length > 0) return toWire(schema, message, { lenient: true });
+  return writeMessage(reflect(schema, message)) as WireOf<Desc>;
 }
 
 function isObject(value: unknown): value is JsonObject {

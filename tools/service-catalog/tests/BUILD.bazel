@@ -117,6 +117,23 @@ unittest_test(
     ],
 )
 
+# The rules between the five domains, on synthetic apps; the repository itself is checked where every source is staged
+# (.github/scripts/test_app_domains.py).
+unittest_test(
+    name = "test_domains",
+    srcs = ["test_domains.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/service-catalog:python_sources",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_domains"],
+    deps = ["//tools/service-catalog:domains"],
+)
+
 # The private splits against Home's path semantics: the shared cases beside Home's guardrails tests.
 unittest_test(
     name = "test_fix_splits",
@@ -135,6 +152,7 @@ test_suite(
     tests = [
         ":test_catalog",
         ":test_completeness",
+        ":test_domains",
         ":test_fix_splits",
         ":test_inventory",
         ":test_rebuild_order",

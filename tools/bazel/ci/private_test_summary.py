@@ -5,11 +5,15 @@ The private check steps run `bazel test --build_event_json_file=...` and then:
     python3 tools/bazel/ci/private_test_summary.py --bep BEP.json --targets TARGETS.txt
 
 It prints one `PRIVATE_TEST_COUNTS ...` line and, sorted by hash, one `PRIVATE_TEST_<STATUS> <hash> attempts=<n>`
-line for every selected test that did not pass or ran more than once. `<hash>` is the first 10 hex digits of the
-SHA-256 of the label written `private//<package>:<name>` (the label without its `@`, the convention of the earlier
-hashed failure lines), whatever repository form Bazel printed. Map hashes back on your own machine:
+line for every selected test that did not pass or ran more than once, then the timings: `PRIVATE_TEST_GROUPS`, the
+slowest tests (`PRIVATE_TEST_SLOW`) and every test whose slowest attempt used 90% of its Bazel timeout
+(`PRIVATE_TEST_NEAR_TIMEOUT <hash> 92% 276/300 s`, as `run.py`'s `TEST_NEAR_TIMEOUT`; the job still passes). `<hash>`
+is 10 hex digits over the label written `private//<package>:<name>` (the label without its `@`), whatever repository
+form Bazel printed: its HMAC-SHA-256 with the private repository's salt, or its plain SHA-256 without `--salt-file`.
+Map the hashes back on your own machine, with the same salt file:
 
-    bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map
+    bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map \\
+        --salt-file private/ci/obfuscation_salt.hex
 
 `--map` refuses to run inside GitHub Actions. Nothing here prints a label, a path or an exception message.
 """
@@ -30,6 +34,8 @@ MAX_LINE = 65536
 LISTING_LIMIT = 50
 SLOW_LIMIT = 10
 GROUPS_LIMIT = 16
+# A test attempt that used this share of its Bazel timeout is listed (run.py lists the public ones from the same share).
+NEAR_TIMEOUT = 0.9
 SALT_HEX = re.compile(r"[0-9a-f]{64}")
 DURATION_SECONDS = re.compile(r"([0-9]+)(?:\.([0-9]{1,9}))?s")
 PRIVATE_REPOSITORIES = frozenset({"@private", "@@private"})
@@ -54,6 +60,8 @@ Row = tuple[str, str, int]
 GroupRow = tuple[str, int, int, int]
 # One slow test row: (label_hash, duration_ms, status).
 SlowRow = tuple[str, int, str]
+# One test close to its timeout: (label_hash, slowest attempt in ms, timeout in ms).
+NearRow = tuple[str, int, int]
 
 
 def load_salt(salt_file: str | None = None) -> bytes | None:
@@ -190,6 +198,32 @@ def read_results(path: str) -> tuple[dict[str, str], dict[str, int], dict[str, i
     return statuses, attempts, durations
 
 
+def near_timeouts(path: str, salt: bytes | None = None) -> list[NearRow]:
+    """The tests whose slowest attempt, on any shard, used `NEAR_TIMEOUT` of their Bazel timeout; closest first."""
+    timeouts: dict[str, int] = {}
+    slowest: dict[str, int] = {}
+    for event in events(path):
+        identity = event.get("id")
+        if not isinstance(identity, dict):
+            continue
+        for kind, body_name, field, values in (
+            ("targetCompleted", "completed", "testTimeout", timeouts),
+            ("testResult", "testResult", "testAttemptDuration", slowest),
+        ):
+            subject, body = identity.get(kind), event.get(body_name)
+            if not isinstance(subject, dict) or not isinstance(body, dict) or body.get("cachedLocally"):
+                continue
+            label, taken = normalize(subject.get("label")), duration_ms(body.get(field))
+            if label and taken:
+                values[label] = max(values.get(label, 0), taken)
+    rows = [
+        (label_hash(label, salt), taken, timeouts[label])
+        for label, taken in slowest.items()
+        if label in timeouts and taken >= NEAR_TIMEOUT * timeouts[label]
+    ]
+    return sorted(rows, key=lambda row: (-row[1] / row[2], row[0]))
+
+
 def read_targets(path: str) -> list[str]:
     targets: list[str] = []
     with open(path, encoding="utf-8", errors="replace") as source:
@@ -297,6 +331,10 @@ def report(bep: str, targets_file: str, *, salt: bytes | None = None) -> int:
         parts = [f"{digest}:targets={count}:duration_ms={dur}:failed={bad}" for digest, count, dur, bad in group_rows]
         output.append("PRIVATE_TEST_GROUPS " + " ".join(parts))
     output += [f"PRIVATE_TEST_SLOW {digest} duration_ms={dur} status={status}" for digest, dur, status in slow_rows]
+    output += [
+        f"PRIVATE_TEST_NEAR_TIMEOUT {digest} {taken / timeout:.0%} {taken / 1000:.0f}/{timeout / 1000:.0f} s"
+        for digest, taken, timeout in near_timeouts(bep, salt)[:LISTING_LIMIT]
+    ]
     print("\n".join(output))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         step_summary(os.environ["GITHUB_STEP_SUMMARY"], counts_line, rows, group_rows, slow_rows)

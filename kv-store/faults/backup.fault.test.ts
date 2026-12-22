@@ -70,6 +70,26 @@ serviceTest(
   },
 );
 
+serviceTest('a restore killed half way is not taken for a whole store', async ({ mockRoute, start }) => {
+  const storage = fakeStorage(mockRoute);
+  const service = await start();
+  await put(service, 'a');
+  succeeded(await service.run(['snapshot-base']));
+  await put(service, 'b');
+  succeeded(await service.run(['flush-delta']));
+  await service.kill();
+  await rm(service.dataDir, { recursive: true });
+  // The delta's own bytes are the last thing a restore reads.
+  let reads = 0;
+  expectCall(storage.read, ({ query }) => (query['key'] ?? '').startsWith('objects/') && ++reads === 2).willOnce(
+    crash(),
+  );
+  expect((await service.run(['restore'])).signal).toBe('SIGKILL');
+  succeeded(await service.run(['restore']));
+  await service.restart();
+  await expectAll(service, 'a', 'b');
+});
+
 serviceTest('serves while a backup waits for Storage', async ({ mockRoute, start }) => {
   const storage = fakeStorage(mockRoute);
   expectCall(storage.list).willRepeatedly(blackhole());

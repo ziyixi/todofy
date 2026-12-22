@@ -5,7 +5,7 @@ import { SHELL_ROWS_MAX, shellAppRow, shellAppRows, shellApps, shellAppsMeta } f
 const row = (patch: Partial<Record<keyof ShellApp, unknown>> = {}) => ({
   id: 'lab',
   name: '实验',
-  group: 'research',
+  group: 'money',
   icon: 'database',
   hue: 'teal',
   host: 'lab',
@@ -25,6 +25,7 @@ describe('a private row', () => {
       ['name', '<b>'],
       ['name', 'a\nb'],
       ['group', 'apps'],
+      ['group', 'daily'],
       ['icon', 'spaceship'],
       ['hue', 'red'],
       ['host', 'lab.example.org'],
@@ -65,7 +66,7 @@ describe('the merged list', () => {
     const late: ShellApp = {
       id: 'late',
       name: '后来',
-      group: 'research',
+      group: 'money',
       icon: 'globe',
       hue: 'rose',
       host: 'late',
@@ -73,10 +74,10 @@ describe('the merged list', () => {
     };
     const second = row({ id: 'second', name: '第二', order: 2 }) as ShellApp;
     const first = row({ id: 'first', name: '第一', order: 1 }) as ShellApp;
-    const ops = row({ id: 'tools', name: '工具', group: 'ops', order: 0 }) as ShellApp;
-    const apps = shellApps([second, ops], [late, first]);
-    expect(apps.filter((app) => app.group === 'research').map((app) => app.id)).toEqual(['first', 'second', 'late']);
-    expect(apps.filter((app) => app.group === 'ops')[0]?.id).toBe('tools');
+    const tools = row({ id: 'tools', name: '工具', group: 'platform', order: 0 }) as ShellApp;
+    const apps = shellApps([second, tools], [late, first]);
+    expect(apps.filter((app) => app.group === 'money').map((app) => app.id)).toEqual(['first', 'second', 'late']);
+    expect(apps.filter((app) => app.group === 'platform')[0]?.id).toBe('tools');
     const groups = apps.map((app) => GROUPS.findIndex((group) => group.id === app.group));
     expect(groups).toEqual([...groups].sort((a, b) => a - b));
     expect(shellApps().map((app) => app.id)).toEqual(APPS.map((app) => app.id));

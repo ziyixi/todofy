@@ -182,6 +182,19 @@ describe('a flush', () => {
     expect(await flush(h.ctx, T0 + 6 * MINUTE, 'manual')).toMatchObject({ items: 1 });
   });
 
+  it('goes at every tick while the outbox holds more than one batch takes', async () => {
+    const h = await ready();
+    h.net.answer = () => answer(200);
+    await uploadState.set(h.ctx.chrome, { ...(await uploadState.get(h.ctx.chrome)), lastUploadAt: T0 - MINUTE });
+    // About 400 KB each, as documents with a screenshot are: two fill a batch.
+    await queueVisits(h.ctx, 5, T0 - HOUR, 400_000);
+    expect(await flush(h.ctx, T0, 'tick')).toMatchObject({ items: 2 });
+    expect(await flush(h.ctx, T0 + MINUTE, 'tick')).toMatchObject({ items: 2 });
+    // The last one fits a batch: it waits for the five minutes again.
+    expect(await flush(h.ctx, T0 + 2 * MINUTE, 'tick')).toEqual({ kind: 'idle' });
+    expect(await flush(h.ctx, T0 + 6 * MINUTE, 'tick')).toMatchObject({ items: 1 });
+  });
+
   it('sends at most 50 items and 1 MiB of JSON', async () => {
     const h = await ready();
     h.net.answer = () => answer(200);

@@ -1,7 +1,7 @@
 /**
  * Home's reader of OPS_POLICY (docs/design.md §13): the ops agent's policy as the private generator compiles it, the
- * only place the guardrails' schedules, caps, thresholds and lists live. Nothing here holds a policy value; every value
- * comes from the secrets.
+ * only place the guardrails' schedules, caps, thresholds and lists live. Nothing here holds a policy value: the values
+ * come from the row the Settings workflow writes (settings.ts), or from the release's secrets while there is none.
  *
  * Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release compresses the compiled text
  * (gzip, then base64: encodeOpsPolicy) and splits that into the ordered secrets OPS_POLICY_CHUNK_NAMES of at most

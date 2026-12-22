@@ -18,7 +18,7 @@ import {
 import { ApiError } from '../api/client';
 import { useRefreshCloudflare, useSwitchQuotaPlan, useUsageHistory } from '../api/queries';
 import { DriftPanel } from '../components/DriftPanel';
-import { QuotaTables } from '../components/Quotas';
+import { keptReading, QuotaTables } from '../components/Quotas';
 import { UsageBoard, type UsagePick } from '../components/UsageBoard';
 import { UsageDetail } from '../components/UsageDetail';
 import { UsageWindows } from '../components/UsageWindows';
@@ -48,7 +48,7 @@ import {
   workerOf,
   type Reg,
 } from '../lib/registry';
-import { coloursOf, requestsByApp } from '../lib/usage';
+import { coloursOf, requestsBy } from '../lib/usage';
 
 const DAY_MS = 86_400_000;
 
@@ -537,11 +537,14 @@ function ResourceTable({
   kind,
   rows,
   doStorage,
+  kept,
 }: {
   reg: Reg;
   kind: ResourceRow['kind'];
   rows: readonly ResourceRow[];
   doStorage: number | null;
+  /** When the sizes were read, if not by the newest answer (keptReading). */
+  kept: string | null;
 }) {
   const title = { d1: 'D1 数据库', do: 'Durable Objects', r2: 'R2 存储桶' }[kind];
   const headingId = `res-${kind}`;
@@ -636,9 +639,13 @@ function ResourceTable({
       )}
       {kind === 'do' ? (
         <p className="small muted res-note">
-          存储只有账户总量{doStorage === null ? '' : `（${formatBytesDecimal(doStorage)}）`}，见上方“存储”额度。
+          存储只有账户总量
+          {doStorage === null ? '' : `（${formatBytesDecimal(doStorage)}${kept === null ? '' : `，${kept}`}）`}
+          ，见上方“存储”额度。
         </p>
-      ) : null}
+      ) : kept === null ? null : (
+        <p className="small muted res-note">大小是{kept}：今天（UTC）还没有新的。</p>
+      )}
     </section>
   );
 }
@@ -803,6 +810,7 @@ function ResourcesSection({ registry, cloudflare }: { registry: Reg; cloudflare:
             kind={kind}
             rows={cloudflare.resources}
             doStorage={cloudflare.do_storage_bytes}
+            kept={keptReading(cloudflare.usage.rows.find((row) => row.id === `${kind}_storage`))}
           />
         ))}
       </div>
@@ -860,7 +868,7 @@ export function CloudflareView({
   const [picked, setPicked] = useState<UsagePick | null>(null);
   const days = history.data?.days;
   const named = useMemo(
-    () => new Set(coloursOf(registry, days ?? [], requestsByApp(registry, workers)).keys()),
+    () => new Set(coloursOf(registry, days ?? [], requestsBy(registry, workers)).keys()),
     [registry, days, workers],
   );
   return (

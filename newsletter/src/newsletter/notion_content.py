@@ -32,6 +32,8 @@ import newsletter.usage as newsletter_usage
 import newsletter.workflow.sources as newsletter_workflow_sources
 
 CHART_PLACEHOLDER = "_newsletter_chart"
+# Opens the research section of a material's body.
+RESEARCH_HEADING = "关联研究记录"
 _CONTENT_VERSION = "notion-content/1"
 _RICH_TEXT_UNITS = 1800  # Below Notion's 2000 UTF-16-unit text/link boundary.
 _RICH_TEXT_ITEMS = 100
@@ -355,7 +357,7 @@ def material_projection(
             raise ValueError("Conflicting public evidence identity")
         packets[packet["id"]] = packet
     if packets:
-        blocks += _blocks("关联研究记录", "heading_2")
+        blocks += _blocks(RESEARCH_HEADING, "heading_2")
         blocks += _blocks(
             "以下记录可能综合多个来源，不代表该候选的全部主张都已独立核实。"
         )

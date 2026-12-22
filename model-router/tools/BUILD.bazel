@@ -70,6 +70,7 @@ tsx.tsx_test(
         "test/push-settings.test.mjs",
         "//model-router/worker:package_metadata",
         "//model-router/worker/src:module_group_2",
+        "//tools/settings:lib",
     ],
 )
 

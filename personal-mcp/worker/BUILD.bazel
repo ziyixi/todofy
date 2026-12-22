@@ -11,6 +11,7 @@ worker_package(
     app = "personal-mcp",
     deps = [
         "//:node_modules/@cloudflare/workers-types",
+        "//personal-mcp/plugin:skill",
         "//personal-mcp/worker/test:runtime_helpers",
     ],
     kits = [

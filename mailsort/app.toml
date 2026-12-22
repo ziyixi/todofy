@@ -1,5 +1,6 @@
 version = 1
 id = "mailsort"
+domain = "mail"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
 operations_test = "mailsort/worker/test/op-runs.test.ts"
@@ -95,6 +96,20 @@ cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "mailsort 分拣记录"
+kind = "table"
+where = "do:MailsortState"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "mailsort 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.5
+
 [platform.backup]
 binding = "BACKUPS"
 
@@ -105,5 +120,4 @@ namespace = "mailsort-copies"
 by = "self"                    # worker/src/restore.ts: its own restore, monthly, into the scratch object (docs/backup.md)
 
 [platform.switcher]
-group = "daily"
 order = 4

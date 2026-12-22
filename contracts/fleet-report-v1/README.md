@@ -30,6 +30,9 @@ or null when unavailable; it does not come from an environment variable or the r
 Exactly k3s/cloudflared/ssh aliases are required; cloudflared_platform is optional and expected only when explicitly
 configured. Kubernetes state, readiness, daemon state and Newsletter process/drain state are distinct. None proves
 Codex, Notion or email success. `unknown_count` means provider outcomes need reconciliation, not a retry permission.
+Optional `newsletter.daily_run` is the newest run the schedule started: its `issue_date` and `state`, the `reason` a
+blocked or failed one ended with, and the error most of its failed steps ended with (`step_error`, `failed_steps` counts
+them all). They are the engine's fixed codes, never exception text; an engine without the route leaves the object out.
 
 Optional `workload_inventory` reports Kubernetes readiness for Deployments and CronJobs that declare a public monitoring
 alias. It is independent of `runtime.workloads`: discovering a ready workload supplies no release identity, daemon ACK or

@@ -1,6 +1,7 @@
 # Public metadata for the shared VPS KV, content-addressed blob, and FTS5 storage service.
 version = 1
 id = "kv-store"
+domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-kv-store"
 
@@ -38,6 +39,13 @@ attempts = 3
 profile = "vps-service"
 state = "stateful"
 
+[[platform.data]]
+name = "KV、文件与全文索引"
+kind = "table"
+where = "volume:kv-store-data"
+loss = "irreplaceable"
+max_gb = 20
+
 [platform.backup]
 job = "kv-store-backup"
 
@@ -46,6 +54,3 @@ by = "storage"                 # Storage keeps create-only deduplicated kv-copie
 
 [platform.restore_drill]
 by = "storage"
-
-[platform.vps]
-volumes = ["kv-store-data"]

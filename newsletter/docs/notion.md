@@ -230,7 +230,8 @@ workflow attempt 照常。
 
 `NEWSLETTER_NOTES_ARCHIVE=todofy` 时（生产清单默认开启），另一个后台任务（`notes_archive.py`）把同一份本地日志里的
 材料和简报再复制一份到 owner 的笔记应用：每个实体最新一版正文转成 Markdown（标题、列表、引用、链接，图表作为图片），
-材料的分类、进度、作者、原始链接等列写在正文开头和文档属性里，简报末尾列出所用材料的块引用。请求经 Todofy 钩子主机的
+材料的分类、进度、作者、原始链接等列写在正文开头和文档属性里，简报末尾列出所用材料的块引用。研究过的材料再次被搜集到时，
+最新一版只有新线索：副本换成新线索，并在下面保留最近一次的研究记录。请求经 Todofy 钩子主机的
 `POST /api/newsletter/archive` 转给笔记应用的 `ArchiveDocument`（`proto/notes/v1`），用的是已有的 Todofy Basic 凭据，
 不新增密钥。笔记应用按稳定同步键一份文档、重复发送回答 `unchanged`，所以重启或重发不会产生重复文档。
 

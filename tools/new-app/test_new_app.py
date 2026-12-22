@@ -71,10 +71,16 @@ def main(manifests: list[str]) -> int:
     import new_app
 
     before = snapshot(root)
-    if new_app.main([app, "--name", "示例", "--description", "tools/new_app.py 的示例应用", "--no-lock"], root=root):
+    arguments = ["--name", "示例", "--description", "tools/new_app.py 的示例应用", "--domain", "work", "--no-lock"]
+    if new_app.main([app, *arguments], root=root):
         return 1
     after = snapshot(root)
     problems = []
+    sys.path.insert(0, str(root / "tools/service-catalog"))
+    import catalog
+
+    if tuple(catalog.DOMAINS) != new_app.DOMAINS:
+        problems.append("new_app.py DOMAINS is not the catalog's")
     diff = changed(before, after)
     removed = [path for path in diff if path not in after]
     if removed:

@@ -42,6 +42,12 @@ NOT_ENGINE = (
     "newsletter/AGENTS.md",
 )
 SERVICE_IMAGE = "ghcr.io/ziyixi/todofy-newsletter"
+# What production runs now, recorded by the Deploy state workflow
+# (tools/deploy-state/README.md).
+LEDGER_BRANCH = "deploy-state"
+LEDGER_FILE = "releases.json"
+# What newsletter.config_cli prints when an engine cannot read a bundle.
+REFUSAL = "CONTENT_CONFIG_INVALID"
 PUBLISH_JOB = "Newsletter image publish"
 # GitHub answers a slow read, such as a heavy CI run's job listing, with a
 # transient 5xx. A read is safe to repeat; a write (an ambiguous ref update)
@@ -63,8 +69,12 @@ class ResponseTooLargeError(ReleaseError):
     """A GitHub response that cannot be read completely within the bound."""
 
 
+class RefusedError(ReleaseError):
+    """An engine that ran and refused the bundle, unlike one that failed."""
+
+
 # The failures whose text main() prints: each is built from fixed phrases.
-SAFE_ERRORS = (ReleaseError, ResponseTooLargeError)
+SAFE_ERRORS = (ReleaseError, ResponseTooLargeError, RefusedError)
 
 
 class NoRedirect(urllib_request.HTTPRedirectHandler):
@@ -306,6 +316,30 @@ def compatible_engine(api: GitHub, revision: str) -> str | None:
     return None
 
 
+def repository_json(api: GitHub, name: str, ref: str) -> Any:
+    """One JSON file of a branch or commit, or None when there is none."""
+    answer = api.request("GET", f"/contents/{name}?ref={ref}", missing=True)
+    if answer is None:
+        return None
+    return json.loads(base64.b64decode(answer["content"]))
+
+
+def running_image(api: GitHub) -> str:
+    """The digest of the image the server runs; empty before its first one."""
+    value = repository_json(api, LEDGER_FILE, LEDGER_BRANCH)
+    for key in ("units", "platform", "images", "newsletter"):
+        if value is None:
+            return ""
+        if not isinstance(value, dict):
+            raise ReleaseError("The release ledger is unreadable")
+        value = value.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str) or not DIGEST.fullmatch(value):
+        raise ReleaseError("The release ledger names no image digest")
+    return value
+
+
 def plan(api: GitHub, event_name: str, event: dict[str, Any]) -> dict[str, str]:
     """Choose a tested engine and reject untested mixed-code releases."""
     revision = api.main()
@@ -339,7 +373,15 @@ def command(args: list[str], *, timeout: int = 180) -> str:
         return subprocess.run(
             args, check=True, capture_output=True, text=True, timeout=timeout
         ).stdout
-    except (subprocess.SubprocessError, OSError):
+    except (subprocess.SubprocessError, OSError) as exc:
+        if (
+            isinstance(exc, subprocess.CalledProcessError)
+            and exc.returncode == 1
+            and (exc.stderr or "").strip() == REFUSAL
+        ):
+            raise RefusedError(
+                "The engine cannot read this configuration"
+            ) from None
         # Tool output could quote template content; exclude it from public CI.
         raise ReleaseError(
             "Configuration image validation command failed"
@@ -401,6 +443,68 @@ def run_container(arguments: list[str]) -> None:
             pass
 
 
+def immutable(image: str) -> str:
+    """The local ID of a pulled image, which must run on the server."""
+    metadata = json.loads(
+        command(
+            [
+                "docker",
+                "image",
+                "inspect",
+                "--format",
+                '{"id":{{json .Id}},"os":{{json .Os}},'
+                '"architecture":{{json .Architecture}}}',
+                "--",
+                image,
+            ]
+        )
+    )
+    if metadata.get("os") != "linux" or metadata.get("architecture") != "amd64":
+        raise ReleaseError(
+            "Configuration validation engine must be linux/amd64"
+        )
+    return str(metadata["id"])
+
+
+def pull_image(reference: str) -> None:
+    """Pull the server's platform of one image."""
+    command(["docker", "pull", "--platform", "linux/amd64", "--", reference])
+
+
+def check_bundle(image_id: str, output: pathlib.Path) -> None:
+    """Have one engine read the bundle; RefusedError when it cannot."""
+    run_container(
+        docker_base(image_id)
+        + [
+            "--mount",
+            f"type=bind,src={output},dst=/out,readonly",
+            image_id,
+            "-m",
+            "newsletter.config_cli",
+            "validate",
+            "--bundle",
+            "/out/bundle.json",
+        ]
+    )
+
+
+def readable(running: str, output: pathlib.Path) -> bool:
+    """Whether the engine the server runs reads the bundle.
+
+    A new format reaches the server only once its release did: the running
+    engine would refuse it, and warn until that release.
+    """
+    if not DIGEST.fullmatch(running):
+        raise ReleaseError("The running image needs an immutable digest")
+    reference = f"{SERVICE_IMAGE}@{running}"
+    pull_image(reference)
+    try:
+        check_bundle(immutable(reference), output)
+    except RefusedError:
+        return False
+    return True
+
+
 def validate(
     image: str,
     engine_sha: str,
@@ -425,29 +529,10 @@ def validate(
             raise ReleaseError(
                 "Release validation can only pull the tested repository image"
             )
-        command(["docker", "pull", "--platform", "linux/amd64", "--", image])
-    metadata = json.loads(
-        command(
-            [
-                "docker",
-                "image",
-                "inspect",
-                "--format",
-                '{"id":{{json .Id}},"os":{{json .Os}},'
-                '"architecture":{{json .Architecture}}}',
-                "--",
-                image,
-            ]
-        )
-    )
-    image_id = metadata["id"]
-    if metadata.get("os") != "linux" or metadata.get("architecture") != "amd64":
-        raise ReleaseError(
-            "Configuration validation engine must be linux/amd64"
-        )
-    base = docker_base(image_id)
+        pull_image(image)
+    image_id = immutable(image)
     run_container(
-        base
+        docker_base(image_id)
         + [
             "--mount",
             f"type=bind,src={source},dst=/config,readonly",
@@ -465,19 +550,7 @@ def validate(
             "/out/bundle.json",
         ]
     )
-    run_container(
-        base
-        + [
-            "--mount",
-            f"type=bind,src={output},dst=/out,readonly",
-            image_id,
-            "-m",
-            "newsletter.config_cli",
-            "validate",
-            "--bundle",
-            "/out/bundle.json",
-        ]
-    )
+    check_bundle(image_id, output)
     bundle = output / "bundle.json"
     if (
         bundle.is_symlink()
@@ -514,8 +587,7 @@ def already_published(api: GitHub, parent: str, raw: bytes) -> bool:
     A published bundle that cannot be read counts as different.
     """
     try:
-        current = api.request("GET", f"/contents/bundle.json?ref={parent}")
-        published = json.loads(base64.b64decode(current["content"]))
+        published = repository_json(api, "bundle.json", parent)
         candidate = json.loads(raw)
     except (ReleaseError, KeyError, TypeError, ValueError, RecursionError):
         return False
@@ -615,6 +687,13 @@ def publish(api: GitHub, revision: str, directory: pathlib.Path) -> bool:
     return True
 
 
+def write_outputs(values: dict[str, str]) -> None:
+    """Hand a phase's decision to the workflow's next steps."""
+    with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        for key, value in values.items():
+            output.write(f"{key}={value}\n")
+
+
 def main() -> int:
     """Run one explicit CI phase and emit only safe release diagnostics."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -627,6 +706,11 @@ def main() -> int:
     validation.add_argument("--source", required=True, type=pathlib.Path)
     validation.add_argument("--output", required=True, type=pathlib.Path)
     validation.add_argument("--pull", action="store_true")
+    validation.add_argument(
+        "--running",
+        default="",
+        help="digest of the image the server runs; empty checks no second one",
+    )
     publication = sub.add_parser("publish")
     publication.add_argument("--revision", required=True)
     publication.add_argument("--directory", required=True, type=pathlib.Path)
@@ -641,6 +725,17 @@ def main() -> int:
                 args.output,
                 pull=args.pull,
             )
+            # An image that the ledger does not name yet (a new account) has
+            # no server that could refuse the configuration.
+            if args.pull:
+                ready = not args.running or readable(args.running, args.output)
+                write_outputs({"validated": str(ready).lower()})
+                if not ready:
+                    print(
+                        "::notice::The engine the server runs cannot read "
+                        "this configuration. It is published once the "
+                        "release that can is live."
+                    )
         else:
             api = GitHub(
                 os.environ.get("GITHUB_REPOSITORY", ""),
@@ -651,11 +746,9 @@ def main() -> int:
                     pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()
                 )
                 result = plan(api, os.environ["GITHUB_EVENT_NAME"], event)
-                with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open(
-                    "a"
-                ) as output:
-                    for key, value in result.items():
-                        output.write(f"{key}={value}\n")
+                if result["ready"] == "true":
+                    result["running"] = running_image(api)
+                write_outputs(result)
             else:
                 publish(api, args.revision, args.directory)
     except (

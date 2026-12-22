@@ -58,6 +58,7 @@ function jobsObject(db: Partial<D1Database>) {
       put: (key: string, value: unknown) => {
         values.set(key, structuredClone(value));
       },
+      delete: (key: string) => values.delete(key),
     },
     get: (key: string) => Promise.resolve(structuredClone(values.get(key))),
     put: (key: string, value: unknown) => {
@@ -74,7 +75,13 @@ function jobsObject(db: Partial<D1Database>) {
     transactionSync: <T>(closure: () => T) => closure(),
   };
   const env = { DB: db, TIME_ZONE: 'America/Los_Angeles' } as unknown as Env;
-  return { jobs: new TaskJobs({ storage } as unknown as DurableObjectState, env), alarm: () => alarm };
+  const jobs = new TaskJobs({ storage } as unknown as DurableObjectState, env);
+  /** The runtime's delivery: an Alarm that fires is no longer set while its handler runs. */
+  const fire = () => {
+    alarm = null;
+    return jobs.alarm();
+  };
+  return { jobs, fire, alarm: () => alarm };
 }
 /** A D1 whose day-count read answers `counted`, or fails while `down` says so. */
 function dayCountDb(state: { down: boolean; counted: boolean }): Partial<D1Database> {
@@ -98,7 +105,7 @@ test("a wake whose jobs fail still arms the next one; Home's status arms a lost 
   const tomorrow = Date.parse('2030-04-18T13:00:00Z');
   vi.useFakeTimers({ now, toFake: ['Date'] });
   const d1 = { down: true, counted: false };
-  const { jobs, alarm } = jobsObject(dayCountDb(d1));
+  const { jobs, fire, alarm } = jobsObject(dayCountDb(d1));
 
   // A lost Alarm comes back at Home's next tick, due at once; a later tick keeps it and the first run's time.
   const first = await jobs.status();
@@ -115,20 +122,36 @@ test("a wake whose jobs fail still arms the next one; Home's status arms a lost 
 
   // D1 is down: the wake neither throws nor drops its Alarm, which comes back ten minutes on.
   vi.mocked(gtdModule.collectDay).mockReset().mockResolvedValue('2030-04-17');
-  await expect(jobs.alarm()).resolves.toBeUndefined();
+  await expect(fire()).resolves.toBeUndefined();
   expect(alarm()).toBe(now + 60_000 + RETRY_MS);
   expect(gtdModule.collectDay).not.toHaveBeenCalled();
 
   // The retry counts the day once and sleeps until tomorrow; a repeated wake the same day counts nothing more.
   d1.down = false;
   vi.setSystemTime(now + 60_000 + RETRY_MS);
-  await jobs.alarm();
+  await fire();
   expect(gtdModule.collectDay).toHaveBeenCalledOnce();
   expect(alarm()).toBe(tomorrow);
   d1.counted = true;
-  await jobs.alarm();
+  await fire();
   expect(gtdModule.collectDay).toHaveBeenCalledOnce();
   expect(alarm()).toBe(tomorrow);
+});
+
+test('a change that wakes the object while a wake is still working keeps its earlier Alarm', async () => {
+  vi.mocked(taskDates.zonedInstant).mockImplementation(
+    (await vi.importActual<typeof import('@ziyixi/task-dates')>('@ziyixi/task-dates')).zonedInstant,
+  );
+  const now = Date.parse('2030-04-17T14:00:00Z');
+  vi.useFakeTimers({ now, toFake: ['Date'] });
+  const { jobs, fire, alarm } = jobsObject(dayCountDb({ down: false, counted: false }));
+  vi.mocked(gtdModule.collectDay).mockImplementation(async () => {
+    await jobs.updateReminderSettings({ timedLeadMinutes: 5 });
+    return '2030-04-17';
+  });
+  await fire();
+  expect(gtdModule.collectDay).toHaveBeenCalledOnce();
+  expect(alarm()).toBe(now);
 });
 
 test('atLocal falls back to hour + 1 when a DST transition skips the target local hour', async () => {

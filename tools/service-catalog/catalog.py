@@ -34,6 +34,7 @@ from cloud_profile import (  # noqa: E402
     worker_secret_specs,
 )
 from service_sections import SECTIONS, SectionError, check_dependencies, service_sections  # noqa: E402
+from stores import LOSSES, STORE_TYPES, configured_stores, store_type  # noqa: E402
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,63}")
 # The Workers whose further Access connections infra/access.tf declares: Personal MCP's two operations connections,
@@ -379,8 +380,7 @@ OPT_OUTS = {
     "third_party_ui": {"switcher"},
 }
 OPT_OUT_NOTE_MAX = 40
-# The switcher's groups in its order (packages/ui-shell/src/apps.ts GROUPS); `order` places an app inside its group.
-SWITCHER_GROUPS = ("daily", "research", "ops")
+# The switcher lists the apps by domain (DOMAINS); `order` places an app inside its domain.
 SWITCHER_ORDER_MAX = 99
 DRILLS = {"storage", "self"}
 # Who copies a backup that already left the account's apps: Storage, for the VPS backup job's (into its R2 bucket).
@@ -456,13 +456,61 @@ def capability(raw: object, name: str, app: str) -> dict:
         job = raw.get("job")
         require(job is None or raw["by"] == "self", f"{field} job")
         return {"opt_out": None, "by": raw["by"], "job": None if job is None else identifier(job, f"{field} job")}
-    fields(raw, {"group", "order"}, {"group", "order"}, field)
-    require(isinstance(raw["group"], str) and raw["group"] in SWITCHER_GROUPS, f"{field} group")
-    return {
-        "opt_out": None,
-        "group": raw["group"],
-        "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order"),
-    }
+    # `group` is the private applications' until their own change drops it; nothing reads it (the domain is the group).
+    fields(raw, {"group", "order"}, {"order"}, field)
+    return {"opt_out": None, "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order")}
+
+
+DATA_NAME_MAX = 24
+
+
+def data_stores(raw: object, field: str) -> list[dict]:
+    """The `[[platform.data]]` entries, in file order: what each store holds, where it is (stores.py), what losing it
+    costs and the size it should stay under. completeness.py compares them with the app's configuration."""
+    if not isinstance(raw, list):
+        fail(field)
+    rows: list[dict] = []
+    for item in raw:
+        item = fields(
+            item, {"name", "kind", "where", "loss", "max_gb"}, {"name", "kind", "where", "loss", "max_gb"}, field
+        )
+        name = chinese(item["name"], DATA_NAME_MAX, f"{field} name")
+        where = text(item["where"], f"{field} where")
+        store = store_type(where)
+        if store is None:
+            fail(f"{field} where")
+        require(all(row["where"] != where for row in rows), f"{field} where")
+        require(all(row["name"] != name for row in rows), f"{field} name")
+        require(isinstance(item["kind"], str) and item["kind"] in store.kinds, f"{field} kind")
+        require(isinstance(item["loss"], str) and item["loss"] in LOSSES, f"{field} loss")
+        size = item["max_gb"]
+        require(type(size) in {int, float} and 0 < size <= store.max_gb, f"{field} max_gb")
+        rows.append({"name": name, "kind": item["kind"], "where": where, "loss": item["loss"], "max_gb": size})
+    return rows
+
+
+def vps_block(raw: object, stores: list[dict] | None, profile: str, field: str) -> dict | None:
+    """The app's side of the VPS: that it has k3s workloads, and the volume claims its data lives in. An app that
+    declares its stores names the claims there; one that does not yet (a private application) lists them here."""
+    volumes = [row["where"].removeprefix("volume:") for row in stores or [] if row["where"].startswith("volume:")]
+    if raw is None:
+        if not volumes and (stores is None or profile != "vps-service"):
+            return None
+        raw = {}
+    raw = fields(raw, {"namespace", "volumes"}, {"volumes"} if stores is None else set(), field)
+    if stores is None:
+        volumes = raw["volumes"]
+        require(
+            isinstance(volumes, list)
+            and all(isinstance(v, str) and ID.fullmatch(v) for v in volumes)
+            and len(set(volumes)) == len(volumes),
+            f"{field} volumes",
+        )
+    require(stores is None or "volumes" not in raw, f"{field} volumes")
+    namespace = raw.get("namespace")
+    if namespace is not None:
+        identifier(namespace, f"{field} namespace")
+    return {"namespace": namespace, "volumes": sorted(volumes)}
 
 
 def platform_block(data: dict, app: str) -> dict | None:
@@ -473,7 +521,10 @@ def platform_block(data: dict, app: str) -> dict | None:
         return None
     field = f"{app}.platform"
     raw = fields(
-        raw, {"profile", "state", "note", *CAPABILITIES, "vps", "held_credentials"}, {"profile", "state"}, field
+        raw,
+        {"profile", "state", "note", *CAPABILITIES, "data", "vps", "held_credentials"},
+        {"profile", "state"},
+        field,
     )
     require(isinstance(raw["profile"], str) and raw["profile"] in PROFILES, f"{field} profile")
     # A VPS application is a vps-service, and only a VPS application is.
@@ -483,22 +534,8 @@ def platform_block(data: dict, app: str) -> dict | None:
     if note is not None:
         note = chinese(note, OPT_OUT_NOTE_MAX, f"{field} note")
     capabilities = {name: capability(raw[name], name, app) for name in CAPABILITIES if name in raw}
-    # The k3s volume claims the app's data lives in: a VPS application's, or a Worker application's whose runtime also
-    # runs on the VPS.
-    vps = raw.get("vps")
-    if vps is not None:
-        vps = fields(vps, {"namespace", "volumes"}, {"volumes"}, f"{field}.vps")
-        volumes = vps["volumes"]
-        require(
-            isinstance(volumes, list)
-            and all(isinstance(v, str) and ID.fullmatch(v) for v in volumes)
-            and len(set(volumes)) == len(volumes),
-            f"{field}.vps volumes",
-        )
-        namespace = vps.get("namespace")
-        if namespace is not None:
-            identifier(namespace, f"{field}.vps namespace")
-        vps = {"namespace": namespace, "volumes": sorted(volumes)}
+    stores = data_stores(raw["data"], f"{field}.data") if "data" in raw else None
+    vps = vps_block(raw.get("vps"), stores, raw["profile"], f"{field}.vps")
     held = raw.get("held_credentials", [])
     require(isinstance(held, list), f"{field}.held_credentials")
     credentials: list[dict] = []
@@ -531,6 +568,8 @@ def platform_block(data: dict, app: str) -> dict | None:
         "state": raw["state"],
         "note": note,
         "capabilities": capabilities,
+        # None while the app declares no store: completeness.py then asks for each one it finds.
+        "data": stores,
         "vps": vps,
         "held_credentials": credentials,
     }
@@ -554,9 +593,23 @@ class Catalog:
         return {worker["script"]: worker["config"] for worker in self.workers}
 
 
+# The five domains the owner manages the apps by, each for one thing it does for them, in the order every list shows
+# them (docs/service-catalog.md "Domains"). domains.py holds the rules of who may depend on whom.
+DOMAINS = {"work": "做事", "mail": "邮件", "info": "信息", "money": "钱", "platform": "平台"}
+
+
+def domain_of(data: dict, app: str) -> str:
+    """The manifest's `domain`, which every app names (public or private)."""
+    value = data.get("domain")
+    if not isinstance(value, str) or value not in DOMAINS:
+        fail(f"{app}.domain (one of {', '.join(DOMAINS)})")
+    return value
+
+
 MANIFEST_FIELDS = {
     "version",
     "id",
+    "domain",
     "target",
     "image",
     "workers",
@@ -691,6 +744,7 @@ def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, di
     data = fields(read_toml(manifest), MANIFEST_FIELDS, {"version", "id", "target", "entries"}, f"{app}.manifest")
     require(type(data["version"]) is int and data["version"] == 1, f"{app}.version")
     require(identifier(data["id"], f"{app}.id") == app, f"{app}.id")
+    domain_of(data, app)
     require(isinstance(data["target"], str) and data["target"] in {"cloudflare", "vps"}, f"{app}.target")
     for collection in ("workers", "access"):
         require(isinstance(data.get(collection, []), list), f"{app}.{collection}")
@@ -982,8 +1036,8 @@ def _access_rule(state: _Loading, app: str, raw: object) -> dict:
 def _check_coverage(state: _Loading) -> None:
     """The checks across every manifest: switcher places, entries, Access applications, guards and release units."""
     places = [
-        (item["group"], item["order"])
-        for block in state.platform.values()
+        (state.apps[app]["domain"], item["order"])
+        for app, block in state.platform.items()
         if block is not None
         for item in [block["capabilities"].get("switcher")]
         if item is not None and item["opt_out"] is None
@@ -1094,10 +1148,13 @@ def entries_region(catalog: Catalog) -> str:
         "app_only_signals",
         "order",
     )
+    domains = {entry["id"]: app["domain"] for app in catalog.apps.values() for entry in app["entries"]}
     rows = []
     for entry in catalog.entries:
         lines = []
         for key in keys:
+            if key == "group":
+                lines.append(f"    domain: {ts(domains[entry['id']])},\n")
             value = ts(entry[key])
             if isinstance(entry[key], dict) and len(value) > 100:
                 value = "{\n" + "".join(f"      {name}: {ts(item)},\n" for name, item in entry[key].items()) + "    }"
@@ -1331,13 +1388,13 @@ def capability_cell(item: dict | None, kind: str) -> str:
         return f"by {item['by']}" if item.get("by") else f"`{item['namespace']}`"
     if kind == "restore_drill":
         return f"by {item['by']}" + (f" (`{item['job']}`)" if item.get("job") else "")
-    return f"{item['group']} {item['order']}"
+    return str(item["order"])
 
 
 def platform_table_region(catalog: Catalog) -> str:
     """docs/service-catalog.md's coverage table: every public app's declared capabilities, from its `[platform]`."""
     rows = [
-        "| App | Profile | State | Backup | Second copy | Restore drill | Switcher | VPS volume claims |",
+        "| App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for app, block in sorted(catalog.platform.items()):
@@ -1356,21 +1413,76 @@ def platform_table_region(catalog: Catalog) -> str:
     return "\n".join(rows)
 
 
+def data_table_region(catalog: Catalog) -> str:
+    """docs/service-catalog.md's list of what every public app stores and where, and the declared sizes by type."""
+    rows = ["| App | Data | Store | If lost | At most |", "| --- | --- | --- | --- | --- |"]
+    totals: dict[str, list[float]] = {name: [] for name in STORE_TYPES}
+    for app, block in sorted(catalog.platform.items()):
+        if block is None or not block["data"]:
+            continue
+        resources = configured_stores(app_worker_configs(catalog, app), (block["vps"] or {}).get("volumes", []))
+        for row in block["data"]:
+            prefix = row["where"].split(":", 1)[0]
+            resource = resources.get(row["where"], row["where"]).split(":", 1)[1].rsplit("/", 1)[-1]
+            totals[prefix].append(row["max_gb"])
+            store = f"{STORE_TYPES[prefix].label} `{resource}`"
+            rows.append(f"| `{app}` | {cell(row['name'])} | {store} | {row['loss']} | {row['max_gb']:g} GB |")
+    sums = "; ".join(
+        f"{STORE_TYPES[name].label} {sum(sizes):g} GB in {len(sizes)}" for name, sizes in totals.items() if sizes
+    )
+    return "\n".join([*rows, "", f"Declared sizes by type of store: {sums}."])
+
+
+def store_limits_region(catalog: Catalog) -> str:
+    """The size each public app's D1 database and R2 bucket may reach (dashboard/worker/src/store-limits.ts), in GB, by
+    the name Home's registry knows it by: a database's row there is `<database name>-db`, a bucket's is its name."""
+    limits = {}
+    for app, block in catalog.platform.items():
+        resources = configured_stores(app_worker_configs(catalog, app), [])
+        for row in (block or {}).get("data") or []:
+            kind, _, name = resources.get(row["where"], "").partition(":")
+            if kind in {"d1", "r2"}:
+                limits[f"{kind}:{name}-db" if kind == "d1" else f"{kind}:{name}"] = row["max_gb"]
+    return "\n".join(f"  {ts(key)}: {limit:g}," for key, limit in sorted(limits.items()))
+
+
+def app_worker_configs(catalog: Catalog, app: str) -> list[dict]:
+    return [catalog.configs[worker["script"]] for worker in catalog.workers if worker["app"] == app]
+
+
 def cell(value: str) -> str:
     """Text for a Markdown table cell."""
     return value.replace("|", "\\|")
 
 
+def apps_by_domain(catalog: Catalog) -> list[str]:
+    """Every public app, in the domains' order and by id within one."""
+    order = list(DOMAINS)
+    return sorted(catalog.apps, key=lambda app: (order.index(catalog.apps[app]["domain"]), app))
+
+
+def domain_table_region(catalog: Catalog) -> str:
+    """docs/service-catalog.md's table of the domains and the public apps in each."""
+    members: dict[str, list[str]] = {domain: [] for domain in DOMAINS}
+    for app in apps_by_domain(catalog):
+        members[catalog.apps[app]["domain"]].append(f"`{app}`")
+    rows = ["| `domain` | Group | Public apps |", "| --- | --- | --- |"]
+    rows += [f"| `{domain}` | {DOMAINS[domain]} | {', '.join(apps) or '—'} |" for domain, apps in members.items()]
+    return "\n".join(rows)
+
+
 def app_table_region(catalog: Catalog) -> str:
-    """README.md's table of every public app: its first Home entry's name and description, and where it runs."""
+    """README.md's table of every public app, by domain: its first Home entry's name and description, and where it
+    runs."""
     entries = {entry["id"]: entry for entry in catalog.entries}
-    rows = ["| 应用 | 名称 | 说明 | 运行在 |", "| --- | --- | --- | --- |"]
-    for app, manifest in sorted(catalog.apps.items()):
+    rows = ["| 组 | 应用 | 名称 | 说明 | 运行在 |", "| --- | --- | --- | --- | --- |"]
+    for app in apps_by_domain(catalog):
+        manifest = catalog.apps[app]
         first = entries[manifest["entries"][0]["id"]] if manifest.get("entries") else None
         profile = (catalog.platform.get(app) or {}).get("profile")
         where = "VPS（k3s）" if profile == "vps-service" else "Cloudflare"
         name, description = (cell(first["name"]), cell(first["description"])) if first else ("—", "—")
-        rows.append(f"| [{app}]({app}/README.md) | {name} | {description} | {where} |")
+        rows.append(f"| {DOMAINS[manifest['domain']]} | [{app}]({app}/README.md) | {name} | {description} | {where} |")
     return "\n".join(rows)
 
 
@@ -1432,7 +1544,7 @@ def second_copy_callers_region(catalog: Catalog) -> str:
 
 def switcher_region(catalog: Catalog) -> str:
     """The app switcher's rows (packages/ui-shell/src/apps.ts APPS): each app that declares `[platform.switcher]`, by
-    group and order, with its page entry's name, icon and accent, and its host label and path in the owner zone."""
+    domain and order, with its page entry's name, icon and accent, and its host label and path in the owner zone."""
     zone = load_profile(catalog.root)["zone"]
     rows = []
     for app, block in catalog.platform.items():
@@ -1453,7 +1565,7 @@ def switcher_region(catalog: Catalog) -> str:
         values = [
             entry["id"],
             entry["name"],
-            item["group"],
+            catalog.apps[app]["domain"],
             entry["icon"],
             entry["accent"],
             host.removesuffix("." + zone),
@@ -1461,7 +1573,8 @@ def switcher_region(catalog: Catalog) -> str:
         ]
         require(all("'" not in v and "\\" not in v for v in values), f"{app}.switcher text")
         line = "  {{ id: '{}', name: '{}', group: '{}', icon: '{}', hue: '{}', host: '{}', path: '{}', order: {} }},"
-        rows.append(((SWITCHER_GROUPS.index(item["group"]), item["order"]), line.format(*values, item["order"])))
+        place = (list(DOMAINS).index(catalog.apps[app]["domain"]), item["order"])
+        rows.append((place, line.format(*values, item["order"])))
     return "\n".join(row for _, row in sorted(rows))
 
 
@@ -1599,9 +1712,15 @@ def private_capability_reports(block: dict | None, entries: list[dict]) -> list[
     return rows
 
 
+def domains_region() -> str:
+    """The domains with their names, in order: the switcher's groups (packages/ui-shell/src/apps.ts GROUPS) and the
+    groups Home's pages show (dashboard/worker/src/registry.ts DOMAINS)."""
+    return "\n".join(f"  {{ id: '{domain}', name: '{name}' }}," for domain, name in DOMAINS.items())
+
+
 def private_switcher_places(block: dict | None, entries: list[dict]) -> list[dict]:
     """A private app's place in the shared app switcher as the private Home catalogue carries it (`switcher`): its
-    `[platform.switcher]` group and order, naming the one page entry of its registration (its `apps` or `hidden` entry
+    `[platform.switcher]` order, naming the one page entry of its registration (its `apps` or `hidden` entry
     with a URL, or a service's one entry with a URL, which Home shows among the services), whose name, icon, accent and
     URL Home makes the row from (dashboard/worker/src/shell-rows.ts), as switcher_region makes a public app's row from
     its app.toml entry. An app without a switcher, or one that opted out, has none. The message names no app: the
@@ -1612,7 +1731,7 @@ def private_switcher_places(block: dict | None, entries: list[dict]) -> list[dic
     linked = [entry for entry in entries if entry.get("url")]
     pages = [entry for entry in linked if entry["group"] in {"apps", "hidden"}] or linked
     require(len(pages) == 1, "private switcher entry")
-    return [{"entry": pages[0]["id"], "group": item["group"], "order": item["order"]}]
+    return [{"entry": pages[0]["id"], "order": item["order"]}]
 
 
 def capability_reports_region(catalog: Catalog) -> str:
@@ -1683,6 +1802,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     registry = (catalog.root / registry_path).read_text()
     registry = replace_region(registry, "entries", entries_region(catalog), "  //")
     registry = replace_region(registry, "workers", workers_region(catalog), "  //")
+    registry = replace_region(registry, "domains", domains_region(), "  //")
     operations_path = "dashboard/worker/src/registry-operations.ts"
     operations = replace_region(
         (catalog.root / operations_path).read_text(), "operations", operations_region(catalog), "  //"
@@ -1692,6 +1812,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         (catalog.root / storage_path).read_text(), "second-copy-callers", second_copy_callers_region(catalog), "#"
     )
     switcher = replace_region((catalog.root / switcher_path).read_text(), "switcher", switcher_region(catalog), "  //")
+    switcher = replace_region(switcher, "domains", domains_region(), "  //")
     home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
     home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
@@ -1704,6 +1825,10 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     reports_path = "dashboard/worker/src/capability-report.ts"
     reports = replace_region(
         (catalog.root / reports_path).read_text(), CAPABILITY_REPORT_REGION, capability_reports_region(catalog), "  //"
+    )
+    limits_path = "dashboard/worker/src/store-limits.ts"
+    limits = replace_region(
+        (catalog.root / limits_path).read_text(), "store-limits", store_limits_region(catalog), "  //"
     )
     import ci_jobs  # here, not at the top: it imports this module
 
@@ -1749,6 +1874,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         home_path: home,
         types_path: types,
         reports_path: reports,
+        limits_path: limits,
         fleet_path: fleet,
         status_apps_path: status_apps,
         ci_path: ci,
@@ -1772,12 +1898,21 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
     import ci_jobs  # here, not at the top: it imports this module
 
     regions = {
-        "README.md": ("app-table", app_table_region(catalog)),
-        "docs/backup-second-copies.md": ("second-copy-table", second_copy_table_region(catalog)),
-        "docs/ci-cd.md": ("release-table", ci_jobs.release_table_region(catalog)),
-        "docs/service-catalog.md": ("platform-table", platform_table_region(catalog)),
+        "README.md": {"app-table": app_table_region(catalog)},
+        "docs/backup-second-copies.md": {"second-copy-table": second_copy_table_region(catalog)},
+        "docs/ci-cd.md": {"release-table": ci_jobs.release_table_region(catalog)},
+        "docs/service-catalog.md": {
+            "domain-table": domain_table_region(catalog),
+            "platform-table": platform_table_region(catalog),
+            "data-table": data_table_region(catalog),
+        },
     }
-    return {path: replace_markdown_region((catalog.root / path).read_text(), *regions[path]) for path in GENERATED_DOCS}
+    documents = {}
+    for path in GENERATED_DOCS:
+        documents[path] = (catalog.root / path).read_text()
+        for name, body in regions[path].items():
+            documents[path] = replace_markdown_region(documents[path], name, body)
+    return documents
 
 
 # The lists outside the apps' directories that name every app (docs/service-catalog.md "Generated outputs"): the pnpm

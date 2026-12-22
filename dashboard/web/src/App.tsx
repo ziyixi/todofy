@@ -11,6 +11,7 @@ import { Button, Notice, useNow } from './components/ui';
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format';
 import type { Reg } from './lib/registry';
 import { TAB_VIEW, useRoute, type Route } from './router';
+import { AgreementsView } from './views/AgreementsView';
 import { AppsView } from './views/AppsView';
 import { BackupsView } from './views/BackupsView';
 import { ReleasesView } from './views/ReleasesView';
@@ -18,6 +19,7 @@ import { CloudflareView } from './views/CloudflareView';
 import { FlowsView } from './views/FlowsView';
 import { ItemsView } from './views/ItemsView';
 import { OverviewView } from './views/OverviewView';
+import { SchedulesView } from './views/SchedulesView';
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.requestId ? `${error.message}（请求 ${error.requestId}）` : error.message;
@@ -91,7 +93,7 @@ export function App() {
           </div>
         ) : null}
         {registry.data ? (
-          <TabContent
+          <Page
             route={route}
             page={page}
             registry={registry.data}
@@ -172,7 +174,14 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
           now={now}
         />
       ) : tab === 'items' ? (
-        <ItemsView registry={registry} item={route.item} state={route.state} inbox={inbox} now={now} />
+        <ItemsView
+          registry={registry}
+          item={route.item}
+          state={route.state}
+          domain={route.domain}
+          inbox={inbox}
+          now={now}
+        />
       ) : tab === 'apps' ? (
         <AppsView
           registry={registry}
@@ -196,6 +205,13 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
       {tab === 'releases' && home.data ? <ReleasesView registry={registry} now={now} /> : null}
     </>
   );
+}
+
+/** 定时任务 and 约定 read the assistant's records by themselves and start at their facts line; the others are Home's views. */
+function Page(props: TabContentProps) {
+  const tab = props.route.view;
+  if (tab !== 'schedules' && tab !== 'agreements') return <TabContent {...props} />;
+  return <div>{tab === 'schedules' ? <SchedulesView /> : <AgreementsView />}</div>;
 }
 
 function ViewLoading() {

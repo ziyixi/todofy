@@ -13,6 +13,12 @@ routes = [
   { pattern = "mcp-owner.ziyixi.science", custom_domain = true },
 ]
 
+# The assistant's skill (plugin/skills/), which the Worker serves to a new assistant.
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = false
+
 [observability]
 enabled = true
 [observability.logs]
@@ -93,6 +99,13 @@ props = { source = "personal-mcp" }
 binding = "GRAPH_REVIEW"
 service = "graph"
 entrypoint = "GraphReviewApi"
+props = { source = "personal-mcp" }
+
+# The money app's LedgerFeed: write-only, for the ledger's daily hand-over alone (worker/src/ledger.ts).
+[[services]]
+binding = "MONEY_FEED"
+service = "money"
+entrypoint = "LedgerFeed"
 props = { source = "personal-mcp" }
 
 [[services]]

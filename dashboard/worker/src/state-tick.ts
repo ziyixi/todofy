@@ -92,6 +92,7 @@ import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { nextProbeDoc, probeDue, probeUrl } from './probe.ts';
 import { HOUR_MS, utcDay, utcMonthStart } from './time.ts';
 import { fetchUsage, type UsageErrorCode } from './usage.ts';
+import { keepStorage } from './usage-carry.ts';
 import { ALL_LINES, lineOfItem, windowStartOf, type WindowVia } from './usage-history.ts';
 
 /** Whether an app's status() may be polled at `now`: never polled, or the last attempt is at least 10 minutes old (or from a later clock). */
@@ -284,8 +285,8 @@ export abstract class HomeTick extends HomeOverview {
    * The guard's shed of `run` (`shed`): the app's override until the run's end (within ops-v1's bound), applied through
    * the guard's own setGuard path, as the owner's OverrideGuard is. It takes another override's place only as
    * shedReplaces allows (else `override_active`); the one it replaces through a connection is then no longer in effect.
-   * A shed the call did not apply is removed again, so Home keeps no shed the run reports as failed. Repeating it is
-   * harmless.
+   * A shed the call did not apply is removed again and the override it replaced put back, so Home keeps no shed the run
+   * reports as failed and loses none that was in effect. Repeating it is harmless.
    */
   protected override async shedRun(run: LedgerRow, now: number): Promise<RunOutcome> {
     const app = run.app as OpsApp;
@@ -295,9 +296,10 @@ export abstract class HomeTick extends HomeOverview {
     if (until <= now) return { state: 'refused', code: 'dispatch_expired' };
     const key = `guard_override:${app}`;
     const current = activeOverride(this.doc<GuardOverrideDoc>(key), now);
-    if (current !== null && current.run_id !== run.run_id) {
-      if (!this.shedReplaces(current, run, until)) return { state: 'refused', code: 'override_active' };
-      if (current.run_id !== undefined) this.queue.ledger.markUndone(current.run_id, now);
+    const replaced = current?.run_id === run.run_id ? null : current;
+    if (replaced !== null) {
+      if (!this.shedReplaces(replaced, run, until)) return { state: 'refused', code: 'override_active' };
+      if (replaced.run_id !== undefined) this.queue.ledger.markUndone(replaced.run_id, now);
     }
     const override: GuardOverrideDoc = {
       level: 'shed',
@@ -314,7 +316,9 @@ export abstract class HomeTick extends HomeOverview {
     this.bumpRev(now);
     const applied = this.applied(app);
     if (applied.last_call_at === now && applied.consecutive_failures > 0) {
-      this.deleteDoc(key);
+      if (replaced === null) this.deleteDoc(key);
+      else this.putDoc(key, replaced, now);
+      if (replaced?.run_id !== undefined) this.queue.ledger.markNotUndone(replaced.run_id);
       return { state: 'failed', code: applied.last_error ?? 'guard_apply_failed' };
     }
     return { state: 'succeeded', started_at: override.set_at, effect_until: until };
@@ -410,16 +414,17 @@ export abstract class HomeTick extends HomeOverview {
     if (result.ok) {
       // The previous read was its day's last when this one is of a later day: that day goes into the history.
       this.usageHistory.rollover(previous, now);
+      const data = keepStorage(result.data, previous);
       doc = {
         fetched_at: now,
         day: utcDay(now),
         month: utcMonthStart(now),
-        rows: result.data.rows,
-        paid_rows: result.data.paid_rows,
-        billing_period_start: result.data.billing_period_start,
-        billing_period_end: result.data.billing_period_end,
-        unclassified_r2_operations: result.data.unclassified_r2_operations,
-        resources: result.data.resources,
+        rows: data.rows,
+        paid_rows: data.paid_rows,
+        billing_period_start: data.billing_period_start,
+        billing_period_end: data.billing_period_end,
+        unclassified_r2_operations: data.unclassified_r2_operations,
+        resources: data.resources,
         last_error: null,
         last_error_at: null,
         last_http_status: 200,

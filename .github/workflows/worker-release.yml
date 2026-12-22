@@ -121,7 +121,7 @@ jobs:
     environment:
       name: production
       # BEGIN service-catalog release-url
-      url: ${{ steps.mail_hero.outputs.url || steps.todofy.outputs.url || steps.dashboard.outputs.url || steps.links.outputs.url || steps.watch.outputs.url || steps.fleet.outputs.url || steps.mailsort.outputs.url || steps.recall.outputs.url || steps.tasks.outputs.url || steps.personal_mcp.outputs.url || steps.model_router.outputs.url || steps.newsletter_console.outputs.url || steps.storage.outputs.url || steps.ui.outputs.url }}
+      url: ${{ steps.mail_hero.outputs.url || steps.todofy.outputs.url || steps.dashboard.outputs.url || steps.links.outputs.url || steps.watch.outputs.url || steps.fleet.outputs.url || steps.mailsort.outputs.url || steps.recall.outputs.url || steps.tasks.outputs.url || steps.personal_mcp.outputs.url || steps.model_router.outputs.url || steps.newsletter_console.outputs.url || steps.storage.outputs.url || steps.ui.outputs.url || steps.money.outputs.url }}
       # END service-catalog release-url
     concurrency:
       group: ${{ inputs.app }}-production
@@ -407,6 +407,16 @@ jobs:
         id: ui
         if: inputs.app == 'ui' && steps.preflight.outputs.required == 'true'
         uses: ./.github/actions/release-ui
+        with:
+          required: ${{ steps.preflight.outputs.required }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
+          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+          dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+      - name: Release money
+        id: money
+        if: inputs.app == 'money' && steps.preflight.outputs.required == 'true'
+        uses: ./.github/actions/release-money
         with:
           required: ${{ steps.preflight.outputs.required }}
           cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -178,6 +178,23 @@ describe('dialogs, confirmations and toasts', () => {
     const dialog = screen.getByRole('dialog', { name: '设置' });
     expect(dialog).toHaveAttribute('open');
     dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('closes on a press of its scrim, not when a press inside is let go there', () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open title="设置" onClose={onClose}>
+        <input aria-label="名称" />
+      </Dialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: '设置' });
+    // Selecting a field's text and letting go outside the panel clicks what both ends share, the dialog itself.
+    fireEvent.pointerDown(screen.getByRole('textbox', { name: '名称' }));
+    fireEvent.click(dialog);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
     expect(onClose).toHaveBeenCalledOnce();
   });
 

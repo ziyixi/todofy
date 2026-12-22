@@ -46,8 +46,8 @@ export interface AssistantRecordsEntrypoint extends Rpc.WorkerEntrypointBranded,
  * The optional private registration and desired configuration arrive as the secrets PRIVATE_CATALOG and
  * PRIVATE_CATALOG_01 to PRIVATE_CATALOG_07 (private-catalog.ts PrivateCatalogSecrets), never exposed anonymously.
  * The ops agent's policy arrives as the secrets OPS_POLICY_00 to OPS_POLICY_23 (ops-policy.ts OpsPolicySecrets), the
- * private generator's compiled text in parts, injected by the release; never logged, served or sent. Without a valid one
- * the agent is off and the owner's commands read-only.
+ * private generator's compiled text in parts, injected by the release, until DB holds a later one (settings.ts); never
+ * logged, served or sent. Without a valid one the agent is off and the owner's commands read-only.
  */
 /**
  * Every ops_v1 entry's binding (api-types.ts OpsBinding, generated from the app.toml files) as a plain Ops entrypoint:
@@ -98,6 +98,8 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
   /** The Newsletter console's Ops entrypoint: its own availability only (the engine is Fleet's NEWSLETTER); no guard. */
   readonly NEWSLETTER_CONSOLE: Service<WatchOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
+  /** The settings pushed without a release (settings.ts); absent in tests without a database: the release's hold. */
+  readonly DB?: D1Database;
   /**
    * HomeState's own daily backup (backup.ts, docs/backup.md), which a restore also reads; only HomeState's Alarm and
    * the owner's restore call use it. Absent in tests without a bucket: no backup runs.

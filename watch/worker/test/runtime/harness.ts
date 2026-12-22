@@ -34,6 +34,7 @@ import {
   op,
   ownerMutationHeaders,
   probeCaller,
+  readAtOnce,
   workerBundler,
 } from '../../../../tools/worker-test/worker-test.mts';
 
@@ -351,7 +352,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   await mf.ready;
   const probe = probeCaller(mf, 'probe');
   const fetchWatch = (path: string, init?: RequestInit) =>
-    mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
+    readAtOnce(mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never));
   const send = async (call: HttpCall) => {
     const headers: Record<string, string> = {};
     if (call.httpMethod !== 'GET') {

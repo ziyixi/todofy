@@ -5,9 +5,8 @@ import type { ContentToolEnv } from '../src/content.ts';
 import type { GraphReviewService } from '@ziyixi/proto/graph/review/v1/graph_review_service_wire';
 import { RunReportStore } from '../src/run-reports.ts';
 import { AgentInboxStore } from '../src/agent-inbox.ts';
-import { AgreementStore } from '../src/agreements.ts';
-import { ScheduleStore } from '../src/schedules.ts';
 import { createTestWorkStorage, createToolCaller } from './harness.ts';
+import { createTestRecords } from './records.ts';
 
 const NOW = new Date('2026-10-21T15:30:00Z');
 const DAY = '2026-10-21';
@@ -407,6 +406,34 @@ it('stays silent on a light check when nothing new needs the owner, and speaks f
   expect(since).toMatchObject({ speak: { level: 'none', reasons: [] }, mail: { new_needs_action_count: 0 } });
 });
 
+it('reads a since with an offset as the moment it names, for new mail and for weekly reports', async () => {
+  const report = {
+    source: 'private-app',
+    report_id: 'rep-2026-W43',
+    cycle: '2026-W43',
+    title: 'Synthetic weekly summary',
+    summary: 'All healthy, no action needed.',
+    alerts: [],
+    published_at: '2026-10-21T14:00:00Z',
+    updated_at: '2026-10-21T14:00:00Z',
+  };
+  const read = async (since: string) => {
+    const brief = (await setup({ weeklyReports: [report] }).call('day_brief', { since })).result
+      ?.structuredContent as Record<string, Record<string, unknown>>;
+    const relayed = (brief['action_notices']?.['weekly_reports'] as unknown[] | undefined)?.length ?? 0;
+    return [brief['since'], brief['mail']?.['new_needs_action_count'], relayed];
+  };
+  // The new mail came, and the report was published, at 14:00Z.
+  const before = ['2026-10-21T13:30:00.000Z', 1, 1];
+  const after = ['2026-10-21T14:30:00.000Z', 0, 0];
+  expect(await read('2026-10-21T13:30:00Z')).toEqual(before);
+  expect(await read('2026-10-21T21:30:00+08:00')).toEqual(before);
+  expect(await read('2026-10-21T14:30:00Z')).toEqual(after);
+  expect(await read('2026-10-21T06:30:00-08:00')).toEqual(after);
+  // A report of the very moment is still relayed, whatever the spelling of its second.
+  expect(await read('2026-10-21T14:00:00Z')).toEqual(['2026-10-21T14:00:00.000Z', 1, 1]);
+});
+
 it('names a failed source and still answers the others', async () => {
   const { call } = setup({ mail: () => new Response(null, { status: 503 }), homeDown: true });
   const result = (await call('day_brief', { mode: 'light' })).result;
@@ -618,8 +645,7 @@ it('relays fresh weekly_reports in full brief and wakes light brief only on aler
 });
 
 it("records the morning task's run and hands it what it goes by, on the full read only", async () => {
-  const storage = createTestWorkStorage();
-  const records = { schedules: new ScheduleStore(storage), agreements: new AgreementStore(storage) };
+  const records = createTestRecords();
   expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).not.toHaveProperty('schedule');
   // Due half an hour before the read.
   const morning = {
@@ -637,6 +663,19 @@ it("records the morning task's run and hands it what it goes by, on the full rea
   expect(full['schedule']).toMatchObject({ task: 'morning', go: true, due_at: '2026-10-21T15:00:00.000Z', owed: [] });
   expect(records.schedules.view(NOW.getTime()).tasks[0]?.runs.at(-1)?.state).toBe('running');
   expect(DAY_BRIEF_INSTRUCTIONS).toContain('schedule.instructions');
+
+  // A task whose text changed is named, so that none changes unseen; a first text is not.
+  records.texts.set('morning', 'Synthetic.', null, NOW.getTime());
+  expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).not.toHaveProperty(
+    'task_texts_changed',
+  );
+  records.texts.set('morning', 'Synthetic, changed.', null, NOW.getTime());
+  expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).toMatchObject({
+    task_texts_changed: [{ task: 'morning', version: 2 }],
+  });
+  expect((await setup({ records }).call('day_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty(
+    'task_texts_changed',
+  );
 });
 
 it('relays open agent_inbox summary in the morning brief only and never fails the brief on inbox errors', async () => {

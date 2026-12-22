@@ -79,13 +79,22 @@ describe("the switcher's rows", () => {
   it('are one per suite, where its first app stood, and one per app outside them', () => {
     const rows = switcherRows(APPS, here);
     expect(rows.map((row) => [row.group, row.name, row.href])).toEqual([
-      ['daily', '任务', 'https://tasks.example.org/'],
-      ['daily', '邮件', 'https://sort.example.org/overview'],
-      ['daily', '阅读', 'https://news.example.org/#/'],
-      ['daily', '短链接', 'https://s.example.org/_/'],
-      ['ops', '个人控制台', 'https://home.example.org/#/'],
+      ['work', '任务', 'https://tasks.example.org/'],
+      ['mail', '邮件', 'https://sort.example.org/overview'],
+      ['info', '阅读', 'https://news.example.org/#/'],
+      ['money', '钱的流向', 'https://money.example.org/'],
+      ['platform', '个人控制台', 'https://home.example.org/#/'],
+      ['platform', '短链接', 'https://s.example.org/_/'],
     ]);
     for (const row of rows) expect(GROUPS.map((group) => group.id)).toContain(row.group);
+  });
+
+  it('stand in one group: a suite’s switcher tabs are on apps of its own group', () => {
+    for (const suite of SUITES) {
+      const groups = new Set(suite.tabs.map((tab) => APPS.find((app) => app.id === tab.app)?.group));
+      expect(groups.size, suite.name).toBe(1);
+      expect(switcherCurrent(APPS, suite.tabs[0]!.app).group, suite.name).toBe([...groups][0]);
+    }
   });
 
   it('name the page’s suite, or the app itself outside one', () => {

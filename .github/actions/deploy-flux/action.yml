@@ -62,6 +62,32 @@ runs:
       working-directory: .
       shell: bash -e {0}
       run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+    # Flux deletes what the next release no longer holds, so an object may go only when the manifests' removed.toml names
+    # it. The tag Flux reads is the release that is out; a service's first release has none and deletes nothing.
+    - name: Refuse to delete an object nothing marks for deletion
+      if: steps.prepare.outputs.release == 'true'
+      env:
+        UNIT: ${{ inputs.unit }}
+      working-directory: .
+      shell: bash -e {0}
+      run: |
+        set -uo pipefail
+        name="ghcr.io/${GITHUB_REPOSITORY,,}-platform"
+        tags=$("$RUNNER_TEMP/flux/flux" list artifacts "oci://$name" --filter-regex "^release-$UNIT\$")
+        if ! grep -qE ":release-$UNIT([[:space:]]|\$)" <<< "$tags"; then
+          echo "FLUX_FIRST_RELEASE $UNIT"
+          exit 0
+        fi
+        mkdir "$RUNNER_TEMP/flux/running"
+        "$RUNNER_TEMP/flux/flux" pull artifact "oci://$name:release-$UNIT" --output "$RUNNER_TEMP/flux/running"
+        render() {
+          "$RUNNER_TEMP/flux/flux" build kustomization "$UNIT" --path "$1" --dry-run \
+            --kustomization-file platform/flux/releases/releases.yaml
+        }
+        render "$RUNNER_TEMP/flux/running" > "$RUNNER_TEMP/flux/running.yaml"
+        render "released/platform/k3s/$UNIT" > "$RUNNER_TEMP/flux/next.yaml"
+        python3 tools/flux-release/removals.py --unit "$UNIT" --running "$RUNNER_TEMP/flux/running.yaml" \
+          --next "$RUNNER_TEMP/flux/next.yaml" --directory "released/platform/k3s/$UNIT"
     # Under the commit's own tag first: Flux reads the service's tag, which moves only once the artifact is attested.
     - name: Push the release's manifests
       id: push

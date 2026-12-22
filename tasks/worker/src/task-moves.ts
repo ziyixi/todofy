@@ -1,4 +1,35 @@
 import { precondition, storage } from './errors.ts';
+import type { TaskRow } from './model.ts';
+
+/** The list a task has its place in, as LAST_PLACE binds it. */
+export function siblingList(row: Pick<TaskRow, 'project_id' | 'parent_id' | 'section_id'>): [string, string, string] {
+  return [row.project_id, row.parent_id, row.section_id];
+}
+const inList = 'project_id=? AND parent_id=? AND section_id=? AND deleted_at IS NULL';
+/** The place after a list's last task. */
+export const LAST_PLACE = `(SELECT COALESCE(MAX(sort_order),0)+1 FROM tasks WHERE ${inList})`;
+
+/**
+ * A task's place after a write that names none: its own while it stays in its list. One that moves goes last in the
+ * new list, or back to where it was when it returns to the list it last left (`left_place`), as the Undo of a move
+ * does, unless another task has that place now. Decided inside the write, so tasks moved at once get places of their own.
+ */
+export function unnamedPlace(old: TaskRow, row: TaskRow) {
+  const list = siblingList(row);
+  if (list.every((id, index) => id === siblingList(old)[index])) return null;
+  const [project, parent, section, place] = JSON.parse(old.left_place || '[]') as (string | number)[];
+  const back = [project, parent, section].every((id, index) => id === list[index]) ? (place ?? null) : null;
+  return {
+    sql: `COALESCE((SELECT ? WHERE NOT EXISTS(SELECT 1 FROM tasks WHERE ${inList} AND sort_order=?)),${LAST_PLACE})`,
+    values: [back, ...list, back, ...list],
+  };
+}
+/** What a task's `left_place` holds after a write: the list it last left and its place there. */
+export function leftPlace(old: TaskRow, row: TaskRow): string {
+  const list = siblingList(old);
+  if (list.every((id, index) => id === siblingList(row)[index])) return old.left_place ?? '';
+  return JSON.stringify([...list, old.sort_order]);
+}
 
 const taskFamily = `WITH RECURSIVE family(id,depth) AS (
   SELECT id,0 FROM tasks WHERE id=? AND deleted_at IS NULL

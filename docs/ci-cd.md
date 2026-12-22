@@ -16,8 +16,8 @@ credentials, production locks, deployment ordering and live verification.
 | [Worker release](../.github/workflows/worker-release.yml) | Called by Deploy, by CI (check-only preflights), by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
-| [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed. It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
-| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/`; hourly; manual | Writes Model Router's monthly budget into the D1 row the Worker reads, when the two differ, and reads it back. It does not wait for main's CI and releases nothing: branch CI ran `//model-router:settings_check` ([Deployment](../model-router/docs/deployment.md)) |
+| [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; when Deploy state records another Newsletter image; manual | Validates the configuration in a released image and publishes the bundle when it changed. The image the server runs has to read it too ([Settings](#settings)). It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
+| [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget and Home's ops policy, compiled from the pinned private commit, into the D1 rows the Workers read, when they differ, and reads them back. It does not wait for main's CI and releases nothing: branch CI checked both ([Settings](#settings)) |
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
@@ -25,7 +25,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
-| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
 | [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services from the image digests it recorded), hands the daemon the host intent CI signed after a platform release and follows root's host converge ([Host converge](#host-converge)), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped (below) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
@@ -76,7 +76,7 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
-| Change Newsletter content, models or efforts | Edit `newsletter/content-config/` (the models are `models.yaml`) and merge it to `main`: Newsletter Content Config publishes it at once, the service reads it within two minutes, and the next run uses it. Nothing is released |
+| Change Newsletter content, models or efforts | Edit `newsletter/content-config/` (the models are `models.yaml`) and merge it to `main`: Newsletter Content Config publishes it at once, the service reads it within 15 minutes, and the next run uses it. Nothing is released |
 | Change the monthly model budget | Edit `model-router/settings/budget.json` and merge it to `main`: Settings writes it at once and the Router reads it within 30 seconds. Nothing is released |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob runs at 06:00 America/Los_Angeles |
 | Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), the Deploy run after it released every unit it named (`DEPLOY_RELEASE`; `desired.json` shows no `due`), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
@@ -199,9 +199,20 @@ pass, and the service keeps its last good values when a published one is refused
 | --- | --- | --- |
 | `model-router/settings/` | `//model-router:settings_check` | [Settings](../.github/workflows/settings.yml), into the Router's D1 |
 | `newsletter/content-config/` | `//newsletter:settings_check` | [Newsletter Content Config](../newsletter/docs/content-config.md) |
+| The private ops policy, rules and prompts | The private check of the pull request that pins them | [Settings](../.github/workflows/settings.yml), into [Home's D1](../dashboard/docs/design.md#13-ops-policy) |
 
-To add a group, add its directory, target and workflow to this table; the full plan runs the target through the
-application's `check`.
+A branch push that changes only files in these directories takes the settings lane
+([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,
+plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere, a
+handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. The lane
+uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run after the merge checks
+everything the values reach. To add a group, add its directory and target to `LANES`, and both with its workflow to
+this table; the full plan runs the same target through the application's `check`.
+
+A new format waits for its release. Each workflow first has the version that production runs, which `deploy-state`
+names, read the value; one it cannot read is published once the release that can is live: Deploy state records it and
+starts the workflow again. A changed reader must still accept the value in force, which stays until then. Home needs no
+such check: a policy it refuses leaves its last release's in force.
 
 ## Private checks
 
@@ -254,6 +265,22 @@ and stay within a file and line bound. The log shows only `OPS_FIX_GATE_OK`, `OP
 with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`, `OPS_FIX_GATE_FAILED`); a fix run's branch whose base
 pin has no gate, or that has no merge base, fails (`OPS_FIX_GATE_UNAVAILABLE`).
 
+On branch pushes the plan job also keeps the private applications' features out of public names
+(`tools/bazel/ci/public_names.py`, rule PUBLIC-NAMES). It judges the branch's name and the titles of its open pull
+requests against words that only the pinned private revision lists: an application's name always fails, a feature word
+only when the branch moves the `private` gitlink. Renovate's branches pass. The log shows `PUBLIC_NAMES_OK`, or
+`PUBLIC_NAMES_PRIVATE_WORD` with where it was found, never the word; `PUBLIC_NAMES_FAILED` means that the list or the
+gitlink could not be read. Give the pull request a generic title, or push the work under a generic branch name and
+delete the old branch, since a branch cannot be renamed in place. Before the first push of a branch that will move the
+pin, run this from a checkout with `private/`, once the pin is committed:
+
+```sh
+python3 tools/bazel/ci/public_names.py branch --branch <name> --base "$(git merge-base HEAD origin/main)" --show
+```
+
+A squash commit's title repeats the pull request's. The weekly [rules audit](rules-audit.md) reads the titles that
+landed on `main` and adds the words the list lacked.
+
 On branch pushes the plan job also checks the pinned private ops policy's signal inventory against this tree
 (`ops/check_inventory.py`): every code that an `ops_v1` entry of an `app.toml` declares in `app_only_signals` must be
 in it, or Home would open an item for that code with no rule to handle it. The log shows only `OPS_INVENTORY_OK` or a
@@ -278,7 +305,9 @@ plan job uploads a new index), not only the failed shard.
 
 Private Bazel output never reaches the public log. Bazel names private targets even when everything passes, so the
 build and the tests write their output to a runner file that the step deletes: a passing step prints none of it, a
-failing one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
+failing one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. The plan
+step treats its planner's output the same way: the log shows fixed codes only, and a failure ends with
+`PRIVATE_PLAN_FAILED`, after the planner's own `PRIVATE_PLAN_<CODE>` when it refused its input. A failing job's
 last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
 artifact `private-failure-logs-<job>-<index>-<attempt>` (`<job>-order` in the order run), kept 3 days. Its keys are derived from the pinned private
 checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
@@ -294,14 +323,19 @@ the logs of the test attempts that failed during the step (`test_attempts/attemp
 `PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. A command killed before the deadline keeps its captured output and prints
 `PRIVATE_COMMAND_KILLED`, no attempt logs. A test step that passes keeps the failed attempts' logs of every test
 that passed only on a retry (`attempts.log`, `::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT`), and the job seals and
-uploads them as a failing job does, so a flaky private test's first failure can be read. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
-prints `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one `PRIVATE_TEST_<STATUS>
-<hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log and in the job summary's
-"Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label written
-`private//<package>:<name>`; map hashes on your own machine (the helper refuses to run in Actions):
+uploads them as a failing job does, so a flaky private test's first failure can be read. From Bazel's build event
+file, `tools/bazel/ci/private_test_summary.py` prints `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout=
+other= retried=` and one `PRIVATE_TEST_<STATUS> <hash> attempts=<n>` line for every test that did not pass or ran more
+than once, in the log and in the job summary's "Private tests" section; then, in the log, the ten slowest tests
+(`PRIVATE_TEST_SLOW`) and every test whose slowest attempt used 90% of its Bazel timeout (`PRIVATE_TEST_NEAR_TIMEOUT
+<hash> 92% 276/300 s`), which is to be made faster or sharded before it fails. A hash is the first 10 hex digits of an
+HMAC of the label written `private//<package>:<name>`, keyed with a salt file of the private repository; map hashes on
+your own machine with the same file (the helper refuses to run in Actions, and without `--salt-file` prints plain
+SHA-256 hashes, which match no log since 2026-12-20):
 
 ```sh
-bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map
+bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map \
+  --salt-file private/ci/obfuscation_salt.hex
 ```
 
 Production secrets, credentials and private deployment outputs remain protected.
@@ -390,8 +424,8 @@ and the private lane's Home comparison runs its source's generator, the one its 
 private commits.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
-public artifacts and logs; public logs carry private target names only in the output of a failing private check step
-(see above). Successful publication records its verified identity through GitHub Deployments.
+public artifacts and logs; the public logs name no private target, not even when a private check step fails (see
+above). Successful publication records its verified identity through GitHub Deployments.
 The main-only `Private operations` workflow remains available for recovery and explicit operating commands. Its one
 schedule (19:41 UTC on the 3rd of each month) runs only `restore-check`, the scratch off-site restore whose marker the
 private application's `/healthz/backup` probe reads (stale after 35 days); like a dispatch it counts as busy for the
@@ -434,9 +468,9 @@ job and `CI gate`). On `PRIVATE_MERGE_READY` the same call merges exactly the he
 `PRIVATE_MERGED ... commit=<sha>`, the commit to pin next; a commit pushed meanwhile gives
 `PRIVATE_MERGE_REFUSED reason=HEAD_MOVED` and nothing merges. It makes a merge commit; `--merge squash` squashes, and
 `--message-file` gives the commit's title and body when a trailer must survive. `PRIVATE_MERGE_WAIT` (no run yet, or
-still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, or failing jobs,
-listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among them) exit 1. Never merge a private PR
-another way: a commit pushed after a separate `READY` answer would reach the private `main` without any run, and the
+still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, a run in which no
+private check passed, or failing jobs, listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among
+them) exit 1. Never merge a private PR another way: a commit pushed after a separate `READY` answer would reach the private `main` without any run, and the
 private repository has no checks of its own to stop it. The weekly [CI health](ci-health.md) run checks the week's
 private merges against this rule after the fact (`tools/bazel/ci/private_merge_audit.py`).
 
@@ -734,10 +768,10 @@ newer push, whose plan starts from the same cumulative base.
 
 GitHub starts queued jobs in the order they were queued and has no priorities. On 2026-12-21, with 15 branches pushed
 within the hour, about 100 jobs waited, and every stage of a `main` run waited behind them: one took 67 minutes, and the
-releases behind it waited too. So while at least 10 runs are unfinished, a branch run's heavy jobs (Bazel groups,
-artifacts, the private plan and shards, the clean VPS drill) share 16 runners (`tools/bazel/ci/branch_slots.py`): each
-takes one of 16 concurrency groups, `branch-runner-<n>`, which run one job at a time and keep the others in order
-(`queue: max`). A job that waits for its group is not in the account's queue, so the next `main` job finds a short
+releases behind it waited too. So while at least 10 runs are unfinished (branch runs that only wait for one of these
+runners included), a branch run's heavy jobs (Bazel groups, artifacts, the private plan and shards, the clean VPS
+drill) share 16 runners (`tools/bazel/ci/branch_slots.py`): each takes one of 16 concurrency groups,
+`branch-runner-<n>`, which run one job at a time and keep the others in order (`queue: max`). A job that waits for its group is not in the account's queue, so the next `main` job finds a short
 queue and a free runner. With few runs unfinished, and always on `main`, every job has a group of its own and starts at
 once. The log line is `BRANCH_SLOTS crowded=<true|false> runs=<n>`; a failed count shares nothing. A replay of that
 afternoon's jobs gives `main`'s release chain 18 minutes at the median instead of 46 (16 with no queue at all) while
@@ -930,8 +964,10 @@ separate files and carry the other's over, so neither erases the other.
 
 With the controller on, Deploy then releases each unit that is `due` or `unknown`. A release that failed is `failed`
 until its backoff ends (1, 2, 4 … hours after the failed run, at most a day; [Rollback](#rollback)), then due again; a
-newer desired commit releases at once. CI releases nothing: it builds each selected Worker's archive and publishes each selected VPS image, and a
-failed check (a recipe check included) fails the run, so Deploy folds none of it.
+newer desired commit releases at once. The units that wait for a failed one wait out its backoff with it, unless a hold
+in `config/deploy.toml` keeps it where it runs. CI releases nothing: it builds each selected Worker's archive and
+publishes each selected VPS image, and a failed check (a recipe check included) fails the run, so Deploy folds none of
+it.
 
 - A Worker (`ui` first, which every other Worker waits for) runs the shared Worker recipe forward only, from the desired
   commit and the archive CI built for that commit's tree, after the units it binds; Model Router also waits for the
@@ -1045,7 +1081,7 @@ standard one, which `catalog.py` writes from the app's files
 | --- | --- | --- | --- |
 | `mail-hero` | `mail-hero-deploy`, generated | `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
 | `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
 | `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
 | `website-relay` | `website-relay-deploy`, generated | `ui` | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
@@ -1054,11 +1090,12 @@ standard one, which `catalog.py` writes from the app's files
 | `mailsort` | `mailsort-deploy`, generated | `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
 | `recall` | `recall-deploy`, generated | `ui` | [`release-recall`](../.github/actions/release-recall/action.yml) |
 | `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
-| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
+| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
 | `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
 | `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `platform` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
 | `storage` | `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
 | `ui` | `ui-deploy`, generated | — | standard, generated |
+| `money` | `money-deploy`, generated | `storage`, `ui` | standard, generated |
 <!-- END service-catalog release-table -->
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway and the
 KV store each release independently; the KV store's release also needs the repository variable
@@ -1105,14 +1142,18 @@ Green CI does not prove a release works in production, so every Worker release c
 version at 100% is this commit's (`tools/deploy-probes/production.sh`), Access answers anonymous requests, the app's own
 probes pass and `control.py record` verifies the provider identities. When any of those, or a later deploy of the same
 release, fails, the recipe's last step puts the Workers back
-([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes
-the version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed
-first, back to those versions with `wrangler rollback` and reads each deployment until that version serves 100%. A
-Worker stays on its new version, and every Worker deployed before it with it, when the release applied a D1 migration
-to it (the old code may not read the new schema, so it is fixed forward), when it served no single version before (a
-first deploy or a split deployment) or when Cloudflare refuses the rollback (a Durable Object class change). The log
-gets only fixed codes, Worker names and version ids (`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`,
-`WORKER_ROLLBACK_SKIPPED <worker> reason=…`, `WORKER_ROLLBACK_FAILED <worker> reason=…`).
+([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes the
+version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed first,
+back to those versions with `wrangler rollback` and reads each deployment until that version serves 100%. A Worker stays
+on its new version, and every Worker deployed before it with it, when the release applied a D1 migration to it (the old
+code may not read the new schema, so it is fixed forward), when it served no single version before (a first deploy or a
+split deployment), when the version before was deployed with an owner's switch that allows more than its GitHub variable
+does now (`reason=owner_stop`) or when Cloudflare refuses the rollback (a Durable Object class change). A version
+carries the variables and secrets it was deployed with, so the switches are compared first: a failed release never ends
+a pause it brought. A Worker counts as still on its previous version (`already_previous`, a deploy that never went
+through) only when Cloudflare answers that after every wait. The log gets only fixed codes, Worker names and version ids
+(`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`, `WORKER_ROLLBACK_SKIPPED <worker> reason=…`,
+`WORKER_ROLLBACK_FAILED <worker> reason=…`).
 
 The release job stays failed and writes no receipt. The next record reads that run's release jobs (the run that
 releases names itself in `desired.json`'s `run`) and marks the unit `failed` with its count (`failures`): it is not
@@ -1121,6 +1162,10 @@ run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=…
 `actions_deploy_failed`, which the ops fix runs take up, and 发布 shows the unit 卡住. A newer desired commit (the fix
 merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,
 R2, KV) are never rolled back.
+
+The daily repair keeps to the same rule. A Worker kept on its new version has no receipt, so the repair selects the
+commit before it; when the database's newest applied migration is not in that source it changes nothing and stops with
+`D1_AHEAD_OF_SOURCE`, and the next release of the newer commit fixes it forward.
 
 A VPS release verifies on the VPS itself: the daemon marks it ready only once the running digests, build and health
 match. When its images do not come up (it stopped again while installing, applying or verifying them after

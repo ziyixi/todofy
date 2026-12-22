@@ -10,6 +10,7 @@ from private_input import BootstrapError
 
 DEFAULT_VARIABLES = {
     "DASHBOARD_CANARY_ENABLED": "false",
+    "MAILSORT_MODE": "off",
     "MAIL_HERO_FORCE_SEND_PAUSED": "true",
     "MAIL_HERO_MAINTENANCE_MODE": "false",
     "MAIL_HERO_NATIVE_BACKUP_ENABLED": "true",

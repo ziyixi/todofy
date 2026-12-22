@@ -24,12 +24,14 @@ COMMON_TEST_DEPS = [
     ":src__api__client",
     ":src__api__passkey-proof",
     ":src__api__queries",
+    ":src__components__AgreementDetails",
     ":src__components__AppCard",
     ":src__components__AppSections",
     ":src__components__AttentionActions",
     ":src__components__AttentionStrip",
     ":src__components__Canary",
     ":src__components__CanaryRun",
+    ":src__components__DetailRows",
     ":src__components__DriftPanel",
     ":src__components__EntryWindow",
     ":src__components__GuardControls",
@@ -43,12 +45,15 @@ COMMON_TEST_DEPS = [
     ":src__components__PlatformKeyPanel",
     ":src__components__Quotas",
     ":src__components__ReleaseCharts",
+    ":src__components__ScheduleDetails",
+    ":src__components__ScheduleFigure",
     ":src__components__UsageBoard",
     ":src__components__UsageDetail",
     ":src__components__UsageWindows",
     ":src__components__WebsiteSyncPanel",
     ":src__components__status",
     ":src__components__ui",
+    ":src__lib__agreements",
     ":src__lib__alert-guidance",
     ":src__lib__backup",
     ":src__lib__entry-chip",
@@ -61,9 +66,11 @@ COMMON_TEST_DEPS = [
     ":src__lib__registry",
     ":src__lib__release-history",
     ":src__lib__releases",
+    ":src__lib__schedules",
     ":src__lib__url",
     ":src__lib__usage",
     ":src__router",
+    ":src__views__AgreementsView",
     ":src__views__AppsView",
     ":src__views__BackupsView",
     ":src__views__CloudflareView",
@@ -71,6 +78,7 @@ COMMON_TEST_DEPS = [
     ":src__views__ItemsView",
     ":src__views__OverviewView",
     ":src__views__ReleasesView",
+    ":src__views__SchedulesView",
     "//dashboard/web:node_modules/@tanstack/react-query",
     "//dashboard/web:node_modules/@testing-library/jest-dom",
     "//dashboard/web:node_modules/@testing-library/react",
@@ -141,12 +149,14 @@ COMMON_TEST_DEPS_2 = [
     ":src__api__client",
     ":src__api__passkey-proof",
     ":src__api__queries",
+    ":src__components__AgreementDetails",
     ":src__components__AppCard",
     ":src__components__AppSections",
     ":src__components__AttentionActions",
     ":src__components__AttentionStrip",
     ":src__components__Canary",
     ":src__components__CanaryRun",
+    ":src__components__DetailRows",
     ":src__components__DriftPanel",
     ":src__components__EntryWindow",
     ":src__components__GuardControls",
@@ -160,12 +170,15 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__PlatformKeyPanel",
     ":src__components__Quotas",
     ":src__components__ReleaseCharts",
+    ":src__components__ScheduleDetails",
+    ":src__components__ScheduleFigure",
     ":src__components__UsageBoard",
     ":src__components__UsageDetail",
     ":src__components__UsageWindows",
     ":src__components__WebsiteSyncPanel",
     ":src__components__status",
     ":src__components__ui",
+    ":src__lib__agreements",
     ":src__lib__alert-guidance",
     ":src__lib__backup",
     ":src__lib__entry-chip",
@@ -178,9 +191,11 @@ COMMON_TEST_DEPS_2 = [
     ":src__lib__registry",
     ":src__lib__release-history",
     ":src__lib__releases",
+    ":src__lib__schedules",
     ":src__lib__url",
     ":src__lib__usage",
     ":src__router",
+    ":src__views__AgreementsView",
     ":src__views__AppsView",
     ":src__views__BackupsView",
     ":src__views__CloudflareView",
@@ -188,6 +203,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__views__ItemsView",
     ":src__views__OverviewView",
     ":src__views__ReleasesView",
+    ":src__views__SchedulesView",
     "//dashboard/web:node_modules/@ziyixi/ui-charts",
     "//dashboard/web:ui_charts_links",
     "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
@@ -238,6 +254,7 @@ copied_source_files(
         "api/passkey-proof.test.ts",
         "api/passkey-proof.ts",
         "api/queries.ts",
+        "components/AgreementDetails.tsx",
         "components/AppCard.test.tsx",
         "components/AppCard.tsx",
         "components/AppSections.test.tsx",
@@ -249,6 +266,7 @@ copied_source_files(
         "components/Canary.tsx",
         "components/CanaryRun.test.tsx",
         "components/CanaryRun.tsx",
+        "components/DetailRows.tsx",
         "components/DriftPanel.tsx",
         "components/EntryWindow.tsx",
         "components/GuardControls.tsx",
@@ -266,6 +284,8 @@ copied_source_files(
         "components/PlatformKeyPanel.tsx",
         "components/Quotas.tsx",
         "components/ReleaseCharts.tsx",
+        "components/ScheduleDetails.tsx",
+        "components/ScheduleFigure.tsx",
         "components/UsageBoard.tsx",
         "components/UsageDetail.tsx",
         "components/UsageWindows.test.tsx",
@@ -275,6 +295,7 @@ copied_source_files(
         "components/status.tsx",
         "components/ui.test.tsx",
         "components/ui.tsx",
+        "lib/agreements.ts",
         "lib/alert-guidance.ts",
         "lib/backup.ts",
         "lib/entry-chip.ts",
@@ -293,6 +314,7 @@ copied_source_files(
         "lib/release-history.test.ts",
         "lib/release-history.ts",
         "lib/releases.ts",
+        "lib/schedules.ts",
         "lib/url.ts",
         "lib/usage.test.ts",
         "lib/usage.ts",
@@ -302,6 +324,8 @@ copied_source_files(
         "router.ts",
         "styles/layout.test.ts",
         "styles/tokens.test.ts",
+        "views/AgreementsView.test.tsx",
+        "views/AgreementsView.tsx",
         "views/AppsView.test.tsx",
         "views/AppsView.tsx",
         "views/BackupsView.test.tsx",
@@ -316,6 +340,8 @@ copied_source_files(
         "views/OverviewView.tsx",
         "views/ReleasesView.test.tsx",
         "views/ReleasesView.tsx",
+        "views/SchedulesView.test.tsx",
+        "views/SchedulesView.tsx",
     ] + ["//dashboard/web/src/test:typecheck_project_srcs"],
 )
 
@@ -634,6 +660,7 @@ ts_source_library(
         ":src__api__client",
         ":src__api__queries",
         ":src__components__EntryWindow",
+        ":src__components__ScheduleFigure",
         ":src__components__status",
         ":src__components__ui",
         ":src__lib__backup",
@@ -1034,6 +1061,97 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__lib__schedules",
+    srcs = [":lib/schedules.ts"],
+    deps = ["//proto/assistant/records/v1:ts"],
+)
+
+ts_source_library(
+    name = "src__lib__agreements",
+    srcs = [":lib/agreements.ts"],
+    deps = [
+        ":src__lib__schedules",
+        "//proto/assistant/records/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__DetailRows",
+    srcs = [":components/DetailRows.tsx"],
+    deps = ["//dashboard/web:node_modules/react"],
+)
+
+ts_source_library(
+    name = "src__components__ScheduleDetails",
+    srcs = [":components/ScheduleDetails.tsx"],
+    deps = [
+        ":src__components__DetailRows",
+        ":src__lib__schedules",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/react",
+        "//proto/assistant/records/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__ScheduleFigure",
+    srcs = [":components/ScheduleFigure.tsx"],
+    deps = [
+        ":src__api__queries",
+        ":src__components__ScheduleDetails",
+        ":src__lib__schedules",
+        ":src__router",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/react",
+        "//proto/assistant/records/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__AgreementDetails",
+    srcs = [":components/AgreementDetails.tsx"],
+    deps = [
+        ":src__components__DetailRows",
+        ":src__lib__agreements",
+        ":src__lib__schedules",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/react",
+        "//proto/assistant/records/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__views__SchedulesView",
+    srcs = [":views/SchedulesView.tsx"],
+    deps = [
+        ":src__api__queries",
+        ":src__components__ScheduleDetails",
+        ":src__components__ScheduleFigure",
+        ":src__components__ui",
+        ":src__lib__schedules",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/@ziyixi/ui-kit",
+        "//dashboard/web:node_modules/react",
+        "//proto/assistant/records/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__views__AgreementsView",
+    srcs = [":views/AgreementsView.tsx"],
+    deps = [
+        ":src__api__queries",
+        ":src__components__AgreementDetails",
+        ":src__components__ui",
+        ":src__lib__agreements",
+        ":src__lib__schedules",
+        "//dashboard/web:node_modules/@ziyixi/ui-charts",
+        "//dashboard/web:node_modules/react",
+        "//proto/assistant/records/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__App",
     srcs = [":App.tsx"],
     deps = [
@@ -1046,6 +1164,7 @@ ts_source_library(
         ":src__lib__format",
         ":src__lib__registry",
         ":src__router",
+        ":src__views__AgreementsView",
         ":src__views__AppsView",
         ":src__views__BackupsView",
         ":src__views__CloudflareView",
@@ -1053,6 +1172,7 @@ ts_source_library(
         ":src__views__ItemsView",
         ":src__views__OverviewView",
         ":src__views__ReleasesView",
+        ":src__views__SchedulesView",
         "//dashboard/web:node_modules/@ziyixi/ui-shell",
         "//dashboard/web:node_modules/lucide-react",
         "//dashboard/web:node_modules/react",
@@ -1277,6 +1397,28 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":views/BackupsView.test.tsx"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__views__SchedulesView_test",
+    config = "//dashboard/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":views/SchedulesView.test.tsx"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__views__AgreementsView_test",
+    config = "//dashboard/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":views/AgreementsView.test.tsx"],
     deps = COMMON_TEST_DEPS,
 )
 
@@ -1645,6 +1787,7 @@ test_suite(
         ":src__router_test",
         ":src__styles__layout_test",
         ":src__styles__tokens_test",
+        ":src__views__AgreementsView_test",
         ":src__views__AppsView_test",
         ":src__views__BackupsView_test",
         ":src__views__CloudflareView_test",
@@ -1652,6 +1795,7 @@ test_suite(
         ":src__views__ItemsView_test",
         ":src__views__OverviewView_test",
         ":src__views__ReleasesView_test",
+        ":src__views__SchedulesView_test",
         "//dashboard/web/src/test:check",
     ],
 )
@@ -1686,6 +1830,7 @@ test_suite(
         ":src__router_test",
         ":src__styles__layout_test",
         ":src__styles__tokens_test",
+        ":src__views__AgreementsView_test",
         ":src__views__AppsView_test",
         ":src__views__BackupsView_test",
         ":src__views__CloudflareView_test",
@@ -1693,6 +1838,7 @@ test_suite(
         ":src__views__ItemsView_test",
         ":src__views__OverviewView_test",
         ":src__views__ReleasesView_test",
+        ":src__views__SchedulesView_test",
         "//dashboard/web/src/test:unit_tests",
     ],
 )

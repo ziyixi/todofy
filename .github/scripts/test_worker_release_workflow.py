@@ -590,6 +590,27 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertLess(recipe.index(record), recipe.index(rollback[0]))
         self.assertGreaterEqual(deployed, len(APPS) + 1)
 
+    def test_the_rollback_reads_every_switch_a_release_injects(self):
+        """A rollback never ends a stop the owner has set: it orders each switch's values (worker_rollback.SWITCHES)
+        and reads the owner's variable from the job's environment, as the deploy wrappers do."""
+        sys.path.insert(0, str(ROOT / "tools/cloud-release"))
+        try:
+            import worker_rollback
+        finally:
+            sys.path.remove(str(ROOT / "tools/cloud-release"))
+        workers = json.loads((ROOT / "dashboard/worker/src/drift-desired.json").read_text())["workers"]
+        injected = {
+            (worker["release"].upper().replace("-", "_"), binding["name"])
+            for worker in CATALOG.workers
+            if worker["release"] != "website"
+            for binding in workers[worker["script"]]["bindings"]
+            if binding.get("source") == "deploy" and binding["type"] == "plain_text"
+            if binding["name"] not in {"BUILD_SHA", "BUILD_TREE"}
+        }
+        self.assertEqual({name for _, name in injected}, set(worker_rollback.SWITCHES))
+        environment = self.release_data["jobs"]["release"]["env"]
+        self.assertLessEqual({prefix + "_" + name for prefix, name in injected}, set(environment))
+
     def test_check_only_forwards_to_preflight_and_guards_every_following_write(self):
         for app in APPS:
             with self.subTest(app=app):
@@ -699,6 +720,79 @@ with tempfile.TemporaryDirectory() as directory:
 """
         result = subprocess.run([sys.executable, "-c", program], cwd=ROOT, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class ApplicationFiles(unittest.TestCase):
+    """The workflows against the applications' own files, which test_bazel_ci.py's target does not stage."""
+
+    def setUp(self):
+        self.jobs = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
+
+    def test_the_private_checks_guarded_path_cases_exist(self):
+        workflow = (ROOT / ".github/workflows/private-check.yml").read_text()
+        [cases] = re.findall(r"--cases ([^\s)]+)", workflow)
+        self.assertTrue((ROOT / cases).is_file(), "the shared cases file is missing")
+
+    def test_service_binding_predecessors_still_release_first(self):
+        """Every Worker release unit's job, generated or hand-kept, waits for the units its Workers bind
+        (tools/service-catalog/ci_jobs.py): a callee's new entrypoint (Storage's BackupObjects allowlist, say) is live
+        before its caller releases, and Home releases after every app it binds."""
+        derived = ci_jobs.predecessors(CATALOG)
+        controlled = set(ci_jobs.controlled_units(CATALOG))
+        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
+        self.assertEqual(set(derived["ui"]), set())
+        self.assertEqual(set(derived["storage"]), {"ui"})
+        self.assertIn("storage", derived["todofy"])
+        self.assertIn("personal-mcp", derived["dashboard"])
+        for unit, predecessors in derived.items():
+            # A controlled unit (Deploy's) waits for the controlled units it binds; the ones CI releases finished
+            # before the CI run that Deploy follows turned green.
+            if unit in controlled:
+                job, predecessors = deploy[f"{unit}-deploy"], [other for other in predecessors if other in controlled]
+                self.assertNotIn(f"{unit}-deploy", self.jobs)
+            else:
+                job = self.jobs[f"{unit}-deploy"]
+                self.assertFalse(set(predecessors) & controlled, unit)
+            with self.subTest(unit=unit):
+                self.assertLessEqual({f"{other}-deploy" for other in predecessors}, set(job["needs"]))
+                self.assertIn("!cancelled()", job["if"])
+                # !cancelled() alone would release after a failed predecessor.
+                for other in predecessors:
+                    self.assertIn(f"needs.{other}-deploy.result == 'success'", job["if"])
+
+    def test_a_changed_shared_recipe_reaches_no_worker_before_its_preflights_pass(self):
+        """releases.py selects a changed shared recipe's canary, named by its BUILD tag, and lists its other users for a
+        check_only preflight. CI releases no Worker: the check is post-gate and main-only, and a failed one fails the
+        run, which Deploy (desired.py, successful runs only) never folds, so the canary and every other user wait for
+        all preflights without any job reading the check."""
+        canaries = sorted(
+            path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
+        )
+        self.assertEqual(canaries, ["newsletter-console"])
+        check = self.jobs["worker-recipe-check"]
+        self.assertEqual(check["needs"], ["changes", "gate"])
+        for clause in (
+            "!cancelled()",
+            "needs.changes.result == 'success'",
+            "needs.gate.result == 'success'",
+            "github.ref == 'refs/heads/main'",
+            "needs.changes.outputs.recipe_check == 'true'",
+        ):
+            self.assertIn(clause, check["if"])
+        self.assertIn(check["with"]["check_only"], (True, "true"))
+        self.assertNotIn("id-token", check["permissions"])
+        releases = [
+            name
+            for name, job in self.jobs.items()
+            if job.get("uses") == "./.github/workflows/worker-release.yml" and name != "worker-recipe-check"
+        ]
+        self.assertEqual(releases, [])
+        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
+        for name, job in [*self.jobs.items(), *deploy.items()]:
+            if name != "worker-recipe-check":
+                with self.subTest(job=name):
+                    self.assertNotIn("worker-recipe-check", str(job.get("needs", "")) + str(job.get("if", "")))
+        self.assertIn("&status=success", (ROOT / "tools/deploy-state/desired.py").read_text())
 
 
 if __name__ == "__main__":

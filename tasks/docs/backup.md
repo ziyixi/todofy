@@ -117,11 +117,12 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
   and the warnings `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last
   three days). Without the binding nothing is copied or reported. Its state is the jobs object's key `second_copy`,
   never in D1.
-- **New account.** Before its first copy the object checks the namespace once (the package's
+- **New account.** Before its first copy the object checks the namespace (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
   like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
   that copy back under the same keys (daily copies under `backups/` only), the manifest last, and points `latest.json` at it when the bucket has
-  none, so the restore below finds it. On an account that has its bucket the check is one listing and ends
+  none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
+  and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
   `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days (`manual/` copies stay); for an older copy, download its `backups/<job start>/` (or `manual/...`) into a bucket and restore as below.
 
 ## Recent mistake: Time Travel (within 7 days)

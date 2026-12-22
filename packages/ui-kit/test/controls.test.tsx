@@ -117,6 +117,9 @@ describe('choices', () => {
   it('wrap arrow, Home and End keys', () => {
     expect(moveIndex('ArrowRight', 2, 3)).toBe(0);
     expect(moveIndex('ArrowUp', 0, 3)).toBe(2);
+    // A list opened with the mouse has no item yet: forward starts at the first, back at the last.
+    expect(moveIndex('ArrowDown', -1, 3)).toBe(0);
+    expect(moveIndex('ArrowUp', -1, 3)).toBe(2);
     expect(moveIndex('Home', 2, 3)).toBe(0);
     expect(moveIndex('End', 0, 3)).toBe(2);
     expect(moveIndex('a', 0, 3)).toBeNull();

@@ -142,8 +142,8 @@ checkout and the pinned Bazel/Target Determinator binaries are required. Graph f
 baseline or a commit predating `MODULE.bazel` explicitly selects all current candidates.
 
 `private_test_summary.py` turns the private test steps' Bazel build event file into counts and
-`PRIVATE_TEST_<STATUS> <hash>` lines for the public log and job summary; its `--map` mode maps hashes back to labels
-locally only ([CI/CD](../../../docs/ci-cd.md#private-checks)).
+`PRIVATE_TEST_<STATUS> <hash>` lines for the public log and job summary, and lists each test that used 90% of its
+Bazel timeout (`PRIVATE_TEST_NEAR_TIMEOUT`); its `--map --salt-file` mode maps hashes back to labels locally only ([CI/CD](../../../docs/ci-cd.md#private-checks)).
 
 `private_target_index.py` hands the private test shards positions in the private test list instead of names: `encode`
 indexes the planner's selection against `bazel query 'tests(@private//:check)'` (the list's order and digest keyed
@@ -152,13 +152,23 @@ prints only a fixed code when it fails.
 
 `branch_slots.py checks artifacts` (in Changes), `private private_order` (in Prepare private verification) and `drill`
 (in the clean VPS drill) decide whether a branch run's heavy jobs share runners, so main's jobs do not wait behind them:
-see [Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts the newest 100 runs that are queued or in
-progress with one read and writes `<use>_slots`, a JSON list of concurrency groups by job index, or an empty value.
+see [Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts, among the newest 100 runs
+and with one read, those queued or in progress and the branch runs whose jobs all wait for a slot, and writes
+`<use>_slots`, a JSON list of concurrency groups by job index, or an empty value.
+
+`settings_lane.py` decides in Changes and in the private preparation whether a branch push changes only settings, which
+run only their own `:settings_check` targets ([Settings](../../../docs/ci-cd.md#settings)); `LANES` lists each directory
+and its target.
 
 `private_order.py` serves the Private order run, which checks a pin with the merge base's public files
 ([CI/CD](../../../docs/ci-cd.md#public-half-first)): `required` decides in CI's private preparation whether a branch
 needs it, and `tree` checks out, in each of the run's jobs, a local commit holding the base's tree with the branch's
 gitlink; either prints one line, or a fixed code when it fails.
+
+`public_names.py` holds rule PUBLIC-NAMES: `branch` judges a branch's name and its pull requests' titles against the
+private words of the private checkout (the plan job of Private Bazel runs it on branch pushes; run it with `--show`
+before your first push), and `main --since <revision>` the titles that landed on `main`
+([CI/CD](../../../docs/ci-cd.md#private-checks)).
 
 `private_failure_logs.py seal` turns the output a failing private check step kept in a runner directory (or a passing
 test step: the failed attempts of a test that passed only on a retry) into one
@@ -329,7 +339,7 @@ archive that did not change lends only its name. `:private_handoff_test` covers 
 [CI health](../../../docs/ci-health.md) run: for each private PR merged in the window (default seven days), was there
 a branch push run created before the merge that pinned the merged head (or an earlier commit of the PR that differs
 from it only in handoff notes) and was green apart from the pin job, judged by the jobs that had finished by the merge time (only jobs that started before `CI gate` count). It prints one
-`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
+`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|NO_CHECKS|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
 GitHub only, and never checks merges from before the rule reached main; `:private_merge_audit_test` covers it.
 
 ## Metrics

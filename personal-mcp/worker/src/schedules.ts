@@ -53,6 +53,10 @@ export const SYNC_MS = 7 * DAY_MS;
 const RUNS_A_DAY = 24;
 const RULE_DEFAULTS = { make_up: 'rerun', grace_minutes: 30, valid_minutes: 12 * 60, evidence: 'checkin' } as const;
 
+/** A registered task with who runs it, for the assistant's own reads. */
+export type RegisteredTask = records.ReadSchedulesResponse['tasks'][number] &
+  Pick<TaskRow, 'channel' | 'assistant' | 'evidence'>;
+
 /** A task as the assistant's own list has it, with the registry's rule where the caller sets one. */
 export interface ListedTask {
   readonly trigger_id: string;
@@ -326,14 +330,20 @@ export class ScheduleStore {
     });
   }
 
+  /** The registered tasks as `view` has them, each with its channel, its evidence and the assistant that runs it. */
+  registered(now: number): RegisteredTask[] {
+    const views = new Map(this.view(now).tasks.map((task) => [task.task, task]));
+    return this.tasks().flatMap(({ task, channel, assistant, evidence }) => {
+      const view = views.get(task);
+      return view === undefined ? [] : [{ ...view, channel, assistant, evidence }];
+    });
+  }
+
   /** The registry in short, for the assistant: each task's rule, who runs it, its next time and its last three runs. */
   summary(now: number): Record<string, unknown> {
-    const { tasks, ...view } = this.view(now);
-    const rows = new Map(this.tasks().map(({ task, assistant, evidence }) => [task, { assistant, evidence }]));
-    return {
-      ...view,
-      tasks: tasks.map((task) => ({ ...task, ...rows.get(task.task), runs: task.runs.slice(-3) })),
-    };
+    const { generated_at, last_sync_at } = this.view(now);
+    const tasks = this.registered(now).map((task) => ({ ...task, runs: task.runs.slice(-3) }));
+    return { generated_at, last_sync_at, tasks };
   }
 
   private tasks(): TaskRow[] {
@@ -507,10 +517,9 @@ export class ScheduleStore {
 
   private lastDone(task: string): number | null {
     const last = this.storage.sql
-      .exec<{ at: number | null }>(
-        "SELECT MAX(finished_at) AS at FROM scheduled_runs WHERE task=? AND outcome='done'",
-        task,
-      )
+      .exec<{
+        at: number | null;
+      }>("SELECT MAX(finished_at) AS at FROM scheduled_runs WHERE task=? AND outcome='done'", task)
       .toArray()[0];
     return last?.at ?? null;
   }

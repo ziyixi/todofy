@@ -30,11 +30,13 @@ import type {
   SwitchState,
   UnitRelease,
 } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
+import { privateOverdueSince } from './github-actions.ts';
 import type { PrivateReleaseUnit, PrivateWorkflowDef } from './private-catalog.ts';
 import {
   LEDGER_STALE_MS,
   LEDGER_UNAVAILABLE_AFTER_FAILURES,
   nextFile,
+  privateObservedAt,
   type Conclusion,
   type LedgerCi,
   type LedgerDesired,
@@ -255,14 +257,18 @@ function privateWorkflowRow(
   workflow: string,
   overdueHours: number,
   observed: LedgerPrivateWorkflow | undefined,
+  observedAt: number | null,
   now: number,
 ): PrivateWorkflowStatus {
   const conclusion = observed?.conclusion ?? null;
   const finishedAt = observed?.at ?? null;
+  const check = { overdue_hours: overdueHours, finished_at: finishedAt, observed_at: observedAt };
   let state: PrivateWorkflowStatus['state'];
   if (observed?.disabled === true) state = 'disabled';
   else if (conclusion !== null && FAILED_JOB.has(conclusion)) state = 'failed';
-  else if (overdueHours > 0 && finishedAt !== null && now - finishedAt > overdueHours * HOUR_MS) state = 'overdue';
+  else if (privateOverdueSince(check) !== null) state = 'overdue';
+  // A run was due since the receipt was written: nothing says yet whether it ran.
+  else if (overdueHours > 0 && finishedAt !== null && now - finishedAt > overdueHours * HOUR_MS) state = 'unknown';
   else if (observed === undefined || conclusion === null) state = 'unknown';
   else state = 'ok';
   return {
@@ -281,13 +287,15 @@ export function privateWorkflowStatuses(
   defs: readonly PrivateWorkflowDef[],
 ): PrivateWorkflowStatus[] {
   const observed = doc.units?.private?.private_workflows ?? {};
+  const observedAt = privateObservedAt(doc.units?.private);
   const defById = new Map(defs.map((item) => [item.id, item]));
   const ids = new Set<string>([...defById.keys(), ...Object.keys(observed)]);
   if (ids.size === 0) return [];
   return [...ids]
     .map((id) => {
       const def = defById.get(id);
-      return privateWorkflowRow(def?.name ?? `private-${id.slice(0, 8)}`, def?.overdue_hours ?? 0, observed[id], now);
+      const name = def?.name ?? `private-${id.slice(0, 8)}`;
+      return privateWorkflowRow(name, def?.overdue_hours ?? 0, observed[id], observedAt, now);
     })
     .sort((a, b) => WORKFLOW_ORDER[a.state] - WORKFLOW_ORDER[b.state] || (a.workflow < b.workflow ? -1 : 1));
 }

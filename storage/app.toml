@@ -1,5 +1,6 @@
 version = 1
 id = "storage"
+domain = "platform"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
 operations_test = "storage/worker/test/ops.test.ts"
@@ -78,6 +79,20 @@ cost = { source_requests = 0, model_microusd = 0 }
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "Storage 文件目录"
+kind = "table"
+where = "do:StorageState"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Storage 备份"
+kind = "files"
+where = "r2:STORAGE_BACKUPS"
+loss = "rebuildable"
+max_gb = 1.5
+
 [platform.backup]
 binding = "STORAGE_BACKUPS"
 
@@ -89,7 +104,6 @@ note = "副本存回自己护不住自己，只留 R2"
 by = "self"
 
 [platform.switcher]
-group = "ops"
 order = 4
 
 [[platform.held_credentials]]

@@ -151,3 +151,51 @@ it("reads another window's timer while visible without reloading task lists, the
   });
   expect(load).toHaveBeenCalledTimes(2);
 });
+
+/** A pomodoro with 15 seconds left when it loads, and a Finish that `finish` answers. */
+async function runningPomodoro(readTimer: () => Promise<unknown>, finish: () => Promise<unknown>) {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-10-17T12:00:00Z'));
+  const loaded = data();
+  loaded.focus.timer = {
+    taskId: 'step',
+    day: '2026-10-17',
+    area: 'work',
+    status: 'running',
+    mode: 'pomodoro',
+    targetSeconds: 150,
+    elapsedSeconds: 0,
+    startedAt: '2026-10-17T12:00:00Z',
+    etag: 'running',
+  };
+  const timer = vi.fn(finish);
+  const actions = { load: vi.fn().mockResolvedValue(loaded), readTimer, timer } as unknown as PlusActions;
+  render(<App {...props(actions)} />);
+  await act(async () => {});
+  return { timer, state: { timerEtag: 'running', timer: loaded.focus.timer } };
+}
+const wait = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
+
+it('finishes a pomodoro although one read of the timer failed on the way, and drops that error at the next read', async () => {
+  const readTimer = vi.fn<() => Promise<unknown>>().mockRejectedValue(new TypeError('Synthetic lost connection'));
+  const { timer, state } = await runningPomodoro(readTimer, () => Promise.resolve({ timerEtag: 'finished' }));
+  await wait(60_000);
+  expect(readTimer).toHaveBeenCalledOnce();
+  const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent);
+  expect(alerts().join()).toContain('Synthetic lost connection');
+  readTimer.mockResolvedValue(state);
+  await wait(60_000);
+  expect(alerts()).toEqual([]);
+  readTimer.mockRejectedValue(new TypeError('Synthetic lost connection'));
+  await wait(32_000);
+  expect(timer).toHaveBeenCalledExactlyOnceWith('finish', 'step', expect.anything());
+});
+
+it('does not send a refused Finish over and over', async () => {
+  const { timer } = await runningPomodoro(
+    () => Promise.reject(new TypeError('Synthetic lost connection')),
+    () => Promise.reject(new Error('Synthetic refusal')),
+  );
+  await wait(200_000);
+  expect(timer).toHaveBeenCalledOnce();
+});

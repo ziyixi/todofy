@@ -16,6 +16,7 @@ import ci_jobs
 
 DEMO = """version = 1
 id = "demo"
+domain = "work"
 target = "cloudflare"
 [[workers]]
 config = "demo/wrangler.toml"
@@ -355,10 +356,10 @@ class CatalogTests(unittest.TestCase):
         page = {"id": "demo", "group": "apps", "url": "https://demo.example/"}
         services = {"id": "demo-ops", "group": "services", "url": "https://demo.example/"}
         hidden = {"id": "demo-ui", "group": "hidden", "url": "https://demo-ui.example/"}
-        place = block({"group": "research", "order": 2})
+        place = block({"group": "research", "order": 2})  # an older private app.toml: `group` is not read
         self.assertEqual(
             catalog.private_switcher_places(place, [services, page]),
-            [{"entry": "demo", "group": "research", "order": 2}],
+            [{"entry": "demo", "order": 2}],
         )
         self.assertEqual(
             catalog.private_switcher_places(place, [services, hidden])[0]["entry"],
@@ -367,7 +368,7 @@ class CatalogTests(unittest.TestCase):
         # A service without an apps or hidden entry: its one entry with a URL is its page.
         self.assertEqual(
             catalog.private_switcher_places(place, [services, {"id": "demo-jobs", "group": "services", "url": None}]),
-            [{"entry": "demo-ops", "group": "research", "order": 2}],
+            [{"entry": "demo-ops", "order": 2}],
         )
         # No declaration or an opt-out: no place. No entry with a URL, or two pages: refused, unnamed.
         self.assertEqual(catalog.private_switcher_places(None, [page]), [])
@@ -560,6 +561,9 @@ class CatalogTests(unittest.TestCase):
         for old, new in [
             ("version = 1", "version = true"),
             ('id = "demo"', 'id = "other"'),
+            ('domain = "work"\n', ""),
+            ('domain = "work"', 'domain = "tools"'),
+            ('domain = "work"', 'domain = ["work"]'),
             ('target = "cloudflare"', 'target = ["cloudflare"]'),
             ("position = 1", "position = true"),
             ("access = false", "access = 1"),
@@ -911,6 +915,7 @@ class CatalogTests(unittest.TestCase):
         (root / "newsletter").mkdir()
         manifest = """version = 1
 id = "newsletter"
+domain = "info"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-newsletter"
 [[entries]]
@@ -1000,6 +1005,7 @@ guard = false
         (root / "platform").mkdir()
         manifest = """version = 1
 id = "platform"
+domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-platform"
 [[entries]]
@@ -1027,6 +1033,7 @@ note = "合成：由服务器监控上报"
 
     NEWSLETTER = """version = 1
 id = "newsletter"
+domain = "info"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-newsletter"
 {test}[[entries]]
@@ -1465,7 +1472,7 @@ class CiJobsTests(unittest.TestCase):
         job = ci_jobs.deploy_job(catalog.load_catalog(), "tasks", ["storage"], name="tasks deploy")
         self.assertIn("needs: [record, storage-deploy]", job)
         self.assertIn(
-            "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')", job
+            "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')", job
         )
         self.assertIn("needs.record.outputs.tasks_deploy == 'true' }}", job)
         self.assertNotIn("worker-recipe-check", job)

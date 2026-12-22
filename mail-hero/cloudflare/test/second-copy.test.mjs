@@ -32,6 +32,7 @@ import {
   SECOND_COPY_STALE_MS,
   secondCopyFacts,
   sharedObjects,
+  SNAPSHOT_PAGES,
 } from '../src/native/second-copy.ts';
 
 const PREFIX = 'snapshots-v2/2026-11-28/00000000-0000-4000-8000-000000000001/';
@@ -555,6 +556,53 @@ test('a manifest holds at most what Storage takes, and the rest follows within t
       .sort()
       .slice(0, entries.length)
       .map((key) => namespace.metadata(key)),
+  );
+});
+
+test('snapshots of more files than one step lists are still retired, every one of them', async () => {
+  const days = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const extra = days.flatMap((day) =>
+    Array.from({ length: 600 }, (_, n) => snapshotPrefix(day) + `database/receipts/${String(n * 100)}.json`),
+  );
+  const { env, kv, namespace } = await copies(days, { extra });
+  assert.ok(namespace.objects.size > SNAPSHOT_PAGES * 100);
+  namespace.proven = snapshotPrefix(1);
+  // The first step lists all it may and keeps only one file of each snapshot for the next one.
+  await runRetention(env, kv, NOW);
+  assert.equal(namespace.calls.list, SNAPSHOT_PAGES);
+  const { listing, next_at } = kv.get(RETENTION_KEY);
+  assert.equal(next_at, 0, 'due again at once');
+  assert.ok(listing.found.length <= days.length);
+  let now = NOW;
+  for (; namespace.retired.length < 10; now += RETENTION_RETRY_MS) {
+    const { last } = await runDue(env, kv, now);
+    if (last.code === 'nothing') break;
+    assert.equal(last.code, 'retired');
+    for (const entry of namespace.cleanup(last.manifest_id).entries) namespace.objects.delete(entry.key);
+  }
+  const left = new Set([...namespace.objects.keys()].map((key) => key.slice(0, snapshotPrefix(1).length)));
+  assert.ok(!left.has(snapshotPrefix(2)));
+  for (const day of days.filter((day) => day !== 2)) assert.ok(left.has(snapshotPrefix(day)), String(day));
+  assert.equal(
+    [...namespace.objects.keys()].filter((key) => key.startsWith(snapshotPrefix(1))).length,
+    603,
+    'the proven snapshot stays whole',
+  );
+});
+
+test('a copy that completes while the snapshots are listed starts the listing over', async () => {
+  const extra = Array.from({ length: 4100 }, (_, n) => snapshotPrefix(5) + `database/receipts/${String(n * 100)}.json`);
+  const { env, kv, namespace } = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9], { extra });
+  await runRetention(env, kv, NOW);
+  assert.equal(kv.get(RETENTION_KEY).listing.copied, snapshotPrefix(9));
+  const next = await copies([3, 4, 5, 6, 7, 8, 9, 10], { namespace });
+  for (const [key, bytes] of next.bucket.objects) env.BACKUP_STORE.objects.set(key, bytes);
+  kv.put(NEWEST_KEY, next.kv.get(NEWEST_KEY));
+  kv.put(COPY_KEY, next.kv.get(COPY_KEY));
+  assert.equal((await runDue(env, kv)).last.code, 'retired');
+  assert.deepEqual(
+    namespace.cleanup(retentionId(NOW)).roots.map((root) => root.key),
+    [10, 9, 8, 7, 6, 5, 4].map((day) => snapshotPrefix(day) + 'manifest.json'),
   );
 });
 

@@ -72,11 +72,16 @@ export abstract class HomeOverview extends HomeViews {
     });
   }
 
-  /** The ledger as an open page needs it; pages that ask at the same time share one read. */
+  /**
+   * The ledger as an open page needs it; pages that ask at the same time share one read. Refused while a restore is
+   * unfinished, one that started during the read too: its writes would take a restored row's place.
+   */
   private freshLedger(now: number): Promise<LedgerDoc> {
     const read = async () => {
+      this.refuseWhileRestoring();
       const raw = this.doc<unknown>('release_ledger');
       const result = await pollLedger(this.env, storedLedger(raw), now, undefined, VIEW_BUDGET);
+      this.refuseWhileRestoring();
       this.keepLedger(raw, result, now);
       return result.doc;
     };
@@ -96,8 +101,10 @@ export abstract class HomeOverview extends HomeViews {
     return JSON.stringify(releaseHistoryView(days, this.releaseUnits, now));
   }
 
-  /** GetSystemOverview's JSON (system-overview.ts): from what the ticks stored; it calls nothing. */
+  /** GetSystemOverview's JSON (system-overview.ts): from what the ticks stored; it calls nothing. Refused while a restore
+   * is unfinished, which fills those documents. */
   systemOverview(at: number | null = null): string {
+    this.refuseWhileRestoring();
     const now = at ?? Date.now();
     const input = this.evalInput(now);
     const watched = this.registry.entries.filter((entry) => {

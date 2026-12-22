@@ -133,6 +133,11 @@ class AuditTests(unittest.TestCase):
         no_gate_yet = pin_jobs(**{"CI gate": gate, "Website deploy": None})
         self.assertEqual(one({1: no_gate_yet}), (0, "OK", "1"))
 
+    def test_a_run_in_which_no_private_check_passed_is_flagged(self):
+        self.assertEqual(one({1: []}), (1, "NO_CHECKS", "1"))
+        unchecked = pin_jobs(**{"Private Bazel / Plan and check private targets": None})
+        self.assertEqual(one({1: unchecked}), (1, "NO_CHECKS", "1"))
+
     def test_red_checks_name_the_order_run_apart(self):
         order = job("Private order / Plan and check private targets", "failure")
         self.assertEqual(one({1: pin_jobs(**{order["name"]: order})}), (1, "ORDER_RED", "1"))
