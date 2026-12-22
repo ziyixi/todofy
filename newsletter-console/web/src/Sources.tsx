@@ -31,8 +31,8 @@ import { Mark } from './Mark.tsx';
 
 /*
  * 来源 shows where each run's inputs come from: the content configuration, the researcher's feeds, the discovery
- * directions, the optional personal input and the history. The backup is an output of the record, never an input,
- * so it has no place on this page.
+ * directions, the optional personal input and the history. The archive is an output of the record, never an
+ * input, so it has no place on this page.
  */
 
 /**

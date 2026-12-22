@@ -33,10 +33,11 @@ export type Route =
   | { readonly page: 'run'; readonly id: string }
   | { readonly page: 'sources' }
   | { readonly page: 'models'; readonly days: UsageRange }
-  | { readonly page: 'backup' };
+  | { readonly page: 'backup'; readonly day?: string };
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MONTH = /^\d{4}-\d{2}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const FILTERS: readonly IssueFilter[] = ['all', 'delivered', 'unsent', 'test'];
 const VIEWS: readonly ReaderView[] = ['read', 'mail', 'text'];
 const RANGES: readonly UsageRange[] = [7, 30, 90];
@@ -46,6 +47,11 @@ function oneOf<T>(allowed: readonly T[], value: unknown): T {
   return allowed.find((item) => String(item) === value) ?? allowed[0]!;
 }
 
+const monthOf = (params: URLSearchParams): string => {
+  const month = params.get('month') ?? '';
+  return MONTH.test(month) ? month : '';
+};
+
 /** The window in the hash (`day-2026-10-28`, `feeds`), or nothing when it names none. */
 function openedOf(value: string | null): Opened | undefined {
   const [, name, id = ''] = /^([a-z]+)(?:-([a-z0-9_-]{1,64}))?$/.exec(value ?? '') ?? [];
@@ -53,30 +59,32 @@ function openedOf(value: string | null): Opened | undefined {
   return kind === undefined ? undefined : { kind, id };
 }
 
+/** Each page by the first part of its hash, from its second part (an ID, else empty) and its query. */
+const PAGES: Readonly<Record<string, (id: string, params: URLSearchParams) => Route>> = {
+  runs: (id, params) => (id ? { page: 'run', id } : { page: 'runs', month: monthOf(params) }),
+  issues: (id, params) =>
+    id
+      ? { page: 'issue', id, view: oneOf(VIEWS, params.get('view')) }
+      : { page: 'issues', month: monthOf(params), filter: oneOf(FILTERS, params.get('show')) },
+  sources: () => ({ page: 'sources' }),
+  models: (_, params) => ({ page: 'models', days: oneOf(RANGES, params.get('days')) }),
+  backup: (_, params) => {
+    const day = params.get('open') ?? '';
+    return DAY.test(day) ? { page: 'backup', day } : { page: 'backup' };
+  },
+};
+
+function overviewOf(params: URLSearchParams): Route {
+  const open = openedOf(params.get('open'));
+  return open === undefined ? { page: 'overview' } : { page: 'overview', open };
+}
+
 export function routeOf(hash: string): Route {
   const [path = '', query = ''] = hash.replace(/^#\/?/, '').split('?', 2);
-  const parts = path.split('/').filter(Boolean);
+  const [name = '', id = '', ...rest] = path.split('/').filter(Boolean);
   const params = new URLSearchParams(query);
-  const month = params.get('month') ?? '';
-  switch (parts[0]) {
-    case 'runs':
-      if (parts.length === 2 && ID.test(parts[1] ?? '')) return { page: 'run', id: parts[1] ?? '' };
-      return { page: 'runs', month: MONTH.test(month) ? month : '' };
-    case 'issues':
-      if (parts.length === 2 && ID.test(parts[1] ?? ''))
-        return { page: 'issue', id: parts[1] ?? '', view: oneOf(VIEWS, params.get('view')) };
-      return { page: 'issues', month: MONTH.test(month) ? month : '', filter: oneOf(FILTERS, params.get('show')) };
-    case 'sources':
-      return { page: 'sources' };
-    case 'models':
-      return { page: 'models', days: oneOf(RANGES, params.get('days')) };
-    case 'backup':
-      return { page: 'backup' };
-    default: {
-      const open = openedOf(params.get('open'));
-      return open === undefined ? { page: 'overview' } : { page: 'overview', open };
-    }
-  }
+  const page = Object.hasOwn(PAGES, name) ? PAGES[name] : undefined;
+  return page === undefined ? overviewOf(params) : page(rest.length === 0 && ID.test(id) ? id : '', params);
 }
 
 const query = (entries: Record<string, string>): string => {
@@ -96,25 +104,33 @@ export const modelsHref = (days: UsageRange): string => `#/models${query({ days:
 export const todayHref = (open?: Opened): string =>
   `#/${query({ open: open === undefined ? '' : open.id === '' ? open.kind : `${open.kind}-${open.id}` })}`;
 
+/** The archive, with the window of one day's issues over it. */
+export const backupHref = (day = ''): string => `#/backup${query({ open: day })}`;
+
+/** Whether a page has a window over it. */
+const hasWindow = (route: Route): boolean =>
+  (route.page === 'overview' && route.open !== undefined) || (route.page === 'backup' && route.day !== undefined);
+
 /**
- * Opens a window over the first screen, changes the one that is open, or closes it. Opening adds a step to the
- * browser's history, so Back closes the window; the others replace that step.
+ * Opens a window over the page, changes the one that is open, or closes it. Opening adds a step to the browser's
+ * history, so Back closes the window; the others replace that step.
  */
-export function openToday(open?: Opened): void {
-  const route = routeOf(window.location.hash);
-  if (route.page === 'overview' && route.open !== undefined) window.location.replace(todayHref(open));
-  else window.location.hash = todayHref(open);
+function openWindow(href: string): void {
+  if (hasWindow(routeOf(window.location.hash))) window.location.replace(href);
+  else window.location.hash = href;
 }
+export const openToday = (open?: Opened): void => openWindow(todayHref(open));
+export const openBackup = (day?: string): void => openWindow(backupHref(day));
 
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => routeOf(window.location.hash));
   useEffect(() => {
-    let { page } = routeOf(window.location.hash);
+    let shown = routeOf(window.location.hash);
     const update = () => {
       const next = routeOf(window.location.hash);
-      // A window opening or closing over the first screen leaves the page where it stood.
-      if (page !== 'overview' || next.page !== 'overview') window.scrollTo({ top: 0 });
-      page = next.page;
+      // A window opening or closing over a page leaves the page where it stood.
+      if (shown.page !== next.page || !(hasWindow(shown) || hasWindow(next))) window.scrollTo({ top: 0 });
+      shown = next;
       setRoute(next);
     };
     window.addEventListener('hashchange', update);

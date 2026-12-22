@@ -79,7 +79,7 @@ serviceTest('passes every answer of Newsletter on unchanged, with the verified l
     ['edition', rest.getEdition, () => client.getEdition({ name: EDITION })],
     ['edition-rendering', rest.getEditionRendering, () => client.getEditionRendering({ name: `${EDITION}/rendering` })],
     ['source-catalog', rest.getSourceCatalog, () => client.getSourceCatalog({ name: 'sourceCatalog' })],
-    ['backup-status', rest.getBackupStatus, () => client.getBackupStatus({ name: 'backupStatus' })],
+    ['archive-status', rest.getArchiveStatus, () => client.getArchiveStatus({ name: 'archiveStatus' })],
   ] as const) {
     answer = golden(fixture);
     expect(JSON.stringify(toWire(method.output, (await ask()) as never)), fixture).toBe(answer);

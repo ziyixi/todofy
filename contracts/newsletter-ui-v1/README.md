@@ -2,7 +2,7 @@
 
 `newsletter.ui.v1` is Newsletter's owner read API: everything the Newsletter console shows (issues with their full
 content, runs and their failures, model calls, sources and the content configuration, deliveries, and the state of
-the Notion backup). Source: [`proto/newsletter/ui/v1/`](../../proto/newsletter/ui/v1/newsletter_ui_service.proto);
+the archive in the owner's notes). Source: [`proto/newsletter/ui/v1/`](../../proto/newsletter/ui/v1/newsletter_ui_service.proto);
 the generated Python and TypeScript types are the contract on every side, with no hand-written DTOs. Newsletter owns
 it. It is read-only: no method writes, runs, sends, retries or syncs anything.
 
@@ -11,7 +11,7 @@ Status: Newsletter answers every method on its console listener
 console Worker ([`newsletter-console/`](../../newsletter-console/README.md), on `news.<zone>`) routes it behind the
 owner's Access login and forwards every read to that listener; its UI shows the overview, the issues (each readable
 as rendered from its body, as the frozen email and as plain text), the runs, the sources, the model usage and the
-backup. Bazel dependencies connect the IDL to both the paired VPS release and the console.
+archive. Bazel dependencies connect the IDL to both the paired VPS release and the console.
 
 | Side | What it does |
 | --- | --- |
@@ -21,10 +21,10 @@ backup. Bazel dependencies connect the IDL to both the paired VPS release and th
 
 ## The record
 
-Newsletter's SQLite database is authoritative for every answer. Notion is an asynchronous backup of it: the backup is
-written after the fact from Newsletter's replication journal and is never a source or a step of the daily pipeline.
-Newsletter reads a Notion page only to check it against the record and copies nothing back, so an edit made in Notion
-does not return. The backup's state in these answers is the journal's; answering never calls Notion. The console takes
+Newsletter's SQLite database is authoritative for every answer. The documents in the owner's notes are an archive of it:
+its consumer (`newsletter/src/newsletter/notes_archive.py`) sends each issue and material after the fact, and nothing is
+read back, so an edit made in the notes does not return. The archive's state in these answers is what the consumer
+recorded when a copy was acknowledged or failed; answering never calls the notes application. The console takes
 no lock of the engine and registers no deployment activity, so its reads stay available while a release has frozen the
 engine's work.
 
@@ -93,7 +93,9 @@ that login expires.
 | `SummarizeModelUsage` | 7, 30 or 90 issue dates, ending with the newest that has a run |
 | `SourceCatalog.config_history` | 10 revisions |
 | `FeedSource.recent` | The latest 7 scheduled runs |
-| `BackupStatus.exceptions` | 50, oldest first |
+| `ArchiveStatus.issues` | 800, newest first |
+| `ArchiveStatus.material_days` | The last 60 days with materials |
+| `ArchiveStatus.failed_materials` | 50, oldest first |
 | An answer through the Worker | 2 MiB |
 
 ## Rules that keep the console consistent
@@ -108,12 +110,13 @@ that login expires.
   `MODEL_ERROR`; `no_findings` is `NO_FINDINGS`; the run's `no_publishable_content` is `NOTHING_PUBLISHABLE` and
   `workflow_storage` is `STORAGE`. A timed-out attempt may run past its budget by up to about 30 seconds while its
   model conversation closes.
-- **Notion copy** (`Replica.State`). `CONFLICT` > `UNKNOWN` > `RETRYING` > `OUTDATED` (the edition changed after its
-  last import) > `SYNCING` > `SYNCED`; `DISABLED` when the backup is off, `NOT_STARTED` when the journal has no
-  entry yet.
+- **Archived copy** (`ArchiveCopy.State`). `WAITING` until the consumer has sent it; `RETRYING` when the last attempt
+  failed, whatever was stored before; `REMOVED` when the owner deleted the document, which is not made again;
+  `OUTDATED` when the record's fingerprint, the consumer's own, is no longer the one the copy was made from; else
+  `STORED`. An archive that is off gives an edition no `archive` at all.
 - **Edition kind.** From Newsletter's own records, the first rule that applies: a fixture is 测试, an edition sent as a
-  correction is 修订, an edition of any run but its issue date's scheduled run is 测试, and the rest are 日常. The Notion
-  backup's type column copies these rules (it also files the editions from before the backup began as 测试), so the two
+  correction is 修订, an edition of any run but its issue date's scheduled run is 测试, and the rest are 日常. The archived
+  document's type follows the same rules (it also files the editions from before the journal began as 测试), so the two
   agree for every edition created after it began.
 - **Model usage.** `Overview.week_usage` is `SummarizeModelUsage`'s `totals` for 7 issue dates: both count the
   consecutive calendar dates ending with the newest issue date that has a run. An edition's `usage` is the summary
@@ -130,8 +133,7 @@ that login expires.
 - **Never shown as live state.** The legacy packet projection, a run body's per-direction states and an edition
   body's queue fields, which the daily workflow no longer updates.
 - **Not recorded is not zero.** Model calls recorded before this API lack their purpose, times, Router requests,
-  reported models, cost and failure; feed runs before it lack per-source counts; backup pages last written before
-  it lack a progress time; runs before the funnel was kept lack `DirectionFunnel.opened_count`, `dropped_count` and `thread_count`
+  reported models, cost and failure; feed runs before it lack per-source counts; runs before the funnel was kept lack `DirectionFunnel.opened_count`, `dropped_count` and `thread_count`
   (and runs whose feeds gave every direction every lead, `seed_count`). Those fields are absent, and a client says 上线前未记录 instead of showing zero.
 - **The funnel and the reference.** A direction's counts follow the run's own candidate IDs from its feeds artifact
   through discovery, the pool, the selected tasks and the publication's coverage; a task or story counts for every
@@ -148,7 +150,7 @@ Model output, feed metadata, references and the email's HTML are third-party or 
 as text, links only `http` and `https` URLs (outside any frame, `noopener noreferrer`), never fetches them, and
 shows the email's HTML only in an isolated frame with no scripts and no network. `Edition.personal_digest` and
 `EditionRendering` hold the owner's private Todofy items: only the owner sees them (the console labels the section
-仅你可见), and whether the Notion backup copies them stays Newsletter's own setting (`backup_included`). Model calls
+仅你可见), and whether the archive takes them stays Newsletter's own setting (`archive_included`). Model calls
 name the Router's requests (`requests/<id>`) and conversations, never their content. No side logs content or the
 assertion: logs carry request IDs, method names, status classes and durations, or an error's class and reference.
 

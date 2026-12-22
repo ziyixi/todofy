@@ -505,6 +505,9 @@ message ReferenceEvent {
 message Dependency {
   // The interface.
   enum Kind {
+    reserved 5;
+    reserved "KIND_NOTION_BACKUP";
+
     // Never written.
     KIND_UNSPECIFIED = 0;
     // The feed sources' HTTP endpoints.
@@ -515,8 +518,8 @@ message Dependency {
     KIND_TODOFY = 3;
     // The mail provider.
     KIND_MAIL = 4;
-    // The Notion backup: an asynchronous copy, written after the record; nothing in it is copied back.
-    KIND_NOTION_BACKUP = 5;
+    // The archive in the owner's notes: a copy written after the record; nothing in it is copied back.
+    KIND_NOTES_ARCHIVE = 6;
   }
 
   // How it went.

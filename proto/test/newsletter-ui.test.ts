@@ -81,7 +81,7 @@ const ANSWERS = {
   edition: NewsletterUiService.method.getEdition,
   'edition-rendering': NewsletterUiService.method.getEditionRendering,
   'source-catalog': NewsletterUiService.method.getSourceCatalog,
-  'backup-status': NewsletterUiService.method.getBackupStatus,
+  'archive-status': NewsletterUiService.method.getArchiveStatus,
 } as const;
 
 const methods = NewsletterUiService.methods;
@@ -121,7 +121,7 @@ describe('newsletter.ui.v1', () => {
       '/api/v1/editions/e1',
       '/api/v1/editions/e1/rendering',
       '/api/v1/sourceCatalog',
-      '/api/v1/backupStatus',
+      '/api/v1/archiveStatus',
     ];
     for (const path of paths)
       expect((await api.handle(new Request(`https://news.ziyixi.science${path}`), {}))?.response.status, path).toBe(
@@ -138,7 +138,7 @@ describe('newsletter.ui.v1', () => {
       'GetEdition {"name":"editions/e1"}',
       'GetEditionRendering {"name":"editions/e1/rendering"}',
       'GetSourceCatalog {"name":"sourceCatalog"}',
-      'GetBackupStatus {"name":"backupStatus"}',
+      'GetArchiveStatus {"name":"archiveStatus"}',
     ]);
     expect(
       (await api.handle(new Request('https://news.ziyixi.science/api/v1/runs', { method: 'POST', body: '{}' }), {}))

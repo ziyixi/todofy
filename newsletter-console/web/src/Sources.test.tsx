@@ -6,11 +6,11 @@ import { fixture, serve, show, world } from './test/world.tsx';
 const section = async (name: string) => within(await screen.findByRole('region', { name }));
 
 describe('来源', () => {
-  it('never mentions Notion: the backup is an output of the record, not an input', async () => {
+  it('never mentions the archive: it is an output of the record, not an input', async () => {
     serve(world());
     show('#/sources');
     await section('输入从哪里来');
-    expect(screen.getByRole('main').textContent).not.toMatch(/notion/i);
+    expect(screen.getByRole('main').textContent).not.toMatch(/思源|notion/i);
   });
 
   it("shows the content configuration in Fleet's words, and the revisions recent runs froze", async () => {

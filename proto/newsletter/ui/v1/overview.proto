@@ -11,7 +11,6 @@ package newsletter.ui.v1;
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
-import "newsletter/ui/v1/backup_status.proto";
 import "newsletter/ui/v1/edition.proto";
 import "newsletter/ui/v1/model_call.proto";
 import "newsletter/ui/v1/run.proto";
@@ -23,6 +22,9 @@ option java_package = "science.ziyixi.newsletter.ui.v1";
 
 // The overview (a singleton).
 message Overview {
+  reserved 10;
+  reserved "backup";
+
   option (google.api.resource) = {
     type: "news.ziyixi.science/Overview"
     pattern: "overview"
@@ -55,12 +57,10 @@ message Overview {
   ServiceState service = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The content configuration in effect.
   ConfigState config = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The Notion backup over every target, absent when the backup is off.
-  ReplicaCounts backup = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Model usage over the 7 issue dates ending with the newest that has a run: SummarizeModelUsage's `totals` for
   // day_count 7, so the two agree.
   UsageTotals week_usage = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The external interfaces over the latest run and the backup's journal, in `Dependency.Kind` order.
+  // The external interfaces over the latest run and the archive's records, in `Dependency.Kind` order.
   repeated Dependency dependencies = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The edition of the newest settled real delivery (provider accepted, rejected or unknown; fixtures left out), read
   // with the monitoring snapshot's own query, so its `delivery` is the latest delivery Fleet and Home report; absent
@@ -126,6 +126,6 @@ message ServiceState {
   // the gate's own predicates, so the number is the one Fleet and Home show.
   int32 queued_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Work in flight that a release waits for, Fleet's 进行中: registered activities, running editions and attempts,
-  // submitting packets and deliveries, and Notion pages being created or appended, with the gate's own predicates.
+  // submitting packets and deliveries, and the retired page writes, with the gate's own predicates.
   int32 inflight_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

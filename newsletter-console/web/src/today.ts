@@ -29,7 +29,7 @@ import {
   issueDate,
   nodeName,
   nodeState,
-  replicaState,
+  archiveState,
   seconds,
   shortDate,
   time,
@@ -218,7 +218,7 @@ export function stepsOf(run: Run, edition: Edition | undefined, open: Open): Ste
   const chosen = nodesState(run, ['deduplicate', 'selection']);
   const written = nodesState(run, WRITING);
   const reviewed = reviewState(run);
-  const copy = replicaState(edition?.run === run.name ? edition?.backup?.state : undefined);
+  const copy = archiveState(edition?.run === run.name ? edition?.archive?.state : undefined);
   const step = (name: string, text: string, state: State, kind: Opened['kind']): Step => ({
     name,
     text,

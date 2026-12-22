@@ -92,29 +92,29 @@ describe('阅读: the edition from its structured body', () => {
     expect(chart.getByText('边界：合成图表边界。')).toBeVisible();
   });
 
-  it("labels the Todofy section as the owner's alone, and says whether the backup copies it", async () => {
+  it("labels the Todofy section as the owner's alone, and says whether the archive takes it", async () => {
     serve(world());
     show(`#/issues/${ID}`);
     const personal = within((await article()).getByRole('region', { name: '今天与你有关' }));
     expect(personal.getByText('仅你可见')).toBeVisible();
     expect(personal.getByText(/来自 Todofy/)).toBeVisible();
     expect(personal.getByText('3 条来源记录', { exact: false })).toBeVisible();
-    expect(personal.getByText('这一节不写入 Notion 备份。')).toBeVisible();
+    expect(personal.getByText('这一节不存进思源。')).toBeVisible();
     expect(personal.getAllByRole('listitem')).toHaveLength(2);
     cleanup();
     const edition = fixture<{ personal_digest: Record<string, unknown> }>('edition');
     serve(
       world({
-        [`/api/v1/${EDITION}`]: { ...edition, personal_digest: { ...edition.personal_digest, backup_included: true } },
+        [`/api/v1/${EDITION}`]: { ...edition, personal_digest: { ...edition.personal_digest, archive_included: true } },
       }),
     );
     show(`#/issues/${ID}`);
-    expect((await article()).getByText('这一节随本期写入 Notion 备份。')).toBeVisible();
+    expect((await article()).getByText('这一节随本期存进思源。')).toBeVisible();
   });
 });
 
 describe('the record beside the issue', () => {
-  it('shows the run, delivery, the Notion copy as a copy, model use and the review', async () => {
+  it('shows the run, delivery, the copy in the notes as a copy, model use and the review', async () => {
     serve(world());
     show(`#/issues/${ID}`);
     const record = await rail();
@@ -124,11 +124,8 @@ describe('the record beside the issue', () => {
     );
     expect(record.getByText('邮件服务已接收不代表进入收件箱。')).toBeVisible();
     expect(record.getByText('这一天已发修订 1 次')).toBeVisible();
-    expect(record.getByText('异步副本，以这里的记录为准；在 Notion 中的修改不会回写。')).toBeVisible();
-    expect(record.getByRole('link', { name: '在 Notion 中打开' })).toHaveAttribute(
-      'href',
-      'https://www.notion.so/0123456789abcdef0123456789abcdef',
-    );
+    expect(record.getByText('思源存档').nextElementSibling).toHaveTextContent('●已存');
+    expect(record.getByText('那边是副本，以这里的记录为准。')).toBeVisible();
     expect(record.getByText(/5 次调用/)).toBeVisible();
     expect(record.getByText('通过')).toBeVisible();
     expect(record.getByText('合成审核意见。')).toBeVisible();
@@ -146,15 +143,21 @@ describe('the record beside the issue', () => {
     expect((await rail()).getByText('审校').nextElementSibling).toHaveTextContent('▲未通过');
   });
 
-  it('never links a Notion page that is not https', async () => {
-    const edition = fixture<{ backup: Record<string, unknown> }>('edition');
-    serve(
-      world({
-        [`/api/v1/${EDITION}`]: { ...edition, backup: { ...edition.backup, notion_url: 'http://www.notion.so/x' } },
-      }),
-    );
+  it('says why a copy is not in the notes yet, and nothing about an archive that is off', async () => {
+    const edition = fixture<Record<string, unknown>>('edition');
+    const archive = {
+      state: 'retrying',
+      error_code: 'notes_archive_unavailable',
+      next_retry_time: '2026-10-27T15:00:00Z',
+    };
+    serve(world({ [`/api/v1/${EDITION}`]: { ...edition, archive } }));
     show(`#/issues/${ID}`);
-    expect((await rail()).queryByRole('link', { name: '在 Notion 中打开' })).toBeNull();
+    const term = (await rail()).getByText('思源存档');
+    expect(term.parentElement).toHaveTextContent(/■没存成，会再试思源那边没有回答，.+ 再试/);
+    cleanup();
+    serve(world({ [`/api/v1/${EDITION}`]: { ...edition, archive: undefined } }));
+    show(`#/issues/${ID}`);
+    expect((await rail()).queryByText('思源存档')).toBeNull();
   });
 });
 

@@ -14,8 +14,8 @@ describe('the engine, on the run records page', () => {
     expect(service.getByText('发布入口').nextElementSibling).toHaveTextContent('可接收');
     expect(service.getByText('排队').nextElementSibling).toHaveTextContent('0');
     expect(service.getByText('进行中').nextElementSibling).toHaveTextContent('0');
-    expect(service.getByText('未确认完成记录').nextElementSibling).toHaveTextContent('2');
-    expect(service.getByText(/Notion 备份·创建 1 · Notion 备份·更新 1/)).toBeVisible();
+    expect(service.getByText('未确认完成记录').nextElementSibling).toHaveTextContent('1');
+    expect(service.getByText(/采编记录 1/)).toBeVisible();
     expect(service.getByText('引擎版本').nextElementSibling).toHaveTextContent('fedcba9');
     expect(service.getByText('内容配置').nextElementSibling).toHaveTextContent('89abcde');
     expect(service.getByText('最近投递记录').closest('li')).toHaveTextContent(
@@ -41,7 +41,7 @@ describe('the engine, on the run records page', () => {
     expect((await section('服务状态')).getByText('最近投递记录').closest('li')).toHaveTextContent('○尚无投递');
   });
 
-  it('lists the external interfaces, the backup as an asynchronous copy', async () => {
+  it('lists the external interfaces, the archive as a copy written after the record', async () => {
     serve(world());
     show('#/runs');
     const deps = await section('外部接口');
@@ -51,9 +51,9 @@ describe('the engine, on the run records page', () => {
       'Model Router',
       'Todofy 个人事项',
       '邮件服务',
-      'Notion 备份',
+      '思源笔记',
     ]);
-    expect(rows[4]).toHaveTextContent('异步副本，写在记录之后');
+    expect(rows[4]).toHaveTextContent('存档，写在记录之后');
     expect(rows[2]).toHaveTextContent('可选，仅你可见');
     // The latest run fetched no personal items: Newsletter's OK over no call is not 正常.
     expect(rows[2]).toHaveTextContent('○没有调用');

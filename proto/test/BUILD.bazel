@@ -285,7 +285,7 @@ vitest_test(
     name = "newsletter_ui_test",
     config = "//proto:vitest_config",
     data = [
-        "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
+        "//contracts:newsletter-ui-v1/fixtures/archive-status.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
         "//contracts:newsletter-ui-v1/fixtures/editions.json_data",

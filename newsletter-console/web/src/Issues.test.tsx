@@ -6,7 +6,7 @@ import { fixture, serve, show, world } from './test/world.tsx';
 const cards = async () => within(await screen.findByRole('list', { name: '2026年10月的期刊' })).getAllByRole('link');
 
 describe('期刊', () => {
-  it("lists the month's editions as cards: date, kind, title, introduction, sections, delivery and backup", async () => {
+  it("lists the month's editions as cards: date, kind, title, introduction, sections, delivery and copy", async () => {
     serve(world());
     show('#/issues');
     expect(await screen.findByRole('heading', { name: '2026年10月' })).toBeVisible();
@@ -18,11 +18,11 @@ describe('期刊', () => {
     expect(daily).toHaveTextContent('合成期刊：港口与小模型');
     expect(daily).toHaveTextContent('2 个栏目 · 合成世界简报、合成研究进展');
     expect(daily).toHaveTextContent('投递●邮件服务已接收');
-    expect(daily).toHaveTextContent('Notion 备份●已同步');
+    expect(daily).toHaveTextContent('思源存档●已存');
     expect(all[2]).toHaveTextContent('修订');
-    expect(all[4]).toHaveTextContent('Notion 备份■有冲突');
-    // The copy's state is the journal's; an unknown write is 待核对, never synced.
-    expect(all[0]).toHaveTextContent('Notion 备份◆待核对');
+    expect(all[5]).toHaveTextContent('思源存档■没存成，会再试');
+    // A copy counts as stored once the notes said so, never before.
+    expect(all[0]).toHaveTextContent('思源存档◆等着存');
   });
 
   it('filters by delivery and kind, with the count of each, and keeps the filter in the address', async () => {

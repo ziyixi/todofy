@@ -82,7 +82,7 @@ function Notice({ link }: { link: Exclude<Link, 'connected'> }) {
             </span>
             无法连接 Newsletter 服务
           </h2>
-          <p>主机、隧道或正在进行的发布都会造成这种情况。Notion 中的备份仍可阅读。</p>
+          <p>主机、隧道或正在进行的发布都会造成这种情况。思源笔记里的存档仍可阅读。</p>
           <p className="muted">
             主机与发布状态见 {fleet}，各项服务见 {home}。
           </p>
@@ -153,7 +153,7 @@ function Page({ route, overview }: { route: Route; overview: Overview }) {
     case 'models':
       return <ModelsPage days={route.days} />;
     case 'backup':
-      return <BackupPage />;
+      return <BackupPage day={route.day} />;
   }
 }
 

@@ -60,8 +60,8 @@ def answers(reader: console_read.ConsoleReader) -> dict[str, bytes]:
         "source-catalog": reader.get_source_catalog(
             service_pb.GetSourceCatalogRequest(name="sourceCatalog")
         ),
-        "backup-status": reader.get_backup_status(
-            service_pb.GetBackupStatusRequest(name="backupStatus")
+        "archive-status": reader.get_archive_status(
+            service_pb.GetArchiveStatusRequest(name="archiveStatus")
         ),
     }
     return {name: console_api.encode(m) for name, m in messages.items()}

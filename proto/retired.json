@@ -12,7 +12,8 @@
   "files": [
     {"path": "todofy/ui/v1/plus_service.proto", "since": "2026-10-21", "reason": "Todofy's Mail entry (todofy.mail.v1) and Tasks (tasks.ui.v1: ConvertMailItem, the mail categories, the weekly review) replaced PlusService; no Worker serves or calls it"},
     {"path": "todofy/ui/v1/mail_ready.proto", "since": "2026-10-21", "reason": "MailService.PollMailReady (todofy.mail.v1) replaced MailReadinessService"},
-    {"path": "mailsort/ui/v2/backup.proto", "since": "2026-12-10", "reason": "common.backup.v1 (BackupService on /api/v1/backupStatus) replaced the restore resource; Mailsort served both ends"}
+    {"path": "mailsort/ui/v2/backup.proto", "since": "2026-12-10", "reason": "common.backup.v1 (BackupService on /api/v1/backupStatus) replaced the restore resource; Mailsort served both ends"},
+    {"path": "newsletter/ui/v1/backup_status.proto", "since": "2026-12-22", "reason": "Newsletter's issues and materials are archived in the owner's notes; ArchiveStatus replaced it, and the engine and its console moved together"}
   ],
   "enum_values": [
     {"enum": "todofy.taskintent.v1.Source", "name": "SOURCE_LAB", "number": 1, "since": "2026-10-05", "reason": "the proposer was removed; Todofy refuses the source"},
@@ -28,7 +29,8 @@
     {"enum": "watch.ui.v1.ErrorReason", "name": "ERROR_REASON_BACKUP_UNSUPPORTED", "number": 17, "since": "2026-12-10", "reason": "only RestoreBackup answered it; common.backup.v1.ErrorReason has it now"},
     {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_RESTORE_ACTIVE", "number": 17, "since": "2026-12-10", "reason": "common.backup.v1.ErrorReason.RESTORE_RUNNING answers a write during a restore now"},
     {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_RESTORE_TARGET_NOT_EMPTY", "number": 18, "since": "2026-12-10", "reason": "only StartBackupRestore answered it; common.backup.v1.ErrorReason.STORE_NOT_EMPTY replaced it"},
-    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_BACKUP_NOT_RESTORABLE", "number": 19, "since": "2026-12-10", "reason": "only StartBackupRestore answered it; common.backup.v1.ErrorReason BACKUP_NOT_FOUND and BACKUP_UNSUPPORTED replaced it"}
+    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_BACKUP_NOT_RESTORABLE", "number": 19, "since": "2026-12-10", "reason": "only StartBackupRestore answered it; common.backup.v1.ErrorReason BACKUP_NOT_FOUND and BACKUP_UNSUPPORTED replaced it"},
+    {"enum": "newsletter.ui.v1.Dependency.Kind", "name": "KIND_NOTION_BACKUP", "number": 5, "since": "2026-12-22", "reason": "KIND_NOTES_ARCHIVE replaced it"}
   ],
   "fields": [
     {"field": "watch.ui.v1.WatchEvent.change", "number": 4, "since": "2026-10-27", "reason": "set only on the retired rule confirmations"},
@@ -43,7 +45,10 @@
     {"field": "watch.ui.v1.ServiceStatus.last_backup_time", "number": 17, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
     {"field": "watch.ui.v1.ServiceStatus.last_backup", "number": 18, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
     {"field": "watch.ui.v1.ServiceStatus.backup_failed", "number": 19, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
-    {"field": "watch.ui.v1.ServiceStatus.restore", "number": 20, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"}
+    {"field": "watch.ui.v1.ServiceStatus.restore", "number": 20, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
+    {"field": "newsletter.ui.v1.Overview.backup", "number": 10, "since": "2026-12-22", "reason": "the console reads GetArchiveStatus"},
+    {"field": "newsletter.ui.v1.Edition.backup", "number": 13, "since": "2026-12-22", "reason": "Edition.archive replaced it"},
+    {"field": "newsletter.ui.v1.PersonalDigest.backup_included", "number": 8, "since": "2026-12-22", "reason": "PersonalDigest.archive_included replaced it"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -86,7 +91,8 @@
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "RestoreBackup", "since": "2026-12-10", "reason": "common.backup.v1.BackupService (the shared backup methods, on the same paths) replaced it; Home's Worker and its UI moved together"},
     {"service": "watch.ui.v1.WatchUiService", "name": "RestoreBackup", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it; Watch's Worker and its UI moved together"},
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.GetBackupStatus (its restore) replaced it"},
-    {"service": "mailsort.ui.v2.MailsortUiService", "name": "StartBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it"}
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "StartBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it"},
+    {"service": "newsletter.ui.v1.NewsletterUiService", "name": "GetBackupStatus", "since": "2026-12-22", "reason": "GetArchiveStatus replaced it"}
   ],
   "messages": [
     {"message": "todofy.ui.v1.IssueExtensionConnectionRequest", "since": "2026-10-18", "reason": "used only by a retired PlusService method"},
@@ -170,6 +176,7 @@
     {"message": "watch.ui.v1.BackupRestore.TableCount", "since": "2026-12-10", "reason": "used only by the retired BackupRestore; common.backup.v1 holds the shape"},
     {"message": "watch.ui.v1.RestoreBackupRequest", "since": "2026-12-10", "reason": "the input of the retired WatchUiService.RestoreBackup"},
     {"message": "mailsort.ui.v2.GetBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.GetBackupRestore"},
-    {"message": "mailsort.ui.v2.StartBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.StartBackupRestore"}
+    {"message": "mailsort.ui.v2.StartBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.StartBackupRestore"},
+    {"message": "newsletter.ui.v1.GetBackupStatusRequest", "since": "2026-12-22", "reason": "the input of the retired GetBackupStatus"}
   ]
 }

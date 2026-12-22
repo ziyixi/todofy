@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Edition } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
 import { read } from './api.ts';
-import { EDITION_DELIVERY, deliveryState, editionKind, issueDate, month, replicaState } from './format.ts';
+import { EDITION_DELIVERY, archiveState, deliveryState, editionKind, issueDate, month } from './format.ts';
 import { Mark } from './Mark.tsx';
 import { issueHref, issuesHref, runsHref, type IssueFilter } from './route.ts';
 
@@ -57,10 +57,12 @@ function IssueCard({ edition }: { edition: Edition }) {
             <span className="issue-mark-label">投递</span>
             <Mark word={deliveryState(edition.delivery?.state, EDITION_DELIVERY)} />
           </span>
-          <span>
-            <span className="issue-mark-label">Notion 备份</span>
-            <Mark word={replicaState(edition.backup?.state)} />
-          </span>
+          {edition.archive ? (
+            <span>
+              <span className="issue-mark-label">思源存档</span>
+              <Mark word={archiveState(edition.archive.state)} />
+            </span>
+          ) : null}
         </span>
       </a>
     </li>
@@ -78,7 +80,7 @@ export function IssuesPage({ month: wanted, filter }: { month: string; filter: I
       <header className="page-head">
         <div>
           <h2>{shown ? month(shown) : '期刊'}</h2>
-          <p className="muted">每期的正文、投递与备份，都来自 Newsletter 的记录；Notion 备份只是它的副本。</p>
+          <p className="muted">每期的正文、投递与存档，都来自 Newsletter 自己的记录。</p>
         </div>
         <nav className="month-nav" aria-label="其他月份">
           {list.data?.earlier_month ? (

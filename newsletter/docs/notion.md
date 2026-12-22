@@ -254,6 +254,6 @@ Notion 同步会把这段时间新增的实体和版本补写上去，不需要�
 
 - 这个模式要求 `NEWSLETTER_NOTES_ARCHIVE=todofy` 和 `NEWSLETTER_TODOFY=todofy`，否则拒绝启动：冻结的记录不能只留在本机磁盘上。
 - live 采集在这个模式下照常放行（笔记副本代替 Notion 作为持久副本）；启动前检查不再探测 Notion。
-- 控制台的 Notion 备份页显示为未开启；已有的 Notion 页面不会被删除或改动，Notion 冲突处理和 `newsletter_notion_*`
+- 控制台的备份页显示的是思源存档（[控制台](console.md)），不再提 Notion；已有的 Notion 页面不会被删除或改动，Notion 冲突处理和 `newsletter_notion_*`
   运维命令回答 `notion_disabled`。
 

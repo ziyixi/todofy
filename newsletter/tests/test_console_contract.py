@@ -34,7 +34,7 @@ TYPES = {
     "edition": _OUTPUTS["GetEdition"],
     "edition-rendering": _OUTPUTS["GetEditionRendering"],
     "source-catalog": _OUTPUTS["GetSourceCatalog"],
-    "backup-status": _OUTPUTS["GetBackupStatus"],
+    "archive-status": _OUTPUTS["GetArchiveStatus"],
 }
 
 

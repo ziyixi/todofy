@@ -9,18 +9,18 @@ import type {
   PersonalDigest,
 } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
 import { read } from './api.ts';
+import { copyWords } from './archive.ts';
 import {
   EDITION_DELIVERY,
   accessScope,
+  archiveState,
   count,
   deliveryState,
   editionKind,
   hostOf,
-  httpsUrl,
   idOf,
   issueDate,
   personalState,
-  replicaState,
   sectionKind,
   short,
   time,
@@ -199,7 +199,7 @@ function Reading({ reading, references }: { reading: EditionReading; references:
   );
 }
 
-/** The private Todofy section: the owner's own items, labelled as such, and whether the backup copies them. */
+/** The private Todofy section: the owner's own items, labelled as such, and whether the archive takes them. */
 function Personal({ digest }: { digest: PersonalDigest }) {
   const word = personalState(digest.state);
   const meta = [
@@ -246,9 +246,7 @@ function Personal({ digest }: { digest: PersonalDigest }) {
           ))}
         </ol>
       ) : null}
-      <p className="reader-note">
-        {digest.backup_included ? '这一节随本期写入 Notion 备份。' : '这一节不写入 Notion 备份。'}
-      </p>
+      <p className="reader-note">{digest.archive_included ? '这一节随本期存进思源。' : '这一节不存进思源。'}</p>
     </section>
   );
 }
@@ -425,40 +423,21 @@ function RailDelivery({ delivery }: { delivery: Edition['delivery'] }) {
   );
 }
 
-/** The rail's Notion 副本: the state, the last confirmed write, the next retry, the error and the page in Notion. */
-function RailBackup({ backup }: { backup: Edition['backup'] }) {
-  const notion = httpsUrl(backup?.notion_url);
+/** The rail's 思源存档: how the copy stands and since when; an archive that is off has none. */
+function RailArchive({ archive }: { archive: Edition['archive'] }) {
+  if (archive === undefined) return null;
   return (
     <div>
-      <dt>Notion 副本</dt>
+      <dt>思源存档</dt>
       <dd>
-        <Mark word={replicaState(backup?.state)} />
+        <Mark word={archiveState(archive.state)} />
       </dd>
       <dd className="rail-note">
-        {backup?.last_progress_time
-          ? `最近确认写入 ${time(backup.last_progress_time, true)}`
-          : backup?.state === 'synced' || backup?.state === 'outdated'
-            ? '写入时间上线前未记录'
-            : '尚无确认的写入'}
+        {archive.state === 'retrying' || archive.store_time === undefined
+          ? copyWords(archive)
+          : `${time(archive.store_time, true)} 存的`}
       </dd>
-      {backup?.state === 'retrying' && backup.next_retry_time ? (
-        <dd className="rail-note">
-          下次重试 {time(backup.next_retry_time, true)} · 已尝试 {backup.attempt_count ?? 0} 次
-        </dd>
-      ) : null}
-      {backup?.error_code ? (
-        <dd className="rail-note">
-          <code>{backup.error_code}</code>
-        </dd>
-      ) : null}
-      {notion ? (
-        <dd className="rail-note">
-          <a href={notion} target="_blank" rel="noopener noreferrer">
-            在 Notion 中打开
-          </a>
-        </dd>
-      ) : null}
-      <dd className="rail-note">异步副本，以这里的记录为准；在 Notion 中的修改不会回写。</dd>
+      <dd className="rail-note">那边是副本，以这里的记录为准。</dd>
     </div>
   );
 }
@@ -504,14 +483,14 @@ function RailUsageAndReview({ edition }: { edition: Edition }) {
   );
 }
 
-/** The record beside the issue: run, configuration, delivery, the Notion copy, model use and the review. */
+/** The record beside the issue: run, configuration, delivery, the copy in the notes, model use and the review. */
 function Rail({ edition }: { edition: Edition }) {
   return (
     <aside className="reader-rail" aria-label="本期记录">
       <dl className="rail">
         <RailRun edition={edition} />
         <RailDelivery delivery={edition.delivery} />
-        <RailBackup backup={edition.backup} />
+        <RailArchive archive={edition.archive} />
         <RailUsageAndReview edition={edition} />
         {edition.corrected_edition ? (
           <div>

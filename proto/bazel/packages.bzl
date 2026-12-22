@@ -92,7 +92,8 @@ API_PACKAGES = {
     "money/ui/v1": _api(files = ["errors", "ledger", "money_ui_service"], imports = ["money/feed/v1"]),
     "newsletter/ui/v1": _api(
         files = [
-            "backup_status",
+            "archive_copy",
+            "archive_status",
             "edition",
             "model_call",
             "newsletter_ui_service",

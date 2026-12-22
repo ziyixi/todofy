@@ -8,7 +8,8 @@
     {"name": "runs", "path": "/#/runs"},
     {"name": "sources", "path": "/#/sources"},
     {"name": "models", "path": "/#/models"},
-    {"name": "backup", "path": "/#/backup"}
+    {"name": "backup", "path": "/#/backup"},
+    {"name": "backup-day", "path": "/#/backup?open=2026-10-27"}
   ],
   "api": {
     "GET /api/v1/overview": {
@@ -71,11 +72,7 @@
           "topics": ["合成标题"],
           "section_count": 1,
           "delivery": {"state": "provider_accepted", "update_time": "2026-10-29T14:31:07.500Z"},
-          "backup": {
-            "state": "syncing",
-            "last_progress_time": "2026-10-29T15:00:00Z",
-            "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543210"
-          }
+          "archive": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"}
         },
         "days": [
           {
@@ -132,36 +129,26 @@
         "service": {
           "worker_healthy": true,
           "drain_state": "active",
-          "unknown_count": 2,
+          "unknown_count": 1,
           "unknown_category_counts": {
             "delivery": 0,
             "interrupted_activities": 0,
-            "notion_entities": 1,
-            "notion_versions": 1,
-            "packets": 0,
+            "notion_entities": 0,
+            "notion_versions": 0,
+            "packets": 1,
             "workflow_attempts": 0
           }
         },
         "config": {
           "active_revision": "89abcdef0123456789abcdef0123456789abcdef",
-          "active_digest": "ec7ce2faf70ab8292b908464432bc378e016831906e0b1a5138487b0c3da5fed",
+          "active_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
           "wanted_revision": "89abcdef0123456789abcdef0123456789abcdef",
           "last_sync_attempt_time": "2026-10-29T16:20:00Z",
           "last_sync_success_time": "2026-10-29T16:20:00Z",
           "revision_url": "https://github.com/ziyixi/newsletter/commit/89abcdef0123456789abcdef0123456789abcdef",
           "state": "current",
-          "wanted_digest": "ec7ce2faf70ab8292b908464432bc378e016831906e0b1a5138487b0c3da5fed",
+          "wanted_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
           "wanted_commit": "89abcdef0123456789abcdef0123456789abcdef"
-        },
-        "backup": {
-          "synced_count": 2,
-          "syncing_count": 2,
-          "outdated_count": 1,
-          "retrying_count": 2,
-          "unknown_count": 1,
-          "conflict_count": 1,
-          "last_progress_time": "2026-10-29T15:00:00Z",
-          "oldest_pending_time": "2026-10-24T14:31:00Z"
         },
         "week_usage": {
           "call_count": 19,
@@ -185,11 +172,12 @@
           {"kind": "todofy", "state": "ok"},
           {"kind": "mail", "state": "ok", "call_count": 1, "last_call_time": "2026-10-29T14:31:07.500Z"},
           {
-            "kind": "notion_backup",
-            "state": "unknown",
-            "call_count": 9,
-            "failed_count": 4,
-            "last_call_time": "2026-10-29T15:00:00Z"
+            "kind": "notes_archive",
+            "state": "attention",
+            "call_count": 8,
+            "failed_count": 2,
+            "last_call_time": "2026-10-29T14:32:00Z",
+            "error_code": "notes_archive_unavailable"
           }
         ],
         "latest_delivery": {
@@ -205,11 +193,7 @@
           "topics": ["合成标题"],
           "section_count": 1,
           "delivery": {"state": "provider_accepted", "update_time": "2026-10-29T14:31:07.500Z"},
-          "backup": {
-            "state": "syncing",
-            "last_progress_time": "2026-10-29T15:00:00Z",
-            "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543210"
-          }
+          "archive": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"}
         }
       }
     },
@@ -542,7 +526,12 @@
                 "state": "pending",
                 "budget_seconds": 420
               },
-              {"node_id": "publish", "type": "publish", "needs": ["story_plan", "briefs", "deep"], "state": "pending"}
+              {
+                "node_id": "publish",
+                "type": "publish",
+                "needs": ["story_plan", "briefs", "deep"],
+                "state": "pending"
+              }
             ],
             "funnel": [
               {
@@ -850,7 +839,12 @@
                 "state": "pending",
                 "budget_seconds": 420
               },
-              {"node_id": "publish", "type": "publish", "needs": ["story_plan", "briefs", "deep"], "state": "pending"}
+              {
+                "node_id": "publish",
+                "type": "publish",
+                "needs": ["story_plan", "briefs", "deep"],
+                "state": "pending"
+              }
             ]
           },
           {
@@ -1559,7 +1553,7 @@
           },
           {"kind": "todofy", "state": "ok"},
           {"kind": "mail", "state": "ok"},
-          {"kind": "notion_backup", "state": "ok"}
+          {"kind": "notes_archive", "state": "ok"}
         ],
         "funnel": [
           {
@@ -1752,12 +1746,7 @@
             "reason": "已发布独立核验的简讯。",
             "result": "approved"
           },
-          {
-            "story_id": "story-models",
-            "title": "合成选题：小模型",
-            "disposition": "deferred",
-            "reason": "保留继续跟进。"
-          }
+          {"story_id": "story-models", "title": "合成选题：小模型", "disposition": "deferred", "reason": "保留继续跟进。"}
         ],
         "dependencies": [
           {
@@ -1771,7 +1760,7 @@
           {"kind": "model_router", "state": "ok", "call_count": 5, "last_call_time": "2026-10-27T14:09:58Z"},
           {"kind": "todofy", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:00:03.250Z"},
           {"kind": "mail", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:20:12.345Z"},
-          {"kind": "notion_backup", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:40:00Z"}
+          {"kind": "notes_archive", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:22:00Z"}
         ],
         "funnel": [
           {
@@ -2091,12 +2080,7 @@
             "reason": "已发布独立核验的简讯。",
             "result": "approved"
           },
-          {
-            "story_id": "story-models",
-            "title": "合成选题：小模型",
-            "disposition": "deferred",
-            "reason": "保留继续跟进。"
-          }
+          {"story_id": "story-models", "title": "合成选题：小模型", "disposition": "deferred", "reason": "保留继续跟进。"}
         ],
         "dependencies": [
           {
@@ -2110,7 +2094,7 @@
           {"kind": "model_router", "state": "ok", "call_count": 5, "last_call_time": "2026-10-27T14:09:58Z"},
           {"kind": "todofy", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:00:03.250Z"},
           {"kind": "mail", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:20:12.345Z"},
-          {"kind": "notion_backup", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:40:00Z"}
+          {"kind": "notes_archive", "state": "ok", "call_count": 1, "last_call_time": "2026-10-27T14:22:00Z"}
         ],
         "funnel": [
           {
@@ -2397,7 +2381,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "not_requested"},
-            "backup": {"state": "unknown"}
+            "archive": {"state": "waiting"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000029",
@@ -2412,11 +2396,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-29T14:31:07.500Z"},
-            "backup": {
-              "state": "syncing",
-              "last_progress_time": "2026-10-29T15:00:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543210"
-            }
+            "archive": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000271",
@@ -2430,11 +2410,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-28T02:05:00Z", "verification_count": 1},
-            "backup": {
-              "state": "outdated",
-              "last_progress_time": "2026-10-28T02:03:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543211"
-            }
+            "archive": {"state": "outdated", "store_time": "2026-10-28T02:00:30Z"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000027",
@@ -2453,11 +2429,7 @@
               "update_time": "2026-10-27T14:20:12.345Z",
               "verification_count": 1
             },
-            "backup": {
-              "state": "synced",
-              "last_progress_time": "2026-10-27T14:40:00Z",
-              "notion_url": "https://www.notion.so/0123456789abcdef0123456789abcdef"
-            }
+            "archive": {"state": "stored", "store_time": "2026-10-27T14:22:00Z"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000026",
@@ -2472,10 +2444,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "simulated", "update_time": "2026-10-26T18:04:30Z"},
-            "backup": {
-              "state": "conflict",
-              "conflict_detail": "reason=notion_remote_body_conflict state=unknown observed=3 expected=0+3 first=2 kind=paragraph link_query len=24/22 at=9 char=U+0025/U+003A"
-            }
+            "archive": {"state": "removed", "store_time": "2026-10-26T18:06:00Z"}
           },
           {
             "name": "editions/00000000-0000-4000-8000-000000000025",
@@ -2490,12 +2459,11 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-25T14:31:00Z"},
-            "backup": {
+            "archive": {
               "state": "retrying",
-              "error_code": "notion_rate_limited",
+              "error_code": "notes_archive_unavailable",
               "attempt_count": 3,
-              "next_retry_time": "2026-10-29T16:40:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543212"
+              "next_retry_time": "2026-10-29T16:40:00Z"
             }
           },
           {
@@ -2511,7 +2479,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-24T14:31:00Z"},
-            "backup": {"state": "not_started"}
+            "archive": {"state": "waiting"}
           }
         ],
         "month": "2026-10"
@@ -2532,33 +2500,17 @@
         "topics": ["合成世界简报", "合成研究进展"],
         "section_count": 2,
         "delivery": {"state": "provider_accepted", "update_time": "2026-10-27T14:20:12.345Z", "verification_count": 1},
-        "backup": {
-          "state": "synced",
-          "last_progress_time": "2026-10-27T14:40:00Z",
-          "notion_url": "https://www.notion.so/0123456789abcdef0123456789abcdef"
-        },
         "sections": [
           {
             "kind": "world",
             "heading": "合成世界简报",
-            "paragraphs": [
-              {
-                "text": "合成段落，含不可信文本 <img src=x onerror=alert(1)>。",
-                "reference_numbers": [1, 2]
-              }
-            ],
+            "paragraphs": [{"text": "合成段落，含不可信文本 <img src=x onerror=alert(1)>。", "reference_numbers": [1, 2]}],
             "limitations": "合成边界说明。"
           },
           {
             "kind": "feature",
             "heading": "合成研究进展",
-            "paragraphs": [
-              {
-                "text": "合成研究段落。",
-                "reference_numbers": [3]
-              },
-              {"text": "无引用段落。"}
-            ]
+            "paragraphs": [{"text": "合成研究段落。", "reference_numbers": [3]}, {"text": "无引用段落。"}]
           }
         ],
         "chart": {
@@ -2625,12 +2577,7 @@
             "reason": "已发布独立核验的简讯。",
             "result": "approved"
           },
-          {
-            "story_id": "story-models",
-            "title": "合成选题：小模型",
-            "disposition": "deferred",
-            "reason": "保留继续跟进。"
-          }
+          {"story_id": "story-models", "title": "合成选题：小模型", "disposition": "deferred", "reason": "保留继续跟进。"}
         ],
         "usage": {
           "call_count": 5,
@@ -2640,7 +2587,8 @@
           "complete": true
         },
         "config_revision": "0123456789abcdef0123456789abcdef01234567",
-        "render_hash": "3be980f95c078f053420a84169e967ab64a56dc2b6abb63973296e7742d48896"
+        "render_hash": "3be980f95c078f053420a84169e967ab64a56dc2b6abb63973296e7742d48896",
+        "archive": {"state": "stored", "store_time": "2026-10-27T14:22:00Z"}
       }
     },
     "GET /api/v1/editions/00000000-0000-4000-8000-000000000027/rendering": {
@@ -2659,13 +2607,13 @@
         "generate_time": "2026-10-29T16:30:00Z",
         "config": {
           "active_revision": "89abcdef0123456789abcdef0123456789abcdef",
-          "active_digest": "ec7ce2faf70ab8292b908464432bc378e016831906e0b1a5138487b0c3da5fed",
+          "active_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
           "wanted_revision": "89abcdef0123456789abcdef0123456789abcdef",
           "last_sync_attempt_time": "2026-10-29T16:20:00Z",
           "last_sync_success_time": "2026-10-29T16:20:00Z",
           "revision_url": "https://github.com/ziyixi/newsletter/commit/89abcdef0123456789abcdef0123456789abcdef",
           "state": "current",
-          "wanted_digest": "ec7ce2faf70ab8292b908464432bc378e016831906e0b1a5138487b0c3da5fed",
+          "wanted_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
           "wanted_commit": "89abcdef0123456789abcdef0123456789abcdef"
         },
         "config_history": [
@@ -2856,86 +2804,102 @@
         "history_candidate_count": 1
       }
     },
-    "GET /api/v1/backupStatus": {
+    "GET /api/v1/archiveStatus": {
       "status": 200,
       "body": {
-        "name": "backupStatus",
+        "name": "archiveStatus",
         "generate_time": "2026-10-29T16:30:00Z",
         "enabled": true,
-        "targets": [
+        "issue_counts": {
+          "stored_count": 2,
+          "waiting_count": 2,
+          "outdated_count": 1,
+          "retrying_count": 1,
+          "removed_count": 1,
+          "last_store_time": "2026-10-29T14:32:00Z"
+        },
+        "material_counts": {
+          "stored_count": 2,
+          "waiting_count": 1,
+          "retrying_count": 1,
+          "last_store_time": "2026-10-27T14:21:30Z"
+        },
+        "issues": [
           {
-            "target": "editions",
-            "synced_count": 1,
-            "syncing_count": 2,
-            "outdated_count": 1,
-            "retrying_count": 1,
-            "unknown_count": 1,
-            "conflict_count": 1,
-            "last_progress_time": "2026-10-29T15:00:00Z",
-            "oldest_pending_time": "2026-10-24T14:31:00Z"
-          },
-          {
-            "target": "materials",
-            "synced_count": 1,
-            "retrying_count": 1,
-            "last_progress_time": "2026-10-29T14:50:00Z",
-            "oldest_pending_time": "2026-10-28T14:05:00Z"
-          }
-        ],
-        "exceptions": [
-          {
-            "target": "editions",
-            "edition": "editions/00000000-0000-4000-8000-000000000025",
-            "issue_date": "2026-10-25",
-            "title": "合成期刊 10/25",
-            "replica": {
-              "state": "retrying",
-              "error_code": "notion_rate_limited",
-              "attempt_count": 3,
-              "next_retry_time": "2026-10-29T16:40:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543212"
-            }
-          },
-          {
-            "target": "editions",
-            "edition": "editions/00000000-0000-4000-8000-000000000026",
-            "issue_date": "2026-10-26",
-            "title": "合成样张",
-            "replica": {
-              "state": "conflict",
-              "conflict_detail": "reason=notion_remote_body_conflict state=unknown observed=3 expected=0+3 first=2 kind=paragraph link_query len=24/22 at=9 char=U+0025/U+003A"
-            }
-          },
-          {
-            "target": "editions",
-            "edition": "editions/00000000-0000-4000-8000-000000000271",
-            "issue_date": "2026-10-27",
-            "title": "合成期刊：港口与小模型（修订）",
-            "replica": {
-              "state": "outdated",
-              "last_progress_time": "2026-10-28T02:03:00Z",
-              "notion_url": "https://www.notion.so/fedcba9876543210fedcba9876543211"
-            }
-          },
-          {
-            "target": "materials",
-            "title": "合成材料：港口吞吐",
-            "replica": {
-              "state": "retrying",
-              "error_code": "notion_unavailable",
-              "attempt_count": 1,
-              "next_retry_time": "2026-10-29T17:00:00Z"
-            }
-          },
-          {
-            "target": "editions",
             "edition": "editions/00000000-0000-4000-8000-000000000291",
             "issue_date": "2026-10-29",
+            "kind": "test",
             "title": "合成试刊 10/29",
-            "replica": {"state": "unknown"}
+            "copy": {"state": "waiting"}
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000029",
+            "issue_date": "2026-10-29",
+            "kind": "daily",
+            "title": "合成期刊 10/29",
+            "copy": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"},
+            "material_count": 1
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000271",
+            "issue_date": "2026-10-27",
+            "kind": "correction",
+            "title": "合成期刊：港口与小模型（修订）",
+            "copy": {"state": "outdated", "store_time": "2026-10-28T02:00:30Z"}
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000027",
+            "issue_date": "2026-10-27",
+            "kind": "daily",
+            "title": "合成期刊：港口与小模型",
+            "copy": {"state": "stored", "store_time": "2026-10-27T14:22:00Z"},
+            "material_count": 2
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000026",
+            "issue_date": "2026-10-26",
+            "kind": "test",
+            "title": "合成样张",
+            "copy": {"state": "removed", "store_time": "2026-10-26T18:06:00Z"}
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000025",
+            "issue_date": "2026-10-25",
+            "kind": "daily",
+            "title": "合成期刊 10/25",
+            "copy": {
+              "state": "retrying",
+              "error_code": "notes_archive_unavailable",
+              "attempt_count": 3,
+              "next_retry_time": "2026-10-29T16:40:00Z"
+            }
+          },
+          {
+            "edition": "editions/00000000-0000-4000-8000-000000000024",
+            "issue_date": "2026-10-24",
+            "kind": "daily",
+            "title": "合成期刊 10/24",
+            "copy": {"state": "waiting"}
           }
         ],
-        "import_error_counts": {"notion_research_import_failed": 1}
+        "material_days": [
+          {"date": "2026-10-29", "waiting_count": 1},
+          {"date": "2026-10-28", "failed_count": 1},
+          {"date": "2026-10-27", "stored_count": 2}
+        ],
+        "failed_materials": [
+          {
+            "title": "合成材料：航运保险",
+            "first_seen_date": "2026-10-28",
+            "copy": {
+              "state": "retrying",
+              "error_code": "notes_archive_refused_413",
+              "attempt_count": 2,
+              "next_retry_time": "2026-10-29T17:00:00Z"
+            }
+          }
+        ],
+        "unprepared_count": 1
       }
     },
     "GET /api/v1/runs:summarizeModelUsage?day_count=7": {

@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 import pytest
-import ziyixi_proto.newsletter.ui.v1.backup_status_pb as backup_pb
+import ziyixi_proto.newsletter.ui.v1.archive_copy_pb as copy_pb
+import ziyixi_proto.newsletter.ui.v1.archive_status_pb as archive_pb
 import ziyixi_proto.newsletter.ui.v1.edition_pb as edition_pb
 import ziyixi_proto.newsletter.ui.v1.model_call_pb as model_call_pb
 import ziyixi_proto.newsletter.ui.v1.newsletter_ui_service_pb as service_pb
@@ -28,7 +29,7 @@ import newsletter.store as newsletter_store
 import tests.support.console_world as console_world
 
 KIND = run_pb.RunFailure_Kind
-REPLICA = backup_pb.Replica_State
+COPY = copy_pb.ArchiveCopy_State
 
 
 @pytest.fixture
@@ -224,6 +225,12 @@ def test_an_unreadable_reference_is_not_a_feed_failure(world):
     assert feeds(world.reader.overview(healthy=True).dependencies) == overview
 
 
+def _archive(reader):
+    return reader.get_archive_status(
+        service_pb.GetArchiveStatusRequest(name="archiveStatus")
+    )
+
+
 def _records(world, run_id):
     rows = world.store.db.execute(
         "SELECT body FROM model_usage WHERE scope_id=? ORDER BY rowid",
@@ -232,40 +239,101 @@ def _records(world, run_id):
     return [json.loads(row[0]) for row in rows]
 
 
-def test_every_backup_state_from_the_journal(world, tmp_path):
+def test_every_state_an_archived_copy_can_have(world, tmp_path):
     editions = world.reader.list_editions(service_pb.ListEditionsRequest())
-    states = {e.name.split("/")[1]: e.backup.state for e in editions.editions}
+    states = {e.name.split("/")[1]: e.archive.state for e in editions.editions}
     assert states == {
-        console_world.EDITION_29M: REPLICA.UNKNOWN,
-        console_world.EDITION_29: REPLICA.SYNCING,
-        console_world.CORRECTION_27: REPLICA.OUTDATED,
-        console_world.EDITION_27: REPLICA.SYNCED,
-        console_world.EDITION_26: REPLICA.CONFLICT,
-        console_world.EDITION_25: REPLICA.RETRYING,
-        console_world.EDITION_24: REPLICA.NOT_STARTED,
+        console_world.EDITION_29M: COPY.WAITING,
+        console_world.EDITION_29: COPY.STORED,
+        console_world.CORRECTION_27: COPY.OUTDATED,
+        console_world.EDITION_27: COPY.STORED,
+        console_world.EDITION_26: COPY.REMOVED,
+        console_world.EDITION_25: COPY.RETRYING,
+        console_world.EDITION_24: COPY.WAITING,
     }
-    status = world.reader.get_backup_status(
-        service_pb.GetBackupStatusRequest(name="backupStatus")
-    )
+    status = _archive(world.reader)
     assert status.enabled and not status.includes_personal
-    assert [t.target for t in status.targets] == [
-        backup_pb.ReplicaCounts_Target.EDITIONS,
-        backup_pb.ReplicaCounts_Target.MATERIALS,
+    # One issue at a time and all at once agree, and so do the counts.
+    listed = {i.edition.split("/")[1]: i.copy.state for i in status.issues}
+    assert listed == states
+    assert [i.issue_date for i in status.issues] == sorted(
+        (i.issue_date for i in status.issues), reverse=True
+    )
+    assert status.issue_counts == archive_pb.ArchiveCounts(
+        stored_count=2,
+        waiting_count=2,
+        outdated_count=1,
+        retrying_count=1,
+        removed_count=1,
+        last_store_time="2026-10-29T14:32:00Z",
+    )
+    assert (
+        status.material_counts.stored_count,
+        status.material_counts.waiting_count,
+        status.material_counts.retrying_count,
+    ) == (2, 1, 1)
+    assert [
+        (day.date, day.stored_count, day.waiting_count, day.failed_count)
+        for day in status.material_days
+    ] == [
+        ("2026-10-29", 0, 1, 0),
+        ("2026-10-28", 0, 0, 1),
+        ("2026-10-27", 2, 0, 0),
     ]
-    assert len(status.exceptions) == 5
-    times = [e.issue_date for e in status.exceptions if e.issue_date]
-    assert times == sorted(times)
-    assert status.import_error_counts == {"notion_research_import_failed": 1}
-    off = console_world.build(tmp_path / "off", notion=False)
+    (failed,) = status.failed_materials
+    assert failed.copy.error_code == "notes_archive_refused_413"
+    assert failed.copy.next_retry_time == "2026-10-29T17:00:00Z"
+    assert status.unprepared_count == 1
+    off = console_world.build(tmp_path / "off", archive=False)
     try:
         listed = off.reader.list_editions(service_pb.ListEditionsRequest())
-        assert {e.backup.state for e in listed.editions} == {REPLICA.DISABLED}
-        assert off.reader.overview(healthy=True).backup is None
+        assert {e.archive for e in listed.editions} == {None}
+        assert not _archive(off.reader).enabled
+        kinds = {
+            d.kind: d.state
+            for d in off.reader.overview(healthy=True).dependencies
+        }
+        assert (
+            kinds[run_pb.Dependency_Kind.NOTES_ARCHIVE]
+            == run_pb.Dependency_State.DISABLED
+        )
     finally:
         off.close()
 
 
-def test_edition_kinds_follow_the_backups_type_rules(world):
+def test_a_copy_is_outdated_as_soon_as_its_issue_changes(world):
+    with world.store.transaction():
+        world.store.db.execute(
+            "INSERT INTO notion_versions(entity_key,digest,blocks,chart) "
+            "VALUES (?,'newer','[]','')",
+            ("edition:" + console_world.EDITION_29,),
+        )
+    states = {
+        issue.edition.split("/")[1]: issue.copy.state
+        for issue in _archive(world.reader).issues
+    }
+    assert states[console_world.EDITION_29] == COPY.OUTDATED
+    # The document is still there: its time stays.
+    edition = world.reader.get_edition(
+        service_pb.GetEditionRequest(
+            name="editions/" + console_world.EDITION_29
+        )
+    )
+    assert edition.archive == copy_pb.ArchiveCopy(
+        state=COPY.OUTDATED, store_time="2026-10-29T14:32:00Z"
+    )
+
+
+def test_a_journal_without_the_consumers_table_is_all_waiting(world):
+    with world.store.transaction():
+        world.store.db.execute("DROP TABLE notes_archive")
+    status = _archive(world.reader)
+    assert {issue.copy.state for issue in status.issues} == {COPY.WAITING}
+    assert status.material_counts.waiting_count == 4
+    assert status.issue_counts.last_store_time is None
+
+
+def test_edition_kinds_follow_the_journals_type_rules(world):
     journal = notion_journal.NotionJournal(
         world.store,
         {
@@ -312,7 +380,7 @@ def test_the_full_edition_numbers_references_as_the_email_does(world):
     assert edition.chart.points[1].missing_reason == "未公布"
     assert edition.recommended_reading.reference_number == 3
     assert edition.personal_digest.title == "今天与你有关"
-    assert not edition.personal_digest.backup_included
+    assert not edition.personal_digest.archive_included
     assert edition.delivery.verification_count == 1
     assert edition.config_revision == console_world.OLD_REVISION
     correction = world.reader.get_edition(
@@ -550,12 +618,7 @@ def test_a_database_without_optional_tables_reads_empty(tmp_path):
         )
         overview = reader.overview(healthy=True)
         assert overview.latest_run is None and overview.latest_edition is None
-        assert overview.backup is None
-        assert reader.get_backup_status(
-            service_pb.GetBackupStatusRequest(name="backupStatus")
-        ).targets[0] == backup_pb.ReplicaCounts(
-            target=backup_pb.ReplicaCounts_Target.EDITIONS
-        )
+        assert _archive(reader).issues == ()
         assert reader.list_runs(service_pb.ListRunsRequest()).runs == ()
     finally:
         store.close()
@@ -586,7 +649,7 @@ def test_routes_are_the_generated_bindings_under_the_prefix(tmp_path):
         "/api/newsletter/v1/editions/{segment0}",
         "/api/newsletter/v1/editions/{segment0}/rendering",
         "/api/newsletter/v1/sourceCatalog",
-        "/api/newsletter/v1/backupStatus",
+        "/api/newsletter/v1/archiveStatus",
     }
     assert app.openapi_url is None and app.docs_url is None
 
@@ -634,9 +697,7 @@ def _every_answer(reader):
         reader.get_source_catalog(
             service_pb.GetSourceCatalogRequest(name="sourceCatalog")
         ),
-        reader.get_backup_status(
-            service_pb.GetBackupStatusRequest(name="backupStatus")
-        ),
+        _archive(reader),
     ]
 
 

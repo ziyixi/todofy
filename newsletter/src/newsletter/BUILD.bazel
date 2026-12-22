@@ -152,11 +152,24 @@ py_library(
 )
 
 py_library(
+    name = "console_archive",
+    srcs = ["console_archive.py"],
+    imports = [".."],
+    deps = [
+        ":console_views",
+        ":notes_archive",
+        ":package",
+        "//proto/newsletter/ui/v1:python",
+    ],
+)
+
+py_library(
     name = "console_read",
     srcs = ["console_read.py"],
     imports = [".."],
     deps = [
         ":config_sync",
+        ":console_archive",
         ":console_views",
         ":content_config",
         ":monitoring_api",
@@ -761,6 +774,7 @@ py_library(
         ":config_sync",
         ":console_access",
         ":console_api",
+        ":console_archive",
         ":console_read",
         ":console_views",
         ":content_config",

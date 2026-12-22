@@ -21,6 +21,7 @@ list of materials can link their documents.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable, Mapping
 import json
 import logging
 import re
@@ -421,6 +422,57 @@ def _retry_after(response: httpx.Response) -> float | None:
     return float(header) if header.isdigit() else None
 
 
+def related_keys(
+    links: Iterable[Mapping[str, Any]],
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Each edition's materials and each material's editions, by key."""
+    materials: dict[str, list[str]] = {}
+    editions: dict[str, list[str]] = {}
+    for row in links:
+        materials.setdefault(row["edition_key"], []).append(row["material_key"])
+        editions.setdefault(row["material_key"], []).append(row["edition_key"])
+    return materials, editions
+
+
+def fingerprint(
+    entity: Mapping[str, Any],
+    related: list[str],
+    copies: Mapping[str, tuple[str, str]],
+) -> str:
+    """The input of one entity's copy: a stored copy with another is old."""
+    if entity["kind"] == "edition":
+        links: list[Any] = sorted(
+            [key, *copies[key]] for key in related if key in copies
+        )
+    else:
+        links = sorted(related)
+    return contracts.content_hash(
+        [
+            FORMAT,
+            entity["kind"],
+            entity["properties"],
+            entity["digest"],
+            links,
+        ]
+    )
+
+
+def material_copies(
+    entities: Iterable[Mapping[str, Any]],
+) -> dict[str, tuple[str, str]]:
+    """Materials with a document: key → (document ID, title)."""
+    return {
+        row["key"]: (
+            row["document_id"],
+            _title(json.loads(row["properties"]), "未命名材料"),
+        )
+        for row in entities
+        if row["kind"] == "material"
+        and row["document_id"]
+        and NOTE_ID.match(row["document_id"])
+    }
+
+
 class NotesArchive:
     """Send changed journal entities to the notes archive, one at a time."""
 
@@ -464,69 +516,25 @@ class NotesArchive:
         )
 
     def _related(self) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-        materials: dict[str, list[str]] = {}
-        editions: dict[str, list[str]] = {}
-        for row in self.journal.rows(
-            "SELECT edition_key, material_key FROM notion_links"
-        ):
-            materials.setdefault(row["edition_key"], []).append(
-                row["material_key"]
+        return related_keys(
+            self.journal.rows(
+                "SELECT edition_key, material_key FROM notion_links"
             )
-            editions.setdefault(row["material_key"], []).append(
-                row["edition_key"]
-            )
-        return materials, editions
-
-    def _fingerprint(
-        self,
-        entity: types.Payload,
-        related: list[str],
-        copies: dict[str, tuple[str, str]],
-    ) -> str:
-        if entity["kind"] == "edition":
-            links: list[Any] = sorted(
-                [key, *copies[key]] for key in related if key in copies
-            )
-        else:
-            links = sorted(related)
-        return contracts.content_hash(
-            [
-                FORMAT,
-                entity["kind"],
-                entity["properties"],
-                entity["digest"],
-                links,
-            ]
         )
-
-    def _copies(
-        self, entities: list[types.Payload]
-    ) -> dict[str, tuple[str, str]]:
-        """Materials with a document: key → (document ID, title)."""
-        return {
-            row["key"]: (
-                row["document_id"],
-                _title(json.loads(row["properties"]), "未命名材料"),
-            )
-            for row in entities
-            if row["kind"] == "material"
-            and row["document_id"]
-            and NOTE_ID.match(row["document_id"])
-        }
 
     def scan(self) -> int:
         """Queue the changed entities that are due, materials first."""
         now = self.clock()
         entities = self._entities()
         materials, editions = self._related()
-        copies = self._copies(entities)
+        copies = material_copies(entities)
         due = [
             entity
             for entity in entities
             if entity["digest"]
             and float(entity["retry_at"] or 0) <= now
             and entity["sent"]
-            != self._fingerprint(
+            != fingerprint(
                 entity,
                 (materials if entity["kind"] == "edition" else editions).get(
                     entity["key"], []
@@ -548,13 +556,13 @@ class NotesArchive:
         """How many entities still differ from their copy (any retry time)."""
         entities = self._entities()
         materials, editions = self._related()
-        copies = self._copies(entities)
+        copies = material_copies(entities)
         return sum(
             1
             for entity in entities
             if entity["digest"]
             and entity["sent"]
-            != self._fingerprint(
+            != fingerprint(
                 entity,
                 (materials if entity["kind"] == "edition" else editions).get(
                     entity["key"], []
@@ -569,12 +577,12 @@ class NotesArchive:
         if entity is None or not entity["digest"]:
             return None
         materials, editions = self._related()
-        copies = self._copies(entities)
+        copies = material_copies(entities)
         related = (materials if entity["kind"] == "edition" else editions).get(
             key, []
         )
-        fingerprint = self._fingerprint(entity, related, copies)
-        if fingerprint == entity["sent"]:
+        current = fingerprint(entity, related, copies)
+        if current == entity["sent"]:
             return None
         versions = self.journal.versions(key)
         if entity["kind"] == "edition":
@@ -586,7 +594,7 @@ class NotesArchive:
         else:
             blocks = material_blocks([row["blocks"] for row in versions])
             request = material_request(entity, blocks, bool(related))
-        return request, fingerprint
+        return request, current
 
     def _record(self, key: str, **fields: Any) -> None:
         fields["updated_at"] = self.clock()
@@ -622,7 +630,7 @@ class NotesArchive:
             prepared = self._request(key)
             if prepared is None:
                 return True
-            request, fingerprint = prepared
+            request, current = prepared
             attempts = self._attempts(key) + 1
             try:
                 answer = await self.relay.archive(request)
@@ -654,7 +662,7 @@ class NotesArchive:
                 return False
             self._record(
                 key,
-                input=fingerprint,
+                input=current,
                 document_id=answer["document_id"],
                 outcome=answer["outcome"],
                 attempts=0,

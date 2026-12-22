@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import { BackupStatusSchema } from '@ziyixi/proto/newsletter/ui/v1/backup_status_pb';
+import { ArchiveStatusSchema } from '@ziyixi/proto/newsletter/ui/v1/archive_status_pb';
 import { EditionRenderingSchema, EditionSchema } from '@ziyixi/proto/newsletter/ui/v1/edition_pb';
 import {
   ListEditionsResponseSchema,
@@ -12,7 +12,7 @@ import {
 import { OverviewSchema } from '@ziyixi/proto/newsletter/ui/v1/overview_pb';
 import { RunSchema } from '@ziyixi/proto/newsletter/ui/v1/run_pb';
 import { SourceCatalogSchema } from '@ziyixi/proto/newsletter/ui/v1/source_catalog_pb';
-import type { BackupStatus } from '@ziyixi/proto/newsletter/ui/v1/backup_status_wire';
+import type { ArchiveStatus } from '@ziyixi/proto/newsletter/ui/v1/archive_status_wire';
 import type { Edition, EditionRendering } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
 import type {
   ListEditionsResponse,
@@ -55,8 +55,8 @@ export const read = {
     toWire(EditionRenderingSchema, await client.getEditionRendering({ name: `${edition}/rendering` })),
   sourceCatalog: async (): Promise<SourceCatalog> =>
     toWire(SourceCatalogSchema, await client.getSourceCatalog({ name: 'sourceCatalog' })),
-  backupStatus: async (): Promise<BackupStatus> =>
-    toWire(BackupStatusSchema, await client.getBackupStatus({ name: 'backupStatus' })),
+  archiveStatus: async (): Promise<ArchiveStatus> =>
+    toWire(ArchiveStatusSchema, await client.getArchiveStatus({ name: 'archiveStatus' })),
 };
 
 /** While a run is queued or running, every page that shows it reads it again this often, until it ends. */

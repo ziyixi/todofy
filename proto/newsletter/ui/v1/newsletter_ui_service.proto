@@ -1,12 +1,12 @@
 // (-- api-linter: core::0142::time-field-type=disabled
 //     aip.dev/not-precedent: dates are calendar-day text: the wire profile has no Date. --)
 // Newsletter's owner read API: the HTTP/JSON interface of the Newsletter console (issues with their full content,
-// runs and their failures, model calls, sources and content configuration, deliveries, and the Notion backup's
-// state). Read-only: no method writes, runs, sends, retries or syncs anything.
+// runs and their failures, model calls, sources and content configuration, deliveries, and the state of the archive in
+// the owner's notes). Read-only: no method writes, runs, sends, retries or syncs anything.
 //
-// The record. Newsletter's SQLite database is authoritative for everything answered here. Notion is an
-// asynchronous backup of it (backup_status.proto): written after the fact and never a source; nothing in Notion is
-// ever copied back.
+// The record. Newsletter's SQLite database is authoritative for everything answered here. The owner's notes hold a copy
+// of each issue and material to read (archive_status.proto): written after the fact and never a source; nothing in the
+// notes is ever copied back.
 //
 // Served by Newsletter itself (the Python engine, newsletter/), from a short read-only snapshot of its database and
 // content configuration, on a listener of its own that routes and decodes requests with the generated HTTP_BINDINGS
@@ -54,7 +54,7 @@ import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
-import "newsletter/ui/v1/backup_status.proto";
+import "newsletter/ui/v1/archive_status.proto";
 import "newsletter/ui/v1/edition.proto";
 import "newsletter/ui/v1/model_call.proto";
 import "newsletter/ui/v1/overview.proto";
@@ -138,11 +138,11 @@ service NewsletterUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // The Notion backup's state (AIP-131, a singleton).
+  // The state of the archive in the owner's notes (AIP-131, a singleton).
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetBackupStatus(GetBackupStatusRequest) returns (BackupStatus) {
-    option (google.api.http) = {get: "/api/v1/{name=backupStatus}"};
+  rpc GetArchiveStatus(GetArchiveStatusRequest) returns (ArchiveStatus) {
+    option (google.api.http) = {get: "/api/v1/{name=archiveStatus}"};
     option (google.api.method_signature) = "name";
   }
 }
@@ -317,11 +317,11 @@ message GetSourceCatalogRequest {
   ];
 }
 
-// Input of GetBackupStatus.
-message GetBackupStatusRequest {
-  // Always backupStatus.
+// Input of GetArchiveStatus.
+message GetArchiveStatusRequest {
+  // Always archiveStatus.
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "news.ziyixi.science/BackupStatus"
+    (google.api.resource_reference).type = "news.ziyixi.science/ArchiveStatus"
   ];
 }

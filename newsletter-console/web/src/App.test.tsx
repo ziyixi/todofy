@@ -121,6 +121,8 @@ describe('the console shell', () => {
     expect(routeOf('#/models?days=1000')).toEqual({ page: 'models', days: 7 });
     expect(routeOf('#/sources')).toEqual({ page: 'sources' });
     expect(routeOf('#/backup')).toEqual({ page: 'backup' });
+    expect(routeOf('#/backup?open=2026-10-27')).toEqual({ page: 'backup', day: '2026-10-27' });
+    expect(routeOf('#/backup?open=<b>')).toEqual({ page: 'backup' });
   });
 
   it('is light whatever the system is set to, with no colours of its own', () => {
@@ -141,7 +143,7 @@ describe('connection states', () => {
     serve({ '/api/v1/overview': status(503, 'UNAVAILABLE') });
     show('#/');
     expect(await screen.findByRole('heading', { name: /无法连接 Newsletter 服务/ })).toBeVisible();
-    expect(screen.getByText('主机、隧道或正在进行的发布都会造成这种情况。Notion 中的备份仍可阅读。')).toBeVisible();
+    expect(screen.getByText('主机、隧道或正在进行的发布都会造成这种情况。思源笔记里的存档仍可阅读。')).toBeVisible();
     const main = within(screen.getByRole('main'));
     expect(main.getByRole('link', { name: '服务器' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
     expect(main.getByRole('link', { name: '个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
