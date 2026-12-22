@@ -118,6 +118,7 @@ class CheckSurfacesTest(unittest.TestCase):
             ],
         }
         (reports / "1440x900-confirm.surface.json").write_text(json.dumps(report), encoding="utf-8")
+        (reports / "pages.json").write_text('{"today": 900}', encoding="utf-8")
         self.assertEqual(check_surfaces.check_reports(self.root, reports), [])
         report.update({"width": 380, "title": "Delete?", "controls": [{"kind": "button.icon", "label": ""}]})
         (reports / "1440x900-confirm.surface.json").write_text(json.dumps(report), encoding="utf-8")
@@ -128,6 +129,17 @@ class CheckSurfacesTest(unittest.TestCase):
         self.assertIn("confirm: buttons {'icon': 1}, the spec says {'danger': 1, 'secondary': 1}", problems)
         (reports / "1440x900-confirm.surface.json").unlink()
         self.assertIn("no confirm.surface.json", check_surfaces.check_reports(self.root, reports)[0])
+
+    def test_a_blank_page_picture_fails(self) -> None:
+        pages = self.root / "pages.json"
+        self.assertIn("no pages.json", check_surfaces.picture_problems(self.root)[0])
+        pages.write_text("{}", encoding="utf-8")
+        self.assertEqual(check_surfaces.picture_problems(self.root), ["pages.json lists no page"])
+        pages.write_text('{"today": 1, "inbox": 640}', encoding="utf-8")
+        self.assertEqual(
+            check_surfaces.picture_problems(self.root),
+            ["today: its picture is blank (1 colours, a page has at least 16)"],
+        )
 
 
 if __name__ == "__main__":

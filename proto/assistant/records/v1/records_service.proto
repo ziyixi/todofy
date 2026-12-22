@@ -1,0 +1,394 @@
+// What the owner's assistant keeps in Personal MCP, for Home's pages: the AssistantRecords Workers entrypoint of the
+// Worker "personal-mcp", through a service binding. Read only, no HTTP route; the assistant writes through its MCP
+// tools (personal-mcp/docs/assistant-records.md).
+//
+// Two sets of records. The schedule registry has every scheduled task of the assistant, and one run for each time a
+// task was due: when it started, when it said it was done, and how a late or missed one ended, judged when it is read.
+// The agreements are what the owner decided or prefers, each with the versions it replaced.
+//
+// (-- api-linter: core::0127::http-annotation=disabled
+//     aip.dev/not-precedent: a private Workers service binding with no HTTP route. --)
+// (-- api-linter: core::0131::synonyms=disabled
+//     aip.dev/not-precedent: a bounded projection of the store, not a resource Get. --)
+// (-- api-linter: core::0140::prepositions=disabled
+//     aip.dev/not-precedent: the wire names of Home's own views (started_at, finished_at), and watched_since. --)
+// (-- api-linter: core::0142::time-field-type=disabled
+//     aip.dev/not-precedent: string timestamps, as Home's own views carry them. --)
+// (-- api-linter: core::0216::state-field-output-only=disabled
+//     aip.dev/not-precedent: output messages, where REQUIRED means "always written". --)
+// (-- api-linter: core::0191::file-layout=disabled
+//     aip.dev/not-precedent: each method's messages, then the records they carry. --)
+
+syntax = "proto3";
+
+package assistant.records.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "RecordsServiceProto";
+option java_package = "science.ziyixi.assistant.records.v1";
+option (common.wire.v1.formats) = {
+  name: "Timestamp"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z"
+  description: "An instant, ISO 8601 in UTC with milliseconds."
+  json_schema_format: "date-time"
+};
+option (common.wire.v1.formats) = {
+  name: "Day"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+  description: "A calendar day, YYYY-MM-DD."
+};
+option (common.wire.v1.formats) = {
+  name: "Slug"
+  pattern: "[a-z0-9]+(-[a-z0-9]+)*"
+  max_length: 40
+  description: "Lower-case words and digits joined by hyphens, at most 40 characters."
+};
+option (common.wire.v1.formats) = {
+  name: "Code"
+  pattern: "[a-z][a-z0-9_]{0,47}"
+  description: "A lower-case code of at most 48 characters."
+};
+option (common.wire.v1.formats) = {
+  name: "Cron"
+  pattern: "[!-~]+( [!-~]+){4}"
+  max_length: 120
+  description: "A five-field cron expression."
+};
+option (common.wire.v1.formats) = {
+  name: "TimeZone"
+  pattern: "[A-Za-z][A-Za-z0-9+_/-]*"
+  max_length: 64
+  description: "An IANA time zone name."
+};
+option (common.wire.v1.formats) = {
+  name: "Name"
+  pattern: "[\\s\\S]+"
+  max_length: 80
+  description: "A name of 1 to 80 characters."
+};
+option (common.wire.v1.formats) = {
+  name: "Text"
+  pattern: "[\\s\\S]+"
+  max_length: 200
+  description: "One statement of 1 to 200 characters."
+};
+option (common.wire.v1.formats) = {
+  name: "Quote"
+  pattern: "[\\s\\S]*"
+  max_length: 400
+  description: "The owner's own words, at most 400 characters; empty when none were kept."
+};
+
+// Reads the assistant's schedule registry and the owner's agreements.
+service AssistantRecordsService {
+  // Every registered task with its runs of the last 28 days, each judged now.
+  rpc ReadSchedules(ReadSchedulesRequest) returns (ReadSchedulesResponse);
+  // Every agreement, in force or not, with its versions, and the last weekly reviews.
+  rpc ReadAgreements(ReadAgreementsRequest) returns (ReadAgreementsResponse);
+}
+
+// Input of ReadSchedules.
+message ReadSchedulesRequest {}
+
+// The registry as it stands.
+message ReadSchedulesResponse {
+  // When it was read, which is when each run was judged.
+  string generated_at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When the registry was last compared with the assistant's own list of scheduled tasks; null before the first time.
+  optional string last_sync_at = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The tasks, those still scheduled first, then by name.
+  repeated ScheduledTask tasks = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 40
+  ];
+}
+
+// One scheduled task of the assistant and its rule.
+//
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: a view that carries the task's display name, not a resource. --)
+message ScheduledTask {
+  // Its key in the registry.
+  string task = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Slug"
+  ];
+  // Its name as the assistant lists it.
+  string name = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Name"
+  ];
+  // When it runs, in time_zone.
+  string cron = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Cron"
+  ];
+  // The zone of the cron's times.
+  string time_zone = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "TimeZone"
+  ];
+  // Whether it is still scheduled.
+  bool enabled = 5 [(google.api.field_behavior) = REQUIRED];
+  // How a missed run is made up: rerun starts it once more whether it never started or did not finish,
+  // rerun_unstarted only when it never started, none leaves it to the next one.
+  string make_up = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "rerun",
+        "rerun_unstarted",
+        "none"
+      ]
+      open: true
+    }
+  ];
+  // Minutes after its time before a run that has not started counts as late.
+  int32 grace_minutes = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Minutes after its time in which a run is still worth making up.
+  int32 valid_minutes = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The first due time the registry watched it; null while the task has never reported, so nothing is known of it.
+  optional string watched_since = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it is due next; null for a stopped task.
+  optional string next_at = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Its runs due in the last 28 days, oldest first.
+  repeated ScheduledRun runs = 11 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 700
+  ];
+  // When a run of it last said it was done, also one from before the runs above (120 days are kept); null when none
+  // did.
+  optional string last_done_at = 12 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Its due times in the 24 hours after this read, in order.
+  repeated string upcoming = 13 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      format: "Timestamp"
+      max_items: 25
+    }
+  ];
+}
+
+// One time a task was due.
+message ScheduledRun {
+  // When it was due.
+  string due_at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // How it stands: waiting (due, not late yet), owed (late, still to be made up), running, done, failed (it said so),
+  // unfinished (it started and never said it was done) or missed (it never started, and now it is too late).
+  string state = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "waiting",
+        "owed",
+        "running",
+        "done",
+        "failed",
+        "unfinished",
+        "missed"
+      ]
+      open: true
+    }
+  ];
+  // Whether its last start came late or was a second one.
+  bool made_up = 3 [(google.api.field_behavior) = REQUIRED];
+  // How often it started.
+  int32 starts = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Its last start; null when it never started.
+  optional string started_at = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When it said how it ended; null before that.
+  optional string finished_at = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Why it failed, as the task said; null otherwise.
+  optional string code = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+}
+
+// Input of ReadAgreements.
+message ReadAgreementsRequest {}
+
+// The agreements as they stand.
+message ReadAgreementsResponse {
+  // When it was read.
+  string generated_at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The agreements, newest change first.
+  repeated Agreement agreements = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 300
+  ];
+  // The weekly comparisons with the assistant's own memory, newest first.
+  repeated AgreementReview reviews = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 12
+  ];
+}
+
+// One thing the owner decided or prefers.
+message Agreement {
+  // Its key, which stays the same when its text changes.
+  string key = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Slug"
+  ];
+  // What it is about, in a few words.
+  string title = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Name"
+  ];
+  // The subject it belongs to.
+  string subject = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Name"
+  ];
+  // preference, decision, or in_progress for work under way.
+  string kind = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "preference",
+        "decision",
+        "in_progress"
+      ]
+      open: true
+    }
+  ];
+  // in_force, expired (its last day passed) or retired (taken back).
+  string state = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "in_force",
+        "expired",
+        "retired"
+      ]
+      open: true
+    }
+  ];
+  // Its last day in force; null when it has none.
+  optional string expires_on = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // Who reads it: the assistant before each task, and the daily newsletter when the owner said so.
+  repeated string audiences = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "assistant",
+        "newsletter"
+      ]
+      open: true
+      max_items: 2
+      unique: true
+    }
+  ];
+  // Every version, oldest first; the last one is the current one.
+  repeated AgreementVersion versions = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 60
+  ];
+}
+
+// One wording of an agreement.
+message AgreementVersion {
+  // The statement.
+  string text = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Text"
+  ];
+  // The owner's words it came from.
+  string quote = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Quote"
+  ];
+  // The day the owner decided it.
+  string decided_on = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // When it was written here.
+  string recorded_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // When a later version replaced it, or it was retired; null while it is current.
+  optional string ended_at = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // owner when the owner said it, review when the weekly comparison found it missing or different here.
+  string source = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "owner",
+        "review"
+      ]
+      open: true
+    }
+  ];
+}
+
+// One comparison of the agreements with the assistant's own memory.
+message AgreementReview {
+  // When it was done.
+  string reviewed_at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // How many agreements were compared.
+  int32 compared = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How many the assistant remembered and this store lacked, now added.
+  int32 added = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How many the two said differently, now settled.
+  int32 changed = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}

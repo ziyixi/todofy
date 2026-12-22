@@ -279,6 +279,7 @@ alias(
 )
 
 source_audit_files(deps = [
+    "//proto/assistant/records/v1:source_audit_files",
     "//proto/bazel:source_audit_files",
     "//proto/common/backup/v1:source_audit_files",
     "//proto/common/errors/v1:source_audit_files",

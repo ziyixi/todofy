@@ -79,7 +79,14 @@ export function UsageDetails({ usage }: { usage: Usage | undefined }) {
   const available = usage?.available === true;
   return (
     <div className="usage-details">
-      {!available && <p className="small muted">服务未提供 token 用量，不能按零用量计算。</p>}
+      {!available && (
+        <p className="small muted">
+          服务未提供 token 用量，
+          {usage?.billing_kind === 'api' && usage.estimated_cost_microusd !== undefined
+            ? '费用是按预留上限的估算，不是实际用量。'
+            : '不能按零用量计算。'}
+        </p>
+      )}
       <dl className="facts compact">
         <dt>输入 token</dt>
         <dd>{available ? count(usage.input_tokens ?? 0) : '未提供'}</dd>
