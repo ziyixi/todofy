@@ -141,8 +141,8 @@ every Deploy release reads what to run.
   A skipped release stays `due` and the next record tries again. A failed one (its job failed or timed out; the
   Workers went back, [Rollback](../../docs/ci-cd.md#rollback)) waits: a run that releases writes its id as `run`, and
   the next record reads that run's release jobs (`state.deploy_jobs`) into `failures` (per unit the desired commit,
-  how many runs failed it, when the last one started and its id). While the unit is still due to run that commit it is
-  `failed` (with `failures`, `failed_at`, `retry_at`) until 1, 2, 4 … hours after that start, at most a day (less 10
+  how many runs failed it, when the last one ended and its id). While the unit is still due to run that commit it is
+  `failed` (with `failures`, `failed_at`, `retry_at`) until 1, 2, 4 … hours after that end, at most a day (less 10
   minutes, so the hourly run retries), releases nothing and fails the Deploy run (`Fail while a release waits after its
   failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
   Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`

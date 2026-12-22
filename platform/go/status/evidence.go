@@ -102,7 +102,7 @@ func (w workload) observePod(seen *physical, deployment *kube.Deployment, pod *k
 	switch {
 	case seen.ready:
 		seen.process = "running"
-	case pod.Status.Phase == "Succeeded" || pod.Status.Phase == "Failed":
+	case pod.Status.Phase == "Succeeded" || pod.Status.Phase == "Failed" || endsAgain(pod):
 		seen.process = "stopped"
 	default:
 		seen.process = "starting"
@@ -131,6 +131,12 @@ func serves(pod *kube.Pod) bool {
 	state := pod.Status.ContainerStatuses[0]
 	return pod.Metadata.DeletionTimestamp == nil && pod.Status.Phase == "Running" && readiness(pod)[0] == "True" &&
 		state.Ready && state.State.Running != nil
+}
+
+// endsAgain is whether the Pod's program has ended more than once and does not run now, which is not a slow start.
+func endsAgain(pod *kube.Pod) bool {
+	state := pod.Status.ContainerStatuses[0]
+	return pod.Metadata.DeletionTimestamp == nil && state.RestartCount > 0 && state.State.Running == nil
 }
 
 func rolledOut(deployment *kube.Deployment) bool {

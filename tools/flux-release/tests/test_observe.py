@@ -26,6 +26,16 @@ class Observe(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseFailure, "^RELEASE_OBSERVATION_TIMEOUT$"):
             observe(status(Answers(node(workload(source=OLD)))), target(), timeout=60)
 
+    def test_a_pod_that_keeps_ending_fails_the_release_early(self):
+        ends = node(replace(workload(), process_state="stopped"))
+        starts = node(replace(workload(), process_state="starting"))
+        with self.assertRaisesRegex(ReleaseFailure, "^RELEASE_DOES_NOT_START$"):
+            observe(status(Answers(starts, ends, starts, ends)), target(), timeout=3000)
+        # One end and then a slow start is a release on its way, and so is the Pod before it that ends.
+        observe(status(Answers(ends, *[starts] * 200, node())), target(), timeout=3000)
+        before = node(replace(workload(source=OLD), process_state="stopped"))
+        observe(status(Answers(*[before] * 200, node())), target(), timeout=3000)
+
     def test_the_receipt_names_the_release_and_the_artifact(self):
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "evidence.json"
         release = target()
