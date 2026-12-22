@@ -15,7 +15,7 @@ import { percent, time } from './format';
 import { providerName } from './names';
 import { openThing, useOpened } from './opened';
 import { UsageWindow } from './UsageDetail';
-import { addUp, daysToRead, monthBuckets, monthFrom, monthOf, partsOf, type Budget, type Split } from './usage';
+import { addUp, daysToRead, isFull, monthBuckets, monthFrom, monthOf, partsOf, type Budget, type Split } from './usage';
 
 function budgetStep(view: View): Pick<Step, 'text' | 'state'> {
   const { month } = view;
@@ -29,7 +29,7 @@ function budgetStep(view: View): Pick<Step, 'text' | 'state'> {
     ...named(month.providers, providerName),
   ];
   const which = (some: typeof all) => (some.length === 1 ? some[0]?.name : `${some.length} 项`);
-  const full = all.filter(({ used, cap }) => used !== undefined && used >= cap);
+  const full = all.filter(isFull);
   if (full.length) return { text: `${which(full)}到上限`, state: 'danger' };
   if (all.some(({ used }) => used === undefined)) return { text: '有一项没读到', state: 'unknown' };
   const soon = all.filter(({ forecast = 0, cap }) => forecast > cap);
@@ -50,6 +50,12 @@ function sinceWords(at: string, now: number): string {
   return words.startsWith(today) ? `今天${words.slice(today.length)}` : ` ${words}`;
 }
 
+/** The budget's day, which is a UTC one; in the hours when it is not the reader's day, it says so. */
+function budgetDay(now: number): string {
+  const date = new Date(now);
+  return date.getUTCDate() === date.getDate() ? '今天' : '今天（UTC）';
+}
+
 /** Failing more often than this today shows on the strip. */
 const OFTEN = 0.05;
 
@@ -57,6 +63,7 @@ function stepsOf(view: View): Step[] {
   const { month, buckets, models, speeds } = view;
   const apps = partsOf(monthBuckets(buckets, month.now), 'app').length;
   const today = addUp(buckets.filter((bucket) => Date.parse(bucket.time ?? '') === month.days.at(-1)));
+  const day = budgetDay(month.now);
   const last = speeds
     .map((speed) => speed.last_start_time ?? '')
     .sort()
@@ -68,8 +75,8 @@ function stepsOf(view: View): Step[] {
     {
       name: '调用',
       text: today.calls
-        ? `今天 ${calls(today)}${today.failures ? `，失败 ${count(today.failures)}` : ''}`
-        : '今天还没有',
+        ? `${day} ${calls(today)}${today.failures ? `，失败 ${count(today.failures)}` : ''}`
+        : `${day}还没有`,
       state: !today.calls ? 'idle' : today.failures / today.calls > OFTEN ? 'warn' : 'ok',
       pick: () => openThing('speed'),
     },
