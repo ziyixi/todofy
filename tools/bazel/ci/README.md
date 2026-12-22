@@ -72,13 +72,14 @@ one shard per `SHARD_SECONDS` (180) of recorded time it selected, up to its numb
 three or four runners for a minute's work each. `metrics.py durations` records the workerd and browser families; Node
 leaves deal round-robin. The matrix starts the groups in `GROUPS` order, longest first, so the ones a branch run's
 `max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit
-CI step, `browser_host.py`: Chromium's OS libraries for every browser group (about 15 seconds), WebKit's 222 MB of
-packages only for a group with a test tagged `webkit`; owner browser profiles are never used. `main` keeps the
-packages it downloaded in the Actions cache for one runner image and week, and every later run installs those without
-asking Ubuntu's mirror, which some runners read at 70 KB/s; without them, or when apt refuses them, they are
-downloaded. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails to build does not stop the
-group's other targets from being built and tested; the new-account drill's groups use it, CI's don't. A failing test
-never stops a group either way: Bazel runs every test of the group (`--test_keep_going` is on by default).
+CI step, the composite action `browser-packages`: Chromium's OS libraries for every browser group (about 15 seconds),
+WebKit's 222 MB of packages only for a group with a test tagged `webkit` (`browser_host.py` says which); owner browser
+profiles are never used. `main` keeps the packages it downloaded in the Actions cache for one runner image, and every
+later run installs those, or another image's when they give every library asked for, without asking Ubuntu's mirror,
+which some runners read at 70 KB/s; otherwise they are downloaded. `run.py --keep-going` adds Bazel's `--keep_going`,
+so a target that fails to build does not stop the group's other targets from being built and tested; the new-account
+drill's groups use it, CI's don't. A failing test never stops a group either way: Bazel runs every test of the group
+(`--test_keep_going` is on by default).
 
 The [new-account drill](../../../.github/workflows/account-drill.yml) runs the tests a synthetic account's rebuild changes
 in these same groups. Its plan job rebuilds the checkout once (`tools/cloud-bootstrap/account_drill.py`), queries the

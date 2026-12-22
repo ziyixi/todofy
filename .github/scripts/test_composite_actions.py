@@ -2,7 +2,9 @@
 
 import copy
 import functools
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -165,6 +167,66 @@ class CompositeActions(unittest.TestCase):
                         else:
                             self.assertRegex(step["uses"], r"^[\w./-]+@[0-9a-f]{40}$")
                     self.assertNotEqual(step.get("with", {}).get("persist-credentials"), "true")
+
+    def test_browser_packages_come_from_the_kept_set_or_else_from_the_mirror(self):
+        action = workflow_data(ROOT / ".github/actions/browser-packages/action.yml")
+        [script] = [step["run"] for step in action["runs"]["steps"] if "bazel run" in step.get("run", "")]
+        operators = "//tools/bazel/browser:"
+        for browsers, kept, operator, status in (
+            ("chromium", 0, None, 0),
+            ("chromium", 1, "install_chromium_dependencies", 0),
+            ("chromium-webkit", 1, "install_dependencies", 0),
+            ("firefox", 1, None, 1),
+        ):
+            with self.subTest(browsers=browsers, kept=kept), tempfile.TemporaryDirectory() as temporary:
+                home = Path(temporary)
+                programs = {"python3": f"exit {kept}", "bazel": 'echo "kept=$BROWSER_PACKAGES" >> "$HOME/log"'}
+                for name, body in programs.items():
+                    (home / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$HOME/log"\n{body}\n')
+                    (home / name).chmod(0o755)
+                done = subprocess.run(
+                    ["bash", "-e", "-c", script],
+                    env={
+                        "PATH": f"{home}:{os.environ['PATH']}",
+                        "HOME": temporary,
+                        "BROWSERS": browsers,
+                        "DISK_CACHE": "~/disk",
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(done.returncode, status, done.stderr)
+                packages = f"{home}/.cache/browser-packages"
+                expected = [f"python3 tools/bazel/browser/install_dependencies.py --kept {packages}"]
+                if operator:
+                    cache = f"--repository_cache={home}/.cache/personal-cloud-bazel/repository --disk_cache={home}/disk"
+                    expected += [f"bazel run {operators}{operator} {cache}", f"kept={packages}"]
+                self.assertEqual((home / "log").read_text().splitlines(), expected)
+
+    def test_private_checks_prepare_a_browser_only_for_a_private_browser_test(self):
+        for job, listing in (("plan", "private-targets.txt"), ("shards", "private-shard-targets.txt")):
+            steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"][job]["steps"]
+            [asked] = [index for index, step in enumerate(steps) if step.get("id") == "private-browser"]
+            prepare = steps[asked + 1]
+            self.assertEqual(prepare["uses"], "./.github/actions/browser-packages")
+            self.assertEqual(prepare["if"], "steps.private-browser.outputs.starts == 'true'")
+            # Private outputs stay in the job's own directory, never in the one main saves.
+            self.assertEqual(
+                prepare["with"],
+                {"browsers": "chromium", "disk-cache": "${{ runner.temp }}/private-bazel-actions"},
+            )
+            for targets, output in (("//a:t0_test\n//a:x_browser_test\n", "starts=true\n"), ("//a:t0_test\n", "")):
+                with self.subTest(job=job, targets=targets), tempfile.TemporaryDirectory() as temporary:
+                    (Path(temporary) / listing).write_text(targets)
+                    written = Path(temporary) / "output"
+                    written.touch()
+                    subprocess.run(
+                        ["bash", "-e", "-c", steps[asked]["run"]],
+                        env={"PATH": os.environ["PATH"], "RUNNER_TEMP": temporary, "GITHUB_OUTPUT": str(written)},
+                        check=True,
+                    )
+                    self.assertEqual(written.read_text(), output)
 
     def test_every_call_supplies_exact_declared_inputs(self):
         for filename in ("ci.yml", "worker-release.yml"):

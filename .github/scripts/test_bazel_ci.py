@@ -2013,7 +2013,15 @@ exec "$SYNTHETIC_GIT" "$@"
         shards = workflow["jobs"]["shards"]["steps"]
         names = [step.get("name") for step in shards]
         download = next(index for index, step in enumerate(shards) if "download-artifact@" in step.get("uses", ""))
-        self.assertEqual(names[download + 1 : download + 3], [self.SELECT_STEP, "Build and test private targets shard"])
+        self.assertEqual(
+            names[download + 1 : download + 5],
+            [
+                self.SELECT_STEP,
+                "Say whether a private test of this shard starts a browser",
+                "Prepare the isolated browser environment",
+                "Build and test private targets shard",
+            ],
+        )
         self.assertNotIn("if", shards[download + 1])
         self.assertEqual(
             shards[download + 1]["env"], {"SHARD_INDEX": "${{ matrix.shard }}", "SHARD_COUNT": "${{ matrix.shards }}"}
@@ -3209,6 +3217,16 @@ exec "$SYNTHETIC_GIT" "$@"
         saves = {}
         for job, cached in steps.items():
             restores = {step.get("id"): step for step in cached if "/restore@" in step["uses"]}
+            if job == "checks":
+                # This action restores its entry itself and hands on the restore step's outputs.
+                action = workflow_data(ROOT / ".github/actions/browser-packages/action.yml")
+                [kept] = [step for step in action["runs"]["steps"] if "actions/cache" in step.get("uses", "")]
+                self.assertTrue(kept["uses"].startswith("actions/cache/restore@"))
+                for name in ("cache-primary-key", "cache-hit"):
+                    self.assertEqual(action["outputs"][name]["value"], f"${{{{ steps.{kept['id']}.outputs.{name} }}}}")
+                [call] = [step for step in self.jobs[job]["steps"] if step.get("id") == "browser-packages"]
+                self.assertEqual(call["uses"], "./.github/actions/browser-packages")
+                restores[call["id"]] = kept
             for step in cached:
                 with self.subTest(job=job, step=step["with"]["path"]):
                     action = step["uses"].split("@")[0]
@@ -3226,7 +3244,7 @@ exec "$SYNTHETIC_GIT" "$@"
                             # The fast lane restores nothing and its exact entry exists.
                             + (" && steps.baseline.outputs.fast_lane != 'true'" if job == "changes" else "")
                             # Only a browser group restores these, so only one can save them.
-                            + (" && matrix.cache == 'browser'" if source == "browser-package-cache" else "")
+                            + (" && matrix.cache == 'browser'" if source == "browser-packages" else "")
                         )
                         if source == "go-tools":
                             # Saved only when the step before found the tools this run compiled.

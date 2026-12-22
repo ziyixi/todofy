@@ -1,0 +1,54 @@
+name: browser-packages
+description: >-
+  Install the OS libraries the pinned browsers need, from the packages main kept in the Actions cache when it has a set
+  that fits this runner image, otherwise from Ubuntu's mirror (some runners read it at 70 KB/s). It never saves: only
+  ci.yml does, on main. No job with production secrets uses it, since a cached package carries no signature.
+inputs:
+  browsers:
+    description: chromium, or chromium-webkit when a test starts WebKit too.
+    required: true
+  disk-cache:
+    description: The directory of this job's Bazel action cache.
+    required: true
+outputs:
+  cache-primary-key:
+    description: The entry for exactly these browsers and this runner image.
+    value: ${{ steps.kept.outputs.cache-primary-key }}
+  cache-hit:
+    description: Whether that entry exists.
+    value: ${{ steps.kept.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    # What a runner lacks depends on its image, but a set from another image usually fits as well: apt installs a set
+    # whole or refuses it without a change.
+    - name: Name the runner image
+      id: image
+      working-directory: .
+      shell: bash -e {0}
+      run: printf 'version=%s\n' "${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: kept
+      with:
+        path: ~/.cache/browser-packages
+        key: browser-packages-${{ inputs.browsers }}-${{ hashFiles('tools/bazel/browser/BUILD.bazel') }}-${{ steps.image.outputs.version }}
+        restore-keys: |
+          browser-packages-${{ inputs.browsers }}-${{ hashFiles('tools/bazel/browser/BUILD.bazel') }}-
+    - name: Install the browsers' OS libraries
+      working-directory: .
+      shell: bash -e {0}
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+        DISK_CACHE: ${{ inputs.disk-cache }}
+      run: |
+        packages="$HOME/.cache/browser-packages"
+        # Without Bazel, whose analysis of the Playwright CLI takes as long as the packages.
+        if python3 tools/bazel/browser/install_dependencies.py --kept "$packages"; then exit 0; fi
+        case "$BROWSERS" in
+          chromium) operator=install_chromium_dependencies ;;
+          chromium-webkit) operator=install_dependencies ;;
+          *) echo "::error::BROWSERS_UNKNOWN"; exit 1 ;;
+        esac
+        BROWSER_PACKAGES="$packages" bazel run "//tools/bazel/browser:$operator" \
+          "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" \
+          "--disk_cache=${DISK_CACHE/#\~/$HOME}"

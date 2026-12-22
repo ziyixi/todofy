@@ -32,10 +32,14 @@ Adapters canonicalize declared specs because Playwright discovery skips symlinks
 and put traces/reports in test outputs. Browser profiles are temporary. Shared-port Tasks cases are exclusive and CI
 runs each browser shard with `--local_test_jobs=1`, on its own runner.
 
-Ephemeral Linux CI prepares OS libraries with `bazel run //tools/bazel/browser:install_chromium_dependencies`, or with
-`:install_dependencies` (WebKit's too) for a browser group that holds a test tagged `webkit`
-(`tools/bazel/ci/browser_host.py`), using that same locked Playwright CLI. The private check job runs `:install_chromium_dependencies` first when its selected targets
-include a private `*browser_test`. The website release needs only `:install_chromium_dependencies`. These are explicit host
+Ephemeral Linux CI prepares OS libraries with the composite action
+[`browser-packages`](../../../.github/actions/browser-packages/action.yml): Chromium's, or WebKit's too for a browser
+group that holds a test tagged `webkit` (`tools/bazel/ci/browser_host.py` names them). The public browser groups, the
+new-account drill and the private checks whose selected targets include a private `*browser_test` use it. It installs
+the packages `main` kept in the Actions cache when they give every library asked for, and otherwise runs
+`bazel run //tools/bazel/browser:install_chromium_dependencies` or `:install_dependencies`, that same locked Playwright
+CLI. The website release runs `:install_chromium_dependencies` itself and always asks the mirror: it holds production
+secrets, and such a job restores no shared cache a test could have written. These are explicit host
 preparation operators, separate from the pinned browser archives and ordinary checks. They are not installation
 commands for the owner's Chrome or phone. Playwright refreshes every apt source first, and the GitHub-hosted Ubuntu
 image carries a `packages.microsoft.com` source no browser library comes from; when that host answers 403 the refresh

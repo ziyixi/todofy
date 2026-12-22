@@ -152,25 +152,19 @@ jobs:
         env:
           PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
         run: python3 tools/bazel/ci/drill_shards.py apply --work "$RUNNER_TEMP/account-drill" --plan-sha256 "$PLAN_SHA256"
-      # CI on main keeps these packages (ci.yml).
-      - name: Name the browser packages this group needs
+      - name: Name the browsers this group starts
         if: matrix.cache == 'browser'
-        id: browser-packages
+        id: browsers
         env:
           BAZEL_GROUP: ${{ matrix.group }}
-        run: python3 tools/bazel/ci/browser_host.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP" --key >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.cache == 'browser'
-        id: browser-package-cache
-        with:
-          path: ~/.cache/browser-packages
-          key: browser-packages-${{ steps.browser-packages.outputs.key }}-${{ hashFiles('tools/bazel/browser/BUILD.bazel') }}-${{ steps.cache-bucket.outputs.week }}
+        run: python3 tools/bazel/ci/browser_host.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP" >> "$GITHUB_OUTPUT"
       - name: Prepare the isolated browser environment
         if: matrix.cache == 'browser'
         timeout-minutes: 10
-        env:
-          BAZEL_GROUP: ${{ matrix.group }}
-        run: BROWSER_PACKAGES=~/.cache/browser-packages python3 tools/bazel/ci/browser_host.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP"
+        uses: ./.github/actions/browser-packages
+        with:
+          browsers: ${{ steps.browsers.outputs.browsers }}
+          disk-cache: ~/.cache/personal-cloud-bazel/actions
       - name: Run this group's tests
         env:
           BAZEL_GROUP: ${{ matrix.group }}
