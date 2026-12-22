@@ -1,7 +1,7 @@
 /** Daily reports and the newsletter endpoints (runtime/reports.ts). */
 import { CARRYOVER_MAX_ROWS } from '../carryover.ts';
 import type { Query } from './index.ts';
-import { NATIVE_PENDING } from './mailbox.ts';
+import { NATIVE_PENDING, noAction } from './mailbox.ts';
 
 export const REPORT_WINDOW: Query = {
   sql:
@@ -18,8 +18,23 @@ export const CARRYOVER_CANDIDATES: Query = {
   indexName: 'summaries_pending',
 };
 
+/** The newest list that has items; an unusable or empty report in between does not hide it. */
+export const LAST_LIST: Query = {
+  sql:
+    "SELECT payload_json FROM daily_reports WHERE kind = 'recommendation' AND top_n = ? AND status = 'ok'" +
+    ' ORDER BY day DESC LIMIT 1',
+  indexName: 'sqlite_autoindex_daily_reports_1',
+};
+
+/**
+ * The carried mails before the window. Mail the owner dismissed or made a task of is settled; mail that only left the
+ * list by itself, because it asks for nothing, is not.
+ */
 export const CARRYOVER_SUMMARIES: Query = {
-  sql: `SELECT event_id, substr(summary, 1, ?) AS summary, created_at FROM summaries WHERE event_id IN (${Array(CARRYOVER_MAX_ROWS).fill('?').join(', ')})`,
+  sql:
+    'SELECT event_id, substr(summary, 1, ?) AS summary, created_at FROM summaries' +
+    ` WHERE event_id IN (${Array(CARRYOVER_MAX_ROWS).fill('?').join(', ')}) AND created_at <= ?` +
+    ` AND (${NATIVE_PENDING} OR (task_id = '' AND ${noAction('brief', 'summary')}))`,
   indexName: 'sqlite_autoindex_summaries_1',
 };
 

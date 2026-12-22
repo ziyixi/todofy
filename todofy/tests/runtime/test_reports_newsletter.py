@@ -4,7 +4,9 @@ Every 200 must validate against the newsletter schemas. Basic auth is in test_sc
 
 import json
 import time
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -121,6 +123,53 @@ def test_the_newsletter_gets_the_counts_on_demand(probe):
     assert_contract(httpx.Response(200, json=old), "/api/recommendation")
     latest = probe.call("/reports/latest")["latest"]
     assert idl_errors("LatestReports", latest) == []
+
+
+def owner_day(offset: int) -> str:
+    """The owner's calendar day ``offset`` days from now."""
+    return (datetime.now(ZoneInfo("America/Los_Angeles")) + timedelta(days=offset)).strftime("%Y-%m-%d")
+
+
+def test_what_the_last_list_has_ahead_is_read_again_until_its_day(probe):
+    now = int(time.time())
+    mails = {
+        # Asked for nothing and left the pending list by itself: the appointment stands.
+        "dinner": ("示例餐厅晚餐已确认，无需操作。", now, ""),
+        "pending": ("示例账单月底到期，请缴纳。", None, ""),
+        # The owner dealt with these: dismissed, and made into a task.
+        "dismissed": ("示例表格月底截止，请提交。", now, ""),
+        "converted": ("示例诊所预约已确认，无需操作。", now, "task-1"),
+        "over": ("示例展览已确认，无需操作。", now, ""),
+        "undated": ("示例平台新令牌，无需操作。", now, ""),
+    }
+    for index, (event_id, (summary, triaged, task_id)) in enumerate(mails.items()):
+        row = {"event_id": event_id, "created_at": now - 20 * DAY + index, "subject": "s", "summary": summary}
+        probe.insert("summaries", **row, model="m", triaged_at=triaged, task_id=task_id)
+    days = {"dinner": 2, "pending": 9, "dismissed": 9, "converted": 1, "over": -1}
+    tasks = [
+        {"rank": rank, "title": event_id, "reason": "示例", "kind": "event"}
+        | ({"day": owner_day(days[event_id])} if event_id in days else {})
+        | {"event_ids": [event_id], "age_days": 14}
+        for rank, event_id in enumerate(mails, 1)
+    ]
+    last = {"tasks": tasks, "model": "m", "task_count": 6, "status": "ok", "top_n": 10}
+    last |= {"computed_at": "2026-09-28T13:30:00Z", "window_start": "2026-09-27T13:30:00Z"}
+    seed_report(probe, "recommendation", 10, last | {"window_end": "2026-09-28T13:30:00Z"}, age=26 * HOUR)
+    probe.insert("summaries", event_id="other", created_at=now - 3 * DAY, subject="s", summary="待回复", model="m")
+    mails["other"] = ("待回复", None, "")
+    answer = pick(1, "示例餐厅晚餐", "（20 天前）预订已确认。") | {"kind": "event", "day": owner_day(2), "mails": [2]}
+    today = time.strftime("%Y-%m-%d", time.gmtime(now))
+    # A repeated attempt leaves out the rest of the pending mail. The list it stores is the last one of the next
+    # computation, which goes on with what that list kept.
+    for failures, read in ((1, {"dinner", "pending"}), (0, {"dinner", "other"})):
+        probe.gemini.queue_generate(text_reply(json.dumps([answer], ensure_ascii=False)))
+        job = {"kind": "recommendation", "top_n": 10, "now": now, "budget_ms": 60_000}
+        done = probe.call("/reports/compute", **job, failures={f"recommendation/10/{today}": failures})["report"]
+        assert (done["new_count"], done["carryover_count"]) == (0, 2)
+        asked = probe.gemini.calls()[-1].user
+        assert {event_id for event_id, (summary, *_) in mails.items() if summary in asked} == read
+        # Older than the contract's longest age: still told apart from new mail.
+        assert (done["tasks"][0]["event_ids"], done["tasks"][0]["age_days"]) == (["dinner"], 14)
 
 
 def precompute_hours_ago(hours: int) -> str:

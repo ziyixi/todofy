@@ -105,7 +105,9 @@ keys are legacy physical names covering the current provider-neutral calls. Do n
 transport or model choice. Prompt snapshots and output-schema examples are tested separately from frozen legacy
 contract fixtures.
 
-Reports use their bounded recent-mail window and optional pending-mail carryover. Precompute and on-demand work keep
+Reports use their bounded recent-mail window and optional pending-mail carryover. The recommendation first reads again
+the mails behind the items its last stored list has ahead (`aheadMails`), because a confirmed appointment asks for
+nothing and leaves the pending list within days; a mail the owner dismissed or made a task of stays out. Precompute and on-demand work keep
 the existing daily/hourly caps and bounded retry. An unusable result is not served as an empty successful report.
 `REPORT_PRECOMPUTE_UTC` stays before 06:00 America/Los_Angeles in both halves of the year, because the Newsletter's
 run at that hour prints the stored report; a later time would make it print the day before's.

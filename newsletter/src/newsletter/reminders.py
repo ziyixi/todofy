@@ -16,7 +16,10 @@ The rules, in the order they decide:
 - Something to do without a date shows on the day its mail arrives and the day
   after. A week-old bill is most likely paid already.
 - Account notices show on the day they arrive, all of them on one line.
-- Everything dated in the coming week goes into its own short list.
+- Everything else dated in the coming week goes into its own short list, but a
+  bill or form only while its mail is new: it comes back the day before.
+- When the coming week has nothing, that list looks one week further, for the
+  owner's own deadlines and for appointments.
 - What the owner has settled is left out by the key prefixes they muted.
 
 A report from before Todofy named what an item is falls back to the wording
@@ -41,6 +44,8 @@ MAX_ACCOUNTS = 6
 MAX_PLANNED = 3
 MAX_COMING = 5
 COMING_DAYS = 7
+MAX_FAR = 2
+FAR_DAYS = 14
 MAX_KEYS = 60
 _DETAIL_CHARS = 120
 _LABEL_CHARS = 24
@@ -287,23 +292,38 @@ def _account_row(accounts: Sequence[Reminder]) -> list[tuple[str, str]]:
     return [(f"账号｜{shown}", f"不是你自己做的才要处理{note}")]
 
 
+def _dated(
+    items: Sequence[Reminder], today: datetime.date, first: int, last: int
+) -> list[Reminder]:
+    """What falls that many days ahead and is not shown above, in order."""
+    found = [
+        item
+        for item in items
+        if item.day is not None
+        and first <= (item.day - today).days <= last
+        and not _shows_today(item, today)
+    ]
+    return sorted(
+        found, key=lambda item: (str(item.day), item.time or "~", item.title)
+    )
+
+
 def _coming(
     items: Sequence[Reminder], today: datetime.date
 ) -> list[tuple[str, str]]:
-    last = today + datetime.timedelta(days=COMING_DAYS)
-    dated = sorted(
-        (item.day, item.time or "~", item.title, item)
-        for item in items
-        if item.day is not None
-        and today < item.day <= last
-        and not _shows_today(item, today)
-    )
+    lasting = [item for item in items if item.owned or item.kind == "event"]
+    new = [item for item in items if item not in lasting and item.age_days <= 1]
+    dated = _dated([*lasting, *new], today, 1, COMING_DAYS)[:MAX_COMING]
+    dated = dated or _dated(lasting, today, COMING_DAYS + 1, FAR_DAYS)[:MAX_FAR]
     return [
         (
-            f"{_date_lead(day)}｜{item.time} {item.title}".replace("｜ ", "｜"),
+            f"{_date_lead(item.day)}｜{item.time} {item.title}".replace(
+                "｜ ", "｜"
+            ),
             item.detail or item.title,
         )
-        for day, _, _, item in dated[:MAX_COMING]
+        for item in dated
+        if item.day is not None
     ]
 
 

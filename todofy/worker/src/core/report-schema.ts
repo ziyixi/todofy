@@ -35,6 +35,8 @@ export type ReportStatus = (typeof ReportStatus)[keyof typeof ReportStatus];
 const STATUS_ENUM = wireEnum(ReportStatusSchema, ProtoReportStatus);
 const KIND_ENUM = wireEnum(RecommendedTaskKindSchema, RecommendedTaskKind);
 const MAX_EVENT_IDS = Math.trunc(fieldRules(RecommendedTaskSchema.field.eventIds).maxItems);
+/** An older mail counts as this old: readers only ask whether an item is new. */
+const MAX_AGE_DAYS = Math.trunc(fieldRules(RecommendedTaskSchema.field.ageDays).maximum ?? 14);
 const INTEGER = /^[+-]?[0-9]+$/;
 // eslint-disable-next-line no-control-regex -- intentionally strips ASCII control chars from untrusted model output
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
@@ -115,7 +117,7 @@ function recommendationDetails(
     ...(dated ? { day } : {}),
     ...(dated && formatMatches(file_todofy_report_v1_report, 'TimeOfDay', time) ? { startTime: time } : {}),
     eventIds: sources.map((mail) => mail.event_id),
-    ...(sources.length > 0 ? { ageDays: Math.min(...sources.map((mail) => mail.age_days)) } : {}),
+    ...(sources.length > 0 ? { ageDays: Math.min(MAX_AGE_DAYS, ...sources.map((mail) => mail.age_days)) } : {}),
   };
 }
 
