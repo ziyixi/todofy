@@ -71,7 +71,6 @@ describe('the usage query', () => {
     expect(usageVariables(ACCOUNT, Date.parse('2026-09-29T12:34:56.789Z'))).toEqual({
       a: ACCOUNT,
       day: '2026-09-29',
-      sizesFrom: '2026-09-28',
       start: '2026-09-29T00:00:00Z',
       end: '2026-09-29T12:34:56Z',
       month: '2026-09-01',
