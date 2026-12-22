@@ -45,6 +45,7 @@ import type {
 import { registryView } from '../../../worker/src/registry-view.ts';
 import { REGISTRY } from '../../../worker/src/registry.ts';
 import type { OverviewAnswers } from './overview-fixtures';
+import type { JobAnswers } from './jobs-fixtures';
 import type { RecordAnswers } from './records-fixtures';
 import type { RequestAnswers } from './requests-fixtures';
 
@@ -713,7 +714,7 @@ export function guardActive(): GuardView {
 
 // ---- scenarios ------------------------------------------------------------------------------------
 
-export interface Scenario extends OverviewAnswers, RecordAnswers, RequestAnswers {
+export interface Scenario extends OverviewAnswers, RecordAnswers, RequestAnswers, JobAnswers {
   registry: Registry;
   home: HomeView;
   flows: FlowsView;

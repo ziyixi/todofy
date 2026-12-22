@@ -586,6 +586,7 @@ export class MailCoordinator extends DurableObject<Env> {
       intake: intakeFacts(this.ctx.storage.sql, day),
       guard: this.ops.read(now),
       pause: pause ? { until: pause.until, since: pause.since } : null,
+      jobs: this.nativeBackup.reports(now),
       second_copy: secondCopyFacts(this.env, this.kv),
       second_copy_retention: retentionHold(this.env, this.kv, now),
     };

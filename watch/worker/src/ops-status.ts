@@ -206,6 +206,7 @@ export function watchStatus(
         signals,
         counters,
         lastBackupAt: lastBackup ? statusTime(lastBackup) : null,
+        jobs: backup.jobs ?? [],
       };
     },
   );

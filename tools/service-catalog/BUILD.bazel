@@ -125,6 +125,18 @@ py_library(
     ],
 )
 
+# The private apps' scheduled jobs, for the same catalogue.
+py_library(
+    name = "private_jobs",
+    srcs = ["private_jobs.py"],
+    imports = ["."],
+    deps = [
+        ":catalog",
+        ":completeness",
+        ":scheduled_jobs",
+    ],
+)
+
 py_binary(
     name = "completeness_cli",
     srcs = ["completeness.py"],

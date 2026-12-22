@@ -32,6 +32,7 @@ export type Route =
   | { readonly view: 'usage'; readonly script?: string }
   | { readonly view: 'backups' }
   | RequestsRoute
+  | { readonly view: 'jobs' }
   | { readonly view: 'schedules' }
   | { readonly view: 'agreements' }
   | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string };
@@ -41,7 +42,8 @@ export type TabId = Route['view'];
 
 /**
  * The view (GetXView) whose shell a tab shows (the attention strip, the data age): 应用's
- * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 请求追踪, 定时任务 and 约定 show the home view's,
+ * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 请求追踪, 后台任务,
+ * 定时任务 and 约定 show the home view's,
  * 备份 the ops view's.
  */
 export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
@@ -52,6 +54,7 @@ export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
   usage: 'cloudflare',
   backups: 'ops',
   requests: 'home',
+  jobs: 'home',
   schedules: 'home',
   agreements: 'home',
   flows: 'flows',
@@ -123,6 +126,9 @@ function requestsRoute(rest: string[]): Route {
   return { view: 'requests', ...asked };
 }
 
+/** The pages with nothing to choose in their address. */
+const PLAIN_VIEWS = ['backups', 'releases', 'jobs', 'schedules', 'agreements'] as const;
+
 /** A location hash → its route; anything unknown is 总览. */
 export function parseHash(hash: string): Route {
   const legacy = Object.hasOwn(LEGACY_ANCHORS, hash) ? (LEGACY_ANCHORS[hash] as string) : hash;
@@ -141,13 +147,9 @@ export function parseHash(hash: string): Route {
     const app = rest.length === 1 && ENTRY_ID.test(rest[0] as string) ? rest[0] : undefined;
     return app === undefined ? { view: 'apps' } : { view: 'apps', app };
   }
-  if (view === 'backups') return { view: 'backups' };
-  if (view === 'releases') return { view: 'releases' };
   if (view === 'requests') return requestsRoute(rest);
-  if (view === 'schedules') return { view: 'schedules' };
-  if (view === 'agreements') return { view: 'agreements' };
   if (view === 'items') return itemsRoute(rest);
-  return { view: 'home' };
+  return { view: PLAIN_VIEWS.find((plain) => plain === view) ?? 'home' };
 }
 
 /** The canonical hash of a route. */
@@ -178,6 +180,8 @@ export function routeHash(route: Route): string {
           return value === undefined ? [] : [part, value];
         }),
       ].join('/');
+    case 'jobs':
+      return '#/jobs';
     case 'schedules':
       return '#/schedules';
     case 'agreements':

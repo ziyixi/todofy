@@ -79,7 +79,7 @@ export class MoneyState extends DurableObject<Env> {
   }
 
   report(): StateReport {
-    return { feedTime: this.store.feedTime(), ...this.backup.report() };
+    return { feedTime: this.store.feedTime(), ...this.backup.report(Date.now()) };
   }
 
   override fetch(request: Request): Promise<Response> {

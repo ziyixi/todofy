@@ -93,9 +93,17 @@ A schedule that the owner changes in an application's own settings stays there; 
 and the look reads it.
 
 **One place to see them.** The declarations of all applications together, with config/github-workflows.toml, are the
-list of what runs; `durable.Report` and `Ops.status()` say how it went. Home shows both on one page: what runs next,
-what ran last and how it ended, what is late and what it waits for. A job does not have to move onto the framework to be on
-that page: it only has to be declared, and its code has to take the time from the declaration.
+list of what runs; `durable.Report` and `Ops.status()` say how it went. Home shows both on one page, 后台任务
+([design](../dashboard/docs/design.md)): what runs next, what ran last and how it ended, and what is late. The catalog
+writes the declarations into Home (a private application's come with its private registration, never through this
+repository), and an application's status carries its jobs' records (`OpsStatus.jobs`, `common.jobs.v1`), so a job without
+a record shows as one. A job does not have to move onto the framework to be on that page: it only has to be declared, its
+code has to take the time from the declaration, and `jobReport` writes the record from whatever keeps its runs (the
+website's check reads GitHub's; Fleet tells the daily mail's days by its CronJob's runs).
+
+On the VPS a look writes the record as its container's termination message; the observer reports it
+([fleet report](../contracts/fleet-report-v1/README.md)) and Fleet's status carries it. Such a record is as old as the
+last look, so Home calls a job late by itself when the run after the record should be over.
 
 ## Declaration
 
@@ -134,7 +142,7 @@ the plugin. Work with steps to remember becomes a Workflow, described here:
 | Steps | recorded in `jobs.db` | `step.do`, recorded by the platform |
 | One at a time | file lock, freed by the kernel | one instance per slot; the application's Durable Object for a shared `exclusive` |
 | Limits | the process ends itself; `activeDeadlineSeconds` just above | step timeout; the look ends an instance past its limit |
-| Record | `durable.Report`, through the service's status to Fleet and Home | the same fields through `Ops.status()` to Home |
+| Record | `durable.Report`; each look leaves it as its container's last message, which the observer sends to Fleet and Fleet to Home | the same fields through `Ops.status()` to Home |
 
 **New storage:** none that needs a backup, a drill or a monitor of its own. `jobs.db` is a file on the volume the
 service already has; losing it costs open slots their finished steps, which are repeatable. No service is added.
@@ -169,7 +177,7 @@ for its own sake. A job has moved when its own retries, locks and catch-up are d
 3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`. The
    platform's daily backup ([job.go](../platform/go/backup/job.go)) is on it.
 4. The daily mail keeps its own engine, which already resumes. Its slots are declared (`once_per = "day"`) and its
-   CronJob is made from that; its record goes to the framework with Home's page of all jobs.
+   CronJob is made from that, and Fleet writes its record from the CronJob's runs until the engine writes its own.
 5. Workers: the next job that has to be changed anyway becomes the first Workflow.
 6. Afterwards: a job may declare that releases wait for it; the framework then registers that in the platform's one
    register of such holds, and lets go by itself at the job's limit.

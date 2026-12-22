@@ -282,6 +282,7 @@ export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
       ...kept.counters,
     },
     lastBackupAt: kept.lastBackupAt,
+    jobs: kept.jobs ?? [],
   }));
 }
 

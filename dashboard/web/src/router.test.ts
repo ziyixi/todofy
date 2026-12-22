@@ -16,6 +16,7 @@ describe('hash routes', () => {
     expect(parseHash('#/backups')).toEqual({ view: 'backups' });
     expect(parseHash('#/releases')).toEqual({ view: 'releases' });
     expect(parseHash('#/requests')).toEqual({ view: 'requests' });
+    expect(parseHash('#/jobs')).toEqual({ view: 'jobs' });
     expect(parseHash('#/schedules')).toEqual({ view: 'schedules' });
     expect(parseHash('#/agreements')).toEqual({ view: 'agreements' });
     expect(parseHash('#/flows')).toEqual({ view: 'flows' });
@@ -80,6 +81,7 @@ describe('hash routes', () => {
       '#/backups',
       '#/releases',
       '#/requests',
+      '#/jobs',
       '#/schedules',
       '#/agreements',
       '#/flows',
@@ -99,6 +101,7 @@ describe('hash routes', () => {
       usage: 'cloudflare',
       backups: 'ops',
       requests: 'home',
+      jobs: 'home',
       schedules: 'home',
       agreements: 'home',
       flows: 'flows',

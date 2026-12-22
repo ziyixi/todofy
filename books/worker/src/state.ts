@@ -135,7 +135,7 @@ export class BooksState extends DurableObject<Env> {
       books: books.length,
       waiting: jobs.length,
       waitedMs: Math.max(0, ...jobs.map((job) => now - job.queued_at)),
-      ...this.backup.report(),
+      ...this.backup.report(now),
     };
   }
 

@@ -91,7 +91,7 @@ export class TaskJobs extends DurableObject<Env> {
     else if (due < alarm) await this.ctx.storage.setAlarm(Math.max(due, now));
     return {
       since,
-      report: this.backup.report(),
+      report: this.backup.report(now),
       mac_app: this.ctx.storage.kv.get<MacAppState>(MAC_APP_KEY) ?? null,
     };
   }

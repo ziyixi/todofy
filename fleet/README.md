@@ -76,6 +76,8 @@ Owner API（`proto/fleet/ui/v1`）：`GET /api/v1/nodes`、`GET /api/v1/nodes/{n
 成功的结束时间来自 Kubernetes，失败的是首份看到失败的报告的时间（最多晚 5 分钟）；两份报告之间被下一次运行盖过、又没看到
 结束的记 `unseen`。失败之后手动补跑成功不改那次失败。`GET /api/v1/jobs/{job}/runs?start_time=` 读一个任务的运行，
 `jobs/-` 读最近一份报告列出的每个任务，每个任务最多 400 次。
+Home「后台任务」页要的任务记录（ops-v1 `jobs`，[docs/jobs.md](../docs/jobs.md)）由 `worker/src/job-records.ts` 放进状态：
+用任务框架的任务照搬报告里的记录；每日简报的引擎自己记账，它每一天的结果由上面的运行历史得出。
 
 发布的历史在 `releases`（`worker/src/releases.ts`）：报告只带每个运行时工作负载现在运行的提交与镜像摘要，换了才记一行，
 每个工作负载的第一行是开始记录时已在运行的那个版本；一共保留 512 行，`GET /api/v1/fleetStatus` 带最近 64 行。

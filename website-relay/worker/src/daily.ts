@@ -3,7 +3,7 @@
  * record, so the relay keeps none: an hourly look reads them, and asks for a run only when the day's check is owed.
  */
 import type { WebsiteSyncRequestResult } from '@ziyixi/proto/website/sync/v1/sync_wire';
-import { newestSlot, nextSlot, type Job } from '@ziyixi/worker-jobs';
+import { jobReport, newestSlot, nextSlot, REPORTED_SLOTS, type Job, type Slot } from '@ziyixi/worker-jobs';
 import type { Env } from './env.ts';
 import { ACTIVE_STATUSES, listRuns, STATUS_RUN_PAGE, WAIT_MS, type RunSummary } from './github.ts';
 import { receipts, type Receipt } from './receipts.ts';
@@ -35,6 +35,46 @@ export function dailyState(runs: readonly RunSummary[], checks: readonly Receipt
   const green = (id: number) => runs.every((run) => run.id !== id || run.conclusion === 'success');
   if (checks.some((check) => Date.parse(check.checkedAt ?? '') >= slot && green(check.runId))) return 'done';
   return since.length >= TRIES || now >= slot + JOB.giveUpHours * HOUR_MS ? 'given_up' : 'owed';
+}
+
+const SLOT_STATE = {
+  done: 'done',
+  under_way: 'running',
+  given_up: 'missed',
+  owed: 'owed',
+} as const satisfies Record<DailyState, Slot['state']>;
+
+/** One day's check from the runs and receipts before the next was due. */
+function daySlot(runs: readonly RunSummary[], checks: readonly Receipt[], at: number, now: number): Slot {
+  const end = nextSlot(JOB, at) ?? Infinity;
+  const until = (time: string | null) => Date.parse(time ?? '') < end;
+  const [ranBy, checkedBy] = [runs.filter((run) => until(run.createdAt)), checks.filter((c) => until(c.checkedAt))];
+  const state = SLOT_STATE[dailyState(ranBy, checkedBy, Math.min(now, end - 1))];
+  const tried = ranBy.map((run) => Date.parse(run.createdAt)).filter((time) => time >= at);
+  const checked = checkedBy.map((check) => Date.parse(check.checkedAt ?? '')).filter((time) => time >= at);
+  return {
+    at,
+    state,
+    code: state === 'missed' ? (tried.length > 0 ? 'sync_check_failed' : 'job_too_late') : '',
+    tries: tried.length,
+    next: at,
+    started: tried.length > 0 ? Math.min(...tried) : 0,
+    tried: Math.max(0, ...tried),
+    ended: state === 'done' ? Math.min(...checked) : state === 'missed' ? Math.min(now, end) : 0,
+    counts: {},
+  };
+}
+
+/** The job's record for Home, as far back as GitHub's receipts go. */
+export function dailyReport(runs: readonly RunSummary[], checks: readonly Receipt[], now: number) {
+  const oldest = Math.min(...checks.map((check) => Date.parse(check.checkedAt ?? '')).filter(Number.isFinite));
+  const slots: Slot[] = [];
+  let at = newestSlot(JOB, now);
+  while (at !== null && at >= oldest && slots.length < REPORTED_SLOTS) {
+    slots.unshift(daySlot(runs, checks, at, now));
+    at = newestSlot(JOB, at - 1);
+  }
+  return jobReport(JOB, slots, now);
 }
 
 /** One hourly look. While GitHub cannot be read nothing is asked for: the next look decides. */

@@ -207,6 +207,7 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
         signals,
         counters,
         lastBackupAt: lastBackup ? statusTime(lastBackup) : null,
+        jobs: backups.jobs ?? [],
       };
     },
   );

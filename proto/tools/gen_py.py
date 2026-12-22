@@ -56,6 +56,8 @@ PYTHON_PACKAGES = {
     "modelrouter.inference.v1": True,
     "todofy.report.v1": True,
     "ops.v1": True,
+    "common.jobs.v1": True,
+    "common.operations.v1": True,
     "ops.catalog.v1": True,
     "mailhero.webhook.v1": True,
     "todofy.ui.v1": True,

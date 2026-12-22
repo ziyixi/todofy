@@ -28,7 +28,7 @@ import (
 )
 
 // maxReport is what Fleet accepts. Optional observations never cost the report its place in it.
-const maxReport = 16 << 10
+const maxReport = 64 << 10
 
 var k3sVersion = regexp.MustCompile(`\Av(\d{1,4})\.(\d{1,4})\.(\d{1,4})\+k3s(\d{1,4})\z`)
 
@@ -123,6 +123,11 @@ func (s Sources) metrics(ctx context.Context, pods []kube.Pod) *telemetry.NodeMe
 func encode(report *telemetry.HostReport, limit int) ([]byte, error) {
 	shorten := []func(){
 		func() {},
+		func() {
+			for _, row := range report.GetWorkloadInventory().GetJobs() {
+				row.Job = nil
+			}
+		},
 		func() { report.WorkloadInventory = incomplete(truncated) },
 		func() { report.WorkloadInventory = nil },
 		func() {

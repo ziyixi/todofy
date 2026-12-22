@@ -389,6 +389,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
+| Job overview | GetJobOverview answers every scheduled job the applications declare ([docs/jobs.md](../../docs/jobs.md)), each with the record its application's last stored status held and Home's own: no app call; refused while a restore is unfinished |
 | The assistant's records | GetSchedulesView and GetAgreementsView: one call each to Personal MCP, no object call, nothing kept (§6.1) |
 | Requests | GetRequestCounts, ListRequests and GetRequestWork (one call to the trace store each): no object call, nothing kept (§6.2) |
 
@@ -416,10 +417,10 @@ Worker without another codec pass. Tests strictly decode and re-encode real Work
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
 
-The UI has ten hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 请求追踪 (§6.2), 定时任务 and 约定 (§6.1), 事项 and 备份 (§19),
+The UI has eleven hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 请求追踪 (§6.2), 定时任务 and 约定 (§6.1), 后台任务, 事项 and 备份 (§19),
 用量 (the Cloudflare observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
 ([`packages/ui-shell`](../../packages/ui-shell/README.md)), whose other apps (服务器, 模型, 存储) each stay an app of
-their own: 总览, with 应用, 流程, 请求追踪, 定时任务, 约定 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
+their own: 总览, with 应用, 流程, 请求追踪, 后台任务, 定时任务, 约定 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
 The name in the bar is the shared app switcher, which opens every owner app. Home also answers that
 switcher's private rows for every owner page: its `ShellApps` entrypoint (`src/shell-apps.ts`, read-only, no props)
 makes them from the private catalogue's `switcher` places and their page entries (`src/shell-rows.ts`, checked as the
@@ -474,8 +475,8 @@ The owner's assistant keeps its schedule registry and the owner's agreements in 
 what it said, read with the contract's rules. No tick reads them, HomeState and its backup hold none of it, and no item
 or alert comes from a missed run: the registry makes those up by itself. Without an answer the method is UNAVAILABLE.
 
-Only the assistant's own scheduled tasks are in that registry. Workflows, jobs and crons stay with this Worker's own
-sources (§4), and neither starts, checks or makes up the other's.
+Only the assistant's own scheduled tasks are in that registry. The applications' scheduled jobs are on 后台任务 (§19),
+workflows and crons stay with this Worker's own sources (§4), and none starts, checks or makes up another's.
 
 - **定时任务** (`#/schedules`): today's times or the last seven days on one axis, fourteen days by task, how often it ran,
   how long each task has gone without being done against the longest it may, and why runs were late. A task opens its last
@@ -1289,6 +1290,13 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   only), are named once with why. Three figures say how many have a backup of the last day, a second copy and one that was read back,
   with the oldest of each. A row opens its window: the times in full and why one is missing (已校验，未演练 when a
   verification passed: the backup was read back, no restore was drilled); an app's page shows the same under 备份.
+- **后台任务** (`#/jobs`): every scheduled job the applications declare in their app.toml ([docs/jobs.md](../../docs/jobs.md)),
+  by group on one time axis: each scheduled time of the last seven days by how it ended, and the next one. The
+  declarations are part of the build (`registry-jobs.ts`), the records are what each app's ops-v1 status held
+  (`jobs`), so a job nobody tells of stands there as 看不到记录 and is named above. Below, how long each took against what one
+  try may take, and the runs that needed another try or were given up, with why. A job opens its window: when it runs
+  in the browser's clock, the next time, the last success and its last eight runs. Whether a job is late is the
+  application's word (`Job.late`), never worked out here, and nothing is started from this page.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (the assistant shows them in full, but decides none).

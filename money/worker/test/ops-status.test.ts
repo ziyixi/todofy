@@ -18,6 +18,7 @@ const READY: AppFacts = {
   restoring: false,
   backup: null,
   copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
+  job: null,
 };
 
 /** The status read back strictly, as Home reads it. */
@@ -42,6 +43,11 @@ describe('the ops-v1 status', () => {
       ui_url: 'https://money.example.test/',
       capabilities: [],
     });
+  });
+
+  it("carries the backup job's record", () => {
+    const job = { name: 'jobs/money-backup', late: true, next_run_time: '2026-11-29T06:43:00Z' };
+    expect(status({ job }).jobs).toEqual([job]);
   });
 
   it('raises access_not_configured until owner requests can be verified', () => {

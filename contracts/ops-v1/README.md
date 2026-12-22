@@ -185,6 +185,8 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   are numbers only; `since` when the app tracks the start of the episode.
 - `counters`: numbers only, at most 32 keys; a counter the app could not read is left out.
 - `last_backup_at`: the app's last complete backup, or null.
+- `jobs`: the app's scheduled jobs as their record tells them (`common.jobs.v1.Job`, [docs/jobs.md](../../docs/jobs.md)), at
+  most 16, each with at most 8 runs. Home only shows them; what needs attention is a signal.
 - `ui_url`: `https://<owner UI host>/`, or null when the Worker does not know its host.
 - `capabilities`: what this release supports. Mail Hero `canary_producer`, `guard`, `op_catalog`; Todofy
   `canary_consumer`, `guard`, `op_catalog`; Watch and Personal MCP `guard`, `op_catalog`; mailsort, recall, Tasks,

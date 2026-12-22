@@ -9,6 +9,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { GuardState, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
 import { CANARY_MANUAL_PER_DAY, type AppErrorCode, type OpsApp, type QuotaPlan, type QuotaRow } from './api-types.ts';
+import type { DeclaredJob } from './job-overview.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import type { CanaryRecord } from './canary.ts';
 import { buildSha, publicHost } from './config.ts';
@@ -343,6 +344,9 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The capability reports Home watches: the public apps' and the private registration's. */
   protected readonly capabilities: readonly CapabilityReport[];
 
+  /** Every declared scheduled job: the public apps' and the private registration's. */
+  protected readonly jobs: readonly DeclaredJob[];
+
   /** Salted private release unit IDs to catalogue entry IDs (private-catalog.ts). */
   protected readonly releaseUnits: readonly PrivateReleaseUnit[];
 
@@ -365,6 +369,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.policySetting = policySetting(env.DB, ctx.storage.kv, catalog.registry);
     this.desired = catalog.desired;
     this.capabilities = catalog.capabilities;
+    this.jobs = catalog.jobs;
     this.releaseUnits = catalog.releaseUnits;
     this.privateWorkflows = catalog.privateWorkflows;
     this.map = catalog.map;

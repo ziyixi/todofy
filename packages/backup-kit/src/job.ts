@@ -22,6 +22,7 @@
  * runs across a release goes on. Logs carry keys, counts and codes only, never row content.
  */
 import { limitedBucket } from '@ziyixi/backup-copy';
+import type { Job as JobReport } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
 import { drillRecord, provenBackup } from './drill.ts';
 import { type CheckedPart, type Families, MANIFEST, sha256Hex } from './verify.ts';
 
@@ -126,6 +127,7 @@ export type BackupClock = (kv: BackupStorage['kv']) => {
   slot: (at: number) => BackupSlot | undefined;
   owe: (now: number) => unknown;
   look: (now: number, work: (slot: BackupSlot) => Promise<BackupProgress>) => Promise<unknown>;
+  report: (now: number) => JobReport;
 };
 
 /**
@@ -169,6 +171,8 @@ export interface BackupJob extends ManifestShape {
   /** The facts status and Ops report, and when the next step is due: Infinity without the binding. */
   backupStatus: (storage: BackupStorage, bucket: R2Bucket | undefined) => { facts: BackupFacts | null; due: number };
   manualFacts: (storage: BackupStorage, bucket: R2Bucket | undefined) => ManualFacts;
+  /** The record of the scheduled job, for the app's status. */
+  jobReport: (storage: BackupStorage, now: number) => JobReport;
   /**
    * Starts the manual job of the run `runId` at once. Its caller found no job running and the store not empty in the
    * same synchronous transaction, and arms the Alarm.
@@ -508,6 +512,7 @@ export function backupJob<J extends JobBase>(source: BackupSource<J>): BackupJob
         lastComplete: state?.last_backup_at ?? null,
       };
     },
+    jobReport: (storage, now) => source.clock(storage.kv).report(now),
     startManual(storage, runId, now) {
       const state = read(storage) ?? newState<J>();
       if (state.job) throw new Error('backup_busy');

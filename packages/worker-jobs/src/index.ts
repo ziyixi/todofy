@@ -10,6 +10,9 @@ import { Cron } from 'croner';
 import type { Job as JobReport } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
 import type { Operation } from '@ziyixi/proto/common/operations/v1/operations_wire';
 
+/** What a status says of a job: `ScheduledJob.report`. */
+export type { JobReport };
+
 /** One `[[jobs]]` row of the app's app.toml, as the service catalog writes it into the app's source. */
 export interface Job {
   readonly id: string;
@@ -61,7 +64,7 @@ export const RETRY_MS = HOUR_MS;
 const LATE_MS = 2 * HOUR_MS;
 const KEPT_SLOTS = 40;
 /** What `common.jobs.v1.Job.recent_runs` holds at most. */
-const REPORTED_SLOTS = 8;
+export const REPORTED_SLOTS = 8;
 
 /** The key of a job's slots, which an app that backs up its KV leaves out. */
 export const jobKey = ({ id }: Pick<Job, 'id'>): string => `job:${id}`;
@@ -236,23 +239,28 @@ export class ScheduledJob {
     this.replace(slot);
   }
 
-  /** The job as `common.jobs.v1` tells it: from the clock and the record, so also for a job that never ran. */
   report(now: number): JobReport {
-    const { job } = this;
-    const slots = this.slots();
-    const next = nextSlot(job, now);
-    const expected = newestSlot(job, now - LATE_MS - job.timeoutMinutes * MINUTE_MS);
-    return {
-      name: `jobs/${job.id}`,
-      ...(next === null ? {} : { next_run_time: iso(next) }),
-      ...(expected === null ? {} : { expected_run_time: iso(expected) }),
-      late: expected !== null && isLate(slots, expected),
-      recent_runs: slots
-        .slice(-REPORTED_SLOTS)
-        .reverse()
-        .map((slot) => operation(job, slot)),
-    };
+    return jobReport(this.job, this.slots(), now);
   }
+}
+
+/**
+ * A job as `common.jobs.v1` tells it: from the clock and its slots, oldest first, so also for a job that never ran. A job
+ * whose record is elsewhere (the website's check, whose runs GitHub keeps) gives the slots it reads there.
+ */
+export function jobReport(job: Job, slots: readonly Slot[], now: number): JobReport {
+  const next = nextSlot(job, now);
+  const expected = newestSlot(job, now - LATE_MS - job.timeoutMinutes * MINUTE_MS);
+  return {
+    name: `jobs/${job.id}`,
+    ...(next === null ? {} : { next_run_time: iso(next) }),
+    ...(expected === null ? {} : { expected_run_time: iso(expected) }),
+    late: expected !== null && isLate(slots, expected),
+    recent_runs: slots
+      .slice(-REPORTED_SLOTS)
+      .reverse()
+      .map((slot) => operation(job, slot)),
+  };
 }
 
 /** Whether the slot of `expected` is not done, by it or a newer one; a job younger than it is only new. */

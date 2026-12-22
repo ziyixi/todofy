@@ -241,6 +241,10 @@ export class NativeBackupRunner {
   private job(): ScheduledJob {
     return new ScheduledJob(JOBS['mail-hero-backup'], this.storage.kv);
   }
+  /** The daily snapshot's record; none while automatic snapshots are off. */
+  reports(now: number) {
+    return this.enabled() ? [this.job().report(now)] : [];
+  }
   /** Whether a manual or requested snapshot runs. The schedule waits for its end, and is due where it was. */
   private unscheduled(run: Run): boolean {
     return this.active(run) && run.slot === undefined;

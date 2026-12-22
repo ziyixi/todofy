@@ -5,7 +5,7 @@ import { validMetrics } from './metrics.ts';
 import { releaseReady, validRuntime } from './runtime.ts';
 
 export type Report = HostReport;
-export const MAX_REPORT_BYTES = 16_384;
+export const MAX_REPORT_BYTES = 65_536;
 export const REPORT_PATH = '/api/internal/fleet/v1/receipt';
 export const REPORT_KEY_ID = 'primary';
 export const FRESH_MS = 10 * 60_000;

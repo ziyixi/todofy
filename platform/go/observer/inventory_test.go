@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -244,6 +245,37 @@ func TestAScheduleIsJudgedByItsLastRun(t *testing.T) {
 		found, _ := inventoryOf(t, map[string]any{cronJobsKey: list(c.schedule), failedKey: 500, succeededKey: 500}, nil)
 		if row := found.GetJobs()[0]; found.GetState() != observed || row.GetState() != c.want || row.LastFailure != nil {
 			t.Errorf("%s: %v, want %s", name, found, c.want)
+		}
+	}
+}
+
+// A look that had nothing to do succeeds too, so the job's own record says how the job goes: the newest one that a look
+// left, whether the look succeeded or not.
+func TestAJobsRecordIsWhatItsNewestLookLeft(t *testing.T) {
+	const started = "2026-12-11T03:00:00Z"
+	left := func(phase, finished, message string) fakes.Object {
+		return ended(phase, started, fakes.Object{"exitCode": 0, "finishedAt": finished, "message": message})
+	}
+	told := func(late string) string { return `{"name":"jobs/` + nightly + `","late":` + late + `}` }
+	schedule := cronJob(fakes.Object{"lastScheduleTime": started, "lastSuccessfulTime": started})
+	for name, c := range map[string]struct {
+		failed, succeeded any
+		want              string
+	}{
+		"nothing left":       {list(), list(left("Succeeded", "2026-12-11T03:01:00Z", "")), ""},
+		"a killed look":      {list(left("Failed", "2026-12-11T04:01:00Z", "")), list(left("Succeeded", "2026-12-11T03:01:00Z", told("false"))), "false"},
+		"a failed one":       {list(left("Failed", "2026-12-11T04:01:00Z", told("true"))), list(left("Succeeded", "2026-12-11T03:01:00Z", told("false"))), "true"},
+		"an older failure":   {list(left("Failed", "2026-12-11T02:01:00Z", told("true"))), list(left("Succeeded", "2026-12-11T03:01:00Z", told("false"))), "false"},
+		"another program":    {list(), list(left("Succeeded", "2026-12-11T03:01:00Z", `{"code":"OBSERVER_ACCEPTED"}`)), ""},
+		"another job's name": {list(), list(left("Succeeded", "2026-12-11T03:01:00Z", `{"name":"jobs/other"}`)), ""},
+	} {
+		found, _ := inventoryOf(t, map[string]any{cronJobsKey: list(schedule), failedKey: c.failed, succeededKey: c.succeeded}, nil)
+		job, got := found.GetJobs()[0].GetJob(), ""
+		if job != nil {
+			got = strconv.FormatBool(job.GetLate())
+		}
+		if got != c.want {
+			t.Errorf("%s: record %v, want late %q", name, job, c.want)
 		}
 	}
 }

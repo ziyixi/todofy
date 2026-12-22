@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dailyState } from '../src/daily.ts';
+import { dailyReport, dailyState } from '../src/daily.ts';
 import type { RunSummary } from '../src/github.ts';
 import type { Receipt } from '../src/receipts.ts';
 
@@ -24,6 +24,40 @@ const receipt = (runId: number, checkedAt: string | null): Receipt => ({
 });
 const yesterday = [ran(1, '2026-10-04T10:17:03Z')];
 const failed = { conclusion: 'failure' };
+
+describe('the record Home shows', () => {
+  it('is each day by what its runs and checks left, the newest first', () => {
+    const runs = [
+      ran(6, '2026-10-05T11:17:03Z', { status: 'in_progress', conclusion: null }),
+      ran(5, '2026-10-05T10:17:03Z', failed),
+      ran(4, '2026-10-04T12:17:03Z', failed),
+      ran(3, '2026-10-04T11:17:03Z', failed),
+      ran(2, '2026-10-04T10:17:03Z', failed),
+      ran(1, '2026-10-03T10:17:03Z'),
+    ];
+    const report = dailyReport(runs, [receipt(1, '2026-10-03T10:18:00Z')], NOW);
+    expect(report).toMatchObject({ name: 'jobs/website-sync', next_run_time: '2026-10-06T10:17:00.000Z' });
+    // The check due today is under way; yesterday's three tries failed, and only what is due two hours ago can be late.
+    expect(
+      report.recent_runs?.map((run) => [run.create_time, run.state, run.attempt_count, run.error?.reason]),
+    ).toEqual([
+      ['2026-10-05T10:17:00.000Z', 'running', 2, undefined],
+      ['2026-10-04T10:17:00.000Z', 'failed', 3, 'sync_check_failed'],
+    ]);
+    expect(report.late).toBe(true);
+  });
+  it('goes back as far as the receipts do', () => {
+    const checks = [receipt(1, '2026-10-04T10:18:00Z'), receipt(0, '2026-10-02T10:18:00Z')];
+    const report = dailyReport(yesterday, checks, NOW);
+    expect(report.recent_runs?.map((run) => [run.create_time?.slice(0, 10), run.state])).toEqual([
+      ['2026-10-05', 'queued'],
+      ['2026-10-04', 'succeeded'],
+      ['2026-10-03', 'failed'],
+    ]);
+    expect(report.recent_runs?.[1]?.end_time).toBe('2026-10-04T10:18:00.000Z');
+    expect(dailyReport([], [], NOW).recent_runs).toEqual([]);
+  });
+});
 
 describe('what the day still owes', () => {
   it('is a check while the last one is yesterday’s', () => {
