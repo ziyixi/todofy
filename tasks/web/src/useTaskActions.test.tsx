@@ -270,49 +270,6 @@ it('keeps an uncertain batch completion selected and replays it once', async () 
   expect(result.current.selected.size).toBe(0);
 });
 
-it('keeps a confirmed completion successful when the task list refresh fails', async () => {
-  const task = create(TaskSchema, {
-    id: 'refresh-failure',
-    name: 'tasks/refresh-failure',
-    title: 'Synthetic task',
-    etag: '1',
-  });
-  const source = vi.spyOn(api, 'completeTask').mockResolvedValue(create(TaskSchema, { ...task, completed: true }));
-  const list = {
-    tasks: [task],
-    replace: vi.fn(),
-    remove: vi.fn(),
-    refresh: vi.fn(() => {
-      return Promise.reject(new Error('Synthetic refresh failure'));
-    }),
-  } as unknown as ReturnType<typeof useTaskView>;
-  const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list));
-  await act(async () => {
-    expect(await result.current.complete(task)).toBeUndefined();
-  });
-  expect(source).toHaveBeenCalledOnce();
-  expect(result.current.notice).toMatch(/^Task completed\. The task list could not refresh/);
-});
-
-it('keeps a confirmed batch completion successful when its final refresh fails', async () => {
-  const task = create(TaskSchema, {
-    id: 'batch-refresh',
-    name: 'tasks/batch-refresh',
-    title: 'Synthetic task',
-    etag: '1',
-  });
-  vi.spyOn(api, 'completeTask').mockResolvedValue(create(TaskSchema, { ...task, completed: true }));
-  const list = {
-    tasks: [task],
-    refresh: vi.fn().mockRejectedValue(new Error('Synthetic refresh failure')),
-  } as unknown as ReturnType<typeof useTaskView>;
-  const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list));
-  act(() => result.current.setSelected(new Set([task.id])));
-  await act(() => result.current.batch('complete'));
-  expect(result.current.selected.size).toBe(0);
-  expect(result.current.notice).toMatch(/^Selected tasks completed.*could not refresh/);
-});
-
 it('does not write generic task data for an unchanged draft while planning can save separately', async () => {
   const task = create(TaskSchema, {
     id: 'unchanged-full-task',

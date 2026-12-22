@@ -9,7 +9,17 @@ import {
   type SetStateAction,
 } from 'react';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
-import { api, describeError, EMPTY_CATALOG, TASK_EDIT_FIELDS, type Catalog, type Task, type TaskDraft } from './api';
+import {
+  api,
+  changedElsewhere,
+  describeError,
+  EMPTY_CATALOG,
+  ReadAgain,
+  TASK_EDIT_FIELDS,
+  type Catalog,
+  type Task,
+  type TaskDraft,
+} from './api';
 import { isPlanning, type Route } from './routes';
 import { scheduledDate, scheduledTime } from './task-schedule';
 import { NOTICE_MS, UNDO_MS } from './ui-spec';
@@ -42,6 +52,14 @@ const BATCH_NOTICES: Record<BatchAction, string> = {
   duplicate: 'Selected tasks duplicated',
   delete: 'Selected tasks deleted',
 };
+
+/** What a batch says that found nothing to write: its tasks are gone, or are what it would make them. */
+function nothingLeft(action: BatchAction): string {
+  if (action === 'label') return 'The selected tasks have this label already';
+  return action === 'complete'
+    ? 'The selected tasks are done or deleted already'
+    : 'The selected tasks are deleted already';
+}
 
 /** The dates a recurring task's completion moves, as they were before it. */
 type CompletionDates = Pick<Task, 'dueDate' | 'dueDatetime' | 'dueTimezone' | 'deadline' | 'leadDays'>;
@@ -129,6 +147,10 @@ interface ActionContext {
   offerUndo: (message: string, run: () => Promise<void>, taskId?: string) => void;
   catalog: Catalog;
   taskChanged: () => void;
+  /** Reads the counts, Plan and the list shown again. */
+  readAgain: () => Promise<void>;
+  /** Runs a write; refused because its task changed elsewhere, it reads again first and says so (ReadAgain). */
+  guarded: <T>(write: () => Promise<T>) => Promise<T>;
   setBusyIds: Setter<ReadonlySet<string>>;
   /** Takes a task that was completed or deleted by itself out of the selection, which no longer shows it. */
   deselect: (id: string) => void;
@@ -275,11 +297,7 @@ function useTaskWrites(context: ActionContext) {
     return task;
   }
   async function deleteTask(task: Task, requestId: string = crypto.randomUUID()) {
-    await api.deleteTask({
-      name: task.name,
-      etag: task.etag,
-      requestId,
-    });
+    await context.guarded(() => api.deleteTask({ name: task.name, etag: task.etag, requestId }));
     taskChanged();
     list.remove(task.id);
     context.deselect(task.id);
@@ -287,7 +305,7 @@ function useTaskWrites(context: ActionContext) {
       api.undeleteTask({ name: task.name, requestId: crypto.randomUUID() }).then(() => undefined),
     );
     // A deleted subtask or step changes its parent's counts, which only a re-read of the view shows.
-    if (task.parentId && showsList(routePage)) await list.refresh().catch(() => {});
+    if (task.parentId && showsList(routePage)) await list.refresh();
   }
   /**
    * Tasks created together from pasted lines, each under the request ID its line keeps, so a retry after a failure
@@ -322,7 +340,7 @@ function useTaskWrites(context: ActionContext) {
               requestId: crypto.randomUUID(),
             });
         });
-        if (showsList(routePage)) await list.refresh().catch(() => {});
+        if (showsList(routePage)) await list.refresh();
       }
     }
   }
@@ -330,14 +348,14 @@ function useTaskWrites(context: ActionContext) {
   function childAdded() {
     taskChanged();
     setNotice('Task added');
-    if (showsList(routePage)) void list.refresh().catch(() => {});
+    if (showsList(routePage)) void list.refresh();
   }
   return { saveTask, deleteTask, addTasks, childAdded };
 }
 
 /** Completing and reopening tasks, from the list and from Plan and Focus. */
 function useCompletion(context: ActionContext, setMutationRevision: Setter<number>) {
-  const { page, setNotice, offerUndo, taskChanged, setBusyIds, deselect } = context;
+  const { page, setNotice, offerUndo, taskChanged, guarded, setBusyIds, deselect } = context;
   const { replace, remove, refresh } = context.list;
   const completionRequests = useRef(new Map<string, KeptRequest>());
   /**
@@ -390,25 +408,19 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
       markBusy(setBusyIds, task.id);
       setNotice('');
       try {
-        const result = await writeCompletion(task, reopen, planned?.requestId, planned?.focusDay);
+        const result = await guarded(() => writeCompletion(task, reopen, planned?.requestId, planned?.focusDay));
         if (planned) setMutationRevision((revision) => revision + 1);
         else taskChanged();
         if (result.completed === (page.current === 'completed')) replace(result);
         else remove(task.id);
         if (!reopen) deselect(task.id);
-        const confirmedMessage = reopen
-          ? 'Task reopened'
-          : result.recurrence
-            ? 'Occurrence completed · next date scheduled'
-            : 'Task completed';
-        let notice = confirmedMessage;
-        try {
-          if (showsList(page.current)) await refresh();
-        } catch {
-          notice = `${confirmedMessage}. The task list could not refresh. Refresh the view.`;
-        }
-        if (reopen) setNotice(notice);
-        else offerUndo(notice, restoreCompletion(task, result, planned?.focusDay));
+        if (showsList(page.current)) await refresh();
+        if (reopen) setNotice('Task reopened');
+        else
+          offerUndo(
+            result.recurrence ? 'Occurrence completed · next date scheduled' : 'Task completed',
+            restoreCompletion(task, result, planned?.focusDay),
+          );
         return undefined;
       } catch (reason) {
         const message = describeError(reason);
@@ -427,6 +439,7 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
       setNotice,
       setMutationRevision,
       taskChanged,
+      guarded,
       writeCompletion,
       offerUndo,
       deselect,
@@ -445,19 +458,21 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
 
 /** The narrow edits of one task from its row and menu: each notice offers Undo. */
 function useTaskEdits(context: ActionContext) {
-  const { list, setNotice, offerUndo, taskChanged, setBusyIds } = context;
+  const { list, setNotice, offerUndo, taskChanged, guarded, setBusyIds } = context;
   const duplicateRequests = useRef(new Map<string, KeptRequest>());
   /** One narrow write from the list; its notice (`message`) offers Undo. */
   async function patchTask(task: Task, values: TaskValues, fields: string[], message = 'Task updated') {
     markBusy(setBusyIds, task.id);
     setNotice('');
     try {
-      const result = await api.updateTask({
-        requestId: crypto.randomUUID(),
-        etag: task.etag,
-        task: { name: task.name, ...values },
-        updateMask: { paths: fields },
-      });
+      const result = await guarded(() =>
+        api.updateTask({
+          requestId: crypto.randomUUID(),
+          etag: task.etag,
+          task: { name: task.name, ...values },
+          updateMask: { paths: fields },
+        }),
+      );
       taskChanged();
       list.replace(result);
       await list.refresh();
@@ -514,17 +529,14 @@ function useTaskEdits(context: ActionContext) {
         request = { requestId: crypto.randomUUID(), etag: task.etag, at: Date.now() };
         duplicateRequests.current.set(task.id, request);
       }
-      await api.duplicateTask({
-        name: task.name,
-        etag: request.etag,
-        requestId: request.requestId,
-      });
+      const { etag, requestId } = request;
+      await guarded(() => api.duplicateTask({ name: task.name, etag, requestId }));
       duplicateRequests.current.delete(task.id);
       taskChanged();
       await list.refresh();
       setNotice('Task duplicated');
     } catch (reason) {
-      if (reason instanceof RpcStatusError && [400, 409].includes(reason.status.httpStatus))
+      if (reason instanceof ReadAgain || (reason instanceof RpcStatusError && reason.status.httpStatus < 500))
         duplicateRequests.current.delete(task.id);
       setNotice(describeError(reason));
     } finally {
@@ -731,17 +743,16 @@ function useBatch(
         const done = covered.get(task.id) ?? [task.id];
         setSelected((current) => new Set([...current].filter((id) => !done.includes(id))));
       }
-      offerUndo(notice, undoAll);
+      const left = over.length ? ` (${over.length} ${over.length === 1 ? 'was' : 'were'} deleted or done already)` : '';
+      if (reversals.length) offerUndo(notice + left, undoAll);
+      else setNotice(nothingLeft(action));
     } catch (reason) {
-      if (reversals.length) offerUndo(describeError(reason), undoAll);
-      else setNotice(describeError(reason));
+      const message = describeError(changedElsewhere(reason) ? new ReadAgain() : reason);
+      if (reversals.length) offerUndo(message, undoAll);
+      else setNotice(message);
     } finally {
       taskChanged();
-      try {
-        await list.refresh();
-      } catch {
-        setNotice((current) => `${current} The task list could not refresh. Refresh the view.`.trim());
-      }
+      await list.refresh();
       // The bar stays busy until the rows carry their new etags, so a next bulk action on a kept selection never
       // writes over a stale one.
       setBusyIds(new Set());
@@ -891,7 +902,7 @@ function useTaskDrops(context: ActionContext, options: DropOptions) {
 
 /** "Do today in Focus", from the lists and details, and from Focus' empty day. */
 function useToday(context: ActionContext, today: RefObject<string>, setMutationRevision: Setter<number>) {
-  const { page, setNotice, offerUndo, taskChanged, setBusyIds } = context;
+  const { page, setNotice, offerUndo, taskChanged, readAgain, setBusyIds } = context;
   const { refresh } = context.list;
   // feature: task.do-today
   /** Answers why it failed. `planned`: Focus asked, and reads its own write back. */
@@ -908,18 +919,20 @@ function useToday(context: ActionContext, today: RefObject<string>, setMutationR
         if (planned) setMutationRevision((revision) => revision + 1);
         else taskChanged();
         // The task may have become Standalone, which its row's next write needs to know.
-        if (showsList(page.current)) await refresh().catch(() => {});
+        if (showsList(page.current)) await refresh();
         offerUndo(notice, undo);
         return undefined;
       } catch (reason) {
-        const message = describeError(reason);
+        // So does a refused one, which became Standalone and went back.
+        await readAgain();
+        const message = describeError(changedElsewhere(reason) ? new ReadAgain() : reason);
         setNotice(message);
         return message;
       } finally {
         clearBusy(setBusyIds, task.id);
       }
     },
-    [today, page, refresh, setBusyIds, setNotice, offerUndo, setMutationRevision, taskChanged],
+    [today, page, refresh, setBusyIds, setNotice, offerUndo, setMutationRevision, taskChanged, readAgain],
   );
   const doToday = (task: Task) =>
     planTask({ ...task, openChildren: task.childCount > task.completedChildCount }).then(() => undefined);
@@ -959,6 +972,23 @@ export function useTaskActions(
     setMutationRevision((revision) => revision + 1);
     setPlanRevision((revision) => revision + 1);
   }, []);
+  const { refresh } = list;
+  const readAgain = useCallback(async () => {
+    taskChanged();
+    if (showsList(page.current)) await refresh();
+  }, [taskChanged, refresh]);
+  const guarded = useCallback(
+    async <T>(write: () => Promise<T>): Promise<T> => {
+      try {
+        return await write();
+      } catch (reason) {
+        if (!changedElsewhere(reason)) throw reason;
+        await readAgain();
+        throw new ReadAgain();
+      }
+    },
+    [readAgain],
+  );
   const deselect = useCallback(
     (id: string) =>
       setSelected((current) => (current.has(id) ? new Set([...current].filter((item) => item !== id)) : current)),
@@ -971,6 +1001,8 @@ export function useTaskActions(
     page,
     ...notices,
     taskChanged,
+    readAgain,
+    guarded,
     setBusyIds,
     deselect,
   };
@@ -987,14 +1019,11 @@ export function useTaskActions(
     try {
       await offer.run();
     } catch (reason) {
-      message = `Could not undo: ${describeError(reason)}`;
+      message = changedElsewhere(reason)
+        ? 'Could not undo: it was changed on another device since.'
+        : `Could not undo: ${describeError(reason)}`;
     }
-    taskChanged();
-    try {
-      if (showsList(page.current)) await list.refresh();
-    } catch {
-      message = `${message}. The task list could not refresh. Refresh the view.`;
-    }
+    await readAgain();
     setNotice(message);
   }
   const { patchTask: _patch, ...rowEdits } = edits;
