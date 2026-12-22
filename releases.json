@@ -77,11 +77,11 @@
     },
     "money": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51040860242",
-      "source": "42146c912f73539b3708b064ab940fa9b0918913",
-      "verified_at": "2026-12-22T11:11:33Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51044067731",
+      "source": "3a4e1a1b1a247d926cd1f38ef0153fa29dafadac",
+      "verified_at": "2026-12-22T11:20:48Z",
       "versions": {
-        "money": "f14530b3-3a59-44c0-a439-6c9aa6998b2d"
+        "money": "0b76a47a-d049-4a63-9415-a34b91ce974c"
       }
     },
     "newsletter": {
@@ -178,7 +178,13 @@
       }
     },
     "traces": {
-      "state": "none"
+      "kind": "worker",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51044067731",
+      "source": "42146c912f73539b3708b064ab940fa9b0918913",
+      "verified_at": "2026-12-22T11:21:06Z",
+      "versions": {
+        "traces": "3b5db828-c980-4164-bd15-d005a1dcd4c9"
+      }
     },
     "ui": {
       "kind": "worker",
