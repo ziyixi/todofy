@@ -42,7 +42,7 @@ entrypoint = "ShellApps"
 PUBLIC_HOST = "fleet.ziyixi.science"
 # Public navigation only; web/vite.config.ts reads these at build time. They are
 # generated from config/cloud.toml (tools/cloud-config/generate.py). The Newsletter
-# console reads the runs, issues and Notion backup that Fleet only counts.
+# console reads the runs, issues and the copies in the notes that Fleet only counts.
 HOME_URL = "https://home.ziyixi.science/"
 NEWSLETTER_URL = "https://news.ziyixi.science/"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"

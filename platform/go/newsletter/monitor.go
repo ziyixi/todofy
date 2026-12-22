@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"time"
 
@@ -17,6 +18,8 @@ import (
 const (
 	maxStatus   = 16 << 10
 	maxDailyRun = 1 << 10
+	// maxKinds is how many kinds a host report carries.
+	maxKinds = 6
 )
 
 // ErrInvalid is an answer in another form than the versions this reader knows.
@@ -25,10 +28,13 @@ var ErrInvalid = errors.New("the engine answered something else")
 var (
 	statusFields   = []string{"version", "worker_healthy", "drain_state", "queued_count", "inflight_count", "unknown_count", "build_source_sha", "release_request_id"}
 	outcomeFields  = []string{"unknown_by_kind", "unknown_revision", "latest_delivery"}
-	outcomeKinds   = []string{"delivery", "interrupted_activities", "notion_entities", "notion_versions", "packets", "workflow_attempts"}
+	// outcomeKinds are in every answer; an engine that counts another kind names it alike.
+	outcomeKinds   = []string{"delivery", "interrupted_activities", "packets", "workflow_attempts"}
 	drainStates    = []string{"active", "draining", "frozen"}
 	deliveryStates = []string{"provider_accepted", "rejected", "unknown"}
 )
+
+var kindPattern = regexp.MustCompile(`\A[a-z][a-z0-9_]{0,39}\z`)
 
 // Monitor reads the engine's monitoring routes.
 type Monitor struct{ engine *goservice.Dependency }
@@ -114,16 +120,21 @@ func (s *Status) Outcomes() (*Outcomes, error) {
 	}
 	kinds, _ := answer.Field[answer.Object](s.raw, "unknown_by_kind")
 	revision, ok := count(s.raw, "unknown_revision")
-	if !ok || !kinds.Has(outcomeKinds...) {
+	if !ok || len(kinds) > maxKinds {
 		return nil, ErrInvalid
 	}
 	outcomes := &Outcomes{UnknownByKind: map[string]int32{}, UnknownRevision: revision}
 	total := int64(0)
-	for _, kind := range outcomeKinds {
-		if outcomes.UnknownByKind[kind], ok = count(kinds, kind); !ok {
+	for kind := range kinds {
+		if outcomes.UnknownByKind[kind], ok = count(kinds, kind); !ok || !kindPattern.MatchString(kind) {
 			return nil, ErrInvalid
 		}
 		total += int64(outcomes.UnknownByKind[kind])
+	}
+	for _, kind := range outcomeKinds {
+		if _, ok = kinds[kind]; !ok {
+			return nil, ErrInvalid
+		}
 	}
 	if total != int64(s.Unknown) {
 		return nil, ErrInvalid

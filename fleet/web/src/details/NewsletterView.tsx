@@ -7,8 +7,6 @@ const CATEGORY_NAMES: Record<string, string> = {
   interrupted_activities: '运行中断',
   packets: '采编记录',
   workflow_attempts: '工作流步骤',
-  notion_entities: 'Notion 备份·创建',
-  notion_versions: 'Notion 备份·更新',
   delivery: '邮件投递',
 };
 const DELIVERY_NAMES: Record<string, string> = {
@@ -50,7 +48,7 @@ export function NewsletterView({ newsletter, now }: { newsletter: Newsletter; no
       <Rows label="引擎" rows={rows} />
       <p className="muted">
         几类记录可能重复计入，合计并非失败邮件数。
-        {/* Fleet only counts; the console reads Newsletter's own record (runs, issues, the Notion backup). */}
+        {/* Fleet only counts; the console reads Newsletter's own record (runs, issues, their copies in the notes). */}
         <a href={import.meta.env.VITE_NEWSLETTER_URL}>运行、期刊与备份详情 →</a>
       </p>
       <NewsletterConfigView config={newsletter.config_sync} now={now} />

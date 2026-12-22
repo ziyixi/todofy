@@ -827,28 +827,26 @@ describe('HomeState', () => {
     const kinds = {
       unknown_delivery: 0,
       unknown_packets: 0,
-      unknown_notion_entities: 0,
-      unknown_notion_versions: 0,
       unknown_workflow_attempts: 0,
       unknown_interrupted_activities: 5,
     };
-    const newsletter = (notion: number, revision: number): OpsStatus => ({
+    const newsletter = (packets: number, revision: number): OpsStatus => ({
       ...(newsletterOk as OpsStatus),
       signals:
-        notion === 0
+        packets === 0
           ? []
           : [
               {
                 code: SIGNAL,
                 severity: 'warning',
-                metrics: { count: notion, delivery: 0, notion, unknown_revision: revision },
+                metrics: { count: packets, delivery: packets, unknown_revision: revision },
               },
             ],
       counters: {
         heartbeat_age_seconds: 0,
         ...kinds,
-        unknown_notion_entities: notion,
-        unknown_count: 5 + notion,
+        unknown_packets: packets,
+        unknown_count: 5 + packets,
         unknown_revision: revision,
       },
     });
@@ -857,14 +855,14 @@ describe('HomeState', () => {
     const batch = () => rowOf(store, 'newsletter', SIGNAL);
     await home(store, undefined, POLICY_RAW, bindings).tick(NOW);
     expect(batch()).toMatchObject({ state: 'new', active: 1 });
-    // A status whose counters still hold a Notion record keeps the item, even without the signal.
+    // A status whose counters still hold a delivery record keeps the item, even without the signal.
     current = {
       ...newsletter(0, 46),
-      counters: { ...newsletter(0, 46).counters, unknown_notion_versions: 1, unknown_count: 6 },
+      counters: { ...newsletter(0, 46).counters, unknown_delivery: 1, unknown_count: 6 },
     };
     await home(store, undefined, POLICY_RAW, bindings).tick(NOW + 15 * 60_000);
     expect(batch()).toMatchObject({ state: 'new', active: 1 });
-    // The Notion records recovered: the batch's own records are gone, the interrupted activities are not.
+    // The records recovered: the batch's own records are gone, the interrupted activities are not.
     current = newsletter(0, 47);
     const recovery = NOW + 30 * 60_000;
     await home(store, undefined, POLICY_RAW, bindings).tick(recovery);
