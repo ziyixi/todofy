@@ -80,8 +80,9 @@ describe('备份', () => {
     const chart = await lanes();
     // Every app of 应用 is either a row or named here, with why (Storage and the Newsletter console report through their
     // own Ops entrypoints: they are rows).
-    expect(facts()).toHaveTextContent('不报告备份 网页监视');
-    expect(facts()).toHaveTextContent('Home 不读状态 个人网站');
+    expect(facts()).toHaveTextContent('不报告备份 1 个');
+    expect(screen.getByText(/^没有画在上面的/)).toHaveTextContent('不报告备份 网页监视');
+    expect(screen.getByText(/^没有画在上面的/)).toHaveTextContent('Home 不读状态 个人网站');
     expect(facts()).toHaveTextContent('过旧或失败 邮件 › 收件、邮件 › 摘要');
     expect(chart.queryByRole('button', { name: /^网页监视/ })).toBeNull();
   });

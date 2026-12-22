@@ -51,6 +51,26 @@ describe('流程', () => {
     expect(region('今天哪几段最忙').querySelectorAll('button, [role=button]').length).toBeGreaterThan(0);
   });
 
+  it("ends the canary's time when the mail was handled, not when Home's later check saw it", async () => {
+    const base = healthy();
+    const flows = base.flows.flows.map((flow) =>
+      flow.canary == null
+        ? flow
+        : {
+            ...flow,
+            canary: {
+              ...flow.canary,
+              recent: flow.canary.recent.map((run) =>
+                run.day === '2026-09-29' ? { ...run, finished_at: '2026-09-29T16:30:04.000Z' } : run,
+              ),
+            },
+          },
+    );
+    await showFlows({ ...base, flows: { ...base.flows, flows } });
+    const panel = screen.getByRole('region', { name: '一封测试邮件走完要多久' });
+    expect(within(panel).getByRole('button', { name: /^9月29日/ })).toHaveAccessibleName(/成功 6 分钟/);
+  });
+
   it('marks a flow that sees fewer than half of its stages 部分接入, never 正常', async () => {
     await showFlows(withPartialSite(), '#/flows/site-publish');
     expect(stop(/^网站发布 /)).toHaveAccessibleName('网站发布 部分接入');

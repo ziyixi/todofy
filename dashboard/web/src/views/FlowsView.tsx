@@ -57,8 +57,9 @@ function Freshness({ reg, flows, now }: { reg: Reg; flows: readonly FlowState[];
 
 const MINUTE_MS = 60_000;
 
+/** Until the mail was handled; Home's own check that sees it comes up to half an hour later. */
 const took = (run: CanaryRun | null): number | null => {
-  const ms = run === null ? null : between(run.created_at, run.finished_at);
+  const ms = run === null ? null : between(run.created_at, run.completed_at ?? run.finished_at);
   return ms === null ? null : ms / MINUTE_MS;
 };
 
