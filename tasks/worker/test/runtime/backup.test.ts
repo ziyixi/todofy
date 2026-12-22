@@ -1,62 +1,38 @@
-/** What the daily backup reads (src/backup.ts): its plan and pages on real D1. Synthetic rows only. */
+/**
+ * The daily backup (src/backup.ts) from the jobs object's own Alarm (src/jobs.ts) in workerd, on real D1 and R2: started
+ * by Home's first status, every row of every table in it, and restored as ../../../docs/backup.md rehearses, with
+ * ../../../tools/backup-restore.ts and wrangler into a new local D1, row for row. The job itself (steps, retries,
+ * retention, manual ones, the second copy, the check) is packages/backup-kit's and tested there. Synthetic rows only.
+ */
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { LATEST, MANIFEST } from '@ziyixi/backup-kit';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { BACKUP_TABLES, MAX_PAGE_BYTES, PAGE_ROWS, backupPage, planBackup } from '../../src/backup.ts';
-import { measuredReads, startHarness, type Harness } from './harness.ts';
+import { BACKUP_FORMAT, BACKUP_TABLES } from '../../src/backup.ts';
+import { startHarness, type Harness } from './harness.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const TOOL = join(HERE, '../../../tools/backup-restore.ts');
+const WRANGLER = process.env.BAZEL_WRANGLER
+  ? resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', process.env.BAZEL_WRANGLER)
+  : join(HERE, '../../node_modules/.bin/wrangler');
+/** More tasks than one page holds. */
+const TASK_ROWS = 1600;
 
 let harness: Harness;
-beforeAll(async () => {
-  harness = await startHarness();
-});
-afterAll(async () => {
-  await harness.dispose();
-});
-
-const plan = () => planBackup(harness.db);
-/** A page of a table in all its columns, its rows parsed, and the bytes of its row JSON. */
-async function page(name: string, after: number, through: number) {
-  const table = BACKUP_TABLES.find((candidate) => candidate.name === name);
-  if (!table) throw new Error(`Unknown table ${name}`);
-  const read = await backupPage(harness.db, table, after, through);
-  const bytes = read.rows.reduce((sum, row) => sum + new TextEncoder().encode(row).byteLength + 1, 0);
-  return {
-    page: {
-      ...read,
-      rows: read.rows.map((row) => JSON.parse(row) as unknown[]),
-    },
-    bytes,
-  };
-}
 async function make(kind: string, body: Record<string, unknown>): Promise<{ id: string; name: string; etag: string }> {
   const response = await harness.mutate('POST', `/api/tasks/v1/${kind}?request_id=${randomUUID()}`, body);
   expect(response.status, await response.clone().text()).toBe(200);
   return response.json() as Promise<{ id: string; name: string; etag: string }>;
 }
 
-test('the column lists are every column of every table a restore needs', async () => {
-  const tables = await harness.db
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT IN ('d1_migrations','changes','task_labels') ORDER BY name",
-    )
-    .all<{ name: string }>();
-  expect(tables.results.map((row) => row.name)).toEqual(BACKUP_TABLES.map((table) => table.name).sort());
-  for (const table of BACKUP_TABLES) {
-    const info = await harness.db.prepare(`PRAGMA table_info(${table.name})`).all<{ name: string; pk: number }>();
-    expect(table.columns, table.name).toEqual(info.results.map((column) => column.name));
-    expect(table.key, table.name).toEqual(info.results.filter((column) => column.pk).map((column) => column.name));
-  }
-  expect((await plan()).tables).toEqual(
-    BACKUP_TABLES.map((table) => ({
-      ...table,
-      max_rowid: expect.any(Number) as number,
-    })),
-  );
-});
-
-test('a plan and its pages hold every row of every table', async () => {
+beforeAll(async () => {
+  harness = await startHarness({ backups: true });
   const project = await make('projects', {
     title: 'Synthetic backup project',
     color: '#246fe0',
@@ -138,103 +114,103 @@ test('a plan and its pages hold every row of every table', async () => {
       .bind(project.id),
     harness.db.prepare("INSERT INTO task_inbox_days(source,day,requests) VALUES('watch','2030-10-21',1)"),
   ]);
+  // Quotes, line breaks and CJK in every text a person writes, and places between two others with all their digits.
+  await harness.db
+    .prepare(
+      `INSERT INTO tasks(id,title,description,project_id,label_ids,sort_order,created_at,updated_at)
+      SELECT printf('t%04d',value),'Synthetic task '||value,'it''s “quoted” 汉字 "x" \\'||char(10)||value,?,?,
+      value+1.0/3,value,value FROM json_each(?)`,
+    )
+    .bind(project.id, JSON.stringify([label.id]), JSON.stringify(Array.from({ length: TASK_ROWS }, (_, n) => n)))
+    .run();
+});
+afterAll(async () => {
+  await harness.dispose();
+});
 
-  const planned = await plan();
-  const migrations = (await readdir(join(dirname(fileURLToPath(import.meta.url)), '../../../migrations'))).sort();
-  expect(planned.schema_version).toBe(migrations.filter((name) => name.endsWith('.sql')).at(-1));
-  const newest = await harness.db.prepare('SELECT max(sequence) AS n FROM changes').first<{ n: number }>();
-  expect(planned.change_sequence).toBe(newest?.n);
-  for (const table of planned.tables) {
-    const exported: unknown[][] = [];
-    let after = 0;
-    for (let calls = 0; ; calls++) {
-      expect(calls).toBeLessThan(50);
-      const { page: next } = await page(table.name, after, table.max_rowid);
-      exported.push(...next.rows);
-      expect(next.change_sequence).toBe(planned.change_sequence);
-      after = next.last;
-      if (next.done) break;
+test('the column lists are every column of every table a restore needs', async () => {
+  const tables = await harness.db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT IN ('d1_migrations','changes','task_labels') ORDER BY name",
+    )
+    .all<{ name: string }>();
+  expect(tables.results.map((row) => row.name)).toEqual(BACKUP_TABLES.map((table) => table.name).sort());
+  for (const table of BACKUP_TABLES) {
+    const info = await harness.db.prepare(`PRAGMA table_info(${table.name})`).all<{ name: string; pk: number }>();
+    expect(table.columns, table.name).toEqual(info.results.map((column) => column.name));
+    expect(table.key, table.name).toEqual(info.results.filter((column) => column.pk).map((column) => column.name));
+  }
+});
+
+/** Each table's rows as JSON, in key order. */
+const rowsOf = ({ columns, name, key }: (typeof BACKUP_TABLES)[number]) =>
+  `SELECT json_array(${columns.join(',')}) AS r FROM ${name} ORDER BY ${key.join(',')}`;
+
+/** The restored database's file, as wrangler keeps a local D1. */
+async function restoredDatabase(directory: string): Promise<DatabaseSync> {
+  const files = (await readdir(directory, { recursive: true })).filter((name) => /[0-9a-f]{64}\.sqlite$/u.test(name));
+  expect(files).toHaveLength(1);
+  return new DatabaseSync(join(directory, files[0] ?? ''), { readOnly: true });
+}
+
+test("backs up from Home's first status, and the backup restores row for row", async () => {
+  const ops = await harness.mf.getWorker('tasks-ops');
+  const status = async () =>
+    (await (await ops.fetch('https://tasks-ops.internal/')).json()) as {
+      health: string;
+      counters: Record<string, number>;
+      last_backup_at: string | null;
+    };
+  expect((await status()).last_backup_at).toBeNull();
+  await expect.poll(async () => (await status()).last_backup_at, { timeout: 30_000, interval: 250 }).not.toBeNull();
+  expect((await status()).counters.backup_age_seconds).toBeLessThan(60);
+
+  const bucket = (await harness.mf.getR2Bucket('BACKUPS', 'tasks')) as unknown as R2Bucket;
+  const { key } = JSON.parse((await (await bucket.get(LATEST))?.text()) ?? '') as { key: string };
+  const manifest = JSON.parse((await (await bucket.get(key + MANIFEST))?.text()) ?? '') as Record<string, unknown>;
+  const newest = await harness.db.prepare('SELECT max(sequence) AS n FROM changes').first<number>('n');
+  const migrations = (await readdir(join(HERE, '../../../migrations'))).filter((name) => name.endsWith('.sql')).sort();
+  expect(manifest).toMatchObject({
+    format: BACKUP_FORMAT,
+    tasks: { schema_version: migrations.at(-1), change_sequence: { start: newest, end: newest } },
+  });
+
+  const work = await mkdtemp(join(tmpdir(), 'tasks-restore-'));
+  try {
+    const tool = (command: string, ...args: string[]) =>
+      execFileSync('node', [TOOL, command, ...args], { encoding: 'utf8' });
+    const wrangler = (...args: string[]) =>
+      execFileSync(WRANGLER, args, {
+        env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' },
+        stdio: 'pipe',
+      });
+    const executable = process.env.BAZEL_WRANGLER ? ['--wrangler', WRANGLER] : [];
+    const restore = join(work, 'restore');
+    tool('download', '--out', restore, '--local', '--persist-to', harness.persistTo, ...executable);
+    const config = join(work, 'restore.toml');
+    tool('config', '--database-name', 'tasks-restore', '--database-id', randomUUID(), '--out', config);
+    const target = ['--local', '--persist-to', join(work, 'd1'), '--config', config];
+    wrangler('d1', 'migrations', 'apply', 'DB', ...target);
+    tool('sql', '--in', restore, '--out', join(work, 'restore.sql'));
+    wrangler('d1', 'execute', 'DB', ...target, '--file', join(work, 'restore.sql'));
+    const verified = tool('verify', '--in', restore, ...target, ...executable);
+    expect(verified.trim().split('\n').at(-1)).toBe('verify PASS');
+
+    const restored = await restoredDatabase(join(work, 'd1'));
+    for (const table of BACKUP_TABLES) {
+      const { results } = await harness.db.prepare(rowsOf(table)).all();
+      expect(results.length, table.name).toBeGreaterThan(0);
+      expect(restored.prepare(rowsOf(table)).all(), table.name).toEqual(results);
     }
-    const stored = await harness.db
-      .prepare(`SELECT ${table.columns.join(',')} FROM ${table.name} ORDER BY rowid`)
-      .raw();
-    expect(exported, table.name).toEqual(stored);
-    expect(exported.length, table.name).toBeGreaterThan(0);
+    restored.close();
+  } finally {
+    await rm(work, { recursive: true, force: true });
   }
-  // A row written after the plan is beyond its max rowid, so no page holds it.
-  const tasks = planned.tables.find((table) => table.name === 'tasks');
-  if (!tasks) throw new Error('Missing tasks plan');
-  await make('tasks', { title: 'Written after the plan' });
-  const { page: bounded } = await page('tasks', 0, tasks.max_rowid);
-  expect(bounded.rows).toHaveLength(2);
-  expect(bounded.done).toBe(true);
-});
+}, 120_000);
 
-test('a page stops before its byte cap and always holds at least one row', async () => {
-  const description = '汉字'.repeat(8000); // 16,000 characters, 48 KB of UTF-8
-  const rows = Array.from({ length: PAGE_ROWS }, (_, index) => ({
-    id: `cap-${String(index).padStart(3, '0')}`,
-  }));
-  await harness.db.prepare('DELETE FROM tasks').run();
-  await harness.db
-    .prepare(
-      `INSERT INTO tasks(id,title,description,created_at,updated_at) SELECT value->>'id','Synthetic capped task',?,1,1 FROM json_each(?)`,
-    )
-    .bind(description, JSON.stringify(rows))
-    .run();
-  const through = (await plan()).tables.find((table) => table.name === 'tasks')?.max_rowid ?? 0;
-  const ids: unknown[] = [];
-  let after = 0;
-  for (;;) {
-    const { page: next, bytes } = await page('tasks', after, through);
-    expect(bytes).toBeLessThan(MAX_PAGE_BYTES + 200);
-    expect(next.rows.length).toBeGreaterThan(0);
-    ids.push(...next.rows.map((row) => row[0]));
-    after = next.last;
-    if (next.done) break;
-  }
-  expect(ids).toEqual(rows.map((row) => row.id));
-  // The page query stops at its LIMIT: a range over 1,100 rows reads one page (each row three times: the range,
-  // the window and the filter), not the table.
-  await harness.db
-    .prepare(
-      "INSERT INTO tasks(id,title,created_at,updated_at) SELECT 'small-'||value,'Synthetic small task',1,1 FROM json_each(?)",
-    )
-    .bind(JSON.stringify(Array.from({ length: 1000 }, (_, index) => index)))
-    .run();
-  const measured = measuredReads(harness.db);
-  const tasks = BACKUP_TABLES.find((table) => table.name === 'tasks');
-  if (!tasks) throw new Error('Missing tasks table');
-  await backupPage(measured.db, tasks, 0, through + 1000);
-  expect(measured.metrics.rowsRead).toBeLessThanOrEqual(3 * (PAGE_ROWS + 1));
-  await harness.db.prepare("DELETE FROM tasks WHERE id LIKE 'small-%'").run();
-
-  // A row above the cap on its own (only a direct write can store one) still makes progress.
-  await harness.db
-    .prepare("INSERT INTO tasks(id,title,description,created_at,updated_at) VALUES('cap-huge','Synthetic huge',?,1,1)")
-    .bind('x'.repeat(MAX_PAGE_BYTES + 1))
-    .run();
-  const { page: huge } = await page('tasks', through, through + 1);
-  expect(huge.rows.map((row) => row[0])).toEqual(['cap-huge']);
-  expect(huge.done).toBe(true);
-});
-
-test('a page reads only the tables and columns a plan names, and no binding or route exports', async () => {
-  await expect(backupPage(harness.db, { name: 'changes', columns: ['sequence'] }, 0, 10)).rejects.toThrow(/Unknown/);
-  await expect(backupPage(harness.db, { name: 'tasks', columns: ['id', 'secret'] }, 0, 10)).rejects.toThrow(/Unknown/);
-  await expect(backupPage(harness.db, { name: 'tasks', columns: [] }, 0, 10)).rejects.toThrow(/Unknown/);
-  // A job keeps the columns of the release that planned it: a subset reads that subset.
-  const { rows } = await backupPage(harness.db, { name: 'labels', columns: ['id'] }, 0, 1_000_000);
-  expect(rows.every((row) => (JSON.parse(row) as unknown[]).length === 1)).toBe(true);
-  // The backup runs in the jobs object (backup-runner.ts): the owner API has no route and TasksApi no method for it.
+test('no route or binding method exports a backup', async () => {
   expect((await harness.fetch('/api/tasks/v1/backup')).status).toBe(404);
   const binding = await harness.mf.getWorker('tasks-read-write');
-  expect(
-    (
-      await binding.fetch('https://tasks.internal/backup', {
-        method: 'POST',
-        body: '{"table":""}',
-      })
-    ).status,
-  ).toBe(404);
+  const answer = await binding.fetch('https://tasks.internal/backup', { method: 'POST', body: '{"table":""}' });
+  expect(answer.status).toBe(404);
 });

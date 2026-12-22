@@ -1221,6 +1221,16 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
 
   packages/backup-kit:
+    dependencies:
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../backup-copy
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../ops-kit
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

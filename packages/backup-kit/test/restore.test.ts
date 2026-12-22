@@ -291,6 +291,17 @@ it('retries a failed step, fails after RESTORE_MAX_ERRORS in a row, and runs aga
   });
   await restoreAll(restore, target.storage, bucket);
   expect(restore.restoreState(target.storage)).toMatchObject({ phase: 'done', error_code: '' });
+
+  // The part is the one its hash names, but holds fewer rows than the manifest says.
+  const manifest = manifestOf(bucket);
+  const [table, ...others] = manifest.tables;
+  const [first, ...rest] = table?.parts as { rows: number }[];
+  const parts = [{ ...first, rows: (first?.rows ?? 0) + 1 }, ...rest];
+  await putManifest(bucket, { ...manifest, tables: [{ ...table, parts }, ...others] });
+  const other = objectStorage(ROWID);
+  await restore.startRestore(other.storage, bucket.bucket, PREFIX, NOW);
+  await restore.restoreStep(other.storage, bucket.bucket, NOW);
+  expect(restore.restoreState(other.storage)).toMatchObject({ errors: 1, error_code: 'part_rows_mismatch' });
 });
 
 it('loads at most RESTORE_STEP_PARTS parts a step, reads rows back and fails a count that differs', async () => {

@@ -88,9 +88,9 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 
 HomeState's Alarm prunes the inbox, the guardrails, the usage history (§20) and the status history (§21), backs every table up daily into
 `home-backups`, checks the newest backup while a `backup_verify` runs, copies the newest complete backup into Dropbox
-through Storage's `BackupObjects`, runs a restore and runs the operation queue (§15), one bounded step per invocation
+through Storage's `BackupObjects`, runs a restore and runs the operation queue (§15), in bounded steps
 through the same serialized chain; it arms itself for whichever is due first, and a tick arms a lost one (and one
-armed later than a copy due). The KV holds only the backup's, a verification's, the second copy's and a restore's own
+armed later than that). The KV holds only the backup's, a verification's, the second copy's and a restore's own
 state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused (`RESTORE_RUNNING`)
 and ticks do nothing. Details and hazards are in [backup](backup.md).
 
@@ -1013,8 +1013,8 @@ daemon's RunOperation and GetOperation, and starts
 at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
 tick's own bound of 60, of them `queueWorkerCallsPerAlarm()` into other Workers, within `MAX_WORKER_CALLS` (30:
 Cloudflare runs at most 32 Workers for one request). The rest waits for the next Alarm. An Alarm runs
-the queue only when no backup step or verification step is due and no restore is unfinished: one invocation's calls
-are one of their bounds, never two (a verification's start reads only Home's state; its R2 reads are its own steps).
+the queue only when no step of the backup, its verification or its second copy is due and no restore is unfinished, so
+its calls share an invocation with none of theirs (a verification's start reads only Home's state).
 A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a run waiting before the one
 armed, so no accepted run waits for the next day's backup. A restore ends every run the
 backup holds unfinished `lost` (`restored`): the lost store may have sent or ended it since. The workerd suite runs the

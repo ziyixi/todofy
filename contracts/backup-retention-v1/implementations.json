@@ -4,7 +4,7 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["dashboard", "links", "money", "personal-mcp", "storage", "traces"],
+      "apps": ["dashboard", "links", "money", "personal-mcp", "storage", "tasks", "traces"],
       "source": "packages/backup-kit/src/job.ts",
       "function": "applyRetention",
       "keep": 30,
@@ -30,16 +30,6 @@
       "keep": 30,
       "pins_proven": true,
       "test": "watch/worker/test/retention-contract.test.ts"
-    },
-    {
-      "id": "tasks",
-      "place": "bucket",
-      "apps": ["tasks"],
-      "source": "tasks/worker/src/backup-runner.ts",
-      "function": "applyRetention",
-      "keep": 7,
-      "pins_proven": false,
-      "test": "tasks/worker/test/retention-contract.test.ts"
     },
     {
       "id": "todofy",

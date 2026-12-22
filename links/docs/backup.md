@@ -98,7 +98,7 @@ too: keep it private.
 ### Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`links`, `links-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the account's R2
+`links`, `links-copies`; `@ziyixi/backup-kit`'s `backupHost` with the shared `@ziyixi/backup-copy`), so a loss of the account's R2
 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
 - After a backup completes, scheduled or manual, the LinksBackup object's Alarm copies it a second apart, after the

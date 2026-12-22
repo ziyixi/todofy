@@ -1,8 +1,36 @@
 # `@ziyixi/backup-kit`
 
 The backup steps that several TypeScript apps take in the same way, compiled into each app that uses them. It is
-TypeScript source with no runtime dependency (Web Crypto and Streams only). It stays apart from
-[`@ziyixi/backup-copy`](../backup-copy/README.md) so that a change here re-releases only the apps that use it.
+TypeScript source; its main entry has no runtime dependency (Web Crypto and Streams only), so an app that takes only
+the steps carries nothing else. `@ziyixi/backup-kit/host` joins it with
+[`@ziyixi/backup-copy`](../backup-copy/README.md) and [`@ziyixi/ops-kit`](../ops-kit/README.md).
+
+## The whole backup (`backupHost`)
+
+What an app writes to be backed up every day, copied to Dropbox, checked on request and seen on Home:
+
+```ts
+import { backupHost, backupReport } from '@ziyixi/backup-kit/host';
+
+// In the Durable Object that keeps the clock:
+this.backup = backupHost(ctx.storage, {
+  job: d1Backup(env.DB, { ... }), // or sqlBackup: what is backed up, and when
+  bucket: env.BACKUPS,
+  copies: env.BACKUP_COPIES,
+  operations: OPERATION_TABLE, // generated from app.toml: backup_now, backup_verify
+});
+```
+
+- Its Alarm calls `step(now)` and sets itself for `due()`.
+- Its Ops entrypoint passes `runOp` and `getOpRun` on, and gives `backupReport(report, now)` to its status.
+- `app.toml` names `[plugins.backup]`, `[plugins.second_copy]` and `[plugins.status]`, the bucket, the copy's binding, the
+  two operations and the platform capabilities.
+
+The job, the check and the copy take turns: the check and the copy wait while a job runs. All state is in the object, so
+no D1 backup holds it, and the keys are the ones the apps stored before, so an app that moves here goes on where its own
+code stopped. Home, Links, Personal MCP and Tasks use it. Home's operation queue keeps the runs, so it names no
+`operations`: the host then keeps no ledger, and Home starts and reads a check with `startCheck`, `checkProgress` and
+`lastCheck`. `backupParts(report, now, severity)` gives the same counters and conditions with severities of the app's own.
 
 ## The daily backup
 
@@ -13,15 +41,16 @@ retention, manual backups and what Ops hears. A source says what the rows are an
 | Source | Backs up | Used by |
 | --- | --- | --- |
 | `sqlBackup` (`src/write.ts`) | the object's own SQLite | Home, Money, Personal MCP, Storage |
-| `d1Backup` (`src/d1.ts`) | a D1 database | Links |
+| `d1Backup` (`src/d1.ts`) | a D1 database | Links, Tasks |
 
-An app calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm, and for manual
-backups `startManual` and `manualFacts`. The ready fault tests are `backupFaults()` of `@ziyixi/service-test/backup`.
+An app without the host calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm,
+and for manual backups `startManual` and `manualFacts`. The ready fault tests are `backupFaults()` of
+`@ziyixi/service-test/backup`.
 
 ### A Durable Object's SQLite (`sqlBackup`)
 
-The layout and the manifest's bytes are the ones the apps always wrote, so their restores, verification and second copies
-read old and new backups alike.
+The layout and the manifest's bytes are the ones the apps always wrote, so their restores, verification and second
+copies read old and new backups alike.
 
     backups/<job start>/tables/<table>/<n:05d>.ndjson.gz   one gzip part per table and step
     backups/<job start>/kv/<n:05d>.ndjson.gz               the KV keys (with kvSkip)
@@ -45,32 +74,32 @@ read old and new backups alike.
 
     backups/<job start>/<table>/<n:05d>.ndjson.gz          one gzip part per table and step
 
-`d1Backup(db, config)` reads each table in key order, in pages, and writes each row as the JSON array SQLite makes of it.
+`d1Backup(db, config)` reads each table in pages, in key order or, with `order: 'rowid'` (Tasks), by rowid up to the max
+rowid at the job's start, and writes each row as the JSON array SQLite makes of it.
 The config names the `format`, the manifest's `section`, the `runMinute`, every table with its `columns` and `key`, and
 `changes`: a mark of the database (`read(db)`), read at the start and at the end and kept in the manifest under `field`.
 Edits go on meanwhile, so a restore warns when the two marks differ.
 
 ### The same for every app
 
-A job a day, steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a second apart,
-a failed step again after a minute, a job failed after `BACKUP_MAX_ERRORS` (3) failed steps and started again an hour
-later (or at the next daily start after 3 failed jobs), the newest `BACKUP_KEEP` (30) complete backups kept along with
-the one the newest passed restore drill proved (`provenBackup` of the drill record; contracts/backup-retention-v1), and the
-job's state in the object's KV under `backup` with the field names the apps always stored. `backupOps(facts, now,
+A job a day, steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a second apart, a failed step again after a minute, a
+job failed after `BACKUP_MAX_ERRORS` (3) failed steps and started again an hour later (or at the next daily start
+after 3 failed jobs), the newest `BACKUP_KEEP` (30) complete backups (or the app's larger `keep`) kept along with the
+one the newest passed restore drill proved (`provenBackup` of the drill record; contracts/backup-retention-v1), and
+the job's state in the object's KV under `backup` with the field names the apps always stored. `backupOps(facts, now,
 severity)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`. The leaf steps (`storePart`,
 `timestamp`, `nextDaily`, `partKey`, `rowLine`, `backupLog`, `applyRetention`) are exported for apps whose job
-differs: Tasks (a D1 database, read by rowid), Mailsort (WITHOUT ROWID tables read by key, its own
-value encoding) and Watch (evidence copies) store their parts, name them, time their daily start and report to Ops with
-them, and keep their own jobs, state and retention.
+differs: Mailsort (WITHOUT ROWID tables read by key, its own value encoding) and Watch (evidence copies) store their
+parts, name them, time their daily start and report to Ops with them, and keep their own jobs, state and retention.
 
 ## Restoring (`sqlRestore`) and drills
 
-`src/restore.ts` restores a backup that `sqlBackup` wrote into an empty store of the same Durable Object class, from the
-app's own bucket. Home, Money, Personal MCP and Storage run it; `sqlRestore(backup, config)` binds it to the app's `sqlBackup`
-(its format, schema version, order, row filters, no-data rows and KV family). Each app keeps its own entry, the owner
-call that starts it, with its own answers and view, and the config adds what is the app's: `unbound`, the step's code
-without a bucket; `verify`, more checks after the row counts (Personal MCP's delivery totals); `finish`, the app's fresh
-start in the last step's transaction (Home's and Personal MCP's sequence gaps and marks).
+`src/restore.ts` restores a backup that `sqlBackup` wrote into an empty store of the same Durable Object class, from
+the app's own bucket. Home, Money, Personal MCP and Storage run it; `sqlRestore(backup, config)` binds it to the app's
+`sqlBackup` (its format, schema version, order, row filters, no-data rows and KV family). Each app keeps its own
+entry, the owner call that starts it, with its own answers and view, and the config adds what is the app's: `unbound`,
+the step's code without a bucket; `verify`, more checks after the row counts (Personal MCP's delivery totals);
+`finish`, the app's fresh start in the last step's transaction (Home's and Personal MCP's sequence gaps and marks).
 
 A restore goes only into an empty store and, until it is done, the app refuses every other call and runs nothing else
 (`restoreUnfinished`, `restoreDue`). One step per Alarm loads up to `RESTORE_STEP_BYTES` (4 MiB) of rows from at most
@@ -83,19 +112,19 @@ The state lives in the object's KV under `restore`; one written before the kit (
 backup time in milliseconds) reads the same.
 
 A drill is the same restore with `{ drill: true }`, into a scratch object of the app's class: the same checks, and the
-app's `finish` runs on real data too. Its end, passed or failed, empties the scratch (every table and KV key) in the same
-step and keeps only the state with its verification. A drill's state never counts as finished, so the scratch never
-serves, backs up or runs the app's work, and the next drill starts over it. `drillTick` (`src/drill.ts`) reads only a
-`DrillState` of the scratch: Mailsort and Watch, whose restores are their own (their backups keep their own layout),
-give their drill mode's state in that shape with their `drillView`. An app that passes its release (`BUILD_SHA`) to
-`drillTick` and `drillDue` (Home does) tries a failed drill again at once under a new release instead of a day later, so a
-fix is proved when it ships.
+app's `finish` runs on real data too. Its end, passed or failed, empties the scratch (every table and KV key) in the
+same step and keeps only the state with its verification. A drill's state never counts as finished, so the scratch
+never serves, backs up or runs the app's work, and the next drill starts over it. `drillTick` (`src/drill.ts`) reads
+only a `DrillState` of the scratch: Mailsort and Watch, whose restores are their own (their backups keep their own
+layout), give their drill mode's state in that shape with their `drillView`. An app that passes its release
+(`BUILD_SHA`) to `drillTick` and `drillDue` (Home does) tries a failed drill again at once under a new release instead
+of a day later, so a fix is proved when it ships.
 
 ## Verification (`backup_verify`)
 
 `src/verify.ts` reads an app's newest complete backup back from its own bucket and checks every part against the
-manifest. Home, Personal MCP and Tasks run it. It creates and deletes nothing, and it reports only counts and codes,
-never content.
+manifest. Every app on the host runs it. It creates and deletes nothing, and it reports only
+counts and codes, never content.
 
 - `readParts(bucket, prefix, format, families)` reads the manifest and checks its own sums. It reads at most
   `MAX_MANIFEST_BYTES` (8 MiB). The manifest must be JSON of the app's `format`, and each family's rows and bytes must
@@ -103,7 +132,7 @@ never content.
   keeps its part lists:
   - Home: its tables.
   - Personal MCP: its tables and its KV keys.
-  - Tasks: its `tasks` section's tables.
+  - a D1 database: its section's tables (`d1Backup`'s `families`).
 
   `manifestParts` does the same for a manifest's text that the app has already read, such as its second copy
   (whose objects `@ziyixi/backup-copy`'s `partObjects` takes from these parts).
@@ -117,13 +146,9 @@ never content.
   - the counters `backup_verify_at_ms`, `backup_verify_ok` and `backup_verify_backup_at_ms`;
   - while the run failed, the signal `backup_verify_failed`.
 
-The app keeps the run itself:
-- which backup it checks, fixed when the run starts;
-- where its progress is stored;
-- when its steps run (its Alarm, a step every `CONTINUE_MS`, never while a backup job runs);
-- what happens after a failed read: try again `VERIFY_RETRY_MS` later, and end the run `storage_error` after
-  `VERIFY_ERRORS` failures in a row;
-- how the run's end reaches its run ledger or operation queue.
+`src/check.ts` is the run around it, for the host: the run fixes the backup it checks when it starts, takes a step
+every `CONTINUE_MS`, tries a failed read again after `VERIFY_RETRY_MS`, ends `storage_error` after `VERIFY_ERRORS`
+failures in a row, and records its end in the ledger in the same transaction. Home still keeps that run itself.
 
 Codes: `manifest_missing`, `manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`.
 The app adds `storage_error` and `backup_unconfigured`.

@@ -20,10 +20,12 @@
  * replays from its cursor unless Watch no longer accepts it (watch-events.ts). Then the store backs itself up at once.
  */
 import {
+  type BackupStorage,
   DRILL_OBJECT,
   drillDue,
   drillRecord,
   drillTick,
+  MANIFEST,
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
   RESTORE_STEP_BYTES,
@@ -33,7 +35,7 @@ import {
   type RestoreState,
   type Verification,
 } from '@ziyixi/backup-kit';
-import { BACKUP_FORMAT, backupJob, backupStatus, MANIFEST, PUSH_TABLES, type BackupStorage } from './backup.ts';
+import { BACKUP_FORMAT, backupJob, PUSH_TABLES } from './backup.ts';
 import { RESTORED } from './events.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, type RestoreState, type Verification };
@@ -95,7 +97,7 @@ export function startStoreDrill(
 
 /** When the store's next drill call is due: never before its first complete backup (backup_stale says that). */
 export function storeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): number {
-  if ((backupStatus(storage, bucket).facts?.last_backup_at ?? null) === null) return Infinity;
+  if ((backupJob.backupStatus(storage, bucket).facts?.last_backup_at ?? null) === null) return Infinity;
   return drillDue(drillRecord(storage.kv), now);
 }
 

@@ -4,12 +4,13 @@
  * daily backup's facts, arming its Alarm as it does (ops-status.ts builds the answer). A read that does not answer in
  * STATUS_READ_MS counts as failed, so Home hears what is wrong before it stops waiting. There is no guard.
  * With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1): runOp and getOpRun,
- * answered by the object's run ledger (ops-catalog.ts), which runs backup_now.
+ * answered by the object's run ledger, which runs backup_now (ops-catalog.ts).
  */
+import type { BackupReport } from '@ziyixi/backup-kit/host';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { within } from '@ziyixi/worker-kit/dependency';
-import { backupObject, type LinksBackup, type LinksBackupFacts } from './backup-object.ts';
+import { backupObject, type LinksBackup } from './backup-object.ts';
 import { type Env, publicHost } from './env.ts';
 import { STATUS_READ_MS } from './limits.ts';
 import { linksStatus } from './ops-status.ts';
@@ -19,15 +20,16 @@ const read = <T, F>(what: string, call: Promise<T>, failed: F): Promise<T | F> =
   within(what, STATUS_READ_MS, call).catch(() => failed);
 
 /** An object that does not answer is a failed backup: no step can run either. */
-const SILENT: LinksBackupFacts = {
+const SILENT: BackupReport = {
   backup: { status: 'failed', last_backup_at: null, last_key: '', since: null },
+  verify: null,
   copy: null,
 };
 
 async function status(env: Env): Promise<wire.OpsStatus> {
   const object = backupObject(env);
-  const [facts, database] = await Promise.all([
-    object ? read('LinksBackup', object.facts(), SILENT) : null,
+  const [report, database] = await Promise.all([
+    object ? read('LinksBackup', object.report(), SILENT) : null,
     read(
       'D1',
       env.DB.prepare('SELECT key FROM links LIMIT 1')
@@ -36,7 +38,7 @@ async function status(env: Env): Promise<wire.OpsStatus> {
       false,
     ),
   ]);
-  return linksStatus({ now: Date.now(), host: publicHost(env), database, backup: null, ...facts });
+  return linksStatus({ now: Date.now(), host: publicHost(env), database, report });
 }
 
 /** The object that keeps the run ledger. */

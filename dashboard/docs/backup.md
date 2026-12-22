@@ -5,8 +5,8 @@ the canary runs, the reminder occurrences and their sequence, the website sync r
 and audit. It backs itself up every day into its own private R2 bucket `home-backups` (binding `BACKUPS`), copies
 the newest backup into Dropbox ([below](#second-copy)), and a restore loads a backup into a new, empty HomeState from
 inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job
-itself is `packages/backup-kit`'s `sqlBackup`, which Personal MCP and Storage run too, and `worker/src/backup.ts` holds
-what is Home's (format, excluded tables, schedule, conditions).
+itself, its check and its second copy are [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)'s `sqlBackup` and
+`backupHost`, which other apps run too, and `worker/src/backup.ts` holds what is Home's (format, excluded tables, schedule).
 
 ## What the daily backup holds
 
@@ -58,12 +58,11 @@ keep downloads outside the repository.
 
 ## Verification (`backup_verify`)
 
-`worker/src/backup-verify.ts` checks that the newest complete backup still reads back as its manifest says, without
-restoring it, in HomeState: no content leaves Home, and it creates and deletes nothing. It is Home's own operation
-`backup_verify` (T1, idempotent, once a UTC day), declared in `dashboard/app.toml` (method `home`): Home's operation
-queue starts it (`startBackupVerify`) and reads its run (`backupVerifyOutcome`) on later Alarms, as its other own
-operations ([design](design.md) §15). Its steps and bounds are `packages/backup-kit`'s, which Personal MCP and Tasks
-run too.
+The check that the newest complete backup still reads back as its manifest says, without restoring it, in HomeState: no
+content leaves Home, and it creates and deletes nothing. It is Home's own operation `backup_verify` (T1, idempotent, once
+a UTC day), declared in `dashboard/app.toml` (method `home`): Home's operation queue starts it and reads its run on later
+Alarms, as its other own operations (`worker/src/backup-verify.ts`; [design](design.md) §15). The check, its steps and its
+bounds are `packages/backup-kit`'s, the same in every app.
 
 - A run fixes the backup it checks when it starts (the one `latest.json` names). The Alarm then takes a step a second
   apart, in place of the queue's step and never while a backup job or a restore runs: each step reads the manifest
@@ -96,20 +95,20 @@ the next tick after a verification ends, which recovers the item. A draft policy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
 `home`, `home-copies`; Storage's `BACKUP_OBJECT_CALLERS` names the pair, and the namespace starts at tier A), so the
-loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
-`worker/src/second-copy.ts`, with the shared [`@ziyixi/backup-copy`](../../packages/backup-copy/README.md).
+loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)), with the shared
+[`@ziyixi/backup-copy`](../../packages/backup-copy/README.md).
 
 - **What.** The backup as it is: the parts its manifest names, in its order, then the manifest, each under its key in
   the bucket (`backups/<job start>/...`). The tables a backup leaves out (`EXCLUDED_TABLES`: the guardrails' one-time
   tokens `ops_tokens`, the VPS operations signing key `platform_ops_key`, and the owner's `passkeys` and
   `passkey_challenges`) are in no copy, so none of them reaches Dropbox, and `latest.json` is not copied. A copy is
   complete only once its manifest is there.
-- **When.** After a backup completes, the next Alarm invocation starts a copy job; its steps follow a second apart,
-  each in an invocation of its own, after a due backup or verification step and before the queue's. It waits while a
+- **When.** After a backup completes, the Alarm starts a copy job; its steps follow a second apart, each after a
+  verification step due then and never in an invocation of the queue's. It waits while a
   backup job runs, and while a restore is unfinished the Alarm takes only the restore's step. The first tick after the
   release that bound it arms the Alarm for the copy of the newest backup there is.
 - **Bounds.** A step creates at most 10 objects or 32 MiB of them, and makes at most 42 calls (R2 reads and
-  `BackupObjects` calls), within an Alarm's bound; the tick calls neither. A copy of Home's tables is one or two steps.
+  `BackupObjects` calls); the tick calls neither. A copy of Home's tables is one or two steps.
 - **Failures.** A key that holds the same bytes is taken as copied; one that holds other bytes ends the job
   `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it stopped at,
   its metadata read first; three in a row end the job `storage_error`. A job that ended failed is tried again an hour
@@ -300,8 +299,9 @@ backs every table up to the local bucket; a restore into a store with rows is re
 an empty Home in another environment, which refuses other calls until it is done, verifies every table, moves its
 attention sequence and its item numbers and backs itself up row for row; its monthly drill restores the newest backup
 into the scratch object from the Alarm; and an object the Worker does not route to keeps its Alarm off.
-`worker/test/backup.test.ts` and `worker/test/restore.test.ts` cover the step budgets, failed steps, a failed job,
-retention, a failed and resumed restore, a failed verification, the refusals, the tick that arms the copy's next
-step and the drill's scratch from start to the kept outcome. `worker/test/second-copy.test.ts` and `worker/test/runtime/second-copy.test.ts` copy a backup (in Node, and from
-the Alarm in workerd into a fake `BackupObjects`), and `worker/test/backup-overview.test.ts` covers the overview's
-facts. `bazel test //dashboard:check` runs them all; the remote commands above are separate, authorized operator work.
+`worker/test/backup.test.ts` covers what a backup holds and leaves out, `worker/test/restore.test.ts` a failed and
+resumed restore, a failed verification, the refusals, the tick that arms the copy's next step and the drill's scratch
+from start to the kept outcome, and `worker/test/backup-verify.test.ts` the runs of `backup_verify`.
+`worker/test/runtime/second-copy.test.ts` copies a backup from the Alarm in workerd into a fake `BackupObjects`, and
+`worker/test/backup-overview.test.ts` covers the overview's facts. The job, its retries and retention, the check and the
+copy are tested with the shared packages. `bazel test //dashboard:check` runs them all; the remote commands above are separate, authorized operator work.

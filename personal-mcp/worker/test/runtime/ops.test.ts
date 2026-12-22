@@ -1,16 +1,14 @@
 /**
- * backup_now (src/op-runs.ts over src/backup.ts) on the real SubscriptionStore schema, Durable Object SQLite and KV, and
- * R2 in workerd, through the Ops entrypoint as Home calls it (a real service binding to the `owner` object), with the
- * backup stepped at fixed clocks through test-store.ts: a run from queued to succeeded, idempotent per run_id, beside a
- * daily schedule it leaves alone; the newest manual backup kept apart from the scheduled retention; the refusals of a
- * new object (which still takes a restore), a running and a recent backup, and the daily cap after a failed run; a run
- * that arrives while a scheduled job's first step awaits R2, refused busy and never overwriting that job; no run while
- * a restore is unfinished, the ledger restored with the store; and the restores of the manual backup itself (its own
- * run lost, still counted toward the day) and of a schema version 1 backup (no ledger). Then backup_verify: the newest
- * backup read back part by part from the Alarm's steps, backup_now refused while it runs, the status's result, and a
- * changed part found. Last, ops-v1's guard (src/guard.ts): Home's shed through setGuard, its bound and idempotency, the
- * status's guard and signal, no setGuard while a restore is unfinished, and no shed in a backup or a restore. Synthetic
- * rows only.
+ * The operations Home starts (src/op-runs.ts, run by @ziyixi/backup-kit's host in src/store.ts) on the real
+ * SubscriptionStore schema, Durable Object SQLite and KV, and R2 in workerd, through the Ops entrypoint as Home calls it
+ * (a real service binding to the `owner` object), with the backup stepped at fixed clocks through test-store.ts:
+ * backup_now from queued to succeeded, idempotent per run_id, beside a daily schedule it leaves alone; the refusals of a
+ * new object, which still takes a restore; no run while a restore is unfinished, and the ledger restored with the store;
+ * the restores of the manual backup itself (its own run lost, still counted toward the day) and of a schema version 1
+ * backup (no ledger); backup_verify and what the status says of it. Last, ops-v1's guard (src/guard.ts): Home's shed
+ * through setGuard, its bound and idempotency, the status's guard and signal, no setGuard while a restore is unfinished,
+ * and no shed in a backup or a restore. What the ledger, the job and the check do in every app is tested with the shared
+ * packages. Synthetic rows only.
  */
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
@@ -18,7 +16,8 @@ import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { afterEach, expect, it } from 'vitest';
-import { CONTINUE_MS, ERROR_RETRY_MS, KEEP, LATEST, MANIFEST, nextRun, type BackupState } from '../../src/backup.ts';
+import { CONTINUE_MS, LATEST, MANIFEST } from '@ziyixi/backup-kit';
+import { backupJob } from '../../src/backup.ts';
 import type { RestoreState } from '../../src/restore.ts';
 import { cleanUp, json, ops, startStore, type Dump, type OpsAnswer, type Step } from './harness.ts';
 
@@ -100,7 +99,7 @@ async function expectScheduledAfter(
   expect(after.at(-1)?.state).toMatchObject({
     status: 'ok',
     job: null,
-    next_run: nextRun(after.at(-1)?.at ?? 0, true),
+    next_run: backupJob.nextRun(after.at(-1)?.at ?? 0, true),
   });
   expect(await prefixes(rt.bucket)).toEqual([...earlier, after.at(-1)?.state?.last_key]);
 }
@@ -117,7 +116,7 @@ it('runs backup_now from queued to succeeded through Ops, idempotent per run_id,
 
   // A scheduled backup two days ago: its next slot has passed, and it is not recent.
   await rt.call('owner', 'seed', 300, 200);
-  const scheduled = (await rt.job('owner', nextRun(Date.now() - 3 * DAY))).at(-1)?.state;
+  const scheduled = (await rt.job('owner', backupJob.nextRun(Date.now() - 3 * DAY))).at(-1)?.state;
   const nextScheduled = scheduled?.next_run ?? 0;
   expect(nextScheduled).toBeLessThan(Date.now());
 
@@ -166,94 +165,14 @@ it('runs backup_now from queued to succeeded through Ops, idempotent per run_id,
   await expectScheduledAfter(rt, (done?.at ?? 0) + CONTINUE_MS, [scheduled?.last_key, prefix]);
 });
 
-it('keeps only the newest manual backup, beside the scheduled ones it never counts against', async () => {
-  const rt = await start();
-  const old = Array.from(
-    { length: KEEP },
-    (_, index) => `backups/2020-01-${String(index + 1).padStart(2, '0')}T052300Z/`,
-  );
-  for (const prefix of old) {
-    await rt.bucket.put(`${prefix}${MANIFEST}`, '{}');
-    await rt.bucket.put(`${prefix}tables/work/00001.ndjson.gz`, 'x');
-  }
-  const manual = ['backups/2020-02-01T120000Z/', 'backups/2020-02-02T120000Z/'];
-  for (const prefix of manual)
-    await rt.bucket.put(`${prefix}${MANIFEST}`, '{}', { customMetadata: { trigger: 'manual' } });
-  const incomplete = 'backups/2020-02-03T120000Z/';
-  await rt.bucket.put(`${incomplete}tables/work/00001.ndjson.gz`, 'x');
-  await rt.call('owner', 'seed', 5, 5);
-  await rt.run('runOp', input('00000010'));
-  await rt.call('owner', 'r2Calls');
-  const current = (await rt.job('owner', Date.now())).at(-1)?.state?.last_key ?? '';
-  // The first step's nine parts (not the push path's two tables), the manifest and latest.json, then one listing and
-  // one delete.
-  expect(await rt.call('owner', 'r2Calls')).toBe(9 + 2 + 2);
-  expect(await prefixes(rt.bucket)).toEqual([...old, current]);
-
-  // The store had no backup state: its first scheduled job was due at once and still is. It keeps the newest manual
-  // backup and KEEP scheduled ones, its own included.
-  const scheduled = (await rt.job('owner', Date.now() + 2000)).at(-1)?.state?.last_key ?? '';
-  expect(await prefixes(rt.bucket)).toEqual([...old.slice(-(KEEP - 1)), current, scheduled]);
-});
-
-it('refuses while a job runs and after a recent backup, and a failed run counts toward the day', async () => {
-  const rt = await start();
-  await rt.call('owner', 'seed', 5, 5);
-  const now = Date.now();
-  const first = await rt.call<Step>('owner', 'backupStep', now);
-  expect(first.state?.job).not.toBeNull();
-  expect(await rt.run('runOp', input('00000020'))).toMatchObject({ state: 'refused', code: 'busy' });
-  await rt.job('owner', first.due);
-  expect(await rt.run('runOp', input('00000021'))).toMatchObject({ state: 'refused', code: 'recent_backup' });
-
-  const other = await start();
-  await other.call('owner', 'seed', 5, 5);
-  await other.call('owner', 'fail', { put: 100 });
-  const id = `op-${today()}-00000022`;
-  expect(await other.run('runOp', input('00000022'))).toMatchObject({ state: 'queued' });
-  let step: Step | undefined;
-  for (let index = 0, at = Date.now(); index < 3; index++, at += ERROR_RETRY_MS)
-    step = { ...(await other.call<Step>('owner', 'backupStep', at)), at };
-  // A failed manual job fails its run and shows backup_failed, and leaves the schedule (due at once, no failed job).
-  expect(step?.state).toMatchObject({
-    status: 'failed',
-    error_code: 'storage_error',
-    failed_jobs: 0,
-    next_run: 0,
-    job: null,
-  });
-  expect(await other.run('getOpRun', id)).toMatchObject({ state: 'failed', code: 'storage_error', counters: {} });
-  expect((await other.status()).signals.map((signal) => signal.code)).toContain('backup_failed');
-  await other.call('owner', 'fail', {});
-  expect(await other.run('runOp', input('00000023'))).toMatchObject({ state: 'refused', code: 'daily_cap' });
-});
-
-it('refuses a backup_now that arrives while a scheduled job awaits R2, and never overwrites that job', async () => {
-  const rt = await start();
-  await rt.call('owner', 'seed', 5, 5);
-  const id = `op-${today()}-00000024`;
-  // The store has no backup state, so its scheduled job starts at once; the run arrives at the step's first put.
-  const step = await rt.call<{ run: catalog.OpRun; state: BackupState | null; due: number }>(
-    'owner',
-    'backupStepRacing',
-    Date.now(),
-    input('00000024'),
-  );
-  expect(step.run).toMatchObject({ run_id: id, state: 'refused', code: 'busy' });
-  expect(step.state?.job).toBeTruthy();
-  expect(step.state?.job).not.toHaveProperty('manual');
-  expect((await rt.job('owner', step.due)).at(-1)?.state).toMatchObject({ status: 'ok', job: null });
-  expect(await rt.run('getOpRun', id)).toMatchObject({ state: 'refused', code: 'busy' });
-});
-
 it('answers no run while a restore is unfinished, and restores the ledger with the store', async () => {
   const rt = await start();
   // The source: a manual backup that ended, then a scheduled one that holds its run.
   await rt.call('source', 'seed', 5, 5);
   const id = `op-${today()}-00000030`;
-  expect(await rt.call('source', 'runOp', input('00000030'))).toMatchObject({ state: 'queued' });
+  expect(await rt.call('source', 'runOp', input('00000030'))).toMatchObject({ ok: { state: 'queued' } });
   await rt.job('source', Date.now());
-  const ended = await rt.call<catalog.OpRun>('source', 'getOpRun', id);
+  const { ok: ended } = await rt.call<{ ok: catalog.OpRun }>('source', 'getOpRun', id);
   expect(ended).toMatchObject({ state: 'succeeded' });
   const backup = (await rt.job('source', Date.now() + 2000)).at(-1)?.state?.last_key ?? '';
   const source = await rt.call<Dump>('source', 'dump');
@@ -294,7 +213,7 @@ it('restores the manual backup itself with its own run lost, and a schema versio
   };
   await rt.call('source', 'seed', 5, 5);
   const id = `op-${today()}-00000040`;
-  expect(await rt.call('source', 'runOp', input('00000040'))).toMatchObject({ state: 'queued' });
+  expect(await rt.call('source', 'runOp', input('00000040'))).toMatchObject({ ok: { state: 'queued' } });
   const manual = (await rt.job('source', Date.now())).at(-1)?.state?.last_key ?? '';
 
   // The manual backup holds its own run, still queued: restored, the run reads run_lost and still counts toward the day.
@@ -316,7 +235,9 @@ it('restores the manual backup itself with its own run lost, and a schema versio
       tables: manifest.tables.filter((table) => table.name !== 'op_runs'),
     }),
   );
-  expect(await rt.call('legacy', 'runOp', input('00000043'))).toMatchObject({ state: 'refused', code: 'store_empty' });
+  expect(await rt.call('legacy', 'runOp', input('00000043'))).toMatchObject({
+    ok: { state: 'refused', code: 'store_empty' },
+  });
   const legacy = await restore('legacy', scheduled);
   expect(legacy?.verification?.map((item) => item.name)).not.toContain('op_runs');
   expect(await rt.call('legacy', 'exec', 'SELECT count(*) AS n FROM op_runs')).toEqual([{ n: 0 }]);
@@ -366,29 +287,6 @@ it('verifies the newest backup through Ops, part by part from the Alarm, and the
   });
   expect(status.signals.map((signal) => signal.code)).not.toContain('backup_verify_failed');
   expect(await rt.run('runOp', verify('0000a004'))).toMatchObject({ state: 'refused', code: 'daily_cap' });
-});
-
-it('fails a verification that finds a changed part, and reports the problem by its code', async () => {
-  const rt = await start();
-  await rt.call('owner', 'seed', 300, 200);
-  await rt.job('owner', Date.now());
-  const latest = await json<{ key: string }>(rt.bucket, LATEST);
-  const part = (await rt.bucket.list({ prefix: `${latest.key}tables/` })).objects[0]?.key ?? '';
-  await rt.bucket.put(part, 'not the part the manifest names');
-  const id = `op-${today()}-0000b001`;
-  await rt.run('runOp', verify('0000b001'));
-  expect(await verified(rt, id)).toMatchObject({
-    state: 'failed',
-    code: 'sha256_mismatch',
-    counters: { failed_parts: 1 },
-  });
-  const status = await rt.status();
-  expect(status.counters.backup_verify_ok).toBe(0);
-  expect(status.signals).toContainEqual({
-    code: 'backup_verify_failed',
-    severity: 'warning',
-    metrics: { sha256_mismatch: 1 },
-  });
 });
 
 it("keeps Home's shed through setGuard within ops-v1's bound, reports it, and leaves it out of every backup and restore", async () => {

@@ -35,7 +35,6 @@ import {
   type Candidate,
 } from './digest.ts';
 import { nextWatch, storedWatch, type CapabilityWatch } from './capability-report.ts';
-import { backupStatus } from './backup.ts';
 import { drillRecord } from './restore.ts';
 import {
   NO_DIGEST,
@@ -138,11 +137,10 @@ export abstract class HomeViews extends HomeStore {
       apps,
       probed,
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
-      backup: backupStatus(this.ctx.storage, this.env.BACKUPS).facts,
+      backup: this.backup.report(),
       actions: storedActions(this.doc<unknown>('actions')),
       privateWorkflows: this.privateWorkflowChecks(),
       usageHistory: this.todaysForecast(now),
-      secondCopy: this.secondCopyFacts(),
       drill: drillRecord(this.ctx.storage.kv),
       vault: { copy: vaultCopy(this.env.VAULT_FINGERPRINTS), home: this.homeCredentials },
       capabilityWatch: refreshWatch ? this.refreshCapabilityWatch(stored, { ...probed, ...apps }, now) : stored,

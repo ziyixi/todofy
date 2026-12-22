@@ -21,8 +21,9 @@
  * (`restored`): the lost store may have sent or ended it since, so it is never continued. Then the store backs itself up
  * at once.
  */
-import type { CopyFacts } from '@ziyixi/backup-copy';
+import { copyStale } from '@ziyixi/backup-copy';
 import {
+  BACKUP_STALE_MS,
   backupStatusView as statusView,
   DRILL_OBJECT,
   drillDue,
@@ -40,10 +41,9 @@ import {
 } from '@ziyixi/backup-kit';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
-import { backupJob, backupStatus, type BackupStorage } from './backup.ts';
+import { backupJob, type BackupReport, type BackupStorage } from './backup.ts';
 import { endRestoredRuns } from './guardrails/ledger.ts';
 import { ITEMS_TABLE } from './items/schema.ts';
-import { secondCopyStale } from './second-copy.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, type RestoreState };
 export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
@@ -134,27 +134,26 @@ export function startHomeDrill(
  * at once after a failed drill kept under another release than `build` (drillTick's), so a fix is proved when it ships.
  */
 export function homeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefined, now: number, build: string): number {
-  if ((backupStatus(storage, bucket).facts?.last_backup_at ?? null) === null) return Infinity;
+  const { configured, lastComplete } = backupJob.manualFacts(storage, bucket);
+  if (!configured || lastComplete === null) return Infinity;
   return drillDue(drillRecord(storage.kv), now, build);
 }
 
 /**
- * GetBackupStatus (common.backup.v1 BackupService): the daily job's facts, its second copy (`copy`, second-copy.ts, at
- * `now`; left out when null), its newest verification and, unless `restore` is false (the backup overview), the last
- * restore into this store, as @ziyixi/backup-kit's status.ts writes them.
+ * GetBackupStatus (common.backup.v1 BackupService): what the backup's host reports at `now` (the daily job, the second
+ * copy, the newest verification) and, unless `restore` is false (the backup overview), the last restore into this store,
+ * as @ziyixi/backup-kit's status.ts writes them.
  */
 export function backupStatusView(
   storage: BackupStorage,
-  bucket: R2Bucket | undefined,
-  copy: CopyFacts | null,
+  { backup, verify, copy }: BackupReport,
   now: number,
   options: { readonly restore?: boolean } = {},
 ): BackupStatus {
-  const facts = backupStatus(storage, bucket).facts;
   const state = options.restore === false ? undefined : restoreState(storage);
-  return statusView(facts, {
+  return statusView(backup, {
     restore: state === undefined ? null : restoreView(state, restore.restoreProgress(state)),
-    second_copy: copy === null ? null : secondCopyView(copy, secondCopyStale(copy, now)),
-    verification: verificationView(facts?.verify),
+    second_copy: copy === null ? null : secondCopyView(copy, copyStale(copy, now, BACKUP_STALE_MS)),
+    verification: verificationView(verify),
   });
 }

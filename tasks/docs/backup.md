@@ -6,12 +6,11 @@ for older points and a lost database. Home can also ask for one manual backup a 
 
 ## What the daily backup holds
 
-The `TaskJobs` object (`worker/src/jobs.ts`) runs the backup (`worker/src/backup-runner.ts`, storing its parts with
-[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)) every day at 10:00 UTC, and at once when the object has no
-backup state yet: right after the release that bound the bucket, or after the object lost its storage. A slot the weekly
-releases stored, up to a week ahead, counts as the day's 10:00 (the next day's after a backup that completed that day),
-so the first daily backup comes on the day of the release that made the backup daily. It needs no cron, secret,
-credential or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
+The `TaskJobs` object (`worker/src/jobs.ts`) runs the shared daily backup
+([`@ziyixi/backup-kit`](../../packages/backup-kit/README.md#the-whole-backup-backuphost)) every day at 10:00 UTC, and at
+once when the object has no backup state yet: right after the release that bound the bucket, or after the object lost its
+storage. `worker/src/backup.ts` says what is Tasks' own: the tables, the time and how many copies stay. It needs no cron,
+secret, credential or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
 - Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/<table>/<n>.ndjson.gz` (one JSON array per row, in the manifest's column order) and
@@ -26,15 +25,12 @@ credential or binding to another app; "Infra apply" created the bucket (`infra/s
   (`weekly_reviews`), TaskInbox's routes (`task_inbox_routes`) and its daily counts (`task_inbox_days`).
   Goals' Objective/KR/progress tables and Task/Bet references are included as well; older backups restore them empty.
   `task_labels` and the change feed are left out, because inserts rebuild them.
-- A job runs in steps a second apart, each bounded for Workers Free: the plan (one batch), then at most 30 D1
-  statements of pages (15 pages of at most 100 rows and half a MiB) stored as one part per table, then the manifest.
-  A failed step runs again from the parts stored so far; three failed steps in a row fail the job, which starts again
-  6 hours later, or at the next day's 10:00 after the third failed job in a row.
-- After each new backup the retention keeps the 7 newest complete backups and the newest of each of the 6 newest ISO
-  weeks: about a dozen copies, the last seven days' and one a week back five to six weeks, as far as the six weekly
-  copies reached before the backup ran daily. Two backups of one day are two of the seven, so a later one never
-  takes an earlier one's place. Every other complete backup and every incomplete prefix older than the new one are
-  deleted. A job never rewrites a complete backup.
+- A job runs in steps a second apart, each at most 4 MiB of rows stored as one part per table, then the manifest. A
+  failed step runs again a minute later from the parts stored so far; three failed steps in a row fail the job, which
+  starts again an hour later, or at the next day's 10:00 after the third failed job in a row.
+- After each new backup the newest 42 complete daily ones stay (six weeks), with the newest manual one and the one the
+  newest passed restore drill proved. Every other complete backup and every incomplete prefix older than the new one
+  are deleted. A job never rewrites a complete backup.
 - Home's Tasks tile shows the last backup's age (`backup_age_seconds`), and raises `backup_stale` (critical: no
   complete backup for 3 days) and `backup_failed` (warning: the last job failed).
 
@@ -49,48 +45,37 @@ way.
 
 ## Manual backup (`backup_now`)
 
-Home reaches the operation `backup_now` (`tasks/app.toml` `[[operations]]`) through Tasks' Ops entrypoint, which
-answers ops.catalog.v1 (`worker/src/op-runs.ts`). It starts the same job as the daily backup, at once from the jobs
-object's Alarm, marked manual:
+Home reaches the operations `backup_now` and `backup_verify` (`tasks/app.toml` `[[operations]]`) through Tasks' Ops
+entrypoint, which answers ops.catalog.v1. The run ledger (`op_runs`) is the jobs object's SQLite, beside the backup's
+state, not D1: no backup holds it, a restore leaves it alone, and it keeps a started run 30 days and a refused one a day.
 
-- It writes under `manual/<job start>/` with the same parts and manifest, then `latest.json` names it. Only the newest
-  manual backup is kept: once it completes, every other `manual/` prefix is deleted, and each daily job also deletes
-  the parts of a manual job that failed. A manual backup never takes one of the daily backups' places and never moves
-  the daily schedule: a daily job that falls due meanwhile runs right after it.
+`backup_now` starts the same job as the daily backup, at once from the jobs object's Alarm:
+
+- It writes under `backups/<job start>/` like a daily one, then `latest.json` names it. Its manifest object's R2 metadata
+  says `trigger: manual`; only the newest manual backup is kept, beside the daily ones, and it never moves the daily
+  schedule. Until 2026-12 manual backups were kept apart under `manual/`; nothing writes or deletes that prefix now.
 - Nothing pauses: owner edits, Plan, Focus, Mail and TaskInbox go on, and an edit made meanwhile may or may not be in
   the copy. A complete manual backup counts as the last backup, so `backup_stale` and `backup_failed` clear; a failed
-  one ends its run `failed` (`storage_error`) and raises `backup_failed`, as a failed daily job does. Either way the
-  daily schedule and its retries stay as they were.
+  one ends its run `failed` and raises `backup_failed`, as a failed daily job does. Either way the daily schedule and
+  its retries stay as they were.
 - It is refused (never started, and not counted) with `invalid_argument` for a target or an until,
   `backup_unconfigured` without the bucket (then Tasks makes no backup at all), `daily_cap` once a run started this
-  UTC day (a failed one included), `busy` while a daily or manual job runs, and `recent_backup` when a complete
-  backup finished less than 20 hours ago (`RECENT_BACKUP_MS`).
-- A run reads `queued` until its job planned, `running` until it ends, then `succeeded` with the counters `tables`,
-  `rows` and `bytes`, or `failed`. A release that removes the bucket's binding while a manual job is stored ends its
-  run `failed` (`backup_unconfigured`), and the next Alarm drops the job; a daily job waits for the binding instead.
-  The run ledger (`op_runs`) is the jobs object's SQLite, beside the backup's state, not D1: no backup holds it, a
-  restore leaves it alone, and it keeps a started run 30 days and a refused one a day.
+  UTC day (a failed one included), `busy` while a daily or manual job or a verification runs, and `recent_backup` when a
+  complete backup finished less than 20 hours ago.
+- A run reads `queued` until its job planned, `running` until it ends, then `succeeded` with the counters `rows`,
+  `parts` and `bytes`, or `failed`. Without the bucket's binding a stored job waits for it, and its run reads `failed`
+  (`backup_unconfigured`).
 
 ## Verification (`backup_verify`)
 
-Home's operation `backup_verify` (`tasks/app.toml`, `worker/src/backup-verify.ts`) checks that the newest complete
-backup still reads back as its manifest says, without restoring it. It runs in the jobs object, so no content leaves
-Tasks, and it creates and deletes nothing. Its steps and bounds are `packages/backup-kit`'s, which Home and Personal
-MCP run too:
+Home's operation `backup_verify` checks that the newest complete backup still reads back as its manifest says, without
+restoring it. It runs in the jobs object, so no content leaves Tasks, and it creates and deletes nothing. The steps,
+their bounds and the codes are the kit's ([verification](../../packages/backup-kit/README.md#verification-backup_verify)):
+every part must exist and match the manifest's size, SHA-256 and row count.
 
-- The run fixes the backup it checks when it starts (the one `latest.json` names). The jobs object's Alarm then takes
-  a step a second apart, never while a backup job runs: each step reads the manifest and at most 20 parts (16 MiB),
-  and checks that each part exists, has the manifest's size and SHA-256, and gunzips to its row count. A manifest of
-  more than 10,000 parts is not checked part by part (`too_many_parts`). A failed read is tried again a minute later;
-  three in a row end the run `storage_error`.
-- Every part is checked, even after a problem. The run ends `succeeded` with the counters `parts`, `rows`, `bytes` and
-  `failed_parts`, or `failed` with the first problem found: `manifest_missing`, `manifest_invalid`, `too_many_parts`,
-  `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error`, or `backup_unconfigured` when the binding went
-  away meanwhile.
 - It is refused with `invalid_argument` for a target or an until, `backup_unconfigured` without the bucket,
   `backup_missing` before the first complete backup, `daily_cap` once a run started this UTC day, and `busy` while a
-  backup job or another verification runs. While it runs, `backup_now` is refused `busy` too: a manual backup's cleanup
-  could delete the manual backup it checks.
+  backup job or another verification runs.
 - Home's Tasks status then reports `backup_verify_at_ms` (when it ended), `backup_verify_ok` (1 or 0) and
   `backup_verify_backup_at_ms` (when the checked backup completed, as `last_backup_at` reported it), and while the last
   verification failed the warning `backup_verify_failed`, whose metrics count each problem by its code. The result
@@ -102,12 +87,12 @@ that as below.
 ## Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`tasks`, `tasks-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the account's R2
+`tasks`, `tasks-copies`; the shared `@ziyixi/backup-copy`), so a loss of the account's R2
 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
 - After a backup completes, daily or manual, the jobs object's Alarm copies it a second apart, never while a backup job
   runs: each step at most 10 objects or 32 MiB, its parts table by table and the manifest last, each under its key in
-  `tasks-backups` (`backups/<job start>/...` or `manual/<job start>/...`). A copy is complete only once its manifest is
+  `tasks-backups` (`backups/<job start>/...`). A copy is complete only once its manifest is
   there. Storage is create-only: a key already there with the same content is taken as copied, one with other content
   ends the copy `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it
   stopped at, reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended
@@ -120,10 +105,10 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 - **New account.** Before its first copy the object checks the namespace (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
   like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
-  that copy back under the same keys (daily copies under `backups/` only), the manifest last, and points `latest.json` at it when the bucket has
+  that copy back under the same keys, the manifest last, and points `latest.json` at it when the bucket has
   none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
   and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
-  `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days (`manual/` copies stay); for an older copy, download its `backups/<job start>/` (or `manual/...`) into a bucket and restore as below.
+  `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days (the copies older releases kept under `manual/` stay); for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
 
 ## Recent mistake: Time Travel (within 7 days)
 
@@ -146,11 +131,9 @@ afterwards.
 2. From `tasks/worker`, create the new database: `npx wrangler d1 create tasks-restore`. It prints the new id.
 3. From `tasks/`, download the newest backup. `download` reads `latest.json`, fetches the manifest and every part with
    `wrangler r2 object get` and checks each against the manifest; `--backup backups/<job start>` picks an older
-   one, and `--backup manual/<job start>` the manual one (the R2 dashboard lists the prefixes). A backup made after
-   the mistake, daily or manual, holds it too: pick one from before it by its prefix. A `backup_now` that completes
-   meanwhile becomes `latest.json` and deletes every other `manual/` prefix, so run `download` right after choosing
-   and start no `backup_now` on Home until it ends; a part deleted meanwhile stops it with
-   `wrangler r2 object get failed`, and you then choose again:
+   one (the R2 dashboard lists the prefixes). A backup made after the mistake, daily or manual, holds it too: pick one
+   from before it by its prefix. A part deleted meanwhile (the oldest backup after a new one, the last manual one after
+   a `backup_now`) stops it with `wrangler r2 object get failed`, and you then choose again:
    ```sh
    node tools/backup-restore.ts download --out "$PRIV/restore" --remote
    ```
@@ -225,8 +208,8 @@ A Todoist re-import ([import.md](import.md)) is not a recovery path. It only reb
 
 The same commands work on a local copy: pass `--local --persist-to "$PRIV/d1"` in place of `--remote` to
 `migrations apply`, `execute` and `verify`, and any new UUID as the database id; `download --local --persist-to <dir>`
-reads a local bucket. `tasks/worker/test/runtime/backup-runner.test.ts` runs a real backup from the jobs object,
-downloads it with wrangler, restores it into a new local D1 and verifies it; `bazel test //tasks/tools:backup_restore_test` covers the tool on synthetic data, in both manifest formats.
+reads a local bucket. `tasks/worker/test/runtime/backup.test.ts` runs a real backup from the jobs object,
+downloads it with wrangler, restores it into a new local D1 and compares it row for row; `bazel test //tasks/tools:backup_restore_test` covers the tool on synthetic data, in both manifest formats.
 
 ## One-time planning import
 

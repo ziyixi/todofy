@@ -182,7 +182,7 @@ Worker, launcher, configuration and migrations in one archive.
   enumeration answer, passthrough, previews, no SPA fallback, no write and no log), `access` (RS256 tokens of a synthetic
   issuer, the cookie on short links, keys unavailable), `api` (the whole owner API), `schema`, `budget` (rows written
   per action), `backup` (real D1 and R2: every table and column, and the first backup, run by the Alarm once Home asked
-  for the status, restored and compared row for row), `second-copy` (its bytes through a service binding),
+  for the status, restored and compared row for row),
   `ops-catalog` (backup_now through the real entrypoint, its job run by the Alarm to its end, and refusals) and `cpu`.
   The job's own tests are `packages/backup-kit/test`, and its fault tests `tools/backup/testing`.
 - `worker/test/ops-status.test.ts`: the Ops answers, byte for byte the contract fixtures `OpsStatus/links-ok.json` and
