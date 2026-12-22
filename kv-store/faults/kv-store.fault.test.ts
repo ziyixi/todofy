@@ -8,6 +8,7 @@ import {
   blackhole,
   crash,
   cutAfter,
+  delay,
   expect,
   expectCall,
   reply,
@@ -106,6 +107,18 @@ serviceTest('never hands out a blob Storage returned damaged or cut short', asyn
   const second = await read();
   expect(second.ok ? await second.text() : 'a blob').toBe('a blob');
   expect(await (await read()).text()).toBe('a blob');
+});
+
+serviceTest('finishes the request under way when a release stops it', async ({ mockRoute, start }) => {
+  const content = mockRoute('storage', 'GET', CONTENT);
+  expectCall(content).willOnce(delay(300, reply({ body: 'a blob' })));
+  const service = await start();
+  const read = await remoteBlob(service, 'a blob');
+  const waiting = read();
+  await content.called();
+  const [answer, end] = await Promise.all([waiting, service.stop()]);
+  expect(await answer.text()).toBe('a blob');
+  expect(end.code).toBe(0);
 });
 
 serviceTest('keeps every write it confirmed when it is killed', async ({ start }) => {
