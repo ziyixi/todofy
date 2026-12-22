@@ -1,5 +1,5 @@
 /**
- * A fake Gmail and Google token endpoint for the tests and the local smoke run (../../../docs/design.md §11): an
+ * A fake Gmail and Google token endpoint for the tests and local development (../../../docs/design.md §11): an
  * in-memory mailbox with messages, labels and a history log, answering the requests mailsort's closed table allows the
  * way Gmail's REST API does (the fields mailsort reads). It records every request it receives, so a test can check each
  * one against an independent copy of the table (./table.ts). All data is synthetic (fixtures.ts).

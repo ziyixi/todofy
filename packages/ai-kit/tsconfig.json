@@ -1,0 +1,7 @@
+{
+  "extends": "../../tools/config/tsconfig.worker.json",
+  "compilerOptions": {
+    "resolveJsonModule": true
+  },
+  "include": ["src", "test"]
+}

@@ -5,8 +5,6 @@
  * and codes only, the guard), automatic classification intervals, editable classification prompts, provider settings,
  * and historical replay evaluation.
  */
-import { readFileSync } from 'node:fs';
-import { URL as NodeURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
@@ -20,16 +18,13 @@ import {
 import { ClassificationProvider, Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
+import { classify } from '../../ai/classify.ts';
 import { MAX_BODY_BYTES } from '../../src/limits.ts';
 import { MAILS, message } from '../fakes/fixtures.ts';
 import { DAY, HOUR, MINUTE, op, ORIGIN, reasonOf, rejection, startHarness, T0, type Harness } from './harness.ts';
 import { checkGoogleCalls, deliver, modifies, setMode } from './helpers.ts';
 
-const PRIORITY_PROMPT = readFileSync(
-  new NodeURL('../../../prompts/priority-classification.txt', import.meta.url),
-  'utf8',
-);
-const PERSONAL_RULES = readFileSync(new NodeURL('../../../prompts/personal-rules.txt', import.meta.url), 'utf8');
+const { base: PRIORITY_PROMPT, rules: PERSONAL_RULES } = classify.partials;
 
 describe('the HTTP surface', () => {
   let h: Harness;

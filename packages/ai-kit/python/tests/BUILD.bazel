@@ -1,0 +1,30 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//packages/ai-kit:__subpackages__"])
+
+unittest_test(
+    name = "test_ai_kit",
+    size = "small",
+    srcs = ["test_ai_kit.py"],
+    data = [
+        "//packages/ai-kit/testdata:synthetic_json",
+        "//packages/ai-kit/testdata:vectors",
+    ],
+    env = {"AI_KIT_TESTDATA": "packages/ai-kit/testdata"},
+    imports = ["."],
+    modules = ["test_ai_kit"],
+    deps = ["//packages/ai-kit/python/src/ai_kit:package"],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = ["test_ai_kit.py"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":test_ai_kit"],
+)
+
+source_audit_files(patterns = ["**"])

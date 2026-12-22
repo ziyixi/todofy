@@ -32,7 +32,6 @@
     "//mailsort/worker/test:runtime_recent-read_test": 4,
     "//mailsort/worker/test:runtime_second-copy_test": 5,
     "//mailsort/worker/test:runtime_unread_test": 6,
-    "//mailsort/worker:smoke_test": 3,
     "//personal-mcp/worker/test:runtime_backup_test": 7,
     "//personal-mcp/worker/test:runtime_gate_test": 71,
     "//personal-mcp/worker/test:runtime_ops_gate_test": 2,

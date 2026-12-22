@@ -1,10 +1,10 @@
 /**
- * The fake Gmail and fake Model Router (../fakes/upstream.ts) on a loopback HTTP port, for the smoke run (./smoke.mts)
- * and for trying the UI by hand with `wrangler dev` (../../../.dev.vars.example sets DEV_FAKE_UPSTREAM to it). It
- * accepts the synthetic grant of .dev.vars.example (gmail.modify) and, for manual tries, delivers a synthetic mail of
- * ../fakes/fixtures.ts on `POST /__fake/deliver?mail=<name>`. Nothing here reaches Google or Cloudflare.
+ * The fake Gmail and fake Model Router (../fakes/upstream.ts) on a loopback HTTP port, for trying the UI by hand with
+ * `wrangler dev` (../../../.dev.vars.example sets DEV_FAKE_UPSTREAM to it). It accepts the synthetic grant of
+ * .dev.vars.example (gmail.modify) and delivers a synthetic mail of ../fakes/fixtures.ts on
+ * `POST /__fake/deliver?mail=<name>`. Nothing here reaches Google or Cloudflare.
  *
- *   node test/smoke/fake-upstream.mts 8796
+ *   node test/runtime/serve-fakes.ts 8796
  */
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
