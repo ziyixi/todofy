@@ -1,14 +1,14 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { binTotals, isShort } from '@ziyixi/ui-charts';
+import { binTotals } from '@ziyixi/ui-charts';
 import { DayHistory } from '@ziyixi/ui-charts/react';
 import { Checkbox, IconButton, LinkButton, Select, TextField } from '@ziyixi/ui-kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router';
 import { RefreshCw, Search } from 'lucide-react';
 import type { Message } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
-import { api, idOf, messageName, timeOf } from '../api/client';
+import { api, idOf, messageName } from '../api/client';
 import { notesQuery, settingsQuery } from '../api/queries';
-import { letterBins, letterHours, messageDaysQuery, within } from '../components/days';
+import { letterBins, letterHours, messageDaysQuery, messageHoursQuery, within } from '../components/days';
 import { groupLetters, type LetterGroup } from '../components/letters';
 import { useNarrow } from '../components/useNarrow';
 import { Button, CopyButton, Empty, ErrorState, Loading } from '../components/UI';
@@ -55,8 +55,6 @@ function useLetters({ filter, span, cursor }: Place) {
     groups: pending ? NO_GROUPS : groups,
     /** The token of the next page, '' on the last one. */
     after,
-    /** Every letter of the chosen time is on this page. */
-    whole: list.isSuccess && after === '' && cursor === '',
     /** The clock the page reads by: when the list was answered. */
     now: list.dataUpdatedAt,
   };
@@ -64,21 +62,16 @@ function useLetters({ filter, span, cursor }: Place) {
 type Letters = ReturnType<typeof useLetters>;
 
 /** When the letters that match came: a search for a sender shows it at a glance. */
-function LetterDays({ letters: { messages, whole }, place }: { letters: Letters; place: Place }) {
+function LetterDays({ place }: { place: Place }) {
   const { filter, range, span, now, setRange } = place;
   const days = useQuery(messageDaysQuery(filter));
+  const { data: ofHours } = useQuery(messageHoursQuery(filter, span));
   const bins = useMemo(() => letterBins(days.data, now), [days.data, now]);
   const hours = useMemo(
-    () =>
-      whole && isShort(span)
-        ? letterHours(
-            span,
-            messages.map((message) => Date.parse(timeOf(message.receiveTime) ?? '')),
-          )
-        : null,
-    [whole, span, messages],
+    () => (ofHours === undefined || span === null ? null : letterHours(ofHours, span)),
+    [ofHours, span],
   );
-  const counted = whole ? messages.length : binTotals(bins, span)?.[0];
+  const counted = binTotals(hours ?? bins, span)?.[0];
   const all = binTotals(bins, null)?.[0] ?? 0;
   return (
     <DayHistory
@@ -160,7 +153,7 @@ export default function InboxPage() {
         }}
         refreshing={list.isFetching}
       />
-      <LetterDays letters={letters} place={place} />
+      <LetterDays place={place} />
       <div className="letters">
         <LetterList
           groups={groups}

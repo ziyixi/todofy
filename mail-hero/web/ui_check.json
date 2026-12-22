@@ -2289,6 +2289,61 @@
         }
       }
     },
+    "GET /api/v2/messages:summarize?hours_start_time=2026-11-03T08%3A00%3A00Z&hours_end_time=2026-11-04T08%3A00%3A00Z": {
+      "status": 200,
+      "body": {
+        "hours": [
+          {
+            "start_time": "2026-11-03T08:00:00Z",
+            "message_count": 1
+          },
+          {
+            "start_time": "2026-11-03T09:00:00Z",
+            "message_count": 1
+          },
+          {
+            "start_time": "2026-11-03T10:00:00Z",
+            "message_count": 1
+          },
+          {
+            "start_time": "2026-11-03T11:00:00Z",
+            "message_count": 2
+          },
+          {
+            "start_time": "2026-11-03T12:00:00Z",
+            "message_count": 1
+          },
+          {
+            "start_time": "2026-11-03T13:00:00Z",
+            "message_count": 1
+          },
+          {
+            "start_time": "2026-11-03T14:00:00Z",
+            "message_count": 2
+          },
+          {
+            "start_time": "2026-11-03T15:00:00Z",
+            "message_count": 5
+          },
+          {
+            "start_time": "2026-11-03T16:00:00Z",
+            "message_count": 1
+          },
+          {
+            "start_time": "2026-11-03T17:00:00Z",
+            "message_count": 2
+          },
+          {
+            "start_time": "2026-11-03T18:00:00Z",
+            "message_count": 3
+          },
+          {
+            "start_time": "2026-11-03T19:00:00Z",
+            "message_count": 5
+          }
+        ]
+      }
+    },
     "GET /api/v2/messages:summarize?time_zone=America%2FLos_Angeles": {
       "status": 200,
       "body": {
@@ -3268,6 +3323,54 @@
             "read": true,
             "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500022/raw",
             "etag": "1"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/deliveries:summarize?hours_start_time=2026-11-03T08%3A00%3A00Z&hours_end_time=2026-11-04T08%3A00%3A00Z": {
+      "status": 200,
+      "body": {
+        "hours": [
+          {
+            "start_time": "2026-11-03T08:00:00Z",
+            "delivered_count": 1
+          },
+          {
+            "start_time": "2026-11-03T09:00:00Z",
+            "delivered_count": 5
+          },
+          {
+            "start_time": "2026-11-03T10:00:00Z",
+            "delivered_count": 3
+          },
+          {
+            "start_time": "2026-11-03T11:00:00Z",
+            "delivered_count": 2
+          },
+          {
+            "start_time": "2026-11-03T13:00:00Z",
+            "delivered_count": 1
+          },
+          {
+            "start_time": "2026-11-03T14:00:00Z",
+            "delivered_count": 3
+          },
+          {
+            "start_time": "2026-11-03T16:00:00Z",
+            "failed_count": 1
+          },
+          {
+            "start_time": "2026-11-03T17:00:00Z",
+            "delivered_count": 2
+          },
+          {
+            "start_time": "2026-11-03T18:00:00Z",
+            "delivered_count": 4
+          },
+          {
+            "start_time": "2026-11-03T19:00:00Z",
+            "delivered_count": 2,
+            "waiting_count": 1
           }
         ]
       }

@@ -87,9 +87,10 @@ queries and checks their actual query plans. Keep active/due/attention predicate
 not slightly different copies in readers. A page of events names its index (`INDEXED BY`): with a bound on both sides of
 the time SQLite would leave the state's index for the one by time.
 
-The 事件 page (`/events`) counts the browser's days with `SummarizeMailEvents` and lists the chosen time with
-`ListMailEvents`. What needs the owner is one of its choices (`?state=attention`); a state is offered only while the
-chosen time has such mail, so the task states of older rows do not show.
+The 事件 page (`/events`) counts the browser's days with `SummarizeMailEvents`, the hours of a day or two with the same
+method (`hours_start_time`, `hours_end_time`), and lists the chosen time with `ListMailEvents`. What needs the owner is
+one of its choices (`?state=attention`); a state is offered only while the chosen time has such mail, so the task states
+of older rows do not show.
 
 A state transition is one `(state,version)` compare-and-set plus its transition/summary/owner-action effects in the
 same batch. Dependent statements are guarded by the preceding `changes() = 1`; a lost transition writes no

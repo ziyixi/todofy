@@ -145,6 +145,21 @@ describe('events page', () => {
     expect(screen.queryByRole('button', { name: /^再看/ })).not.toBeInTheDocument();
   });
 
+  it('has the hours of a short stretch counted for it, whatever the list is narrowed to', async () => {
+    const { calls } = mockApi({
+      'GET /api/v1/mailEvents:summarize': (call) =>
+        call.search.includes('hours_start_time=')
+          ? { hours: [{ start_time: '2026-09-28T09:00:00Z', complete_count: 128, ignored_count: 2 }] }
+          : DAYS['GET /api/v1/mailEvents:summarize'],
+      [EVENTS]: { mail_events: [WRITTEN], next_page_token: 'next-1' },
+    });
+    renderApp('/events?state=complete&range=2026-09-28T01_2026-09-28T03');
+    expect(await screen.findByText('这段时间')).toHaveTextContent('这段时间 130 封');
+    expect(calls.map(({ path, search }) => path.endsWith(':summarize') && decodeURIComponent(search))).toContain(
+      '?hours_start_time=2026-09-28T08:00:00Z&hours_end_time=2026-09-28T11:00:00Z',
+    );
+  });
+
   it('leads the old 关注 address to what needs a look, of all the time', async () => {
     const { calls } = mockApi({ ...DAYS, [EVENTS]: {} });
     const { router } = renderApp('/attention');

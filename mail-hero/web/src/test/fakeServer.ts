@@ -8,7 +8,7 @@
  */
 import { vi } from 'vitest';
 import { create, type Message as ProtoMessage } from '@ziyixi/proto/protobuf';
-import { timestampDate, timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
+import { timestampDate, timestampFromDate, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
@@ -115,6 +115,21 @@ function byDay(times: readonly number[]): [day: string, times: number[]][] {
 const oldest = (times: readonly number[]) =>
   times.length === 0 ? {} : { startTime: timestampFromDate(new Date(Math.min(...times))) };
 
+/** The hours a summary was asked for, with how many of the times each has; null when it was asked for the days. */
+function byHour(
+  times: readonly number[],
+  from: Timestamp | undefined,
+): { startTime: Timestamp; count: number }[] | null {
+  if (from === undefined) return null;
+  const start = timestampDate(from).getTime();
+  const hours = new Map<number, number>();
+  for (const at of times.toSorted((a, b) => a - b)) {
+    const hour = start + Math.floor((at - start) / 3_600_000) * 3_600_000;
+    if (hour >= start) hours.set(hour, (hours.get(hour) ?? 0) + 1);
+  }
+  return [...hours].map(([hour, count]) => ({ startTime: timestampFromDate(new Date(hour)), count }));
+}
+
 /** Installs a fake owner API as `fetch` (vi.stubGlobal) and answers it. */
 export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer {
   const state: FakeState = {
@@ -158,8 +173,13 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
         confirmationToken: 'synthetic-confirmation',
       }),
     listMessages: () => create(ListMessagesResponseSchema, { messages: state.messages }),
-    summarizeMessages: () => {
+    summarizeMessages: ({ hoursStartTime }) => {
       const times = state.messages.map((item) => (item.receiveTime ? timestampDate(item.receiveTime).getTime() : 0));
+      const hours = byHour(times, hoursStartTime);
+      if (hours !== null)
+        return create(SummarizeMessagesResponseSchema, {
+          hours: hours.map(({ startTime, count }) => ({ startTime, messageCount: count })),
+        });
       return create(SummarizeMessagesResponseSchema, {
         ...oldest(times),
         days: byDay(times).map(([day, at]) => ({ day, messageCount: at.length })),
@@ -186,8 +206,13 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
         deliveries: state.deliveries.filter((item) => message === undefined || item.message === message),
       });
     },
-    summarizeDeliveries: () => {
+    summarizeDeliveries: ({ hoursStartTime }) => {
       const times = state.deliveries.map((item) => (item.createTime ? timestampDate(item.createTime).getTime() : 0));
+      const hours = byHour(times, hoursStartTime);
+      if (hours !== null)
+        return create(SummarizeDeliveriesResponseSchema, {
+          hours: hours.map(({ startTime, count }) => ({ startTime, deliveredCount: count })),
+        });
       return create(SummarizeDeliveriesResponseSchema, {
         ...oldest(times),
         days: byDay(times).map(([day, at]) => ({ day, deliveredCount: at.length })),

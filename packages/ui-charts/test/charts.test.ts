@@ -382,6 +382,15 @@ describe('timeline', () => {
     expect(axis(paint(timeline({ ...options, lines: below })).host)).toContain('0');
   });
 
+  it('marks whole numbers only on the axis of a count, and parts of one where a value has them', () => {
+    const axis = (values: readonly number[]) => {
+      const { host } = paint(timeline({ ...options, lines: { at: [0, 100], series: [{ name: '事项', values }] } }));
+      return [...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent);
+    };
+    expect(axis([0, 1])).toEqual(['0', '1']);
+    expect(axis([0, 0.8])).toContain('0.4');
+  });
+
   it('names fewer moments when their labels would touch', () => {
     const from = Date.parse('2026-12-20T12:00:00Z');
     const { host } = paint(
@@ -953,16 +962,14 @@ describe('records by day', () => {
     expect(binTotals(bins, [at(4, 6), at(5)])).toBeNull();
   });
 
-  it('counts the hours of a short stretch from its records', () => {
+  it('gives every hour of a short stretch, the ones left out as none', () => {
     const {
       at: hours,
       to,
       series: counted,
     } = hourBins([at(5), at(6)], series, [
-      [at(5, 8, 10), 0],
-      [at(5, 8, 50), 0],
-      [at(5, 23, 59), 1],
-      [at(6, 0), 0],
+      { at: at(5, 8), values: [2, 0] },
+      { at: at(5, 23), values: [0, 1] },
     ]);
     expect([hours.length, hours[8], to]).toEqual([24, at(5, 8), at(6)]);
     expect(counted.map(({ values }) => [values[8], values[23]])).toEqual([

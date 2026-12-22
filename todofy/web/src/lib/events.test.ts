@@ -63,11 +63,20 @@ describe('what the 事件 page counts', () => {
     expect(labels([NOW, TODAY[1]], '')).toEqual(['全部', '摘要中', '（旧版）结果不明', '已完成']);
   });
 
-  it('counts the hours of a short stretch from its events', () => {
-    const at = (hour: number) => new Date(2026, 8, 28, hour, 30).toISOString();
-    const hours = eventHours(TODAY, [read({ receive_time: at(8) }), read({ receive_time: at(8), state: 'complete' })]);
+  it('has a column for every hour of a short stretch, in the same four parts', () => {
+    const answer = message(SummarizeMailEventsResponseSchema, {
+      hours: [
+        {
+          start_time: new Date(2026, 8, 28, 8).toISOString(),
+          active_counts: { pending_count: 1, todo_created_count: 1, failed_summary_count: 3 },
+          complete_count: 130,
+        },
+      ],
+    });
+    const hours = eventHours(answer, TODAY);
     expect(hours.at).toHaveLength(24);
-    expect(hours.series.map(({ values }) => values[8])).toEqual([1, 0, 1, 0]);
+    expect(hours.series.map(({ values }) => values[8])).toEqual([130, 2, 3, 0]);
+    expect(hours.series.map(({ values }) => values[9])).toEqual([0, 0, 0, 0]);
   });
 });
 

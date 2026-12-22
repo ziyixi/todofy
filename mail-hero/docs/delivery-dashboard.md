@@ -26,6 +26,6 @@ Dashboard 使用现有 Cloudflare Access owner 身份访问 Mail Hero API，读�
 「记录」（`/deliveries`）和「来信」（`/inbox`）都先画一张按天的图，再列出所选时段里的记录：
 
 - 时段写在地址里（`?range=1d`、`7d`、`30d`、`all`，或手选的 `2026-12-01_2026-12-07`），默认 30 天；在图下面的窄带上拖动两端，或在图上拖一段，都是选时段。来信输入搜索词时默认看全部时间：先看到这个发件人的信都是什么时候来的，再缩小范围。
-- 图上每天的数来自 `SummarizeDeliveries`（`GET /api/v2/deliveries:summarize`）和 `SummarizeMessages`（`GET /api/v2/messages:summarize`），按浏览器时区的日子分；来信的计数和列表用同一组筛选条件。一两天的时段改按小时画，小时数由已读到的记录算出，所以只在这段时间的记录全部读到以后出现。
+- 图上每天的数来自 `SummarizeDeliveries`（`GET /api/v2/deliveries:summarize`）和 `SummarizeMessages`（`GET /api/v2/messages:summarize`），按浏览器时区的日子分；来信的计数和列表用同一组筛选条件。一两天的时段改按小时画：带上 `hours_start_time` 和 `hours_end_time`（最长两天，换时间的那天多一两个小时），同一个方法就回答每小时的数，和列表读到第几页无关。
 - 列表按 `create_time`（来信是 `receive_time`）的半开区间取，一页 100 条，先显示 14 行。一行写目标、是哪封信、结果、从建立到送到的用时和尝试次数；编号、每次尝试和响应片段在点开的窗口里（`?open=<投递 ID>`），重试和取消在投递自己的页面。
 - 用时的横条以同屏记录的中位数的 5 倍为满格，一条特别慢的不会把其他的都压平。

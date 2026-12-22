@@ -1,6 +1,6 @@
 /**
- * Records by the browser's days: what a `:summarize` answer (the days that have rows) gives a `history`, the hours of a
- * short stretch from the records themselves, and a list put into the day groups `Records` shows.
+ * Records by the browser's days: what a `:summarize` answer (the days that have rows, or the hours of a short stretch)
+ * gives a `history`, and a list put into the day groups `Records` shows.
  */
 import { clock } from './axis.ts';
 import type { ColumnSeries } from './columns.ts';
@@ -11,12 +11,19 @@ import { DAY, dayWords, HOUR, READY_RANGES, type ReadyRange, type Span } from '.
 /** The stretches to press where the counts are by day: 今天 in place of 24 小时, which begins within a day. */
 export const DAY_RANGES: readonly ReadyRange[] = [{ value: '1d', name: '今天' }, ...READY_RANGES.slice(1)];
 
-/** A series without its numbers: they come from the days or the records. */
+/** A series without its numbers: they come from the days or the hours. */
 export type SeriesName = Omit<ColumnSeries, 'values'>;
 
 export interface DayCounts {
   /** YYYY-MM-DD in the browser's zone. */
   readonly day: string;
+  /** How many, one number for each series. */
+  readonly values: readonly number[];
+}
+
+export interface HourCounts {
+  /** When the hour begins. */
+  readonly at: number;
   /** How many, one number for each series. */
   readonly values: readonly number[];
 }
@@ -63,20 +70,15 @@ export function dayBins({
 /** Whether `span` is short enough for its hours to be the chart. */
 export const isShort = (span: Span | null): span is Span => span !== null && span[1] - span[0] <= 49 * HOUR;
 
-/** The hours of a short stretch, counted from its records: each with when it was, and the place of its series. */
-export function hourBins(
-  [from, to]: Span,
-  series: readonly SeriesName[],
-  records: readonly (readonly [at: number, series: number])[],
-): HistoryBins {
+/** Every hour of a short stretch, counted from its start: an hour the answer leaves out had none. */
+export function hourBins([from, to]: Span, series: readonly SeriesName[], hours: readonly HourCounts[]): HistoryBins {
   const at = Array.from({ length: Math.ceil((to - from) / HOUR) }, (_, index) => from + index * HOUR);
-  const values = series.map(() => at.map(() => 0));
-  for (const [ms, place] of records) {
-    const row = values[place];
-    const hour = Math.floor((ms - from) / HOUR);
-    if (row?.[hour] !== undefined) row[hour] += 1;
-  }
-  return { at, to, series: series.map((each, index) => ({ ...each, values: values[index] ?? [] })) };
+  const known = new Map(hours.map((each) => [each.at, each.values]));
+  return {
+    at,
+    to,
+    series: series.map((each, index) => ({ ...each, values: at.map((ms) => known.get(ms)?.[index] ?? 0) })),
+  };
 }
 
 /** The records by day, in the order they come; `line` is given a record and its time of day. */

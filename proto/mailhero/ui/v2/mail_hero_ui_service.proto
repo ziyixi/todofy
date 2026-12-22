@@ -130,8 +130,8 @@ service MailHeroUiService {
     option (google.api.http) = {get: "/api/v2/messages:annotate"};
   }
 
-  // How many received messages each local day has under a filter of ListMessages (AIP-136): the chart over that list,
-  // where the owner picks the days to look at.
+  // How many received messages each local day, or each hour of a short stretch, has under a filter of ListMessages
+  // (AIP-136): the chart over that list, where the owner picks the days to look at.
   rpc SummarizeMessages(SummarizeMessagesRequest) returns (SummarizeMessagesResponse) {
     option (google.api.http) = {get: "/api/v2/messages:summarize"};
   }
@@ -207,8 +207,8 @@ service MailHeroUiService {
     option (google.api.method_signature) = "";
   }
 
-  // How many deliveries each local day made has under a filter of ListDeliveries, by the state they are in now
-  // (AIP-136): the chart over that list.
+  // How many deliveries were made on each local day, or in each hour of a short stretch, under a filter of
+  // ListDeliveries, by the state they are in now (AIP-136): the chart over that list.
   rpc SummarizeDeliveries(SummarizeDeliveriesRequest) returns (SummarizeDeliveriesResponse) {
     option (google.api.http) = {get: "/api/v2/deliveries:summarize"};
   }
@@ -527,15 +527,23 @@ message SummarizeMessagesRequest {
   // The IANA time zone of the days (`America/Los_Angeles`); empty means `UTC`. At most 64 characters of letters, digits
   // and `_+-/`, a zone this Worker's Intl knows (INVALID_TIME_ZONE otherwise).
   string time_zone = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Counts the hours of a short stretch in place of the days: from this instant, in steps of one hour. Both ends or
+  // neither (BAD_REQUEST); a stretch that is empty, reversed or longer than two days and two hours is
+  // INVALID_TIME_RANGE.
+  google.protobuf.Timestamp hours_start_time = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Where the hours end; a message of this very instant is not counted.
+  google.protobuf.Timestamp hours_end_time = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of SummarizeMessages.
 message SummarizeMessagesResponse {
   // Where the days start: when the oldest message kept arrived, whatever the filter, so the chart keeps its width from
-  // one search to the next; at most 1000 days ago. Absent while no message is kept.
+  // one search to the next; at most 1000 days ago. Absent while no message is kept, and when the hours were asked for.
   google.protobuf.Timestamp start_time = 1;
   // The days with a message that matches, oldest first; a day that is not here has none.
   repeated MessageDay days = 2;
+  // The hours with a message that matches, oldest first, when they were asked for; an hour that is not here has none.
+  repeated MessageHour hours = 3;
 }
 
 // Input of GetMessage.
@@ -658,15 +666,21 @@ message SummarizeDeliveriesRequest {
   string filter = 1 [(google.api.field_behavior) = OPTIONAL];
   // The time zone of the days, as in SummarizeMessagesRequest.
   string time_zone = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Counts the hours of a short stretch in place of the days, as in SummarizeMessagesRequest.
+  google.protobuf.Timestamp hours_start_time = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Where the hours end, as in SummarizeMessagesRequest.
+  google.protobuf.Timestamp hours_end_time = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of SummarizeDeliveries.
 message SummarizeDeliveriesResponse {
   // Where the days start: when the oldest delivery kept was made, whatever the filter; at most 1000 days ago. Absent
-  // while no delivery is kept.
+  // while no delivery is kept, and when the hours were asked for.
   google.protobuf.Timestamp start_time = 1;
   // The days with a delivery that matches, oldest first; a day that is not here has none.
   repeated DeliveryDay days = 2;
+  // The hours with a delivery that matches, oldest first, when they were asked for; an hour that is not here has none.
+  repeated DeliveryHour hours = 3;
 }
 
 // Input of GetDelivery.
