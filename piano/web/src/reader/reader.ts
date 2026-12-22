@@ -2,7 +2,17 @@
 import { button, el, kitButton, toast } from '@ziyixi/ui-dom';
 import { stayAwake } from '../awake.ts';
 import { barNear, barsOf, spotOf } from '../anchor.ts';
-import { dayOf, newId, practiceOf, practised, WORTH, type Colour, type Hands, type Passage, type Piece } from '../piece.ts';
+import {
+  dayOf,
+  newId,
+  practiceOf,
+  practised,
+  WORTH,
+  type Colour,
+  type Hands,
+  type Passage,
+  type Piece,
+} from '../piece.ts';
 import { numberOf, movementOf, scoreOf, type Score } from '../score.ts';
 import type { Source } from '../paper/source.ts';
 import { choice, closePanel, panelAt, retool, setting, stepper, tool } from './bars.ts';

@@ -8,7 +8,18 @@ import { scoreOf } from '../score.ts';
 import type { Store } from '../store.ts';
 import type { Health, Sync } from '../sync/sync.ts';
 import { closePanel, openPanel, panelIn } from './panel.ts';
-import { blocksOf, DAYS, dayWords, minutes, minuteWords, practiceIn, seriesOf, shortDay, streak, totals } from './practice.ts';
+import {
+  blocksOf,
+  DAYS,
+  dayWords,
+  minutes,
+  minuteWords,
+  practiceIn,
+  seriesOf,
+  shortDay,
+  streak,
+  totals,
+} from './practice.ts';
 import { lineOf } from './words.ts';
 
 /** From this many pieces on the shelf can be searched. */

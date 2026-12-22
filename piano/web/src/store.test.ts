@@ -20,7 +20,10 @@ it('has everything again after the app was closed: pieces, files, what is not se
   store.change('nocturne-1', (piece) => ({ ...piece, strokes: [strokeOf('stroke-0001')], bpm: 72 }));
   store.heardAll(5);
   store.meet('shelf-1');
+  expect(store.pencil).toBe(false);
+  store.wrote();
   const again = await opened();
+  expect(again.pencil).toBe(true);
   expect(again.device).toBe(store.device);
   expect([again.synced, again.shelf]).toEqual([5, 'shelf-1']);
   expect(again.piece('nocturne-1')).toEqual(store.piece('nocturne-1'));

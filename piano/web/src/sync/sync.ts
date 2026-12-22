@@ -33,7 +33,7 @@ export type Health = 'fresh' | 'busy' | 'offline' | 'signed-out' | 'refused';
 /** What came of looking at a piece's pages on this device. */
 export type Read = Pick<Piece, 'pages' | 'cover' | 'reading'>;
 
-/** Hears the pages read so far after each. The next one waits for it, and it fails when something else goes first. */
+/** Hears the pages read so far after each, and fails when something else goes first. */
 export type OnPage = (read: Piece['pages'], all: number) => Promise<void>;
 
 export interface SyncTools {
@@ -411,12 +411,13 @@ export class Sync {
   }
 
   /** A reading that is broken off goes on from here, and only an end in the middle of a page counts against it. */
-  private async afterPage(id: string, pages: Piece['pages'], all: number): Promise<void> {
+  private afterPage(id: string, pages: Piece['pages'], all: number): Promise<void> {
     this.progress = { done: pages.length, all };
     this.store.ends(this.countOf(id));
     this.store.take(id, (now) => ({ ...now, begun: { pages, reading: this.tools.reading } }));
     this.onChange();
-    if (this.next()?.id !== id) throw new Later();
+    if (this.next()?.id !== id) return Promise.reject(new Later());
     this.store.begins(this.countOf(id));
+    return Promise.resolve();
   }
 }
