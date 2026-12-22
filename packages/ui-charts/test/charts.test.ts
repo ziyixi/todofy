@@ -12,6 +12,7 @@ import {
   rangeOf,
   rangeSpan,
   rangeWords,
+  rowName,
   ring,
   spanWords,
   spark,
@@ -724,6 +725,16 @@ describe('the other drawings', () => {
     expect(mark?.getAttribute('aria-label')).toBe(name);
     expect(mark?.querySelector('text')?.getAttribute('aria-hidden')).toBe('true');
     expect(mark?.textContent).toMatch(/…$/);
+  });
+
+  it('a name of several words is cut between two of them', () => {
+    const shown = (text: string, room: number) =>
+      rowName(document.createElementNS('http://www.w3.org/2000/svg', 'svg'), text, 0, room).textContent;
+    expect(shown('Synthetic ML Notes', 110)).toBe('Synthetic ML…');
+    expect(shown('Synthetic ML Notes', 200)).toBe('Synthetic ML Notes');
+    expect(shown('Syntheticnotes', 50)).toMatch(/^Synth\w*…$/);
+    expect(shown('合成的一个很长的名字', 60)).toBe('合成的一…');
+    expect(shown('合成的 Synthetic', 80)).toBe('合成的…');
   });
 
   it('split and spark read their parts', () => {
