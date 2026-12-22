@@ -29,7 +29,7 @@ import admission_cases
 
 ROOT = Path(__file__).resolve().parents[3]
 POLICY = "platform-workload-security"
-# Each service Flux applies to the namespace (platform/flux/releases/releases.yaml).
+# Each service Flux applies to the namespace (platform/flux/releases).
 KUSTOMIZATIONS = ("codex-gateway", "kv-store", "newsletter", "platform")
 KINDS = ("ReplicationController", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob")
 # The field manager a release's server-side apply of the policy uses (cluster.DELIVERY_MANAGER, which the install

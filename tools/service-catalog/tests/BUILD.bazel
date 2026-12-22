@@ -196,6 +196,21 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "test_vps_release",
+    srcs = ["test_vps_release.py"],
+    data = ["//tools/service-catalog:python_sources"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_vps_release"],
+    deps = [
+        "//tools/service-catalog:vps_release",
+        "@python_deps//pyyaml",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
@@ -208,6 +223,7 @@ test_suite(
         ":test_rebuild_order",
         ":test_scheduled_jobs",
         ":test_service_check",
+        ":test_vps_release",
     ],
 )
 

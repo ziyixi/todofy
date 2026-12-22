@@ -17,8 +17,17 @@ py_library(
     imports = ["."],
     deps = [
         ":scheduled_jobs",
+        ":vps_release",
         "//tools/cloud-config:cloud_profile",
     ],
+)
+
+# An app.toml's `[deployment]`: checked for the catalog, and written out as the service's manifests.
+py_library(
+    name = "vps_release",
+    srcs = ["vps_release.py"],
+    imports = ["."],
+    deps = [":scheduled_jobs"],
 )
 
 # The `[[jobs]]` of an app.toml: checked for the catalog, and compiled to the JSON a service embeds.

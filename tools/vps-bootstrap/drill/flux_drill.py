@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 NAMESPACE = "flux-system"
-# The Kustomizations of platform/flux/releases/releases.yaml, and the directory each one's artifact holds.
+# The Kustomizations of platform/flux/releases, and the directory each one's artifact holds.
 RELEASES = {
     "codex-gateway": "codex-gateway",
     "k3s": "platform/host-upgrade",

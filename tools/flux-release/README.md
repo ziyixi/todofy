@@ -23,9 +23,10 @@ its backoff, and a revert on `main` goes back.
 After a green `main` and once a day, Personal cloud reconcile runs `compare.py`: it names a service whose running Pod is
 not the release its own objects name. Flux puts such a service back by itself, so nothing here repairs it.
 
-To add a service: a directory `platform/k3s/<unit>` like the KV store's, its two objects in
-[`releases.yaml`](../../platform/flux/releases/releases.yaml), its name in `release_identity.py` `UNITS`, and a Deploy job
-that uses the action.
+To add a service: `[deployment]` in its `app.toml`, which its manifests and its Flux release are written from
+([Releasing to the VPS](../../docs/service-kit.md#releasing-to-the-vps)), its line in
+[`releases/kustomization.yaml`](../../platform/flux/releases/kustomization.yaml), its name in `release_identity.py`
+`UNITS`, and a Deploy job that uses the action.
 
 ```sh
 bazel test //tools/flux-release:check

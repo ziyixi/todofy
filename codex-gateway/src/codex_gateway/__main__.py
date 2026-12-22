@@ -13,7 +13,7 @@ from codex_gateway.app import create_app
 from codex_gateway.modelrouter import ModelExecutor
 
 # A conversation lives only in this process, so a stop waits for the open ones. The Pod's grace period
-# (platform/k3s/codex-gateway/codex-gateway.yaml) covers this wait and one longest turn after it.
+# (codex-gateway/app.toml, stop_seconds) covers this wait and one longest turn after it.
 DRAIN_SECONDS = 1800
 
 

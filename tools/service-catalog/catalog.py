@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import NoReturn
 
 import scheduled_jobs
+import vps_release
 
 REPO = (
     Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
@@ -632,6 +633,7 @@ MANIFEST_FIELDS = {
     "operations",
     "operations_test",
     "jobs",
+    "deployment",
     "platform",
     *SECTIONS,
 }
@@ -774,6 +776,7 @@ def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, di
     require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
     try:
         rows = scheduled_jobs.declared(data, app)
+        vps_release.deployment(data, app)
     except ValueError as error:
         raise CatalogError(f"Invalid service catalog field: {error}") from error
     for job in rows:
@@ -1839,6 +1842,43 @@ def vps_apps_region(catalog: Catalog) -> str:
     return "\n".join(rows)
 
 
+def _origin(catalog: Catalog, app: str, dependency: dict) -> str:
+    """The address of a service another one on the VPS calls: its public host, or its name inside the cluster."""
+    called = dependency["app"]
+    hosts = [worker["hosts"][0] for worker in catalog.workers if worker["app"] == called and worker["hosts"]]
+    if hosts:
+        return f"https://{hosts[0]}"
+    deployment = catalog.apps.get(called, {}).get("deployment")
+    if deployment is None:
+        fail(f"{app}.dependencies.{dependency['id']} address")
+    return f"http://{called}:{next(iter(deployment['ports'].values()))}"
+
+
+def vps_release_files(catalog: Catalog) -> dict[str, str]:
+    """The manifests and the Flux release of every app with a `[deployment]` (vps_release.py)."""
+    files: dict[str, str] = {}
+    for app, data in sorted(catalog.apps.items()):
+        declared = vps_release.deployment(data, app)
+        if declared is None:
+            continue
+        volumes = ((catalog.platform[app] or {}).get("vps") or {"volumes": []})["volumes"]
+        require(len(volumes) == len(declared["data"]), f"{app}.deployment.data (one for each volume)")
+        # An address outside these apps is the app's own to write in `[deployment.env]`.
+        called = [item for item in data.get("dependencies", []) if item["via"] == "http" and item["app"] != "external"]
+        release = vps_release.Release(
+            app=app,
+            image=data["image"],
+            declared=declared,
+            jobs=scheduled_jobs.declared(data, app),
+            volume=volumes[0] if volumes else None,
+            origins={item["name"]: _origin(catalog, app, item) for item in called},
+            repository=load_profile(catalog.root)["repository"],
+        )
+        files |= {f"platform/k3s/{app}/{name}": text for name, text in vps_release.manifests(release).items()}
+        files[f"platform/flux/releases/{app}.yaml"] = vps_release.flux_release(release)
+    return files
+
+
 def generated_files(catalog: Catalog) -> dict[str, str]:
     registry_path = "dashboard/worker/src/registry.ts"
     registry = (catalog.root / registry_path).read_text()
@@ -1932,6 +1972,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         **ci_jobs.action_files(catalog),
         **operation_table_files(catalog),
         **vault_credentials_files(catalog),
+        **vps_release_files(catalog),
     }
 
 

@@ -72,7 +72,7 @@ byte, as the hand-written build files gave.
 ## A Go program
 
 [`tools/service-kit/go.bzl`](../tools/service-kit/go.bzl) and [`packages/go-service`](../packages/go-service/README.md);
-the KV store is the example.
+the KV store is the example. How it runs is [below](#releasing-to-the-vps).
 
 - `go_service_library` generates a proto package's Go server interface, routes and client
   ([`kv-store/go/kvstoreapi`](../kv-store/go/kvstoreapi/BUILD.bazel)). The program implements the interface; decoding, encoding, error
@@ -199,6 +199,34 @@ another Worker without its `[[dependencies]]`. D1, R2, KV and a Durable Object's
 What the second run does not show: the test answers for the other Workers and calls the cron handler itself, and D1, R2
 and KV in workerd are marked experimental by their authors. workerd lets a Worker it reads from a `wrangler.json` call
 public addresses only, so a service on the VPS would reach a neighbour by its public name.
+
+## Releasing to the VPS
+
+A Worker's release is made from its `wrangler.toml` and `worker_app`. A program on the VPS says in `app.toml` how it runs
+([the KV store's](../kv-store/app.toml), [the Codex gateway's](../codex-gateway/app.toml)):
+
+```toml
+[deployment]
+args = ["serve"]
+before = ["restore"]                         # a command that runs first, on the same data
+ports = { http = 8080 }                      # the first one answers /healthz
+stop_seconds = 60                            # how long it may take to finish what it is doing
+cpu = ["100m", "1"]                          # asked for, and the limit
+memory = ["256Mi", "1Gi"]
+tmp = "64Mi"
+data = { NOTES_DATA_DIR = "/data/notes" }    # where the volume of [[platform.data]] is mounted
+env = { NOTES_MODE = "daily" }
+secrets = { NOTES_KEY = "notes-settings" }   # the Kubernetes Secret with it; "notes-settings?" where it may be missing
+```
+
+`python3 tools/service-catalog/catalog.py` writes `platform/k3s/<app>/` and `platform/flux/releases/<app>.yaml` from it:
+the Deployment, its Service, a CronJob for each `[[jobs]]`, the address of each service in `[[dependencies]]`, the probes,
+and what Flux needs to take the release. A stale file fails `//.github/scripts:generated_config_test`. What every service
+must have is not a field and cannot be left out: no root, no extra capabilities, no service account token, limits, and a
+read-only root file system unless `writable_root = true` says otherwise.
+
+A release never deletes by omission: an object that is no longer generated must be named with its reason in
+`platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).
 
 ## Long work
 

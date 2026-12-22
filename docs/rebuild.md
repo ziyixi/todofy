@@ -54,8 +54,9 @@ cloud_private="$HOME/.config/todofy-cloud/bootstrap.json"
 cloud_repo="<owner>/<repository>"
 ```
 
-换了 GitHub 仓库或域名时，VPS 清单里的仓库名和 Storage 地址要一起改：Flux 只应用自己仓库的 `main` 签过名的版本
-（`platform/flux/releases/releases.yaml`），其余在 `platform/k3s/`。`//platform/tests/flux:test_flux` 会列出还没改的文件。
+换了 GitHub 仓库或域名时，VPS 清单里的仓库名和 Storage 地址也要变：Flux 只应用自己仓库的 `main` 签过名的版本。由
+`app.toml` 的 `[deployment]` 生成的清单随 `catalog.py` 重新生成；Newsletter 与平台的（`platform/flux/releases/releases.yaml`
+和 `platform/k3s/`）手改，`//platform/tests/flux:test_flux` 会列出还没改的文件。
 
 首次准备新文件：
 
