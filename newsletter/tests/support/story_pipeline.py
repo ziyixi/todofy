@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 import dataclasses
 import datetime
 import pathlib
 from typing import Never, Protocol
 
-import google.protobuf.message as message
 import pytest
 
-import newsletter.adapters as adapters
 import newsletter.collection.collector as collector
 import newsletter.collection.instructions as newsletter_collection_instructions
 import newsletter.collection.repository as repository
-import newsletter.contracts as contracts
 import newsletter.editor as editor
 import newsletter.model_client as model_client
 import newsletter.settings as settings
@@ -34,27 +31,6 @@ LEGACY_RECIPE = (
 )
 
 
-class FailingNotion:
-    """Record projection attempts and fail without contacting Notion."""
-
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    async def project(
-        self, packet: Mapping[str, object] | message.Message
-    ) -> Never:
-        """Record the packet ID and simulate an explicit provider rejection."""
-        value = (
-            contracts.to_dict(packet)
-            if isinstance(packet, message.Message)
-            else packet
-        )
-        identifier = value["id"]
-        assert isinstance(identifier, str)
-        self.calls.append(identifier)
-        raise adapters.AdapterError("NOTION_REJECTED")
-
-
 @dataclasses.dataclass
 class PublicationRig:
     """Durable publication components sharing one isolated test database."""
@@ -70,7 +46,6 @@ class PublicationRig:
     snapshot: types.Payload
     request: types.Payload
     tasks: list[types.Payload]
-    notion: FailingNotion
     worker: newsletter_worker.Worker
 
 
@@ -137,7 +112,6 @@ def rig_factory(
             snapshot["definition"]
         )
         pipeline.repository.start(run["id"], definition, snapshot["inputs"])
-        notion = FailingNotion()
         return PublicationRig(
             path=directory,
             store=store,
@@ -154,11 +128,9 @@ def rig_factory(
                 tests_support_publication.task(2),
                 tests_support_publication.task(3),
             ],
-            notion=notion,
             worker=newsletter_worker.Worker(
                 store,
                 editor.MockEditor(),
-                notion,
                 directory / "editor",
                 10,
                 pipeline=pipeline,

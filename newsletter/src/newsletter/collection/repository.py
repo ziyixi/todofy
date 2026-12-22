@@ -1,6 +1,5 @@
 """Durable collection runs and their frozen instruction snapshots."""
 
-from collections.abc import Iterator
 import json
 from typing import cast
 import uuid
@@ -143,20 +142,6 @@ class RunRepository:
             raise newsletter_store.StoreError("not_found", "Run not found")
         return cast(list[types.Payload], json.loads(row[0]))
 
-    def queued_collecting(self) -> Iterator[types.Payload]:
-        """Yield the locked snapshot of deadline-sensitive collection runs.
-
-        Decode one receipt at a time so an early successful priority check does
-        not inspect unrelated later runs.
-        """
-        with self.store.lock:
-            rows = self.store.db.execute(
-                "SELECT body FROM collection_runs WHERE state IN "
-                "('queued','collecting')"
-            ).fetchall()
-        for row in rows:
-            yield cast(types.Payload, json.loads(row[0]))
-
     def get(self, run_id: str) -> types.Payload:
         """Read a run receipt or raise not_found without constructing a run."""
         with self.store.lock:
@@ -246,7 +231,7 @@ class RunRepository:
             self._write(run)
 
     def active(self) -> list[types.Payload]:
-        """Read legacy runs awaiting projection or edition completion."""
+        """Read runs awaiting their edition or its completion."""
         with self.store.lock:
             return [
                 json.loads(row[0])
@@ -258,7 +243,7 @@ class RunRepository:
 
     def recover(self) -> None:
         """Reconcile interrupted work without repeating provider calls."""
-        # Never reissue an interrupted model request or ambiguous Notion write.
+        # Never reissue an interrupted model request.
         with self.store.transaction():
             rows = self.store.db.execute(
                 "SELECT body FROM collection_runs WHERE state='collecting'"
@@ -278,14 +263,3 @@ class RunRepository:
                     if direction["state"] == "collecting":
                         direction["state"] = "failed"
                 self._write(run)
-
-    def projection_states(self, packet_ids: list[str]) -> list[str]:
-        """Read durable projection outcomes without calling providers."""
-        with self.store.lock:
-            states = []
-            for packet_id in packet_ids:
-                row = self.store.db.execute(
-                    "SELECT projection FROM packets WHERE id=?", (packet_id,)
-                ).fetchone()
-                states.append(row[0] if row else "failed")
-            return states

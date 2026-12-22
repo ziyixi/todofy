@@ -23,11 +23,6 @@ import tests.support.notion_content as notion_content
 ORIGIN = "https://todofy.example.test"
 USER = "synthetic-user"
 PASSWORD = "synthetic-password-0123456789"
-DESTINATION = {
-    "materials": "offline-materials",
-    "editions": "offline-editions",
-    "include_personal": False,
-}
 MATERIAL = "material:offline-fixture"
 EDITION = "edition:edition-fixture"
 
@@ -78,7 +73,7 @@ def rig(tmp_path, monkeypatch):
         httpx.AsyncHTTPTransport, "handle_async_request", no_network
     )
     store = newsletter_store.Store(tmp_path / "newsletter.sqlite3", "mock")
-    journal = notion_journal.NotionJournal(store, DESTINATION)
+    journal = notion_journal.NotionJournal(store, include_personal=False)
     fake = FakeNotes()
     clock = Clock()
     archive = notes_archive.NotesArchive(
@@ -407,26 +402,17 @@ async def test_a_draining_deployment_sends_nothing(rig):
     assert await drain(archive) == 1
 
 
-def test_configured_needs_the_switch_journal_and_relay(rig):
+def test_the_configured_archive_copies_through_the_settings_relay(rig):
     journal, *_ = rig
 
     class Settings:
-        notes_archive = "todofy"
-        todofy_backend = "todofy"
         todofy_base_url = ORIGIN
         todofy_user = USER
         todofy_password = PASSWORD
 
-    assert isinstance(
-        notes_archive.configured(Settings(), journal),
-        notes_archive.NotesArchive,
-    )
-    assert notes_archive.configured(Settings(), None) is None
-    Settings.todofy_backend = "disabled"
-    assert notes_archive.configured(Settings(), journal) is None
-    Settings.notes_archive = "disabled"
-    Settings.todofy_backend = "todofy"
-    assert notes_archive.configured(Settings(), journal) is None
+    archive = notes_archive.configured(Settings(), journal)
+    assert isinstance(archive, notes_archive.NotesArchive)
+    assert archive.journal is journal
 
 
 def test_settings_accept_only_known_switch_values(settings, monkeypatch):
@@ -434,6 +420,5 @@ def test_settings_accept_only_known_switch_values(settings, monkeypatch):
     assert newsletter_settings.Settings.from_env().notes_archive == "disabled"
     monkeypatch.setenv("NEWSLETTER_NOTES_ARCHIVE", "todofy")
     assert newsletter_settings.Settings.from_env().notes_archive == "todofy"
-    dataclasses.replace(settings, notes_archive="todofy").validate()
     with pytest.raises(ValueError, match="NEWSLETTER_NOTES_ARCHIVE"):
         dataclasses.replace(settings, notes_archive="notion").validate()

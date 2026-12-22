@@ -2,9 +2,7 @@
 
 Every real write has one attempt only. The worker owns durable dispatch state;
 an ambiguous outcome must never cause it to call an adapter again. A provider
-acceptance is not evidence of inbox delivery. Real Notion synchronization
-lives in notion_sync/notion_api; the packet projection here is only the
-offline fixture (FakeNotion) or the disabled policy.
+acceptance is not evidence of inbox delivery.
 """
 
 from __future__ import annotations
@@ -44,16 +42,6 @@ class AdapterError(RuntimeError):
         self.code = code
         self.ambiguous = ambiguous
         super().__init__(code)
-
-
-class NotionAdapter(Protocol):
-    """Project a public packet without owning durable dispatch state."""
-
-    async def project(
-        self, packet: Mapping[str, Any] | google_protobuf_message.Message
-    ) -> None:
-        """Project one packet or report a safe provider outcome."""
-        ...
 
 
 class MailAdapter(Protocol):
@@ -173,36 +161,6 @@ def _write_once(directory: pathlib.Path, filename: str, data: bytes) -> None:
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-
-
-class DisabledNotion:
-    """Implement the explicitly disabled Notion projection policy."""
-
-    async def project(
-        self, packet: Mapping[str, Any] | google_protobuf_message.Message
-    ) -> None:
-        """Leave the packet unprojected without contacting a provider."""
-        return
-
-
-class FakeNotion:
-    """Write deterministic local projection artifacts without a network."""
-
-    def __init__(self, directory: pathlib.Path) -> None:
-        self.directory = pathlib.Path(directory)
-
-    async def project(
-        self, packet: Mapping[str, Any] | google_protobuf_message.Message
-    ) -> None:
-        """Persist one packet projection using an idempotent local write."""
-        packet = _mapping(packet)
-        identifier = _header(packet.get("id"), "INVALID_ADAPTER_INPUT", 128)
-        contracts.validate_packet_body(packet.get("content", {}))
-        filename = hashlib.sha256(identifier.encode()).hexdigest() + ".json"
-        data = contracts.canonical_json(
-            {"simulated": True, "packet": packet}
-        ).encode("utf-8")
-        await asyncio.to_thread(_write_once, self.directory, filename, data)
 
 
 class FakeMail:

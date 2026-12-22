@@ -8,6 +8,6 @@
 python -m newsletter.schema_smoke --allow-model-calls
 ```
 
-这会通过 Router 顺序调用 brief、deep、repair、review 四个生产 Schema，消费少量模型额度；必须取得这项调用的授权。请求只要求空诊断结构，不生成刊期，不访问业务数据库、Notion、Todofy 或邮件。工具首个失败即停止，关闭短会话，只记录安全错误码和供应商上报用量；诊断用量不计入刊期账本。
+这会通过 Router 顺序调用 brief、deep、repair、review 四个生产 Schema，消费少量模型额度；必须取得这项调用的授权。请求只要求空诊断结构，不生成刊期，不访问业务数据库、Todofy、笔记或邮件。工具首个失败即停止，关闭短会话，只记录安全错误码和供应商上报用量；诊断用量不计入刊期账本。
 
 启动和逐次调用仍会在请求前拒绝已知不支持的 Schema 关键字。Schema 被接受后，仍须独立核对来源观察、冻结预览、覆盖记录和真实图表；收件验收另需发信授权。详细范围见[真实联调](live-acceptance.md)。

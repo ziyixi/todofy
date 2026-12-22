@@ -1,7 +1,7 @@
 # The VPS backup
 
 The VPS keeps two SQLite databases that nothing else holds: Newsletter's database (its runs, editions, feedback and
-delivery ledger; Notion holds only a replica of some of it) and the platform's own ledger (the operations channel's
+delivery ledger; the owner's notes hold only copies of its materials and editions) and the platform's own ledger (the operations channel's
 receipts, and the releases its daemon made before Flux did). Once a day
 the `platform-backup` CronJob (`platform/k3s/platform/backup.yaml`) writes both, in the shared backup format, into
 Storage's namespace `vps-copies`. Storage reports a missing backup, copies each one into its own R2 bucket (the second

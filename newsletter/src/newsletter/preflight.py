@@ -1,7 +1,7 @@
 """Startup checks without generation, projection, or email sending.
 
 Only enabled providers are contacted. Core runtime and configuration failures
-stop startup; a temporary outage of the Model Router, Notion or Todofy is
+stop startup; a temporary outage of the Model Router or Todofy is
 reported as a degraded check: what is ready is still sent and shown meanwhile.
 A successful read is not evidence of write permission, future model/tool
 availability, or email delivery. Provider responses and credentials never appear
@@ -32,7 +32,6 @@ import newsletter.adapters as adapters
 import newsletter.content_config as content_config
 import newsletter.diagnostics as diagnostics
 import newsletter.model_client as model_client
-import newsletter.notion_api as notion_api
 import newsletter.schema_compat as schema_compat
 import newsletter.settings as newsletter_settings
 import newsletter.todofy as todofy
@@ -242,33 +241,6 @@ async def _get_json(
     return value
 
 
-async def _check_notion(
-    settings: newsletter_settings.Settings,
-    transport: httpx.AsyncBaseTransport | None,
-) -> None:
-    try:
-        async with asyncio.timeout(2 * HTTP_TIMEOUT):
-            await notion_api.NotionWorkspace(
-                settings.notion_token,
-                settings.notion_materials_data_source_id,
-                settings.notion_editions_data_source_id,
-                transport=transport,
-            ).validate()
-    except adapters.AdapterError as exc:
-        codes = {
-            "NOTION_UNAVAILABLE": "NOTION_TEMPORARILY_UNAVAILABLE",
-            "NOTION_RATE_LIMITED": "NOTION_TEMPORARILY_UNAVAILABLE",
-            "NOTION_AUTH_REJECTED": "NOTION_AUTH_FAILED",
-            "NOTION_REJECTED": "NOTION_UNAVAILABLE",
-            "NOTION_INVALID_RESPONSE": "NOTION_INVALID_RESPONSE",
-            "NOTION_SCHEMA_MISSING": "NOTION_SCHEMA_MISSING",
-            "NOTION_SCHEMA_MISMATCH": "NOTION_SCHEMA_INVALID",
-        }
-        raise PreflightError(
-            codes.get(exc.code, "NOTION_CHECK_FAILED")
-        ) from None
-
-
 async def _check_todofy(
     settings: newsletter_settings.Settings,
     transport: httpx.AsyncBaseTransport | None,
@@ -285,42 +257,6 @@ async def _check_todofy(
     )
     if value.get("service") != "todofy" or value.get("status") != "healthy":
         raise PreflightError("TODOFY_UNHEALTHY")
-
-
-async def _check_notion_availability(
-    settings: newsletter_settings.Settings,
-    transport: httpx.AsyncBaseTransport | None,
-    checks: list[str],
-    limitations: list[str],
-) -> None:
-    try:
-        await _check_notion(settings, transport)
-    except PreflightError as exc:
-        if exc.code != "NOTION_TEMPORARILY_UNAVAILABLE":
-            raise
-        checks.append("notion_temporarily_unavailable")
-    except (httpx.RequestError, TimeoutError):
-        checks.append("notion_temporarily_unavailable")
-    else:
-        checks.append("notion_dual_data_sources_and_managed_schema")
-        limitations.append(
-            "Notion read access does not prove Insert content or Update "
-            "content "
-            "permission; no page or column was created or changed."
-        )
-    if "notion_temporarily_unavailable" in checks:
-        logger.warning(
-            "Notion startup check degraded; local evidence remains "
-            "authoritative. "
-            "Dual-database synchronization may be delayed."
-        )
-        limitations.append(
-            "Notion is temporarily unavailable; local SQLite remains "
-            "authoritative. "
-            "Dual-database synchronization may be delayed without "
-            "blocking email. "
-            "No page was created or retried by startup checks."
-        )
 
 
 async def _check_todofy_availability(
@@ -386,11 +322,6 @@ async def preflight(
             stage = "MODEL"
             await _check_model_router_availability(
                 settings, model_router, checks, limitations
-            )
-        if settings.notion_backend == "notion":
-            stage = "NOTION"
-            await _check_notion_availability(
-                settings, http_transport, checks, limitations
             )
         if settings.todofy_backend == "todofy":
             stage = "TODOFY"

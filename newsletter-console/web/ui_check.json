@@ -146,8 +146,6 @@
           "unknown_category_counts": {
             "delivery": 0,
             "interrupted_activities": 0,
-            "notion_entities": 0,
-            "notion_versions": 0,
             "packets": 1,
             "workflow_attempts": 0
           }

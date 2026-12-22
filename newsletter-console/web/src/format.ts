@@ -226,8 +226,6 @@ export const UNKNOWN_CATEGORIES: Readonly<Record<string, string>> = {
   interrupted_activities: '运行中断',
   packets: '采编记录',
   workflow_attempts: '工作流步骤',
-  notion_entities: '旧备份·创建',
-  notion_versions: '旧备份·更新',
   delivery: '邮件投递',
 };
 

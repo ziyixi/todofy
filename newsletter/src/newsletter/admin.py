@@ -58,11 +58,8 @@ def status(data_dir: pathlib.Path) -> MaintenanceStatus:
     path = (data_dir / "newsletter.sqlite3").resolve()
     filters = {
         "editions": "state='running'",
-        "packets": "projection='submitting'",
         "collection_runs": "state IN ('collecting','projecting','editing')",
         "workflow_attempts": "state='running'",
-        "notion_entities": "create_state='creating'",
-        "notion_versions": "state='appending'",
     }
     with contextlib.closing(
         sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)

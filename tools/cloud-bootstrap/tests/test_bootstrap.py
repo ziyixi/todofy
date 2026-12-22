@@ -146,7 +146,11 @@ class PrivateInput(unittest.TestCase):
     def test_existing_vps_keys_and_env_survive(self):
         value = {
             "vps": {
-                "newsletter_env": {"SMTP_PASSWORD": "existing-smtp", "NEWSLETTER_EDITOR_TOKEN": "existing-editor"},
+                "newsletter_env": {
+                    "SMTP_PASSWORD": "existing-smtp",
+                    "NEWSLETTER_EDITOR_TOKEN": "existing-editor",
+                    "NOTION_TOKEN": "retired",
+                },
                 "platform_env": {"PLATFORM_OPS_TOKEN": "existing-operations", "PLATFORM_DEPLOY_TOKEN": "retired"},
                 "fleet_key": "existing-hmac",
             }
@@ -155,6 +159,7 @@ class PrivateInput(unittest.TestCase):
         vps = private_input.vps_credentials(value, configured, "new-connector")
         self.assertEqual(vps["newsletter_env"]["SMTP_PASSWORD"], "existing-smtp")
         self.assertEqual(vps["newsletter_env"]["NEWSLETTER_EDITOR_TOKEN"], "existing-editor")
+        self.assertNotIn("NOTION_TOKEN", vps["newsletter_env"])
         self.assertEqual(vps["platform_env"], {"PLATFORM_OPS_TOKEN": "existing-operations"})
         self.assertEqual(vps["fleet_key"], "existing-hmac")
         self.assertEqual(vps["services_connector_token"], "new-connector")
