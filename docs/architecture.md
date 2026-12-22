@@ -14,6 +14,7 @@ flowchart LR
   Mail[Forwarded mail] --> Hero[Mail Hero]
   Hero -->|frozen webhook| Todofy
   Tasks -->|private Mail API| Todofy
+  Hero -->|tiers, briefs: read only| Mailsort & Todofy
   Todofy -->|machine reports| Newsletter
   Watch -->|create-only notification| Tasks
   Gmail <-->|own labels and Inbox only| Mailsort

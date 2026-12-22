@@ -121,6 +121,37 @@ message Message {
   string etag = 24 [(google.api.field_behavior) = OPTIONAL];
 }
 
+// What the other mail apps know of a message. Their text is untrusted, like the message's own.
+message MessageNote {
+  // Mailsort's reading tier.
+  enum Tier {
+    // No decision yet, or none was found.
+    TIER_UNSPECIFIED = 0;
+    // 及时看: soon.
+    TIER_P1 = 1;
+    // 两三天内看: within two or three days.
+    TIER_P2 = 2;
+    // 周末看: at the weekend.
+    TIER_P3 = 3;
+    // 留作参考: kept for reference.
+    TIER_P4 = 4;
+  }
+
+  // messages/{message}.
+  string message = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "mail-hero.ziyixi.science/Message"
+  ];
+  // The tier, the owner's correction when there is one.
+  Tier tier = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whether Mailsort moved the mail from the Gmail inbox to the archive.
+  bool archived = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Todofy's one plain sentence about the mail, at most 60 characters; empty when it has none.
+  string brief = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whether a task was made from the mail.
+  bool has_task = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // A mailbox of a parsed address header.
 message Address {
   // The address, as the header gave it.

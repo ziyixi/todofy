@@ -216,10 +216,12 @@ jobs:
   # BEGIN service-catalog controlled-deploys
   mail-hero-deploy:
     name: mail-hero deploy
-    needs: [record, storage-deploy, ui-deploy]
+    needs: [record, todofy-deploy, mailsort-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false')
+      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false')
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'

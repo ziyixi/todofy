@@ -16,6 +16,7 @@ COMMON_TEST_DATA = [
 
 COMMON_TEST_DATA_2 = [
     "//mail-hero/web:package_json",
+    "//mail-hero/web:ui_charts_links",
     ":test/fakeServer.ts",
     ":test/fixtures.tsx",
     "//mail-hero/web:test_config",
@@ -49,11 +50,18 @@ copied_source_files(
         "api/queries.ts",
         "app/App.test.tsx",
         "app/App.tsx",
+        "components/LetterBrief.tsx",
         "components/UI.tsx",
         "components/alerts.ts",
+        "components/attemptCharts.test.ts",
+        "components/attemptCharts.ts",
         "components/attemptResults.test.ts",
         "components/attemptResults.ts",
+        "components/attemptWindow.ts",
+        "components/letters.test.ts",
+        "components/letters.ts",
         "components/messageDisplay.ts",
+        "components/useNarrow.ts",
         "main.tsx",
         "pages/DashboardPage.test.tsx",
         "pages/DashboardPage.tsx",
@@ -71,6 +79,9 @@ copied_source_files(
         "pages/SettingsPage.tsx",
         "pages/SetupPage.test.tsx",
         "pages/SetupPage.tsx",
+        "pages/attemptDetail.tsx",
+        "pages/inboxList.tsx",
+        "pages/inboxReader.tsx",
         "test/fakeServer.ts",
         "test/fixtures.tsx",
     ],
@@ -117,17 +128,84 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__components__letters",
+    srcs = [":components/letters.ts"],
+    deps = [
+        ":src__api__client",
+        ":src__components__messageDisplay",
+        "//mail-hero/web:node_modules/@ziyixi/ui-charts",
+        "//proto/mailhero/ui/v2:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__useNarrow",
+    srcs = [":components/useNarrow.ts"],
+    deps = [
+        "//mail-hero/web:node_modules/react",
+        "//mail-hero/web:node_modules/react-dom",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__LetterBrief",
+    srcs = [":components/LetterBrief.tsx"],
+    deps = [
+        "//mail-hero/web:node_modules/react",
+        "//mail-hero/web:node_modules/react-dom",
+        "//proto/mailhero/ui/v2:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__pages__inboxList",
+    srcs = [":pages/inboxList.tsx"],
+    deps = [
+        ":src__api__client",
+        ":src__components__UI",
+        ":src__components__letters",
+        ":src__components__messageDisplay",
+        "//mail-hero/web:node_modules/@ziyixi/ui-charts",
+        "//mail-hero/web:node_modules/@ziyixi/ui-kit",
+        "//mail-hero/web:node_modules/lucide-react",
+        "//mail-hero/web:node_modules/react",
+        "//mail-hero/web:node_modules/react-dom",
+        "//proto/mailhero/ui/v2:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__pages__inboxReader",
+    srcs = [":pages/inboxReader.tsx"],
+    deps = [
+        ":src__api__client",
+        ":src__components__LetterBrief",
+        ":src__components__UI",
+        ":src__components__messageDisplay",
+        "//mail-hero/web:node_modules/@tanstack/react-query",
+        "//mail-hero/web:node_modules/lucide-react",
+        "//mail-hero/web:node_modules/react",
+        "//mail-hero/web:node_modules/react-dom",
+        "//mail-hero/web:node_modules/react-router",
+        "//proto/mailhero/ui/v2:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__pages__InboxPage",
     srcs = [":pages/InboxPage.tsx"],
     deps = [
         ":src__api__client",
         ":src__api__queries",
         ":src__components__UI",
-        ":src__components__messageDisplay",
+        ":src__components__letters",
+        ":src__components__useNarrow",
+        ":src__pages__inboxList",
+        ":src__pages__inboxReader",
         "//mail-hero/web:node_modules/@tanstack/react-query",
-        "//mail-hero/web:node_modules/@ziyixi/ui-shell",
-        "//mail-hero/web:node_modules/lucide-react",
+        "//mail-hero/web:node_modules/@ziyixi/ui-charts",
         "//mail-hero/web:node_modules/@ziyixi/ui-kit",
+        "//mail-hero/web:node_modules/lucide-react",
         "//mail-hero/web:node_modules/react",
         "//mail-hero/web:node_modules/react-dom",
         "//mail-hero/web:node_modules/react-router",
@@ -141,6 +219,7 @@ ts_source_library(
     deps = [
         ":src__api__client",
         ":src__api__queries",
+        ":src__components__LetterBrief",
         ":src__components__UI",
         ":src__components__messageDisplay",
         "//mail-hero/web:node_modules/@tanstack/react-query",
@@ -248,15 +327,62 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__components__attemptWindow",
+    srcs = [":components/attemptWindow.ts"],
+    deps = [
+        ":src__api__client",
+        ":src__components__UI",
+        ":src__components__attemptResults",
+        "//proto/mailhero/ui/v2:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__attemptCharts",
+    srcs = [":components/attemptCharts.ts"],
+    deps = [
+        ":src__api__client",
+        ":src__components__attemptResults",
+        ":src__components__attemptWindow",
+        ":src__components__letters",
+        "//mail-hero/web:node_modules/@ziyixi/ui-charts",
+        "//proto/mailhero/ui/v2:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__pages__attemptDetail",
+    srcs = [":pages/attemptDetail.tsx"],
+    deps = [
+        ":src__api__client",
+        ":src__components__UI",
+        ":src__components__attemptCharts",
+        ":src__components__attemptResults",
+        ":src__components__attemptWindow",
+        "//mail-hero/web:node_modules/@tanstack/react-query",
+        "//mail-hero/web:node_modules/@ziyixi/ui-charts",
+        "//mail-hero/web:node_modules/@ziyixi/ui-kit",
+        "//mail-hero/web:node_modules/lucide-react",
+        "//mail-hero/web:node_modules/react",
+        "//mail-hero/web:node_modules/react-dom",
+        "//mail-hero/web:node_modules/react-router",
+        "//proto/mailhero/ui/v2:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__pages__DashboardPage",
     srcs = [":pages/DashboardPage.tsx"],
     deps = [
         ":src__api__client",
         ":src__api__queries",
         ":src__components__UI",
+        ":src__components__attemptCharts",
         ":src__components__attemptResults",
+        ":src__components__attemptWindow",
+        ":src__pages__attemptDetail",
         "//mail-hero/web:node_modules/@tanstack/react-query",
-        "//mail-hero/web:node_modules/lucide-react",
+        "//mail-hero/web:node_modules/@ziyixi/ui-charts",
         "//mail-hero/web:node_modules/@ziyixi/ui-kit",
         "//mail-hero/web:node_modules/react",
         "//mail-hero/web:node_modules/react-dom",
@@ -300,6 +426,7 @@ js_library(
         "//mail-hero/web:node_modules/@tanstack/react-query",
         "//mail-hero/web:node_modules/@ziyixi/ui-shell",
         "//mail-hero/web:node_modules/@ziyixi/ui-tokens",
+        "//mail-hero/web:node_modules/@ziyixi/ui-charts",
         "//mail-hero/web:node_modules/@ziyixi/ui-kit",
         "//mail-hero/web:node_modules/react",
         "//mail-hero/web:node_modules/react-dom",
@@ -326,6 +453,14 @@ js_library(
         ":src__pages__MessagePage",
         ":src__pages__SettingsPage",
         ":src__pages__SetupPage",
+        ":src__components__LetterBrief",
+        ":src__components__attemptCharts",
+        ":src__components__attemptWindow",
+        ":src__components__letters",
+        ":src__components__useNarrow",
+        ":src__pages__attemptDetail",
+        ":src__pages__inboxList",
+        ":src__pages__inboxReader",
     ],
 )
 
@@ -354,6 +489,14 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":app/App.test.tsx"],
     deps = [
+        ":src__components__LetterBrief",
+        ":src__components__attemptCharts",
+        ":src__components__attemptWindow",
+        ":src__components__letters",
+        ":src__components__useNarrow",
+        ":src__pages__attemptDetail",
+        ":src__pages__inboxList",
+        ":src__pages__inboxReader",
         ":src__api__client",
         ":src__api__queries",
         ":src__app__App",
@@ -371,6 +514,7 @@ proto_vitest_test(
         ":src__pages__SetupPage",
         "//mail-hero/web:node_modules/@tanstack/react-query",
         "//mail-hero/web:node_modules/@testing-library/react",
+        "//mail-hero/web:node_modules/@ziyixi/ui-shell",
         "//mail-hero/web:node_modules/react",
         "//mail-hero/web:node_modules/react-router",
         "//mail-hero/web:node_modules/vitest",
@@ -378,6 +522,41 @@ proto_vitest_test(
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
         "//proto/ts:rpc-status",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__components__attemptCharts_test",
+    config = "//mail-hero/web:test_config",
+    data = COMMON_TEST_DATA_2 + ["//mail-hero/web:node_modules/@ziyixi/ui-kit"],
+    project = "mail-hero/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":components/attemptCharts.test.ts"],
+    deps = [
+        ":src__api__client",
+        ":src__components__attemptCharts",
+        ":src__components__attemptWindow",
+        "//mail-hero/web:node_modules/vitest",
+        "//proto/mailhero/ui/v2:ts",
+        "//proto/ts:protobuf",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__components__letters_test",
+    config = "//mail-hero/web:test_config",
+    data = COMMON_TEST_DATA_2 + ["//mail-hero/web:node_modules/@ziyixi/ui-kit"],
+    project = "mail-hero/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":components/letters.test.ts"],
+    deps = [
+        ":src__api__client",
+        ":src__components__letters",
+        "//mail-hero/web:node_modules/vitest",
+        "//proto/mailhero/ui/v2:ts",
+        "//proto/ts:protobuf",
     ],
 )
 
@@ -407,6 +586,10 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":pages/DashboardPage.test.tsx"],
     deps = [
+        ":src__components__attemptCharts",
+        ":src__components__attemptWindow",
+        ":src__components__letters",
+        ":src__pages__attemptDetail",
         ":src__api__client",
         ":src__api__queries",
         ":src__components__UI",
@@ -512,6 +695,11 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":pages/InboxPage.test.tsx"],
     deps = [
+        ":src__components__LetterBrief",
+        ":src__components__letters",
+        ":src__components__useNarrow",
+        ":src__pages__inboxList",
+        ":src__pages__inboxReader",
         ":src__api__client",
         ":src__api__queries",
         ":src__components__UI",
@@ -539,6 +727,7 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":pages/MessagePage.test.tsx"],
     deps = [
+        ":src__components__LetterBrief",
         ":src__api__client",
         ":src__api__queries",
         ":src__components__UI",

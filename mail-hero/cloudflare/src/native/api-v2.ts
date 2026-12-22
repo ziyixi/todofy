@@ -16,6 +16,7 @@ import { AttemptBucketSchema, AttemptResult, DeliveryPayloadSchema } from '@ziyi
 import { Endpoint_AuthType, EndpointSchema } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
 import type { ErrorReason } from '@ziyixi/proto/mailhero/ui/v2/errors_pb';
 import {
+  AnnotateMessagesResponseSchema,
   CheckEndpointResponse_CheckResult,
   CheckEndpointResponseSchema,
   ListDeliveriesResponseSchema,
@@ -57,6 +58,7 @@ import {
   sendMessage,
   type MessageQuery,
 } from './api-messages.ts';
+import { messageNotes } from './api-notes.ts';
 import {
   changeDelivery,
   getAttempt,
@@ -93,6 +95,7 @@ import {
   toDelivery,
   toEndpoint,
   toMessage,
+  toNote,
   toOverview,
   toSettings,
   toSetupStatus,
@@ -650,6 +653,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, ApiCon
       messages: page.items.map(toMessage),
       nextPageToken: tokenOf(page.next, parameters),
     });
+  },
+
+  async annotateMessages(request, { env }) {
+    const ids = [...new Set(request.names)].map((name) => idOf(name, 'messages'));
+    if (ids.length === 0 || ids.length > MAX_PAGE) bad();
+    const { notes, tiersKnown, briefsKnown } = await messageNotes(env, ids);
+    return create(AnnotateMessagesResponseSchema, { notes: notes.map(toNote), tiersKnown, briefsKnown });
   },
 
   async getMessage(request, { env }) {

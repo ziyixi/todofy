@@ -10,9 +10,11 @@ import {
   ReceiveMode,
   type MessageSchema,
 } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
+import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
+import { AnnotateMessagesResponseSchema } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { timestamp } from '../api/client';
 import { installFakeServer, type FakeServer } from '../test/fakeServer';
-import { endpoint, ENDPOINT_ID, first, MESSAGE_ID, message, renderAt, settings } from '../test/fixtures';
+import { delivery, endpoint, ENDPOINT_ID, first, MESSAGE_ID, message, renderAt, settings } from '../test/fixtures';
 import MessagePage from './MessagePage';
 
 afterEach(() => {
@@ -153,4 +155,24 @@ it('shows needs-review warnings as plain text, and marks read, sends and deletes
   fireEvent.click(await screen.findByRole('button', { name: '永久删除内容' }));
   await waitFor(() => expect(fake.callsOf('clearMessageContent')).toHaveLength(1));
   expect(fake.callsOf('clearMessageContent')[0]).toMatchObject({ name: `messages/${MESSAGE_ID}`, etag: '5' });
+});
+
+it("links to the newest delivery, the one whose state it shows, and shows Todofy's sentence", async () => {
+  const fake = installFakeServer({
+    messages: [message()],
+    settings: settings(),
+    // Newest first, as the API lists them: the resend was delivered after the first event failed.
+    deliveries: [
+      delivery({ name: 'deliveries/resent' }),
+      delivery({ name: 'deliveries/original', state: Delivery_State.FAILED, effectiveState: Delivery_State.FAILED }),
+    ],
+    notes: create(AnnotateMessagesResponseSchema, {
+      notes: [{ message: `messages/${MESSAGE_ID}`, brief: '合成的一句话。' }],
+      briefsKnown: true,
+    }),
+  });
+  renderAt(<MessagePage />, `/messages/${MESSAGE_ID}`, '/messages/:id');
+  expect((await screen.findByRole('link', { name: /查看投递详情/ })).getAttribute('href')).toBe('/deliveries/resent');
+  expect(await screen.findByText('合成的一句话。')).toBeTruthy();
+  expect(fake.firstCallOf('annotateMessages')).toMatchObject({ names: [`messages/${MESSAGE_ID}`] });
 });

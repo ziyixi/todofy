@@ -23,6 +23,7 @@ copied_source_files(
         "native/api-endpoints.ts",
         "native/api-filter.ts",
         "native/api-messages.ts",
+        "native/api-notes.ts",
         "native/api-settings.ts",
         "native/api-v2-mapping.ts",
         "native/api-v2.ts",
@@ -80,6 +81,7 @@ ts_source_library(
     deps = [
         "//packages/backup-copy:lib",
         "//packages/ui-shell:lib",
+        "//proto/mailsort/tiers/v1:ts",
     ],
 )
 
@@ -367,6 +369,18 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "native_api-notes",
+    srcs = [":native/api-notes.ts"],
+    deps = [
+        ":native_api-common",
+        ":native_types",
+        "//proto/mailsort/tiers/v1:ts",
+        "//proto/todofy/mail/v1:ts",
+        "//proto/ts:http-client",
+    ],
+)
+
+ts_source_library(
     name = "native_api-messages",
     srcs = [":native/api-messages.ts"],
     deps = [
@@ -402,6 +416,7 @@ ts_source_library(
     deps = [
         ":native_api-common",
         ":native_api-messages",
+        ":native_api-notes",
         "//proto/mailhero/ui/v2:ts",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
@@ -418,6 +433,7 @@ ts_source_library(
         ":native_api-endpoints",
         ":native_api-filter",
         ":native_api-messages",
+        ":native_api-notes",
         ":native_api-settings",
         ":native_api-v2-mapping",
         ":native_dependencies",
@@ -596,6 +612,7 @@ js_library(
         ":native_api-endpoints",
         ":native_api-filter",
         ":native_api-messages",
+        ":native_api-notes",
         ":native_api-settings",
         ":native_api-v2",
         ":native_api-v2-mapping",

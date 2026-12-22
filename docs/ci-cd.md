@@ -1079,7 +1079,7 @@ standard one, which `catalog.py` writes from the app's files
 <!-- BEGIN service-catalog release-table -->
 | Release unit | Deploy job | Waits for | Release action |
 | --- | --- | --- | --- |
-| `mail-hero` | `mail-hero-deploy`, generated | `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
+| `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
 | `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
 | `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |

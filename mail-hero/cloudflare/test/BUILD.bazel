@@ -134,6 +134,32 @@ js_test(
 )
 
 js_test(
+    name = "api-notes_test",
+    chdir = "mail-hero/cloudflare",
+    data = [
+        ":api-notes.test.mjs",
+        ":native-env.mjs",
+        ":owner-api.mjs",
+        "//mail-hero/cloudflare:backup_copy_link",
+        "//mail-hero/cloudflare:ops_kit_link",
+        "//mail-hero/cloudflare:ui_shell_link",
+        "//mail-hero/cloudflare:edge_auth_link",
+        "//mail-hero/cloudflare:migrations",
+        "//mail-hero/cloudflare:package_json",
+        "//mail-hero/cloudflare:proto_link",
+        "//mail-hero/cloudflare/src:module_group_12",
+        "//mail-hero/cloudflare/src:module_group_13",
+        "//mail-hero/cloudflare/src:native_alerts",
+        "//mail-hero/cloudflare/src:native_api",
+        "//mail-hero/cloudflare/src:native_security",
+        "//packages/edge-auth:lib",
+    ],
+    entry_point = ":api-notes.test.mjs",
+    node_options = ["--test"],
+    tags = ["unit"],
+)
+
+js_test(
     name = "backup-artifacts_test",
     chdir = "mail-hero/cloudflare",
     data = [
