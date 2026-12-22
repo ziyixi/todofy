@@ -331,7 +331,6 @@ export class FakeServer {
         });
         const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
         this.calls.push({ method: init.method ?? 'GET', path: url, headers, body });
-        if (url === '/api/csrf') return Response.json({ token: 'synthetic-token' });
         const request = () =>
           new Request(`https://watch.example.com${url}`, {
             method: init.method ?? 'GET',

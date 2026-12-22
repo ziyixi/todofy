@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import { seedMail } from './planning-stub';
-import { createResource, csrfToken, type SeededResource } from './seed';
+import { createResource, type SeededResource } from './seed';
 
 /**
  * The surface scenes' synthetic data, as the Mac app's stand-in API answers it (tasks/mac/scripts/preview.py), so both
@@ -10,7 +10,7 @@ const ORIGIN = 'http://127.0.0.1:8798';
 
 async function complete(request: APIRequestContext, task: SeededResource) {
   const response = await request.post(`/api/tasks/v1/tasks/${task.id}:complete`, {
-    headers: { 'x-csrf-token': await csrfToken(request), origin: ORIGIN },
+    headers: { 'x-csrf-token': '1', origin: ORIGIN },
     data: { request_id: crypto.randomUUID(), etag: task.etag },
   });
   expect(response.ok()).toBe(true);

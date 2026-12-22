@@ -44,7 +44,6 @@ export interface Env extends Neighbours {
   // secrets from the deploy (GitHub's production environment)
   readonly ACCESS_OWNER?: string;
   readonly ACCESS_OWNER_ALIASES?: string;
-  /** 64 hex characters: HMAC key of the mailsort_csrf tokens. */
 
   // secrets the owner puts with `wrangler secret put` from their own machine (deploy/mint-token.mjs); never in GitHub,
   // never sent or removed by a deploy (--secrets-file keeps the secrets it does not name).

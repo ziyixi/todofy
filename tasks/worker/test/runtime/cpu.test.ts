@@ -277,8 +277,6 @@ test(
           ),
           await meter.measure('100 current change records', () => read('/api/tasks/v1/changes?page_size=100'), 7),
         ];
-        const csrf = await harness.fetch('/api/tasks/csrf');
-        const { token } = await csrf.json<{ token: string }>();
         let reorderBatch = 0;
         measurements.push(
           await meter.measure(
@@ -295,8 +293,7 @@ test(
                 headers: {
                   'content-type': 'application/json',
                   origin: 'https://tasks.example.test',
-                  'x-csrf-token': token,
-                  cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
+                  'x-csrf-token': '1',
                 },
                 body: JSON.stringify({
                   positions,
@@ -318,8 +315,7 @@ test(
                 headers: {
                   'content-type': 'application/json',
                   origin: 'https://tasks.example.test',
-                  'x-csrf-token': token,
-                  cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
+                  'x-csrf-token': '1',
                 },
                 body: JSON.stringify({
                   etag: '1',
@@ -493,8 +489,6 @@ test(
             "UPDATE task_dependencies SET deleted_at=1 WHERE task_id='waiter-000' AND prerequisite_id='prerequisite-004'",
           )
           .run();
-        const csrf = await harness.fetch('/api/tasks/csrf');
-        const { token } = await csrf.json<{ token: string }>();
         let etag = '1';
         let writes = 0;
         measurements.push(
@@ -509,8 +503,7 @@ test(
                   headers: {
                     'content-type': 'application/json',
                     origin: 'https://tasks.example.test',
-                    'x-csrf-token': token,
-                    cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
+                    'x-csrf-token': '1',
                   },
                   body: JSON.stringify({
                     name: 'tasks/prerequisite-039',
@@ -646,7 +639,7 @@ test(
           inspectorPort: 0,
           mail: todofy.handle,
         });
-        // The owner's CSRF token, fetched before the meter connects.
+        // The owner's first request, before the meter connects.
         expect((await harness.mutate('GET', '/api/tasks/v1/mailCategories')).status).toBe(200);
         const rows = Array.from({ length: 100 }, (_, index) => ({
           id: `service-${String(index).padStart(3, '0')}`,

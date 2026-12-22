@@ -36,7 +36,7 @@ Invocation logs remain off. Spans go to our own trace store alone, which drops e
 
 | Caller | Route | Credential |
 | --- | --- | --- |
-| Owner browser | UI, `/api/v1/*`, `/api/csrf` | Access owner JWT; Origin and CSRF before reading a mutation body |
+| Owner browser | UI, `/api/v1/*` | Access owner JWT; Origin and CSRF before reading a mutation body |
 | Extension | `POST /api/machine/v1/batches` | Ingest bearer token, write only |
 | Feed reader | `GET /api/machine/v1/changes`, `GET /api/machine/v1/blobs/<path>` | Export bearer token, read only; served only while `EXPORT_ROUTES` is `on` |
 | Dropbox browser callback | `GET /api/dropbox/callback` | Access owner plus the initiating connection's one-time state |

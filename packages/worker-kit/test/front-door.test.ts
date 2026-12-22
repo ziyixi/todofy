@@ -152,14 +152,6 @@ describe('createFrontDoor', () => {
     expect(forwarded).toEqual([]);
   });
 
-  it('answers the CSRF compatibility token to the owner, GET only', async () => {
-    const handle = frontDoor();
-    const token = await handle(new Request('https://app.example.com/api/csrf'), env());
-    expect(await token.json()).toEqual({ token: '1' });
-    const post = await handle(new Request('https://app.example.com/api/csrf', { method: 'POST' }), env());
-    expect([post.status, post.headers.get('allow')]).toEqual([405, 'GET']);
-  });
-
   it('forwards the API with the request ID and without the dropped headers', async () => {
     const handle = frontDoor();
     const response = await handle(

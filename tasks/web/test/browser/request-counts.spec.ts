@@ -119,8 +119,6 @@ test('a dialog save writes once and reads the list and catalog once without a to
   const stage = kitSelect(dialog, 'Planning stage');
   await expect(stage).toBeVisible();
   await settled(page);
-  // Mutations send the fixed custom header directly, with no token request at load or save.
-  expect(sent.filter((line) => line === 'GET /api/tasks/csrf')).toHaveLength(0);
   sent.length = 0;
   await choose(page, stage, 'Week');
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();

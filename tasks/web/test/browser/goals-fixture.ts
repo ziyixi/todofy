@@ -1,5 +1,4 @@
 import type { APIRequestContext, APIResponse } from '@playwright/test';
-import { csrfToken } from './seed';
 
 interface Resource {
   id: string;
@@ -22,8 +21,7 @@ export async function seedGoalsPage(request: APIRequestContext, origin = 'http:/
       );
     return response.json() as Promise<Resource>;
   }
-  const token = await csrfToken(request, origin);
-  const headers = { 'x-csrf-token': token, origin };
+  const headers = { 'x-csrf-token': '1', origin };
   const create = async (kind: string, data: Record<string, unknown>) =>
     checked(await request.post(`${origin}/api/tasks/v1/${kind}?request_id=${crypto.randomUUID()}`, { headers, data }));
   const catalog = (await (await read('goalCatalog')).json()) as GoalCatalog;

@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { choose, expectTime, fillTime, kitSelect, pick, selectValue, timeField } from './kit';
-import { seedTask, jsonBody, csrfToken } from './seed';
+import { seedTask, jsonBody } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
 
@@ -423,9 +423,8 @@ test('a named dependency blocks a task until its real prerequisite is completed'
   await expect(dependencies.getByRole('button', { name: prerequisite.title, exact: true })).toBeVisible();
   await page.reload();
   await expect(dependencies.getByText('Blocked', { exact: true })).toBeVisible();
-  const token = await csrfToken(request);
   const response = await request.post(`/api/tasks/v1/tasks/${prerequisite.id}:complete`, {
-    headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
+    headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
     data: { etag: prerequisite.etag, request_id: crypto.randomUUID() },
   });
   expect(response.status(), await response.text()).toBe(200);

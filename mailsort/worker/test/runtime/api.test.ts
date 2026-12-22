@@ -52,16 +52,12 @@ describe('the HTTP surface', () => {
       body: '{}',
     });
     expect(plain.status).toBe(403);
-    const csrf = await h.fetch('/api/csrf');
-    const { token } = await csrf.json<{ token: string }>();
-    const cookie = (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
     const foreign = await h.fetch('/api/v2/labels', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         origin: 'https://evil.example.net',
-        'x-csrf-token': token,
-        cookie,
+        'x-csrf-token': '1',
       },
       body: '{}',
     });

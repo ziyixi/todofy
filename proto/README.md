@@ -408,10 +408,10 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   with the same `request_id`: the app wraps exactly those calls. Anything else unexpected is a bug,
   `INTERNAL` (the transcoder's default), which a client never repeats by itself.
 - Paths under `/api/v1/` (`/api/v1/{name=watches/*}:pause`; `/api/v2/` for a v2 package): `/api` stays the prefix
-  that separates an app's API from its static UI on the one host, and the version is in the path. An app's other HTTP surface (the
-  CSRF token at `GET /api/csrf`, `/health`) is transport and stays outside the service. An app whose host
+  that separates an app's API from its static UI on the one host, and the version is in the path. An app's other HTTP surface
+  (`/health`, an OAuth callback) is transport and stays outside the service. An app whose host
   root belongs to something else keeps everything of its own under one reserved segment instead: the links app's
-  host answers every `/<key>`, so its UI and API live under `/_/` (`/_/api/v1/...`, `/_/api/csrf`), with a
+  host answers every `/<key>`, so its UI and API live under `/_/` (`/_/api/v1/...`), with a
   file-wide `core::0122::camel-case-uris` exception for that `_`.
 - Resource-oriented design (AIP-121/122/123): `google.api.resource` with a pattern on every resource,
   `resource_reference` on every field that names one, singletons for per-owner state (`settings`); standard

@@ -28,8 +28,7 @@ answers their `DependencyTimeout` as UNAVAILABLE.
 - the owner's login through the app's `authenticate` (edge-auth's owner-app preset): a page load that Access let
   through but the check refused gets edge-auth's re-login answer (SPEC.md §5.6); other refusals are the app's
   UNAUTHORIZED, UNAVAILABLE or ACCESS_NOT_CONFIGURED Status;
-- `GET /api/csrf` (static compatibility token `1`; `ownerService` has none, since its apps' pages never asked for one),
-  then the API's mixin resources outside its prefix (`api.mixins`,
+- the API's mixin resources outside its prefix (`api.mixins`,
   e.g. common.backup.v1's `/api/v1/backupStatus` and its `:restoreBackup` for an API on `/api/v2/`) checked and
   forwarded as the API below, then the app's owner routes (`owner`: a retired API version, an OAuth callback);
 - the API prefix: CSRF and the body limit before the body is read, then the object with the request ID header and

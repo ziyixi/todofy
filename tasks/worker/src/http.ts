@@ -43,14 +43,11 @@ interface OwnerRoute {
   build: string;
   ctx: ExecutionContext | undefined;
 }
-/** An authenticated owner request: the CSRF token, Mail's proxy, the API, then the static assets. */
+/** An authenticated owner request: Mail's proxy, the API, then the static assets. */
 async function ownerRoute(request: Request, context: ApiContext, route: OwnerRoute): Promise<Response> {
   const { env } = context;
   const { requestId, build } = route;
   const path = new URL(request.url).pathname;
-  if (path === '/api/tasks/csrf' && request.method === 'GET') {
-    return secure(Response.json({ token: '1' }), build);
-  }
   if (path.startsWith('/api/mail/')) {
     if (request.method !== 'GET' && request.method !== 'HEAD') await checkCsrf(request, env, context.bypassed);
     return secure(await mailRequest(request, env, requestId), build);

@@ -8,8 +8,8 @@
  *
  * The owner's half, /_/ (the path-scoped Access application covers /_/* and the exact /_; the Worker verifies the
  * Access JWT itself on every request):
- * - /_/api/v1/*: LinksUiService (proto/links/ui/v1) through the shared transcoder, with Origin and the CSRF token
- *   checked for every method but GET before the body is read; GET /_/api/csrf issues the token (transport);
+ * - /_/api/v1/*: LinksUiService (proto/links/ui/v1) through the shared transcoder, with Origin and the CSRF
+ *   header checked for every method but GET before the body is read;
  * - /_/k/<key>[+][/<rest>]: the continuation a short link sends the owner to: the live link's answer, else the
  *   launcher (which offers to create the key);
  * - /_/: the launcher's page. Its files under /_/assets/ never reach the Worker (wrangler.toml run_worker_first);
@@ -117,10 +117,6 @@ async function shortLink(request: Request, env: Env, url: URL): Promise<Response
 
 // ---- the owner's half ---------------------------------------------------------------------------------------------------
 
-function csrfResponse(): Response {
-  return Response.json({ token: '1' }, { headers: { 'cache-control': 'no-store' } });
-}
-
 /** The launcher's page (web/dist/_/index.html, which the assets binding serves at /_/). */
 async function launcher(ctx: Context, head: boolean): Promise<Response> {
   const page = await withShellApps(
@@ -168,10 +164,6 @@ async function owned(base: { request: Request; env: Env; url: URL; requestId: st
       const result = await api.handle(request, ctx, ctx.requestId);
       if (result === null) return fail(linksError('NOT_FOUND'));
       return { response: result.response, reason: result.error?.reason };
-    }
-    if (url.pathname === '/_/api/csrf') {
-      if (request.method !== 'GET') return fail(methodNotAllowed('GET'));
-      return { response: csrfResponse() };
     }
     if (request.method !== 'GET' && !head) return fail(methodNotAllowed('GET, HEAD'));
     if (url.pathname === '/_/') return { response: await launcher(ctx, head) };

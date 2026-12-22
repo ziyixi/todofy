@@ -69,7 +69,7 @@ const UPLOAD = 'POST batches (50 items, 10 texts of 64 KiB)';
 const ALARM = `alarm pass: a purge of ${String(PURGE_BATCH)} rows, ${String(DEMOTE_BATCH)} pages out of the text index`;
 const ARCHIVE = `archive pass: a scan of ${String(ARCHIVE_SCAN_ROWS)} changes a table, or a pass of days and texts to Dropbox`;
 const RETENTION = `retention step: ${String(RETENTION_BATCH)} texts out of R2 and their index rows to title and URL`;
-const COLD_LABEL = "GET /api/csrf as the fetch handler's very first request";
+const COLD_LABEL = "an unknown /api path as the fetch handler's very first request";
 const ISSUER = SYNTHETIC_BINDINGS['ACCESS_ISSUER'] ?? '';
 const AUDIENCE = SYNTHETIC_BINDINGS['ACCESS_AUDIENCE'] ?? '';
 const DAY0 = Date.parse('2026-10-09T00:00:00Z');
@@ -195,22 +195,21 @@ async function heaviestUpload(run: number): Promise<Uint8Array> {
 
 async function session({ h, meter: worker, object, dropbox }: RecallIsolate, index: number): Promise<Measurement[]> {
   const headers = { 'cf-access-jwt-assertion': token };
-  let csrf = new Response();
   const cold = await worker.measure(
     COLD_LABEL,
     async () => {
-      csrf = await h.fetch('/api/csrf', { headers });
+      const response = await h.fetch('/api/unknown', { headers });
+      await response.arrayBuffer();
+      if (response.status !== 404) throw new Error(`/api/unknown: ${String(response.status)}`);
     },
     1,
   );
-  const csrfToken = (await csrf.json<{ token: string }>()).token;
   if (index !== COLD_ISOLATES - 1) return [cold];
   const mutationHeaders = {
     ...headers,
     'content-type': 'application/json',
     origin: `https://${PUBLIC_HOST}`,
-    'x-csrf-token': csrfToken,
-    cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
+    'x-csrf-token': '1',
   };
   await seed(h);
 

@@ -61,10 +61,9 @@ describe('the HTTP surface', () => {
     });
     expect(plain.status).toBe(403);
     expect(reasonOf(await plain.json())).toBe('CSRF_FAILED');
-    const token = await (await h.fetch('/api/csrf')).json<{ token: string }>();
     const foreign = await h.fetch('/api/v1/watches', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', origin: 'https://evil.example.com', 'x-csrf-token': token.token },
+      headers: { 'content-type': 'application/json', origin: 'https://evil.example.com', 'x-csrf-token': '1' },
       body: '{}',
     });
     expect(foreign.status).toBe(403);
@@ -97,7 +96,7 @@ describe('the HTTP surface', () => {
   it('needs Access without the dev bypass', async () => {
     const strict = await startHarness({ bindings: { DEV_AUTH_BYPASS: 'false' } });
     try {
-      for (const path of ['/', '/api/v1/watches', '/api/csrf']) {
+      for (const path of ['/', '/api/v1/watches', '/api/unknown']) {
         const response = await strict.fetch(path);
         expect(response.status, path).toBe(401);
         expect(reasonOf(await response.json())).toBe('UNAUTHORIZED');

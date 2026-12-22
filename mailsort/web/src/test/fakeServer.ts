@@ -568,7 +568,6 @@ export class FakeServer {
       const headers = Object.fromEntries(new Headers(init.headers).entries());
       const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
       this.calls.push({ method: init.method ?? 'GET', path: input, headers, body });
-      if (input === '/api/csrf') return Response.json({ token: '1' });
       if (
         (init.method ?? 'GET') !== 'GET' &&
         (headers['x-csrf-token'] !== '1' || headers['content-type']?.split(';', 1)[0] !== 'application/json')

@@ -110,7 +110,7 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
     await meter.measure('GET systemOverview', () => get(h, PATHS.systemOverview), RUNS),
   ];
   // A guard override forcing a shed (CSRF and Origin checked, one RPC; the stubs answer setGuard; a clear would take a
-  // passkey proof each time). The harness fetched the CSRF token once, before the first run.
+  // passkey proof each time).
   requests.push(
     await meter.measure(
       GUARD_LABEL,
