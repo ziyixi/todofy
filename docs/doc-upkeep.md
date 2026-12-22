@@ -91,8 +91,9 @@ checks with pull request activity, never a sleep loop.
    check it).
 7. **Private first.** If the private repository changed, push the branch there and open a pull request
    (private pull requests have no CI of their own), pin its head in the public pull request (step 8), and merge it
-   with `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge squash`, which merges only when
-   the pin's CI allows it; then pin the commit it prints. When the private `main` holds a commit that another open
+   with `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge`, which merges only when the
+   pin's CI allows it; then re-run the public pull request's failed jobs, its pin stays
+   ([public half first](ci-cd.md#public-half-first)). When the private `main` holds a commit that another open
    public pull request pins (its pin is ahead of the parent's), the run's pin carries that commit too: it still merges
    its private pull request when ready, but merges the public one only after that other pull request has merged, then
    takes `origin/main` in (the `private` conflict keeps the run's pin, which descends from the other one) and waits
