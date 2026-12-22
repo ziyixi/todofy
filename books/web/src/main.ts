@@ -7,10 +7,12 @@ import './styles/shelf.css';
 import './styles/reader.css';
 import './styles/text.css';
 import { startOffline } from '@ziyixi/offline-shell';
+import { askPicturesAgain } from './again.ts';
 import { App } from './app.ts';
 
 const root = document.getElementById('app');
 if (root !== null) {
+  askPicturesAgain(document);
   const app = new App(root);
   void app.start();
   const shell = startOffline({ onUpdate: () => app.renew(() => shell.apply()) });

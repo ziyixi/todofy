@@ -4,6 +4,7 @@ The model reads every word but is often wrong about where a formula stands: it g
 pieces of a page follow each other as its rows do, though, and a piece of so many letters takes so much ink. So the rows
 are dealt out to all pieces in their order, for the least difference between what was read and what is printed."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -11,13 +12,17 @@ from enum import Enum
 # So many letters more than it can have, and a piece is given no more rows.
 _TOO_MUCH = 60
 # A piece of the page is torn where hardly any paper is between its rows; that weighs as much as so many letters.
-_TORN = 12.0
-# Where the model saw a piece weighs as much as so many letters.
-_SEEN = 6.0
-# So do a formula at the margin and a paragraph away from it.
+_TORN = 10.0
+# So does a piece that begins to the side of another one.
+_ABREAST = 2.0
+# Where the model saw a piece only helps where the letters leave two places.
+_SEEN = 2.0
+# A picture without rows: how much it should have is not known.
+_LOST = 6.0
+# A formula with a line at the margin, and a paragraph with one away from it.
 _ASIDE = 6.0
 # Is more than this share of a page's letters left over, its pieces do not stand under each other.
-_ASTRAY = 0.35
+_ASTRAY = 0.5
 
 
 class Stand(Enum):
@@ -30,12 +35,14 @@ class Stand(Enum):
 
 @dataclass(slots=True, frozen=True)
 class Row:
-    """Rows of a page with ink in each: how many dark pixels they hold, and where they begin."""
+    """A line of a page: how many dark pixels it holds, how it begins, and from where to where it goes."""
 
     top: int
     low: int
     dark: float
     stand: Stand = Stand.ANYWHERE
+    left: int = 0
+    right: int = 0
 
 
 @dataclass(slots=True, frozen=True)
@@ -49,7 +56,9 @@ class Piece:
 
 
 def _gap(rows: Sequence[Row], at: int) -> float:
-    return rows[at].top - rows[at - 1].low
+    """How much paper is between a line and the one before it; more than enough where they stand side by side."""
+    above, row = rows[at - 1], rows[at]
+    return math.inf if row.left > above.right else row.top - above.low
 
 
 def _aside(row: Row, piece: Piece) -> bool:
@@ -59,9 +68,10 @@ def _aside(row: Row, piece: Piece) -> bool:
 
 def _torn(rows: Sequence[Row]) -> list[float]:
     """What it costs to begin a new piece at each row: much where the row above is near."""
-    gaps = sorted(_gap(rows, at) for at in range(1, len(rows)))
-    usual = max(gaps[len(gaps) * 2 // 3], 3) if gaps else 3
-    return [0.0, *(_TORN * max(0.0, 1 - _gap(rows, at) / usual) for at in range(1, len(rows))), 0.0]
+    gaps = [_gap(rows, at) for at in range(1, len(rows))]
+    near = sorted(gap for gap in gaps if gap < math.inf)
+    usual = max(near[len(near) * 2 // 3], 3) if near else 3
+    return [0.0, *(_ABREAST if gap == math.inf else _TORN * max(0.0, 1 - gap / usual) for gap in gaps), 0.0]
 
 
 def _share(row: Row, seen: tuple[int, int]) -> float:
@@ -83,13 +93,14 @@ def deal(rows: Sequence[Row], pieces: Sequence[Piece], letter: float) -> list[tu
         inside = [_share(row, piece.seen) if piece.seen else 0.0 for row in rows]
         whole = sum(share * amount for share, amount in zip(inside, ink, strict=True))
         # A piece without rows shares those of its neighbour, as the word before a formula does, or is not there.
-        none = _SEEN if piece.picture else piece.letters + _ASIDE * (piece.stand is Stand.INSIDE)
+        none = _LOST if piece.picture else piece.letters + _ASIDE * (piece.stand is Stand.INSIDE)
         then = [cost + none for cost in best]
         step: list[tuple[int, int] | None] = [None] * len(then)
         for first in range(len(rows)):
-            has = seen = 0.0
-            start = best[first] + torn[first] + _ASIDE * _aside(rows[first], piece)
+            has = seen = aside = 0.0
+            start = best[first] + torn[first]
             for after in range(first + 1, len(rows) + 1):
+                aside = max(aside, _ASIDE * _aside(rows[after - 1], piece))
                 has += ink[after - 1]
                 seen += inside[after - 1] * ink[after - 1]
                 if not piece.picture and has > 2 * piece.letters + _TOO_MUCH:
@@ -97,7 +108,7 @@ def deal(rows: Sequence[Row], pieces: Sequence[Piece], letter: float) -> list[tu
                 off = 0.5 * (has - seen) if piece.picture else abs(has - piece.letters) / (1 + piece.letters / 100)
                 if piece.seen:
                     off += _SEEN * (1 - seen / whole if whole else 1)
-                cost = start + off + torn[after]
+                cost = start + aside + off + torn[after]
                 if cost < then[after]:
                     then[after], step[after] = cost, (first, after)
         # A row nobody has: dust, or a rule between two parts.

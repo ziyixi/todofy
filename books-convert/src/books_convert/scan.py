@@ -8,7 +8,7 @@ import math
 import re
 import statistics
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 
@@ -112,10 +112,16 @@ def _size(said: pb.PageBlock) -> int:
     return round(count * _HEAVY) if said.kind == Kind.FORMULA else count
 
 
-def _alike(one: Box, other: Box) -> float:
-    """How much of the height of two boxes is the same."""
-    both = min(one[3], other[3]) - max(one[1], other[1])
-    return max(0.0, both) / max(max(one[3], other[3]) - min(one[1], other[1]), 0.01)
+def _taken(cut: Box, own: Box | None, dealt: Sequence[Box | None]) -> bool:
+    """Whether another piece stands in a part of the page than the one it was cut for, whose rows are its `own`."""
+
+    def held(other: Box | None) -> float:
+        """How much of the height of the part another box takes in its columns."""
+        if other is None or min(cut[2], other[2]) <= max(cut[0], other[0]):
+            return 0
+        return max(0.0, min(cut[3], other[3]) - max(cut[1], other[1])) / max(cut[3] - cut[1], 0.01)
+
+    return max((held(other) for other in dealt if other is not own), default=0) > max(0.4, held(own))
 
 
 @dataclass(slots=True)
@@ -187,7 +193,7 @@ class _Pages:
         out: list[Box | None] = []
         for n, spot in enumerate(dealt):
             beside = n > 0 and dealt[n - 1] is None and said.blocks[n - 1].kind == Kind.TEXT
-            out.append(spot and ink.between(rows[spot[0]], rows[spot[1] - 1], beside=beside))
+            out.append(spot and ink.between(rows[slice(*spot)], beside=beside))
         return out
 
     def _cuts(self, number: int, said: pb.PageReading) -> list[Box | None]:
@@ -198,21 +204,19 @@ class _Pages:
         ink, dealt = self.ink(number), self._dealt(number, said, areas)
         out: list[Box | None] = []
         for n, (piece, area) in enumerate(zip(said.blocks, areas, strict=True)):
-            cut, least = None, 0.3
+            cut = None
             own = dealt[n] if dealt else None
             if piece.kind == Kind.FORMULA and area is not None:
                 cut, letters = ink.formula(area)
-                size, least = len("".join(strip(piece.text).split())), 0.6
+                size = len("".join(strip(piece.text).split()))
                 # Where so much more or less is printed than the formula says, the model gave the wrong place.
                 if not 0.2 * size <= letters <= 2 * size + 15:
                     cut = None
             elif piece.kind in _CUT and area is not None:
                 cut = ink.figure(area)
-            if own is not None and piece.kind in _CUT and (cut is None or _alike(cut, own) < least):
-                cut = own
-            elif piece.kind == Kind.FORMULA and own is None and dealt and cut:
-                # Its words are shown where another piece stands in its place.
-                cut = None if any(_alike(cut, other) >= least for other in dealt if other) else cut
+            if piece.kind in _CUT and dealt and (cut is None or _taken(cut, own, dealt)):
+                # A formula without rows is shown by its words; a picture has none, and must not vanish.
+                cut = own if own or piece.kind == Kind.FORMULA else cut
             out.append(cut)
         return out
 

@@ -23,7 +23,7 @@ read.
 | `worker/ai/` | The prompt that reads a scanned page ([AI kit](../packages/ai-kit/README.md)) |
 | `worker/test/` | Node tests of the rules, and `runtime/`: the built Worker and its object in workerd |
 | `faults/` | The running Worker while the converter, Storage, Home, Access, the Model Router, R2 or the machine fails ([service kit](../docs/service-kit.md)) |
-| `web/src/` | The page: `app.ts`, `reading.ts` (what this device read, kept until it is sent), `kept.ts` and `network.ts` (reading [without a network](docs/design.md#without-a-network)), `search.ts`, `settings.ts`, `upload.ts`; `shelf/`, `reader/` and `charts/` have a file a part |
+| `web/src/` | The page: `app.ts`, `reading.ts` (what this device read, kept until it is sent), `kept.ts` and `network.ts` (reading [without a network](docs/design.md#without-a-network)), `again.ts` (a file that did not come is asked for again), `search.ts`, `settings.ts`, `upload.ts`; `shelf/`, `reader/` and `charts/` have a file a part |
 | `assistant/` | What the owner's assistant may read of it, and how to use it well ([tools/assistant](../tools/assistant/README.md)) |
 | `deploy/` | The deploy variables' guard and the bundle size check |
 

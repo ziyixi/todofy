@@ -77,6 +77,16 @@ describe('a kept book', () => {
     expect(books.bytes).toBe(caches.bytes);
   });
 
+  it('is whole although the service failed to give one of its files at first', async () => {
+    const name = `GET ${file(LAKE, 2, 'f/p9-1.webp')}`;
+    const files = book(LAKE, 2);
+    let tries = 0;
+    serve({ ...files, [name]: () => (++tries < 2 ? new Response('', { status: 503 }) : new Response('a picture')) });
+    expect(await books.keep(of(LAKE, 2))).toBe(true);
+    expect(tries).toBe(2);
+    expect(paths(`books-text-${LAKE}-2`)).toEqual(whole.map((path) => file(LAKE, 2, path)));
+  });
+
   it('gives way to a newer revision only when that one is here', async () => {
     serve(book(LAKE, 2));
     await books.keep(of(LAKE, 2));

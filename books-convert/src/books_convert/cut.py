@@ -1,6 +1,8 @@
 """Where a figure or a formula stands on a scanned page: the model says about where, and the ink there says the rest."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 import pymupdf
 from PIL import Image
@@ -20,6 +22,10 @@ _WORDS = 12
 _INDENT = 15
 # About as wide is a letter of the body type.
 _LETTER = 5.0
+# What stands this far to the side of something else is a piece of its own: no two words of a line are so far apart.
+_BESIDE = 25
+# Lines that touch are parted where, so many pixels up and down, no row has less ink, and it has much less than usual.
+_LOW, _THIN = 5, 0.4
 
 
 @dataclass(slots=True, frozen=True)
@@ -94,16 +100,30 @@ class Ink:
             (lines[-1].low + 2) / self._zoom,
         )
 
+    def _parted(self, left: int, top: int, right: int, low: int) -> list[tuple[int, int]]:
+        """The lines of an area with ink in all its rows: the tail of a letter often touches the line under it."""
+        ink = self._dark.crop((left, top, right, low)).resize((1, low - top), Image.Resampling.BOX).tobytes()
+        thin, ends = _THIN * sum(ink) / len(ink), [0]
+        for at in range(_LOW, len(ink) - _LOW):
+            if ink[at] < thin and ink[at] == min(ink[at - _LOW : at + _LOW + 1]) and at - ends[-1] > _LOW:
+                ends.append(at)
+        return [(top + a, top + b) for a, b in pairwise([*ends, len(ink)])]
+
     def rows(self) -> list[Row]:
-        """All rows of the page with ink in them."""
-        found = []
-        for top, low in self._runs((0, 0, self._dark.width, self._dark.height), 1, down=True):
-            whole = (0, top, self._dark.width, low)
-            runs = self._runs(whole, _WORDS, down=False) or [(0, 0)]
-            found.append((top, low, self._dark.crop(whole).histogram()[255], runs))
-        wide = sorted(runs[0][0] for _, _, _, runs in found if runs[-1][1] - runs[0][0] > self._dark.width / 2)
+        """All lines of the page from top to bottom, those that stand side by side from left to right."""
+        found, across = [], self._dark.width
+        for top, low in self._runs((0, 0, across, self._dark.height), 1, down=True):
+            for left, right in self._runs((0, top, across, low), _BESIDE, down=False):
+                for run in self._runs((left, top, right, low), 1, down=True):
+                    found += [(a, b, left, right) for a, b in self._parted(left, run[0], right, run[1])]
+        wide = sorted(left for _, _, left, right in found if right - left > across / 2)
         self._margin = wide[len(wide) // 4] if wide else 0
-        return [Row(top, low, dark, self._stand(runs)) for top, low, dark, runs in found]
+        return [self._row(*line) for line in found]
+
+    def _row(self, top: int, low: int, left: int, right: int) -> Row:
+        area = (left, top, right, low)
+        runs = self._runs(area, _WORDS, down=False) or [(left, right)]
+        return Row(top, low, self._dark.crop(area).histogram()[255], self._stand(runs), runs[0][0], runs[-1][1])
 
     def _stand(self, runs: list[tuple[int, int]]) -> Stand:
         """Where a row begins, by the runs of ink in it."""
@@ -112,13 +132,15 @@ class Ink:
             return Stand.INSIDE
         return Stand.ANYWHERE if inside and len(runs) - len(inside) == 1 else Stand.MARGIN
 
-    def between(self, first: Row, last: Row, *, beside: bool) -> Box:
-        """All that is printed from one row to another; `beside` a word that stands at the margin before it."""
-        runs = self._runs((0, first.top, self._dark.width, last.low), _WORDS, down=False)
+    def between(self, rows: Sequence[Row], *, beside: bool) -> Box:
+        """All that is printed in some rows; `beside` a word that stands at the margin before it."""
+        top, low = rows[0].top, max(row.low for row in rows)
+        area = (min(row.left for row in rows), top, max(row.right for row in rows), low)
+        runs = self._runs(area, _WORDS, down=False)
         while beside and len(runs) > 1 and runs[0][0] <= self._margin + 2 * _INDENT:
             del runs[0]
         ends = (runs[0][0], runs[-1][1]) if runs else (0, self._dark.width)
-        return self._around([_Line(first.top, last.low, *ends)])
+        return self._around([_Line(top, low, *ends)])
 
     def seen(self, box: Box) -> tuple[int, int]:
         """The rows of a box."""
