@@ -315,15 +315,15 @@ export const VIEW_BODY_PER_SOURCE: Readonly<Record<keyof typeof VIEW_BODY_BUDGET
  * not need another's room. What a tick makes is computed from the registry (outboundPerTick() in registry.ts, tested
  * against this bound); MAX_WORKER_CALLS bounds the calls into other Workers.
  */
-export const MAX_OUTBOUND_PER_TICK = 64;
+export const MAX_OUTBOUND_PER_TICK = 80;
 /**
  * Outbound calls one owner refresh may make (tested). The public registry's own refresh is pinned in its test; the rest
  * is room for a private catalog's probes, which join every refresh, and new apps.
  */
-export const MAX_OUTBOUND_PER_REFRESH = 32;
+export const MAX_OUTBOUND_PER_REFRESH = 48;
 /**
  * Calls into other Workers through service bindings that one tick, refresh or Alarm makes at most (registry.ts
- * workerCallsPerTick, op-queue.ts queueWorkerCallsPerAlarm). Cloudflare allows one request 32 Worker invocations on
+ * workerCallsPerTick and roomAfterGuard, op-queue.ts queueWorkerCallsPerAlarm). Cloudflare allows one request 32 Worker invocations on
  * any plan, each service binding call counting as one (Service bindings docs); two stay for Home's own Worker and
  * HomeState. A private catalog adds none: its entries are probes and links.
  */
@@ -378,6 +378,8 @@ export const CHANGES_CALLS_PER_TICK = 1;
  * (main's top level or one app directory's), and only once its last read is six hours old. Counted in outboundPerTick().
  */
 export const LAYOUT_CALLS_PER_TICK = 1;
+/** The canary's calls in one tick at most: a delivery that completes and its result (state-tick.ts advance). */
+export const CANARY_CALLS_PER_TICK = 2;
 /** Services one tick asks which settings they refuse (refused-settings.ts); most ticks ask none. */
 export const SETTINGS_CALLS_PER_TICK = 1;
 /**
