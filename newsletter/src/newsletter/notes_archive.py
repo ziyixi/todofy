@@ -7,7 +7,8 @@ entity's newest body as Markdown and sends it, with its properties as
 attributes, to the notes application's ArchiveDocument, relayed by Todofy's
 hooks host with the private digest's Basic credential. The notes application
 keeps one document per key in the newsletter's own archive notebook and answers
-``unchanged`` for a copy it already has.
+``unchanged`` for a copy it already has. A researched material found again as
+a bare lead keeps its latest research below the new lead.
 
 SQLite stays the record. The copy is a mirror: nothing is read back, an
 edit in the notes is replaced when the newsletter's content changes, and a
@@ -39,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 # Bumping it sends every copy again (the notes application answers
 # ``unchanged`` for the ones whose rendering did not change).
-FORMAT = "notes-archive/1"
+FORMAT = "notes-archive/2"
 MAX_KEY = 300
 MAX_MARKDOWN = 190_000
 MAX_ATTRIBUTE = 2_000
@@ -188,10 +189,34 @@ def _title(properties: types.Payload, fallback: str) -> str:
     return title[:200] or fallback
 
 
+def _research(blocks: list[types.Payload]) -> list[types.Payload]:
+    """A material body's research section; empty when it is only a lead."""
+    for index, block in enumerate(blocks):
+        heading = block.get("heading_2")
+        if isinstance(heading, dict) and (
+            _plain(heading.get("rich_text")) == notion_content.RESEARCH_HEADING
+        ):
+            return blocks[index:]
+    return []
+
+
+def material_blocks(bodies: list[str]) -> list[types.Payload]:
+    """The newest of a material's bodies, with the latest research there is.
+
+    Discovery may report a researched page again. That body holds only the
+    newly worded lead, and the copy must not lose the research to it.
+    """
+    newest: list[types.Payload] = json.loads(bodies[-1])
+    if _research(newest):
+        return newest
+    older = (_research(json.loads(body)) for body in reversed(bodies[:-1]))
+    return newest + next((blocks for blocks in older if blocks), [])
+
+
 def material_request(
-    entity: types.Payload, version: types.Payload, published: bool
+    entity: types.Payload, blocks: list[types.Payload], published: bool
 ) -> types.Payload:
-    """One material's copy: its newest body under a header of its columns."""
+    """One material's copy: its body under a header of its columns."""
     properties = json.loads(entity["properties"])
     fixture = value(properties.get("fixture")) == "true"
     progress = "已刊出" if published else value(properties.get("progress"))
@@ -224,7 +249,7 @@ def material_request(
             [("原始链接", f"[{escape(url)}]({_url(url)})" if url else "")],
         ]
     )
-    body = body_markdown(json.loads(version["blocks"]))
+    body = body_markdown(blocks)
     return {
         "key": archive_key(entity["key"]),
         "title": _title(properties, "未命名材料"),
@@ -551,19 +576,16 @@ class NotesArchive:
         fingerprint = self._fingerprint(entity, related, copies)
         if fingerprint == entity["sent"]:
             return None
-        version = self.journal.rows(
-            "SELECT blocks, chart FROM notion_versions WHERE entity_key=?"
-            " ORDER BY seq DESC LIMIT 1",
-            (key,),
-        )[0]
+        versions = self.journal.versions(key)
         if entity["kind"] == "edition":
             linked = sorted(
                 (copies[item] for item in related if item in copies),
                 key=lambda pair: pair[1],
             )
-            request = edition_request(entity, version, linked)
+            request = edition_request(entity, versions[-1], linked)
         else:
-            request = material_request(entity, version, bool(related))
+            blocks = material_blocks([row["blocks"] for row in versions])
+            request = material_request(entity, blocks, bool(related))
         return request, fingerprint
 
     def _record(self, key: str, **fields: Any) -> None:

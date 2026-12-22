@@ -5,6 +5,7 @@ These are the static checks the retired CI config generator made on GitHub varia
 
 import re
 import tomllib
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -124,6 +125,14 @@ def test_core_vars() -> None:
     assert _integer(variables["REPORT_DEFAULT_TOP"], 1, MAX_TOP_N)
     assert re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", variables["REPORT_PRECOMPUTE_UTC"])
     assert _integer(variables["LEGACY_TEXT_RETENTION_DAYS"], 0, 36_500)
+
+
+def test_report_is_stored_before_the_morning_newsletter_run_all_year() -> None:
+    """The Newsletter reads it at the end of its 06:00 Pacific run; retries come ten minutes apart."""
+    stored = datetime.strptime(CORE["vars"]["REPORT_PRECOMPUTE_UTC"] + "+0000", "%H:%M%z")
+    for pacific in (-8, -7):
+        local = stored.astimezone(timezone(timedelta(hours=pacific)))
+        assert time(4) <= local.time() <= time(5, 45)
 
 
 def test_gateway_shape() -> None:
