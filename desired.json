@@ -28,18 +28,18 @@
     },
     "mail-hero": {
       "desired": "ba5820074f33ad0378fdce41981c8b14a4771282",
-      "observed": "857996ad2c73be8aa3b404a7774c1cd45be12564",
-      "state": "due"
+      "observed": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "state": "converged"
     },
     "mailsort": {
       "desired": "ba5820074f33ad0378fdce41981c8b14a4771282",
-      "observed": "4854c9dfdddfb2e683ed6d6547d3885cf5c9e1b2",
-      "state": "due"
+      "observed": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "state": "converged"
     },
     "model-router": {
       "desired": "ba5820074f33ad0378fdce41981c8b14a4771282",
-      "observed": "c4af4fc4477bf149cb32964e5ec36e3dfaf91966",
-      "state": "due"
+      "observed": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "state": "converged"
     },
     "newsletter-console": {
       "desired": "c30f705270863e699c45f6486bd57510df62864d",
@@ -48,13 +48,13 @@
     },
     "personal-mcp": {
       "desired": "ba5820074f33ad0378fdce41981c8b14a4771282",
-      "observed": "df8dcbf65bc598187a20df4eb72b44b0cb56c3b9",
-      "state": "due"
+      "observed": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "state": "converged"
     },
     "platform": {
       "desired": "ba5820074f33ad0378fdce41981c8b14a4771282",
-      "observed": "c4af4fc4477bf149cb32964e5ec36e3dfaf91966",
-      "state": "due"
+      "observed": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "state": "converged"
     },
     "private": {
       "desired": "ba5820074f33ad0378fdce41981c8b14a4771282",
@@ -63,8 +63,8 @@
     },
     "recall": {
       "desired": "ba5820074f33ad0378fdce41981c8b14a4771282",
-      "observed": "4854c9dfdddfb2e683ed6d6547d3885cf5c9e1b2",
-      "state": "due"
+      "observed": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "state": "converged"
     },
     "recall-extension": {
       "desired": "95c308b572e4a5d198f007a6a7bc097fe1e688ca",
@@ -117,7 +117,7 @@
     "tree": "7aa68c69d0af4af2fb797266cfb7f11cea5535dc"
   },
   "holds": [],
-  "run": 50943390085,
+  "run": 50945995508,
   "units": {
     "codex-gateway": {
       "images": {
