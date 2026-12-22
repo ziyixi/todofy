@@ -7,6 +7,7 @@ import { expect, it, vi } from 'vitest';
 import {
   d1Backup,
   BACKUP_ERROR_RETRY_MS,
+  BACKUP_KEEP,
   LATEST,
   MANIFEST,
   manifestParts,
@@ -114,6 +115,8 @@ it('in rowid order reads the rows that were there when the job planned, and none
   const insert = db.prepare('INSERT INTO items(list, note) VALUES (?, ?)');
   for (let n = 0; n < 2300; n++) insert.run(n % 2 ? 'a' : 'z', `note ${String(n)}`);
   insert.run('a', 'x'.repeat(600_000));
+  // A gap in the rowids: the newest one is not the number of rows.
+  db.exec('DELETE FROM items WHERE sequence = 7');
   const backup = d1Backup(d1, {
     format: 'sample-backup-v1',
     section: 'sample',
@@ -145,7 +148,7 @@ it('in rowid order reads the rows that were there when the job planned, and none
   const tables = manifest.sample.tables;
   expect(tables.map(({ name, rows, max_rowid }) => [name, rows, max_rowid])).toEqual([
     ['lists', 2, 2],
-    ['items', 2301, 2301],
+    ['items', 2300, 2301],
     ['empty', 0, 0],
   ]);
   const rows = (index: number) => (tables[index]?.parts ?? []).flatMap((part) => bucket.lines(part.key) as unknown[][]);
@@ -153,7 +156,7 @@ it('in rowid order reads the rows that were there when the job planned, and none
     ['z', 'first'],
     ['a', 'second'],
   ]);
-  expect(rows(1).map((row) => row[0])).toEqual(Array.from({ length: 2301 }, (_, n) => n + 1));
+  expect(rows(1).map((row) => row[0])).toEqual(Array.from({ length: 2301 }, (_, n) => n + 1).filter((n) => n !== 7));
 });
 
 it('goes on in the next step with a part of its own, in either order, after a table without rows', async () => {
@@ -258,7 +261,9 @@ it('leaves out rows its filter excludes, and reads the files the rows name as on
     files: {
       name: 'texts',
       read: (last, started) => {
-        reads.push([last, started]);
+        // The rows that name the files are stored first; without the files the backup is not complete.
+        reads.push([last, started, bucket.objects.has(`${PREFIX}links/00001.ndjson.gz`)]);
+        if (reads.length === 1) return Promise.reject(new Error('synthetic R2 failure'));
         const row = JSON.stringify([last ? 'c' : 'a', 'text']);
         return Promise.resolve({ rows: [row], last: last ? ['c'] : ['a'], bytes: row.length, end: last !== null });
       },
@@ -275,13 +280,40 @@ it('leaves out rows its filter excludes, and reads the files the rows name as on
     ['c', 'text'],
   ]);
   expect(reads).toEqual([
-    [null, NOW],
-    [['a'], NOW],
+    [null, NOW, true],
+    [null, NOW, true],
+    [['a'], NOW, true],
   ]);
   const text = bucket.text(PREFIX + MANIFEST);
   const { sample } = JSON.parse(text) as { sample: { files: { rows: number; parts: BackupPart[] } } };
   expect(sample.files).toMatchObject({ name: 'texts', rows: 2 });
   expect(manifestParts(text, PREFIX, backup.format, backup.families)).toHaveLength(2);
+});
+
+it("keeps the app's number of backups, never fewer than the kit's unless its rows expire", async () => {
+  for (const [keep, expires, left] of [
+    [undefined, false, BACKUP_KEEP],
+    [2, false, BACKUP_KEEP],
+    [BACKUP_KEEP + 3, false, BACKUP_KEEP + 3],
+    [2, true, 2],
+  ] as const) {
+    const { d1 } = database(TABLES);
+    const { storage } = objectStorage('');
+    const bucket = new Bucket();
+    for (let n = 1; n <= BACKUP_KEEP + 5; n++)
+      await bucket.put(`backups/2026-10-${String(n).padStart(2, '0')}T052300Z/${MANIFEST}`, '{}');
+    const tables = [{ name: 'links', columns: ['key'], key: ['key'] }];
+    await runJob(
+      d1Backup(d1, { format: 'sample-backup-v1', clock, tables, expires, ...(keep && { keep }) }),
+      storage,
+      bucket,
+      NOW,
+    );
+    expect(
+      [...bucket.objects.keys()].filter((key) => key.endsWith(MANIFEST)),
+      String(keep),
+    ).toHaveLength(left);
+  }
 });
 
 it("runs each step inside the app's own, named by the backup, and counts what goes wrong there", async () => {
