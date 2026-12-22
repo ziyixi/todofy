@@ -180,7 +180,7 @@ def main() -> None:
         )
     result = subprocess.run(
         [str(ROOT / "worker/node_modules/.bin/wrangler"), *argv],
-        cwd=ROOT / "cloudflare",
+        cwd=ROOT / "worker",
         env=environment,
         check=False,
     )

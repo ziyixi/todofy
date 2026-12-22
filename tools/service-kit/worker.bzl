@@ -233,11 +233,12 @@ def worker_tests(vitest, data = {}, npm = []):
     native.test_suite(name = "check", tests = unit_tests + runtime_tests)
     _export_sources(app)
 
-def worker_deploy(data = {}):
+def worker_deploy(data = {}, checks = []):
     """`<app>/deploy/`: the wrapper a release runs (deploy-vars.mjs), the tests of the configuration and the bundle guard.
 
     Args:
       data: a test file's further inputs, by its path here.
+      checks: the tests of what else is here (a program that is not JavaScript).
     """
     app = _app()
     worker = _worker(app)
@@ -260,7 +261,7 @@ def worker_deploy(data = {}):
         entry_point = "bundle-size.mjs",
         preserve_symlinks_main = False,
     )
-    tests = [":bundle_size_test", ":lint"]
+    tests = [":bundle_size_test", ":lint"] + checks
     for test in native.glob(["test/*.test.mjs"], allow_empty = True):
         name = test.removeprefix("test/").removesuffix(".test.mjs") + "_test"
         tsx.tsx_test(
@@ -323,7 +324,6 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], dat
         also = {"vps": ":service_vps"} if vps else {},
         data = data,
         fakes = [":support", _worker(app) + "/src:plugin_fakes"] + fakes,
-        data = data,
         service = ":service",
     )
     source_audit_files()

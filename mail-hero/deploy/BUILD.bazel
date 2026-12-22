@@ -1,17 +1,29 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("//tools/service-kit:worker.bzl", "worker_deploy")
 
 package(default_visibility = ["//mail-hero:__subpackages__"])
 
 worker_deploy(
-    data = {
-        "test/cloudflare-admin.test.mjs": [
-            "cloudflare-admin.py",
-            "@python_3_14//:files",
-            "@python_3_14//:python3",
-        ],
-        "test/wrangler-config.test.mjs": ["cloudflare-admin.py"],
-    },
+    checks = [":cloudflare-admin_test"],
+    data = {"test/wrangler-config.test.mjs": ["cloudflare-admin.py"]},
+)
+
+# The administration program is Python, whose files stay outside the output tree.
+PYTHON = [
+    "@python_3_14//:files",
+    "@python_3_14//:python3",
+]
+
+js_test(
+    name = "cloudflare-admin_test",
+    data = [
+        "cloudflare-admin.py",
+        "test/admin/cloudflare-admin.test.mjs",
+    ] + PYTHON,
+    entry_point = "test/admin/cloudflare-admin.test.mjs",
+    env = {"MAILHERO_TEST_PYTHON": "$(rootpath @python_3_14//:python3)"},
+    no_copy_to_bin = PYTHON,
+    node_options = ["--test"],
 )
 
 js_library(

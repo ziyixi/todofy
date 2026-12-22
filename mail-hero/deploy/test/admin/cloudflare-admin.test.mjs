@@ -19,7 +19,7 @@ const PYTHON = process.env.MAILHERO_TEST_PYTHON
   ? resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', process.env.MAILHERO_TEST_PYTHON)
   : 'python3';
 
-const ADMIN = fileURLToPath(new URL('../cloudflare-admin.py', import.meta.url));
+const ADMIN = fileURLToPath(new URL('../../cloudflare-admin.py', import.meta.url));
 
 // cloudflare-admin.py runs <its app root>/worker/node_modules/.bin/wrangler with the Mail Hero token
 // and CI=true. A copy of it in a temporary app root runs a stub instead, which records its arguments: no

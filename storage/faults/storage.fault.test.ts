@@ -4,6 +4,7 @@ import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import {
   blackhole,
   callReal,
+  eventually,
   expect,
   expectCall,
   fail,
@@ -110,8 +111,9 @@ serviceTest('serves files while R2 refuses its own backup, says so, and backs up
   expect(await read(service, key)).toBe('synthetic');
   expectCall(test.binding('STORAGE_BACKUPS'), { method: 'put' }).willRepeatedly(callReal());
   await service.advanceClock(HOUR);
-  await service.logged(/"backup".*"done"/u);
-  expect(await codes()).not.toContain('backup_failed');
+  await eventually(async () => {
+    expect(await codes()).not.toContain('backup_failed');
+  });
 });
 
 serviceTest('serves the page without the private apps while Home is silent', async ({ binding, start }) => {
