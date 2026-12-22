@@ -5,6 +5,7 @@
  */
 import { sha256Hex } from '@ziyixi/backup-kit';
 import { constantTimeEqual } from '@ziyixi/edge-auth';
+import { extract } from '@ziyixi/tracing';
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
 import { booksState, type Env } from './env.ts';
 import { converterFiles } from './files.ts';
@@ -27,6 +28,7 @@ export async function converter(context: RouteContext<Env>): Promise<Routed | un
   const { request, env, url, requestId, fail } = context;
   if (!url.pathname.startsWith(PREFIX)) return undefined;
   if (!(await allowed(request, env))) return fail(booksError('UNAUTHORIZED'));
+  extract(request.headers);
   const file = await converterFiles(context, url.pathname.slice(PREFIX.length));
   if (file !== undefined) return file;
   if (Number(request.headers.get('content-length') ?? '0') > CONVERT_BODY_BYTES)

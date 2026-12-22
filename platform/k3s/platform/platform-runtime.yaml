@@ -26,6 +26,35 @@ spec:
         supplementalGroupsPolicy: Strict
         seccompProfile:
           type: RuntimeDefault
+      # The trace store's token comes from the Fleet report key, which only this container has.
+      initContainers:
+        - name: trace-token
+          image: platform-release
+          args: [trace-token]
+          env:
+            - name: TRACES_TOKEN_FILE
+              value: /run/prepared/traces-token
+            - name: FLEET_REPORT_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY
+                  optional: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 64Mi
+          volumeMounts:
+            - name: prepared
+              mountPath: /run/prepared
       containers:
         - name: platform-runtime
           image: platform-release
@@ -52,6 +81,10 @@ spec:
             # Every other service, by the name of its Deployment.
             - name: SERVICES_ORIGIN
               value: http://{deployment}:8080
+            - name: TRACES_ORIGIN
+              value: https://traces.ziyixi.science
+            - name: TRACES_TOKEN_FILE
+              value: /run/prepared/traces-token
             - name: NEWSLETTER_MONITOR_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -105,6 +138,9 @@ spec:
               readOnly: true
             - name: state
               mountPath: /var/lib/personal-cloud
+            - name: prepared
+              mountPath: /run/prepared
+              readOnly: true
       volumes:
         - name: config
           configMap:
@@ -112,6 +148,10 @@ spec:
         - name: state
           persistentVolumeClaim:
             claimName: platform-state
+        - name: prepared
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Ki
 ---
 apiVersion: v1
 kind: Service

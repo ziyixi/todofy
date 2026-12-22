@@ -5,17 +5,19 @@ Request tracing for the Go services on the VPS, on the OpenTelemetry SDK: what
 [py-tracing](../py-tracing/README.md) is the Python counterpart.
 
 ```go
-defer tracing.Start("kv-store", declared.Traces, token)()    // once, in main: sends the last spans on the way out
+defer tracing.Start("kv-store", declared.Traces)()           // once, in main: sends the last spans on the way out
 handler := tracing.Handler(mux)                             // a listener's requests, named by their route's pattern
 storage, err := declared.Storage.Open(key, tracing.Transport) // each attempt of a call to another service
 err = tracing.Step(ctx, "backup.upload", []string{id}, run) // a step of a piece of work
+counts, err := tracedjob.Try(run, "kv-store-backup", …)     // a job's try, with its calls to Storage (tracedjob/)
 ```
 
 - It is the plugin `tracing` of a Go program ([service plugins](../../docs/service-plugins.md)):
   `plugins = ["//packages/go-tracing"]`, `[plugins.tracing]` and the dependency `traces` in app.toml, whose variable
-  `TRACES_ORIGIN` the deployment sets. `Token(reportKey)` derives the exporters' token where the deployment holds the
-  Fleet report key. Without an origin or a token nothing is recorded, and a caller's trace still goes on to the next
-  service.
+  `TRACES_ORIGIN` the deployment sets. The exporters' token is derived from the Fleet report key where the service holds
+  that key (`FLEET_REPORT_HMAC_KEY`). One that must not hold it reads the file `TRACES_TOKEN_FILE`, which the command
+  `tracing.Prepare` writes in an init container of its own (`platform/k3s/platform/platform-runtime.yaml`). Without an
+  origin or a token nothing is recorded, and a caller's trace still goes on to the next service.
 - A request that carries `traceparent` joins the caller's trace, as a Worker's
   [`inject`](../tracing/README.md#use) sends it. `/healthz` is not recorded.
 - Spans leave in the background, a batch every five seconds, each sent once. A full queue, a store that refuses and a

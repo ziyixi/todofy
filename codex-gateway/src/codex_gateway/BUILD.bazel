@@ -11,7 +11,7 @@ py_library(
         ":app",
         ":modelrouter",
         ":package",
-        "@python_deps//fastapi",
+        "//packages/py-tracing",
         "@python_deps//uvicorn",
     ],
 )
@@ -63,6 +63,7 @@ py_library(
         ":model_events",
         ":package",
         ":runtime",
+        "//packages/py-tracing",
         "//proto:python_runtime",
         "//proto/modelrouter/inference/v1:python",
         "@python_deps//jsonschema",

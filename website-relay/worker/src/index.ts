@@ -2,6 +2,7 @@
  * The Worker ziyixi-notion-publish: asks GitHub Actions once a day, and when the owner asks in Home, to check the
  * website's Notion content and publish it. Reached only through Home's service bindings; every public request is a 404.
  */
+import '@ziyixi/tracing/worker';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as sync from '@ziyixi/proto/website/sync/v1/sync_wire';

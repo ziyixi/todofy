@@ -15,6 +15,7 @@ import { ACCESS_TOKEN_COOKIE, ACCESS_TOKEN_HEADER, readCookie } from '@ziyixi/ed
 import { PreEncoded } from '@ziyixi/proto/http-transcoder';
 import { readCapped } from '@ziyixi/proto/read-capped';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { carry } from '@ziyixi/tracing';
 
 /** A read that takes longer is abandoned: Newsletter answers from one short SQLite snapshot. */
 export const UPSTREAM_TIMEOUT_MS = 15_000;
@@ -107,14 +108,13 @@ async function exchange(read: Forwarded, note: (outcome: UpstreamOutcome) => voi
   const send = read.fetch ?? ((request: Request) => globalThis.fetch(request));
   let response: Response;
   try {
-    response = await send(
-      new Request(target, {
-        method: 'GET',
-        headers: { accept: 'application/json', 'cf-access-token': read.assertion },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-      }),
-    );
+    const request = new Request(target, {
+      method: 'GET',
+      headers: { accept: 'application/json', 'cf-access-token': read.assertion },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+    response = await carry(request, send);
   } catch (error) {
     note(failedRead(error));
     throw unavailable();

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/newsletter"
 	"github.com/ziyixi/todofy/platform/go/opsapi"
 	"github.com/ziyixi/todofy/platform/go/status"
@@ -167,7 +168,7 @@ func signedBytes(asked *opspb.RunOperationRequest) ([]byte, error) {
 }
 
 // RunOperation is the rpc.
-func (c *Commands) RunOperation(_ context.Context, asked *opspb.RunOperationRequest) (*opspb.Operation, error) {
+func (c *Commands) RunOperation(ctx context.Context, asked *opspb.RunOperationRequest) (*opspb.Operation, error) {
 	signed, err := signedBytes(asked)
 	if err != nil {
 		return nil, err
@@ -185,12 +186,16 @@ func (c *Commands) RunOperation(_ context.Context, asked *opspb.RunOperationRequ
 		return nil, goservice.NewError(goservice.InvalidArgument, badRequest, "This operation takes no target.")
 	}
 	digest := sha256.Sum256(signed)
-	accepted, err := c.ledger.accept(request{
-		nonce:   asked.GetNonce(),
-		op:      asked.GetOpId(),
-		key:     asked.GetKeyId(),
-		digest:  hex.EncodeToString(digest[:]),
-		expires: expires,
+	var accepted *receipt
+	err = tracing.Step(ctx, "operation.accept", []string{asked.GetNonce()}, func(context.Context) (err error) {
+		accepted, err = c.ledger.accept(request{
+			nonce:   asked.GetNonce(),
+			op:      asked.GetOpId(),
+			key:     asked.GetKeyId(),
+			digest:  hex.EncodeToString(digest[:]),
+			expires: expires,
+		})
+		return err
 	})
 	if err != nil {
 		return nil, err

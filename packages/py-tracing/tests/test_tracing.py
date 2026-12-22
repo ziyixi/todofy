@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import tempfile
 import threading
 import time
 import unittest
@@ -15,7 +16,7 @@ import ziyixi_tracing
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import Link, SpanContext, SpanKind, Status, StatusCode, TraceFlags
-from ziyixi_tracing import Traced, call, start, step
+from ziyixi_tracing import Traced, call, exporter_token, start, step
 from ziyixi_tracing.export import JsonExporter, encode
 
 CALLER_TRACE = "0af7651916cd43dd8448eb211c80319c"
@@ -121,14 +122,32 @@ class TracingTests(unittest.TestCase):
     def test_a_store_that_never_answers_costs_nothing(self) -> None:
         release = threading.Event()
         self.addCleanup(release.set)
-        with mock.patch.object(ziyixi_tracing, "STOP_GRACE_MS", 200):
-            stop = self.record(lambda *_: release.wait(5))
+        with mock.patch.object(ziyixi_tracing, "STOP_GRACE_SECONDS", 0.2):
+            stop = self.record(lambda *_: release.wait(30))
             began = time.monotonic()
             for _ in range(1_000):
                 self.assertEqual(post(Traced(service(200, {}))), [200])
-            self.assertLess(time.monotonic() - began, 5)
-            release.set()
             stop()
+            self.assertLess(time.monotonic() - began, 5)
+
+    def test_the_last_spans_leave_before_the_application_has_shut_down(self) -> None:
+        """uvicorn passes the stop signal on as soon as the application says so, and that ends the process."""
+        store, seen = Store(), list[tuple[str, int]]()
+
+        async def app(_: ziyixi_tracing.Scope, __: ziyixi_tracing.Receive, send: ziyixi_tracing.Send) -> None:
+            for said in ("startup", "shutdown"):
+                with step(f"service.{said}"):
+                    pass
+                await send({"type": f"lifespan.{said}.complete"})
+
+        async def send(message: Any) -> None:
+            seen.append((message["type"], store.text().count('"spanId"')))
+
+        async def receive() -> dict[str, Any]:
+            return {}
+
+        asyncio.run(Traced(app, self.record(store.send))({"type": "lifespan"}, receive, send))
+        self.assertEqual(seen, [("lifespan.startup.complete", 0), ("lifespan.shutdown.complete", 2)])
 
     def test_without_a_store_nothing_is_recorded(self) -> None:
         for environ in ({}, {"TRACES_ORIGIN": "https://traces.example.test"}, {"TRACES_TOKEN": "trc_synthetic"}):
@@ -138,6 +157,22 @@ class TracingTests(unittest.TestCase):
             # The caller's trace still goes on to the next service, which may record its part.
             self.assertEqual(passed_on, {"traceparent": f"00-{CALLER_TRACE}-{CALLER_SPAN}-01"})
             stop()
+
+    def test_the_token_is_written_for_the_service_and_never_stops_its_start(self) -> None:
+        key, token = "ab" * 32, "trc_OZGzUAXV3uEAKesR3DNEtHN7e44pcPU1QE3K1VSldsg"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "token")
+            for environ in (
+                {"TRACES_TOKEN_FILE": str(path)},
+                {"TRACES_TOKEN_FILE": str(path), "FLEET_REPORT_HMAC_KEY": "not a key"},
+                {"TRACES_TOKEN_FILE": f"{directory}/none/token", "FLEET_REPORT_HMAC_KEY": key},
+                {"FLEET_REPORT_HMAC_KEY": key},
+            ):
+                self.assertFalse(exporter_token.write(environ))
+            self.assertFalse(path.exists())
+            self.assertTrue(exporter_token.write({"TRACES_TOKEN_FILE": str(path), "FLEET_REPORT_HMAC_KEY": key}))
+            # The one tools/cloud-config/trace-export.mjs and packages/go-tracing derive from this key.
+            self.assertEqual(path.read_text(encoding="utf-8"), token)
 
     def test_the_export_is_the_document_the_store_reads(self) -> None:
         """The same bytes the Go services send (packages/go-tracing), which the store's own test reads."""

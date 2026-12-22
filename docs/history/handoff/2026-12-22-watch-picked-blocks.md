@@ -43,5 +43,8 @@ Looked at on the live site on 2026-12-22, the day of the release:
   spacing, and a picture set to every hour although it is looked at every six hours at most.
 - The owner found the list of watches ugly where it showed a piece of the page as it is. A text, a number and a date are
   now written in the app's own type, and a new watch is named after its page instead of the block's first words.
+- Looked at again once that was released: a picked block that is a link was shown with its address after the first check,
+  because the saved reading is Markdown. It is now shown as its words alone (`watch/web/src/words.ts`), and a number to
+  reach is compared with the number in those words.
 
 Nothing for the owner to do.

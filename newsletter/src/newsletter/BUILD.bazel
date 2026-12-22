@@ -16,6 +16,7 @@ py_library(
     deps = [
         "//packages/model-router-client/python/src/model_router_client:package",
         "//packages/py-access:library",
+        "//packages/py-tracing",
         "//proto/newsletter/ui/v1:python",
         "//proto:python_runtime",
         "@python_deps//fastapi",

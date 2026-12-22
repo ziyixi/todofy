@@ -37,6 +37,7 @@ py_wheel(
         "ziyixi-proto",
         "ziyixi-model-router-client",
         "ziyixi-access",
+        "ziyixi-tracing",
     ],
     stamp = 0,
     strip_path_prefixes = ["newsletter/src"],
@@ -75,6 +76,7 @@ python_service_image(
         "8080",
         "8081",
     ],
+    plugins = ["//packages/py-tracing"],
     probe_sources = [
         ":content_configuration_sources",
         ":wheel_files",
@@ -90,6 +92,7 @@ python_service_image(
         "client": "//packages/model-router-client/python:wheel",
         "own": ":wheel",
         "proto": "//proto:python_wheel",
+        "tracing": "//packages/py-tracing:wheel",
     },
 )
 

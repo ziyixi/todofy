@@ -394,7 +394,8 @@ describe('a watch of a picked block', () => {
   it('says what it reads now in words, and what it was picked as when there is no reading', async () => {
     const server = new FakeServer([watch('flat', FLAT)]);
     const name = FLAT.latestSnapshot;
-    server.snapshots.set(name, create(SnapshotSchema, { name, contentAvailable: true, markdown: '3,900 yuan' }));
+    const markdown = '## [3,900 yuan](https://flat.example.com/rent/2)';
+    server.snapshots.set(name, create(SnapshotSchema, { name, contentAvailable: true, markdown }));
     const root = await mount(server, '/watches');
     await until(() => root.querySelector('.block-value') !== null);
     expect(root.querySelector('.block-now')?.textContent).toBe('3,900 yuan');

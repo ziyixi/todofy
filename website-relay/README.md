@@ -12,8 +12,8 @@ CSRF before accepting an immediate sync. Different requests enter the release qu
 another build runs. Home stores each request UUID before dispatch; a repeated or uncertain request
 only looks up its original run and never sends another dispatch.
 
-The relay is written on the [service kit](../docs/service-kit.md) with the plugins `status` and `jobs`. It keeps
-nothing: GitHub's runs and deployments are the record.
+The relay is written on the [service kit](../docs/service-kit.md) with the plugins `status`, `jobs` and
+`tracing`. It keeps nothing: GitHub's runs and deployments are the record.
 
 The day's check is the [job](../docs/jobs.md) `website-sync` in [`app.toml`](app.toml). The Worker looks every hour and
 asks GitHub's record what has happened since 10:17: a finished check, whoever started it, settles the day; a run that is

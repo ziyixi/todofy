@@ -1,6 +1,7 @@
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { RequestSyncRequestSchema, WebsiteSyncRequestResultSchema } from '@ziyixi/proto/website/sync/v1/sync_pb';
 import type { WebsiteSyncRequestResult } from '@ziyixi/proto/website/sync/v1/sync_wire';
+import { step } from '@ziyixi/tracing';
 import type { Env } from './env.ts';
 import { dispatch, id, jsonOf, listRuns, LOOKUP_RUN_PAGE, object, releaseInputs, runUrl, WAIT_MS } from './github.ts';
 
@@ -30,7 +31,9 @@ export async function requestSync(
   if (!env.GITHUB_DISPATCH_TOKEN)
     return result({ request_id: requestId, state: 'failed', error_code: 'not_configured' });
   try {
-    const response = await dispatch(env, releaseInputs(env, trigger, requestId), AbortSignal.timeout(WAIT_MS));
+    const response = await step('sync.request', [requestId], () =>
+      dispatch(env, releaseInputs(env, trigger, requestId), AbortSignal.timeout(WAIT_MS)),
+    );
     if (response.status !== 200 && response.status !== 204) {
       return result({
         request_id: requestId,

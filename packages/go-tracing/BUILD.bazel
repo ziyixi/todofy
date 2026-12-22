@@ -85,4 +85,10 @@ test_suite(
     visibility = ["//visibility:public"],
 )
 
-source_audit_files(patterns = ["*", "testdata/**"])
+source_audit_files(
+    patterns = [
+        "*",
+        "testdata/**",
+    ],
+    deps = ["//packages/go-tracing/tracedjob:source_audit_files"],
+)

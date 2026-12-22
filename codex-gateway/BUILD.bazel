@@ -18,10 +18,12 @@ python_service_image(
         "codex_cli_bin/codex-path/",
     ],
     library = "//codex-gateway/src/codex_gateway:library",
+    plugins = ["//packages/py-tracing"],
     probe_sources = ["//codex-gateway/tests:image_probe.py"],
     sources = [
         "codex-gateway/src",
         "packages/py-access/src",
+        "packages/py-tracing/src",
         "proto/python/src",
     ],
 )

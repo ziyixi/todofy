@@ -109,13 +109,26 @@ class Prepare(unittest.TestCase):
         )
         pod = found["Deployment", "codex-gateway"]["spec"]["template"]["spec"]
         self.assertFalse(pod["automountServiceAccountToken"])
-        self.assertEqual(pod["volumes"], [{"name": "data", "persistentVolumeClaim": {"claimName": "newsletter-auth"}}])
+        login, prepared = pod["volumes"]
+        self.assertEqual(login, {"name": "data", "persistentVolumeClaim": {"claimName": "newsletter-auth"}})
+        self.assertEqual(prepared["emptyDir"]["medium"], "Memory")
         (container,) = pod["containers"]
-        self.assertEqual(container["volumeMounts"], [{"name": "data", "mountPath": "/var/lib/newsletter-auth"}])
+        self.assertEqual(
+            container["volumeMounts"],
+            [
+                {"name": "data", "mountPath": "/var/lib/newsletter-auth"},
+                {"name": prepared["name"], "mountPath": "/run/prepared", "readOnly": True},
+            ],
+        )
         # Its settings hold no secret and no Access identity: the image carries the audience it checks.
         self.assertEqual(
-            [item["name"] for item in container["env"]], ["CODEX_HOME", "CODEX_GATEWAY_RELEASE_REQUEST_ID"]
+            {item["name"] for item in container["env"]},
+            {"CODEX_HOME", "CODEX_GATEWAY_RELEASE_REQUEST_ID", "TRACES_ORIGIN", "TRACES_TOKEN_FILE"},
         )
+        self.assertFalse([item for item in container["env"] if "valueFrom" in item])
+        # The command before it holds the one secret, and never sees the login.
+        (prepare,) = pod["initContainers"]
+        self.assertEqual([item["name"] for item in prepare["volumeMounts"]], [prepared["name"]])
 
     def test_only_the_units_own_pinned_image_is_accepted(self):
         for image in (

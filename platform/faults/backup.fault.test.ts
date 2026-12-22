@@ -18,14 +18,22 @@ import {
   type RawReply,
   type RawRequest,
   type RunningService,
+  type ServiceTestContext,
   type StartOptions,
 } from '@ziyixi/service-test';
 import { fakeStorage } from '@ziyixi/service-test/storage';
+import { fakeTraces, workOf } from '@ziyixi/service-test/traces';
 
 const BACKUP = ['job', 'platform-backup', '--now'];
 /** What the CronJob starts: it goes on with the run that is still open, where `--now` in another minute is one more. */
 const AGAIN = ['job', 'platform-backup'];
 const ROWS = 3000;
+
+/** Where a backup goes, and where its spans do. */
+const stores = (mockRoute: ServiceTestContext['mockRoute']) => ({
+  storage: fakeStorage(mockRoute),
+  traces: fakeTraces(mockRoute),
+});
 
 /** A server with a Newsletter database, whose restore brings that one back. */
 async function server(start: (options?: StartOptions) => Promise<RunningService>, options: StartOptions = {}) {
@@ -72,7 +80,7 @@ const isManifest = ({ headers }: RawRequest): boolean => (headers['x-storage-bat
 const isPart = ({ query }: RawRequest): boolean => (query['key'] ?? '').endsWith('.gz');
 
 serviceTest('a backup killed after Storage took it goes on and sends the same bytes', async ({ mockRoute, start }) => {
-  const storage = fakeStorage(mockRoute);
+  const { storage } = stores(mockRoute);
   const { service, lose, expectWhole } = await server(start);
   // The power goes once the manifest is stored and before the program can note that it is.
   expectCall(storage.upload, isManifest).willOnce(crash({ after: storage.accept }));
@@ -88,7 +96,7 @@ serviceTest('a backup killed after Storage took it goes on and sends the same by
 });
 
 serviceTest('a backup Storage refuses or answers with nonsense writes no manifest', async ({ mockRoute, start }) => {
-  const storage = fakeStorage(mockRoute);
+  const { storage } = stores(mockRoute);
   const { service, lose, expectWhole } = await server(start);
   expectCall(storage.upload).willOnce(replyError('PERMISSION_DENIED')).willOnce(replyHttp(400, 'private words'));
   // One try that failed is not yet a job that is late, so only the run by hand ends with it.
@@ -109,7 +117,7 @@ serviceTest('a backup Storage refuses or answers with nonsense writes no manifes
 });
 
 serviceTest('the daemon answers while a backup waits for Storage', async ({ mockRoute, start }) => {
-  const storage = fakeStorage(mockRoute);
+  const { storage } = stores(mockRoute);
   expectCall(storage.upload).willRepeatedly(blackhole());
   const { service } = await server(start);
   const backup = service.run(BACKUP);
@@ -120,7 +128,7 @@ serviceTest('the daemon answers while a backup waits for Storage', async ({ mock
 });
 
 serviceTest('a full disk fails the backup and leaves the databases alone', async ({ mockRoute, start }) => {
-  const storage = fakeStorage(mockRoute);
+  const { storage } = stores(mockRoute);
   const { service, env, expectWhole } = await server(start);
   await service.restart({ env, maxFileBytes: 64 * 1024 });
   expect((await service.run(BACKUP)).code).toBe(1);
@@ -131,7 +139,7 @@ serviceTest('a full disk fails the backup and leaves the databases alone', async
 });
 
 serviceTest('a restore killed half way leaves no database, and the next one is whole', async ({ mockRoute, start }) => {
-  const storage = fakeStorage(mockRoute);
+  const { storage } = stores(mockRoute);
   const { service, lose, files, expectWhole } = await server(start);
   succeeded(await service.run(BACKUP));
   await lose();
@@ -147,7 +155,7 @@ serviceTest('a restore killed half way leaves no database, and the next one is w
 });
 
 serviceTest('a restore from a damaged backup puts nothing in place', async ({ mockRoute, start }) => {
-  const storage = fakeStorage(mockRoute);
+  const { storage } = stores(mockRoute);
   const { service, env, lose, files, expectWhole } = await server(start);
   succeeded(await service.run(BACKUP));
   await lose();
@@ -172,7 +180,7 @@ serviceTest('a restore from a damaged backup puts nothing in place', async ({ mo
 });
 
 serviceTest('an empty Storage is a first install; one that is silent is not', async ({ mockRoute, start }) => {
-  const storage = fakeStorage(mockRoute);
+  const { storage } = stores(mockRoute);
   const { service, lose, files, env } = await server(start);
   await lose();
   expect(outcome(succeeded(await service.run(['restore'])).output)).toMatchObject({ outcome: 'nothing_recorded' });
@@ -184,4 +192,15 @@ serviceTest('an empty Storage is a first install; one that is silent is not', as
   // A log without its database is a disk this cannot judge.
   await writeFile(join(service.dataDir, 'newsletter', 'newsletter.sqlite3-wal'), 'left over');
   expect(outcome((await service.run(['restore'])).output)).toMatchObject({ ok: false, code: 'workspace_diverged' });
+});
+
+serviceTest('a backup is one step with its calls to Storage', async ({ mockRoute, start }) => {
+  const { traces } = stores(mockRoute);
+  const { service } = await server(start);
+  succeeded(await service.run(BACKUP));
+  const step = traces.spans.find(({ name }) => name === 'job.platform-backup');
+  expect(workOf(step)).toEqual([expect.stringMatching(/^platform-backup:\d{8}T\d{4}$/)]);
+  const calls = traces.spans.filter(({ parentSpanId }) => parentSpanId === step?.spanId);
+  expect(new Set(calls.map(({ name }) => name))).toEqual(new Set(['call.storage']));
+  expect(traces.bodies.join('')).not.toMatch(/editions|sqlite|backups/);
 });

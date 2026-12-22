@@ -124,7 +124,10 @@ async function report(ctx: Context, kind: ReportKind): Promise<Response> {
 async function basicGate(ctx: Context, admitted: () => Promise<Response>): Promise<Response> {
   const digests = csv(ctx.env, 'REPORT_BASIC_AUTH_SHA256');
   if (digests.length === 0) return errorResponse(ctx.requestId, 503, 'not_configured');
-  if (await basicOk(ctx.request.headers.get('authorization') ?? '', digests)) return admitted();
+  if (await basicOk(ctx.request.headers.get('authorization') ?? '', digests)) {
+    extract(ctx.request.headers);
+    return admitted();
+  }
   const now = nowSeconds();
   const hour = new Date(now * 1000).toISOString().slice(0, 13);
   if (hour === lockedHour) {

@@ -6,6 +6,7 @@
  *
  * `Ops` is Home's view of the app: its own configuration, how many books wait and the backup, never a title.
  */
+import '@ziyixi/tracing/worker';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { shellAssets } from '@ziyixi/ui-shell/inject';
 import { ownerService } from '@ziyixi/worker-kit/owner-service';

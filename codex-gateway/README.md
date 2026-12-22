@@ -76,6 +76,9 @@ its temporary files. After a stop signal the server keeps serving until no conte
 then lets the turns still running answer; the Pod's grace period covers both. A release therefore interrupts nobody,
 and callers retry only through the minute or two in which the next Pod starts.
 No prompts, responses, private URLs, credentials or vendor error text are logged; access logging is disabled.
+Each request is one trace in the [trace store](../traces/README.md), with the steps `codex.start` and `codex.turn`: names,
+times and statuses only ([`packages/py-tracing`](../packages/py-tracing/README.md)). A silent trace store delays no
+answer.
 
 Build the final OCI archive from the repository root:
 

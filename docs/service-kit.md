@@ -285,6 +285,19 @@ memory = ["64Mi", "256Mi"]
 data = { NOTES_RULES_DIR = "notes-rules:/rules" }
 ```
 
+A secret the service must not hold, only something made from it, stays with a command that runs first
+([the Codex gateway's](../codex-gateway/app.toml)):
+
+```toml
+[deployment.prepare]
+command = ["python", "-m", "notes.derive"]
+secrets = { NOTES_ROOT_KEY = "notes-root?" }
+files = { NOTES_TOKEN_FILE = "notes-token" } # what it writes; the service gets the same variable and may only read
+```
+
+With `args` in place of `command` it is one of the image's own program. The files are in memory and go with the Pod. The
+command must end well without the secret, or the service never starts.
+
 A program takes `command`, `args`, `before`, `cpu`, `memory`, `data`, `env`, `secrets` and `secrets_from`, and has
 nothing of the service's that it does not name. One called as a job (`daily` for the job `notes-daily`) is what that job
 runs, once at each look; without one a job is the service's own `job` command with its data and settings.

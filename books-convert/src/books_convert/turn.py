@@ -14,6 +14,7 @@ from typing import IO, Any
 
 from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
 from ziyixi_proto.books.convert.v1.books_convert_service_pb import FailBookRequest_Cause as Cause
+from ziyixi_tracing import step
 
 from books_convert.shelf import LeaseLost, Shelf, ShelfError
 
@@ -164,9 +165,13 @@ def turn(
     line: dict[str, object] = {"book": book.book_id, "bytes": book.size_bytes}
     try:
         out.mkdir()
-        _fetch(shelf, book, folder / "file.pdf", teller)
-        convert_apart(folder / "file.pdf", out, teller, stop)
-        facts = _facts(out, book.lease, _hand_over(shelf, book, out, teller=teller, stop=stop))
+        with step("book.fetch", [book.book_id]):
+            _fetch(shelf, book, folder / "file.pdf", teller)
+        with step("book.convert", [book.book_id]):
+            convert_apart(folder / "file.pdf", out, teller, stop)
+        with step("book.hand_over", [book.book_id]):
+            count = _hand_over(shelf, book, out, teller=teller, stop=stop)
+        facts = _facts(out, book.lease, count)
         shelf.finish(facts)
         line |= {"event": "converted", "pages": facts.page_count, "files": facts.file_count}
     except LeaseLost:

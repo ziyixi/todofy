@@ -15,6 +15,7 @@ import (
 
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
 	"github.com/ziyixi/todofy/packages/go-jobkit/durable"
+	"github.com/ziyixi/todofy/packages/go-tracing/tracedjob"
 	"github.com/ziyixi/todofy/platform/go/declared"
 )
 
@@ -54,6 +55,13 @@ func Job(run *durable.Run) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	copies := tracedjob.Storage{Declared: declared.Storage, Objects: storage}
+	return tracedjob.Try(run, "platform-backup", copies, func(storage *gojobkit.StorageObjects) durable.Handler {
+		return func(run *durable.Run) (map[string]any, error) { return copyAll(run, storage, sources) }
+	})
+}
+
+func copyAll(run *durable.Run, storage *gojobkit.StorageObjects, sources map[string]string) (map[string]any, error) {
 	started, err := durable.Step(run, "start", func(context.Context) (time.Time, error) {
 		return run.Now().UTC().Truncate(time.Second), nil
 	})

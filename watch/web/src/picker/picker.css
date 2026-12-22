@@ -476,6 +476,11 @@
   right: 4.35rem;
 }
 
+/* Half see-through over the page's picture, a button that cannot be used is only a smudge. */
+.pick-look .pc-btn:disabled {
+  visibility: hidden;
+}
+
 .pick-name,
 .pick-row {
   display: flex;

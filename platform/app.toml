@@ -97,7 +97,20 @@ attempt_ms = 120000            # one batch is up to 24 MiB
 deadline_ms = 600000
 attempts = 4
 
+# Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
+[[dependencies]]
+id = "traces"
+app = "traces"
+service = "opentelemetry.proto.collector.trace.v1.TraceService"
+via = "http"
+name = "TRACES_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
 [plugins.jobs]
+
+[plugins.tracing]
 
 [[jobs]]
 id = "platform-backup"

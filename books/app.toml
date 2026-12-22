@@ -73,6 +73,7 @@ attempts = 1
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
+[plugins.tracing]
 
 # What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. 07:29 UTC is clear of the other apps'
 # daily backups.

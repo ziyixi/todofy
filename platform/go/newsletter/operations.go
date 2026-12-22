@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/answer"
 	"github.com/ziyixi/todofy/platform/go/declared"
 )
@@ -32,7 +33,7 @@ type Operator struct{ engine *goservice.Dependency }
 
 // OpenOperator prepares calls with the operations token.
 func OpenOperator(token string) (Operator, error) {
-	engine, err := declared.NewsletterOps.Open(token)
+	engine, err := declared.NewsletterOps.Open(token, tracing.Transport)
 	return Operator{engine: engine}, err
 }
 

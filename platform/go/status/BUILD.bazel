@@ -15,6 +15,7 @@ go_library(
     importpath = "github.com/ziyixi/todofy/platform/go/status",
     deps = [
         "//packages/go-service",
+        "//packages/go-tracing",
         "//platform/go/answer",
         "//platform/go/declared",
         "//platform/go/kube",

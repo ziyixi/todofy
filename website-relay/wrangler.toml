@@ -20,6 +20,12 @@ enabled = true
 enabled = true
 invocation_logs = false
 
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
+[observability.traces]
+# Off until the account has that destination (handoff/trace-store-first-release.md).
+enabled = false
+
 [vars]
 GITHUB_REPOSITORY = "ziyixi/todofy"
 RELEASE_WORKFLOW = "website-release.yml"

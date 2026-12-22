@@ -33,6 +33,19 @@ attempt_ms = 60000
 deadline_ms = 345000
 attempts = 5
 
+# Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
+[[dependencies]]
+id = "traces"
+app = "traces"
+service = "opentelemetry.proto.collector.trace.v1.TraceService"
+via = "http"
+name = "TRACES_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[plugins.tracing]
+
 # How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests, its Flux release and its release
 # jobs are made from this. The largest book measured (3,251 pages) took 0.5 GiB of memory and 0.5 GB of files; the
 # conversion itself runs in a process with a limit of 1.25 GiB (src/books_convert/apart.py).

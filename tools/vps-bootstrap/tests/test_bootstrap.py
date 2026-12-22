@@ -257,6 +257,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 "newsletter-data": PATHS["NEWSLETTER_DATA_DIR"],
                 "newsletter-config": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"],
                 "tmp": "/tmp",
+                "prepared": "/run/prepared",
             },
         )
 

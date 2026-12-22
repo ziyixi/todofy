@@ -94,6 +94,8 @@ spec:
                   value: http://newsletter:8080
                 - name: PLATFORM_RUNTIME_ORIGIN
                   value: http://platform-runtime:8080
+                - name: TRACES_ORIGIN
+                  value: https://traces.ziyixi.science
                 - name: FLEET_EXPECTED_DAEMONS
                   value: '["k3s","ssh","cloudflared"]'
                 - name: FLEET_STATE_DIR

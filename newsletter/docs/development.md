@@ -22,6 +22,8 @@
 
 `lifecycle.py` 统一拥有目录锁、Store、后端和 worker：先检查，再启动；关闭时先取消并等待 worker，再关闭 Store。它不承载 HTTP 路由。`model_io.py` 仅处理模型数据边界，不成为通用 utils 集合。`charts.py` 仅负责 PNG 与字体；引用编号、正文和冻结 hash 仍由 renderer 管理。
 
+一期简报的每一步（`workflow.<节点类型>`、`edition.prepare`、`edition.send`）和每次对外调用都记进[请求追踪](../../traces/README.md)，只有名称、时间、状态和刊期、运行的编号；新增步骤或对外调用时用 [`packages/py-tracing`](../../packages/py-tracing/README.md) 的 `step` 和 `call`。收集服务不应答时，写稿和寄信照常。
+
 ## 扩展时保留这些约束
 
 - 每次外部触发快照化指令；相同幂等键不重复研究、创建 Notion 页或发送。

@@ -39,6 +39,8 @@ spec:
               value: /tmp
             - name: BOOKS_ORIGIN
               value: https://books.ziyixi.science
+            - name: TRACES_ORIGIN
+              value: https://traces.ziyixi.science
             - name: BOOKS_CONVERT_RELEASE_REQUEST_ID
               value: pending
             - name: FLEET_REPORT_HMAC_KEY
