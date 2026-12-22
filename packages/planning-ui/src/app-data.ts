@@ -242,6 +242,8 @@ function useTimerRead(
   ledgerRef: RefObject<Ledger>,
   { actions, setConfirmed, setError, lastError }: Omit<Sinks, 'setCompleting'> & { actions: PlusActions },
 ) {
+  /** What the last timer read failed with, which the next one that succeeds takes back. */
+  const failed = useRef('');
   return useCallback(async () => {
     if (!actions.readTimer) return;
     const read = ++ledgerRef.current.timerReads.started;
@@ -250,6 +252,9 @@ function useTimerRead(
     try {
       const timer = await actions.readTimer();
       const now = ledgerRef.current;
+      const over = failed.current;
+      failed.current = '';
+      if (over && now.mounted) setError((current) => (current === over ? '' : current));
       if (
         now.mounted &&
         read === now.timerReads.started &&
@@ -259,8 +264,9 @@ function useTimerRead(
       )
         setConfirmed((current) => current && applyConfirmed(current, timer));
     } catch (failure) {
-      if (ledgerRef.current.mounted)
-        setError((current) => current || (failure instanceof Error ? failure.message : lastError));
+      const message = failure instanceof Error ? failure.message : lastError;
+      failed.current = message;
+      if (ledgerRef.current.mounted) setError((current) => current || message);
     } finally {
       ledgerRef.current.timerReads.settled++;
     }
@@ -489,25 +495,29 @@ function useTimerRefresh({ ledgerRef, confirmed, actions, mini, reading, revalid
   }, [actions, loaded, timezone, today, mini, readTimer, reading, revalidate, ledgerRef]);
 }
 
-/** A running pomodoro finishes a second after its time is up, unless a write waits or an error shows. */
+/**
+ * A running pomodoro finishes a second after its time is up, unless a write waits or a failed one shows its error: a
+ * refused Finish is not sent over and over. A read that failed does not hold it back.
+ */
 export function usePomodoroFinish({
   confirmed,
   actions,
   busy,
-  error,
+  failed,
   run,
 }: {
   confirmed: PlusData | undefined;
   actions: PlusActions;
   busy: boolean;
-  error: string;
+  /** The last write failed and its error shows. */
+  failed: boolean;
   run: QueuedRun;
 }) {
   const focus = confirmed?.focus;
   const timer = focus?.timer;
   useEffect(() => {
     if (!focus || !timer || timer.status !== 'running' || timer.mode !== 'pomodoro' || !timer.targetSeconds) return;
-    if (busy || error) return;
+    if (busy || failed) return;
     const remaining = timer.targetSeconds - elapsed(focus);
     const timeout = window.setTimeout(
       () => {
@@ -516,5 +526,5 @@ export function usePomodoroFinish({
       Math.max(0, remaining) * 1000 + 1000,
     );
     return () => clearTimeout(timeout);
-  }, [actions, focus, timer, busy, error, run]);
+  }, [actions, focus, timer, busy, failed, run]);
 }

@@ -124,7 +124,8 @@ busy until the view has read the new etags. A copy goes in right after its sourc
 it, so each copy in a batch starts from a fresh read. Dragging a selected row onto the sidebar while several are
 selected carries the whole selection (its preview shows the count): Today dates them, a label adds it, a project
 or Inbox moves them; dragging within the list still moves one row. Done or Escape leaves selection mode; a new view
-starts without it.
+starts without it. A task completed or deleted by itself leaves the selection. A batch leaves out a selected task that
+is gone, and Complete one that is already completed, and does the rest.
 
 Add task fills in what its page shows: a project page's project, a label page's label, today on Today, and on Upcoming
 the first day shown (today, once that day is over). A project's page lists every section with its heading, empty ones
@@ -138,7 +139,9 @@ method takes, or with a modifier key, is not a save. Add task, Save changes and 
 
 No way out loses what was typed. ✕, Escape, a click outside, Back and opening another task save a saved task's changes
 in one write first, and the dialog stays open with the reason when that fails; a name that was cleared stays as it was
-saved. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
+saved. A subtask or step whose name is typed in its line and not entered yet is added first, by Save changes and by
+completing the task too. A press that began inside a dialog, such as a text selection let go past its edge, is not a
+click outside. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
 task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
 changes (a saved one, Close while nothing changed) give the form up.
 
@@ -234,12 +237,15 @@ Description Done stays inline with Saved feedback; unchanged Save writes nothing
 was already closed cannot navigate over a newer editor. A save answers once its write is confirmed; the list is read
 again behind it. Completing a task from its details saves the form's changes first.
 
-Quick Add opens with `Q`. Create actions retain
-their request identity after a lost response. Lists support selection, batch completion/move and custom
-order. A normal new task appends to its sibling list inside the D1 transaction, and so does a task that moves to another
-project, section or parent without a position of its own; back in the list it last left (`left_place`), as after Undo, it
-takes its old place there unless another task has it now. `migrations/0014_task_places.sql` numbered once the lists in
-which tasks shared a place. Explicit positions remain available for planning writes. Cross-project moves preserve
+Quick Add opens with `Q`. Create actions retain their request identity after a lost response, the phone's quick add
+included. A form that was changed since is not sent under that identity, which Tasks refuses: what was sent goes again
+first, and the form is then written over its answer (`web/src/useRetriedWrite.ts`). Completing or duplicating a task
+again is taken for such a retry for five minutes (a completion as long as the task's etag is the same); later it is a
+new action. Lists support selection, batch completion/move and custom order. A normal new task appends to its sibling
+list inside the D1 transaction, and so does a task that moves to another project, section or parent without a position
+of its own; back in the list it last left (`left_place`), as after Undo, it takes its old place there unless another
+task has it now. `migrations/0014_task_places.sql` numbered once the lists in which tasks shared a place. Explicit
+positions remain available for planning writes. Cross-project moves preserve
 descendants and update parents before children.
 
 Native planning stages, areas, lead windows and status flags are task columns (migration `0006_planning.sql`),
@@ -406,6 +412,8 @@ The manifest (`web/public/manifest.webmanifest`) keeps `display: standalone` and
   hold: a reload reopens it, closing removes it. Chrome also queues the launch that created a window, whose URL the
   load path has handled, so a first launch equal to the document's URL is skipped. Home's `/` only focuses the
   window. In a plain tab the consumer is never called and links load as pages, as before.
+  A tapped notification goes the same way: the service worker focuses the open window and hands it the link, and the
+  page answers. Only a page that does not answer within two seconds (one from before this, or none) is navigated.
 - `display_override: ["window-controls-overlay", "standalone"]`. When the owner hides Chrome's title bar, a strip
   in its place drags the window (`app-region: drag`) and continues the sidebar's and the page's colours to the
   window's top edge (the page's paper below 760px). Inside the titlebar area, clear of the traffic lights and Chrome's own
@@ -555,8 +563,9 @@ only inside the encrypted push; logs carry none.
 
 A tab opened before a release keeps its old bundle. Every authenticated answer names the Worker's build
 (`BUILD_TREE`, the code tree, or `BUILD_SHA` from a release before it) in `x-tasks-build`, and the release stamps the
-web with the same code tree. When an answer comes from another build, the tab shows "Tasks was updated." with Reload in place of the page and its errors. Where either
-build is unnamed (development, a manual build), an unknown route (404 "Unknown API route", or 405) does the same
+web with the same code tree. When an answer comes from another build, the tab shows "Tasks was updated." with Reload
+above the page, which goes on working, so nothing being typed is lost. When Tasks no longer knows a route the tab calls
+(404 "Unknown API route", or 405), the prompt takes the place of the page and its errors
 (`web/src/outdated.ts`, `shared/build.ts`).
 
 ## Synthetic interface references

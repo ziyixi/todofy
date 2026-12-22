@@ -3,6 +3,7 @@ import { ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import type { GoalProgress as Progress } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api, describeError } from '../api';
 import { dateLabel, todayDate } from '../dates';
+import { useRetriedWrite } from '../useRetriedWrite';
 import { ConfirmCard } from './ConfirmCard';
 import { Dialog } from './Dialog';
 import DescriptionMarkdown from './DescriptionMarkdown';
@@ -174,27 +175,25 @@ function ProgressEditor({
   const [evidenceUrl, setEvidenceUrl] = useState(entry?.evidenceUrl ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [requestId] = useState(() => crypto.randomUUID());
+  const retried = useRetriedWrite<{ note: string; evidenceUrl: string }, Progress>();
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const goalProgress = {
-        name: entry?.name,
-        keyResultId,
-        note: note.trim(),
-        evidenceUrl,
-      };
-      if (entry)
-        await api.updateGoalProgress({
-          goalProgress,
-          requestId,
-          etag: entry.etag,
-          updateMask: { paths: ['note', 'evidence_url'] },
-        });
-      else await api.createGoalProgress({ goalProgress, requestId });
-      await onSaved();
+      await retried.write({ note: note.trim(), evidenceUrl }, entry, async (form, original, requestId) => {
+        const goalProgress = { ...form, name: original?.name, keyResultId };
+        const saved = original
+          ? await api.updateGoalProgress({
+              goalProgress,
+              requestId,
+              etag: original.etag,
+              updateMask: { paths: ['note', 'evidence_url'] },
+            })
+          : await api.createGoalProgress({ goalProgress, requestId });
+        await onSaved();
+        return saved;
+      });
       onClose();
     } catch (reason) {
       setError(describeError(reason));

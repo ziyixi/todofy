@@ -6,7 +6,9 @@ import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import { api, describeError, type Task } from '../api';
 import { takesSteps } from '../task-planning';
 import { minutesLabel } from '../ui-spec';
+import { writeChild, type ChildForm } from '../useChildDraft';
 import { useLatestRead } from '../useLatestRead';
+import { useRetriedWrite } from '../useRetriedWrite';
 
 type Completion = (task: Task) => Promise<string | undefined>;
 
@@ -287,7 +289,7 @@ function StepComposer({ task, onAdded, onClose }: { task: Task; onAdded: (step: 
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const requestId = useRef(crypto.randomUUID());
+  const retried = useRetriedWrite<ChildForm, Task>();
   const input = useRef<HTMLInputElement>(null);
   // The field takes focus as it opens, as autoFocus would.
   useEffect(() => input.current?.focus(), []);
@@ -297,20 +299,11 @@ function StepComposer({ task, onAdded, onClose }: { task: Task; onAdded: (step: 
     setBusy(true);
     setError('');
     try {
-      const step = await api.createTask({
-        requestId: requestId.current,
-        taskId: requestId.current,
-        task: {
-          title: name,
-          parentId: task.id,
-          projectId: task.projectId,
-          sectionId: task.sectionId,
-          priority: 4,
-          kind: 'step',
-          durationMinutes: DEFAULT_STEP_MINUTES,
-        },
-      });
-      requestId.current = crypto.randomUUID();
+      const step = await retried.write(
+        { title: name, kind: 'step', minutes: DEFAULT_STEP_MINUTES },
+        undefined,
+        (form, landed, requestId) => writeChild(task, form, landed, requestId),
+      );
       setTitle('');
       onAdded(step);
     } catch (reason) {
@@ -329,7 +322,7 @@ function StepComposer({ task, onAdded, onClose }: { task: Task; onAdded: (step: 
         disabled={busy}
         onChange={(event) => setTitle(event.target.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Enter') {
             event.preventDefault();
             void add();
