@@ -1,6 +1,6 @@
 """Filter active handoff files by `Area:` and evaluate or archive probe-satisfied `Branch: none` follow-ups.
 
-Read-only by default (used by agents to read only relevant handoffs and by daily doc-upkeep to close verified
+Read-only by default (used by agents to read only relevant handoffs and by the weekly doc upkeep to close verified
 follow-ups with zero extra cron jobs or reminder noise):
 
     python3 tools/handoff/handoff_reap.py --repo . --list [--area kv-store]
