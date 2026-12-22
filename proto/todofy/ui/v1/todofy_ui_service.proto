@@ -95,8 +95,8 @@ service TodofyUiService {
     option (google.api.method_signature) = "";
   }
 
-  // How many events each local day received, by state (AIP-136): the chart over ListMailEvents, where the owner picks the
-  // days to look at.
+  // How many events each local day, or each hour of a short stretch, received, by state (AIP-136): the chart over
+  // ListMailEvents, where the owner picks the days to look at.
   rpc SummarizeMailEvents(SummarizeMailEventsRequest) returns (SummarizeMailEventsResponse) {
     option (google.api.http) = {get: "/api/v1/mailEvents:summarize"};
   }
@@ -293,14 +293,22 @@ message SummarizeMailEventsRequest {
   // The IANA time zone of the days (`America/Los_Angeles`); empty means `UTC`. At most 64 characters of letters, digits
   // and `_+-/`, a zone this Worker's Intl knows (INVALID_ARGUMENT otherwise).
   string time_zone = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Counts the hours of a short stretch in place of the days: from this instant, in steps of one hour. Both ends or
+  // neither, and at most two days and two hours between them (INVALID_ARGUMENT otherwise).
+  google.protobuf.Timestamp hours_start_time = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Where the hours end; an event received at this very instant is not counted.
+  google.protobuf.Timestamp hours_end_time = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of SummarizeMailEvents.
 message SummarizeMailEventsResponse {
-  // Where the days start: when the oldest event kept was received; at most 1000 days ago. Absent while there is none.
+  // Where the days start: when the oldest event kept was received; at most 1000 days ago. Absent while there is none,
+  // and when the hours were asked for.
   google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The days that received an event, oldest first; a day that is not here received none.
   repeated MailEventDay days = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The hours that received an event, oldest first, when they were asked for; an hour that is not here received none.
+  repeated MailEventHour hours = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of GetMailEvent.

@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { create } from '@ziyixi/proto/protobuf';
 import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
-import { AnnotateMessagesResponseSchema } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
+import {
+  AnnotateMessagesResponseSchema,
+  SummarizeMessagesResponseSchema,
+} from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { Message_DeliveryState, Message_ParseState, MessageNote_Tier } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { timestamp } from '../api/client';
 import { installFakeServer, type FakeServer } from '../test/fakeServer';
@@ -83,15 +86,20 @@ describe('the time it reads', () => {
     fake.state.messages = [at(28, 9), at(28, 8), at(26, 20)].map((receiveTime, index) =>
       message({ name: `messages/${index}`, receiveTime }),
     );
-    fake.answer.summarizeMessages = () => ({
-      $typeName: 'mailhero.ui.v2.SummarizeMessagesResponse',
-      startTime: timestamp(new Date(2026, 7, 3, 7).toISOString()),
-      days: [
-        { $typeName: 'mailhero.ui.v2.MessageDay', day: '2026-08-03', messageCount: 1 },
-        { $typeName: 'mailhero.ui.v2.MessageDay', day: '2026-09-26', messageCount: 1 },
-        { $typeName: 'mailhero.ui.v2.MessageDay', day: '2026-09-28', messageCount: 2 },
-      ],
-    });
+    fake.answer.summarizeMessages = ({ hoursStartTime }) =>
+      create(
+        SummarizeMessagesResponseSchema,
+        hoursStartTime === undefined
+          ? {
+              startTime: timestamp(new Date(2026, 7, 3, 7).toISOString()),
+              days: [
+                { day: '2026-08-03', messageCount: 1 },
+                { day: '2026-09-26', messageCount: 1 },
+                { day: '2026-09-28', messageCount: 2 },
+              ],
+            }
+          : { hours: [{ startTime: at(28, 9), messageCount: 131 }] },
+      );
     renderAt(<InboxPage />, route);
     return fake;
   }
@@ -110,6 +118,14 @@ describe('the time it reads', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '全部' }));
     await waitFor(() => expect(lastFilter(fake)).toBe(''));
+  });
+
+  it('has the hours of a short stretch counted for it, however many letters the page holds', async () => {
+    const fake = inbox('/inbox?q=shop&range=2026-09-28T08_2026-09-28T09');
+    expect(await screen.findByText(/^131 封，/)).toBeTruthy();
+    expect(fake.callsOf('summarizeMessages')).toContainEqual(
+      expect.objectContaining({ filter: '"shop"', hoursStartTime: at(28, 8), hoursEndTime: at(28, 10) }),
+    );
   });
 
   it('looks through everything for a search, and says when the matches came', async () => {

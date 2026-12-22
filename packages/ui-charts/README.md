@@ -47,8 +47,9 @@ Requests, letters, deliveries, runs: whatever piles up is one page made of the s
    four figures under each other, grouped by day. A line opens its `Detail`; one with its own page has an `href`.
 
 The counts per day come from a `:summarize` method beside the list (`proto/README.md`), under the list's own filter:
-`dayBins` turns its days into what `history` draws, `binTotals` adds up the chosen time, `hourBins` counts the hours of a
-short stretch from its records, and `dayGroups` puts a list into the groups of `Records`. In React, `DayHistory` is the
+`dayBins` turns its days into what `history` draws, `binTotals` adds up the chosen time, `hourBins` turns the hours of a
+short stretch (`isShort`), counted by the same method, into its `detail`, and `dayGroups` puts a list into the groups of
+`Records`. In React, `DayHistory` is the
 panel with the first two and `DayRecords` a list of any length, the first rows and more when asked. The list itself takes the same
 time as a filter and comes in pages.
 

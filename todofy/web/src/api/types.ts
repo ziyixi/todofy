@@ -24,7 +24,7 @@ import { ReportStatus, ReportStatusSchema } from '@ziyixi/proto/todofy/report/v1
 import { wireEnum, type WireName } from '@ziyixi/proto/wire-json';
 
 export type { MailEvent, Transition } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
-export type { MailEventDay, MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_pb';
+export type { MailEventDay, MailEventHour, MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_pb';
 export type { SummarizeMailEventsResponse } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 export type { BackupStatus, Integration, ServiceStatus, Switches } from '@ziyixi/proto/todofy/ui/v1/status_pb';
 export type { RecommendationReport, SummaryReport } from '@ziyixi/proto/todofy/report/v1/report_pb';
