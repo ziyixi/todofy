@@ -13,9 +13,10 @@
  * meanwhile cannot become the newest one it finds.
  *
  * Storage that cannot serve the namespace yet (WAITS: on a new account it has no Dropbox connection until its own
- * restore is done) never ends the check or a pull: the next step comes FAILED_RETRY_MS later, however often, one call an
- * hour, and the app's status reports what it waits for (`pullWaits`, status.ts). Backups made meanwhile change nothing: a
- * pull writes only what the bucket lacks, under the copy's own prefix, and never over latest.json.
+ * restore is done) never ends the check or a pull: the next step comes SOON_RETRY_MS later, one small call, and after the
+ * object's first day FAILED_RETRY_MS later, however often. The app's status reports what it waits for (`pullWaits`,
+ * status.ts). Backups made meanwhile change nothing: a pull writes only what the bucket lacks, under the copy's own
+ * prefix, and never over latest.json.
  *
  * A pull reads each object through BackupObjects `get`, checks its size against the manifest and its Dropbox content
  * hash against Storage's metadata, and writes it only where the bucket lacks it (an object already there with the
@@ -51,6 +52,10 @@ import { CALL_MS, limitedBucket, limitedCopies } from './limits.ts';
 
 /** The state's key in the object's key-value storage, beside COPY_KEY. */
 export const PULL_KEY = 'second_copy_pull';
+
+/** On an object's first day somebody is setting its account up and waits for the data: it asks again this soon. */
+export const SOON_RETRY_MS = 300_000;
+const FIRST_DAY_MS = 86_400_000;
 
 /** BackupObjects `get`: an object's metadata (ObjectMetadata wire JSON) and content, or null when it is absent. */
 export type PullGet = NonNullable<BackupObjects['get']>;
@@ -89,7 +94,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
 
 /**
  * The codes that say Storage (or the bucket) cannot serve yet, nothing about the copy: refused, not connected, restoring,
- * or MAX_ERRORS failed steps in a row. The check or pull tries again FAILED_RETRY_MS later until they pass.
+ * or MAX_ERRORS failed steps in a row. The check or pull tries again later until they pass.
  */
 const WAITS: ReadonlySet<string> = new Set([
   'caller_not_allowed',
@@ -313,7 +318,7 @@ function end(state: PullState, outcome: string, now: number): void {
     // The namespace is listed again from its first page; a pull goes on from where it stopped.
     if (state.phase === 'listing') state.cursor = '';
     else state.phase = 'failed';
-    state.next_at = now + FAILED_RETRY_MS;
+    state.next_at = now + (now < state.started_at + FIRST_DAY_MS ? SOON_RETRY_MS : FAILED_RETRY_MS);
     log({ pull_waits: outcome, prefix: state.prefix, ...counts });
     return;
   }

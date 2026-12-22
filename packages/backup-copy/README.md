@@ -66,8 +66,9 @@ caller's own namespace), checks once, before its first copy, for a copy the buck
 - Storage that cannot serve the namespace yet never ends the check or a pull. On a new account it always starts so: its
   own restore comes first and Dropbox is connected after it. `NOT_CONFIGURED` (`storage_not_connected`),
   `RESTORE_RUNNING` (`storage_restoring`), `CALLER_NOT_ALLOWED` and three failed steps in a row, `RETRY_MS` apart
-  (`list_failed`, in a pull `storage_error`), are tried again `FAILED_RETRY_MS` later, however often: an Alarm and a call
-  an hour. `pullWaits` is the code waited for, which the copy's status reports as `failed` and ops-v1 as
+  (`list_failed`, in a pull `storage_error`), are tried again, however often: every `SOON_RETRY_MS` (five minutes) on the
+  object's first day, when somebody is setting the account up, then every `FAILED_RETRY_MS` (an hour). Each try is one
+  Alarm and one call. `pullWaits` is the code waited for, which the copy's status reports as `failed` and ops-v1 as
   `second_copy_failed` (below).
 - Otherwise it puts that copy back into the bucket under the same keys, in bounded steps like a copy's (at most
   `OBJECTS_PER_STEP` objects or `STEP_BYTES`), the manifest last, and with a `pullLatest` key points the bucket's

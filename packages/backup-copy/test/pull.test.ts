@@ -19,6 +19,7 @@ import {
   PULL_KEY,
   pullDue,
   RETRY_MS,
+  SOON_RETRY_MS,
   runCopy,
   type CopyDeps,
   type CopyState,
@@ -29,6 +30,7 @@ import { FakeBackupObjects, MemoryKv } from '../src/testing.ts';
 import { MemoryBucket, putBackup, source } from './helpers.ts';
 
 const T0 = Date.parse('2026-12-10T10:00:00Z');
+const DAY = 86_400_000;
 const OLD = 'backups/2026-12-01T100000Z/';
 const OLDER = 'backups/2026-11-30T100000Z/';
 const FRESH = 'backups/2026-12-10T100000Z/';
@@ -198,20 +200,22 @@ describe('pull-back', () => {
     ['NOT_CONFIGURED', 'storage_not_connected'],
     ['RESTORE_RUNNING', 'storage_restoring'],
     ['CALLER_NOT_ALLOWED', 'caller_not_allowed'],
-  ])('waits while Storage answers %s, one call an hour and no copy meanwhile, then pulls', async (reason, code) => {
+  ])('waits while Storage answers %s, one call a time and no copy meanwhile, then pulls', async (reason, code) => {
     await copied(OLD, [10, 20]);
     putBackup(bucket, FRESH, [4]);
     bucket.put('latest.json', JSON.stringify({ key: FRESH }));
     const fresh = deps({ prefix: FRESH, backup_at: T0 }, { source: { ...pulling(), pullLatest: 'latest.json' } });
     copies.fault = { refuse: reason };
     let at = T0;
-    for (let hour = 0; hour < 30 * 24; hour++) {
+    const firstDay = DAY / SOON_RETRY_MS;
+    for (let tries = 0; tries < firstDay + 29 * 24; tries++) {
       const due = await runCopy(fresh, at);
-      expect(due).toBe(at + FAILED_RETRY_MS);
+      expect(due).toBe(at + (tries < firstDay ? SOON_RETRY_MS : FAILED_RETRY_MS));
       expect(copyDue(fresh)).toBe(due);
       at = due;
     }
-    expect(copies.calls).toHaveLength(30 * 24);
+    expect(at).toBe(T0 + 30 * DAY);
+    expect(copies.calls).toHaveLength(firstDay + 29 * 24);
     expect(copyState()?.job ?? null).toBeNull();
     // The app's status says what it waits for.
     const facts = copyFacts(fresh);
@@ -220,7 +224,7 @@ describe('pull-back', () => {
       { code: 'second_copy_failed', metrics: { [code]: 1 } },
     ]);
 
-    // The owner connects Dropbox: the next hourly step finds the old account's copy.
+    // The owner connects Dropbox: the next step finds the old account's copy.
     copies.fault = {};
     for (let step = 0; step < 20 && at !== Infinity; step++) at = Math.max(await runCopy(fresh, at), at);
     expect(pull()).toMatchObject({ phase: 'done', outcome: 'pulled', prefix: OLD, jobs: 0 });
@@ -231,14 +235,14 @@ describe('pull-back', () => {
     expect(copyFacts(fresh)).toMatchObject({ status: 'ok', code: null });
   });
 
-  it('a listing that keeps failing is tried again an hour later from its first page, and the copies wait', async () => {
+  it('a listing that keeps failing is tried again later from its first page, and the copies wait', async () => {
     await copied(OLD, [10]);
     putBackup(bucket, FRESH, [4]);
     const fresh = { prefix: FRESH, backup_at: T0 };
     copies.fault = { list: MAX_ERRORS };
     let at = T0;
     for (let step = 0; step < MAX_ERRORS; step++) at = await runCopy(deps(fresh), at);
-    expect(at).toBe(T0 + (MAX_ERRORS - 1) * RETRY_MS + FAILED_RETRY_MS);
+    expect(at).toBe(T0 + (MAX_ERRORS - 1) * RETRY_MS + SOON_RETRY_MS);
     expect(pull()).toMatchObject({ phase: 'listing', outcome: 'list_failed', cursor: '', errors: 0 });
     expect(copyFacts(deps(fresh))).toMatchObject({ status: 'failed', code: 'list_failed' });
     expect(calls('create')).toEqual([]);
@@ -278,9 +282,9 @@ describe('pull-back', () => {
     at = await runCopy(deps(), at);
     expect(pull()).toMatchObject({ phase: 'pulling', offset: OBJECTS_PER_STEP });
     copies.fault = { refuse: 'NOT_CONFIGURED' };
-    for (let hour = 0; hour < 2 * MAX_FAILED_JOBS; hour++) {
+    for (let tries = 0; tries < 2 * MAX_FAILED_JOBS; tries++) {
       const due = await runCopy(deps(), at);
-      expect(due).toBe(at + FAILED_RETRY_MS);
+      expect(due).toBe(at + SOON_RETRY_MS);
       expect(copyFacts(deps())).toMatchObject({ status: 'failed', code: 'storage_not_connected' });
       at = due;
     }
