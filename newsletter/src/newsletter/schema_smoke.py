@@ -13,6 +13,7 @@ import json
 import pathlib
 import tempfile
 
+import newsletter.content_config as content_config
 import newsletter.contracts as contracts
 import newsletter.editor as newsletter_editor
 import newsletter.errors as errors
@@ -129,11 +130,12 @@ def main() -> None:
         )
     try:
         settings = newsletter_settings.Settings.from_env()
-        if not settings.model_router_url or not settings.model.strip():
+        if not settings.model_router_url or not settings.content_config_dir:
             raise errors.EditorError("configuration")
+        active = content_config.load_active(settings.content_config_dir)
         editor = newsletter_editor.ModelEditor(
             model_client.configured_client(settings),
-            settings.model,
+            content_config.run_models(active).model,
             timeout_seconds=90,
         )
         print(contracts.canonical_json(asyncio.run(check_schemas(editor))))

@@ -35,7 +35,7 @@ NOTION_EDITIONS_DATA_SOURCE_ID=<editions-data-source-id>
 NEWSLETTER_NOTION_ARCHIVE_PRIVATE=false
 ```
 
-`NOTION_TOKEN` 沿用私有环境中的值。双库 ID 必须同时配置、有效且不同；单独配置一个会拒绝启动。默认使用打包的 daily DAG；自定义 DAG 也必须支持 `publish` 尾部，不可切换回仍依赖旧 Notion 投影屏障的流程。
+`NOTION_TOKEN` 沿用私有环境中的值。双库 ID 必须同时配置、有效且不同；单独配置一个会拒绝启动。流程来自内容配置的 `workflow.yaml`，改它也必须支持 `publish` 尾部，不可切换回仍依赖旧 Notion 投影屏障的流程。
 
 若用户已明确允许把私人事件保存在档案数据库中，再设置：
 
@@ -247,7 +247,7 @@ workflow attempt 照常。
 
 ### 只留日志、不写 Notion
 
-生产清单自 2026-12-09 起使用这个模式（`platform/k3s/newsletter/deployment.yaml` 覆盖私有设置里的 `notion`）。
+生产清单自 2026-12-09 起使用这个模式（`newsletter/app.toml` 的 `[deployment.env]` 覆盖私有设置里的 `notion`）。
 `NEWSLETTER_NOTION=journal` 时只运行日志导入（`notion_intake.py` 的 `run`），不建 Notion 客户端、不读写 Notion，
 笔记副本照常从同一份日志复制。两个 data source ID 必须保留：日志绑定的目的地不变，所以随时改回 `notion` 时，
 Notion 同步会把这段时间新增的实体和版本补写上去，不需要迁移。`NOTION_TOKEN` 不再使用，可以留着。

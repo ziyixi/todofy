@@ -20,11 +20,7 @@ def test_the_authored_models_are_open_to_newsletter_in_the_router():
         ROOT / "newsletter/content-config", "a" * 40
     )
     assert content_config.MODELS_FILE in snapshot["files"]
-    # Settings that no run may take from here: the bundle must name them all.
-    chosen = content_config.run_models(
-        newsletter_settings.Settings(model="unset", writing_model="unset"),
-        snapshot,
-    )
+    chosen = content_config.run_models(snapshot)
     allowed = json.loads(ALLOWED.read_text())["newsletter"]["generate"]
     assert {chosen.model, chosen.writing_model} <= set(allowed)
     assert {job for job, _ in chosen.efforts} == set(

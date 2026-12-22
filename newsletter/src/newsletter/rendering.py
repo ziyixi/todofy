@@ -5,15 +5,13 @@ from __future__ import annotations
 import base64
 from collections.abc import Callable, Sequence
 import datetime
-import functools
 import hashlib
-import importlib.resources as resources
+import html
 import json
 import re
 from typing import cast
 import urllib.parse as parse
 
-import jinja2
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
 import newsletter.charts as charts
@@ -76,22 +74,19 @@ def _reading_paragraphs(text: str) -> list[str]:
     return paragraphs
 
 
-@functools.lru_cache(maxsize=1)
-def load_template() -> jinja2.Template:
-    """Load the packaged email template for rendering and startup validation."""
-    environment = jinja2.Environment(
-        autoescape=jinja2.select_autoescape(
-            default=True, default_for_string=True
-        ),
-        undefined=jinja2.StrictUndefined,
-        trim_blocks=True,
-        lstrip_blocks=True,
-        keep_trailing_newline=True,
-    )
-    return environment.from_string(
-        resources.files("newsletter")
-        .joinpath("templates/edition.html.j2")
-        .read_text(encoding="utf-8")
+def _demo_html(text: str, chart: types.Payload | None) -> str:
+    """The offline fixture flow's page: the plain text edition, unstyled.
+
+    An email's layout lives only in the published configuration, which the
+    fixture flow does not read.
+    """
+    return (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        "<title>MOCK</title></head><body><pre>"
+        + html.escape(text)
+        + "</pre>"
+        + (f'<img src="{CHART_CID}" alt="">' if chart else "")
+        + "</body></html>"
     )
 
 
@@ -258,7 +253,8 @@ def render_edition(
     """Return frozen HTML/plain text/base64 PNG and a hash of those exact bytes.
 
     ``figures`` are the approved charts frozen beside the draft, each bound to
-    its section's index.
+    its section's index. ``template_source`` is the layout frozen with the
+    edition's run; only the offline fixture flow has none.
 
     Public URL validation is syntactic here: rendering makes no network calls.
     Unknown citations or unsafe source links fail the shared contract checks.
@@ -347,16 +343,17 @@ def render_edition(
         "personal": personal,
         "usage_footer": footer,
     }
-    # None deliberately preserves the packaged renderer for legacy runs. New
-    # runs supply source bytes from their frozen workflow inputs, never a path.
-    html = (
-        load_template().render(**context)
-        if template_source is None
-        else email_templates.render_template(template_source, context)
-    )
     text = _render_text(context, draft)
+    if template_source is not None:
+        page = email_templates.render_template(template_source, context)
+    elif fixture:
+        page = _demo_html(text, chart)
+    else:
+        raise email_templates.TemplateValidationError(
+            "An edition needs the email template frozen with its run"
+        )
     result = {
-        "html": html,
+        "html": page,
         "text": text,
         "chart_png": base64.b64encode(chart_bytes).decode("ascii"),
     }
@@ -364,7 +361,7 @@ def render_edition(
         result, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
     return {
-        "html": html,
+        "html": page,
         "text": text,
         "chart_png": result["chart_png"],
         "render_hash": hashlib.sha256(payload).hexdigest(),

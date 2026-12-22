@@ -181,21 +181,19 @@ class PolicyShape(unittest.TestCase):
                 "writable_host_paths",
             },
         )
-        views = pods(Rendered.workloads())
-        ports = {
-            port["hostPort"]
-            for item in views
-            for c in item.containers
-            for port in c.get("ports", [])
-            if port.get("hostPort")
+        claims = {
+            volume["persistentVolumeClaim"]["claimName"]
+            for item in pods(Rendered.workloads())
+            for volume in item.volumes
+            if "persistentVolumeClaim" in volume
         }
-        dropped = max(ports)
-        # This commit stops using the port; the policy still lists it, and RETIRING names it.
-        retiring = admission_cases.RETIRING["host_ports"] | {dropped}
-        with patch.dict(admission_cases.RETIRING, {"host_ports": retiring}):
-            self.allowed("host_ports", ports - {dropped}, POLICY.host_ports)
+        dropped = max(claims)
+        # This commit stops using the claim; the policy still lists it, and RETIRING names it.
+        retiring = admission_cases.RETIRING["claims"] | {dropped}
+        with patch.dict(admission_cases.RETIRING, {"claims": retiring}):
+            self.allowed("claims", claims - {dropped}, POLICY.claims)
             with self.assertRaises(AssertionError):
-                self.allowed("host_ports", ports, POLICY.host_ports)
+                self.allowed("claims", claims, POLICY.claims)
 
     def test_the_claims_are_the_bootstrap_storage_claims(self):
         storage = list(yaml.safe_load_all((ROOT / "platform/k3s/bootstrap/storage.yaml").read_text()))

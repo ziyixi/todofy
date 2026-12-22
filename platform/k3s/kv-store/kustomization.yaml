@@ -18,6 +18,7 @@ replacements:
     targets:
       - select:
           kind: Deployment
+          name: kv-store
         fieldPaths:
           - "spec.template.spec.initContainers.*.image"
           - "spec.template.spec.containers.*.image"
@@ -32,5 +33,6 @@ replacements:
     targets:
       - select:
           kind: Deployment
+          name: kv-store
         fieldPaths:
           - "spec.template.spec.containers.[name=kv-store].env.[name=KV_STORE_RELEASE_REQUEST_ID].value"

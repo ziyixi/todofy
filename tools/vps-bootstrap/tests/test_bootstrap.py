@@ -182,7 +182,7 @@ class BootstrapTests(unittest.TestCase):
             if item["kind"] == "CronJob" and item["metadata"]["name"] == "newsletter-daily"
         )
         trigger = daily["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
-        self.assertEqual(trigger["command"][0], "newsletter-trigger")
+        self.assertEqual(trigger["command"], ["newsletter-trigger"])
         environment = {
             "NEWSLETTER_EDITOR_TOKEN": "synthetic-editor-token-32-characters",
             "NEWSLETTER_SEND_TOKEN": "synthetic-sender-token-32-characters",
@@ -208,7 +208,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             "-c",
             script,
             str(ROOT / "newsletter/src/newsletter/trigger.py"),
-            *trigger["command"][1:],
+            *trigger["args"],
             "--check-config",
         ]
         result = subprocess.run(
@@ -253,7 +253,11 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         self.assertEqual({key: env.get(key) for key in PATHS}, PATHS)
         self.assertEqual(
             {item["name"]: item["mountPath"] for item in container["volumeMounts"]},
-            {"data": PATHS["NEWSLETTER_DATA_DIR"], "config": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"]},
+            {
+                "newsletter-data": PATHS["NEWSLETTER_DATA_DIR"],
+                "newsletter-config": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"],
+                "tmp": "/tmp",
+            },
         )
 
     def test_unverified_image_is_refused_before_any_output_is_created(self):

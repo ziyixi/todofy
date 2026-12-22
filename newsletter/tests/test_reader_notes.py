@@ -18,6 +18,7 @@ import newsletter.todofy as todofy
 import newsletter.workflow.content as content
 import newsletter.workflow.pipeline as pipeline
 import newsletter.workflow.state as newsletter_workflow_state
+import tests.support.content as sample
 import tests.support.workflow_content as workflow_content
 
 ORIGIN = "https://todofy.example.test"
@@ -242,9 +243,12 @@ async def test_disabled_notes_have_nothing():
     await disabled.share(edition(), ["todo.tasks.t1"])
 
 
-def test_freeze_adds_reader_feedback_only_when_there_is_some(store):
+def test_freeze_adds_reader_feedback_only_when_there_is_some(store, tmp_path):
     state = newsletter_workflow_state.WorkflowState(store)
-    settings = newsletter_settings.Settings()
+    sample.install(tmp_path / "config")
+    settings = newsletter_settings.Settings(
+        content_config_dir=tmp_path / "config"
+    )
     _, plain = pipeline.freeze_workflow(settings, state, "2026-09-08")
     assert "reader_feedback" not in plain["inputs"]
     feedback = reader_notes.valid_feedback({"feedback": FEEDBACK})

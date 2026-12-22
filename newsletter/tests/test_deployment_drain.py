@@ -742,8 +742,7 @@ async def test_remote_timeout_and_failed_cleanup_hold_outer_worker_activity(
         with pytest.raises(drain.DrainError, match="deployment_busy"):
             database.deployment.freeze("release")
         fake_router.close_error = None
-        await database.deployment.recover_model_contexts(fake_router)
-        database.deployment.recover()
+        await database.deployment.confirm_closing(fake_router)
         frozen = database.deployment.freeze("release")
         # Its local work had ended; the confirmed Close finishes it.
         assert frozen["unknown"]["interrupted_activities"] == 0

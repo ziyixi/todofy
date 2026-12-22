@@ -102,7 +102,8 @@ Python services keep their own code. They declare how they run and what they cal
 them, since a test only starts a program and speaks to it. A Worker's requests to a `mockHost` come to the mock by
 themselves; a program is told where it is in `SERVICE_HOSTS`, and a small start-up file of the tests puts it in place.
 [The Codex gateway's](../codex-gateway/faults/gateway.py) also puts a stand-in in the place of Codex, a program the
-gateway runs, so that a test can let it hang, die or refuse.
+gateway runs, so that a test can let it hang, die or refuse; [the Newsletter's](../newsletter/faults/engine.py) starts
+the engine, its administration commands and the daily job, which reaches the engine by its name in the cluster.
 
 ## Calling another service
 
@@ -118,13 +119,17 @@ deadline_ms = 120000                         # all attempts and the waits betwee
 attempts = 1
 ```
 
-The code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)) or gets them with
-`declared.<Name>.Open(key)` in Go; a backup gets its Storage client with `OpenObjects(key)`. Both follow the same rules: only a GET, a HEAD and what the caller says may run twice
-is asked again, after 429, 5xx or no answer; the wait doubles from 100 ms or is what `Retry-After` asks for; nothing
-outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's entrypoint)
-is called through `within`; `limited` puts the same limit on every call of a binding. A Durable Object's alarm needs that
-most: while it waits for a binding that never answers, no other alarm of the object runs, so a queue it works through
-stands still without an error.
+An application of ours reached without a proto service, as Todofy's older machine routes are, says why in `no_proto`
+in the place of `service`. `host` picks one of an application's several addresses.
+
+A Worker's code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)); a Go program gets
+them with `declared.<Name>.Open(key)`, and a backup its Storage client with `OpenObjects(key)`; a Python program states its own, and a test of its own holds them to the section
+([the Newsletter's](../newsletter/tests/test_dependencies_declared.py)). The first two follow the same rules: only a
+GET, a HEAD and what the caller says may run twice is asked again, after 429, 5xx or no answer; the wait doubles from
+100 ms or is what `Retry-After` asks for; nothing outlives the deadline or the caller's own request. A binding that takes
+no signal (D1, R2, another Worker's entrypoint) is called through `within`; `limited` puts the same limit on every call
+of a binding. A Durable Object's alarm needs that most: while it waits for a binding that never answers, no other alarm
+of the object runs, so a queue it works through stands still without an error.
 
 `tools/service-catalog/catalog.py --check` compares the section with `wrangler.toml`: a Worker that declares one
 dependency declares every service binding.
@@ -249,6 +254,27 @@ after = ["fleet"]                            # releases that go out first
 secrets = { NOTES_KEY = "notes-settings" }   # the Kubernetes Secret with it; "notes-settings?" where it may be missing
 ```
 
+A service of more than one program says more ([the Newsletter's](../newsletter/app.toml) uses all of it):
+
+```toml
+[deployment]
+command = ["notes"]                          # another program than the image's own entry point
+stop = ["notes", "drain", "--timeout", "600"]  # runs in the container before the stop signal, inside stop_seconds
+start_seconds = 300                          # how long /healthz may take to answer for the first time
+secrets_from = ["notes-settings"]            # every value of a Kubernetes Secret
+data = { NOTES_DATA_DIR = "notes-data:/data", NOTES_RULES_DIR = "notes-rules:/rules:ro" }  # one of several volumes
+
+[deployment.programs.rules-sync]             # runs all the time beside the service, from the same image
+command = ["python", "-m", "notes.rules_sync"]
+cpu = ["20m", "250m"]
+memory = ["64Mi", "256Mi"]
+data = { NOTES_RULES_DIR = "notes-rules:/rules" }
+```
+
+A program takes `command`, `args`, `before`, `cpu`, `memory`, `data`, `env`, `secrets` and `secrets_from`, and has
+nothing of the service's that it does not name. One called as a job (`daily` for the job `notes-daily`) is what that job
+runs, once at each look; without one a job is the service's own `job` command with its data and settings.
+
 `python3 tools/service-catalog/catalog.py` writes `platform/k3s/<app>/` and `platform/flux/releases/<app>.yaml` from it:
 the Deployment, its Service, a CronJob for each `[[jobs]]`, the address of each service in `[[dependencies]]`, the probes,
 and what Flux needs to take the release. It also writes the jobs that publish the image and release it
@@ -268,8 +294,12 @@ go_service_image(
 
 That makes the image of the static program, the commit and the Access policy baked into it, the release target CI and
 Deploy look for, and `container_test`, which runs the program's `identity` and `probe` commands in the finished image
-without a network. A service in another language makes its own `oci_image` and hands it to `service_image`, as the Codex
-gateway does.
+without a network.
+
+`python_service_image` ([python_image.bzl](../tools/service-kit/python_image.bzl)) does the same for a Python program: from
+its library, its entry point and what is special about it, such as fonts or a program inside a package. The same base,
+user, order of layers and `build-info.json` come with it. `container_test` runs what the service gives it as
+`probe_sources`. An image made in another way is handed to `service_image`.
 
 A release never deletes by omission: an object that is no longer generated must be named with its reason in
 `platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).

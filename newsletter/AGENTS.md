@@ -25,7 +25,11 @@ Home 只在待核对记录全是 Notion 写入时提供这两个操作，强制�
 代替测试。测试默认禁止网络，使用合成 fixture；记录检查与生产验收的区别。
 不得把 secret、个人生成内容或生产路径放日志/报告。依赖、源码和运行状态不混用。
 
-完整检查在仓库根运行 `bazel test //newsletter:check`，包括 Ruff、mypy、结构检查、合成 HTTP/客户端 smoke 和离线安装包验收。
+怎么运行、什么时候运行、依赖谁和各等多久都写在 `app.toml`（[服务框架](../docs/service-kit.md#releasing-to-the-vps)），
+`platform/k3s/newsletter/` 由它生成，不手改。
+
+完整检查在仓库根运行 `bazel test //newsletter:check`，包括 Ruff、mypy、结构检查、合成 HTTP/客户端 smoke、离线安装包验收，
+以及依赖不回话、出错或进程被杀时的[故障测试](docs/development.md#验证与目录卫生)。
 本目录 Makefile 的检查、构建、格式化和 smoke 命令都是同一 Bazel 入口的薄别名；`make setup` 和本地服务 CLI 仍可用 uv。
 容器验收用 `scripts/smoke_image.py`，不手工在 VPS 构建。来源记录见
 [import-source.md](docs/import-source.md)。

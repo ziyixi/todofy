@@ -1,13 +1,12 @@
 load("@rules_python//python:defs.bzl", "py_binary")
-load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
     "images.bzl",
     "docker-public.json",
-    "newsletter-entrypoint",
-    "newsletter-trigger-entrypoint",
 ])
 
 platform(
@@ -50,30 +49,22 @@ py_binary(
 )
 
 py_binary(
-    name = "gateway_identity",
-    srcs = ["gateway_identity.py"],
+    name = "image_identity",
+    srcs = ["image_identity.py"],
     legacy_create_init = False,
     deps = ["//packages/py-access:library"],
 )
 
-py_binary(
-    name = "service_identity",
-    srcs = ["service_identity.py"],
-    legacy_create_init = False,
-    deps = ["//packages/py-access:library"],
-)
-
-py_binary(
-    name = "newsletter_identity",
-    srcs = ["newsletter_identity.py"],
-    legacy_create_init = False,
-    deps = ["//newsletter/src/newsletter:console_access"],
-)
-
-py_binary(
-    name = "newsletter_healthcheck",
-    srcs = ["newsletter_healthcheck.py"],
-    legacy_create_init = False,
+unittest_test(
+    name = "test_image_identity",
+    size = "small",
+    srcs = ["test_image_identity.py"],
+    imports = ["."],
+    modules = ["test_image_identity"],
+    deps = [
+        ":image_identity",
+        "//packages/py-access:library",
+    ],
 )
 
 py_binary(

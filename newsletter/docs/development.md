@@ -15,10 +15,10 @@
 | 版本/checkpoint、确定性拼版 | `workflow/publication.py` | 不将未审内容或被明确撤回的版本自动提升为已核实 |
 | 统一模型调用、离线演示总编 | `editor.py` | 不把旧整期HOLD重新施加到新选题流程 |
 | 模型结构、JSON和工作目录 | `model_schema.py`、`model_io.py` | 不从另一个角色的 schema 内层取字段，不借用其私有 helper |
-| 邮件、预览、图表 | `rendering.py`、`templates/`、`charts.py` | 不让排版依赖 HTTP app，不执行模型 HTML |
+| 邮件、预览、图表 | `rendering.py`、`email_templates.py`、`charts.py` | 不让排版依赖 HTTP app，不执行模型 HTML |
 | 供应商、事务与队列 | `adapters.py`、`todofy.py`、`store.py`、`worker.py` | 不为未来假设的后端建立通用框架 |
 
-除第一行外，路径均相对于 `src/newsletter/`。包内 `instructions/`、`policy/` 和模板仍用于初始配置、离线演示及旧运行兼容，不是需要删除的重复文件。新增供应商先实现现有 Protocol，再在 `lifecycle.py` 显式选择；同步补 settings 校验、启用时的 preflight 和离线故障测试。新增公开字段先改公共 proto，由公共仓库生成、验证并发布 `ziyixi-protos` GitHub Release wheel，再更新 newsletter 的精确版本/URL/uv 锁；本仓库不生成或复制 protobuf。
+除第一行外，路径均相对于 `src/newsletter/`。包内 `instructions/` 只供离线演示的假流程；提示词、政策、模板、流程和模型只在 `content-config/`，测试用的一份固定样本在 `tests/fixtures/content-config/`。新增供应商先实现现有 Protocol，再在 `lifecycle.py` 显式选择；同步补 settings 校验、启用时的 preflight 和离线故障测试。新增公开字段先改公共 proto，由公共仓库生成、验证并发布 `ziyixi-protos` GitHub Release wheel，再更新 newsletter 的精确版本/URL/uv 锁；本仓库不生成或复制 protobuf。
 
 `lifecycle.py` 统一拥有目录锁、Store、后端和 worker：先检查，再启动；关闭时先取消并等待 worker，再关闭 Store。它不承载 HTTP 路由。`model_io.py` 仅处理模型数据边界，不成为通用 utils 集合。`charts.py` 仅负责 PNG 与字体；引用编号、正文和冻结 hash 仍由 renderer 管理。
 
@@ -58,6 +58,12 @@ make build
   `BaseException` 仅允许清理/持久化后无条件原样抛出，不能吞取消或终止。
 - mypy 检查手写源码、脚本及 `tests/support/`，要求类型签名、容器类型参数，
   检查未类型化调用、返回 Any、无效 ignore、不可达分支及严格相等性。
+
+故障测试在 [`faults/`](../faults/newsletter.fault.test.ts)（写法见
+[服务框架](../../docs/service-kit.md#tests-with-faults)）：起的是真的引擎、管理命令和每日触发器，数据目录也是真的，只有
+Router、发信、Todofy、信源、Notion 和控制台登录公钥由测试回答，可以让它们不回话、答错或在等待时杀掉引擎。改启动、
+停机、投递或任何对外调用时，在这里加一条对应的故障。引擎等每个应用多久写在 `app.toml` 的 `[[dependencies]]`，
+`tests/test_dependencies_declared.py` 拿它和代码里的时限对照。
 
 供应商或后台隔离边界确需 `except Exception` 时保留具体理由与局部 `noqa`，
 不整文件豁免。使用 `diagnostics.record_failure` 记录安全 phase/异常类型/哈希ID，

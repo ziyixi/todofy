@@ -13,6 +13,7 @@ ruff_test(
     paths = [
         "src",
         "tests",
+        "faults",
         "scripts",
     ],
 )
@@ -25,6 +26,7 @@ ruff_test(
     paths = [
         "src",
         "tests",
+        "faults",
         "scripts",
     ],
 )
@@ -44,6 +46,7 @@ py_console_script_binary(
         "$(rootpath //newsletter:pyproject.toml)",
         "--cache-dir=/dev/null",
         "newsletter/src/newsletter",
+        "newsletter/faults",
         "newsletter/scripts",
         "newsletter/tests/support",
     ],
@@ -73,6 +76,7 @@ ruff_binary(
     paths = [
         "src",
         "tests",
+        "faults",
         "scripts",
     ],
 )

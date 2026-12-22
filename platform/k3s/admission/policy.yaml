@@ -72,7 +72,7 @@ spec:
       expression: >-
         ['kv-store-data', 'newsletter-auth', 'newsletter-config', 'newsletter-data', 'observer-state',
         'platform-state']
-    # Loopback only: Newsletter's host listener, and the runtime daemon's former one (RETIRING in
+    # Loopback only: the former host listeners of Newsletter and of the runtime daemon (RETIRING in
     # platform/checks/admission_cases.py).
     - name: hostPorts
       expression: '[8765, 18765]'

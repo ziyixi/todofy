@@ -11,7 +11,7 @@ import { configState } from './limits.ts';
 
 const HOUR_MS = 3_600_000;
 /**
- * The daily send (platform/k3s/newsletter/daily.yaml) starts at 06:00 America/Los_Angeles; its run has a 2 h budget
+ * The daily send (`[[jobs]]` in newsletter/app.toml) starts at 06:00 America/Los_Angeles; its run has a 2 h budget
  * and the hourly invocations after it resume a send that stopped early. By 09:30 there, the documented delivery target,
  * each day has an accepted delivery made that day; before 09:30 the previous day must have one. Calendar dates in
  * the zone keep this exact across DST, where a fixed age since the last delivery (28 h) warned hours late.

@@ -46,5 +46,5 @@ such backup (Model Router a week after the release, the others 30 backups later)
    clock triggers without one.
 3. Home's page of all jobs (next run, last result, late, waiting for what) from `common.jobs.v1`, which nothing serves
    yet.
-4. The rest of the order in docs/jobs.md, one service per change; `Wait` and `once_per` with the first job that needs
-   them.
+4. The rest of the order in docs/jobs.md, one service per change; `Wait`, and `once_per` in the Go package, with the
+   first job there that needs them. The daily mail declares its day already.

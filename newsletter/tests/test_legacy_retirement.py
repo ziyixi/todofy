@@ -9,7 +9,6 @@ import pytest
 
 import newsletter.adapters as adapters
 import newsletter.collection.repository as repository
-import newsletter.editor as editor
 import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
 import newsletter.worker as newsletter_worker
@@ -29,7 +28,7 @@ def dag(store, tmp_path):
     return newsletter_workflow_pipeline.DagPipeline(
         repository.RunRepository(store),
         tmp_path / "jobs",
-        editor=editor.ModelEditor(tmp_path / "unused-auth"),
+        client=None,
     )
 
 

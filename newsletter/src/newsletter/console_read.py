@@ -1360,9 +1360,9 @@ class ConsoleReader:
 
     def _bundle(self) -> dict[str, Any] | None:
         root = self.settings.content_config_dir
+        if root is None:
+            return None
         try:
-            if root is None:
-                return content_config.packaged_snapshot()
             return content_config.load_active(root)
         except (content_config.ContentConfigError, OSError, ValueError):
             return None

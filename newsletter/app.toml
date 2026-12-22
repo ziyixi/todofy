@@ -59,6 +59,96 @@ tier = "T2"
 undo = "manual"
 cost = { source_requests = 322, model_microusd = 0 }
 
+# The applications it asks (docs/service-kit.md), each with its longest limits (tests/test_dependencies_declared.py).
+[[dependencies]]
+id = "model_router"
+app = "model-router"
+service = "modelrouter.inference.v1.ModelService"
+via = "http"
+name = "NEWSLETTER_MODEL_ROUTER_URL"
+# One turn, and one model context with its one correction. Neither is asked again: a turn may have been paid for.
+attempt_ms = 855000
+deadline_ms = 900000
+attempts = 1
+
+[[dependencies]]
+id = "todofy"
+app = "todofy"
+no_proto = "reports and the owner's notes on paths other systems use too (todofy/docs/gateway-contract.md)"
+host = "daily"
+via = "http"
+name = "TODO_API_BASE"
+attempt_ms = 60000
+deadline_ms = 65000
+attempts = 1
+
+# How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests and its Flux release are made from
+# this. A stop closes admission and lets the running step finish, which takes up to 28 minutes; the next process reopens
+# it (docs/deployment-drain.md).
+[deployment]
+after = ["model-router"]
+ports = { http = 8080, console = 8081 }          # console: the owner's read-only listener, reached through the tunnel
+stop = ["newsletter", "admin", "drain", "stop", "--timeout", "1680"]
+stop_seconds = 1800
+start_seconds = 300
+cpu = ["250m", "3"]
+memory = ["512Mi", "6Gi"]
+tmp = "128Mi"
+secrets_from = ["newsletter-settings"]
+
+[deployment.data]
+NEWSLETTER_DATA_DIR = "newsletter-data:/var/lib/newsletter"
+NEWSLETTER_CONTENT_CONFIG_DIR = "newsletter-config:/var/lib/newsletter-config:ro"
+
+# These override what the settings Secret says. The models and efforts are content-config/models.yaml.
+[deployment.env]
+NEWSLETTER_BATCH = "false"
+NEWSLETTER_CONSOLE_PORT = "8081"
+NEWSLETTER_NOTES_ARCHIVE = "todofy"              # copies into the owner's notes, relayed by Todofy (notes_archive.py)
+# Owner, 2026-12-09: the notes copy replaces the Notion copy. The journal is still filled and nothing is written to
+# Notion; without this line it is again, and catches up.
+NEWSLETTER_NOTION = "journal"
+NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS = "7200"
+
+# Installs each published content-config/ on the volume that the engine only reads.
+[deployment.programs.config-sync]
+command = ["python", "-m", "newsletter.config_sync"]
+before = ["initialize"]
+args = ["run"]
+cpu = ["20m", "250m"]
+memory = ["64Mi", "256Mi"]
+data = { NEWSLETTER_CONTENT_CONFIG_DIR = "newsletter-config:/var/lib/newsletter-config" }
+
+[deployment.programs.config-sync.env]
+NEWSLETTER_CONFIG_REPOSITORY = "ziyixi/todofy"
+# A quiet poll is one small request, so this stays at half of GitHub's 60 anonymous requests an hour.
+NEWSLETTER_CONFIG_POLL_SECONDS = "120"
+
+# The job below: a client of the engine with none of its data or settings.
+[deployment.programs.daily]
+command = ["newsletter-trigger"]
+args = ["--send", "--timeout", "9000"]
+cpu = ["20m", "250m"]
+memory = ["64Mi", "256Mi"]
+env = { NEWSLETTER_SERVICE_URL = "http://newsletter:8080", NEWSLETTER_ALLOW_INTERNAL_HTTP = "1" }
+secrets_from = ["newsletter-trigger"]
+
+# What runs on a schedule (docs/service-catalog.md "Jobs"). The run starts at 06:00, has the 2 hours of
+# NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS and is delivered before 08:00. The looks from 07:00 to 20:00 resume it: the
+# trigger's fixed daily key returns the same run, sends its edition only while the delivery was never requested, and
+# ends at once when it was. A run that ended without an edition gets a new one at the next look, at most
+# newsletter.trigger.RUNS_PER_DATE a day. Todofy stores the mail digest this run prints shortly before it
+# (REPORT_PRECOMPUTE_UTC, a fixed UTC time): an earlier hour here needs an earlier time there.
+[[jobs]]
+id = "newsletter-daily"
+title = "每日简报"
+schedule = "0 6 * * *"
+time_zone = "America/Los_Angeles"
+once_per = "day"
+catch_up = "latest"
+timeout_minutes = 150
+give_up_hours = 15
+
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
 [platform]

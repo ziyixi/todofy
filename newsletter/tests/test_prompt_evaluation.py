@@ -131,6 +131,7 @@ def harness(output_root):
             "output": output_root / "results",
             "client": state.client,
             "allow_model_calls": True,
+            "model": "gpt-6.2-sol",
             "editor_factory": FakeEditor,
             "progress": state.progress.append,
             **overrides,
@@ -465,6 +466,8 @@ def test_cli_does_not_read_suite_or_env_before_explicit_opt_in(
                 str(tmp_path / "missing.json"),
                 "--output",
                 str(tmp_path / "output"),
+                "--model",
+                "gpt-6.2-sol",
             ]
         )
     assert error.value.code == 2
@@ -502,6 +505,8 @@ def test_cli_uses_only_explicit_configuration_not_environment_or_dotenv(
                 str(suite),
                 "--output",
                 str(tmp_path / "output"),
+                "--model",
+                "gpt-6.2-sol",
                 "--allow-model-calls",
             ]
         )

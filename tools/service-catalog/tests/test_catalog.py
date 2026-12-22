@@ -1390,11 +1390,12 @@ class CiJobsTests(unittest.TestCase):
                 (root / path).write_text(
                     f"kept\n{prefix} BEGIN service-catalog {name}\nstale\n{prefix} END service-catalog {name}\n"
                 )
-            manual = {"workload_key": "newsletter", "adapter": "newsletter"}
+            manual = {"workload_key": "platform-runtime", "adapter": "personal-cloud"}
+            own_adapter = {"workload_key": "newsletter", "adapter": "newsletter"}
             gone = {"workload_key": "gone", "adapter": "service"}
             (root / "platform/k3s/platform").mkdir(parents=True)
             (root / "platform/k3s/platform/runtime.json").write_text(
-                json.dumps({"version": 1, "workloads": [manual, gone]})
+                json.dumps({"version": 1, "workloads": [manual, own_adapter, gone]})
             )
             for package in ("watch/worker", "watch/web", "todofy", "watch/worker/node_modules/x", "watch/.cache"):
                 (root / package).mkdir(parents=True, exist_ok=True)
@@ -1424,8 +1425,10 @@ class CiJobsTests(unittest.TestCase):
             outputs["platform/flux/releases/kustomization.yaml"],
         )
         observed = json.loads(outputs["platform/k3s/platform/runtime.json"])["workloads"]
-        self.assertEqual([row["workload_key"] for row in observed], sorted([*generated, "newsletter"]))
+        self.assertEqual([row["workload_key"] for row in observed], sorted([*generated, "platform-runtime"]))
         self.assertIn(manual, observed)
+        adapters = {row["workload_key"]: row["adapter"] for row in observed}
+        self.assertEqual((adapters["newsletter"], adapters["kv-store"]), ("newsletter", "service"))
 
     def test_the_agent_index_keeps_what_is_written_and_adds_a_new_app(self):
         """A row in AGENTS.md is worded by hand; an app without one gets it from its app.toml."""

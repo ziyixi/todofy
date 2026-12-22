@@ -1,0 +1,5 @@
+model: gpt-6.2-sol
+writing_model: gpt-6.2-sol
+efforts:
+  discovery: low
+  writer: medium

@@ -27,7 +27,7 @@ def sample_without_chart():
 
 
 def test_safe_static_email_and_plain_text_sources():
-    result = newsletter_rendering.render_edition(
+    result = rendering.render_edition(
         rendering.SAMPLE_DRAFT, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     parsed = rendering.ParsedEmail(result["html"])
@@ -54,8 +54,8 @@ def test_render_does_not_mutate_inputs_and_is_byte_deterministic():
         copy.deepcopy(rendering.SAMPLE_DRAFT),
         copy.deepcopy(rendering.SAMPLE_PACKETS),
     )
-    first = newsletter_rendering.render_edition(draft, packets, "2026-09-05")
-    second = newsletter_rendering.render_edition(draft, packets, "2026-09-05")
+    first = rendering.render_edition(draft, packets, "2026-09-05")
+    second = rendering.render_edition(draft, packets, "2026-09-05")
     assert first == second
     assert (
         draft == rendering.SAMPLE_DRAFT and packets == rendering.SAMPLE_PACKETS
@@ -74,7 +74,7 @@ def test_rendered_png_contains_chart_context_and_only_its_own_source_titles(
     monkeypatch,
 ):
     records = charts.record_draw_text(monkeypatch)
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         rendering.SAMPLE_DRAFT, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     image = Image.open(io.BytesIO(base64.b64decode(rendered["chart_png"])))
@@ -116,7 +116,7 @@ def test_graph_card_without_images_or_body_preserves_explanation_and_data(
     chart["points"][0]["decimal_value"] = "-0.4"
     chart["points"][1]["decimal_value"] = "0"
     chart["points"][2]["decimal_value"] = "0.7"
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     degraded_html = re.sub(
@@ -174,7 +174,6 @@ def test_legacy_frozen_artifacts_never_use_the_current_chart_or_template(
         )
 
     monkeypatch.setattr("newsletter.rendering.render_edition", fail_rerender)
-    monkeypatch.setattr("newsletter.rendering.load_template", fail_rerender)
     monkeypatch.setattr("newsletter.charts.render_chart_png", fail_rerender)
     assert adapters._frozen(edition) == (
         "离线旧版样张",
@@ -199,11 +198,11 @@ def test_reading_support_is_numbered_without_adding_primary_reading_links():
             "access_scope": "metadata",
         }
     )
-    original = newsletter_rendering.render_edition(draft, packets, "2026-09-05")
+    original = rendering.render_edition(draft, packets, "2026-09-05")
     draft["recommended_reading"]["supporting_citations"] = [
         "sample-packet/journal"
     ]
-    rendered = newsletter_rendering.render_edition(draft, packets, "2026-09-05")
+    rendered = rendering.render_edition(draft, packets, "2026-09-05")
     assert rendered["render_hash"] != original["render_hash"]
     assert "补充证据：[3]" in rendered["html"]
     assert "补充证据：[3]" in rendered["text"]
@@ -214,10 +213,7 @@ def test_reading_support_is_numbered_without_adding_primary_reading_links():
     )
     assert reading_card.count("href=") == 1
     assert "原文与方法 [2]" in reading_card
-    assert (
-        newsletter_rendering.render_edition(draft, packets, "2026-09-05")
-        == rendered
-    )
+    assert rendering.render_edition(draft, packets, "2026-09-05") == rendered
 
 
 def test_edition_context_numbers_references_exactly_as_the_email():
@@ -243,9 +239,7 @@ def test_edition_context_numbers_references_exactly_as_the_email():
     assert edition == newsletter_rendering.edition_context(draft, packets)
     references = edition["references"]
     assert [ref["number"] for ref in references] == [1, 2, 3]
-    text = newsletter_rendering.render_edition(draft, packets, "2026-09-05")[
-        "text"
-    ]
+    text = rendering.render_edition(draft, packets, "2026-09-05")["text"]
     listed = text.split("来源与核对\n", 1)[1]
     for ref in references:
         assert f"[{ref['number']}] {ref['title']}\n{ref['url']}" in listed
@@ -305,7 +299,7 @@ def test_a_story_chart_is_measured_inside_its_own_section():
     assert second["figure"]["sources"] == [
         {"name": "example.org", "url": "https://example.org/research/adoption"}
     ]
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05", figures=figures
     )
     assert rendered["chart_png"] == ""
@@ -317,7 +311,7 @@ def test_a_story_chart_is_measured_inside_its_own_section():
 def test_a_frozen_chart_that_no_longer_draws_never_blocks_the_issue():
     draft = sample_without_chart()
     chart = small_chart(question="长" * 61)
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         draft,
         rendering.SAMPLE_PACKETS,
         "2026-09-05",
@@ -389,7 +383,7 @@ def test_html_injection_is_text_not_markup():
     attack = '<img src="x" onerror="alert(1)"> & <script>alert(2)</script>'
     draft["title"] = attack
     draft["sections"][0]["paragraphs"][0]["text"] = attack
-    result = newsletter_rendering.render_edition(
+    result = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     parsed = rendering.ParsedEmail(result["html"])
@@ -414,24 +408,20 @@ def test_unsafe_source_url_rejected(url):
     packets = copy.deepcopy(rendering.SAMPLE_PACKETS)
     packets[0]["content"]["sources"][0]["url"] = url
     with pytest.raises(contracts.ContractError, match="public HTTP"):
-        newsletter_rendering.render_edition(
-            sample_without_chart(), packets, "2026-09-05"
-        )
+        rendering.render_edition(sample_without_chart(), packets, "2026-09-05")
 
 
 def test_unknown_citation_rejected():
     draft = sample_without_chart()
     draft["sections"][0]["paragraphs"][0]["citations"] = ["unknown/source"]
     with pytest.raises(contracts.ContractError, match="Citation"):
-        newsletter_rendering.render_edition(
-            draft, rendering.SAMPLE_PACKETS, "2026-09-05"
-        )
+        rendering.render_edition(draft, rendering.SAMPLE_PACKETS, "2026-09-05")
 
 
 def test_chart_zero_and_missing_are_distinct():
     draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     draft["chart"]["points"][0]["decimal_value"] = "0"
-    result = newsletter_rendering.render_edition(
+    result = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     assert "试用过：0[" in result["text"]
@@ -443,7 +433,7 @@ def test_chart_zero_and_missing_are_distinct():
         "citations": ["sample-packet/survey"],
     }
     assert (
-        newsletter_rendering.render_edition(
+        rendering.render_edition(
             changed, rendering.SAMPLE_PACKETS, "2026-09-05"
         )["chart_png"]
         != result["chart_png"]
@@ -482,7 +472,7 @@ def test_without_chart_or_reading_is_valid_and_no_fixture_claim_without_flag():
     draft.pop("recommended_reading")
     packets = copy.deepcopy(rendering.SAMPLE_PACKETS)
     packets[0]["is_fixture"] = False
-    result = newsletter_rendering.render_edition(draft, packets, "2026-09-05")
+    result = rendering.render_edition(draft, packets, "2026-09-05")
     assert result["chart_png"] == ""
     assert not rendering.ParsedEmail(result["html"]).images
     assert "研究介绍" not in result["html"]
@@ -493,11 +483,11 @@ def test_optional_protojson_defaults_are_rendered_consistently():
     draft = sample_without_chart()
     draft.pop("introduction")
     draft.pop("limitations")
-    absent = newsletter_rendering.render_edition(
+    absent = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     draft.update(introduction=None, limitations=None)
-    nulls = newsletter_rendering.render_edition(
+    nulls = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     assert absent == nulls
@@ -512,7 +502,7 @@ def test_source_title_and_query_attribute_are_escaped():
     packets[0]["content"]["sources"][0]["url"] = (
         'https://example.org/?q="quoted"&x=1'
     )
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         sample_without_chart(), packets, "2026-09-05"
     )
     parsed = rendering.ParsedEmail(rendered["html"])
@@ -529,7 +519,7 @@ def test_research_card_paragraphs_preserve_plain_text_and_escape_markup():
     third = "意义：只验证离线排版，不是真实发现。"
     reason = first + "\r\n \t\r\n" + second + "\n\n" + third
     draft["recommended_reading"]["reason"] = reason
-    result = newsletter_rendering.render_edition(
+    result = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     card = (
@@ -551,7 +541,7 @@ def test_research_card_keeps_full_contract_length_without_silent_truncation():
     draft = sample_without_chart()
     reason = "研" * 1000
     draft["recommended_reading"]["reason"] = reason
-    result = newsletter_rendering.render_edition(
+    result = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     assert reason in result["html"] and reason in result["text"]
@@ -560,9 +550,7 @@ def test_research_card_keeps_full_contract_length_without_silent_truncation():
         contracts.ContractError,
         match=r"recommended_reading\.reason exceeds its length limit",
     ):
-        newsletter_rendering.render_edition(
-            draft, rendering.SAMPLE_PACKETS, "2026-09-05"
-        )
+        rendering.render_edition(draft, rendering.SAMPLE_PACKETS, "2026-09-05")
 
 
 def test_eight_topics_have_independent_titles_bodies_and_local_boundaries():
@@ -597,7 +585,7 @@ def test_eight_topics_have_independent_titles_bodies_and_local_boundaries():
         ],
     }
     frozen = copy.deepcopy(draft)
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         draft,
         rendering.SAMPLE_PACKETS,
         "2026-09-05",
@@ -638,7 +626,7 @@ def test_eight_topics_have_independent_titles_bodies_and_local_boundaries():
     )
     assert draft == frozen
     assert (
-        newsletter_rendering.render_edition(
+        rendering.render_edition(
             draft,
             rendering.SAMPLE_PACKETS,
             "2026-09-05",
@@ -664,7 +652,7 @@ def test_topic_boundary_preserves_newlines_and_escapes_markup():
             "limitations": "第一条限制。\n第二条限制 <b>不是HTML</b>。",
         }
     ]
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         draft, rendering.SAMPLE_PACKETS, "2026-09-05"
     )
     assert "研究与进展" in rendered["html"]
