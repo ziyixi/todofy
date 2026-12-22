@@ -5,7 +5,8 @@ name: Deploy
 # their build provenance checks out), compares that with the release receipts, and records both on the deploy-state
 # branch (desired.json); the commit is made with this run's own token, so it starts no workflow. With
 # `controller = "on"` it then releases each unit that does not run what it should, forward only from the desired commit:
-# a Worker through the shared Worker release recipe from the archive CI built for that commit, a VPS workload by
+# a Worker through the shared Worker release recipe from the archive CI built for that commit, the Codex gateway and the
+# KV store by publishing their attested manifests, which Flux takes (platform/flux/README.md), the platform unit by
 # signing its release of the recorded images onto the deploy-state branch (rollout.json), which the VPS daemon pulls by
 # itself, and asking the daemon for it, the website through its own workflow. Each waits for the units it binds,
 # every Worker for the `ui` canary, Model Router for the Codex gateway, the VPS release for Fleet, Model Router and its
@@ -718,8 +719,7 @@ jobs:
       ${{ !cancelled()
       && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
-      && (needs.record.outputs.platform_deploy == 'true'
-        || needs.record.outputs.codex_gateway_deploy == 'true') }}
+      && needs.record.outputs.platform_deploy == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
@@ -729,7 +729,6 @@ jobs:
       actions: read # main's CI run at each source
     outputs:
       platform_entry: ${{ steps.sign.outputs.platform_entry }}
-      codex_gateway_entry: ${{ steps.sign.outputs.codex_gateway_entry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -752,9 +751,6 @@ jobs:
           ROLLOUT_PLATFORM_SOURCE: ${{ needs.record.outputs.platform_source }}
           ROLLOUT_NEWSLETTER_IMAGE: ${{ needs.record.outputs.newsletter_image }}
           ROLLOUT_PLATFORM_IMAGE: ${{ needs.record.outputs.platform_image }}
-          ROLLOUT_CODEX_GATEWAY_DEPLOY: ${{ needs.record.outputs.codex_gateway_deploy }}
-          ROLLOUT_CODEX_GATEWAY_SOURCE: ${{ needs.record.outputs.codex_gateway_source }}
-          ROLLOUT_CODEX_GATEWAY_IMAGE: ${{ needs.record.outputs.codex_gateway_image }}
         run: python3 tools/deploy-state/rollout.py authorize --github-output "$GITHUB_OUTPUT"
 
   # Each signed VPS release goes onto the ledger (rollout.json) once the units it waits for have released; the daemon
@@ -793,37 +789,6 @@ jobs:
           ROLLOUT_ENTRY: ${{ needs.vps-authorize.outputs.platform_entry }}
         run: python3 tools/deploy-state/rollout.py publish --unit platform
 
-  codex-gateway-rollout:
-    name: Put the Codex gateway release on the ledger
-    needs: [record, vps-authorize, fleet-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.vps-authorize.result == 'success'
-      && needs.vps-authorize.outputs.codex_gateway_entry != ''
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write # commits rollout.json to the deploy-state branch through the Git Data API
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /config/cloud.toml
-            /tools/bazel/ci/
-            /tools/cloud-config/
-            /tools/cloud-release/
-            /tools/deploy-state/
-            /tools/vps-release/
-      - name: Write the signed release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-release
-          ROLLOUT_ENTRY: ${{ needs.vps-authorize.outputs.codex_gateway_entry }}
-        run: python3 tools/deploy-state/rollout.py publish --unit codex-gateway
-
   platform-deploy:
     name: VPS deploy
     needs: [record, platform-rollout]
@@ -853,48 +818,48 @@ jobs:
           platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
           newsletter-image: ${{ needs.record.outputs.newsletter_image }}
           platform-image: ${{ needs.record.outputs.platform_image }}
-          codex-gateway-image: ''
           resume-release: 'false'
-          gateway-only: 'false'
           source-sha: ${{ needs.record.outputs.platform_source }}
 
+  # Released by Flux, not by the release daemon (platform/flux/README.md): each of these two jobs publishes its commit's
+  # manifests with their image digest as an artifact this workflow attests, and Flux takes it. Nothing else releases
+  # with it, so it holds no lock but its own.
   codex-gateway-deploy:
     name: Codex gateway deploy
-    needs: [record, codex-gateway-rollout]
+    needs: [record, fleet-deploy]
     if: >-
       ${{ !cancelled()
-      && needs.codex-gateway-rollout.result == 'success'
+      && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.record.outputs.codex_gateway_deploy == 'true' }}
+      && needs.record.outputs.codex_gateway_deploy == 'true'
+      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: production
     permissions:
-      contents: read # run the release client from this workflow's main revision
-      deployments: write # records the VPS deployment
+      contents: read # the release tools and the released commit's manifests
+      actions: read # main's CI run at the released commit
+      packages: write # pushes the release artifact beside the platform image
+      id-token: write # signs the artifact's provenance, which Flux checks
+      attestations: write # records that provenance on GitHub
+      deployments: write # reads the newest verified release and records this one
     concurrency:
-      group: vps-production
+      group: codex-gateway-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Release the independent inference service
-        uses: ./.github/actions/deploy-vps
+        uses: ./.github/actions/deploy-flux
         with:
+          unit: codex-gateway
+          source-sha: ${{ needs.record.outputs.codex_gateway_source }}
+          image: ${{ needs.record.outputs.codex_gateway_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
           platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          newsletter-image: ''
-          platform-image: ''
-          codex-gateway-image: ${{ needs.record.outputs.codex_gateway_image }}
-          resume-release: 'false'
-          gateway-only: 'false'
-          source-sha: ${{ needs.record.outputs.codex_gateway_source }}
 
-  # Released by Flux, not by the release daemon (platform/flux/README.md): this job publishes the commit's manifests with
-  # their image digest as an artifact this workflow attests, and Flux takes it. Nothing else releases with it, so it
-  # holds no lock but its own.
   kv-store-deploy:
     name: KV store deploy
     needs: [record, fleet-deploy]

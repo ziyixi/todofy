@@ -1,6 +1,6 @@
 # VPS runtime · VPS 运行层
 
-The KV store is released by [Flux](flux/README.md); the other services still go through our own daemon. GitHub Actions calls the daemon's typed HTTPS release API through Access and an independent bearer. The official Kubernetes SDK applies only the configured namespace resources; the durable SQLite ledger and physical observations own release progress.
+[Flux](flux/README.md) releases the Codex gateway and the KV store; the Newsletter engine and this runtime still go through our own daemon. GitHub Actions calls the daemon's typed HTTPS release API through Access and an independent bearer. The official Kubernetes SDK applies only the configured namespace resources; the durable SQLite ledger and physical observations own release progress.
 
 Build and check from the repository root:
 
@@ -38,7 +38,7 @@ deliveries.
 | `src/personal_cloud/observer/` | Read-only observations and signed receipts from the observer image |
 | `src/personal_cloud/backup/` | The daily `platform-backup` CronJob: SQLite snapshots of Newsletter and the release ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `personal-cloud restore`, which the installer runs on a new disk |
 | `k3s/` | Standard Kustomize runtime, volumes, least-privilege bootstrap resources and the namespace's [workload admission policy](k3s/admission/README.md) |
-| `flux/` | [Flux](flux/README.md): its two controllers with the grants they hold, and the services it releases (the KV store) |
+| `flux/` | [Flux](flux/README.md): its two controllers with the grants they hold, and the services it releases |
 | `checks/` | The workload admission policy's Python mirror, its crafted cases and the check of the policy against the base commit's workloads (CI's Changes job) |
 | `systemd/` | Host boundary contract; unit templates are in `tools/vps-bootstrap/prepare.py` |
 | `versions.json` | Pinned k3s and manifest compiler versions/checksums |
@@ -56,13 +56,15 @@ it stores the intent GitHub signed and, on an armed host with its releases settl
 through a directory it owns, holding releases until root answers; `GetNodeStatus?view=host` reports the result. It
 mounts the host's host-converge directory whole, so the pod starts whether or not a converge laid it out.
 
-The Codex gateway has its own one-target release path. It does not change Newsletter admission or
-its daily trigger, and it is the only Pod that mounts the existing Codex login volume.
+The Codex gateway and the KV store each have a directory of their own ([k3s/codex-gateway](k3s/codex-gateway/kustomization.yaml),
+[k3s/kv-store](k3s/kv-store/kustomization.yaml)), which Deploy pushes as an artifact and Flux applies
+([flux-release](../tools/flux-release/README.md)). The daemon only reports them.
+
+A gateway release does not change Newsletter admission or its daily trigger, and the gateway is the only Pod that mounts
+the existing Codex login volume.
 The data-plane K3s Tunnel (`platform/k3s/newsletter/services-tunnel.yaml`) routes its exact inference prefix through a
 separate path-scoped Access application. Gateway process health is separate from login, quota and actual inference results.
-The KV store has its own directory ([k3s/kv-store](k3s/kv-store/kustomization.yaml)), which Deploy pushes as an artifact
-and Flux applies ([flux-release](../tools/flux-release/README.md)); it also has its own volume (`kv-store-data`),
-path-scoped Access application and backup CronJobs. The daemon only reports it.
+The KV store has its own volume (`kv-store-data`), path-scoped Access application and backup CronJobs.
 
 The owner separately authorizes the prepared one-time bootstrap. Initial engine admission stays frozen until the
 first verified API release. See [rebuild](../docs/rebuild.md) for configuration, secrets and recovery limits.
@@ -72,7 +74,7 @@ infrastructure or choose executable releases. System installation and disaster r
 
 The owner-authorized native Actions connection manages cluster-scoped Kubernetes resources and new application
 resources. Its short-lived CI identity is separate from the namespace-scoped runtime daemon and business Pods.
-Existing Newsletter and gateway releases retain their drain and physical verification contracts. The private
+Newsletter releases retain their drain and physical verification contracts. The private
 runbook owns the initial trust handoff and connection checks.
 
 Normal main publication applies the canonical observer discovery grants before the VPS rollout. Fleet's

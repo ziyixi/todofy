@@ -169,11 +169,12 @@ KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstra
 KV store 由 Flux 发布，没有 Flux 时它的发布任务等 20 分钟后失败。
 
 [Flux](../platform/flux/README.md) 也由 Private administration 装上：`k3s-apply` 依次应用 `platform/flux/controllers` 与
-`platform/flux/releases`，之后由它接管的服务自己取 Deploy 已发布的版本，不用再触发。
+`platform/flux/releases`，之后由它接管的服务自己取 Deploy 已发布的版本，不用再触发。安装包不含 Codex gateway：装好 Flux 之前，
+它在 Fleet 与 Home 上显示缺失，Model Router 的发布也等它。
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)，重建的主机由此
 带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 Deploy 的 Observer workload access job 在它发布的
-每个 VPS 发布（成对的平台发布，以及 Codex gateway 的发布）之前应用它（两者都由后续变更接入），主机上没有
+每个平台发布之前应用它（两者都由后续变更接入），主机上没有
 任何步骤。
 
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。

@@ -19,14 +19,6 @@ exports_files(
     visibility = ["//visibility:public"],
 )
 
-exports_files(
-    [
-        "k3s/newsletter/codex-gateway.yaml",
-        "k3s/newsletter/kustomization.yaml",
-    ],
-    visibility = ["//tools/vps-release:__pkg__"],
-)
-
 filegroup(
     name = "release",
     srcs = [
@@ -73,12 +65,18 @@ filegroup(
     ],
 )
 
-# The KV store's release, which Flux applies: Deploy publishes this directory (tools/flux-release).
-filegroup(
-    name = "kv_store_manifests",
-    srcs = glob(["k3s/kv-store/*"]),
-    visibility = ["//tools/flux-release:__subpackages__"],
-)
+# The releases Flux applies: Deploy publishes each directory (tools/flux-release).
+[
+    filegroup(
+        name = unit.replace("-", "_") + "_manifests",
+        srcs = glob(["k3s/%s/*" % unit]),
+        visibility = ["//tools/flux-release:__subpackages__"],
+    )
+    for unit in [
+        "codex-gateway",
+        "kv-store",
+    ]
+]
 
 py_package(
     name = "image_dependencies",

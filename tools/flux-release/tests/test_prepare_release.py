@@ -20,7 +20,11 @@ class Prepare(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.directory = Path(copytree(ROOT / "platform/k3s/kv-store", Path(temporary.name) / "kv-store"))
+        self.directories = {
+            unit: Path(copytree(ROOT / "platform/k3s" / unit, Path(temporary.name) / unit))
+            for unit in prepare_release.UNITS
+        }
+        self.directory = self.directories["kv-store"]
         self.checked: list[tuple[str, ...]] = []
 
     def prepare(self, *, green=True, forward=True, **changes):
@@ -36,9 +40,9 @@ class Prepare(unittest.TestCase):
         values = {"unit": "kv-store", "source": SOURCE, "image": IMAGE, "directory": self.directory} | changes
         return prepare_release.prepare(None, "owner/repo", ci_green=ci_green, forward=on_history, **values)
 
-    def rendered(self) -> dict[tuple[str, str], dict]:
+    def rendered(self, unit: str = "kv-store") -> dict[tuple[str, str], dict]:
         text = subprocess.run(
-            ["kubectl", "kustomize", str(self.directory)], capture_output=True, text=True, check=True
+            ["kubectl", "kustomize", str(self.directories[unit])], capture_output=True, text=True, check=True
         ).stdout
         return {(item["kind"], item["metadata"]["name"]): item for item in yaml.safe_load_all(text) if item}
 
@@ -68,6 +72,34 @@ class Prepare(unittest.TestCase):
                 self.assertEqual(container["image"], IMAGE, name)
         environment = {item["name"]: item.get("value") for item in pods["kv-store"]["containers"][0]["env"]}
         self.assertEqual(environment["KV_STORE_RELEASE_REQUEST_ID"], identity)
+
+    def test_the_gateway_mounts_only_its_login_volume(self):
+        image = "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "e" * 64
+        self.prepare(unit="codex-gateway", image=image, directory=self.directories["codex-gateway"])
+        identity = release_id(SOURCE, standalone="codex-gateway")
+        found = self.rendered("codex-gateway")
+        self.assertEqual(
+            set(found),
+            {("Deployment", "codex-gateway"), ("Service", "codex-gateway"), ("ConfigMap", "codex-gateway-release")},
+        )
+        self.assertEqual(
+            found["ConfigMap", "codex-gateway-release"]["data"],
+            {"source_sha": SOURCE, "image": image, "request_id": identity, "phase": "activated"},
+        )
+        pod = found["Deployment", "codex-gateway"]["spec"]["template"]["spec"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertEqual(pod["volumes"], [{"name": "auth", "persistentVolumeClaim": {"claimName": "newsletter-auth"}}])
+        (container,) = pod["containers"]
+        self.assertEqual(container["image"], image)
+        self.assertEqual(container["volumeMounts"], [{"name": "auth", "mountPath": "/var/lib/newsletter-auth"}])
+        # Its settings hold no secret and no Access identity: the image carries the audience it checks.
+        self.assertEqual(
+            container["env"],
+            [
+                {"name": "CODEX_HOME", "value": "/var/lib/newsletter-auth"},
+                {"name": "CODEX_GATEWAY_RELEASE_REQUEST_ID", "value": identity},
+            ],
+        )
 
     def test_a_superseded_or_unchecked_commit_is_not_filled_in(self):
         before = (self.directory / prepare_release.FILE).read_text()

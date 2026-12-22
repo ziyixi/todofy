@@ -124,8 +124,8 @@ every Deploy release reads what to run.
     while they are missing), and `platform` also `platform_gitlink`, the private commit its source pins, for the
     observer access and tunnel secret that precede it. Deploy signs the release and puts it on `rollout.json`
     ([The VPS rollout](#the-vps-rollout)), then runs `deploy-vps` from the workflow's `main` revision with the
-    recorded `<unit>_source` as `source-sha` and the pinned digests, one VPS release at a time. `kv-store` is on no
-    ledger: its job hands the release to Flux ([flux-release](../flux-release/README.md)).
+    recorded `<unit>_source` as `source-sha` and the pinned digests, one VPS release at a time. `codex-gateway` and
+    `kv-store` are on no ledger: their jobs hand the release to Flux ([flux-release](../flux-release/README.md)).
     While `VPS_DEPLOY_ENABLED` (for `kv-store` also
     `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
   - The website gets only the flag: Deploy asks for a Website release unless one is queued or running.
@@ -162,8 +162,8 @@ reads and prints the next record without writing it.
 
 ## The VPS rollout
 
-`rollout.json` holds, per VPS unit the daemon releases (`runtime` for the paired Newsletter engine and Platform runtime,
-`codex-gateway`), the newest release Deploy authorized: its identity (the UUID tools/vps-release gives the source commit),
+`rollout.json` holds, per VPS unit the daemon releases (`runtime`, the paired Newsletter engine and Platform runtime),
+the newest release Deploy authorized: its identity (the UUID tools/vps-release gives the source commit),
 `source_sha`, `targets` (workload key to image digest), `issued_at`, the Deploy `run`, and `mac`. The VPS release daemon
 reads the file while it has no unfinished release (every `[rollout] poll_seconds` of `platform/intent.toml`) and creates
 each release it has not seen ([Convergence](../../platform/src/personal_cloud/deployment/README.md#convergence)), so it

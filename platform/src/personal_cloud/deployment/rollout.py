@@ -19,7 +19,6 @@ MAX_BYTES = 64 * 1024
 # Each ledger unit and the workload keys its release selects.
 UNITS = {
     "runtime": frozenset({"newsletter", "platform-runtime"}),
-    "codex-gateway": frozenset({"codex-gateway"}),
 }
 FIELDS = frozenset({"release_id", "source_sha", "targets", "issued_at", "run", "mac"})
 RELEASE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")

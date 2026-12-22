@@ -16,9 +16,6 @@ from .store import Record, Store
 
 PLAN_SECONDS = 25
 RESOURCE_KEYS = {
-    ("Deployment", "codex-gateway"): "codex-gateway",
-    ("Service", "codex-gateway"): "codex-gateway-service",
-    ("ConfigMap", "codex-gateway-release"): "codex-gateway-release",
     ("Deployment", "newsletter"): "newsletter",
     ("Deployment", "newsletter-config-sync"): "newsletter-config-sync",
     ("Deployment", "platform-runtime"): "platform-runtime",

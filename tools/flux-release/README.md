@@ -1,7 +1,8 @@
 # Flux releases
 
-How Deploy releases a VPS service through [Flux](../../platform/flux/README.md). The KV store releases this way; the
-[release daemon](../vps-release/README.md) still releases the other services.
+How Deploy releases a VPS service through [Flux](../../platform/flux/README.md). The Codex
+gateway and the KV store release this way; the [release daemon](../vps-release/README.md) still releases the Newsletter
+engine and the Platform runtime.
 
 [`deploy-flux`](../../.github/actions/deploy-flux/action.yml) runs one release, in this order:
 

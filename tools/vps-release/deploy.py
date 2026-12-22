@@ -74,14 +74,12 @@ def _verified(item: pb.WorkloadStatus, target: pb.ReleaseTarget, now: datetime) 
 
 def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], name: str, now: datetime) -> bool:
     """`workloads_verified` for a release of the daemon's, which reports itself ready too."""
-    standalone_only = {target.workload_key for target in targets} == {"codex-gateway"}
-    if not standalone_only and node.state not in {"ready", "degraded"}:
+    if node.state not in {"ready", "degraded"}:
         return False
     summary = node.current_release
     if summary is None or summary.phase != "ready":
         return False
-    # Another standalone rollout can own the node summary by the time this workload is observed.
-    if not standalone_only and (summary.name != name or summary.request_id != targets[0].request_id):
+    if summary.name != name or summary.request_id != targets[0].request_id:
         return False
     return workloads_verified(node, targets, now)
 
@@ -151,19 +149,16 @@ class Deployment:
         *,
         resume: bool = False,
         timeout: int = 1800,
-        gateway_only: bool = False,
         expect_current: bool = False,
     ) -> pb.Release:
         if not 30 <= timeout <= 3600:
             raise ReleaseFailure("INVALID_DEPLOYMENT_TIMEOUT")
         if (resume and digests is not None) or (
-            not resume
-            and (digests is None or set(digests) not in ({"newsletter", "platform-runtime"}, {"codex-gateway"}))
+            not resume and (digests is None or set(digests) != {"newsletter", "platform-runtime"})
         ):
             raise ReleaseFailure("INVALID_DEPLOYMENT_IMAGES")
         deadline = self.monotonic() + timeout
-        gateway = gateway_only or (digests is not None and set(digests) == {"codex-gateway"})
-        identity = release_id(sha, standalone="codex-gateway" if gateway else None)
+        identity = release_id(sha)
         name = "releases/" + identity
         # The checks above leave `digests` None exactly when resuming.
         if digests is None:
@@ -298,10 +293,10 @@ class Deployment:
         """Adopt only this source's original configured, strictly decoded creation targets."""
         targets = release.targets
         keys = {target.workload_key for target in targets}
-        identity = release_id(sha, standalone="codex-gateway" if keys == {"codex-gateway"} else None)
+        identity = release_id(sha)
         if (
             len(targets) != len(keys)
-            or keys not in ({"newsletter", "platform-runtime"}, {"codex-gateway"})
+            or keys != {"newsletter", "platform-runtime"}
             or any(
                 target.source_sha != sha or target.request_id != identity or target.generation is not None
                 for target in targets
@@ -344,12 +339,6 @@ def main() -> int:
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--newsletter-image")
     parser.add_argument("--platform-image")
-    parser.add_argument("--codex-gateway-image")
-    parser.add_argument(
-        "--gateway-only",
-        action="store_true",
-        help="Resume the independent gateway release",
-    )
     parser.add_argument(
         "--resume",
         action="store_true",
@@ -363,32 +352,17 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--evidence-file", type=Path)
     args = parser.parse_args()
-    if args.resume and any(
-        img is not None for img in (args.newsletter_image, args.platform_image, args.codex_gateway_image)
-    ):
+    images = (args.newsletter_image, args.platform_image)
+    if args.resume and any(image is not None for image in images):
         parser.error("--resume reads the original frozen images; do not supply new images")
-    modes = sum(
-        bool(flag)
-        for flag in (
-            args.codex_gateway_image,
-            args.newsletter_image or args.platform_image,
-        )
-    )
-    if not args.resume and modes != 1:
-        parser.error("select the gateway image or both paired runtime images")
+    if not args.resume and not all(images):
+        parser.error("select both paired runtime images")
     transport = None
     try:
         if args.resume:
             profile, digests = release_profile(ROOT, args.source_sha), None
         else:
-            selected = (
-                {"codex-gateway": args.codex_gateway_image}
-                if args.codex_gateway_image
-                else {
-                    "newsletter": args.newsletter_image,
-                    "platform": args.platform_image,
-                }
-            )
+            selected = {"newsletter": args.newsletter_image, "platform": args.platform_image}
             profile, digests = verified_images(ROOT, args.source_sha, selected)
         credentials = {
             name: os.environ.get(name, "")
@@ -405,7 +379,6 @@ def main() -> int:
             digests,
             resume=args.resume,
             timeout=args.timeout,
-            gateway_only=args.gateway_only,
             expect_current=args.expect_current,
         )
         if args.evidence_file is not None:

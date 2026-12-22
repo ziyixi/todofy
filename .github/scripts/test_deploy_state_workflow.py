@@ -228,7 +228,6 @@ class DeployWorkflow(unittest.TestCase):
                 "services-tunnel-secret",
                 "vps-authorize",
                 "platform-rollout",
-                "codex-gateway-rollout",
                 "platform-deploy",
                 "codex-gateway-deploy",
                 "kv-store-deploy",
@@ -250,7 +249,7 @@ class DeployWorkflow(unittest.TestCase):
             self.assertEqual(self.jobs[name]["uses"], "./.github/workflows/private-release.yml")
         for name, group in (
             ("platform-deploy", "vps-production"),
-            ("codex-gateway-deploy", "vps-production"),
+            ("codex-gateway-deploy", "codex-gateway-production"),
             ("kv-store-deploy", "kv-store-production"),
         ):
             self.assertEqual(self.jobs[name]["environment"], "production")
@@ -269,7 +268,7 @@ class DeployWorkflow(unittest.TestCase):
             step["run"], 'python3 tools/deploy-state/rollout.py authorize --github-output "$GITHUB_OUTPUT"'
         )
         self.assertEqual(re.findall(r"secrets\.([A-Z0-9_]+)", str(sign)), ["PLATFORM_DEPLOY_TOKEN"])
-        units = {"platform": "platform", "codex-gateway": "codex_gateway"}
+        units = {"platform": "platform"}
         self.assertEqual(set(sign["outputs"]), {key + "_entry" for key in units.values()})
         for unit, key in units.items():
             with self.subTest(unit=unit):
@@ -293,28 +292,29 @@ class DeployWorkflow(unittest.TestCase):
                     self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
 
     def test_a_flux_release_is_attested_before_flux_can_see_it(self):
-        """The KV store's job asks no daemon and touches no ledger: it pushes the released commit's manifests under the
-        commit's own tag, attests them, and only then moves the tag Flux reads. Every step after the check runs only
-        for a release the check did not find superseded."""
-        job = self.jobs["kv-store-deploy"]
-        self.assertEqual(job["needs"], ["record", "fleet-deploy"])
-        self.assertEqual(
-            job["permissions"],
-            {
-                "contents": "read",
-                "actions": "read",
-                "packages": "write",
-                "id-token": "write",
-                "attestations": "write",
-                "deployments": "write",
-            },
-        )
-        _, release = job["steps"]
-        self.assertEqual(release["uses"], "./.github/actions/deploy-flux")
-        self.assertEqual(release["with"]["unit"], "kv-store")
-        for field in ("source", "image"):
-            given = release["with"]["source-sha" if field == "source" else field]
-            self.assertEqual(given, f"${{{{ needs.record.outputs.kv_store_{field} }}}}")
+        """A Flux release's job asks no daemon and touches no ledger: it pushes the released commit's manifests under
+        the commit's own tag, attests them, and only then moves the tag Flux reads. Every step after the check runs
+        only for a release the check did not find superseded."""
+        for unit, key in (("codex-gateway", "codex_gateway"), ("kv-store", "kv_store")):
+            with self.subTest(unit=unit):
+                job = self.jobs[unit + "-deploy"]
+                self.assertEqual(job["needs"], ["record", "fleet-deploy"])
+                self.assertEqual(
+                    job["permissions"],
+                    {
+                        "contents": "read",
+                        "actions": "read",
+                        "packages": "write",
+                        "id-token": "write",
+                        "attestations": "write",
+                        "deployments": "write",
+                    },
+                )
+                _, release = job["steps"]
+                self.assertEqual(release["uses"], "./.github/actions/deploy-flux")
+                self.assertEqual(release["with"]["unit"], unit)
+                self.assertEqual(release["with"]["source-sha"], f"${{{{ needs.record.outputs.{key}_source }}}}")
+                self.assertEqual(release["with"]["image"], f"${{{{ needs.record.outputs.{key}_image }}}}")
         steps = workflow_data(REPO / ".github/actions/deploy-flux/action.yml")["runs"]["steps"]
         names = [step.get("name", step.get("uses", "").split("@")[0]) for step in steps]
         order = [
@@ -364,7 +364,7 @@ class DeployWorkflow(unittest.TestCase):
             {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read", "failed-releases", "schedules"},
             units
             | {"observer-access", "services-tunnel-secret", "vps-authorize", "host-converge"}
-            | {unit + "-rollout" for unit in vps - {"kv-store"}},  # Flux releases the KV store, with no ledger entry
+            | {"platform-rollout"},  # Flux releases the other VPS units, with no ledger entry
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
         self.assertEqual(pending["if"], "steps.record.outputs.dashboard_deploy == 'true'")

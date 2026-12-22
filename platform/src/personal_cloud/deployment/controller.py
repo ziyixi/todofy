@@ -33,7 +33,6 @@ WAIT_SECONDS = 600
 # Where a stopped release goes back to the previous ready targets (Controller._roll_back): it stopped while its images
 # were installed, applied or verified, never while draining (running work) or after activation.
 ROLLBACK_CHECKPOINTS = frozenset({"install_self", "apply", "self_apply", "verify"})
-STANDALONE_ROLLBACK_CHECKPOINTS = frozenset({"apply", "verify"})
 # The namespace of the continuation identities the controller gives its own resumes: one per release and etag, so a
 # resume repeated after a lost write is the same continuation.
 CONTINUATION = uuid.UUID("0d6f6c2e-55b4-4c8b-9a51-7f4b2c1e9a37")
@@ -193,20 +192,16 @@ class Controller:
         targets = request.release.targets
         selected = {target.workload_key for target in targets}
         paired = {self.workloads[key].key for key in ("newsletter", "personal-cloud")}
-        gateway = self.workloads.get("codex-gateway")
-        allowed_sets = [paired]
-        if gateway:
-            allowed_sets.append({gateway.key})
         if (
             len(targets) != len(selected)
-            or selected not in allowed_sets
+            or selected != paired
             or len({target.source_sha for target in targets}) != 1
             or any(target.request_id != request.request_id or target.generation is not None for target in targets)
         ):
             raise _error(
                 "INVALID_ARGUMENT",
                 CommonReason.BAD_REQUEST,
-                "Select the paired runtime workloads or the Codex gateway with one source and creation identity.",
+                "Select the paired runtime workloads with one source and creation identity.",
             )
         return selected, {
             "request_id": request.request_id,
@@ -469,13 +464,8 @@ class Controller:
             ):
                 return False
             newsletter = wanted.workload_key == self.workloads["newsletter"].key
-            gateway = self.workloads.get("codex-gateway")
-            # The gateway's degraded health is its login (status_daemon adapters.codex_gateway), not its release.
-            login = gateway is not None and wanted.workload_key == gateway.key
-            if (
-                value.health_state == "degraded"
-                and not login
-                and (not newsletter or value.unknown_count is None or value.unknown_count <= 0)
+            if value.health_state == "degraded" and (
+                not newsletter or value.unknown_count is None or value.unknown_count <= 0
             ):
                 return False
             if newsletter:
@@ -557,16 +547,13 @@ class Controller:
         a release that already went back and one whose workloads deploy no single earlier source, and it continues."""
         if self.intent is None:
             return False
-        keys = {target["workload_key"] for target in record.body["targets"]}
-        gateway = self.workloads.get("codex-gateway")
-        standalone = gateway is not None and keys == {gateway.key}
-        if record.checkpoint not in (STANDALONE_ROLLBACK_CHECKPOINTS if standalone else ROLLBACK_CHECKPOINTS):
+        if record.checkpoint not in ROLLBACK_CHECKPOINTS:
             return False
         if self.store.continuations(record.identity) < self.intent.rollback_after:
             return False
-        gate_key = record.gate_key or ("" if standalone else "release-" + record.body["targets"][0]["source_sha"])
+        gate_key = record.gate_key or "release-" + record.body["targets"][0]["source_sha"]
         try:
-            self.store.roll_back(record.identity, record.etag, gate_key, "apply" if standalone else "install_self")
+            self.store.roll_back(record.identity, record.etag, gate_key, "install_self")
         except RpcError as error:
             if error.reason != ErrorReason.RELEASE_NOT_HELD.name:
                 raise
@@ -631,9 +618,6 @@ class Controller:
 
     def _step(self, record: Record) -> bool:
         targets = self.release(record).targets
-        gateway = self.workloads.get("codex-gateway")
-        if gateway and {target.workload_key for target in targets} == {gateway.key}:
-            return self._gateway_step(record, targets, gateway)
         platform = self.workloads["personal-cloud"]
         platform_target = next(target for target in targets if target.workload_key == platform.key)
         gate_key = record.gate_key or "release-" + targets[0].source_sha
@@ -850,40 +834,4 @@ class Controller:
                 )
             return False
         self._next(step.record, phase, checkpoint, observed=self._observations(snapshot))
-        return True
-
-    def _gateway_step(self, record: Record, targets: tuple[pb.ReleaseTarget, ...], gateway: Workload) -> bool:
-        """The inference service has no Newsletter admission or scheduled business work."""
-        checkpoint = record.checkpoint
-        if checkpoint == "suspend":
-            self._next(record, "applying", "apply")
-        elif checkpoint == "apply":
-            for item in self.renderer.render(targets, record.identity):
-                if self.stop.is_set():
-                    return False
-                self.kube.apply(item)
-            self.kube.patch("ConfigMap", gateway.release_configmap, {"data": {"phase": "applying"}})
-            self._next(record, "verifying", "verify")
-        elif checkpoint in {"verify", "finish"}:
-            snapshot = self._snapshot()
-            if not self._verified(snapshot, targets, resumed=checkpoint == "finish"):
-                if self._timed_out(record):
-                    self._hold(
-                        record,
-                        ErrorReason.RELEASE_HELD,
-                        observed=self._observations(snapshot),
-                    )
-                return False
-            self._next(
-                record,
-                "verifying" if checkpoint == "verify" else "ready",
-                "activate" if checkpoint == "verify" else "done",
-                observed=self._observations(snapshot),
-            )
-        elif checkpoint == "activate":
-            self.kube.patch("ConfigMap", gateway.release_configmap, {"data": {"phase": "activated"}})
-            self._next(record, "verifying", "finish")
-        else:
-            self._hold(record, ErrorReason.RELEASE_HELD, failed=True)
-            return False
         return True

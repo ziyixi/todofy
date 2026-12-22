@@ -53,13 +53,11 @@ def newsletter_container(runtime):
 
 
 class BootstrapTests(unittest.TestCase):
-    def test_gateway_bootstrap_includes_its_exact_workload_and_independent_bearer(self):
-        images = {
-            **IMAGES,
-            "codex-gateway": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "d" * 64,
-        }
-        runtime = prepare.render(ROOT, SHA, images)
-        self.assertEqual(len(runtime["items"]), 15)
+    def test_the_gateway_is_reported_but_not_installed_and_its_old_bearer_is_ignored(self):
+        # The bundle installs no gateway: Flux releases it, and the status API reports it from the first start.
+        runtime = prepare.render(ROOT, SHA, IMAGES)
+        self.assertEqual(len(runtime["items"]), 12)
+        self.assertNotIn("codex-gateway", {item["metadata"]["name"] for item in runtime["items"]})
         configured = next(item for item in runtime["items"] if item["metadata"]["name"] == "platform-runtime-config")
         self.assertEqual(
             {item.key for item in configuration(configured["data"]["runtime.json"]).workloads},

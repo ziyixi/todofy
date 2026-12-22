@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
@@ -86,20 +87,13 @@ class Signature(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(rollout.parse(document(runtime=entry), TOKEN), ((), 1))
 
-    def test_a_refused_entry_or_another_units_leaves_the_others_and_entries_come_oldest_first(self):
-        gateway = signed(
-            "codex-gateway",
-            release_id=NEWER,
-            targets={"codex-gateway": "sha256:" + "d" * 64},
-            issued_at="2026-10-02T11:00:00Z",
-        )
-        # The ledger may still name a unit that moved to Flux; it is neither read nor counted as refused.
-        moved = {"kv-store": signed("kv-store", targets={"kv-store": "sha256:" + "e" * 64})}
-        entries, refused = rollout.parse(document(runtime=signed(), **{"codex-gateway": gateway}, **moved), TOKEN)
-        self.assertEqual([entry.unit for entry in entries], ["codex-gateway", "runtime"])
-        self.assertEqual(refused, 0)
-        entries, refused = rollout.parse(document(runtime=signed(), **{"codex-gateway": dict(VECTOR)}), TOKEN)
-        self.assertEqual(([entry.unit for entry in entries], refused), (["runtime"], 1))
+    def test_a_unit_that_moved_to_flux_is_neither_read_nor_counted_as_refused(self):
+        moved = {
+            "codex-gateway": signed("codex-gateway", targets={"codex-gateway": "sha256:" + "d" * 64}),
+            "kv-store": dict(VECTOR),
+        }
+        entries, refused = rollout.parse(document(runtime=signed(), **moved), TOKEN)
+        self.assertEqual(([entry.unit for entry in entries], refused), (["runtime"], 0))
 
     def test_a_document_of_another_shape_is_not_read(self):
         for text in (
@@ -260,9 +254,10 @@ class Pull(Fixture, unittest.TestCase):
         self.pull(FakeLedger(dict(VECTOR)))
         self.assertFalse(self.controller.step())
         self.assertEqual(self.controller.pull_error, "ROLLOUT_UNSIGNED")
-        # This fixture's daemon runs no Codex gateway.
-        gateway = signed("codex-gateway", targets={"codex-gateway": "sha256:" + "d" * 64})
-        self.pull(FakeLedger({**gateway, "unit": "codex-gateway"}))
+        # Signed, but this fixture's daemon runs the engine under another workload key.
+        self.pull(FakeLedger(signed(release_id=PULLED)))
+        engine = replace(self.controller.workloads["newsletter"], key="another-engine")
+        self.controller.workloads = {**self.controller.workloads, "newsletter": engine}
         self.assertFalse(self.controller.step())
         self.assertEqual(self.controller.pull_error, "ROLLOUT_REFUSED")
         self.assertIsNone(self.store.latest())

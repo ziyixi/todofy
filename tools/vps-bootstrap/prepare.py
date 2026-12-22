@@ -319,7 +319,6 @@ def main() -> int:
     parser.add_argument("--sha", required=True)
     parser.add_argument("--newsletter-image", required=True)
     parser.add_argument("--platform-image", required=True)
-    parser.add_argument("--codex-gateway-image")
     parser.add_argument("--output", type=Path, required=True)
     # Required here: every bundle the CLI renders ships the upgrade bridge and the host converge agent (prepare()
     # without them is for tests).
@@ -336,7 +335,6 @@ def main() -> int:
             {
                 "newsletter": args.newsletter_image,
                 "platform": args.platform_image,
-                **({"codex-gateway": args.codex_gateway_image} if args.codex_gateway_image else {}),
             },
             args.output,
             helper=args.connector_upgrade,

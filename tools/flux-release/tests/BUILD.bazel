@@ -3,11 +3,12 @@ load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//tools/flux-release:__subpackages__"])
 
-# The repository's own profile and the KV store's own manifests, which kubectl renders as Flux will.
+# The repository's own profile and the services' own manifests, which kubectl renders as Flux will.
 unittest_test(
     name = "test_prepare_release",
     srcs = ["test_prepare_release.py"],
     data = [
+        "//platform:codex_gateway_manifests",
         "//platform:flux_manifests",
         "//platform:kv_store_manifests",
         "//tools/bazel/python:test_cli_bin",

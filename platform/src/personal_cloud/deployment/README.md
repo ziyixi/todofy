@@ -5,17 +5,11 @@ baked Kustomize List rather than receiving manifests, shell commands, logs or pr
 The initial deployment profile supports Newsletter and Platform: both targets have one source SHA
 and creation UUID, with separate immutable image digests. Callers cannot supply generation; it is
 observed from Kubernetes. Repository images are restricted to the configured owner's
-`todofy-newsletter`, `todofy-platform` and `todofy-codex-gateway` packages.
+`todofy-newsletter` and `todofy-platform` packages.
 
-Codex gateway releases select one `codex-gateway` target and use their own deterministic creation
-identity. They apply only that Deployment, Service and release ConfigMap, then verify its baked
-source SHA, startup request ID and running digest. They do not call Newsletter admission or change
-its CronJob. Two-workload runtime configurations remain valid during the first daemon upgrade.
-Reconciliation selects the latest ready target for each configured workload from the existing ledger,
-so a gateway-only release retains the previously accepted Newsletter and Platform identities. Repair
-still respects Newsletter's manual pause and uses its established drain protocol when the pair is selected.
-The KV store is not released here: [Flux](../../../flux/README.md) applies its objects. A configuration that lists it
-still makes the status API report it, and an entry for it in `rollout.json` is skipped.
+The Codex gateway and the KV store are not released here: [Flux](../../../flux/README.md) applies their objects. A
+configuration that lists them still makes the status API report them, and an entry for one in `rollout.json` is skipped.
+Repair respects Newsletter's manual pause and uses its established drain protocol.
 
 FastAPI authorizes the independent release bearer before consuming request bytes. Cloudflare Access
 protects the external machine transport. Actions holds neither SSH nor Kubernetes credentials. The

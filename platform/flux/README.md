@@ -4,7 +4,8 @@
 Deploy published. Deploy pushes one service's Kustomize directory, its image digest filled in, as an OCI artifact in the
 platform package and attests it ([flux-release](../../tools/flux-release/README.md)); Flux reads the artifact's tag every minute, takes only one that Deploy on `main`
 attested, applies it, puts drift back every 10 minutes and deletes what a release no longer holds. Nothing outside
-calls into the cluster for a release. The KV store is released this way; the release daemon still releases the others.
+calls into the cluster for a release. The Codex gateway and
+the KV store are released this way; the release daemon still releases the Newsletter engine and the Platform runtime.
 
 | Directory | Contents |
 | --- | --- |

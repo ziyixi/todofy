@@ -25,7 +25,7 @@ from release_identity import release_id, verified_images
 
 ROOT = Path(__file__).resolve().parents[2]
 # What Flux releases (platform/flux/releases/releases.yaml); the release daemon releases the other VPS units.
-UNITS = ("kv-store",)
+UNITS = ("codex-gateway", "kv-store")
 FILE = "release.properties"
 
 
