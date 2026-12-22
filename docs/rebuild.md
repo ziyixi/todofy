@@ -318,6 +318,9 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，最近 7 份定时备份和最新 1 份手动备份；逐行核对后切换，不备份供应商凭据或恢复在途模型调用 |
 | Newsletter 与平台账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；平台账本（运维操作记录）属于原主机，新安装另起，旧账本只按需离线恢复查看 |
 | Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
+| 书架、练琴 | [每日 DO 备份](../books/docs/backup.md)（[练琴](../piano/docs/backup.md)），最近 30 份，清单写明 owner 的每个原文件，第二副本也有；空对象自动拉回并恢复。书的正文由转换器从原文件重新转出，传到一半的文件要重传 |
+| 钱的流向 | [每日 DO 备份](../money/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，之后的每日交账补上备份以后的几天 |
+| 程序入口 | [每日 DO 备份](../api/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，程序恢复为停用，调用记录不备份 |
 | 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |
 | Storage | [每日 R2 备份](../storage/docs/backup.md)：只恢复进新的空存储对象；Dropbox 授权不在备份里，恢复后 owner 重新连接 |
 | 代码仓库 | [每日代码备份](../tools/code-backup/README.md)：两个仓库的全部 ref（git bundle，每周全量、每日增量）、本仓库的 PR/issue/评论记录与 Release 资产，写进 Storage 的 `code-copies` 命名空间（Dropbox），每次都从 Storage 读回演练恢复。GitHub 不可用时，用备份目录里的 `restore.py` 还原成裸仓库，再 `git push --mirror` 到新远端 |
@@ -328,11 +331,14 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 （[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬，顺序是：
 1. 先按 [Storage 手册](../storage/docs/backup.md#step-by-step)恢复 Storage，再在它的控制台连接 Dropbox（没有 Storage 备份就直接连接）。
    在此之前各应用和 VPS 作业的调用只会被拒绝，不影响 Storage 恢复；第 5 步的 VPS 恢复也要等连接好之后再做。
-2. Home、Tasks、Personal MCP、Links、Mailsort、Watch 首次复制前各查自己的命名空间；Storage 还没恢复或没连接 Dropbox 时每小时
-   再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。连接后一小时内，桶里没有的
-   最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
+2. 除 Mail Hero 和 Todofy 外，各应用首次复制前各查自己的命名空间；Storage 还没恢复或没连接 Dropbox 时，第一天每 5 分钟、
+   之后每小时再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。第一天内连接的，
+   几分钟后桶里没有的最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
    [拉回](backup-second-copies.md#pull-back-on-a-new-account)）。
-3. owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
+3. 书架、钱的流向、练琴、程序入口和请求追踪拉回后自己恢复，不用操作：晚连接几天也一样，只要这期间没有往空的应用里加东西。
+   加过的，Home 报 `maintenance_mode`（`store_not_empty`），按该应用的备份手册用一次调用换回旧备份。程序入口恢复后每个程序都是停用的，
+   在它的页面上重新启用还要用的，原来的钥匙照旧有效。
+4. 其余应用由 owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
 
 旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
 `backups/<job start>/` 下载进新桶再恢复。Mail Hero 保留最新 7 份完整快照、第 7 份所在日的全部快照和最近一次演练通过的快照。

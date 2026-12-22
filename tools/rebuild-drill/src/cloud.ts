@@ -11,6 +11,7 @@ import { createHttpClient, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import type { DescService } from '@ziyixi/proto/protobuf';
 import { convertV4MiniflareOptions, Miniflare, type V4WorkerOptions } from 'miniflare';
+import { AHEAD_MS } from '../../service-kit/testing/src/time-of-day.ts';
 import {
   entrypointsOf,
   launchesOf,
@@ -28,7 +29,7 @@ const DRIVER = 'rebuild-driver';
 const OUTBOUND = 'rebuild-outbound';
 const COMPATIBILITY_DATE = '2026-12-16';
 /** What the Workers' own development mode takes for the owner's own machine. */
-const ORIGIN = 'http://127.0.0.1';
+export const ORIGIN = 'http://127.0.0.1';
 /** The clock moves this far at a time, so what runs once a second gets its turn. */
 const PACE_MS = 1000;
 /** While nothing is waited for, it jumps this far and then gives the apps so many of their steps. */
@@ -67,6 +68,7 @@ export class Cloud {
   readonly #logs: string[] = [];
   readonly #objects = new Map<string, readonly string[]>();
   #mf: Miniflare | undefined;
+  /** How far the account is ahead of this process, whose own clock SERVICE_TEST_TIME may have moved (AHEAD_MS). */
   #clockMs = 0;
   #origin = '';
 
@@ -147,8 +149,8 @@ export class Cloud {
           headers: {
             'x-csrf-token': '1',
             origin: ORIGIN,
+            'content-type': 'application/json',
             ...headers,
-            ...(call.body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(call.body === undefined ? {} : { body: call.body }),
         }) as never,
@@ -248,7 +250,7 @@ export class Cloud {
         const moved = await this.call(
           { worker: name, entrypoint: 'ServiceTestControl' },
           'moveClock',
-          this.#clockMs,
+          AHEAD_MS + this.#clockMs,
           known,
         );
         this.#objects.set(name, moved as string[]);
@@ -304,7 +306,7 @@ export class Cloud {
 
   async #worker(launch: WorkerLaunch): Promise<V4WorkerOptions> {
     const { assets, bindings, crons: _, serviceBindings, ...options } = readWranglerOptions(launch);
-    const setup = shimSetup(launch, {}, this.#clockMs);
+    const setup = shimSetup(launch, {}, AHEAD_MS + this.#clockMs);
     const here = new Set(this.workers);
     return {
       ...options,

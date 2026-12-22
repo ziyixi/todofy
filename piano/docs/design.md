@@ -88,7 +88,9 @@ piece made again under the same ID meanwhile keeps its new files. A piece whose 
 30 days after its last part: only the device that sent them has all of them, and that one makes it again.
 
 A new object does not know whether it lost its data. Until it has looked for a backup in its bucket and, through Storage,
-in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing for an hour does not keep the shelf closed.
+in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing for an hour does not keep the shelf closed;
+one that says it has no Dropbox yet keeps it closed for up to a week, because the devices send what they hold as soon as
+the shelf takes it ([backup.md](backup.md#restore)).
 
 ## Limits
 
@@ -107,5 +109,5 @@ See [../web/README.md](../web/README.md).
 | Code | Means |
 | --- | --- |
 | `access_not_configured` | No Access application yet: nobody can open the shelf |
-| `maintenance_mode` | A restore is unfinished |
+| `maintenance_mode` | A restore is unfinished; with `store_not_empty`: an older backup came after the first new rows ([backup.md](backup.md#restore)) |
 | `backup_*`, `second_copy_*` | The daily backup or its copy is late, failed or missing |

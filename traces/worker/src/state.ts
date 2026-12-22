@@ -56,9 +56,12 @@ export class TracesState extends DurableObject<Env> {
     });
   }
 
-  /** When the archive may take its step: never before it is known whether the index has to be restored. */
+  /**
+   * When the archive may take its step: never before it is known whether the index has to be restored, which a first
+   * archived day would prevent. The days wait here meanwhile.
+   */
   private archiveDue(now: number): number {
-    return this.backup.settling() ? Infinity : this.archive.due(now);
+    return this.backup.expecting(now) ? Infinity : this.archive.due(now);
   }
 
   /** When the next step is due; Infinity when none is. */
