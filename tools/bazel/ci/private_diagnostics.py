@@ -197,6 +197,14 @@ PRIVATE_JOB_CODES = (
     "digest_mismatch",
     "gateway_url_invalid",
     "store_busy",
+    "copy_unreadable",
+    "edgar_unreadable",
+    "kv_unconfigured",
+    "model_unusable",
+    "notes_unavailable",
+    "replica_unavailable",
+    "replica_unreadable",
+    "run_record_refused",
 )
 # What the operation adds itself: no_reason (the job logged no code) and still_<phase> (it was still running).
 OPERATION_JOB_CODES = (
