@@ -6,7 +6,7 @@
 import { sha256Hex } from '@ziyixi/backup-kit';
 import { Effect } from '@ziyixi/proto/common/effect/v1/effect_pb';
 import { HTTP_STATUS } from '@ziyixi/proto/rpc-status';
-import { within } from '@ziyixi/worker-kit/dependency';
+import { limited, within } from '@ziyixi/worker-kit/dependency';
 import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { waitUntil } from 'cloudflare:workers';
 import { nameOf, type Found } from './catalog.ts';
@@ -129,12 +129,18 @@ async function settle(env: Env, settlement: Settlement): Promise<void> {
   }
 }
 
-/** Asks the app; null when it did not answer in time or at all. */
+/**
+ * Asks the app; null when it did not answer in time or at all. All of the answer must come in time: reading one that does
+ * not fails. Only a file goes on to the program for as long as the program takes it.
+ */
 async function ask(env: Env, call: ProgramCall): Promise<Response | null> {
   const app = appOf(env, call.app.app);
   if (app === undefined) return null;
   try {
-    return await within(call.app.app, waitFor(call.method), app.fetch(await requestTo(call)));
+    const most = waitFor(call.method);
+    const request = await requestTo(call);
+    if (call.method.answersFile) return await within(call.app.app, most, app.fetch(request));
+    return await limited(call.app.app, app, most).fetch(request);
   } catch {
     return null;
   }

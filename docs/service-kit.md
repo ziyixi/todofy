@@ -184,6 +184,7 @@ moment after it answered.
 | `blackhole()` | Takes the call and never answers |
 | `blackhole({ after })` | Does what that reply does, and its answer never comes: a write that was stored unheard |
 | `delay(ms, action)` | Answers late |
+| `trickle(action)` | Answers at once, a byte at a time and without an end |
 | `garbage()`, `cutAfter(bytes)`, `resetConnection()` | Answers nonsense, half an answer, or drops the line |
 | `crash({ after })` | The service itself is killed while it waits |
 | `takeDown('storage')` in the test's context | Nothing listens there |
@@ -197,6 +198,11 @@ it changes no answer. The first second of every limit stays, because a busy mach
 does answer: at 0.02 a limit of 25 s ends after 1.5 s. The test itself waits 5 s for an answer. A Worker's limit moreover
 ends early only for a dependency that the test holds back, with `blackhole` or `delay`: while any other call is under way
 it goes on, at most to its full length, however slow the machine is.
+
+Test a call to the internet with `trickle` as well as with `blackhole`. A limit that ends with the headers, or that
+counts anew from one byte to the next (the timeouts of `httpx` and `urllib`), catches the silent host and waits for the
+trickling one for ever. In a Worker, `AbortSignal.timeout` handed to `fetch` covers the body too, and so do `limited` and
+`outbound` of `@ziyixi/worker-kit`; `within` around a `fetch` does not.
 
 A test must pass at any time of the day. `bazel test --test_env=SERVICE_TEST_TIME=23:58 //…/faults:fault_test` runs a
 Worker's tests as if it were that time (UTC) for the test and the service alike. Try the minutes around midnight and

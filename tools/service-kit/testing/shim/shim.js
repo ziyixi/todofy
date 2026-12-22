@@ -141,10 +141,30 @@ function gate(about, real, signal) {
   return calling(call.id, () => decided(call, real, signal));
 }
 
+/** A body that comes a byte at a time and then goes on with line breaks for good, until the service is done with it. */
+function trickling(bytes, everyMs, signal, abandoned) {
+  let at = 0;
+  return new ReadableStream({
+    async pull(controller) {
+      await realWait(everyMs);
+      if (signal?.aborted) {
+        // The test first: a Worker that has answered its caller makes no more calls.
+        await abandoned();
+        controller.error(signal.reason);
+        return;
+      }
+      controller.enqueue(at < bytes.length ? bytes.slice(at, at + 1) : Uint8Array.of(10));
+      at += 1;
+    },
+    cancel: abandoned,
+  });
+}
+
 async function decided(call, real, signal) {
+  // The service gave up on the call: the test hears after how long.
+  const abandoned = () => ask({ ...call, abandoned: true });
   const decision = await ask(call, signal).catch(async (error) => {
-    // The service gave up on the call: the test hears after how long.
-    if (signal?.aborted) await ask({ ...call, abandoned: true });
+    if (signal?.aborted) await abandoned();
     throw error;
   });
   switch (decision.do) {
@@ -157,11 +177,12 @@ async function decided(call, real, signal) {
     }
     case 'reply':
       return decision.value;
-    case 'http':
-      return new Response(
-        Uint8Array.from(atob(decision.body), (char) => char.charCodeAt(0)),
-        decision,
-      );
+    case 'http': {
+      const { body, trickleMs } = decision;
+      const bytes = Uint8Array.from(atob(body), (char) => char.charCodeAt(0));
+      const whole = trickleMs === undefined;
+      return new Response(whole ? bytes : trickling(bytes, trickleMs, signal, abandoned), decision);
+    }
     case 'fail':
       throw new Error(decision.message);
     default:

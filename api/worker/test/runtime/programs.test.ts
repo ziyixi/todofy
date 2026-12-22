@@ -198,6 +198,7 @@ describe('a call', () => {
       expect(await repeated(WATCHES, 'busy')).toEqual([429, 429, null]);
       expect(await repeated(WATCHES, 'broken')).toEqual([500, 500, null]);
       expect(await repeated(WATCHES, 'throws')).toEqual([503, 503, null]);
+      expect(await repeated(WATCHES, 'breaks')).toEqual([503, 503, null]);
       // This one takes no request_id: whether it was done nobody can say, so it is not made twice.
       expect((await send(`${WATCHES}:preview`, 'broken')).status).toBe(500);
       const unknown = await send(`${WATCHES}:preview`, 'broken');

@@ -1,6 +1,6 @@
 import { Code } from '@ziyixi/proto/rpc-status';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Dropbox, endpoints, spaceAnswer } from '../src/dropbox.ts';
+import { Dropbox, endpoints, inTime, spaceAnswer } from '../src/dropbox.ts';
 import type { Connection } from '../src/store.ts';
 
 class Memory {
@@ -677,6 +677,44 @@ describe('object scan pages', () => {
     await vi.advanceTimersByTimeAsync(1);
     await outcome;
     expect(store.get('provider_error')).toBeNull();
+  });
+
+  it('gives up on any answer that begins and stalls, the token that every call waits for included', async () => {
+    vi.useFakeTimers();
+    const store = new Memory();
+    store.set('connection', connection);
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => Promise.resolve(stalled(init, '{"access_token":"')));
+    const provider = new Dropbox(store, {});
+    const answered = { reason: 'PROVIDER_RESPONSE_INVALID', code: Code.UNAVAILABLE };
+    const refused = expect(provider.token()).rejects.toMatchObject(answered);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await refused;
+    stallBodies('{"entries":[');
+    const calls = [
+      () => provider.json('files/get_metadata', { path: '/namespaces/synthetic/file.bin' }),
+      () => provider.appendBatch({ entries: [] }, new Blob(['1']).stream()),
+      () => provider.upload(FILE, 1, new Blob(['1']).stream(), 'direct'),
+      () => provider.upload(FILE, 1, new Blob(['1']).stream()),
+    ];
+    for (const call of calls) {
+      const late = expect(call()).rejects.toMatchObject(answered);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await late;
+    }
+  });
+
+  it('ends a file that drips when a slow line would have brought it, and leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    const init = { signal: new AbortController().signal };
+    const metadata = { size: 1_000_000 };
+    const late = expect(new Response(inTime({ response: stalled(init, 'half'), metadata })).text()).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(39_999);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await late;
+    expect(await new Response(inTime({ response: new Response('whole'), metadata })).text()).toBe('whole');
+    await inTime({ response: new Response('unread'), metadata })?.cancel();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('answers an application listing whose cursor Dropbox reset with CURSOR_INVALID', async () => {

@@ -39,6 +39,7 @@ export class App extends WorkerEntrypoint {
     const wanted = searchParams.get('filter') ?? ''
     if (wanted === 'broken') return new Response('oh no', { status: 500 })
     if (wanted === 'busy') return Response.json({ code: 8 }, { status: 429, headers: { 'retry-after': '7' } })
+    if (wanted === 'breaks') return new Response(new ReadableStream({ pull: () => { throw new Error('an invented end') } }))
     if (wanted === 'throws') throw new Error('an invented failure')
     if (pathname.startsWith('/files/')) return new Response('an invented file', { headers: {
       'content-type': pathname.endsWith('text') ? 'text/plain' : 'application/pdf',

@@ -78,6 +78,9 @@ it('lets an agent find a method, read about it and call it', () =>
     // What the app says to a wrong call is what the agent reads.
     const broken = await use('read', { method: `${SERVICE}.ListWatches`, input: { filter: 'refused' } });
     expect(broken.isError).toBe(true);
+    const lost = await use('read', { method: `${SERVICE}.ListWatches`, input: { filter: 'breaks' } });
+    expect(lost).toMatchObject({ isError: true });
+    expect(lost.text).toContain('UNAVAILABLE');
   }));
 
 it('changes something only for a key that may, once for each number', () =>
