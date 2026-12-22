@@ -59,6 +59,7 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":d1_test",
         ":drill_test",
         ":restore_test",
         ":retention-contract_test",

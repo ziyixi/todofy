@@ -1,0 +1,4 @@
+load("//tools/service-kit:defs.bzl", "service_fakes")
+
+# Cloudflare Access for the fault tests of an app with the owner's login: `@ziyixi/service-test/login`.
+service_fakes(deps = ["//tools/worker-test:lib"])

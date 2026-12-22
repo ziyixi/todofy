@@ -273,7 +273,10 @@ def worker_package(
                 "include": [],
                 "exclude": [],
             },
-            deps = [":node_modules/@cloudflare/workers-types"],
+            deps = [
+                ":node_modules/@cloudflare/workers-types",
+                ":proto_types_link",
+            ],
         )
         checks.append(":web_limits_types_typecheck_test")
 

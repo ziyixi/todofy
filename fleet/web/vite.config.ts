@@ -1,9 +1,12 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
+import { parse } from 'smol-toml';
 import { defineConfig } from 'vite';
-import { navigationFromConfig } from '../deploy/public-navigation.mjs';
 
-const navigation = navigationFromConfig();
+const { vars } = parse(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8')) as {
+  vars: Record<'HOME_URL' | 'NEWSLETTER_URL', string>;
+};
 
 export default defineConfig({
   plugins: [react()],
@@ -11,8 +14,8 @@ export default defineConfig({
   resolve: { dedupe: ['react', 'react-dom'] },
   // Public navigation (Home, the Newsletter console), declared in ../wrangler.toml, never written in UI source.
   define: {
-    'import.meta.env.VITE_HOME_URL': JSON.stringify(navigation.HOME_URL),
-    'import.meta.env.VITE_NEWSLETTER_URL': JSON.stringify(navigation.NEWSLETTER_URL),
+    'import.meta.env.VITE_HOME_URL': JSON.stringify(vars.HOME_URL),
+    'import.meta.env.VITE_NEWSLETTER_URL': JSON.stringify(vars.NEWSLETTER_URL),
   },
   build: {
     // Served by the Worker "fleet" as static assets (../wrangler.toml [assets]).

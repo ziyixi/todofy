@@ -61,6 +61,8 @@ export const REQUEST_ID_TTL_MS = 86_400_000;
 
 /** How long a redirect waits for its D1 read before it answers 503 (the read takes milliseconds). */
 export const RESOLVE_MS = 5000;
+/** How long a status (ops.ts) waits for one of its reads: two in a row stay under the 10 s Home waits for it. */
+export const STATUS_READ_MS = 4000;
 
 /** The longest path after the key that a redirect passes through (characters, as received). */
 export const REST_MAX = 1024;

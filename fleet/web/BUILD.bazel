@@ -10,13 +10,16 @@ npm_link_all_packages(name = "node_modules")
 
 web_package(
     app = "fleet",
-    bundle_deps = ["//fleet/deploy:public-navigation"],
+    bundle_deps = [
+        "//:node_modules/smol-toml",
+        "//fleet:config",
+    ],
     deps = [
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/vitest",
         "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//fleet/worker/src:newsletter_config_web",
+        "//fleet/worker/src:limits_web",
     ],
     npm = [
         "@tanstack/react-query",

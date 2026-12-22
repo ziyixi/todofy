@@ -1,7 +1,7 @@
 /**
  * contracts/ops-v1 for Storage (proto/ops/v1/ops.proto): the status the `Ops` entrypoint (ops.ts) answers, built from
- * StorageState's own facts (state.ts) and written by the wire codec (`toWire`), which checks the contract's rules before
- * a byte leaves: names are codes, metrics and counters numbers. Kept free of `cloudflare:workers` so Node tests import it.
+ * StorageState's own facts (state.ts) and written by ops-kit's `writeStatus`, which keeps the contract's rules. Kept free
+ * of `cloudflare:workers` so Node tests import it.
  *
  * Signals: maintenance_mode (critical, while a restore is unfinished: every request is refused), backup_stale and
  * backup_failed (backup.ts), provider_not_connected (warning), the newest provider error while it still occurs (newer
@@ -19,10 +19,9 @@
  * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours, code_drill_age_hours, copy_retention_retired and
  * machine_refused_today.
  */
-import { create } from '@ziyixi/proto/protobuf';
-import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { joinParts, writeStatus, type SignalFacts, type StatusPart } from '@ziyixi/ops-kit';
+import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { toWire } from '@ziyixi/proto/wire-json';
 import { backupOps, type BackupFacts } from './backup.ts';
 import { codeOps, type CodeBackupState } from './code-backup.ts';
 import { retentionOps, type RetentionState } from './copy-retention.ts';
@@ -49,7 +48,6 @@ export interface StatusFacts {
   readonly lastSuccess: number;
   readonly lastWriteSuccess: number;
   readonly quota: QuotaFacts;
-  readonly uiUrl: string | null;
   /**
    * The restore drills of the copies (drill.ts) and Storage's own (`own`, restore.ts: null before its first, absent
    * without the bucket); absent while the drills are off.
@@ -75,17 +73,14 @@ export interface StatusFacts {
   readonly retention?: RetentionState | null;
 }
 
-type Item = { code: string; severity: Severity; metrics?: Record<string, number> };
-/** Signals come critical first, then by code (ops-v1). */
-const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
-const PROVIDER: Readonly<Record<string, Omit<Item, 'metrics'>>> = {
+const PROVIDER: Readonly<Record<string, SignalFacts>> = {
   CONNECTION_INVALID: { code: 'provider_connection_invalid', severity: Severity.CRITICAL },
   INSUFFICIENT_SPACE: { code: 'provider_insufficient_space', severity: Severity.CRITICAL },
   UNAVAILABLE: { code: 'provider_unavailable', severity: Severity.INFO },
 };
 
 /** The newest provider error, while it still occurs. */
-function providerSignal(facts: StatusFacts, now: number): Item | null {
+function providerSignal(facts: StatusFacts, now: number): SignalFacts | null {
   const error = facts.providerError;
   if (!facts.connected || error === null) return null;
   // A full Dropbox still answers reads, so only a later successful write shows that space was freed.
@@ -97,14 +92,12 @@ function providerSignal(facts: StatusFacts, now: number): Item | null {
   };
 }
 
-type OpsPart = { readonly counters: Record<string, number>; readonly signals: readonly Item[] };
-
 /**
  * Refused keys' counters and signals, then the drill's, the VPS's, the KV store's, the code backup's and the rolling
  * retention's when known.
  */
-function optionalOps(facts: StatusFacts, now: number): OpsPart[] {
-  const parts: OpsPart[] = [];
+function optionalOps(facts: StatusFacts, now: number): StatusPart[] {
+  const parts: StatusPart[] = [];
   if (facts.drill !== undefined) parts.push(drillOps(facts.drill.state, facts.drill.apps, now, facts.drill.own));
   parts.push(refusedOps(facts.refused ?? null, now));
   if (facts.vps !== undefined) parts.push(vpsOps(facts.vps, now));
@@ -117,8 +110,8 @@ function optionalOps(facts: StatusFacts, now: number): OpsPart[] {
 }
 
 /** The quota over or near its limit, and, while connected, a reconciling scan that is too old or never ran. */
-function quotaSignals(quota: StatusFacts['quota'], connected: boolean, now: number): Item[] {
-  const signals: Item[] = [];
+function quotaSignals(quota: StatusFacts['quota'], connected: boolean, now: number): SignalFacts[] {
+  const signals: SignalFacts[] = [];
   const quotaMetrics = { used_bytes: quota.used, limit_bytes: quota.limit };
   if (quota.state === 'exceeded')
     signals.push({ code: 'quota_exceeded', severity: Severity.CRITICAL, metrics: quotaMetrics });
@@ -136,60 +129,43 @@ function quotaSignals(quota: StatusFacts['quota'], connected: boolean, now: numb
   return signals;
 }
 
-/** The status; without facts (StorageState could not be read) status_unavailable and nothing else. */
-export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsStatus {
-  const signals: Item[] = [];
-  const counters: Record<string, number> = {};
-  let lastBackupAt: string | null = null;
-  if (facts === undefined) signals.push({ code: 'status_unavailable', severity: Severity.CRITICAL });
-  else {
-    const quota = facts.quota;
-    Object.assign(counters, {
+/** What Storage's store and its Dropbox connection say, without its backups and copies. */
+function ownPart(facts: StatusFacts, now: number): StatusPart {
+  const { connected, quota, restoring } = facts;
+  const provider = providerSignal(facts, now);
+  return {
+    signals: [
+      ...(restoring ? [{ code: 'maintenance_mode', severity: Severity.CRITICAL }] : []),
+      ...(connected ? [] : [{ code: 'provider_not_connected', severity: Severity.WARNING }]),
+      ...(provider === null ? [] : [provider]),
+      ...quotaSignals(quota, connected, now),
+    ],
+    counters: {
       total_bytes: quota.used,
       tier_a_bytes: quota.tierBytes.a,
       tier_b_bytes: quota.tierBytes.b,
       namespace_count: quota.namespaces,
       quota_limit_bytes: quota.limit,
-    });
-    const backup = backupOps(facts.backup, now);
-    Object.assign(counters, backup.counters);
-    signals.push(...backup.signals);
-    lastBackupAt = backup.lastBackupAt;
-    for (const part of optionalOps(facts, now)) {
-      Object.assign(counters, part.counters);
-      signals.push(...part.signals);
-    }
-    if (facts.restoring) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
-    if (!facts.connected) signals.push({ code: 'provider_not_connected', severity: Severity.WARNING });
-    const provider = providerSignal(facts, now);
-    if (provider !== null) signals.push(provider);
-    signals.push(...quotaSignals(quota, facts.connected, now));
-  }
-  signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
-  const maintenance = facts?.restoring ?? false;
-  return toWire(
-    OpsStatusSchema,
-    create(OpsStatusSchema, {
-      version: 'ops-v1',
-      app: 'storage',
-      generatedAt: new Date(now).toISOString(),
-      health:
-        facts === undefined || maintenance
-          ? Health.DOWN
-          : signals.some((signal) => signal.severity !== Severity.INFO)
-            ? Health.DEGRADED
-            : Health.OK,
-      modes: { maintenance },
-      guard: { level: GuardLevel.NORMAL },
-      capabilities: facts === undefined ? [] : [...STORAGE_CAPABILITIES],
-      counters,
-      signals: signals.map((signal) => ({
-        code: signal.code,
-        severity: signal.severity,
-        metrics: signal.metrics ?? {},
-      })),
-      ...(lastBackupAt === null ? {} : { lastBackupAt }),
-      ...(facts?.uiUrl ? { uiUrl: facts.uiUrl } : {}),
-    }),
-  );
+    },
+  };
+}
+
+/** The status; when StorageState's facts cannot be read, down with status_unavailable and nothing else. */
+export function storageStatus(host: string | null, read: () => StatusFacts, now = Date.now()): wire.OpsStatus {
+  const frame = {
+    app: 'storage',
+    now,
+    host,
+    milliseconds: true,
+    capabilities: STORAGE_CAPABILITIES,
+    knownModes: { maintenance: false },
+  };
+  return writeStatus(frame, () => {
+    const facts = read();
+    return {
+      modes: { maintenance: facts.restoring },
+      down: facts.restoring,
+      ...joinParts(ownPart(facts, now), backupOps(facts.backup, now), ...optionalOps(facts, now)),
+    };
+  });
 }

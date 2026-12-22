@@ -2,10 +2,9 @@
  * The second copy of the links app's newest complete backup (../../docs/backup.md "Second copy"): from `links-backups`
  * into the links app's Dropbox namespace `links-copies` through Storage's BackupObjects (binding BACKUP_COPIES,
  * @ziyixi/backup-copy). A copy is the parts its manifest names, table by table, and the manifest last, each under its
- * key in the bucket. The LinksBackup object's Alarm takes a copy step after its backup step (backup-alarm.ts), never
- * while a backup job runs: the copy reads state.json for the newest backup and whether a job runs only when the binding
- * is there. The copy's state is the object's key `second_copy`, beside its run ledger: never in D1 or the bucket, so no
- * backup holds it. Without the binding nothing is copied or read, and Ops hears nothing.
+ * key in the bucket. The LinksBackup object's Alarm takes a copy step after its backup step (backup-object.ts), never
+ * while a backup job runs. The copy's state is the object's key `second_copy`, beside the backup's: never in D1 or the
+ * bucket, so no backup holds it. Without the binding nothing is copied or read, and Ops hears nothing.
  */
 import {
   copyDue,
@@ -21,8 +20,9 @@ import {
   type Newest,
   type SourceObject,
 } from '@ziyixi/backup-copy';
+import { BACKUP_ROOT, BACKUP_STALE_MS, LATEST } from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { BACKUP_FORMAT, BACKUP_ROOT, BACKUP_STALE_MS, LATEST } from './backup-runner.ts';
+import { BACKUP_FORMAT } from './backup.ts';
 
 /** The bindings the copy reads. */
 export interface CopyEnv {

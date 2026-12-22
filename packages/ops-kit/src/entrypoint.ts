@@ -5,6 +5,8 @@
  *
  *   export const Ops = opsEntrypoint<Env>({ status: (env) => object(env).opsStatus() });
  *
+ * An entrypoint bound once per app it speaks for reads which one from the binding's `props`, the second argument.
+ *
  * Its own module, because it imports `cloudflare:workers`: the rest of the package loads in Node.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -17,8 +19,11 @@ import { opsCall, type OpRun } from './wire.ts';
 
 /** Where the answers of an app's `Ops` come from. Each function gets the Worker's env; a code it throws is kept. */
 export interface OpsDeclaration<E extends object> {
-  /** status(): the wire JSON the app's status writer answers (`writeStatus`). A failure is `unavailable`. */
-  readonly status: (env: E) => Promise<wire.OpsStatus>;
+  /**
+   * status(): the wire JSON the app's status writer answers (`writeStatus`); `props` are the binding's, as they come. A
+   * failure is `unavailable`, and so is a binding that names nothing this app speaks for.
+   */
+  readonly status: (env: E, props: unknown) => Promise<wire.OpsStatus>;
   /** The generated VAULT_CREDENTIALS: the status then carries their fingerprints, never a value. */
   readonly credentials?: VaultCredentials<keyof E & string>;
   /** setGuard(input), for an app that keeps a guard; without it every input is refused with `invalid_input`. */
@@ -55,7 +60,7 @@ export function opsEntrypoint<E extends object>(declaration: OpsDeclaration<E>):
   class Status extends WorkerEntrypoint<E> implements wire.OpsService {
     status(): Promise<wire.OpsStatus> {
       return opsCall(async () => {
-        const status = await declaration.status(this.env);
+        const status = await declaration.status(this.env, this.ctx.props);
         return credentials === undefined ? status : await withSecretFingerprints(status, credentials, this.env);
       }, []);
     }

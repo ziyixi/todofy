@@ -107,9 +107,9 @@ Soft delete (AIP-164): a delete sets `delete_time` and `purge_time` (30 days lat
 first purges what is due: deleted links past their purge time with their revisions, and request IDs older than a day.
 No purge runs from the backup's Alarm; a store nobody touches keeps its deleted rows, which no read returns once due.
 
-Every table is backed up daily into the private R2 bucket `links-backups` (`src/backup.ts`, `src/backup-runner.ts`):
-one bounded step per Alarm of the `LinksBackup` object (`src/backup-alarm.ts`), gzip NDJSON parts with their SHA-256 in a manifest, the
-newest 30 backups kept. Home reads the backup's age and failures through the `Ops` entrypoint (`src/ops.ts`), and can
+Every table is backed up daily into the private R2 bucket `links-backups` by the shared job of
+`@ziyixi/backup-kit` (`src/backup.ts`): one bounded step per Alarm of the `LinksBackup` object (`src/backup-object.ts`),
+gzip NDJSON parts with their SHA-256 in a manifest, the newest 30 backups kept. Home reads the backup's age and failures through the `Ops` entrypoint (`src/ops.ts`), and can
 start a manual backup there (the ops.catalog.v1 operation `backup_now`, `src/ops-catalog.ts`), kept beside the 30. What
 is copied, the restore into a new database and its rehearsal: [backup](backup.md).
 
@@ -165,9 +165,8 @@ on a short link only a request that carries a token is checked, so `curl` withou
 
 ## 8. Workers Free
 
-The redirect performs one indexed D1 read and zero writes. Owner list/export/import paths stay paged and bounded;
-backup exports advance in 128 KiB steps. The real workerd CPU suite measures first and warm requests, including
-JWT verification and actual D1/R2 backup work. Its committed limits remain authoritative; historical measurements
+The redirect performs one indexed D1 read and zero writes. Owner list/export/import paths stay paged and bounded.
+The real workerd CPU suite measures first and warm requests, including JWT verification. Its committed limits remain authoritative; historical measurements
 are not a guarantee for every host.
 
 Bundle checks enforce 90 KiB gzip for the Worker and 45 KiB for launcher JavaScript. `bazel test //links:check`
@@ -182,16 +181,13 @@ Worker, launcher, configuration and migrations in one archive.
 - `worker/test/runtime/*.test.ts` (workerd, real D1, `harness.ts`): `redirect` (headers, visibility, the byte-identical
   enumeration answer, passthrough, previews, no SPA fallback, no write and no log), `access` (RS256 tokens of a synthetic
   issuer, the cookie on short links, keys unavailable), `api` (the whole owner API), `schema`, `budget` (rows written
-  per action), `backup` (real D1 and R2: every table and column, the step budgets, a failed step repeated without
-  duplicates, a failed job, a part that changed, retention, the next run's time, a manual job beside the scheduled
-  ones, the Ops entrypoint, and the first backup run by the Alarm as soon as Home's status finds no state, a step every
-  five minutes, then restored with wrangler into a new D1 and compared row for row), `ops-catalog` (backup_now through
-  the real entrypoint: queued, its job run by the Alarm to its end, and every refusal) and `cpu`.
+  per action), `backup` (real D1 and R2: every table and column, and the first backup, run by the Alarm once Home asked
+  for the status, restored and compared row for row), `second-copy` (its bytes through a service binding),
+  `ops-catalog` (backup_now through the real entrypoint, its job run by the Alarm to its end, and refusals) and `cpu`.
+  The job's own tests are `packages/backup-kit/test`, and its fault tests `tools/backup/testing`.
 - `worker/test/ops-status.test.ts`: the Ops answers, byte for byte the contract fixtures `OpsStatus/links-ok.json` and
   `OpsStatus/links-degraded.json`.
-- `worker/test/ops-catalog.test.ts`: `app.toml`'s `[[operations]]` against the code's operation table and capability,
-  backup_now's refusals and the run ledger on node:sqlite, and the order the backup's object runs its Alarm and
-  `runOp` in (`src/serial.ts`).
+- `worker/test/ops-catalog.test.ts`: `app.toml`'s `[[operations]]` against the code's operation table and capability.
 - `tools/test/*.test.mjs`: the restore tool on node:sqlite (download, config, SQL, verify) with stand-ins for wrangler.
 - `web/src/*.test.ts` (jsdom): the launcher's logic, the transport (CSRF renewal, retries), the page against a fake API
   served by the same shared transcoder, and the no-external-request rules.

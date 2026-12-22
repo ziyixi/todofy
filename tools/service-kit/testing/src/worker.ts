@@ -180,6 +180,15 @@ export class WorkerService {
     return `${this.#url}${path}`;
   }
 
+  /** A request by its path, or by a full address: the Worker then sees that one, with its host and https. */
+  fetch(address: string, init: RequestInit): Promise<Response> {
+    if (address.startsWith('/')) return fetch(this.url(address), init);
+    const { pathname, search } = new URL(address);
+    const headers = new Headers(init.headers);
+    headers.set('mf-original-url', address);
+    return fetch(this.url(`${pathname}${search}`), { ...init, headers });
+  }
+
   get alive(): boolean {
     return this.#mf !== undefined;
   }
