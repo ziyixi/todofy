@@ -25,7 +25,7 @@ import { count as exactly, dollars, percent, providerLabel, seconds, time } from
 import { closeOpened, openThing, type Kind, type Opened } from './opened';
 import { useUsageDetail } from './queries';
 import { manyWords } from './requests';
-import { addUp, DAY, monthBuckets, type Split } from './usage';
+import { addUp, DAY, isFull, monthBuckets, type Split } from './usage';
 
 interface Shown {
   api: RouterApi;
@@ -292,7 +292,7 @@ function SpeedDetail({ api, view, id }: Shown) {
         最近 7 天 {count(all)} 次，失败 {count(failed)} 次（{percent(all ? failed / all : 0)}）
         {batch > 0 && `，其中批量 ${count(batch)} 次，批量不比快慢`}
         {own?.median_ms !== undefined && `。一半的调用在 ${seconds(own.median_ms)} 内完成`}
-        {own?.slow_ms !== undefined && `，95% 在 ${seconds(own.slow_ms)} 内`}。
+        {own?.slow_ms !== undefined && `，95% 在 ${seconds(own.slow_ms)} 内`}。下面是最近 {days.length} 天的。
       </p>
       <Read detail={detail}>
         {(read) => (
@@ -339,7 +339,7 @@ function BudgetDetail({ view }: Shown) {
     <>
       <p className="pc-detail-lead">
         本月 {dollars(total.cost)}
-        {cap !== undefined && `，上限 ${dollars(cap)}`}。还剩 {daysLeft} 天，照最近 7 天的速度月底约 {dollars(forecast)}
+        {cap !== undefined && `，${isFull({ used: total.cost, cap }) ? '到了上限' : '上限'} ${dollars(cap)}`}。还剩 {daysLeft} 天，照最近 7 天的速度月底约 {dollars(forecast)}
         。 竖线是每一项月底会到的位置，到上限后新的调用会被拒绝，下个 UTC 月恢复。
       </p>
       <h3>每个应用</h3>

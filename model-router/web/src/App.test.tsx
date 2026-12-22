@@ -32,6 +32,33 @@ test('opens a private request then copies it into 试运行 without submitting i
   expect(screen.getByRole('link', { name: '试运行' })).toHaveAttribute('aria-current', 'page');
 });
 
+test('a window that was closed is not in the way of Back', async () => {
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', '/#/playground');
+  renderApp(<App api={mockApi()} />);
+  await screen.findByLabelText('输入');
+  window.location.hash = '#/overview';
+  for (const each of ['预算检查', '分配模型']) {
+    await user.click(await screen.findByRole('button', { name: new RegExp(each) }));
+    await user.dblClick(within(await screen.findByRole('dialog')).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.hash).toBe('#/overview');
+  }
+  window.history.back();
+  await waitFor(() => expect(window.location.hash).toBe('#/playground'));
+});
+
+test('a window opened by its own link closes onto its page, without an entry more', async () => {
+  const user = userEvent.setup();
+  window.history.pushState(null, '', '/#/overview/budget');
+  renderApp(<App api={mockApi()} />);
+  const { length } = window.history;
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(window.location.hash).toBe('#/overview');
+  expect(window.history.length).toBe(length);
+});
+
 test('skip link focuses the current main content and keeps the selected tab', async () => {
   const user = userEvent.setup();
   window.history.replaceState(null, '', '/#/playground');
