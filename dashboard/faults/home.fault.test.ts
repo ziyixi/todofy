@@ -13,6 +13,7 @@ import {
   onCall,
   reply,
   serviceTest,
+  untilUtc,
   type Action,
   type BindingCall,
   type Dependency,
@@ -112,6 +113,8 @@ serviceTest('ends a round in which nothing answers, within its budget of calls',
     timeScale: 0.02,
     env: { CF_ANALYTICS_TOKEN: token, GITHUB_ACTIONS_TOKEN: token },
   });
+  // From 16:00 on everything a round may do is due: the day's canaries, and the day's look at the configuration.
+  await service.advanceClock(untilUtc('16:00'));
   const calls = () => [workers, outside].map((mocks) => mocks.reduce((sum, mock) => sum + mock.calls.length, 0));
   let [others = 0, internet = 0] = calls();
   for (const turn of [1, 2, 3]) {

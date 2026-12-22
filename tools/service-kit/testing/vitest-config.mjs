@@ -2,24 +2,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-/**
- * `SERVICE_TEST_TIME=23:58` (UTC) runs a Worker's tests as if they had started then, and this is how far their clocks
- * are ahead for it. Nothing else about a test changes, so one that fails at some times of the day only is found on
- * purpose and not by a build that happens to run then. A VPS program reads the machine's own clock.
- */
-export function aheadMs(time, now) {
-  if (!time) return 0;
-  const [, hours, minutes] = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(time) ?? [];
-  if (hours === undefined) throw new Error('SERVICE_TEST_TIME is a time of the day in UTC, as 23:58');
-  const day = 24 * 60 * 60_000;
-  return ((Number(hours) * 60 + Number(minutes)) * 60_000 - (now % day) + day) % day;
-}
-
-const isWorker = (launch) => JSON.parse(readFileSync(launch, 'utf8')).kind === 'worker';
+/** SERVICE_TEST_TIME (src/time-of-day.ts) moves a Worker's clock; a VPS program reads the machine's own. */
+const testTime = (launch) =>
+  JSON.parse(readFileSync(launch, 'utf8')).kind === 'worker' ? (process.env.SERVICE_TEST_TIME ?? '') : '';
 
 export function serviceTests({ service, tests }) {
   const at = (path) => resolve(process.cwd(), path);
-  const ahead = service !== '' && isWorker(at(service)) ? aheadMs(process.env.SERVICE_TEST_TIME, Date.now()) : 0;
   return {
     root: process.cwd(),
     resolve: {
@@ -37,7 +25,7 @@ export function serviceTests({ service, tests }) {
     },
     test: {
       include: tests,
-      env: { SERVICE_TEST_LAUNCH: at(service), SERVICE_TEST_AHEAD_MS: String(ahead) },
+      env: service === '' ? {} : { SERVICE_TEST_LAUNCH: at(service), SERVICE_TEST_TIME: testTime(at(service)) },
       setupFiles: [at('tools/service-kit/testing/src/time-of-day.ts')],
       // Real time, not a bound on the service: a full CI run keeps every core busy, and a wait may take 20 s of it.
       testTimeout: 60_000,
