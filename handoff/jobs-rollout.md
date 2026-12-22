@@ -45,10 +45,16 @@ mail waits for it for a few seconds: `backup_age_seconds` starts again from 0, t
 is the former one: Storage's next drill and `tools/backup_restore.py` read both. Delete the two `DROP TABLE` lines in
 `todofy/worker/src/runtime/coordinator.ts` in the next change to the core.
 
+## After the release of Mail Hero's schedule
+
+Only the clock and the record of its daily snapshot moved; the snapshot, its files and its restore are the former ones. The
+first look finds the day's snapshot complete and counts it, so none is taken again and parsing does not pause. At the next
+04:17 UTC a snapshot starts as before: `backup_age_seconds` starts again from 0 within the half hour, then
+`second_copy_at_ms` moves. A snapshot that fails is tried once more an hour later, which it was not before.
+
 ## Remaining
 
-1. Mail Hero's daily backup is still the app's own (its deletion journal needs a decision first). Recall archives all the
-   time and Fleet stores nothing of its own, so neither has a job to move.
+1. Recall archives all the time and Fleet stores nothing of its own, so neither has a job to move.
 2. Every scheduled job declared where it is, its code reading the time from the declaration, and a catalog check for
    clock triggers without one.
 3. Home's page of all jobs (next run, last result, late, waiting for what) from `common.jobs.v1`, which nothing serves

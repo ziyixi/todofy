@@ -65,6 +65,7 @@ async function script() {
           if(name==='put')return async(key,...args)=>{
             metrics.r2_calls++;
             if(faults.value==='marker' && key.startsWith('verified-v2/')) {faults.value=null;throw new Error('synthetic_marker_failure')}
+            if(faults.value==='checkpoint' && key.startsWith('native-work/')) {faults.value=null;throw new Error('synthetic_checkpoint_failure')}
             if(faults.value==='archive' && key.startsWith('deletion-archive/')) {faults.value=null;throw new Error('synthetic_archive_failure')}
             return target.put(key,...args);
           };
@@ -121,6 +122,8 @@ async function script() {
           if(this.platformAlarms)return new Response('a manual tick would race the platform Alarm',{status:409});
           const value=this.testState.storage.sql.exec('SELECT value FROM native_backup_control WHERE id=1').toArray()[0];
           if(value) {const run=JSON.parse(value.value);run.next_at=Date.now();this.testState.storage.sql.exec('UPDATE native_backup_control SET value=? WHERE id=1',JSON.stringify(run));}
+          const slots=this.testState.storage.kv.get('job:mail-hero-backup');
+          if(slots)this.testState.storage.kv.put('job:mail-hero-backup',slots.map((slot)=>({...slot,next:Date.now()})));
           const d1=this.metrics.d1_calls,r2=this.metrics.r2_calls;await this.alarm();
           this.metrics.max_alarm_d1_calls=Math.max(this.metrics.max_alarm_d1_calls,this.metrics.d1_calls-d1);
           this.metrics.max_alarm_r2_calls=Math.max(this.metrics.max_alarm_r2_calls,this.metrics.r2_calls-r2);
@@ -128,6 +131,7 @@ async function script() {
         }
         if(path==='/test/fault') {this.faults.value=await request.text();return new Response(null,{status:204})}
         if(path==='/test/metrics')return Response.json(this.metrics);
+        if(path==='/test/slots')return Response.json(this.testState.storage.kv.get('job:mail-hero-backup') ?? []);
         if(path==='/test/lose-begin-checkpoint') {
           const row=this.testState.storage.sql.exec('SELECT value FROM native_backup_control WHERE id=1').one();
           const run=JSON.parse(row.value);run.phase='begin';delete run.id;delete run.prefix;delete run.date;delete run.started_at;
@@ -169,7 +173,6 @@ const pool = runtimePool(async (key) => {
       WEBHOOK_ALLOWED_HOSTS: 'consumer.example.invalid',
       FORCE_SEND_PAUSED: 'true',
       NATIVE_BACKUP_ENABLED: 'true',
-      NATIVE_BACKUP_AT_UTC: '04:17',
       ...JSON.parse(key),
     },
     outboundService() {
