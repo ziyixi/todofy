@@ -158,7 +158,10 @@ hours late on this repository and drops some, so the bounds are at least a day. 
 the tick's read in turn lists the repository's workflows every six hours instead, keeping only which of the list's
 public workflows that run by themselves are not `active` (or not listed): while one is, the digest has one
 `actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. The private
-repository's scheduled workflows are not read (the token reads this repository only); the weekly
+repository's scheduled workflows are not read (the token reads this repository only): what Home knows of their last runs
+is what the newest private release receipt in the ledger (§4.4) says, as old as that release. So one counts as overdue,
+here and on 发布, only when a receipt written after its bound had passed still names the older run; when its bound
+passes after the newest receipt was written, 发布 shows it as unknown and nothing is raised. The weekly
 [branch hygiene](../../docs/branch-hygiene.md) run checks their last runs. A failed read
 (an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
@@ -240,7 +243,7 @@ values (a word, a number or an instant; a key's digest is not kept): never a URL
 kept as `missing`; a failed read, or a file not in the ledger's format, waits as §4.1's do.
 
 It is information, never a warning: no item comes from it (a failed release fails its CI run, `actions_ci_failed`, and
-the ledger's own failure is `actions_deploy_state_failed`). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
+the ledger's own failure is `actions_deploy_state_failed`) but a private workflow's overdue run (§4.1). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
 judges each unit against the desired state Deploy releases toward and, in a ledger written while CI still deployed, main's
 newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, or a newer receipt
 failed; **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
