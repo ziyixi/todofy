@@ -73,6 +73,9 @@ CONTRACT_TEST = "retention-contract.test.ts"
 
 proto_vitest_test(
     name = "unit_test",
+    # Several unit tests share a CI runner. (A `cpu:` tag would also mark the copies of the sources, which the lint and
+    # type targets make too, as different actions.)
+    args = ["--maxWorkers=2"],
     config = "//links/worker:test_config",
     data = PACKAGE_LINKS + [
         "//contracts:ops-v1/fixtures/OpsStatus/links-degraded.json_data",
@@ -86,11 +89,7 @@ proto_vitest_test(
     ],
     project = "links/worker",
     runner = vitest.vitest_test,
-    # Vitest runs the files on three workers; Bazel counts one CPU a test unless told.
-    tags = [
-        "cpu:3",
-        "unit",
-    ],
+    tags = ["unit"],
     tests = [":" + file for file in glob(
         ["*.test.ts"],
         exclude = [CONTRACT_TEST],

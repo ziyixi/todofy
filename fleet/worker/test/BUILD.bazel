@@ -47,6 +47,9 @@ copied_source_files(
 # The unit files share almost all of src/ and always rerun together, so they run in one Vitest process.
 proto_vitest_test(
     name = "unit_test",
+    # Several unit tests share a CI runner. (A `cpu:` tag would also mark the copies of the sources, which the lint and
+    # type targets make too, as different actions.)
+    args = ["--maxWorkers=2"],
     config = "//fleet/worker:test_config",
     data = [
         ":cloudflare-workers.ts",
@@ -57,11 +60,7 @@ proto_vitest_test(
     ],
     project = "fleet/worker",
     runner = vitest.vitest_test,
-    # Vitest runs the files on three workers; Bazel counts one CPU a test unless told.
-    tags = [
-        "cpu:3",
-        "unit",
-    ],
+    tags = ["unit"],
     tests = [":" + file for file in glob(["*.test.ts"])],
     deps = [
         "//contracts:fleet-report-v1/fixtures/healthy.json_data",

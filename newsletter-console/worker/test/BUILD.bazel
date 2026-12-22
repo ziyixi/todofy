@@ -82,6 +82,9 @@ workspace_link(
 # The unit files share almost all of src/ and always rerun together, so they run in one Vitest process.
 proto_vitest_test(
     name = "unit_test",
+    # Several unit tests share a CI runner. (A `cpu:` tag would also mark the copies of the sources, which the lint and
+    # type targets make too, as different actions.)
+    args = ["--maxWorkers=2"],
     config = "//newsletter-console/worker:test_config",
     data = [
         ":edge_auth_link",
@@ -92,11 +95,7 @@ proto_vitest_test(
     ] + UI_FIXTURES,
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
-    # Vitest runs the files on three workers; Bazel counts one CPU a test unless told.
-    tags = [
-        "cpu:3",
-        "unit",
-    ],
+    tags = ["unit"],
     tests = [":" + file for file in glob(["*.test.ts"])],
     deps = [
         "//newsletter-console/worker/src:env",
