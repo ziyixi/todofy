@@ -1,13 +1,11 @@
 # Retire Home's operations channel to the VPS
 
 Branch: claude/project-thread-vy3bo2
-Status: ready-to-merge
+Status: merged
 Updated: 2026-12-22
-Area: dashboard, platform, newsletter, infra
-Check: owner: say whether the channel goes
+Archived: 2026-12-22
 
-**Do not merge without the owner's own yes.** The branch removes an access path and two operations of the ops policy
-that the owner approved.
+The owner agreed on 2026-12-22 to give up this access path and the two operations of the ops policy.
 
 ## Why
 
@@ -25,20 +23,14 @@ Flux needs none of it.
 - IDL: `platform.ops.v1` and the fields and methods that carried it are retired by name and number.
 - Infra: the path's own Access application, its policy and its service token are no longer declared. The runtime host's
   own Access application stays, because Deploy waits for a release through it.
-- The private half removes the two operations and their rules from the ops policy; it is pinned here.
-
-## After the merge
-
-1. The Access objects are deletions, so Infra auto apply stops and the gated Infra apply does it
-   ([Retiring an app](../infra/README.md#retiring-an-app)). Then their addresses leave `infra_state.py` and
-   `infra_guard.py`.
-2. Check on Home that the ops policy is in force and its own page opens; on Fleet that the observer reports.
-3. The cleanup of unused settings is in the private repository's handoff.
-4. Remove the entries of `RETIRED_BINDINGS` and `RETIRED_SECRETS` in `tools/cloud-release/control.py` once a release says
-   the Worker holds them no more.
+- The private half removes the two operations and their rules from the ops policy; it is pinned here. It merges first,
+  with `merge_ready.py --private-pr … --pin-pr … --merge`, and works with the public main as it is. It keeps the
+  channel's own signal until this half is in.
 
 ## To bring it back
 
 Revert this change and the private one, apply the Access path again, set a new token on both sides, let Home make a new
 signing key and install its public part. The old key is gone. A channel is worth that only with an operation a CronJob
 or a restart cannot do.
+
+What is left is in `handoff/vps-operations-leftovers.md`.
