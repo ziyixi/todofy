@@ -165,7 +165,7 @@ fix = "Point the link at the moved file or heading (git log --follow names a ren
 
 [[rule]]
 id = "UI"
-rule = "每个网页界面都有浏览器检查：构建产物配合成 API，在 1440 与 390 下没有严重的无障碍问题、横向滚动或报错，系统设成深色时仍是浅色。"
+rule = "每个网页界面都有浏览器检查：构建产物配合成 API，在 1440 与 390 下没有严重的无障碍问题、横向滚动或报错，系统设成深色时仍是浅色，左上角的应用切换在每个应用里都在同一位置。"
 config = ["tools/ui-check/ui.spec.mjs", "tools/bazel/browser/defs.bzl"]
 check = ["tools/ui-check/ui.spec.mjs", ".github/scripts/test_ui_check_coverage.py"]
 ledger = ["**/ui_check.json"]
