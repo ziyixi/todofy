@@ -3,14 +3,14 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { create } from '@ziyixi/proto/protobuf';
-import { DeliveryAttemptSchema } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
+import { Delivery_State, DeliveryAttemptSchema } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import {
   ListDeliveriesResponseSchema,
   SummarizeDeliveriesResponseSchema,
 } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { timestamp } from '../api/client';
 import { installFakeServer } from '../test/fakeServer';
-import { delivery, renderAt } from '../test/fixtures';
+import { delivery, endpoint, EVENT_ID, renderAt, settings } from '../test/fixtures';
 import DeliveriesPage from './DeliveriesPage';
 
 /** The kit's helpers drive a user's clicks; these tests click with fireEvent. */
@@ -145,6 +145,32 @@ it('names a line by its target and letter, and keeps the opaque id for the windo
       .getByRole('link', { name: /重试和取消/ })
       .getAttribute('href'),
   ).toMatch(/^\/deliveries\/event-9\?/);
+});
+
+it('says why a held delivery is held and where to change it, and promises no next time', async () => {
+  const held = delivery({
+    state: Delivery_State.RETRY_WAIT,
+    effectiveState: Delivery_State.PAUSED,
+    nextAttemptTime: timestamp('2026-11-01T11:00:00Z'),
+    subject: 'Synthetic held letter',
+  });
+  const fake = installFakeServer({
+    deliveries: [held],
+    settings: settings(),
+    endpoints: [endpoint({ blockedReason: 'http_401' })],
+  });
+  renderAt(<DeliveriesPage />, `/deliveries?range=all&open=${EVENT_ID}`);
+  const opened = await screen.findByRole('dialog', { name: '投到Synthetic consumer' });
+  const target = await within(opened).findByRole('link', { name: '看 Webhook 目标' });
+  expect(target.getAttribute('href')).toBe('/endpoints');
+  expect(target.parentElement?.textContent).toContain('目标拒绝了凭据，投递停着');
+  expect(opened.textContent).not.toContain('下一次在');
+  // The owner's own pause is another reason, with another place.
+  cleanup();
+  fake.state.settings = settings({ effectiveSendPaused: true });
+  renderAt(<DeliveriesPage />, `/deliveries?range=all&open=${EVENT_ID}`);
+  const place = await screen.findByRole('link', { name: '看收件设置' });
+  expect(place.getAttribute('href')).toBe('/settings');
 });
 
 it('labels an ops canary event so it is never mistaken for mail', async () => {

@@ -51,7 +51,8 @@ const deliveryLabels: Record<string, string> = {
   delivered: '已交付',
   failed: '已停止',
   cancelled: '已取消',
-  paused: '已暂停',
+  // Its target or all sending is paused, or its target is blocked: HoldNote says which.
+  paused: '暂不投递',
 };
 const parseLabels: Record<string, string> = { pending: '待解析', parsing: '解析中', ready: '可阅读', failed: '需处理' };
 

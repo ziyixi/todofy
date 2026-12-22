@@ -1846,6 +1846,14 @@ a:focus-visible {
 .delivery-page-link {
   margin-top: 14px;
 }
+/* Why a delivery is held, and the way to where that is changed. */
+p.hold-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+}
 /* 投递: what the shared charts do not draw. */
 .delivery-drilldown {
   display: flex;
