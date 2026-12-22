@@ -15,13 +15,13 @@ credentials, production locks, deployment ordering and live verification.
 | [VPS host converge](../.github/workflows/vps-host-converge.yml) | Private administration's `host-arm` after it armed the host; manual (on `main`) | Asks the release daemon for another converge of the host intent it stores, after the private release lock is free; signs and stores nothing and never fails ([Host converge](#host-converge)) |
 | [Worker release](../.github/workflows/worker-release.yml) | Called by Deploy, by CI (check-only preflights), by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
-| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
+| [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Newsletter Content Config](../.github/workflows/content-config.yml) | When a `main` commit changes `newsletter/content-config/`; after each successful CI of a `main` push; manual | Validates the configuration in a released image and publishes the bundle when it changed. It does not wait for main's CI: branch CI ran `//newsletter:settings_check`. A commit that also changes the engine waits for the new image, so the run after its CI publishes it |
 | [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/`; hourly; manual | Writes Model Router's monthly budget into the D1 row the Worker reads, when the two differ, and reads it back. It does not wait for main's CI and releases nothing: branch CI ran `//model-router:settings_check` ([Deployment](../model-router/docs/deployment.md)) |
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
-| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace, the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent), and `host-arm`, which arms root's host agent from the newest signed bundle on `main` (or repairs a locked one) and then dispatches VPS host converge ([Rebuild](rebuild.md#宿主组件收敛)) |
+| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent), and `host-arm`, which arms root's host agent from the newest signed bundle on `main` (or repairs a locked one) and then dispatches VPS host converge ([Rebuild](rebuild.md#宿主组件收敛)) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
@@ -71,6 +71,7 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
+| Install or change Flux, or what it releases | Edit [platform/flux](../platform/flux/README.md), then Private administration `k3s-plan` and `k3s-apply` with `manifests` naming the directory |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, optionally with `force_home`; nothing releases or deploys |
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
@@ -276,9 +277,8 @@ stays in a runner file that the step keeps for the sealed failure output (below)
 plan job uploads a new index), not only the failed shard.
 
 Private Bazel output never reaches the public log. Bazel names private targets even when everything passes, so the
-build, the tests and the pinned rollback drill write their output to a runner file that the step deletes: a passing step
-prints none of it (the drill only its own fixed-code notices and warnings, `<PREFIX>_ROLLBACK_DRILL_<CODE>`), a failing
-one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
+build and the tests write their output to a runner file that the step deletes: a passing step prints none of it, a
+failing one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
 last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
 artifact `private-failure-logs-<job>-<index>-<attempt>` (`<job>-order` in the order run), kept 3 days. Its keys are derived from the pinned private
 checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
@@ -421,8 +421,8 @@ platform checks, the ops policy gate (with the base's Home and catalogue script)
 (`plan.py --changed-from <the branch's commit>`) keeps only the tests whose inputs differ both from the base's (the
 private change) and from the branch's commit's (its public half): any other test has the inputs that the branch's own
 run or `main` already tested. When the public half decides no private test differently, the run plans nothing and
-ends with the plan job's checks. It skips the fix-run gate, the on-main pin job and the rollback drill, which judge
-the branch's own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
+ends with the plan job's checks. It skips the fix-run gate and the on-main pin job, which judge the branch's
+own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
 did.
 
 Merge every private PR with
@@ -624,6 +624,14 @@ is skipped; the completion of the lane run it starts is followed instead. Its `S
 operation` job decides that at job level, so every other completion concludes `skipped` and Home passes over it. It
 also runs daily and on a dispatch of its own.
 
+GitHub sends no `workflow_run` event for a run that a job's own token dispatched, and Deploy starts the lane that way.
+Deploy therefore sets the lane's `start_reconcile` input, and that run's last job dispatches the reconcile with
+`lane_run` and `lane_sha`, whatever the run concluded (`PRIVATE_LANE_RECONCILE_STARTED run=<id>`). The reconcile waits
+up to two minutes for the lane run to complete and then treats it like any other lane run: the same answers, the same
+comparisons, and Home counts it. A start that fails three times only warns (`PRIVATE_LANE_RECONCILE_NOT_STARTED`); the
+next lane run or the daily reconcile follows. Infra auto apply does not follow a reconcile started this way, for the
+same reason; the next failed reconcile that GitHub started itself brings it.
+
 What a lane run on `main` decided, from its own jobs: it **failed** (it failed, timed out or never started, or it was
 cancelled after `admit` answered), it **settled** or **deferred** (`Private lane settled` or `Private lane deferred`
 succeeded), or it is **still running past `admit`**, so its own completion decides. Any other run decided nothing: it
@@ -785,7 +793,7 @@ has another tree, so its Worker archives never fit and main builds them. Prepare
 `REUSE_SHADOW` line names the run); a `full` decision whose branch run passed Private Bazel marks the pinned private
 revision verified (the same tree pins the same gitlink, and the same base gives the same cumulative diff), as an
 exact-SHA green run already did. Private Bazel on `main` then runs verified: it checks the pin (reachable, and
-moved only forward) and does not repeat the private tests, the rollback drill, the compiled ops policy check or the
+moved only forward) and does not repeat the private tests, the compiled ops policy check or the
 private Workers' binding check. It plans nothing either, since only the Private lane reads whether the release inputs
 changed: the lane's call passes `release: true` and gets that comparison alone. This is the one change on the private side; `sha` mode restores exact-SHA-only private
 verification. The private release, Home's private publication, observer access and production verification run as

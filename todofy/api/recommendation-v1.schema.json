@@ -47,6 +47,45 @@
                 "type": "string",
                 "maxLength": 4000,
                 "pattern": "^(?:[\t\n\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*[^\u0000-\b\u000b\f\u000e-\u001f\u007f\t\n\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000][^\u0000-\b\u000b\f\u000e-\u001f\u007f]*)$(?!\\n)"
+              },
+              "kind": {
+                "description": "What the item is, so a reader can group it. This field and the ones below were added 2026-12-22; they are absent from reports stored before, and each one is absent when the model gave no usable value.",
+                "enum": [
+                  "todo",
+                  "account",
+                  "event"
+                ]
+              },
+              "label": {
+                "description": "A short name, such as the service and what changed, for a reader that shows several items on one line.",
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(?:[^\u0000-\u001f\u007f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]([^\u0000-\u001f\u007f\u0085\u2028\u2029]*[^\u0000-\u001f\u007f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000])?)$(?!\\n)"
+              },
+              "day": {
+                "description": "The day it falls on (a deadline, or the day of an appointment), only when a mail states it.",
+                "type": "string",
+                "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})$(?!\\n)"
+              },
+              "start_time": {
+                "description": "The time on that day, only when a mail states it and `day` is there.",
+                "type": "string",
+                "pattern": "^(?:([01][0-9]|2[0-3]):[0-5][0-9])$(?!\\n)"
+              },
+              "event_ids": {
+                "description": "The mails the item comes from, checked against the mails the model was shown.",
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Za-z0-9_-]{1,100})$(?!\\n)"
+                }
+              },
+              "age_days": {
+                "description": "Whole days between the arrival of the newest of those mails and the report: 0 for a mail of the last 24 hours.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
               }
             },
             "additionalProperties": false
@@ -147,6 +186,45 @@
                 "type": "string",
                 "maxLength": 4000,
                 "pattern": "^(?:[\t\n\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*[^\u0000-\b\u000b\f\u000e-\u001f\u007f\t\n\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000][^\u0000-\b\u000b\f\u000e-\u001f\u007f]*)$(?!\\n)"
+              },
+              "kind": {
+                "description": "What the item is, so a reader can group it. This field and the ones below were added 2026-12-22; they are absent from reports stored before, and each one is absent when the model gave no usable value.",
+                "enum": [
+                  "todo",
+                  "account",
+                  "event"
+                ]
+              },
+              "label": {
+                "description": "A short name, such as the service and what changed, for a reader that shows several items on one line.",
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(?:[^\u0000-\u001f\u007f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]([^\u0000-\u001f\u007f\u0085\u2028\u2029]*[^\u0000-\u001f\u007f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000])?)$(?!\\n)"
+              },
+              "day": {
+                "description": "The day it falls on (a deadline, or the day of an appointment), only when a mail states it.",
+                "type": "string",
+                "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})$(?!\\n)"
+              },
+              "start_time": {
+                "description": "The time on that day, only when a mail states it and `day` is there.",
+                "type": "string",
+                "pattern": "^(?:([01][0-9]|2[0-3]):[0-5][0-9])$(?!\\n)"
+              },
+              "event_ids": {
+                "description": "The mails the item comes from, checked against the mails the model was shown.",
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Za-z0-9_-]{1,100})$(?!\\n)"
+                }
+              },
+              "age_days": {
+                "description": "Whole days between the arrival of the newest of those mails and the report: 0 for a mail of the last 24 hours.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
               }
             },
             "additionalProperties": false
@@ -245,6 +323,45 @@
                 "type": "string",
                 "maxLength": 4000,
                 "pattern": "^(?:[\t\n\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*[^\u0000-\b\u000b\f\u000e-\u001f\u007f\t\n\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000][^\u0000-\b\u000b\f\u000e-\u001f\u007f]*)$(?!\\n)"
+              },
+              "kind": {
+                "description": "What the item is, so a reader can group it. This field and the ones below were added 2026-12-22; they are absent from reports stored before, and each one is absent when the model gave no usable value.",
+                "enum": [
+                  "todo",
+                  "account",
+                  "event"
+                ]
+              },
+              "label": {
+                "description": "A short name, such as the service and what changed, for a reader that shows several items on one line.",
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(?:[^\u0000-\u001f\u007f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]([^\u0000-\u001f\u007f\u0085\u2028\u2029]*[^\u0000-\u001f\u007f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000])?)$(?!\\n)"
+              },
+              "day": {
+                "description": "The day it falls on (a deadline, or the day of an appointment), only when a mail states it.",
+                "type": "string",
+                "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})$(?!\\n)"
+              },
+              "start_time": {
+                "description": "The time on that day, only when a mail states it and `day` is there.",
+                "type": "string",
+                "pattern": "^(?:([01][0-9]|2[0-3]):[0-5][0-9])$(?!\\n)"
+              },
+              "event_ids": {
+                "description": "The mails the item comes from, checked against the mails the model was shown.",
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Za-z0-9_-]{1,100})$(?!\\n)"
+                }
+              },
+              "age_days": {
+                "description": "Whole days between the arrival of the newest of those mails and the report: 0 for a mail of the last 24 hours.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
               }
             },
             "additionalProperties": false
@@ -345,6 +462,45 @@
                 "type": "string",
                 "maxLength": 4000,
                 "pattern": "^(?:[\t\n\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*[^\u0000-\b\u000b\f\u000e-\u001f\u007f\t\n\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000][^\u0000-\b\u000b\f\u000e-\u001f\u007f]*)$(?!\\n)"
+              },
+              "kind": {
+                "description": "What the item is, so a reader can group it. This field and the ones below were added 2026-12-22; they are absent from reports stored before, and each one is absent when the model gave no usable value.",
+                "enum": [
+                  "todo",
+                  "account",
+                  "event"
+                ]
+              },
+              "label": {
+                "description": "A short name, such as the service and what changed, for a reader that shows several items on one line.",
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(?:[^\u0000-\u001f\u007f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]([^\u0000-\u001f\u007f\u0085\u2028\u2029]*[^\u0000-\u001f\u007f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000])?)$(?!\\n)"
+              },
+              "day": {
+                "description": "The day it falls on (a deadline, or the day of an appointment), only when a mail states it.",
+                "type": "string",
+                "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})$(?!\\n)"
+              },
+              "start_time": {
+                "description": "The time on that day, only when a mail states it and `day` is there.",
+                "type": "string",
+                "pattern": "^(?:([01][0-9]|2[0-3]):[0-5][0-9])$(?!\\n)"
+              },
+              "event_ids": {
+                "description": "The mails the item comes from, checked against the mails the model was shown.",
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Za-z0-9_-]{1,100})$(?!\\n)"
+                }
+              },
+              "age_days": {
+                "description": "Whole days between the arrival of the newest of those mails and the report: 0 for a mail of the last 24 hours.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
               }
             },
             "additionalProperties": false

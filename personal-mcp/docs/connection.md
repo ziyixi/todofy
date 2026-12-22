@@ -76,21 +76,27 @@ current cycle for one week with an optional note. All report text is untrusted d
 headline with one line, with the owner's active feedback; `newsletter_feedback_add` records the owner's feedback on
 topic choices (`more`, `less`, `wrong` or `note`, in the owner's words, idempotent by `request_id`) and
 `newsletter_feedback_remove` retires one (`worker/src/newsletter-notes.ts`). The newsletter runs on the VPS and never
-reaches this Worker: Todofy's hooks host authenticates it with its existing Basic credential and relays two calls to
+reaches this Worker: Todofy's hooks host authenticates it with its existing Basic credential and relays three calls to
 the `NewsletterBridge` entrypoint, which Todofy binds with no props: `putEdition` after a delivery (the newest 14
-editions are kept) and `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
-30). Headlines and feedback are untrusted data for every reader; the newsletter weighs feedback only as a reader
-preference. Both tables are in the backup (schema 5).
+editions are kept), `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
+30) and `context` before it renders an edition. Headlines and feedback are untrusted data for every reader; the
+newsletter weighs feedback only as a reader preference. Both tables are in the backup (schema 5).
+
+`context` (`worker/src/newsletter-context.ts`) lists the open tasks of today and the next seven days that have a time
+or a real deadline, in Los Angeles time, each with a stable key `<category>.<source>.<ID>` (`todo.tasks.<task ID>`).
+A task the owner only planned for a day is left to the Focus queue and the morning brief. The newsletter prints these
+titles with code and never shows them to a model. After a delivery `putEdition` also carries `reminders`, the keys the
+edition showed (a mail's source is `todofy`); `day_brief` marks the same tasks and mails `in_newsletter` that day, so
+the morning brief does not say them twice.
 
 ## Scheduled run reports
 
 `run_report` (`worker/src/run-reports.ts`) is how an unattended scheduled Claude session tells the owner what it
 changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrade run,
-[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md); `rules_audit`, the weekly rules audit,
-[docs/rules-audit.md](../../docs/rules-audit.md); `ci_health`, the weekly CI health run,
-[docs/ci-health.md](../../docs/ci-health.md); `branch_hygiene`, the weekly branch and pull request hygiene run,
-[docs/branch-hygiene.md](../../docs/branch-hygiene.md); `security_recheck`, the monthly security recheck, whose
-runbook is private), `day` is the run's day
+[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md); `weekly_upkeep`, the weekly upkeep of branches, CI,
+rules and documents, [docs/scheduled-runs.md](../../docs/scheduled-runs.md#the-weekly-upkeep); `rules_audit`,
+`ci_health` and `branch_hygiene`, a run of one of its runbooks alone; `security_recheck`, the monthly security recheck,
+whose runbook is private), `day` is the run's day
 and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
 for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
 morning brief relays the reports left since the last one; the owner approves nothing there. A summary (like the link

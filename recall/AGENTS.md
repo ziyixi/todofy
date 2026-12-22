@@ -37,7 +37,7 @@
   才由现有有界清理移出 R2。保留 documents、访问、seq 和搜索索引；索引仍受现有容量预算限制。
   Owner 点开归档快照时用既有 Dropbox 下载能力读取，文件不回填 R2；缺失或断连返回明确原因。
   改动保留、归档或 blob 路由时运行相关既有 retention/runtime/smoke 检查。
-- **Workers Free，$0**：不加 cron、D1、KV、Queues 或 Workflows；调度只用 `RecallState`（实例 `recall-v1`）的
+- **不增加费用**（账户规则见根 [AGENTS](../AGENTS.md)）：不加 cron、D1、KV、Queues 或 Workflows；调度只用 `RecallState`（实例 `recall-v1`）的
   `setAlarm()`。fetch handler 只做路由、鉴权与一次对象调用（10 ms），从不解析上传、搜索或 feed；blob 路由直接读 R2，
   只在 R2 没有对象时才问对象。每日写入预算（20,000 行，之后 429）、每日读取预算（1,500,000 行，之后搜索拒绝；
   feed 在 1,000,000 行停）、索引预算（500 MiB 正文 / 850 MiB 数据库）与搜索的读取上限（`candidates_capped`）只能有意

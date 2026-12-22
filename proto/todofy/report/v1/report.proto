@@ -73,6 +73,27 @@ option (common.wire.v1.formats) = {
   description: "Why a task matters: the same rules as a title, longer."
 };
 option (common.wire.v1.formats) = {
+  name: "Label"
+  pattern: "[^\x00-\x1f\x7f \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]([^\x00-\x1f\x7f\u0085\u2028\u2029]*[^\x00-\x1f\x7f \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000])?"
+  max_length: 40
+  description: "A task's short name on one line: no control characters, no whitespace at either end."
+};
+option (common.wire.v1.formats) = {
+  name: "Day"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+  description: "A calendar day where the owner lives, YYYY-MM-DD."
+};
+option (common.wire.v1.formats) = {
+  name: "TimeOfDay"
+  pattern: "([01][0-9]|2[0-3]):[0-5][0-9]"
+  description: "A time of day where the owner lives, HH:MM."
+};
+option (common.wire.v1.formats) = {
+  name: "EventId"
+  pattern: "[A-Za-z0-9_-]{1,100}"
+  description: "A Mail Hero event ID, which is also the mail's ID in Todofy's Mail."
+};
+option (common.wire.v1.formats) = {
   name: "SummaryText"
   pattern: "[\t\n\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f\t\n\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000][^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*"
   max_length: 12000
@@ -267,6 +288,37 @@ message RecommendedTask {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Reason"
   ];
+  // What the item is, so a reader can group it. This field and the ones below were added 2026-12-22; they are absent
+  // from reports stored before, and each one is absent when the model gave no usable value.
+  RecommendedTaskKind kind = 4;
+  // A short name, such as the service and what changed, for a reader that shows several items on one line.
+  optional string label = 5 [(common.wire.v1.field).format = "Label"];
+  // The day it falls on (a deadline, or the day of an appointment), only when a mail states it.
+  optional string day = 6 [(common.wire.v1.field).format = "Day"];
+  // The time on that day, only when a mail states it and `day` is there.
+  optional string start_time = 7 [(common.wire.v1.field).format = "TimeOfDay"];
+  // The mails the item comes from, checked against the mails the model was shown.
+  repeated string event_ids = 8 [(common.wire.v1.field) = {
+    format: "EventId"
+    max_items: 10
+  }];
+  // Whole days between the arrival of the newest of those mails and the report: 0 for a mail of the last 24 hours.
+  optional int32 age_days = 9 [(common.wire.v1.field) = {
+    minimum: 0
+    maximum: 14
+  }];
+}
+
+// What a recommended item is.
+enum RecommendedTaskKind {
+  // The model gave no usable kind, or the report was stored before kinds existed.
+  RECOMMENDED_TASK_KIND_UNSPECIFIED = 0;
+  // Something the owner has to do.
+  RECOMMENDED_TASK_KIND_TODO = 1;
+  // A notice that an account's security, access or payment details changed: worth a look, nothing to do if expected.
+  RECOMMENDED_TASK_KIND_ACCOUNT = 2;
+  // A confirmed appointment or booking on a stated day.
+  RECOMMENDED_TASK_KIND_EVENT = 3;
 }
 
 // What a report is. Both reports share it; the summary has no model output to refuse, so it never has

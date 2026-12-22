@@ -1,9 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency upgrades (docs/dependency-upgrades.md). Renovate opens grouped pull requests only for security fixes and for the automerge groups, whose green minor and patch updates merge by themselves. Majors, toolchains and the groups below marked for the weekly run open no pull request: they wait in the Dependency Dashboard for the weekly Claude run, which does them on its own branches and leaves no Renovate pull request open.",
+  "description": "Dependency upgrades (docs/dependency-upgrades.md). Renovate opens grouped pull requests only for security fixes and for the automerge groups, whose green minor and patch updates merge by themselves. Majors, toolchains and the groups below marked for the weekly run open no pull request: they wait in the Dependency Dashboard for the Claude run's first Monday of the month, which does them on its own branches and leaves no Renovate pull request open. Renovate's own window is the month's first Monday: Renovate needs both the day of the month and the weekday to match.",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "timezone": "America/Los_Angeles",
-  "schedule": ["* 0-5 * * 1"],
+  "schedule": ["* 0-5 1-7 * 1"],
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "prConcurrentLimit": 12,
@@ -35,7 +35,7 @@
   },
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["* 0-5 * * 1"],
+    "schedule": ["* 0-5 1-7 * 1"],
     "automerge": true,
     "addLabels": ["deps:auto"]
   },
@@ -333,6 +333,15 @@
       "groupSlug": "data-plane-cloudflared",
       "automerge": true,
       "addLabels": ["deps:auto"]
+    },
+    {
+      "description": "Flux's vendored install, its two image digests and the Private administration apply move together (platform/flux/README.md); the weekly run does them.",
+      "matchFileNames": ["platform/flux/**"],
+      "groupName": "Flux",
+      "groupSlug": "flux",
+      "automerge": false,
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Host bootstrap tool pins in platform/versions.json carry SHA-256 checksums that Renovate cannot recompute; the weekly run updates checksums and verifies Clean VPS drill.",
