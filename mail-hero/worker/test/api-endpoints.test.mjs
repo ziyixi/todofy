@@ -414,6 +414,12 @@ test('401 and 403 block permanently until the owner acts', async (t) => {
     const halted = await attempt(t, env, eventID, 204);
     assert.equal(halted.calls, 0);
     assert.equal(halted.next, null);
+    // The owner's retry waits for the target too, and still says what the target answered.
+    const retried = await api('POST', `/deliveries/${eventID}:retry`, { request_id: crypto.randomUUID() });
+    assert.deepEqual(
+      [retried.data.state, retried.data.effective_state, retried.data.last_error],
+      ['pending', 'paused', `http_${status}`],
+    );
   }
 });
 
