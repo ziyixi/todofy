@@ -66,6 +66,7 @@ that answers two proto services gives a list ([`dashboard/worker/src/http.ts`](.
 | [`links/worker/test/BUILD.bazel`](../links/worker/test/BUILD.bazel) | `worker_tests`: unit tests and tests in workerd |
 | [`links/deploy/BUILD.bazel`](../links/deploy/BUILD.bazel) | `worker_deploy`: the release wrapper, the app's own check after a release (`check.sh`) and its tests |
 | [`links/faults/BUILD.bazel`](../links/faults/BUILD.bazel) | `worker_faults`: the tests below |
+| [`links/web/BUILD.bazel`](../links/web/BUILD.bazel) | `web_package` ([`web.bzl`](../tools/bazel/web.bzl)): the page's bundle with its checks, type check and lint, from its `package.json` |
 | [`dashboard/web/src/BUILD.bazel`](../dashboard/web/src/BUILD.bazel) | `web_sources` ([`web.bzl`](../tools/service-kit/web.bzl)): the web UI's sources as one library, its tests as one target, which no release reads |
 
 A macro finds files by where they are, so a new source file needs no edit. The release bundle is the same file, byte for

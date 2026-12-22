@@ -4,9 +4,6 @@ load("//tools/service-kit:web.bzl", "web_sources")
 package(default_visibility = ["//money:__subpackages__"])
 
 web_sources(
-    kits = [
-        "owner-client",
-    ],
     protos = [
         "//proto/common/backup/v1:ts",
         "//proto/money/feed/v1:ts",

@@ -221,7 +221,6 @@ def _vite_build_config_impl(ctx):
     content = """import original from %s;
 import { realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
 export default async env => {
   const config = typeof original === 'function' ? await original(env) : await original;
   const result = {
@@ -235,24 +234,16 @@ export default async env => {
     result.define = { ...config.define, 'import.meta.env.VITE_BUILD_SHA': JSON.stringify(sha) };
   }
 """ % (json.encode("./" + config_path), json.encode(ctx.attr.out_dir))
-    postbuild = ctx.file.postbuild
-    if postbuild:
-        postbuild_path = relative_path(postbuild.short_path.removeprefix("../" + ctx.label.repo_name + "/"), ctx.label.package)
-        if postbuild.basename == "js-budget.mjs":
-            check = """const checks = await import(%s);
-        const problem = checks.jsBudgetProblem(checks.jsSize(resolve(%s, 'assets')));
-        if (problem !== null) throw new Error(problem);""" % (json.encode("./" + postbuild_path), json.encode(ctx.attr.out_dir))
-        else:
-            check = """const check = spawnSync(process.execPath, ['--preserve-symlinks-main', resolve(%s)], { stdio: 'inherit' });
-        if (check.error) throw check.error;
-        if (check.status !== 0) throw new Error('Postbuild check failed: ' + %s);""" % (json.encode(postbuild_path), json.encode(postbuild_path))
+    if ctx.file.dist_check:
+        dist_check = relative_path(ctx.file.dist_check.short_path, ctx.label.package)
         content += """  result.plugins = [...(config.plugins ?? []), {
-    name: 'bazel-postbuild-checks',
+    name: 'dist-check',
     async writeBundle() {
-        %s
+      const { finishDist } = await import(%s);
+      finishDist({ web: process.cwd(), dist: %s, linksElsewhere: %s });
     },
   }];
-""" % check
+""" % (json.encode("./" + dist_check), json.encode(ctx.attr.out_dir), json.encode(ctx.attr.links_elsewhere))
     content += "  return result;\n};\n"
     ctx.actions.write(output, content)
     return [DefaultInfo(files = depset([output]))]
@@ -262,18 +253,20 @@ _vite_build_template = rule(
     attrs = {
         "config": attr.label(mandatory = True, allow_single_file = True),
         "out_dir": attr.string(default = "dist"),
-        "postbuild": attr.label(allow_single_file = True),
+        "dist_check": attr.label(allow_single_file = True),
+        "links_elsewhere": attr.bool(),
     },
-    doc = "Adapt the app's Vite build and existing checks to declared canonical paths.",
+    doc = "Adapt the app's Vite build to declared canonical paths, and check what it wrote.",
 )
 
-def vite_build_config(name, config, out_dir = "dist", postbuild = None, stamp = -1):
+def vite_build_config(name, config, out_dir = "dist", dist_check = None, links_elsewhere = False, stamp = -1):
     """Stamp only the terminal Vite configuration, retaining stable ordinary builds."""
     _vite_build_template(
         name = name + "_template",
         config = config,
+        dist_check = dist_check,
+        links_elsewhere = links_elsewhere,
         out_dir = out_dir,
-        postbuild = postbuild,
     )
     template = ":" + name + "_template"
     substitutions = {"__BAZEL_STAMPED__": "false", "__BAZEL_BUILD_SHA__": ""}
@@ -307,14 +300,19 @@ def vite_build_config(name, config, out_dir = "dist", postbuild = None, stamp = 
         substitutions = substitutions,
     )
 
-def vite_bundle(name, tool, deps, data = [], out_dir = "dist", postbuild = None, stamp = -1):
-    """Bundle a Vite entrypoint with its declared dependencies and original postbuild checks."""
+def vite_bundle(name, tool, deps, data = [], out_dir = "dist", dist_check = None, links_elsewhere = False, stamp = -1):
+    """Bundle a Vite entrypoint with its declared dependencies.
+
+    `dist_check` is a module whose finishDist checks the result (tools/bundle-size/finish-dist.mjs), and is told whether
+    the UI's scripts may name other sites (`links_elsewhere`).
+    """
     config_name = name + "_config"
     vite_build_config(
         name = config_name,
         config = "vite.config.ts",
+        dist_check = dist_check,
+        links_elsewhere = links_elsewhere,
         out_dir = out_dir,
-        postbuild = postbuild,
         stamp = stamp,
     )
     js_run_binary(

@@ -8,27 +8,8 @@ package(default_visibility = ["//links:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 web_package(
-    app = "links",
     deps = ["//links/worker/src:web_types"],
     out_dir = "dist/_",
-    postbuild = "//links/web/scripts:finish-dist.mjs",
-    protos = [
-        "//proto/common/errors/v1:ts",
-        "//proto/links/ui/v1:ts",
-        "//proto/ts:field-mask",
-        "//proto/ts:http-client",
-        "//proto/ts:http-transcoder",
-        "//proto/ts:page-token",
-        "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-    ],
-    kits = ["owner-client"],
-    npm = [
-        "@ziyixi/ui-dom",
-        "@ziyixi/ui-kit",
-    ],
     vite = vite.vite_binary,
 )
 

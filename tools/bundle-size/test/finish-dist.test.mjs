@@ -5,15 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { checkDist } from '../finish-dist.mjs';
+import { checkDist, finishDist } from '../finish-dist.mjs';
 
 const PAGE = (base) =>
   `<!doctype html><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>"><link rel="stylesheet" href="/${base}assets/index.css"><script type="module" src="/${base}assets/index.js"></script>`;
 
-/** A web root with _headers and dist/ holding these files (dist-relative names). */
-function web(files) {
+/** A web root with dist/ holding these files (dist-relative names), and with _headers unless `headers` is false. */
+function web(files, headers = true) {
   const root = mkdtempSync(join(tmpdir(), 'finish-dist-'));
-  writeFileSync(join(root, '_headers'), '/assets/*\n  Cache-Control: immutable\n');
+  if (headers) writeFileSync(join(root, '_headers'), '/assets/*\n  Cache-Control: immutable\n');
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(join(root, 'dist', name, '..'), { recursive: true });
     writeFileSync(join(root, 'dist', name), text);
@@ -21,8 +21,8 @@ function web(files) {
   return root;
 }
 
-function check(files, options = {}) {
-  const root = web(files);
+function check(files, { headers, ...options } = {}) {
+  const root = web(files, headers);
   try {
     const result = checkDist({ web: root, jsBudgetProblem: () => null, ...options });
     return { ...result, headers: existsSync(join(root, 'dist', '_headers')) };
@@ -46,13 +46,43 @@ test('the XML namespaces D3 names are no addresses, another w3.org one is', () =
   ]);
 });
 
+test('a UI without _headers may hold other files, and keeps the other rules', () => {
+  const files = { 'index.html': PAGE(''), 'assets/index.js': 'fetch("//cdn.example.com/x")', 'icon.svg': '<svg/>' };
+  const result = check(files, { headers: false });
+  assert.deepEqual(result.problems, ['assets/index.js: //cdn.example.com/x']);
+  assert.equal(result.headers, false);
+});
+
+test('a UI that links to other sites names them in its scripts only', () => {
+  const files = {
+    'index.html': `${PAGE('')}<img src="https://example.com/a.png">`,
+    'assets/index.js': 'const help = "https://example.com/help"',
+    'assets/index.css': 'a{background:url(https://example.com/b.png)}',
+  };
+  assert.deepEqual(check(files, { linksElsewhere: true }).problems, [
+    'assets/index.css: https://example.com/b.png',
+    'index.html: https://example.com/a.png',
+  ]);
+});
+
+test('a problem fails the build and names the file', () => {
+  const root = web({ 'index.html': PAGE(''), 'assets/index.js': 'export {}', 'stray.txt': '' });
+  try {
+    assert.throws(() => finishDist({ web: root }), /stray\.txt: not where the Worker serves the UI from/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Links' launcher is checked under /_/", () => {
   assert.deepEqual(
-    check({ '_/index.html': PAGE('_/'), '_/assets/index.js': 'export {}', '_/assets/index.css': 'a{}' }, { base: '_/' })
-      .problems,
+    check(
+      { '_/index.html': PAGE('_/'), '_/assets/index.js': 'export {}', '_/assets/index.css': 'a{}' },
+      { dist: 'dist/_' },
+    ).problems,
     [],
   );
-  assert.deepEqual(check({ 'index.html': PAGE(''), 'assets/index.js': 'export {}' }, { base: '_/' }).problems, [
+  assert.deepEqual(check({ 'index.html': PAGE(''), 'assets/index.js': 'export {}' }, { dist: 'dist/_' }).problems, [
     'assets/index.js: not where the Worker serves the UI from',
     'index.html: not where the Worker serves the UI from',
     'index.html: inline or foreign script <script type="module" src="/assets/index.js">',

@@ -2,8 +2,8 @@
  * The types and constants of the owner API (proto/dashboard/ui/v1, docs/design-v2.md §5) that the Worker and the
  * web UI share. The UI imports this file by relative path (`../../worker/src/api-types.ts`), so it holds types and
  * plain constants only: `import type` for everything imported, erasable syntax, no Workers or DOM types, no runtime
- * imports. No hostname may appear here: URLs reach the UI only through GetRegistry (web/src/test/no-external.test.ts,
- * web/scripts/check-dist.mjs).
+ * imports. No hostname may appear here: URLs reach the UI only through GetRegistry (web/src/test/no-external.test.ts, and
+ * the build's own check, tools/bundle-size/finish-dist.mjs).
  *
  * Every message type is the generated wire JSON type of dashboard.ui.v1 (proto/tools/gen_wire_ts.py): the JSON
  * HomeState writes and the UI reads, field for field. This file only names them for the code (aliases and the

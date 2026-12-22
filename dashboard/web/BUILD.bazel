@@ -1,6 +1,5 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//dashboard/web:vite/package_json.bzl", vite = "bin")
-load("//tools/bazel:js.bzl", "workspace_runtime_links")
 load("//tools/bazel:web.bzl", "web_package")
 load("//tools/bazel/browser:defs.bzl", "ui_check")
 
@@ -9,45 +8,9 @@ package(default_visibility = ["//dashboard:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 web_package(
-    app = "dashboard",
     deps = [
-        "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
-        "//:node_modules/vitest",
         "//contracts:ops-v1/fixtures",
         "//dashboard/worker/src:web_types",
-    ],
-    npm = [
-        "@tanstack/react-query",
-        "@vitejs/plugin-react",
-        "@ziyixi/query-kit",
-        "@ziyixi/ui-charts",
-        "@ziyixi/ui-kit",
-        "lucide-react",
-        "react",
-        "react-dom",
-    ],
-    postbuild = "//dashboard/web/scripts:check-dist.mjs",
-    protos = [
-        "//proto/assistant/records/v1:ts",
-        "//proto/common/backup/v1:ts",
-        "//proto/common/errors/v1:ts",
-        "//proto/dashboard/ui/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:protobuf",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-    ],
-    script_tests = True,
-    types_npm = [
-        "@testing-library/dom",
-        "@testing-library/jest-dom",
-        "@testing-library/react",
-        "@testing-library/user-event",
-        "@types/node",
-        "@types/react",
-        "@types/react-dom",
     ],
     # The type check resolves the proto package to its sources, as the bundle does.
     compiler_options = {
@@ -57,13 +20,6 @@ web_package(
         },
     },
     vite = vite.vite_binary,
-)
-
-# The charts' own packages (D3), for the tests that import a page.
-workspace_runtime_links(
-    name = "ui_charts_links",
-    src = "//packages/ui-charts:pkg",
-    exclude = ["@ziyixi/ui-kit"],
 )
 
 # The built UI in Chromium with a synthetic API (ui_check.json): axe, sideways scroll, errors (rule UI).
