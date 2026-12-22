@@ -15,7 +15,9 @@ import {
   outboundPerRefresh,
   outboundPerTick,
   resourceByMatch,
+  roomAfterGuard,
   viewBodyBudget,
+  workerCallsPerRefresh,
   workerCallsPerTick,
 } from '../src/registry.ts';
 import { PRIVATE_CATALOG_ENTRIES_MAX } from '../src/private-catalog.ts';
@@ -356,10 +358,19 @@ describe('the registry', () => {
     // of the repository layout, 1 of the production ledger and 1 service's refused settings.
     expect(outboundPerTick()).toBe(outboundPerRefresh() + 1 + guarded.length + 2 + 12 + 6 + 1 + 1 + 1 + 1);
     expect(outboundPerTick() + PRIVATE_CATALOG_ENTRIES_MAX).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
-    // Into other Workers: the status reads, one listSettings, setGuard and the canary's 2. Cloudflare runs at most 32 Workers for one request.
-    expect(workerCallsPerTick()).toBe(ops.length + 1 + 1 + guarded.length + 2);
+    // Into other Workers: the status reads and setGuard always fit. Cloudflare runs at most 32 Workers for one request.
+    expect(workerCallsPerTick()).toBe(ops.length + 1 + guarded.length);
     expect(workerCallsPerTick()).toBeLessThanOrEqual(MAX_WORKER_CALLS);
     expect(MAX_WORKER_CALLS).toBeLessThan(32);
+  });
+
+  it('lets the canary and then the refused settings wait when a full tick changes every guard', () => {
+    expect(roomAfterGuard(0)).toEqual({ canary: true, settings: true });
+    const left = MAX_WORKER_CALLS - workerCallsPerRefresh();
+    expect(roomAfterGuard(left - 3)).toEqual({ canary: true, settings: true });
+    expect(roomAfterGuard(left - 2)).toEqual({ canary: true, settings: false });
+    expect(roomAfterGuard(left - 1)).toEqual({ canary: false, settings: false });
+    expect(roomAfterGuard(left)).toEqual({ canary: false, settings: false });
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {

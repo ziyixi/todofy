@@ -21,7 +21,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import queue
 import re
+import threading
 from pathlib import Path
 from typing import Any, Literal
 
@@ -53,6 +55,36 @@ class AccessKeysUnavailableError(Exception):
     """The issuer's signing keys could not be fetched."""
 
 
+class AccessKeys(jwt.PyJWKClient):
+    """PyJWT's cached client of the issuer's certificates, whose download takes `timeout` at most in all.
+
+    urllib's own timeout counts anew from every piece of the answer, and the client downloads under its lock: an answer
+    that drips would keep every login waiting. So the download has a thread, which is left alone when it is late.
+    """
+
+    def __init__(self, issuer: str, timeout: float = 5) -> None:
+        super().__init__(issuer + "/cdn-cgi/access/certs", timeout=timeout)
+
+    def fetch_data(self) -> Any:
+        answers: queue.SimpleQueue[tuple[Any, Exception | None]] = queue.SimpleQueue()
+        fetch = super().fetch_data
+
+        def download() -> None:
+            try:
+                answers.put((fetch(), None))
+            except Exception as error:  # noqa: BLE001  # whatever it was, the caller raises it
+                answers.put((None, error))
+
+        threading.Thread(target=download, name="access-keys", daemon=True).start()
+        try:
+            keys, error = answers.get(timeout=self.timeout)
+        except queue.Empty:
+            raise jwt.PyJWKClientConnectionError("The certificates did not arrive in time") from None
+        if error is not None:
+            raise error
+        return keys
+
+
 def _text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
@@ -82,7 +114,7 @@ class AccessVerifier:
             raise ValueError("Invalid Access client digest")
         self.issuer, self.audience, self.caller = issuer, audience, caller
         self.client_digest = client_digest
-        self.jwks = jwks_client or jwt.PyJWKClient(issuer + "/cdn-cgi/access/certs", timeout=5)
+        self.jwks = jwks_client or AccessKeys(issuer)
 
     def verify(self, assertion: str) -> None:
         """Checks the signature, registered claims and the caller's shape.

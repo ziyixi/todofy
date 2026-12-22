@@ -91,7 +91,7 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
 import type { AttentionItem } from './api-types.ts';
 import { OPS_APPS } from './ops-client.ts';
-import { viewBodyBudget } from './registry.ts';
+import { roomAfterGuard, viewBodyBudget } from './registry.ts';
 import { MINUTE_MS, iso, isoOrNull, utcDay } from './time.ts';
 import { forecastsView, windowValid, windowView, type QuotaLine, type WindowAsk } from './usage-history.ts';
 import type { ViewBody } from './view-body.ts';
@@ -273,7 +273,6 @@ export class HomeState extends HomeTick {
         const doc = this.statusDoc(app);
         observed[app] = due.includes(app) ? polled[app] : doc.ok === true ? doc.status : null;
       }
-      await this.readRefused(now, observed);
       const usage = await this.pollUsage(now);
       this.refreshForecast(now);
       const drift = await this.runDrift(now).catch(() => {
@@ -287,7 +286,9 @@ export class HomeState extends HomeTick {
       const layout = await this.readLayout(now);
       const ledger = await this.readLedger(now);
       const guard = await this.runGuard(now, observed);
-      const canary = await this.runCanary(now, true);
+      const room = roomAfterGuard(guard.calls);
+      const canary = room.canary ? await this.runCanary(now, true) : 'no_room';
+      if (room.settings) await this.readRefused(now, observed);
       const digest = this.runDigest(now, now);
       this.ctx.storage.sql.exec('DELETE FROM canary_runs WHERE created_at < ?', now - CANARY_RETENTION_MS);
       this.dropOrphanProbes();

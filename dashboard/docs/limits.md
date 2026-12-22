@@ -94,14 +94,19 @@ The UI labels this a straight-line estimate.
   `LAYOUT_CALLS_PER_TICK` and `RELEASES_CALLS_PER_TICK`) and one service's refused settings
   (`SETTINGS_CALLS_PER_TICK`); the digest makes no call. Opening 发布 may read the
   production ledger itself, at most `RELEASES_CALLS_PER_VIEW` (6) GETs and only when its last read is two minutes old. The
-  registry check holds it within `MAX_OUTBOUND_PER_TICK` (64) and an owner refresh within `MAX_OUTBOUND_PER_REFRESH`
-  (32), the private catalog's probes included; the public registry's tests keep room in both for the largest private
-  catalog Home accepts (`PRIVATE_CATALOG_ENTRIES_MAX`, 8 entries of one probe each), so a public change cannot push a
+  registry check holds it within `MAX_OUTBOUND_PER_TICK` (80) and an owner refresh within `MAX_OUTBOUND_PER_REFRESH`
+  (48), the private catalog's probes included; the public registry's tests keep room in both for the largest private
+  catalog Home accepts (`PRIVATE_CATALOG_ENTRIES_MAX`, 16 entries of one probe each), so a public change cannot push a
   private catalog over budget. Home ran within Workers Free's 50 subrequests until the owner sized it
-  for the account's Workers Paid plan on 2026-12-10, so a new app needs no other app's room. Calls into other Workers
-  (status reads, a `listSettings`, `setGuard`, the canary) are held apart within `MAX_WORKER_CALLS` (30) by `workerCallsPerTick()`:
-  Cloudflare runs at most 32 Workers for one request on any plan, each service binding call counting as one. The
-  operation queue's calls (an app's runOp and getOpRun) happen in the Alarm, at most `queueOutboundPerAlarm()` an
+  for the account's Workers Paid plan on 2026-12-10, so a new app needs no other app's room.
+- Calls into other Workers are held apart within `MAX_WORKER_CALLS` (30): Cloudflare runs at most 32 Workers for one
+  request on any plan, each service binding call counting as one. This is the tightest bound on the number of apps. The
+  status reads and every `setGuard` always fit (`workerCallsPerTick()`); the canary, then a `listSettings`, take what
+  the tick has left and otherwise wait for the next one (`roomAfterGuard()`). `setGuard` is called only when a level
+  changes or is lost, so an ordinary tick makes them all. A new app with an Ops entry costs one status read, here and in
+  the operation queue's refresh; when either check has no room left, the status reads have to be split over two
+  invocations.
+- The operation queue's calls (an app's runOp and getOpRun) happen in the Alarm, at most `queueOutboundPerAlarm()` an
   invocation (`queueWorkerCallsPerAlarm()` of them into other Workers), never in a tick. The drift check's steps after
   its first are Alarm invocations of their own, at most `DRIFT_CALLS_PER_TICK` (12) calls each; with differences standing
   that is about 70 calls each half hour, far within the Cloudflare API's 1,200 requests in five minutes.

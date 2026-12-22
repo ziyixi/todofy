@@ -22,7 +22,6 @@ from typing import Any
 import unittest.mock as mock
 
 import httpx
-import jwt
 import ziyixi_access as access
 
 import newsletter.cli as cli
@@ -115,7 +114,7 @@ async def _public_address(host: str) -> list[str]:
 
 def _verifier(hosts: dict[str, str]) -> access.AccessVerifier:
     """The console's login check, with the synthetic issuer's keys."""
-    keys = jwt.PyJWKClient(hosts[ISSUER] + "/cdn-cgi/access/certs", timeout=5)
+    keys = access.AccessKeys(hosts[ISSUER])
     return access.AccessVerifier(
         ISSUER, AUDIENCE, caller="identity", jwks_client=keys
     )
