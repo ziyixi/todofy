@@ -101,6 +101,7 @@ class CloudConfigurationTests(unittest.TestCase):
             (root / directory).mkdir(parents=True)
         (root / "config/cloud.toml").write_text(CLOUD)
         (root / "config/resources.toml").write_text(RESOURCE)
+        (root / "config/account-resources.toml").write_text("version = 1\n")
         (root / "demo/app.toml").write_text(MANIFEST)
         (root / "demo/wrangler.toml").write_text(CONFIG)
         return root
@@ -306,6 +307,16 @@ SAFETY_BUDGET = "10"
             (root / "config/resources.toml").write_text(RESOURCE.replace(old, new))
             with self.subTest(field=old), self.assertRaises(cloud_profile.ProfileError):
                 generate.generated_files(root)
+
+    def test_only_a_database_named_as_awaiting_its_binding_may_be_recorded_unbound(self):
+        root = self.fixture()
+        (root / "config/resources.toml").write_text(
+            RESOURCE.replace("[d1_databases]", '[d1_databases]\nnext = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"')
+        )
+        with self.assertRaises(cloud_profile.ProfileError):
+            generate.generated_files(root)
+        (root / "config/account-resources.toml").write_text('version = 1\n[[d1]]\nname = "next"\n')
+        self.assertIn("demo/wrangler.toml", generate.generated_files(root))
 
     def test_a_new_apps_worker_takes_its_audience_once_recorded(self):
         """A new app's Worker has no ACCESS_AUDIENCE until the Infra apply that creates its Access application; the
@@ -848,6 +859,7 @@ SAFETY_BUDGET = "10"
         root = Path(temporary.name).resolve()
         source = TOOL.parents[1]
         for relative in (
+            "config/account-resources.toml",
             "config/cloud.toml",
             "config/resources.toml",
             "dashboard/worker/src/registry.ts",

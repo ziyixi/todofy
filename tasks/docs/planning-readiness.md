@@ -54,6 +54,7 @@ No default duration is invented, and stored estimates, queue dates and recorded 
 
 Task deletion confirmations focus their Delete action: Enter activates that button, Escape cancels the
 confirmation and returns focus to its trigger. These keys are scoped to the confirmation, so they do not
-submit the underlying task form or close its editor. Pointer deletion keeps the same confirmation.
+submit the underlying task form or close its editor. Pointer deletion keeps the same confirmation. Which deletions
+ask is in [the design](design.md) (a task with nothing under it goes at once, with Undo).
 
 What its release established is in [verification](verification.md#planning-readiness-and-task-details-october-26).

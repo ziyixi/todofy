@@ -31,8 +31,13 @@ test('context date input saves calendar dates while Steps stay out of ordinary s
   const date = await openDateMenu(page, task.title, 'date');
   await date.getByRole('textbox', { name: 'Schedule', exact: true }).fill('2044-04-08 at 09:30');
   await date.getByRole('button', { name: 'Apply', exact: true }).click();
+  // The menu writes at once, so it asks before it leaves the time out.
+  await expect(date.getByRole('status')).toHaveText(
+    '09:30 is not kept: only a step or a Standalone action has a time.',
+  );
+  expect((await readTask(request, task.id)).due_date || '').toBe('');
+  await date.getByRole('button', { name: 'Use the date only', exact: true }).click();
   await expect(date).not.toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Date saved. Set a time on a Step' })).toBeVisible();
   const saved = await readTask(request, task.id);
   expect(saved.due_date).toBe('2044-04-08');
   expect(saved.due_datetime || '').toBe('');

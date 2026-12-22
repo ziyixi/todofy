@@ -13,6 +13,7 @@ locals {
     "links"        = "links"
     "tasks"        = "tasks"
     "model-router" = "model-router"
+    "home"         = "home (SETTINGS)"
   }
   r2_buckets = {
     "mail-hero-store"             = "mail-hero (MAIL_STORE)"
