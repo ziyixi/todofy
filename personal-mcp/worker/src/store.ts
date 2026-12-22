@@ -1,7 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createMcpHandler, ProtocolError } from '@modelcontextprotocol/server';
-import { RESTORE_CONTINUE_MS } from '@ziyixi/backup-kit';
-import { backupHost, type BackupHost } from '@ziyixi/backup-kit/host';
+import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { asciiLowerCase, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { opsError, type OpRunOutcome } from '@ziyixi/ops-kit';
 import { authenticate } from './auth.ts';
@@ -53,10 +52,7 @@ import {
   DRILL_OBJECT,
   drillRecord,
   drillTick,
-  restoreDue,
-  restoreState,
-  restoreStep,
-  restoreUnfinished,
+  restore,
   restoreView,
   startRestore,
   startStoreDrill,
@@ -91,6 +87,8 @@ const DEFAULT_LIFETIME_MS = 30 * 24 * 60 * 60_000;
 const OWNER_RESTORE_PATH = '/owner/restore';
 const RETRY_MS = [60_000, 300_000];
 const SOURCE_INTERVAL_MS = 60_000;
+/** The Alarm never comes sooner than this after the last one. */
+const WAKE_MS = 1000;
 
 export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly work: WorkStore;
@@ -104,8 +102,11 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly texts: TaskTextStore;
   readonly trials: TrialStore;
   private readonly workWatches: WorkWatchSource;
-  /** The daily backup (backup.ts), its check, its second copy and the runs of its operations (op-runs.ts). */
-  protected readonly backup: BackupHost;
+  /**
+   * The daily backup (backup.ts), its check, its second copy, the runs of its operations (op-runs.ts) and the restore of
+   * an empty store: until that is settled the store answers no request, and its Alarm does nothing else.
+   */
+  protected readonly backup: StoreHost;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, withLimits(env));
@@ -171,14 +172,18 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.texts = new TaskTextStore(ctx.storage);
     this.trials = new TrialStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
-    this.backup = backupHost(ctx.storage, {
+    this.backup = storeHost(ctx.storage, {
       job: backupJob,
+      restore,
       bucket: this.env.BACKUPS,
       copies: this.env.BACKUP_COPIES,
       operations: OPERATION_TABLE,
     });
     void ctx.blockConcurrencyWhile(async () => {
       await ctx.storage.delete('last_event_request');
+      // A new object looks for its backup whoever reaches it first.
+      if (this.serving() && this.backup.settling() && (await ctx.storage.getAlarm()) === null)
+        await ctx.storage.setAlarm(Date.now());
     });
   }
 
@@ -207,8 +212,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
         return withPrivateHeaders(Response.json({ error: 'owner_required' }, { status: 403 }));
       return withPrivateHeaders(await this.ownerRestore(request));
     }
-    // Until a restore is done the store answers nothing else: no write, and no read of half a store.
-    if (restoreUnfinished(this.ctx.storage))
+    // Until the store is settled it answers nothing else: no write, and no read of half a store.
+    if (this.backup.settling())
       return withPrivateHeaders(
         Response.json({ error: 'restore_unfinished' }, { status: 503, headers: { 'retry-after': '60' } }),
       );
@@ -286,8 +291,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   /**
    * The owner's restore call (docs/backup.md), behind Access and the same assertion and Origin checks as /mcp: GET
-   * answers the backup's and the restore's state; POST {"backup": "backups/<job start>/"} starts a restore into this
-   * store when it is empty, or resumes an unfinished one of the same backup.
+   * answers the backup's and the restore's state; POST {"backup": "backups/<job start>/"} starts a restore of another
+   * backup than the newest (which an empty name means) into this store when it is empty, or resumes an unfinished one.
    */
   private async ownerRestore(request: Request): Promise<Response> {
     if (request.method === 'GET') return Response.json(this.backupView());
@@ -311,7 +316,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   private backupView() {
     return {
       backup: this.backup.report().backup,
-      restore: restoreView(restoreState(this.ctx.storage)),
+      restore: restoreView(restore.restoreState(this.ctx.storage)),
     };
   }
 
@@ -319,8 +324,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
    * The monthly restore drill's scratch (restore.ts; docs/backup.md "Restore drill"), in the object named DRILL_OBJECT
    * only: starts (or resumes) a drill of the newest complete backup, restored by this store's own restore into this
    * empty object, and arms its Alarm, which runs the restore's steps and empties the object at the drill's end; null, or
-   * the start's refusal. The store calls it from its Alarm (drillStep); the scratch answers no request while the
-   * drill's state is kept (restoreUnfinished).
+   * the start's refusal. The store calls it from its Alarm (drillStep); the scratch answers no request.
    */
   async drillStart(): Promise<string | null> {
     this.onlyDrillScratch();
@@ -333,7 +337,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   /** The drill's scratch only: its restore's state (with its verification once it ended), or null before a drill. */
   drillState(): RestoreState | null {
     this.onlyDrillScratch();
-    return restoreState(this.ctx.storage) ?? null;
+    return restore.restoreState(this.ctx.storage) ?? null;
   }
 
   /** Whether this is the drill's scratch object, not the store. */
@@ -358,39 +362,39 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     );
   }
 
-  /** The newsletter's edition through Todofy's relay (NewsletterBridge): refuses while a restore is unfinished. */
+  /** The newsletter's edition through Todofy's relay (NewsletterBridge): refuses until the store is settled. */
   putNewsletterEdition(input: unknown): { issue_date: string; stored: true } {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    if (this.backup.settling()) throw new Error('unavailable');
     return this.newsletter.putEdition(input);
   }
 
   /** The owner's active newsletter feedback for the newsletter's next selection (NewsletterBridge). */
   newsletterFeedback(): { feedback: NewsletterFeedback[] } {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    if (this.backup.settling()) throw new Error('unavailable');
     return { feedback: this.newsletter.activeFeedback() };
   }
 
   /** What the owner said the newsletter should go by, in force now (NewsletterBridge's context). */
   newsletterAgreements(): ActiveAgreement[] {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    if (this.backup.settling()) throw new Error('unavailable');
     return this.agreements.active('newsletter', Date.now());
   }
 
-  /** Reverse-bound source sync (PrivateActionBridge): refuses while a restore is unfinished. */
+  /** Reverse-bound source sync (PrivateActionBridge): refuses until the store is settled. */
   syncPrivateAction(source: PrivateActionSource, input: unknown): PrivateActionSyncResult {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    if (this.backup.settling()) throw new Error('unavailable');
     return this.actions.sync(source, input);
   }
 
-  /** The assistant's schedule registry for Home (AssistantRecords): refuses while a restore is unfinished. */
+  /** The assistant's schedule registry for Home (AssistantRecords): refuses until the store is settled. */
   readSchedules(): records.ReadSchedulesResponse {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    if (this.backup.settling()) throw new Error('unavailable');
     return this.schedules.view(Date.now());
   }
 
-  /** The owner's agreements for Home (AssistantRecords): refuses while a restore is unfinished. */
+  /** The owner's agreements for Home (AssistantRecords): refuses until the store is settled. */
   readAgreements(): records.ReadAgreementsResponse {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    if (this.backup.settling()) throw new Error('unavailable');
     return this.agreements.view(Date.now());
   }
 
@@ -665,48 +669,50 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const status = await this.status();
     if (this.serving()) {
       const alarm = await this.ctx.storage.getAlarm();
-      const backupAt = restoreUnfinished(this.ctx.storage) ? Infinity : this.backupDue();
+      const backupAt = this.backupDue();
       if (alarm === null) await this.schedulePending();
       else if (backupAt < alarm) await this.ctx.storage.setAlarm(Math.max(backupAt, Date.now()));
     }
     const now = Date.now();
-    return buildOpsStatus(status, now, this.backup.report(now).job);
+    return buildOpsStatus(status, now, this.backup.report(now));
   }
 
   /**
    * ops-v1 setGuard (guard.ts), from Ops, which read the input: Home's shed of the Alarm's source and Watch feed checks,
    * or its end. The Alarm is armed again from the guard now in force, so an end, or a sooner until, takes up the minute's
-   * spacing at once. While a restore is unfinished it rejects with `unavailable` and writes nothing, as runOp does.
+   * spacing at once. Until the store is settled it rejects with `unavailable` and writes nothing, as runOp does.
    */
   async setGuard(request: GuardRequest): Promise<opsWire.GuardState> {
-    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
+    if (this.backup.settling()) opsError('unavailable');
     const state = applyGuard(this.ctx.storage.kv, request, Date.now());
     await this.schedulePending();
     return state;
   }
 
   /**
-   * ops.catalog.v1 runOp(input), from Ops: the ledger records or answers the run, and a started one arms the Alarm. While
-   * a restore is unfinished it answers `unavailable` before the ledger is read or written: `op_runs` is a table the
-   * restore fills and then counts against the backup's manifest.
+   * ops.catalog.v1 runOp(input), from Ops: the ledger records or answers the run, and a started one arms the Alarm. Until
+   * the store is settled it answers `unavailable` before the ledger is read or written: `op_runs` is a table a restore
+   * fills and then counts against the backup's manifest.
    */
   async runOp(input: unknown): Promise<OpRunOutcome> {
-    if (restoreUnfinished(this.ctx.storage)) return { error: 'unavailable' };
+    if (this.backup.settling()) return { error: 'unavailable' };
     const run = this.backup.runOp(input, Date.now());
     if ('ok' in run && run.ok.finished_at === null) await this.schedulePending();
     return run;
   }
 
-  /** ops.catalog.v1 getOpRun(runId); `unavailable` while a restore is unfinished, as runOp, since a read may record a
-   * lost run's end. */
+  /** ops.catalog.v1 getOpRun(runId); `unavailable` until the store is settled, as runOp, since a read may record a lost
+   * run's end. */
   getOpRun(runId: string): OpRunOutcome {
-    if (restoreUnfinished(this.ctx.storage)) return { error: 'unavailable' };
+    if (this.backup.settling()) return { error: 'unavailable' };
     return this.backup.getOpRun(runId, Date.now());
   }
 
-  /** When the backup, its check, its second copy or the restore drill's call is next due (Infinity: none). */
+  /** When a restore, the backup, its check, its second copy or the restore drill's call is next due (Infinity: none). */
   private backupDue(): number {
-    return Math.min(this.backup.due(), storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()));
+    const now = Date.now();
+    const due = this.backup.due(now);
+    return this.backup.settling() ? due : Math.min(due, storeDrillDue(this.ctx.storage, this.env.BACKUPS, now));
   }
 
   /** Whether this is the object the Worker routes to; one a release moved away from (docs/backup.md) stays quiet. */
@@ -767,16 +773,16 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   override async alarm(): Promise<void> {
     if (!this.serving()) {
       // The drill's scratch runs only the drill's restore steps (drillStart); any other object stays quiet.
-      const next = this.isDrillScratch() ? await restoreStep(this.ctx.storage, this.env.BACKUPS, Date.now()) : null;
+      const next = this.isDrillScratch()
+        ? await restore.restoreStep(this.ctx.storage, this.env.BACKUPS, Date.now())
+        : null;
       if (next !== null) await this.ctx.storage.setAlarm(next);
       else await this.ctx.storage.deleteAlarm();
       return;
     }
-    if (restoreUnfinished(this.ctx.storage)) {
-      // Only the restore runs; a failed one waits for the owner to resume it.
-      const next = await restoreStep(this.ctx.storage, this.env.BACKUPS, Date.now());
-      if (next !== null) await this.ctx.storage.setAlarm(next);
-      else await this.schedulePending();
+    if (this.backup.settling()) {
+      if (this.backup.due(Date.now()) <= Date.now()) await this.backup.step(Date.now());
+      await this.schedulePending();
       return;
     }
     // Home's shed (guard.ts) spaces these background checks out; deliveries and backups below keep their times.
@@ -1012,11 +1018,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   }
 
   private async schedulePending(): Promise<void> {
-    const restore = restoreDue(this.ctx.storage, Date.now());
-    if (restore !== null)
-      return Number.isFinite(restore)
-        ? this.ctx.storage.setAlarm(restore + RESTORE_CONTINUE_MS)
-        : this.ctx.storage.deleteAlarm();
+    if (this.backup.settling())
+      return this.ctx.storage.setAlarm(Math.max(this.backup.due(Date.now()), Date.now() + WAKE_MS));
     const row = this.ctx.storage.sql
       .exec<{ next_at: number | null }>("SELECT min(next_at) AS next_at FROM deliveries WHERE state = 'pending'")
       .one();
@@ -1032,6 +1035,6 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       (value): value is number => value !== null,
     );
     if (!next.length) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, Math.min(...next)));
+    else await this.ctx.storage.setAlarm(Math.max(Date.now() + WAKE_MS, Math.min(...next)));
   }
 }

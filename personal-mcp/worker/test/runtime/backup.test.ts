@@ -576,9 +576,8 @@ it('starts no backup while a restore is unfinished, and one at once when it is d
   const prefix = (await rt.job('source', SLOT)).at(-1)?.state?.last_key ?? '';
   expect(await rt.call('owner', 'beginRestore', prefix, Date.now())).toMatchObject({ status: 202 });
   await rt.call('owner', 'failReads', 1);
-  const waiting = await rt.call<{ alarm: number; backup: BackupState | null }>('owner', 'realAlarm');
-  expect(waiting.backup).toBeNull();
-  expect(waiting.alarm - Date.now()).toBeGreaterThan(RESTORE_RETRY_MS / 2);
+  const waiting = await rt.call<{ alarm: number | null; backup: BackupState | null }>('owner', 'realAlarm');
+  expect(waiting).toEqual({ alarm: expect.any(Number) as number, backup: null });
   for (let index = 0; (await rt.call<{ phase: string }>('owner', 'restore')).phase === 'running'; index++) {
     expect(index).toBeLessThan(20);
     await rt.call('owner', 'realAlarm');

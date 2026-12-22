@@ -4,12 +4,11 @@
  * background checks out while it sheds (guard.ts), and with `op_catalog` the same entrypoint answers ops.catalog.v1
  * (op-runs.ts) from the SubscriptionStore's run ledger.
  */
-import { backupReport } from '@ziyixi/backup-kit/host';
+import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
 import { joinParts, type SignalFacts, type StatusPart, writeStatus } from '@ziyixi/ops-kit';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import type { JobReport } from '@ziyixi/worker-jobs';
 import { restoreDrillOps } from './backup.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
 import { guardOps, readGuardInput } from './guard.ts';
@@ -17,6 +16,9 @@ import type { SubscriptionStore } from './store.ts';
 
 /** What the status names while the store answers it: ops-v1's guard (guard.ts) and ops.catalog.v1 operation runs (op-runs.ts). */
 export const PERSONAL_MCP_CAPABILITIES = ['guard', 'op_catalog'] as const;
+
+/** The backup of a store that has none. */
+const NO_BACKUP: StoreReport = { backup: null, verify: null, copy: null, restoring: false };
 
 type ConnectionStatus = Awaited<ReturnType<SubscriptionStore['status']>>;
 
@@ -64,7 +66,7 @@ function connectionOps(status: ConnectionStatus): StatusPart {
 }
 
 /** The status of what the store says, or of a store that does not answer: down, `status_unavailable`, no capability. */
-export function buildOpsStatus(status?: ConnectionStatus, now = Date.now(), job?: JobReport): wire.OpsStatus {
+export function buildOpsStatus(status?: ConnectionStatus, now = Date.now(), backup = NO_BACKUP): wire.OpsStatus {
   const frame = {
     app: 'personal-mcp',
     now,
@@ -76,18 +78,12 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now(), job?
   return writeStatus(frame, () => {
     if (!status) throw new Error('unavailable');
     const guard = guardOps(status.guard, now);
-    // A restore that has not finished refuses every request: the app is in maintenance until it is done.
-    const maintenance = status.restore !== null && status.restore.phase !== 'done';
-    const parts = joinParts(
-      connectionOps(status),
-      backupReport({ backup: status.backup, verify: status.verify, copy: status.second_copy, job }, now),
-      restoreDrillOps(status.drill, now),
-      { signals: [...guard.signals, ...(maintenance ? [MAINTENANCE] : [])] },
-    );
+    const parts = joinParts(connectionOps(status), storeReport(backup, now), restoreDrillOps(status.drill, now), guard);
+    // A store that waits for its restore refuses every request: the app is in maintenance until it is done.
+    const maintenance = backup.restoring;
     return { modes: { maintenance }, guard: guard.guard, down: maintenance, ...parts };
   });
 }
-const MAINTENANCE: SignalFacts = { code: 'maintenance_mode', severity: Severity.CRITICAL };
 
 /**
  * The credentials app.toml marks for the owner's offline copy: status() reports their fingerprints, never a value

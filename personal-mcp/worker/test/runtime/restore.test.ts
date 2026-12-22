@@ -379,3 +379,27 @@ it('backs a filled store up, restores it through the owner call into a new envir
     .not.toBe(prefix);
   expect(await ops(target)).toMatchObject({ health: 'ok', modes: { maintenance: false } });
 });
+
+it('a new object restores the newest backup by itself, and answers nothing before', async () => {
+  const [rootA, rootB] = [await temporary(), await temporary()];
+  const received: unknown[] = [];
+  const workId = '00000000-0000-4000-8000-000000000311';
+  const lost = await start(rootA, received, sources(), false);
+  const [title, goal] = ['Synthetic restored work', 'Keep a synthetic goal'];
+  const work = { title, goal, scope: 'Synthetic only', completion_criteria: 'It comes back', next_action: 'Wait' };
+  await tool(lost, 'work_create', { request_id: workId, ...work });
+  await stop(lost);
+  const source = await start(rootA, received, sources(), true);
+  await expect.poll(async () => (await ops(source)).last_backup_at, { timeout: 20_000, interval: 250 }).not.toBeNull();
+
+  const target = await start(rootB, received, sources(), true);
+  const [from, to] = [await source.getR2Bucket('BACKUPS'), await target.getR2Bucket('BACKUPS')];
+  for (const { key } of (await from.list()).objects)
+    await to.put(key, new Uint8Array((await (await from.get(key))?.arrayBuffer()) ?? new ArrayBuffer(0)));
+  const early = await mcp(target, 'tools/call', { name: 'work_get', arguments: { work_id: workId } });
+  expect([early.status, await early.json()]).toEqual([503, { error: 'restore_unfinished' }]);
+  await expect
+    .poll(async () => ((await (await owner(target)).json()) as Restore).restore?.phase, { timeout: 20_000 })
+    .toBe('done');
+  expect(await tool(target, 'work_get', { work_id: workId })).toMatchObject({ work: { title, goal } });
+});

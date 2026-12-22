@@ -7,7 +7,7 @@ import { BACKUP_KEY, DRILL_KEY } from '@ziyixi/backup-kit';
 import { SubscriptionStore } from '../../src/store.ts';
 import { backupJob, STATE_KEYS } from '../../src/backup.ts';
 import type { Env } from '../../src/env.ts';
-import { drillRecord, restoreState, restoreStep, startRestore, type DrillRecord } from '../../src/restore.ts';
+import { drillRecord, restore, startRestore, type DrillRecord } from '../../src/restore.ts';
 
 export { Ops } from '../../src/ops.ts';
 
@@ -239,7 +239,7 @@ export class TestStore extends SubscriptionStore {
 
   /** The restore's state, read only. */
   restore() {
-    return restoreState(this.ctx.storage) ?? null;
+    return restore.restoreState(this.ctx.storage) ?? null;
   }
 
   /** The monthly restore drill's record (restore.ts), read only. */
@@ -267,8 +267,8 @@ export class TestStore extends SubscriptionStore {
   }
 
   async restoreStep(now: number) {
-    const next = await restoreStep(this.ctx.storage, this.env.BACKUPS, now);
-    return { next, state: restoreState(this.ctx.storage) ?? null };
+    const next = await restore.restoreStep(this.ctx.storage, this.env.BACKUPS, now);
+    return { next, state: restore.restoreState(this.ctx.storage) ?? null };
   }
 
   /**
