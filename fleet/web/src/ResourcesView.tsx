@@ -6,16 +6,7 @@ import { Segmented, Select } from '@ziyixi/ui-kit';
 import type { Node } from '@ziyixi/proto/fleet/ui/v1/node_wire';
 import { RANGE_LABELS, useGrid, type RangeName } from './data.ts';
 import { bytes, cores, load, rate, time } from './format.ts';
-import {
-  filesystemPercent,
-  labelsOf,
-  lastValue,
-  memoryPercent,
-  nodeKey,
-  orderRoles,
-  roleName,
-  type Grid,
-} from './metrics.ts';
+import { diskRoles, filesystemPercent, lastValue, memoryPercent, nodeKey, roleName, type Grid } from './metrics.ts';
 import { moments, partsOf, sumOf, type ServerApp } from './server.ts';
 
 const RANGES = (['day', 'week', 'month', 'half_year', 'two_years'] as const).map((value) => ({
@@ -118,7 +109,7 @@ function nodePanels(grid: Grid, cpuCount: number): HistoryPanel[] {
   const mean = (metric: string): (number | null)[] => [...(grid.mean.get(metric) ?? [])];
   const averaged = grid.stepSeconds > 300;
   const total = lastValue(grid.mean.get('memory_total_bytes'));
-  const roles = orderRoles(labelsOf(grid.mean.keys(), 'filesystem_used_bytes'));
+  const roles = diskRoles(grid);
   const cpu: TimelineSeries[] = [
     { name: '平均', values: mean('cpu_percent'), area: true },
     ...(averaged

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  diskRoles,
   filesystemPercent,
   fullest,
   labelsOf,
@@ -60,6 +61,27 @@ describe('node telemetry model', () => {
     if (!grid) throw new Error('no grid');
     expect(memoryPercent(grid)[0]).toBeNull();
     expect(memoryPercent(grid)[1]).toBeCloseTo(37.8, 1);
+  });
+  it("lists the observer's own volume only while it is the fullest", () => {
+    const summary = daySummary();
+    const own = (used: number, free: number) =>
+      toGrid({
+        ...summary,
+        series: [
+          ...summary.series,
+          ...Object.entries({ filesystem_used_bytes: used, filesystem_available_bytes: free }).map(
+            ([metric, value]) => ({
+              metric,
+              label: 'state',
+              points: (summary.series[0]?.points ?? []).map(({ time }) => ({ time, mean: value, max: value })),
+            }),
+          ),
+        ],
+      });
+    const [empty, full] = [own(1, 999), own(999, 1)];
+    if (!empty || !full) throw new Error('no grid');
+    expect(diskRoles(empty)).toEqual(['root', 'k3s']);
+    expect(diskRoles(full)).toEqual(['root', 'k3s', 'state']);
   });
   it('picks the filesystem that is fullest, not the largest', () => {
     const values = new Map([

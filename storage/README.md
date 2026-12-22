@@ -278,7 +278,7 @@ Dropbox:
 | `quota_warning`, `quota_exceeded` | warning, critical | The namespaces' bytes reached 80%, or all, of the quota |
 | `scan_stale` | warning | Connected, and no object scan set the totals for a week (or ever) |
 | `restore_drill_failed` | warning | An app's newest [restore drill](docs/restore-drill.md) found its backup wrong (metrics `apps`, `app_<app>`, `reason_<reason>`) |
-| `restore_drill_stale` | warning | An app without a passed restore drill for 35 days (metric `apps`) |
+| `restore_drill_stale` | warning | An app without a passed restore drill for 35 days, or a new one without a first backup 3 days after its first drill (the same metrics) |
 | `vps_backup_stale` | warning | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`) |
 | `vps_copy_stale` | warning | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`) |
 | `kv_backup_stale` | warning | With the KV backup key, no `kv-backup-v1` manifest committed for 36 hours (metric `has_backup`) |
