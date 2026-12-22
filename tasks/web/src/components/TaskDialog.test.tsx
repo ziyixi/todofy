@@ -865,6 +865,89 @@ it('closing waits for an add that is on its way, and stays with the form when it
   expect(save.mock.calls[1]?.[2]).toBe(save.mock.calls[0]?.[2]);
 });
 
+/** Opens the line that adds a step and types `title` in it. */
+function typeStep(title: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Add step' }));
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'New step' });
+  fireEvent.change(input, { target: { value: title } });
+  return input;
+}
+const step = (title: string) =>
+  create(TaskSchema, { id: title, name: `tasks/${title}`, title, kind: 'step', etag: '1' });
+
+it('adds a typed step before it saves or closes, and stays open when that fails', async () => {
+  const add = vi.spyOn(api, 'createTask').mockImplementation((request) => {
+    return Promise.resolve(step(request?.task?.title ?? ''));
+  });
+  const save = vi.fn<SaveTask>().mockResolvedValue(original);
+  const { onClose, unmount } = editor(save);
+  typeStep('Synthetic booked room');
+  expect(screen.getByRole('button', { name: 'Discard changes' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(add.mock.calls.map(([request]) => request?.task?.title)).toEqual(['Synthetic booked room']);
+  unmount();
+
+  const again = editor(save);
+  add.mockRejectedValueOnce(new TypeError('Synthetic lost answer'));
+  const input = typeStep('Synthetic second step');
+  closeDialog();
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not confirm'));
+  expect(again.onClose).not.toHaveBeenCalled();
+  expect(input.value).toBe('Synthetic second step');
+  closeDialog();
+  await waitFor(() => expect(again.onClose).toHaveBeenCalledOnce());
+  // The same step under the same request ID, so a first try that did land is not done twice.
+  expect(add.mock.calls[2]).toEqual(add.mock.calls[1]);
+});
+
+it('leaves a typed step to Discard changes, and to an Enter that ends an input method composition', async () => {
+  const add = vi.spyOn(api, 'createTask');
+  const { onClose } = editor(() => Promise.resolve(original));
+  const input = typeStep('Synthetic half');
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  // WebKit ends the composition before this key, which only its code tells apart.
+  await settle(() => fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 }));
+  fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(add).not.toHaveBeenCalled();
+});
+
+it('sends a save whose answer was lost again before what was typed since', async () => {
+  const first = create(TaskSchema, { ...original, title: 'Synthetic first words', etag: '2' });
+  const save = vi
+    .fn<SaveTask>()
+    .mockRejectedValueOnce(new TypeError('Synthetic lost answer'))
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(create(TaskSchema, { ...first, title: 'Synthetic more words', etag: '3' }));
+  const { onClose } = editor(save);
+  type('Synthetic first words');
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not confirm'));
+  type('Synthetic more words');
+  closeDialog();
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+  expect(save.mock.calls[2]?.[0].title).toBe('Synthetic more words');
+  expect(save.mock.calls[2]?.[1]).toBe(first);
+  expect(save.mock.calls[2]?.[2]).not.toBe(save.mock.calls[0]?.[2]);
+});
+
+it('does not add a new task twice when it was closed after a lost answer, opened again and added', async () => {
+  const lost = vi.fn<SaveTask>().mockRejectedValue(new TypeError('Synthetic lost answer'));
+  const { onKeep } = newTask({ onSave: lost });
+  type('Synthetic lost add');
+  fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not confirm'));
+  closeDialog();
+  const kept = onKeep.mock.calls[0]?.[0] as ComponentProps<typeof TaskDialog>['kept'];
+  cleanup();
+  const again = newTask({ kept });
+  fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+  await waitFor(() => expect(again.onClose).toHaveBeenCalledOnce());
+  expect(again.onSave.mock.calls).toEqual(lost.mock.calls);
+});
+
 it('keeps the time that is typed on while its first half is placed, and the last answer wins', async () => {
   const timed = create(TaskSchema, {
     ...original,

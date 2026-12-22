@@ -174,6 +174,7 @@ js_library(
     deps = [
         ":src__api",
         ":src__task-planning",
+        ":src__useRetriedWrite",
     ],
 )
 
@@ -403,6 +404,8 @@ js_library(
         ":src__task-draft",
         ":src__task-planning",
         ":src__task-schedule",
+        ":src__useRetriedWrite",
+        ":src__useTaskSave",
         ":src__useTypedTime",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -580,8 +583,10 @@ js_library(
         ":src__dates",
         ":src__expanded-tasks",
         ":src__ui-spec",
+        ":src__useChildDraft",
         ":src__useDeleteConfirmation",
         ":src__useLatestRead",
+        ":src__useRetriedWrite",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -836,8 +841,6 @@ js_library(
         ":components/task-children.css",
     ],
     deps = [
-        "//tasks/web:node_modules/react-dom",
-        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__DeleteChoice",
         ":src__components__TaskChildRow",
@@ -845,10 +848,14 @@ js_library(
         ":src__dates",
         ":src__task-order",
         ":src__task-planning",
+        ":src__useChildDraft",
         ":src__useDeleteConfirmation",
         ":src__useLatestRead",
+        ":src__useRetriedWrite",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -897,6 +904,8 @@ js_library(
         ":src__api",
         ":src__task-draft",
         ":src__task-planning",
+        ":src__useChildDraft",
+        ":src__useRetriedWrite",
         "//tasks/web:node_modules/react",
     ],
 )
@@ -907,6 +916,24 @@ js_library(
     deps = [
         ":src__api",
         ":src__task-date-actions",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useRetriedWrite",
+    srcs = [":useRetriedWrite.ts"],
+    deps = [
+        "//proto/ts:http-client",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useChildDraft",
+    srcs = [":useChildDraft.ts"],
+    deps = [
+        ":src__api",
         "//tasks/web:node_modules/react",
     ],
 )
@@ -970,8 +997,8 @@ js_library(
         ":src__components__Dialog",
         ":src__components__GoalPicker",
         ":src__components__TaskChildren",
-        ":src__components__TaskDialogHeader",
         ":src__components__TaskDependencyFields",
+        ":src__components__TaskDialogHeader",
         ":src__components__TaskFields",
         ":src__components__TaskPlanningFields",
         ":src__pasted-tasks",
@@ -979,6 +1006,7 @@ js_library(
         ":src__task-draft",
         ":src__task-planning",
         ":src__task-schedule",
+        ":src__useChildDraft",
         ":src__useDeleteConfirmation",
         ":src__useTaskPlanning",
         ":src__useTaskSave",
@@ -1146,13 +1174,14 @@ js_library(
     name = "src__components__GoalEditor",
     srcs = [":components/GoalEditor.tsx"],
     deps = [
-        "//tasks/web:node_modules/react-dom",
-        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__Dialog",
+        ":src__useRetriedWrite",
         "//proto/tasks/ui/v1:ts",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -1165,6 +1194,7 @@ js_library(
         ":src__components__DescriptionMarkdown",
         ":src__components__Dialog",
         ":src__dates",
+        ":src__useRetriedWrite",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -1193,7 +1223,9 @@ js_library(
         ":src__api",
         ":src__task-planning",
         ":src__ui-spec",
+        ":src__useChildDraft",
         ":src__useLatestRead",
+        ":src__useRetriedWrite",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
@@ -2355,6 +2387,50 @@ proto_vitest_test(
         "//proto/ts:protobuf",
         "//proto/ts:rpc-status",
         "//tasks/shared:build",
+        "//tasks/web:node_modules/@testing-library/react",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__useRetriedWrite_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":useRetriedWrite.test.ts"],
+    deps = [
+        ":src__useRetriedWrite",
+        "//proto/ts:http-client",
+        "//proto/ts:rpc-status",
+        "//tasks/web:node_modules/@testing-library/react",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__components__QuickAddSheet_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_3 + [
+        ":components/color-detail.css",
+        ":components/label-picker.css",
+        ":components/property-pickers.css",
+        ":components/quick-add-sheet.css",
+        ":components/recurrence-picker.css",
+    ],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":components/QuickAddSheet.test.tsx"],
+    deps = [
+        ":src__api",
+        ":src__components__QuickAddSheet",
+        ":src__task-draft",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:protobuf",
         "//tasks/web:node_modules/@testing-library/react",
         "//tasks/web:node_modules/react",
         "//tasks/web:node_modules/vitest",

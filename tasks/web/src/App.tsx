@@ -27,7 +27,6 @@ import { CatalogView } from './components/CatalogView';
 import { ErrorBoundary, ReloadPrompt } from './components/ErrorBoundary';
 import { TaskDragProvider } from './components/TaskDrag';
 import type { TaskDrop } from './task-drag';
-import { planningChanges, planningDraft } from './task-planning';
 import { useReturnRefresh } from './useReturnRefresh';
 import { usePhone } from './phone';
 import { PULL_ACT, usePullToRefresh } from './usePullToRefresh';
@@ -597,9 +596,8 @@ function AppDialogs({
           <QuickAddSheet
             catalog={catalog.catalog}
             defaults={quickAdd.defaults}
-            onSave={({ draft, planning }) =>
-              actions.saveTask(draft, undefined, undefined, planning && planningChanges(planning, planningDraft()))
-            }
+            lost={quickAdd.lost}
+            onSave={actions.saveTask}
             onMore={opening.expandQuickAdd}
             onKeep={opening.keepDraft}
             onClose={opening.closeQuickAdd}

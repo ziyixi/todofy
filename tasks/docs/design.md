@@ -120,7 +120,9 @@ method takes, or with a modifier key, is not a save. Add task, Save changes and 
 
 No way out loses what was typed. ✕, Escape, a click outside, Back and opening another task save a saved task's changes
 in one write first, and the dialog stays open with the reason when that fails; a name that was cleared stays as it was
-saved. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
+saved. A subtask or step whose name is typed in its line and not entered yet is added first, by Save changes and by
+completing the task too. A press that began inside a dialog, such as a text selection let go past its edge, is not a
+click outside. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
 task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
 changes (a saved one, Close while nothing changed) give the form up.
 
@@ -211,10 +213,13 @@ Description Done stays inline with Saved feedback; unchanged Save writes nothing
 was already closed cannot navigate over a newer editor. A save answers once its write is confirmed; the list is read
 again behind it. Completing a task from its details saves the form's changes first.
 
-Quick Add opens with `Q`. Create actions retain
-their request identity after a lost response. Lists support selection, batch completion/move and custom
-order. A normal new task appends to its sibling list inside the D1 transaction; explicit positions remain
-available for planning writes. Cross-project moves preserve descendants and update parents before children.
+Quick Add opens with `Q`. Create actions retain their request identity after a lost response, the phone's quick add
+included. A form that was changed since is not sent under that identity, which Tasks refuses: what was sent goes again
+first, and the form is then written over its answer (`web/src/useRetriedWrite.ts`). Completing or duplicating a task
+again is taken for such a retry for five minutes (a completion as long as the task's etag is the same); later it is a
+new action. Lists support selection, batch completion/move and custom order. A normal new task appends to its sibling
+list inside the D1 transaction; explicit positions remain available for planning writes. Cross-project moves preserve
+descendants and update parents before children.
 
 Native planning stages, areas, lead windows and status flags are task columns (migration `0006_planning.sql`),
 written by the same UpdateTask as the task's content under one etag; ordinary labels remain content

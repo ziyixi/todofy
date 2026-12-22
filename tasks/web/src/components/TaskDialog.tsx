@@ -21,8 +21,9 @@ import { TaskPlanningFields } from './TaskPlanningFields';
 import { TaskDependencyFields } from './TaskDependencyFields';
 import { useTaskPlanning } from '../useTaskPlanning';
 import { draftTimezone, useTaskSave, type SaveProps, type Work } from '../useTaskSave';
+import { useChildDraft, type ChildDraft } from '../useChildDraft';
 import { planningChanges, planningDraft, type PlanningDraft } from '../task-planning';
-import { newDraft, taskDraft, type KeptDraft } from '../task-draft';
+import { newDraft, taskDraft } from '../task-draft';
 import { typedSchedule } from '../task-date-actions';
 import { scheduledDate, scheduledTime } from '../task-schedule';
 import { useTypedTime } from '../useTypedTime';
@@ -46,8 +47,6 @@ interface TaskDialogProps extends SaveProps {
   defaults?: Partial<TaskDraft>;
   /** The title of `defaults.keyResultId`, which the goal picker shows. */
   goalTitle?: string;
-  /** A new task's form from when it was closed before it was added; `defaults` go over it. */
-  kept?: KeptDraft;
   onDelete: (task: Task) => Promise<void>;
   onOpen: (id: string) => void;
   /** Back to the task this one was opened from, when there is one. */
@@ -216,10 +215,12 @@ function usePastedTitles({
 function useTaskEnd({
   currentTask,
   saving,
+  child,
   work,
   props,
 }: {
   currentTask: Task | undefined;
+  child: ChildDraft;
   saving: Pick<ReturnType<typeof useTaskSave>, 'changed' | 'write'>;
   work: Work;
   props: Pick<TaskDialogProps, 'onComplete' | 'onDelete' | 'onClose'>;
@@ -227,7 +228,7 @@ function useTaskEnd({
   const { busy, setBusy, setError } = work;
   const { onComplete, onDelete, onClose } = props;
   async function finish() {
-    if (!currentTask || busy) return;
+    if (!currentTask || busy || (child.typed && !(await child.addTyped()))) return;
     const task = saving.changed ? (await saving.write())?.saved : currentTask;
     if (!task) return;
     setBusy(true);
@@ -269,6 +270,7 @@ function useTaskDialog(props: TaskDialogProps) {
   // A child was added, finished, moved or deleted here, so the opened task's child count is out of date.
   const [childrenChanged, setChildrenChanged] = useState(false);
   const work = { busy, setBusy, setError };
+  const child = useChildDraft();
   const patch = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const saving = useTaskSave({
@@ -281,6 +283,7 @@ function useTaskDialog(props: TaskDialogProps) {
     setDraft,
     planning,
     work,
+    child,
   });
   const isStep = draft.kind === 'step';
   const executable = isStep || planning.draft.singleAction;
@@ -302,7 +305,7 @@ function useTaskDialog(props: TaskDialogProps) {
     patch,
     onClose,
   });
-  const { finish, remove } = useTaskEnd({ currentTask, saving, work, props });
+  const { finish, remove } = useTaskEnd({ currentTask, saving, child, work, props });
   return {
     currentTask,
     setCurrentTask,
@@ -322,6 +325,7 @@ function useTaskDialog(props: TaskDialogProps) {
     executable,
     ...saving,
     schedule,
+    child,
     paste,
     finish,
     remove,
@@ -372,7 +376,7 @@ function PlanningSection({ dialog, onClose }: { dialog: DialogState; onClose: ()
 
 /** A saved task's children (a Step has none) and its dependencies. */
 function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogState; props: TaskDialogProps }) {
-  const { isStep, busy, setBusy, setError, setCurrentTask, setChildrenChanged } = dialog;
+  const { isStep, child, busy, setBusy, setError, setCurrentTask, setChildrenChanged } = dialog;
   const { catalog, onChildAdded, onOpen, onDelete, onComplete, onDoToday } = props;
   return (
     <>
@@ -380,6 +384,7 @@ function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogSt
         <TaskChildren
           task={task}
           timeZone={catalog.timeZone}
+          draft={child}
           busy={busy}
           onBusy={setBusy}
           onError={setError}
