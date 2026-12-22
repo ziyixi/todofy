@@ -1,12 +1,13 @@
-# Merge train 1: twelve finished changes in one branch
+# Merge train 1: fourteen finished changes in one branch
 
 Branch: claude/train-1-1797919441
 Status: merged
 Updated: 2026-12-22
 Archived: 2026-12-22
 
-Twelve changes that touched the same files were combined in one branch, so that their conflicts were solved once and one CI
-round covered them together. Each part keeps its own archived note, which says what it does and what to check live:
+Fourteen changes that touched the same files were combined in one branch, so that their conflicts were solved once and
+one CI round covered them together. Each part keeps its own archived note, which says what it does and what to check
+live:
 
 | Part | Note |
 | --- | --- |
@@ -21,6 +22,8 @@ round covered them together. Each part keeps its own archived note, which says w
 | Five groups of applications | [domains](2026-12-22-app-domains.md) |
 | Dropbox writes in a queue, data stores declared | [write queue](2026-12-22-storage-write-queue.md), [data stores](2026-12-22-data-stores.md) |
 | The VPS takes its releases from Flux (#1003) | [what is left](../../../handoff/flux-vps-releases.md) |
+| Every app opens on one combined chart, one light look (#1004) | [shared charts](2026-12-22-shared-charts.md), [server](2026-12-22-server-page.md), [storage](2026-12-22-storage-page.md), [Watch](2026-12-22-watch-overview.md), [Recall](2026-12-22-recall-overview.md), [newsletter console](2026-12-22-console-overview.md), [model usage](2026-12-22-model-usage-page.md), [daily report](2026-12-22-mail-daily-report.md), [letters and deliveries](2026-12-22-mail-letters-and-deliveries.md) |
+| The service framework's first version, with Links and the KV store on it (#1006) | [service kit](2026-12-22-service-kit.md) |
 | One private application held until the morning | [hold](2026-12-22-hold-until-morning.md) |
 
 ## Solved between the parts
