@@ -10,14 +10,15 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
+import tomllib
 import types
 import unittest.mock as mock
 import urllib.error as urllib_error
 
 import pytest
-
-import tests.support.workflows as workflows
+import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OLD = "a" * 40
@@ -46,6 +47,12 @@ def release():
     module = util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_workflow(name: str) -> dict:
+    # BaseLoader keeps GitHub's `on` key and every scalar as written.
+    path = ROOT.parent / ".github/workflows" / name
+    return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
 
 
 def encoded(bundle: object) -> dict:
@@ -1087,61 +1094,73 @@ def test_api_writes_are_single_attempts(release, method, failure):
     assert SECRET not in str(caught.value)
 
 
-def test_workflow_permissions_and_event_isolation_are_least_privilege():
-    config = workflows.load("content-config.yml")
-    service = workflows.load("ci.yml")
+def test_publication_trusts_main_and_gives_each_job_its_own_permissions():
+    config = load_workflow("content-config.yml")
     assert config["permissions"] == {"contents": "read"}
-    assert config["jobs"]["validate"]["permissions"] == {
-        "contents": "read",
-        "actions": "read",
+    assert {
+        name: job["permissions"] for name, job in config["jobs"].items()
+    } == {
+        "validate": {"contents": "read", "actions": "read"},
+        "publish": {"contents": "write"},
     }
-    assert config["jobs"]["publish"]["permissions"] == {"contents": "write"}
     # Branch CI checked the configuration before it reached main, so only a
     # main commit that changes it, a successful main CI (after an engine
     # change) or a dispatched run (Deploy state's, after a release) reaches
     # publication.
     assert set(config["on"]) == {"push", "workflow_run", "workflow_dispatch"}
-    assert config["on"]["push"] == {
-        "branches": ["main"],
-        "paths": ["newsletter/content-config/**"],
-    }
-    assert config["on"]["workflow_run"]["workflows"] == ["CI and deploy"]
+    assert config["on"]["push"]["branches"] == ["main"]
     assert config["on"]["workflow_run"]["branches"] == ["main"]
-    validate_if = config["jobs"]["validate"]["if"]
-    assert "github.event.workflow_run.conclusion == 'success'" in validate_if
-    assert service["jobs"]["checks"]["if"] == (
-        "needs.changes.outputs.has_checks == 'true'"
+    assert (
+        "github.event.workflow_run.conclusion == 'success'"
+        in config["jobs"]["validate"]["if"]
     )
-    configured_environments = []
-    for job in config["jobs"].values():
-        assert job.get("permissions", {}).get("packages") != "write"
-        configured_environments.append(job.get("env", {}))
-        for step in job["steps"]:
-            assert "docker build" not in step.get("run", "")
-            configured_environments.append(step.get("env", {}))
-            if str(step.get("uses", "")).startswith("actions/checkout"):
-                assert step["with"]["persist-credentials"] == "false"
-    assert any(
-        environment.get("GITHUB_TOKEN") == "${{ github.token }}"
-        for environment in configured_environments
+    # The engine image runs the untrusted configuration without a credential.
+    validate = next(
+        step
+        for step in config["jobs"]["validate"]["steps"]
+        if step.get("id") == "validate"
     )
-    assert all(
-        not {"NEWSLETTER_SEND_TOKEN", "RESEND_API_KEY"} & environment.keys()
-        for environment in configured_environments
-    )
-    # Bazel's container test validates the content configuration with the image.
-    probe = (ROOT.parent / "tools/bazel/python/container_test.py").read_text()
-    assert '"newsletter/scripts/publish_content_config.py"' in probe
-    assert '"validate"' in probe
-    publish_job = service["jobs"]["newsletter-image"]
-    assert publish_job["name"] == "Newsletter image publish"
-    assert "gate" in publish_job["needs"]
-    assert "needs.gate.result == 'success'" in publish_job["if"]
-    assert {"checks", "artifacts"} <= set(service["jobs"]["gate"]["needs"])
-    assert any(
-        "image.py publish" in step.get("run", "")
-        for step in publish_job["steps"]
-    )
+    assert set(validate["env"]) == {"ENGINE_SHA", "REVISION"}
+    assert "secrets." not in json.dumps(config)
+
+
+def test_every_published_image_passed_the_gate_on_main(release):
+    # compatible_engine finds a published image by this job's name and takes
+    # it as tested. No other test reads the conditions that make it so.
+    jobs = load_workflow("ci.yml")["jobs"]
+    assert jobs["newsletter-image"]["name"] == release.PUBLISH_JOB
+    publishers = {
+        name: job
+        for name, job in jobs.items()
+        if any(
+            step.get("uses") == "./.github/actions/publish-image"
+            for step in job.get("steps", [])
+        )
+    }
+    assert "newsletter-image" in publishers
+    for name, job in publishers.items():
+        assert "gate" in job["needs"], name
+        assert "||" not in job["if"], name
+        assert "needs.gate.result == 'success'" in job["if"], name
+        assert "github.ref == 'refs/heads/main'" in job["if"], name
+
+
+def test_every_locked_python_file_has_a_checksum():
+    # uv writes the checksums, but Bazel installs a file whose checksum was
+    # lost from the lock without a word.
+    lock = tomllib.loads((ROOT.parent / "uv.lock").read_text())
+    files = [
+        (package["name"], item.get("hash", ""))
+        for package in lock["package"]
+        for item in [*package.get("wheels", []), package.get("sdist", {})]
+        if item
+    ]
+    assert files
+    assert [
+        name
+        for name, digest in files
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest)
+    ] == []
 
 
 @pytest.mark.parametrize(

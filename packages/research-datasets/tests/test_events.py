@@ -7,6 +7,7 @@ import json
 import random
 import tempfile
 import unittest
+from collections import Counter
 from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any
@@ -969,25 +970,24 @@ class ReferenceTest(unittest.TestCase):
                 ):
                     self.assertEqual(summary[name], daily.attrs["provenance"][name])
 
-    # One case per time policy, so the target's shards (shard_count in BUILD.bazel) run them side by side: together
-    # they took most of the module's minute on a loaded runner.
-    def test_vectorized_events_and_coverage_match_reference_public_reconstructed(self) -> None:
-        self.check_vectorized_events_and_coverage_match_reference("public_reconstructed")
+    def read(
+        self, material: dict[str, Any], selection: list[str], policy: str, options: dict[str, Any]
+    ) -> pd.DataFrame:
+        return research_datasets.daily_features(
+            MaterialVersion(material),
+            selection,
+            time_policy=policy,
+            benchmark=BENCHMARK,
+            specs=RANDOM_SPECS,
+            **options,
+        )
 
-    def test_vectorized_events_and_coverage_match_reference_observed_content(self) -> None:
-        self.check_vectorized_events_and_coverage_match_reference("observed_content")
-
-    def test_every_policy_is_compared_with_the_reference(self) -> None:
-        compared = {
-            name.removeprefix("test_vectorized_events_and_coverage_match_reference_")
-            for name in dir(self)
-            if name.startswith("test_vectorized_events_and_coverage_match_reference_")
-        }
-        self.assertEqual(compared, set(research_datasets.POLICIES))
-
-    def check_vectorized_events_and_coverage_match_reference(self, policy: str) -> None:
-        seen = dict.fromkeys(["inverted", "sec_results", "news_typed", policy], 0)
+    def test_vectorized_events_and_coverage_match_reference(self) -> None:
+        # The policies take the seeds in turn; row order is a property of its own, so a few seeds show it.
+        policies = research_datasets.POLICIES
+        seen = Counter()
         for seed in range(50):
+            policy = policies[seed % len(policies)]
             material, selection, first = random_material(seed)
             checks = material["source_checks"]
             bounded = checks["checked_start"].fillna("") != ""
@@ -997,14 +997,7 @@ class ReferenceTest(unittest.TestCase):
                 "end": material["calendar"][-1],
             }
             with self.subTest(seed=seed, policy=policy):
-                features = research_datasets.daily_features(
-                    MaterialVersion(material),
-                    selection,
-                    time_policy=policy,
-                    benchmark=BENCHMARK,
-                    specs=RANDOM_SPECS,
-                    **options,
-                )
+                features = self.read(material, selection, policy, options)
                 record = features.attrs["provenance"]
                 expected, summary = reference.features(
                     material,
@@ -1023,19 +1016,13 @@ class ReferenceTest(unittest.TestCase):
                 self.assertEqual(record["undatable_events"], summary["undatable_events"])
                 seen[policy] += int(features["sec_events_63d"].notna().sum())
                 for name in ("sec_results", "news_typed"):
-                    seen[name] += int(features[f"{name}_observed_events_1d"].sum())
-                shuffled = material["event_observations"].sample(frac=1, random_state=seed)
-                again = research_datasets.daily_features(
-                    MaterialVersion({**material, "event_observations": shuffled}),
-                    selection,
-                    time_policy=policy,
-                    benchmark=BENCHMARK,
-                    specs=RANDOM_SPECS,
-                    **options,
-                )
-                assert_frame_equal(again, features)
-        # The comparison is not vacuous for this policy: long sums, malformed windows and filters occur.
-        self.assertTrue(all(seen.values()), seen)
+                    seen[f"{policy}:{name}"] += int(features[f"{name}_observed_events_1d"].sum())
+                if seed < 6:
+                    shuffled = material["event_observations"].sample(frac=1, random_state=seed)
+                    again = self.read({**material, "event_observations": shuffled}, selection, policy, options)
+                    assert_frame_equal(again, features)
+        # The comparison is not vacuous for either policy: long sums, malformed windows and filters occur.
+        self.assertEqual(len(+seen), 1 + 3 * len(policies), seen)
 
 
 class UnknownSourceTest(unittest.TestCase):

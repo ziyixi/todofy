@@ -12,25 +12,24 @@ import newsletter.rendering as rendering
 @pytest.mark.parametrize(
     ("module", "unneeded"),
     [
-        ("cli", "app"),
-        ("charts", "rendering"),
-        ("model_io", "editor"),
-        ("model_schema", "editor"),
+        ("cli", {"app"}),
+        ("charts", {"rendering"}),
+        ("model_io", {"editor"}),
+        ("model_schema", {"editor"}),
         # The console's pure rules and its Access check need no engine.
-        ("console_views", "console_api"),
-        ("console_views", "store"),
-        ("console_access", "store"),
+        ("console_views", {"console_api", "store"}),
+        ("console_access", {"store"}),
     ],
 )
 def test_import_does_not_load_higher_layer(module, unneeded, tmp_path):
+    higher = {f"newsletter.{name}" for name in unneeded | {"app"}}
     # A fresh interpreter avoids depending on pytest's module import order.
     subprocess.run(
         [
             sys.executable,
             "-c",
             f"import newsletter.{module}; import sys; "
-            f"assert 'newsletter.{unneeded}' not in sys.modules; "
-            "assert 'newsletter.app' not in sys.modules",
+            f"assert not {higher} & sys.modules.keys()",
         ],
         cwd=tmp_path,
         env={"PYTHONDONTWRITEBYTECODE": "1"},

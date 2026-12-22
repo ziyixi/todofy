@@ -10,6 +10,7 @@ import math
 import tempfile
 import unittest
 import warnings
+from collections.abc import Mapping
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -81,6 +82,25 @@ def _sessions_between(start: date, end: date) -> list[date]:
             days.append(cur)
         cur += timedelta(days=1)
     return days
+
+
+def _serve_bundle(version: _SyntheticVersion, bundle_dir: Path, metadata: Mapping[str, Any], cache_dir: Path) -> None:
+    """Make ``version`` read the training bundle its server built."""
+    version.manifest["research_recipe"] = {
+        "training_bundle": {
+            **metadata,
+            "bundle_json": {"key": "training/bundle.json", **metadata["bundle_json"]},
+        }
+    }
+    version.recipe_yaml = lambda: PANEL_RECIPE
+    version._client = SimpleNamespace(
+        cache_dir=cache_dir,
+        quiet=True,
+        _artifact=lambda item, **_: bundle_dir / str(item["key"]).rsplit("/", 1)[-1],
+        _artifact_cached=lambda _: True,
+    )
+    version._training_bundle_cache = {}
+    version._df_cache = {}
 
 
 def _build_panel_version(
@@ -1187,27 +1207,7 @@ class ResidualLabelViewTests(unittest.TestCase):
             )
             frozen_bytes = {p.name: p.read_bytes() for p in bundle_dir.iterdir()}
 
-            def artifact(item, **kwargs):
-                return bundle_dir / str(item["key"]).rsplit("/", 1)[-1]
-
-            version.manifest["research_recipe"] = {
-                "training_bundle": {
-                    **metadata,
-                    "bundle_json": {
-                        "key": "training/bundle.json",
-                        **metadata["bundle_json"],
-                    },
-                }
-            }
-            version.recipe_yaml = lambda: PANEL_RECIPE
-            version._client = SimpleNamespace(
-                cache_dir=root / "client-cache",
-                quiet=True,
-                _artifact=artifact,
-                _artifact_cached=lambda _: True,
-            )
-            version._training_bundle_cache = {}
-            version._df_cache = {}
+            _serve_bundle(version, bundle_dir, metadata, root / "client-cache")
             historical = research_datasets.Dataset.training(
                 version,
                 as_of=cutoff,
@@ -1417,6 +1417,17 @@ class VersionAndExportTests(unittest.TestCase):
 
 
 class ProspectiveTailCacheTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # A bundle of the panel as servers built them before the prospective tail.
+        root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        version, _, _ = _build_panel_version()
+        version._client = SimpleNamespace(cache_dir=root / "client")
+        cls.plain_dir = root / "bundle"
+        cls.plain_metadata = build_server_training_bundle(
+            version, cls.plain_dir, recipe_yaml=PANEL_RECIPE, cache_dir=root / "server"
+        )
+
     def test_preserve_columns_aligns_single_day_tail_with_all_nan_sparse_column(self) -> None:
         from research_datasets.training import build_tier1_features
 
@@ -1588,45 +1599,23 @@ class ProspectiveTailCacheTests(unittest.TestCase):
         cutoff, following = sessions[-1], date(2024, 9, 3)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            plain_dir = root / "plain-bundle"
             tail_dir = root / "tail-bundle"
-            version._client = SimpleNamespace(cache_dir=root / "cache-plain")
-            build_server_training_bundle(version, plain_dir, recipe_yaml=PANEL_RECIPE, cache_dir=root / "sc1")
-            plain_bytes = {p.name: p.read_bytes() for p in plain_dir.iterdir() if p.name != "bundle.json"}
-
             version._client = SimpleNamespace(cache_dir=root / "cache-tail")
             metadata = build_server_training_bundle(
                 version,
                 tail_dir,
                 recipe_yaml=PANEL_RECIPE,
-                cache_dir=root / "sc2",
+                cache_dir=root / "sc",
                 prospective_next_session=following,
             )
             self.assertIn("prospective_tail", metadata)
             self.assertEqual(metadata["prospective_tail"]["signal_session"], cutoff.isoformat())
             self.assertEqual(metadata["prospective_tail"]["next_session"], following.isoformat())
-            for name, body in plain_bytes.items():
-                self.assertEqual((tail_dir / name).read_bytes(), body)
+            for path in self.plain_dir.iterdir():
+                if path.name != "bundle.json":
+                    self.assertEqual((tail_dir / path.name).read_bytes(), path.read_bytes())
 
-            def artifact(item: dict[str, Any], **kwargs: Any) -> Path:
-                del kwargs
-                return tail_dir / str(item["key"]).rsplit("/", 1)[-1]
-
-            version.manifest["research_recipe"] = {
-                "training_bundle": {
-                    **metadata,
-                    "bundle_json": {"key": "training/bundle.json", **metadata["bundle_json"]},
-                }
-            }
-            version.recipe_yaml = lambda: PANEL_RECIPE
-            version._client = SimpleNamespace(
-                cache_dir=root / "client-cache",
-                quiet=True,
-                _artifact=artifact,
-                _artifact_cached=lambda _: True,
-            )
-            version._training_bundle_cache = {}
-            version._df_cache = {}
+            _serve_bundle(version, tail_dir, metadata, root / "client-cache")
 
             def forbid_materialize(*_args: Any, **_kwargs: Any) -> Any:
                 raise AssertionError("materialize() must never be called when server prospective_tail exists")
@@ -1698,24 +1687,7 @@ class ProspectiveTailCacheTests(unittest.TestCase):
             self.assertEqual(no_bundle_err.exception.reason, "TRAINING_BUNDLE_REQUIRED")
 
             # Server bundle WITHOUT prospective_tail must also refuse tail materialize when strict.
-            bundle_dir = root / "legacy-bundle"
-            metadata = build_server_training_bundle(
-                version, bundle_dir, recipe_yaml=PANEL_RECIPE, cache_dir=root / "sc"
-            )
-            version.manifest["research_recipe"] = {
-                "training_bundle": {
-                    **metadata,
-                    "bundle_json": {"key": "training/bundle.json", **metadata["bundle_json"]},
-                }
-            }
-            version.recipe_yaml = lambda: PANEL_RECIPE
-            version._client = SimpleNamespace(
-                cache_dir=root / "client-cache",
-                quiet=True,
-                _artifact=lambda item, **_: bundle_dir / str(item["key"]).rsplit("/", 1)[-1],
-                _artifact_cached=lambda _: True,
-            )
-            version._training_bundle_cache = {}
+            _serve_bundle(version, self.plain_dir, self.plain_metadata, root / "client-cache")
             with (
                 patch.object(rd_training, "materialize", side_effect=AssertionError("must not materialize")),
                 self.assertRaises(DatasetError) as missing_tail_err,
@@ -1739,26 +1711,7 @@ class ProspectiveTailCacheTests(unittest.TestCase):
         version, sessions, _ = _build_panel_version()
         cutoff, following = sessions[-1], date(2024, 9, 3)
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            bundle_dir = root / "legacy-bundle"
-            version._client = SimpleNamespace(cache_dir=root / "sc-client")
-            metadata = build_server_training_bundle(
-                version, bundle_dir, recipe_yaml=PANEL_RECIPE, cache_dir=root / "sc"
-            )
-            version.manifest["research_recipe"] = {
-                "training_bundle": {
-                    **metadata,
-                    "bundle_json": {"key": "training/bundle.json", **metadata["bundle_json"]},
-                }
-            }
-            version.recipe_yaml = lambda: PANEL_RECIPE
-            version._client = SimpleNamespace(
-                cache_dir=root / "client-cache",
-                quiet=True,
-                _artifact=lambda item, **_: bundle_dir / str(item["key"]).rsplit("/", 1)[-1],
-                _artifact_cached=lambda _: True,
-            )
-            version._training_bundle_cache = {}
+            _serve_bundle(version, self.plain_dir, self.plain_metadata, Path(temporary) / "client-cache")
 
             def broken_tail(
                 *_args: Any, **_kwargs: Any
