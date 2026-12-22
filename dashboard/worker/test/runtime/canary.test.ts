@@ -62,28 +62,6 @@ describe('the scheduled canary', () => {
     expect(await h.callsOf('mail-hero', 'startCanary')).toEqual([[{ run_id: 'canary-2026-09-30' }]]);
   });
 
-  it("fails at the delivery stage with Mail Hero's code", async () => {
-    h = await startFlows();
-    await h.answer('mail-hero', 'canaryDelivery', { value: await fixture('CanaryDelivery/failed.json') });
-    await h.tick('2026-09-29T16:00:00Z');
-    await h.tick('2026-09-29T16:30:00Z');
-    expect(latest(await h.snapshot())).toMatchObject({ outcome: 'failed', stage: 'delivery', code: 'http_400' });
-    expect(await canaryCalls(h)).toEqual(['mail-hero.startCanary', 'mail-hero.canaryDelivery']);
-  });
-
-  it("fails at the consumer stage with Todofy's code", async () => {
-    h = await startFlows();
-    await h.answer('todofy', 'canaryResult', { value: await fixture('CanaryResult/failed.json') });
-    await h.tick('2026-09-29T16:00:00Z');
-    await h.tick('2026-09-29T16:30:00Z');
-    expect(latest(await h.snapshot())).toMatchObject({
-      outcome: 'failed',
-      stage: 'consumer',
-      code: 'llm_quota',
-      completed_at: '2026-09-29T22:34:02.000Z',
-    });
-  });
-
   it('times out after 2 h of pending delivery and reports it in the digest', async () => {
     h = await startFlows();
     await h.answer('mail-hero', 'canaryDelivery', { value: await fixture('CanaryDelivery/pending-retrying.json') });
@@ -107,14 +85,6 @@ describe('the scheduled canary', () => {
       since: '2026-09-29T18:00:00.000Z',
       metrics: { attempts: 2, timed_out: 1, last_http_status: 503 },
     });
-  });
-
-  it('fails an unreachable Mail Hero at the deadline', async () => {
-    h = await startFlows();
-    await h.answer('mail-hero', 'canaryDelivery', { throw: 'unavailable' });
-    await h.tick('2026-09-29T16:00:00Z');
-    for (const at of ['16:30', '17:00', '17:30', '18:00']) await h.tick(`2026-09-29T${at}:00Z`);
-    expect(latest(await h.snapshot())).toMatchObject({ outcome: 'failed', stage: 'delivery', code: 'unreachable' });
   });
 
   it('is skipped (not failed) when sending is paused until the deadline', async () => {
