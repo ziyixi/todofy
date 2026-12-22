@@ -7,6 +7,8 @@
  */
 
 import { DurableObject } from 'cloudflare:workers';
+import type { StoreHost } from '@ziyixi/backup-kit/store';
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { GuardState, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
 import { CANARY_MANUAL_PER_DAY, type AppErrorCode, type OpsApp, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import type { DeclaredJob } from './job-overview.ts';
@@ -15,8 +17,7 @@ import type { CanaryRecord } from './canary.ts';
 import { buildSha, publicHost } from './config.ts';
 import { TICK_STALE_MS } from './digest.ts';
 import type { CapabilityReport } from './capability-report.ts';
-import { homeBackup, type BackupHost } from './backup.ts';
-import { DRILL_OBJECT, homeDrillDue, RESTORE_RUNNING, restoreUnfinished } from './restore.ts';
+import { DRILL_OBJECT, homeBackup, homeDrillDue, RESTORE_RUNNING } from './restore.ts';
 import { NO_META, NO_STATUS, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
 import {
@@ -297,8 +298,8 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** What the digest reads of the guardrails' switches and incidents (guardrails/conditions.ts). */
   protected readonly guardSwitches: Switches;
 
-  /** The daily backup, its second copy and its check (backup.ts), which the Alarm steps. */
-  protected readonly backup: BackupHost;
+  /** The daily backup, its second copy and its check, and the restore of an empty store (restore.ts): the Alarm's steps. */
+  protected readonly backup: StoreHost;
 
   /** The operation queue the Alarm runs (op-queue.ts), with its ledger. */
   protected readonly queue: OpQueue;
@@ -559,9 +560,18 @@ export abstract class HomeStore extends DurableObject<Env> {
     return homeDrillDue(this.ctx.storage, this.env.BACKUPS, now, buildSha(this.env));
   }
 
-  /** While a restore is unfinished (restore.ts) every call but the backup's own is refused; api.ts answers RESTORE_RUNNING. */
+  /**
+   * While the store is being restored, or it is not known yet whether it has to be (restore.ts), every call but the
+   * backup's own is refused; api.ts answers RESTORE_RUNNING.
+   */
   protected refuseWhileRestoring(): void {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error(RESTORE_RUNNING);
+    if (this.backup.settling()) throw new Error(RESTORE_RUNNING);
+  }
+
+  /** Home's own backup for the backup overview: GetBackupStatus's answer at `now` without the last restore. */
+  protected ownBackup(now: number): BackupStatus {
+    const { restore: _, ...backup } = this.backup.status(now);
+    return backup;
   }
 
   // ---- what the queue runs in HomeState (op-queue.ts) ---------------------------------------------------------

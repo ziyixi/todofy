@@ -62,8 +62,11 @@ async function start(): Promise<{ flows: FlowHarness; home: QueueProbe; bucket: 
   });
   h = flows;
   answerProbes(flows);
+  const home = await flows.queue();
+  // Not a new Home: it looks for no backup to restore (runtime/backup.test.ts has one that does).
+  await home.probeKv('restore_checked', { done: true });
   await flows.tick(T);
-  return { flows, home: await flows.queue(), bucket: await flows.mf.getR2Bucket('BACKUPS', 'home') };
+  return { flows, home, bucket: await flows.mf.getR2Bucket('BACKUPS', 'home') };
 }
 
 async function fake(flows: FlowHarness): Promise<FakeState> {

@@ -2,7 +2,8 @@
  * The restore (src/restore.ts) of HomeState backups (src/backup.ts) on the real schema in node:sqlite and a bucket in
  * memory (test/backup-fixture.ts): its refusals, a round trip row for row into an empty store with the attention sequence
  * moved past the backup's, failed steps repeated without duplicates, a failed restore resumed, a failed verification,
- * HomeState's refusals while a restore runs (a refresh queued behind its start among them), ticks without an R2 or
+ * HomeState's refusals while a restore runs (a refresh queued behind its start among them), a new Home that restores
+ * itself, ticks without an R2 or
  * BackupObjects call (arming a lost Alarm, or one armed later than the second copy's next step), and GetBackupStatus's
  * answer. The workerd suite (test/runtime/backup.test.ts) restores through the real Worker.
  */
@@ -28,14 +29,7 @@ import {
   type BackupState,
 } from '@ziyixi/backup-kit';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
-import {
-  BACKUP_FORMAT,
-  backupJob as job,
-  CONTINUE_MS,
-  drillConditions,
-  homeBackup,
-  SCHEMA_VERSION,
-} from '../src/backup.ts';
+import { BACKUP_FORMAT, backupJob as job, CONTINUE_MS, drillConditions, SCHEMA_VERSION } from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
   ATTENTION_SEQUENCE_GAP,
@@ -44,12 +38,10 @@ import {
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
   RESTORE_RUNNING,
-  backupStatusView,
   drillRecord,
+  homeBackup,
   restoreState,
   restoreStep,
-  restoreUnfinished,
-  startRestore,
   type DrillRecord,
 } from '../src/restore.ts';
 import { JOBS } from '../src/jobs.ts';
@@ -93,8 +85,12 @@ async function backedUp(runs = 50, extra: readonly string[] = []) {
 }
 
 const refused = (code: string) => ({ ok: false, code });
-const starting = (target: SqliteStore, bucket: MemoryBucket | undefined, backup = '') =>
-  startRestore(target.storage, bucket?.bucket, backup, SLOT);
+const hostOf = (target: SqliteStore, bucket: MemoryBucket | undefined) =>
+  homeBackup(target.storage, bucket ? { BACKUPS: bucket.bucket } : {});
+async function starting(target: SqliteStore, bucket: MemoryBucket | undefined, backup = '') {
+  const started = await hostOf(target, bucket).start(backup, SLOT);
+  return started.ok ? { ok: true } : refused(started.code);
+}
 
 /** Steps the restore until it ends; answers the number of steps. */
 async function restoreAll(store: SqliteStore, bucket: MemoryBucket): Promise<number> {
@@ -142,24 +138,29 @@ describe('refusals', () => {
     expect(await starting(target, bucket, 'backups/2020-01-01T000000Z/')).toEqual(refused('backup_not_found'));
     expect(await starting(target, new MemoryBucket())).toEqual(refused('backup_not_found'));
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
-    const variants: [string, unknown][] = [
-      ['2020-01-02T000000Z', { ...manifest, schema_version: SCHEMA_VERSION + 1 }],
-      ['2020-01-03T000000Z', { ...manifest, format: 'personal-mcp-backup-v1' }],
-      ['2020-01-04T000000Z', { ...manifest, tables: [{ ...manifest.tables[0], name: 'unknown_table' }] }],
+    const variants: [string, string, unknown][] = [
+      ['2020-01-02T000000Z', 'backup_unsupported', { ...manifest, schema_version: SCHEMA_VERSION + 1 }],
+      ['2020-01-03T000000Z', 'backup_unreadable', { ...manifest, format: 'personal-mcp-backup-v1' }],
+      [
+        '2020-01-04T000000Z',
+        'backup_unsupported',
+        { ...manifest, tables: [{ ...manifest.tables[0], name: 'unknown_table' }] },
+      ],
       [
         '2020-01-05T000000Z',
+        'backup_unsupported',
         { ...manifest, tables: [{ ...manifest.tables[0], columns: ['rowid', 'unknown_column'] }] },
       ],
       // A part outside its own backup.
-      ['2020-01-06T000000Z', manifest],
-      ['2020-01-07T000000Z', { ...manifest, created_at: 'yesterday' }],
+      ['2020-01-06T000000Z', 'backup_unreadable', manifest],
+      ['2020-01-07T000000Z', 'backup_unreadable', { ...manifest, created_at: 'yesterday' }],
     ];
-    for (const [at, changed] of variants) {
+    for (const [at, code, changed] of variants) {
       await bucket.put(`backups/${at}/${MANIFEST}`, JSON.stringify(changed));
-      expect(await starting(target, bucket, `backups/${at}/`), at).toEqual(refused('backup_unsupported'));
+      expect(await starting(target, bucket, `backups/${at}/`), at).toEqual(refused(code));
     }
     await bucket.put(`backups/2020-01-08T000000Z/${MANIFEST}`, 'not json');
-    expect(await starting(target, bucket, 'backups/2020-01-08T000000Z/')).toEqual(refused('backup_unsupported'));
+    expect(await starting(target, bucket, 'backups/2020-01-08T000000Z/')).toEqual(refused('backup_unreadable'));
     // Another call that writes while the manifest is read wins: the store is no longer empty, and nothing starts.
     const racing = Object.create(bucket) as MemoryBucket;
     racing.get = (key: string) => {
@@ -241,7 +242,7 @@ describe('a restore', () => {
 
     const target = homeStore([AUDIT]);
     expect(await starting(target, bucket)).toEqual({ ok: true });
-    expect(restoreUnfinished(target.storage)).toBe(true);
+    expect(hostOf(target, bucket).settling()).toBe(true);
     expect(restoreState(target.storage)).toMatchObject({
       backup: prefix,
       phase: 'running',
@@ -256,7 +257,7 @@ describe('a restore', () => {
     const state = restoreState(target.storage);
     expect(state).toMatchObject({ phase: 'done', error_code: '', finished_at: SLOT });
     expect(state?.verification?.every((item) => item.ok)).toBe(true);
-    expect(restoreUnfinished(target.storage)).toBe(false);
+    expect(hostOf(target, bucket).settling()).toBe(false);
     // The backup's own state starts over: the restored store backs itself up at once.
     expect(target.kv.has(BACKUP_KEY)).toBe(false);
 
@@ -415,7 +416,7 @@ describe('a restore', () => {
       error_code: 'part_missing',
       finished_at: SLOT,
     });
-    expect(restoreUnfinished(target.storage)).toBe(true);
+    expect(hostOf(target, bucket).settling()).toBe(true);
     expect(await restoreStep(target.storage, bucket.bucket, SLOT)).toBeNull();
     // Another backup is refused; the same one (or none named) resumes where it stopped.
     expect(await starting(target, bucket, 'backups/2020-01-01T000000Z/')).toEqual(refused('restore_running'));
@@ -631,15 +632,75 @@ describe('HomeState reading the production ledger', () => {
   });
 });
 
+/** A store that is not new: a tick wrote to it. */
+function usedStore(): SqliteStore {
+  const store = homeStore();
+  store.database.exec("INSERT INTO item_since (key, since) VALUES ('dashboard:tick_stale', 1)");
+  return store;
+}
+
+/** Fires `of`'s Alarm while it is armed (at most `limit` times) or until `done`, each at its armed time. */
+async function alarms(
+  of: { home: HomeState; alarm: { at: number | null } },
+  done: () => boolean,
+  limit = 40,
+): Promise<void> {
+  for (let run = 0; run < limit && of.alarm.at !== null && !done(); run++) {
+    vi.setSystemTime(Math.max(of.alarm.at, Date.now()));
+    of.alarm.at = null;
+    await of.home.alarm();
+  }
+}
+
+describe('a new HomeState', () => {
+  const ROUND = 30 * 60_000;
+  /** A Home on a new account at SLOT + a day, its requests to other apps failing. */
+  const newHome = (bucket: MemoryBucket, copies: FakeBackupObjects) => {
+    const target = homeStore();
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));
+    vi.useFakeTimers({ now: SLOT + 86_400_000, toFake: ['Date'] });
+    return { target, ...homeOn(target, bucket, copies, { namespace: new Objects(), name: HOME_OBJECT }) };
+  };
+
+  it('writes nothing in its rounds until its copy is back from Dropbox, then restores it by itself', async () => {
+    const { source, bucket: old } = await backedUp(5);
+    const copies = new FakeBackupObjects();
+    for (const [key, { data }] of old.objects) if (key !== LATEST) await copies.preload(key, new Uint8Array(data));
+    const bucket = new MemoryBucket();
+    const fresh = newHome(bucket, copies);
+    // The owner has not connected Dropbox yet when the first rounds come.
+    copies.fault = { refuse: 'NOT_CONFIGURED' };
+    expect(await fresh.home.tick(Date.now())).toEqual({ ran: false });
+    await alarms(fresh, () => true, 1);
+    vi.setSystemTime(Date.now() + ROUND);
+    expect(await fresh.home.tick(Date.now())).toEqual({ ran: false });
+    await expect(fresh.home.view('home', true, null)).rejects.toThrow(RESTORE_RUNNING);
+    expect(job.storeIsEmpty(fresh.target.storage.sql)).toBe(true);
+
+    copies.fault = {};
+    await alarms(fresh, () => restoreState(fresh.target.storage)?.phase === 'done');
+    expect(dump(fresh.target.database).canary_runs).toEqual(dump(source.database).canary_runs);
+    expect(fresh.home.backupStatus().restore?.state).toBe('succeeded');
+    await expect(fresh.home.passkeyStatus()).resolves.toMatchObject({ passkeys: [] });
+  });
+
+  it('starts empty when no copy of it is anywhere', async () => {
+    const bucket = new MemoryBucket();
+    const fresh = newHome(bucket, new FakeBackupObjects());
+    expect(await fresh.home.tick(Date.now())).toEqual({ ran: false });
+    await alarms(fresh, () => !homeBackup(fresh.target.storage, { BACKUPS: bucket.bucket }).settling());
+    expect(await fresh.home.tick(Date.now() + ROUND)).toEqual({ ran: true });
+  });
+});
+
 describe('HomeState ticks', () => {
   it('make no R2 call with the bucket bound, and arm a lost Alarm for the backup', async () => {
-    const target = homeStore();
+    const target = usedStore();
     const bucket = new MemoryBucket();
     const { home, alarm } = homeOn(target, bucket);
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));
     vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
     expect(await home.tick(SLOT)).toEqual({ ran: true });
-    expect(job.storeIsEmpty(target.storage.sql)).toBe(false);
     expect(bucket.calls).toEqual({ put: 0, get: 0, head: 0, list: 0, delete: 0 });
     // No backup state yet: the first job is due at once, on the Alarm.
     expect(alarm.at).toBe(SLOT + CONTINUE_MS);
@@ -651,7 +712,7 @@ describe('HomeState ticks', () => {
   });
 
   it("arm the second copy's next step when the Alarm is armed later, never sooner than it is due, and call nothing for it", async () => {
-    const target = homeStore();
+    const target = usedStore();
     const bucket = new MemoryBucket();
     const copies = new FakeBackupObjects();
     const { home, alarm } = homeOn(target, bucket, copies);
@@ -734,14 +795,6 @@ describe('the monthly restore drill', () => {
     const scratch = homeOn(scratchStore, bucket, undefined, { namespace, name: DRILL_OBJECT });
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));
     vi.useFakeTimers({ now: SLOT + 3_600_000, toFake: ['Date'] });
-    /** Fires `of`'s Alarm while it is armed (at most `limit` times) or until `done`, each at its armed time. */
-    const alarms = async (of: { home: HomeState; alarm: { at: number | null } }, done: () => boolean, limit = 40) => {
-      for (let run = 0; run < limit && of.alarm.at !== null && !done(); run++) {
-        vi.setSystemTime(Math.max(of.alarm.at, Date.now()));
-        of.alarm.at = null;
-        await of.home.alarm();
-      }
-    };
     // Only the scratch answers the drill's calls.
     await expect(main.home.drillStart()).rejects.toThrow('not_drill_scratch');
     await expect(main.home.drillState()).rejects.toThrow('not_drill_scratch');
@@ -781,44 +834,36 @@ describe('the monthly restore drill', () => {
 
 describe('GetBackupStatus', () => {
   /** The status without a second copy's binding (test/runtime/second-copy.test.ts has one). */
-  const statusOf = (storage: SqliteStore['storage'], bucket: R2Bucket | undefined) =>
-    backupStatusView(storage, homeBackup(storage, bucket ? { BACKUPS: bucket } : {}).report(), SLOT);
+  const statusOf = (store: SqliteStore, bucket: MemoryBucket | undefined) => hostOf(store, bucket).status(SLOT);
   const NO_COPY = { state: 'not_configured' };
   /** A time as the wire profile writes it. */
   const wire = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
 
   it('answers the job and the last restore as common.backup.v1 says, and no job without the bucket', async () => {
     const store = homeStore();
-    expect(expectWire(BackupStatusSchema, statusOf(store.storage, undefined))).toEqual({
+    expect(expectWire(BackupStatusSchema, statusOf(store, undefined))).toEqual({
       name: 'backupStatus',
       state: 'unconfigured',
       second_copy: NO_COPY,
     });
     const bucket = new MemoryBucket();
-    expect(statusOf(store.storage, bucket.bucket)).toEqual({
+    expect(statusOf(store, bucket)).toEqual({
       name: 'backupStatus',
       state: 'never',
       second_copy: NO_COPY,
     });
 
     const backed = await backedUp(5);
-    expect(expectWire(BackupStatusSchema, statusOf(backed.source.storage, backed.bucket.bucket))).toEqual({
+    expect(expectWire(BackupStatusSchema, statusOf(backed.source, backed.bucket))).toEqual({
       name: 'backupStatus',
       state: 'succeeded',
       last_backup_time: wire(SLOT + 1000),
       last_backup: PREFIX,
       second_copy: NO_COPY,
     });
-    // The backup overview's entry: the same without the restore.
     const target = homeStore();
     await starting(target, backed.bucket);
-    const report = homeBackup(target.storage, { BACKUPS: backed.bucket.bucket }).report();
-    expect(backupStatusView(target.storage, report, SLOT, { restore: false })).toEqual({
-      name: 'backupStatus',
-      state: 'never',
-      second_copy: NO_COPY,
-    });
-    const running = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
+    const running = expectWire(BackupStatusSchema, statusOf(target, backed.bucket));
     expect(running.restore).toEqual({
       backup: PREFIX,
       state: 'running',
@@ -827,7 +872,7 @@ describe('GetBackupStatus', () => {
       part_count: 8,
     });
     await restoreAll(target, backed.bucket);
-    const done = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
+    const done = expectWire(BackupStatusSchema, statusOf(target, backed.bucket));
     expect(done).toMatchObject({
       state: 'never',
       restore: { state: 'succeeded', loaded_part_count: 8, part_count: 8, end_time: wire(SLOT) },
@@ -851,5 +896,10 @@ describe('GetBackupStatus', () => {
     ]);
     for (const table of done.restore?.tables ?? [])
       expect(table.restored_row_count, table.table).toBe(table.expected_row_count);
+    // The backup overview's entry: the same without the restore.
+    const own = homeOn(target, backed.bucket)
+      .home.backupOverview(SLOT)
+      .apps.find(({ entry }) => entry === 'home');
+    expect(own?.backup).toEqual({ name: 'backupStatus', state: 'never', second_copy: NO_COPY });
   });
 });

@@ -36,19 +36,8 @@ import { buildSha, canaryEnabled } from './config.ts';
 import { CONTINUE_MS } from './backup.ts';
 import { backupOverview } from './backup-overview.ts';
 import { jobOverview } from './job-overview.ts';
-import {
-  backupStatusView,
-  DRILL_OBJECT,
-  drillTick,
-  restoreDue,
-  restoreState,
-  restoreStep,
-  restoreUnfinished,
-  startHomeDrill,
-  startRestore,
-  type RestoreRefusal,
-  type RestoreState,
-} from './restore.ts';
+import type { RestoreRefusal, RestoreState } from '@ziyixi/backup-kit';
+import { DRILL_OBJECT, drillTick, restoreState, restoreStep, startHomeDrill } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { JobOverview } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
@@ -90,7 +79,7 @@ import {
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
 import type { AttentionItem } from './api-types.ts';
-import { OPS_APPS } from './ops-client.ts';
+import { OPS_APPS, opsStatus } from './ops-client.ts';
 import { viewBodyBudget } from './registry.ts';
 import { MINUTE_MS, iso, isoOrNull, utcDay } from './time.ts';
 import { forecastsView, windowValid, windowView, type QuotaLine, type WindowAsk } from './usage-history.ts';
@@ -247,14 +236,17 @@ export class HomeState extends HomeTick {
    * merges, guard, canary, digest, cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one
    * armed later than a run waiting in the queue, a backup, check or second copy due (the first copy after the release
    * that bound it) or a restore drill due (the first after the first backup), never runs the queue, calls R2 or copies
-   * itself, and does nothing while a restore is unfinished.
+   * itself. Until a new store is settled it writes nothing, which would keep a restore out: it only asks every app for
+   * its status, the call that arms the Alarm of an app on a new account, so none of them waits for Home's restore.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.holdingDocs(async () => {
       const armed = await this.ctx.storage.getAlarm();
       if (armed === null || this.nextAlarm() < armed) await this.scheduleAlarm();
-      if (restoreUnfinished(this.ctx.storage)) {
-        console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished' }));
+      if (this.backup.settling()) {
+        const asked = await Promise.all(OPS_APPS.map((app) => opsStatus(this.env, app)));
+        const answered = asked.filter(({ ok }) => ok).length;
+        console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished', answered }));
         return { ran: false };
       }
       const now = scheduledTime;
@@ -772,7 +764,7 @@ export class HomeState extends HomeTick {
    * state at `at` (the request's pinned instant, else now); answers while a restore runs.
    */
   backupStatus(at: number | null = null): BackupStatus {
-    return backupStatusView(this.ctx.storage, this.backup.report(), at ?? Date.now());
+    return this.backup.status(at ?? Date.now());
   }
 
   /**
@@ -782,12 +774,7 @@ export class HomeState extends HomeTick {
    */
   backupOverview(at: number | null = null): BackupOverview {
     this.refuseWhileRestoring();
-    const now = at ?? Date.now();
-    return backupOverview(
-      this.registry,
-      this.statusDocs(),
-      backupStatusView(this.ctx.storage, this.backup.report(), now, { restore: false }),
-    );
+    return backupOverview(this.registry, this.statusDocs(), this.ownBackup(at ?? Date.now()));
   }
 
   /** GetJobOverview (job-overview.ts): every declared job, read as backupOverview reads the backups. */
@@ -800,11 +787,12 @@ export class HomeState extends HomeTick {
 
   /**
    * RestoreBackup: starts (or resumes) the restore of `backup` (empty: the newest) into this store, only while it holds
-   * no row; the Alarm then runs it a step at a time. Serialized: no tick or write runs while it reads the manifest.
+   * no row; the Alarm then runs it a step at a time. An empty store restores the newest by itself, so the owner calls it
+   * for another backup or to go on at once. Serialized: no tick or write runs while it reads the manifest.
    */
   restoreBackup(backup: string): Promise<RestoreBackupOutcome> {
     return this.serialize(async (): Promise<RestoreBackupOutcome> => {
-      const started = await startRestore(this.ctx.storage, this.env.BACKUPS, backup, Date.now());
+      const started = await this.backup.start(backup, Date.now());
       if (!started.ok) return started;
       await this.ctx.storage.setAlarm(Date.now());
       return { ok: true, status: this.backupStatus() };
@@ -815,8 +803,8 @@ export class HomeState extends HomeTick {
    * The monthly restore drill's scratch (restore.ts; docs/backup.md "Restore drill"), in the object named DRILL_OBJECT
    * only: starts (or resumes) a drill of the newest complete backup, restored by Home's own restore into this empty
    * object, and arms its Alarm, which runs the restore's steps and empties the object at the drill's end; null, or the
-   * start's refusal. The main object calls it from its Alarm (drillStep); every other call is refused here while the
-   * drill's state is kept (restoreUnfinished).
+   * start's refusal. The main object calls it from its Alarm (drillStep); every other call is refused here, as in any
+   * store that is not settled.
    */
   drillStart(): Promise<string | null> {
     return this.serialize(async () => {
@@ -878,19 +866,15 @@ export class HomeState extends HomeTick {
   }
 
   /**
-   * One Alarm's work: while a restore is unfinished only its step (the queue waits: nothing it would call may act on a
-   * store being filled); else the retention, then the backup's steps when one is due (its host: a job's step, else the
-   * check's and the second copy's), or else the restore drill's call to its scratch when one is due, or else the queue's
-   * step, or else the drift check's, so no two of them make their calls in one invocation.
+   * One Alarm's work: until a new store is settled only the backup host's step (the search for a copy, a restore's step;
+   * the queue waits: nothing it would call may act on a store being filled); else the retention, then the backup's steps
+   * when one is due (its host: a job's step, else the check's and the second copy's), or else the restore drill's call to
+   * its scratch when one is due, or else the queue's step, or else the drift check's, so no two of them make their calls
+   * in one invocation.
    */
   private async alarmStep(now: number): Promise<void> {
-    if (restoreUnfinished(this.ctx.storage)) {
-      // Only the restore runs; a failed one waits for the owner to repeat RestoreBackup.
-      const next = await restoreStep(this.ctx.storage, this.env.BACKUPS, now);
-      if (next !== null) {
-        await this.ctx.storage.setAlarm(next);
-        return;
-      }
+    if (this.backup.settling()) {
+      if (this.backup.due(now) <= now) await this.backup.step(now);
     } else {
       // The inbox's, the guardrails', the usage history's and the status history's retention run before each step
       // (items/store.ts, guardrails/conditions.ts, usage-history.ts, status-days.ts).
@@ -898,7 +882,7 @@ export class HomeState extends HomeTick {
       pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
       this.usageHistory.prune(now);
       this.statusDays.prune(now);
-      if (this.backup.due() <= now) await this.backup.step(now);
+      if (this.backup.due(now) <= now) await this.backup.step(now);
       else if (this.drillDue(now) <= now) await this.drillStep(now);
       else {
         const step = await this.queue.step(now);
@@ -910,15 +894,16 @@ export class HomeState extends HomeTick {
   }
 
   /**
-   * When the Alarm is next needed, a step from now at the soonest: for the backup's next step, the next drill or restore
-   * step, the next run due or the drift check's next step, the only work it does; Infinity without one. While a restore
-   * is unfinished nothing else is due.
+   * When the Alarm is next needed, a step from now at the soonest: for the backup's or a restore's next step, the next
+   * drill step, the next run due or the drift check's next step, the only work it does; Infinity without one. Until a
+   * new store is settled nothing but the backup host's step is due.
    */
   private nextAlarm(): number {
     const now = Date.now();
-    const due =
-      restoreDue(this.ctx.storage, now) ??
-      Math.min(this.backup.due(), this.drillDue(now), this.queue.nextDue(), this.driftDue(now));
+    const backup = this.backup.due(now);
+    const due = this.backup.settling()
+      ? backup
+      : Math.min(backup, this.drillDue(now), this.queue.nextDue(), this.driftDue(now));
     return Math.max(due, now + CONTINUE_MS);
   }
 
