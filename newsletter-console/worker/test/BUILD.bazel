@@ -5,6 +5,20 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_E
 
 package(default_visibility = ["//newsletter-console:__subpackages__"])
 
+UI_FIXTURES = [
+    "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/editions.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/model-calls.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/model-usage-30d.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/overview.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/run-blocked-selection-timeout.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/run-ready.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/runs.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/source-catalog.json_data",
+]
+
 exports_files(
     glob(
         ["**"],
@@ -20,12 +34,7 @@ js_library(
 
 copied_source_files(
     name = "types_srcs",
-    srcs = [
-        "http.test.ts",
-        "ops-status.test.ts",
-        "upstream.test.ts",
-        "wire-conformance.test.ts",
-    ],
+    srcs = glob(["*.ts"]),
 )
 
 copied_source_files(
@@ -65,114 +74,36 @@ workspace_link(
 )
 
 workspace_link(
-    name = "http_test_edge_auth_link",
+    name = "edge_auth_link",
     src = "//packages/edge-auth:pkg",
     project = "newsletter-console/worker",
 )
 
+# The unit files share almost all of src/ and always rerun together, so they run in one Vitest process.
 proto_vitest_test(
-    name = "http_test",
+    name = "unit_test",
     config = "//newsletter-console/worker:test_config",
     data = [
-        ":http_test_edge_auth_link",
+        ":edge_auth_link",
         ":ui_shell_link",
         "//newsletter-console/worker:node_modules/vitest",
         "//newsletter-console/worker:package_json",
         "//tools/worker-test:lib",
-    ],
+    ] + UI_FIXTURES,
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [":http.test.ts"],
-    deps = [
-        "//newsletter-console/worker/src:env",
-        "//newsletter-console/worker/src:http",
-    ],
-)
-
-proto_vitest_test(
-    name = "ops-status_test",
-    config = "//newsletter-console/worker:test_config",
-    data = [
-        ":ops-status_test_edge_auth_link",
-        ":ui_shell_link",
-        "//newsletter-console/worker:node_modules/vitest",
-        "//newsletter-console/worker:package_json",
-        "//tools/worker-test:lib",
-    ],
-    project = "newsletter-console/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":ops-status.test.ts"],
+    tests = [":" + file for file in glob(["*.test.ts"])],
     deps = [
         "//newsletter-console/worker/src:env",
         "//newsletter-console/worker/src:http",
         "//newsletter-console/worker/src:ops_status",
-        "//proto/ops/v1:ts",
-        "//proto/ts:wire-json",
-    ],
-)
-
-workspace_link(
-    name = "ops-status_test_edge_auth_link",
-    src = "//packages/edge-auth:pkg",
-    project = "newsletter-console/worker",
-)
-
-proto_vitest_test(
-    name = "upstream_test",
-    config = "//newsletter-console/worker:test_config",
-    data = [
-        "//newsletter-console/worker:node_modules/vitest",
-        "//newsletter-console/worker:package_json",
-    ],
-    project = "newsletter-console/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":upstream.test.ts"],
-    deps = [
         "//newsletter-console/worker/src:upstream",
+        "//proto/newsletter/ui/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:http-client",
         "//proto/ts:http-transcoder",
         "//proto/ts:rpc-status",
-    ],
-)
-
-workspace_link(
-    name = "wire-conformance_test_edge_auth_link",
-    src = "//packages/edge-auth:pkg",
-    project = "newsletter-console/worker",
-)
-
-proto_vitest_test(
-    name = "wire-conformance_test",
-    config = "//newsletter-console/worker:test_config",
-    data = [
-        ":wire-conformance_test_edge_auth_link",
-        ":ui_shell_link",
-        "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/editions.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/model-calls.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/model-usage-30d.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/overview.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/run-blocked-selection-timeout.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/run-ready.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/runs.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/source-catalog.json_data",
-        "//newsletter-console/worker:node_modules/vitest",
-        "//newsletter-console/worker:package_json",
-        "//tools/worker-test:lib",
-    ],
-    project = "newsletter-console/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":wire-conformance.test.ts"],
-    deps = [
-        "//newsletter-console/worker/src:env",
-        "//newsletter-console/worker/src:http",
-        "//proto/newsletter/ui/v1:ts",
-        "//proto/ts:http-client",
         "//proto/ts:wire-json",
     ],
 )
@@ -195,20 +126,11 @@ js_library(
     deps = ["//tools/worker-test:lib"],
 )
 
+CPU_TEST = "runtime/cpu.test.ts"
+
 workerd_vitest_test(
     name = "runtime_cpu_test",
-    data = [
-        "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/editions.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/model-calls.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/model-usage-30d.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/overview.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/run-blocked-selection-timeout.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/run-ready.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/runs.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/source-catalog.json_data",
+    data = UI_FIXTURES + [
         "//tools/worker-test:lib",
         "//tools/workerd-cpu:lib",
     ],
@@ -220,7 +142,7 @@ workerd_vitest_test(
         "external",
         "workerd",
     ],
-    tests = [":runtime/cpu.test.ts"],
+    tests = [":" + CPU_TEST],
     deps = [
         "//proto/ts:http-transcoder",
         "//proto/ts:rpc-status",
@@ -228,34 +150,14 @@ workerd_vitest_test(
 )
 
 workerd_vitest_test(
-    name = "runtime_http_test",
-    data = [
-        "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/editions.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/model-calls.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/model-usage-30d.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/overview.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/run-blocked-selection-timeout.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/run-ready.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/runs.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/source-catalog.json_data",
-        "//tools/worker-test:lib",
-    ],
+    name = "runtime_test",
+    data = UI_FIXTURES + ["//tools/worker-test:lib"],
     project = "newsletter-console/worker",
     runner = vitest.vitest_test,
-    tests = [":runtime/http.test.ts"],
-)
-
-workerd_vitest_test(
-    name = "runtime_ops_test",
-    data = [
-        "//tools/worker-test:lib",
-    ],
-    project = "newsletter-console/worker",
-    runner = vitest.vitest_test,
-    tests = [":runtime/ops.test.ts"],
+    tests = [":" + file for file in glob(
+        ["runtime/*.test.ts"],
+        exclude = [CPU_TEST],
+    )],
 )
 
 js_library(
