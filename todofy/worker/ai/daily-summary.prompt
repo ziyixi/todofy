@@ -6,7 +6,7 @@ config:
   timeoutMs: 180000
 input:
   schema:
-    content: string, the cached summaries between separator lines (core/prompts.ts)
+    content: string, the cached summaries between separator lines (core/report-mail.ts)
 output:
   format: text
 ai.caller: todofy
