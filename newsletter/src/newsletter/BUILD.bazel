@@ -246,7 +246,10 @@ py_library(
     name = "deployment_client",
     srcs = ["deployment_client.py"],
     imports = [".."],
-    deps = [":package"],
+    deps = [
+        ":drain",
+        ":package",
+    ],
 )
 
 py_library(

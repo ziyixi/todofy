@@ -19,7 +19,8 @@ spec:
         fleet.ziyixi.science/workload: newsletter
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 120
+      # The preStop hook's wait for running work, then what the process needs to exit.
+      terminationGracePeriodSeconds: 1800
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -75,6 +76,11 @@ spec:
             limits:
               cpu: '3'
               memory: 6Gi
+          # Close admission and let the running step finish; the next process reopens it (newsletter/docs/deployment-drain.md).
+          lifecycle:
+            preStop:
+              exec:
+                command: [newsletter, admin, drain, stop, --timeout, '1680']
           startupProbe:
             httpGet:
               path: /healthz
