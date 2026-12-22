@@ -54,9 +54,8 @@ describe('api client', () => {
       api.agreementsView(),
       api.schedulesView(),
       api.opsInbox(),
-      api.opsItem(GEMINI_ITEM.name),
+      api.opsItem('item-1'),
       api.jobOverview(),
-      api.platformOpsKey(),
       api.appRecord('mail-hero'),
     ];
     await Promise.allSettled(asked);

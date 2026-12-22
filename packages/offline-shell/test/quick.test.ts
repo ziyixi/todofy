@@ -14,6 +14,7 @@ const { keeping, renewLogin, tidy } = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/answers.ts', () => ({
+  ANSWERS: 'app-answers',
   windowOpen: () => document.querySelector('[role="dialog"]') !== null,
   Answers: class {
     onFresh = (): void => undefined;
@@ -52,6 +53,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  renewLogin.mockClear();
   sessionStorage.clear();
   document.body.replaceChildren();
   delete page.atWork;
@@ -124,10 +126,62 @@ describe('a new release', () => {
     expect(answers().leave).toHaveBeenCalledTimes(2);
   });
 
-  it('is not missed for want of a login', () => {
-    startQuick({ base: '/_/' });
-    shell().onLookFailed?.();
-    expect(renewLogin).toHaveBeenCalledExactlyOnceWith('/_/sw.js');
+  describe('that cannot be looked for', () => {
+    const unregister = vi.fn(() => Promise.resolve(true));
+    const names = ['offline-shell-1', 'offline-shell-later', 'app-answers', 'of-the-app'];
+    const asked = vi.fn<(script: string) => Promise<Response>>();
+    let gone: string[];
+
+    beforeEach(() => {
+      gone = [];
+      vi.stubGlobal('fetch', asked);
+      vi.stubGlobal('caches', {
+        keys: () => Promise.resolve(names),
+        delete: (name: string) => Promise.resolve(gone.push(name) > 0),
+      });
+      const workers = { getRegistration: () => Promise.resolve({ unregister }) };
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: workers });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      unregister.mockClear();
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+    });
+
+    it.each([
+      [
+        'a script that is there',
+        () => Promise.resolve(new Response('', { headers: { 'content-type': 'text/javascript' } })),
+      ],
+      [
+        'a service in trouble',
+        () => Promise.resolve(new Response('', { status: 503, headers: { 'content-type': 'text/html' } })),
+      ],
+      ['no network', () => Promise.reject(new TypeError('no network'))],
+    ])('leaves all as it is, but for the login: %s', async (_, answer) => {
+      asked.mockImplementation(answer);
+      startQuick({ base: '/_/' });
+      shell().onLookFailed?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(renewLogin).toHaveBeenCalledExactlyOnceWith('/_/sw.js');
+      expect(unregister).not.toHaveBeenCalled();
+      expect(gone).toEqual([]);
+      expect(answers().leave).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['its page', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }],
+      ['that there is none', { status: 404 }],
+    ])('gives way to a release from before the worker, which answers %s', async (_, init) => {
+      asked.mockImplementation(() => Promise.resolve(new Response('', init)));
+      startQuick();
+      shell().onLookFailed?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(unregister).toHaveBeenCalledOnce();
+      expect(gone).toEqual(names.slice(0, 3));
+      expect(answers().leave).toHaveBeenCalledExactlyOnceWith('https://app.example/?login=1');
+    });
   });
 
   it('waits for the next open once the owner has touched it', () => {

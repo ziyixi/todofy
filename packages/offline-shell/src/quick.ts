@@ -3,7 +3,7 @@
  * answers it was given last (answers.ts) and reads again behind them. The app wraps its transport and calls startQuick
  * once; its plugin has `waits: false`.
  */
-import { Answers, windowOpen, type KeepOptions } from './answers.ts';
+import { ANSWERS, Answers, windowOpen, type KeepOptions } from './answers.ts';
 import { startOffline } from './index.ts';
 
 export type { KeepOptions } from './answers.ts';
@@ -116,6 +116,28 @@ function mayReload(): boolean {
   }
 }
 
+/** Whether the service no longer has this script: it answers with its page, or says that there is none. */
+async function isGone(script: string): Promise<boolean> {
+  const asked = fetch(script, { credentials: 'same-origin', cache: 'no-store', redirect: 'manual' });
+  const answer = await asked.catch(() => undefined);
+  if (answer === undefined) return false;
+  return answer.status === 404 || (answer.ok && (answer.headers.get('content-type') ?? '').startsWith('text/html'));
+}
+
+/**
+ * The look for a new release failed. The login may have run out, which a page without a read of its own would not learn,
+ * and stay on this release for good. Or the service went back to a release from before it had a worker: a browser keeps
+ * the worker then, so the page takes it away, with all that is kept.
+ */
+async function lookFailed(script: string): Promise<void> {
+  await answers.renewLogin(script);
+  if (!(await isGone(script))) return;
+  await (await navigator.serviceWorker.getRegistration())?.unregister();
+  const ours = (await caches.keys()).filter((name) => name.startsWith('offline-shell-') || name === ANSWERS);
+  await Promise.all(ours.map((name) => caches.delete(name)));
+  if (mayReload()) answers.leave(answers.address());
+}
+
 export function startQuick({ queries, redraw, base = '/' }: QuickOptions = {}): void {
   if (redraw !== undefined) {
     answers.whole = true;
@@ -129,8 +151,7 @@ export function startQuick({ queries, redraw, base = '/' }: QuickOptions = {}): 
     onUpdate: () => {
       if (mayReload()) answers.leave(answers.address());
     },
-    // A page without a read of its own would not learn that its login ran out, and stay on this release for good.
-    onLookFailed: () => void answers.renewLogin(`${base}sw.js`),
+    onLookFailed: () => void lookFailed(`${base}sw.js`).catch(() => undefined),
   });
   setTimeout(() => void answers.tidy().catch(() => undefined), TIDY_AFTER_MS);
 }

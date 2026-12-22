@@ -411,8 +411,9 @@ describe('a newer version', () => {
 });
 
 describe('a build that does not wait', () => {
+  const eager = (version: string): Worker => browser.worker(workerScript({ ...build(version, []), waits: false }));
+
   it('takes over once it is whole, and an open page goes on with its own files', async () => {
-    const eager = (version: string): Worker => browser.worker(workerScript({ ...build(version, []), waits: false }));
     publish('1');
     const app = eager('1');
     await app.install();
@@ -431,6 +432,28 @@ describe('a build that does not wait', () => {
     expect(await next.say('offline-shell:left-behind', 'one')).toBe(true);
     expect(await next.ask('/assets/app-1.js')).toBe('app 1');
     expect(await next.open('/', 'one')).toBe(page('2'));
+  });
+
+  it('leaves the page to the network until the browser lets the next one take over, but for its own files', async () => {
+    publish('1');
+    const app = eager('1');
+    await app.install();
+    await app.activate();
+    publish('2');
+    await eager('2').install();
+    expect(await app.open('/', 'one')).toBe(page('2'));
+    site.asked.length = 0;
+    expect(await app.ask('/assets/app-2.js')).toBe('app 2');
+    expect(site.asked).toEqual([]);
+    site.reachable = false;
+    expect(await app.open('/', 'two')).toBe(page('1'));
+  });
+
+  it('knows its own page by the files it names', async () => {
+    const app = eager('2');
+    expect(await app.say('offline-shell:is-page', 'one', ['/icons/icon.svg', '/assets/app-2.js'])).toBe(true);
+    expect(await app.say('offline-shell:is-page', 'one', ['/icons/icon.svg', '/assets/app-1.js'])).toBe(false);
+    expect(await app.say('offline-shell:is-page', 'one')).toBe(false);
   });
 });
 

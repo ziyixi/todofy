@@ -14,8 +14,9 @@ An app uses it in one of two ways:
 
 1. Add `"@ziyixi/offline-shell": "workspace:*"` to the web package.json.
 2. Add `offlineShell({ waits: false })` to the plugins of vite.config.ts: a new version then takes over by itself.
-   `base` may be a path (Links' `/_/`). `network` names the service's own paths that are never the page, `more` a plain
-   script of the app that its worker runs besides (Tasks' notifications).
+   `base` may be a path (Links' `/_/`). `network` names every path besides the page that the app's Worker answers a
+   visit to itself (Todofy's `/task`): the page would else open in its place. `more` is a plain script of the app that
+   its worker runs besides (Tasks' notifications).
 3. Put one of these around the transport of every client of the page:
 
    ```ts
@@ -57,7 +58,11 @@ What the page then does (`src/answers.ts`, `src/quick.ts`):
   window open or nobody is looking. Everything kept is deleted first, since the next login may be another's; a 403 deletes
   it too. So the service answers **401**, not 403, when it is only the login that is missing.
 - **A new release** is looked for at each open. While the owner has not touched the page it loads itself again into it, at
-  most once a minute; else the next open shows it.
+  most once a minute; else the next open shows it. A page that is the new release's already, since the network gave it
+  after a login, is not loaded twice. Chromium lets a new release take over only once the one before has been idle for
+  about half a minute; an open in between gets its page from the network.
+- **A release that is taken back** to one from before the app had a worker answers `/sw.js` with its page or a 404. A
+  browser would keep the worker then, so the page takes it away, with all that is kept.
 - **Both come back to the address the page was opened with** while nobody has touched it, so that a wish that an app takes
   out of its address (Tasks' `?add=1`, a page shared to Watch) is carried out all the same.
 

@@ -10,7 +10,8 @@
  *   device that has some gets all of them with a new version, or not that version.
  * - What the page keeps by itself is answered from the page's own caches, else by the network; nothing is added to them.
  * - A new version waits until the page asks it to take over, unless the build says that it does not wait: then it takes
- *   over once it is whole, and the pages that are open go on with the files of theirs.
+ *   over once it is whole, and the pages that are open go on with the files of theirs. Until the browser lets it, the
+ *   page is the network's.
  * - What NETWORK_ONLY names, anything but a GET and other origins are left alone: never answered here, never kept.
  */
 import type { Build, FetchEvent, MessageEventIn, ToWorker, WorkerScope } from './shapes.ts';
@@ -216,6 +217,11 @@ function onFetch(event: FetchEvent): void {
     event.waitUntil(shownIn(event.resultingClientId));
     return;
   }
+  if (request.mode === 'navigate' && !BUILD.waits && self.registration.waiting !== null) {
+    event.respondWith(fetch(request).catch(() => file(request, PAGE)));
+    event.waitUntil(shownIn(event.resultingClientId));
+    return;
+  }
   if (later.has(path)) {
     event.respondWith(laterFile(event, path));
   } else if (path !== PAGE && (first.has(path) || request.mode !== 'navigate')) {
@@ -229,7 +235,7 @@ function onFetch(event: FetchEvent): void {
 }
 
 function onMessage(event: MessageEventIn): void {
-  const type = (event.data as Partial<ToWorker> | null)?.type;
+  const { type, files } = (event.data ?? {}) as Partial<ToWorker>;
   const from = event.source?.id ?? '';
   const answer = (value: boolean): void => event.ports[0]?.postMessage(value);
   if (type === 'offline-shell:take-over') {
@@ -238,6 +244,7 @@ function onMessage(event: MessageEventIn): void {
   }
   if (type === 'offline-shell:make-way') retired.abort();
   if (type === 'offline-shell:keep-later') event.waitUntil(keepLater().then(answer));
+  if (type === 'offline-shell:is-page') answer(BUILD.marks.every((mark) => files?.includes(mark)));
   if (type === 'offline-shell:left-behind') event.waitUntil(isLeftBehind(from).then(answer));
 }
 

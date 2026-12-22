@@ -26,7 +26,8 @@ release, and then the page's own requests (250–1000 ms).
   browser's cache of this one site, for a week at most and never past the next release, and is deleted as soon as the
   service refuses a read.
 - **A new release arrives by itself.** The page looks for one when it opens and loads it if it was not touched, else at
-  the next open. A login that ran out would hide the release from a page without reads, so the look finds that too.
+  the next open. A login that ran out would hide the release from a page without reads, so the look finds that too. A
+  rollback to a release from before the worker reaches the devices as well: the page then takes the worker away.
 - **The first open is less serial.** A Worker asks Home for the switcher's rows while the page is read, not after.
 
 ## Decided

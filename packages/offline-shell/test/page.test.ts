@@ -5,15 +5,15 @@ import { KEEP_LATER_MS, LOOK_EVERY_MS, TAKE_OVER_MS, loginAddress, startOffline 
 
 class FakeWorker extends EventTarget {
   state: string;
-  readonly said: { type: string; ports: MessagePort[] }[] = [];
+  readonly said: { type: string; files: readonly string[] | undefined; ports: MessagePort[] }[] = [];
 
   constructor(state: string) {
     super();
     this.state = state;
   }
 
-  postMessage(message: { type: string }, ports: MessagePort[]): void {
-    this.said.push({ type: message.type, ports });
+  postMessage({ type, files }: { type: string; files?: readonly string[] }, ports: MessagePort[]): void {
+    this.said.push({ type, files, ports });
   }
 
   become(state: string): void {
@@ -180,6 +180,27 @@ describe('a newer version', () => {
     workers.registration.find();
     expect(onUpdate).toHaveBeenCalledTimes(2);
   });
+
+  it.each([true, false])(
+    'whose page the network gave already is not said to one that looks at once: %s',
+    async (own) => {
+      const script = document.createElement('script');
+      script.setAttribute('src', '/assets/app-2.js');
+      document.head.append(script);
+      const onUpdate = vi.fn();
+      startOffline({ onUpdate, lookNow: true });
+      await settle();
+      const next = workers.registration.find();
+      vi.useRealTimers();
+      expect(next.said.map(({ type, files }) => [type, files])).toEqual([
+        ['offline-shell:is-page', ['/assets/app-2.js']],
+      ]);
+      next.said[0]?.ports[0]?.postMessage(own);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(onUpdate).toHaveBeenCalledTimes(own ? 0 : 1);
+      script.remove();
+    },
+  );
 
   it('is not the first version of all', async () => {
     const onUpdate = vi.fn();
