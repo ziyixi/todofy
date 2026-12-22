@@ -992,6 +992,43 @@ def test_brief_watch_and_deferred_priorities_survive_next_day_history(
     ] == [1, 2]
 
 
+def test_older_briefs_never_push_out_the_topics_deferred_yesterday(repository):
+    days = [f"2026-09-{day:02}" for day in range(1, 13)]
+    for day, issue_date in enumerate(days):
+        # Two briefs a day rank above the two topics that did not make it.
+        tasks = [
+            publication.task(day * 10 + place, priority=place)
+            for place in range(1, 5)
+        ]
+        values = [publication.result(day * 10 + place) for place in (1, 2)]
+        repository.save_plan(issue_date, issue_date, tasks)
+        for task, value in zip(tasks, values, strict=False):
+            repository.save(
+                issue_date, task, "brief", value, issue_date=issue_date
+            )
+        built = newsletter_workflow_publication.assemble(
+            issue_date, issue_date, tasks, values
+        )
+        repository.record_publication(issue_date, issue_date, tasks, built)
+        publication.delivery_receipt(
+            repository, issue_date, built, issue_date=issue_date
+        )
+    assert "另有 2 个入选选题暂未刊出，已保留" in built["draft"]["introduction"]
+    pending = repository.pending_history("2026-09-13")
+    assert [
+        (item["issue_date"], item["priority"], item["disposition"])
+        for item in pending[:4]
+    ] == [
+        ("2026-09-12", 1, "brief"),
+        ("2026-09-12", 2, "brief"),
+        ("2026-09-12", 3, "deferred"),
+        ("2026-09-12", 4, "deferred"),
+    ]
+    # Thirty places hold the last week; older topics leave together.
+    assert len(pending) == 30
+    assert {item["issue_date"] for item in pending} == set(days[-8:])
+
+
 @pytest.mark.parametrize(
     "state",
     [
