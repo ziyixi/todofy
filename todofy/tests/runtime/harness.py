@@ -123,8 +123,8 @@ def _b64url(data: bytes) -> str:
 
 
 def _ensure_assets() -> None:
-    """wrangler needs the assets directory; CI builds web/ first, otherwise use a placeholder
-    with one hashed-style asset (the cache-header scenarios need a file under /assets/)."""
+    """wrangler needs the assets directory: a placeholder with one hashed-style asset (the cache-header cases need a
+    file under /assets/), so that a change of web/ runs none of these tests (its bundle has its own ui_check)."""
     dist = ROOT / "uiassets" / "dist"
     if not (dist / "index.html").exists():
         (dist / "assets").mkdir(parents=True, exist_ok=True)
@@ -511,18 +511,29 @@ def _d1_database(config: str) -> tuple[dict[str, Any], Path]:
     return database, (path.parent / database.get("migrations_dir", "migrations")).resolve()
 
 
+# Wrangler's own table of applied migrations (`wrangler d1 migrations apply`).
+MIGRATIONS_TABLE = (
+    "CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE,"
+    " applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);\n"
+)
+
+
 def _migrated_template(config: str, parent: Path) -> Path:
-    """A persist directory holding exactly what `wrangler d1 migrations apply --local` writes into an
-    empty one for ``config``, made once per pytest process and database (the binding's entry, its
-    migrations directory and every migration file) next to the workers' own directories (``parent``)."""
+    """A persist directory with every migration applied to ``config``'s D1, made once per pytest process and database
+    (the binding's entry, its migrations directory and every migration file) next to the workers' own directories
+    (``parent``). One `d1 execute` of them all: `d1 migrations apply` starts a workerd for each file."""
     database, migrations = _d1_database(config)
-    key = hashlib.sha256(json.dumps(database | {"migrations_dir": str(migrations)}, sort_keys=True).encode())
-    for sql in sorted(migrations.glob("*.sql")):
-        key.update(sql.name.encode() + b"\0" + sql.read_bytes() + b"\0")
+    script = MIGRATIONS_TABLE
+    for file in sorted(migrations.glob("*.sql")):
+        script += f"{file.read_text()}\nINSERT INTO d1_migrations (name) VALUES ({sql_literal(file.name)});\n"
+    key = hashlib.sha256((json.dumps(database, sort_keys=True) + script).encode())
     template = parent / f"d1-template-{key.hexdigest()[:16]}"
     if not template.exists():
         staged = template.with_name(f"{template.name}.{os.getpid()}.{uuid.uuid4().hex}")
-        _wrangler("d1", "migrations", "apply", "DB", "--local", "--persist-to", str(staged), "--config", config)
+        source = staged.with_suffix(".sql")
+        source.write_text(script)
+        flags = ["--local", "--yes", "--persist-to", str(staged), "--config", config]
+        _wrangler("d1", "execute", "DB", *flags, "--file", str(source))
         try:
             staged.rename(template)
         except OSError:
@@ -532,16 +543,9 @@ def _migrated_template(config: str, parent: Path) -> Path:
 
 def _run(worker: Worker) -> Iterator[Worker]:
     _ensure_assets()
-    # Migrating an empty directory gives the same files every time, so copy them from a template migrated
-    # once instead of running wrangler (~1.4 s) per server. A directory that already has state is migrated in
-    # place, as before.
-    if any((ROOT / "migrations").glob("*.sql")):
-        config = worker.d1_config
-        if not (worker.persist_to / "v3").exists():
-            shutil.copytree(_migrated_template(config, worker.persist_to.parent), worker.persist_to, dirs_exist_ok=True)
-        else:
-            state = str(worker.persist_to)
-            _wrangler("d1", "migrations", "apply", "DB", "--local", "--persist-to", state, "--config", config)
+    shutil.copytree(
+        _migrated_template(worker.d1_config, worker.persist_to.parent), worker.persist_to, dirs_exist_ok=True
+    )
     try:
         worker.start()
         yield worker

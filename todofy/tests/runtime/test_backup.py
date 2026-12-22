@@ -219,7 +219,7 @@ def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp
     assert len(manifest["tables"][1]["parts"]) >= 3  # one page (one statement) per invocation
     written = restore_tool("sql", "--in", str(out), "--out", str(out / "restore.sql"))
     assert written.returncode == 0, written.stdout + written.stderr
-    # What `wrangler d1 migrations apply` makes of an empty database, as for every server (harness.py).
+    # An empty database with every migration applied, as for every server (harness.py).
     shutil.copytree(_migrated_template(worker.d1_config, worker.persist_to.parent), target)
     target_flags = ["--local", "--persist-to", str(target), "--config", worker.d1_config]
     loaded = wrangler("d1", "execute", "DB", *target_flags, "--file", str(out / "restore.sql"))

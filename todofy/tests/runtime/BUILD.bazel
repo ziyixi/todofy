@@ -67,7 +67,6 @@ filegroup(
         "//todofy/api:api_schemas",
         "//todofy/gateway:runtime_test_inputs",
         "//todofy/tests/unit:unit_fixtures",
-        "//todofy/web:bundle",
         "//todofy/worker:runtime_test_inputs",
         "//todofy/worker/test:probes",
     ],
