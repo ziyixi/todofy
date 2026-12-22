@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Piece } from '../piece.ts';
-import { pieceOf } from '../test/pieces.ts';
+import { pageOf, pieceOf } from '../test/pieces.ts';
 import { dayAgo, lineOf, type Work } from './words.ts';
 
 const now = Date.parse('2026-12-22T20:00:00Z');
@@ -20,11 +20,17 @@ const work = (change: Partial<Work> = {}): Work => ({
 it('says what a piece is and how it was practised', () => {
   const piece = pieceOf('waltz', { added: now - 3 * day, opened: now - day });
   expect(read(piece, work(), true, now)).toBe('9 小节 · 还没练 · 3 天前放进来');
-  const played = { ...piece, mine: { bars: [], days: { '2026-12-21': 600 } } };
+  // Opened today and only looked at: that is not practising.
+  const played = { ...piece, opened: now, mine: { bars: [], days: { '2026-12-21': 600, '2026-12-22': 0 } } };
   expect(read(played, work(), true, now)).toBe('9 小节 · 练了 10 分钟 · 昨天练过');
   expect(read(played, work({ rising: new Map([['waltz', 0.456]]) }), true, now)).toBe(
     '9 小节 · 练了 10 分钟 · 昨天练过 · 正在传到云端，46%',
   );
+});
+
+it('says which photograph shows no staves', () => {
+  const piece = pieceOf('waltz', { kind: 'pictures', added: now, pages: [[0.2], [], [0.2]].map(pageOf) });
+  expect(read(piece, work(), true, now)).toBe('6 小节 · 第 2 页没认出谱 · 还没练 · 今天放进来');
 });
 
 it('says how far the reading of a new score is, and that it opens then', () => {
@@ -55,5 +61,6 @@ it('says why a score did not come', () => {
 });
 
 it('counts days as the calendar does', () => {
-  expect([0, 1, 5, 70].map((days) => dayAgo(now - days * day, now))).toEqual(['今天', '昨天', '5 天前', '2 个月前']);
+  const days = ['2026-12-22', '2026-12-21', '2026-12-17', '2026-10-13'];
+  expect(days.map((one) => dayAgo(one, now))).toEqual(['今天', '昨天', '5 天前', '2 个月前']);
 });

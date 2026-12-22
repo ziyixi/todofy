@@ -28,6 +28,8 @@ export interface Score {
   readonly bars: readonly Bar[];
   /** What the print calls each bar, less one: `Piece.first` is added to it. */
   readonly counted: readonly number[];
+  /** The first bar of each piece or movement in the file: where the numbers of the print begin again. */
+  readonly begins: readonly number[];
   /** Whether staves were found; without any the pages are shown in halves. */
   readonly read: boolean;
 }
@@ -106,6 +108,15 @@ function withEndings(systems: readonly ScoreSystem[], bars: readonly Bar[]): Bar
   return all;
 }
 
+/** Whether the first bar of a system is shorter than the others in it, the clefs before it left out. */
+function isShort(system: ScoreSystem | undefined, bars: readonly Bar[]): boolean {
+  if (system === undefined) return true;
+  const { first, count, place } = system;
+  const [own, ...others] = bars.slice(first, first + count).map(({ from, to }) => to - Math.max(from, place.head));
+  const middle = others.sort((a, b) => a - b)[others.length >> 1];
+  return middle === undefined || (own ?? 0) < 0.9 * middle;
+}
+
 export function scoreOf(pages: readonly SheetPage[]): Score {
   const read = pages.some(({ systems }) => systems.length > 0);
   const systems: ScoreSystem[] = [];
@@ -129,12 +140,24 @@ export function scoreOf(pages: readonly SheetPage[]): Score {
   const seen = systems.map(() => [] as readonly number[]);
   if (read) pages.flatMap((page) => page.numbers).forEach((numbers, index) => (seen[index] = numbers));
   const firsts = systems.map(({ first }) => first);
-  return { pages, systems, bars: withEndings(systems, bars), read, counted: counted(seen, firsts, bars.length) };
+  const numbers = counted(seen, firsts, bars.length, (index) => isShort(systems[index], bars));
+  const begins = numbers.flatMap((number, bar) => (number < (numbers[bar - 1] ?? Infinity) ? [bar] : []));
+  return { pages, systems, bars: withEndings(systems, bars), read, counted: numbers, begins };
 }
 
-/** The number of a bar as the owner reads it: the print's own, moved so that the piece begins with `first`. */
-export const numberOf = ({ counted }: Score, { first }: { readonly first: number }, bar: number): number =>
-  (counted[bar] ?? bar) + first;
+/**
+ * The number of a bar as the owner reads it: the print's own, moved so that the piece begins with `first`. A second
+ * piece or movement in the file keeps the print's: only the print tells that it begins there. None begins below 0: an
+ * upbeat that the owner had called 0 may be one that a newer reading finds by itself.
+ */
+export const numberOf = ({ counted, begins }: Score, { first }: { readonly first: number }, bar: number): number =>
+  (counted[bar] ?? bar) + (bar < (begins[1] ?? Infinity) ? Math.max(first, -(counted[0] ?? 0)) : 1);
+
+/** The first and the last bar of the piece or movement that a bar belongs to. */
+export function movementOf({ begins, bars }: Score, bar: number): readonly [from: number, to: number] {
+  const next = begins.find((at) => at > bar) ?? bars.length;
+  return [begins.findLast((at) => at <= bar) ?? 0, next - 1];
+}
 
 /** Which ending a bar stands under, 0 for none. */
 const endingOf = (bar: Bar | undefined): number => bar?.ending ?? 0;

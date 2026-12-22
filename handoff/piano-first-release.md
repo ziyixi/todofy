@@ -4,12 +4,16 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-22
 Area: piano, storage, dashboard
-Check: owner: none; an agent adds a real score and opens it on two devices
+Check: owner: none; an agent looks at Home's backup items for piano after four days
+
+## Done
+
+- 2026-12-22, on the live page: a made-up score was added, read, written on and practised, and came back whole to a
+  browser whose own copy had been deleted.
 
 ## Remaining
 
-1. Add a real score on the live page, open it on a second device, and start it once without a network. The bucket, the
-   login and the namespace are recorded.
+1. A start of the live page without a network (the service worker is tested, but was not tried there).
 
 ## After release
 

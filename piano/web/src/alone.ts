@@ -23,6 +23,8 @@ function elsewhere(root: HTMLElement): void {
       kitButton('在这里用', here, { kind: 'primary' }),
     ),
   );
+  // Once the other window is closed this one goes on by itself.
+  void navigator.locks.request(NAME, {}, () => location.reload()).catch(() => undefined);
 }
 
 /** Runs `start` in the only window, and what it answers when another window takes over; tells the owner in any other. */
