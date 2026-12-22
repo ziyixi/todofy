@@ -22,13 +22,13 @@
     },
     "codex-gateway": {
       "images": {
-        "codex-gateway": "sha256:8c9400911b6332091d51dc7be9a82e83055565bcb8cc1ba575a8b428fc2140e0"
+        "codex-gateway": "sha256:acd3ec77b9313390be69828c5f37aa460d98e8914f06ea83a56c9ba9406fe109"
       },
       "kind": "vps",
-      "release": "releases/0c7a88d1-f7ff-42de-b6b7-037da0634f42",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51139629829",
-      "source": "15cd2097384d924471e748006aae467c974c7ce3",
-      "verified_at": "2026-12-22T18:53:04Z"
+      "release": "releases/b871c2d3-13ae-434f-8347-0bbefde9bb82",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51164721826",
+      "source": "2632245e7417b271aea26956966a12b75abbac3e",
+      "verified_at": "2026-12-22T20:48:16Z"
     },
     "dashboard": {
       "kind": "worker",
