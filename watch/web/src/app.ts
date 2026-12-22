@@ -27,11 +27,14 @@ export interface Host {
   readonly now: () => number;
   /** Asks before an action that cannot be taken back (the kit's confirmation dialog). */
   readonly confirm: (question: ConfirmOptions) => Promise<boolean>;
+  /** Resolves after `ms`. */
+  readonly wait: (ms: number) => Promise<void>;
 }
 
 const browserHost: Host = {
   now: () => Date.now(),
   confirm: confirmDialog,
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
 export interface ViewContext {

@@ -77,6 +77,8 @@ attempts = 1
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.backup]
 [plugins.jobs]
+[plugins.login]
+[plugins.status]
 [plugins.tracing]
 
 # What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same rows. Apart from Home's half hours and the

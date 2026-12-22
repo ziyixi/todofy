@@ -6,6 +6,7 @@ worker_sources(
     plugins = [
         "//packages/backup-copy",
         "//packages/backup-kit",
+        "//packages/edge-auth",
         "//packages/ops-kit",
         "//packages/tracing",
         "//packages/worker-jobs",
