@@ -302,10 +302,26 @@ export function notesOut(piece: Piece, pending: Pending, device: string): NotesC
   return [first, ...more.map(later)];
 }
 
-export const withoutCount = ({ practiceCount: _count, ...change }: NotesChange): NotesChange => ({
-  ...change,
-  sent: { ...change.sent, days: [] },
-});
+/**
+ * The same with each kind of thing in a request of its own, for a piece that is full: what is one too many then keeps
+ * nothing else from going. What was taken away goes first and makes room.
+ */
+export function apart({ sent, ...change }: NotesChange): NotesChange[] {
+  const none = { passages: [], removedPassageIds: [], strokes: [], removedStrokeIds: [] };
+  const nothing = { passages: [], passagesGone: [], strokes: [], strokesGone: [], days: [] };
+  const { passagesGone, strokesGone } = sent;
+  const { passages, strokes, practiceCount, removedPassageIds, removedStrokeIds } = change;
+  const all: NotesChange[] = [
+    { ...none, removedPassageIds, removedStrokeIds, sent: { ...nothing, passagesGone, strokesGone } },
+    { ...none, passages, sent: { ...nothing, passages: sent.passages } },
+    { ...none, strokes, sent: { ...nothing, strokes: sent.strokes } },
+    { ...none, ...(practiceCount && { practiceCount }), sent: { ...nothing, days: sent.days } },
+  ];
+  return all.filter(carries);
+}
+
+/** Whether a request has anything in it. */
+export const carries = ({ sent }: NotesChange): boolean => Object.values(sent).some((names) => names.length > 0);
 
 /** For tests and an empty answer. */
 export const noNotes = (id: string): Notes => create(NotesSchema, { name: notesOf(id) });

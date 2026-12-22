@@ -12,6 +12,8 @@ import type { Store } from '../store.ts';
 import { fetchFiles, sendFiles } from './files.ts';
 import { FIELDS, nothingPending, type Pending } from './pending.ts';
 import {
+  apart,
+  carries,
   heardIn,
   idOf,
   maskOf,
@@ -22,7 +24,6 @@ import {
   notesOut,
   pieceIn,
   pieceOut,
-  withoutCount,
   type NotesChange,
 } from './wire.ts';
 
@@ -46,6 +47,9 @@ export interface SyncTools {
 
 /** Another piece goes first, or this one is not wanted any more. */
 class Later extends Error {}
+
+/** What the server answers when a piece holds as many lines, passages or devices as it can. */
+const FULL: ReadonlySet<string> = new Set(['NOTES_FULL', 'COUNTS_FULL']);
 
 /** How often reading one page may be broken off by the app's end before the piece is left alone. */
 const ATTEMPTS = 3;
@@ -186,8 +190,17 @@ export class Sync {
 
   /** Sends what is waiting of one piece. What the server will never take does not keep the others from going. */
   private async sendOne(id: string): Promise<void> {
+    await this.unlessRefused(() => this.send(id));
+    // Whatever was refused of it: a piece that was thrown away goes into the bin there too.
+    if (this.store.pending(id).bin === 'in')
+      await this.unlessRefused(() =>
+        this.part(id, { bin: 'in' }, () => this.tools.api.deletePiece({ name: nameOf(id) })),
+      );
+  }
+
+  private async unlessRefused(how: () => Promise<void>): Promise<void> {
     try {
-      await this.send(id);
+      await how();
     } catch (error) {
       if (passing(error)) throw error;
       // It is not there: what the shelf says next settles whether it was deleted or lost.
@@ -208,7 +221,6 @@ export class Sync {
         api.updatePiece({ piece: pieceOut(piece), updateMask: message(FieldMaskSchema, { paths: maskOf(fields) }) }),
       );
     await this.sendNotes(id);
-    if (store.pending(id).bin === 'in') await this.part(id, { bin: 'in' }, () => api.deletePiece({ name: nameOf(id) }));
   }
 
   /** Sends a part of what is waiting, and crosses it off as it was when it went. */
@@ -246,24 +258,26 @@ export class Sync {
     const piece = this.store.piece(id);
     if (piece === undefined) return;
     for (const change of notesOut(piece, this.store.pending(id), this.store.device)) {
-      try {
-        await this.sendChange(piece, change);
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.reason !== 'COUNTS_FULL') throw error;
-        // One device too many for this piece: its minutes stay here, everything else goes.
-        this.trouble = errorMessage(error);
-        await this.sendChange(piece, withoutCount(change));
-      }
+      if (!carries(change) || (await this.sendChange(piece, change))) continue;
+      const parts = apart(change);
+      if (parts.length > 1) for (const part of parts) await this.sendChange(piece, part);
     }
   }
 
-  private async sendChange(piece: Piece, { sent, ...change }: NotesChange): Promise<void> {
-    if (Object.values(sent).every((names) => names.length === 0)) return;
+  /** Whether the piece had room for it. What it has none for stays here, and is said. */
+  private async sendChange(piece: Piece, { sent, ...change }: NotesChange): Promise<boolean> {
     const { id } = piece;
-    const { previousRevision, revision } = await this.tools.api.changeNotes({ name: notesOf(id), ...change });
-    this.store.settle({ ...nothingPending(id), ...sent }, piece);
-    // Nobody else wrote in between, so this copy is the newest.
-    this.store.take(id, (now) => (now.revision === previousRevision ? { ...now, revision } : now));
+    try {
+      const { previousRevision, revision } = await this.tools.api.changeNotes({ name: notesOf(id), ...change });
+      this.store.settle({ ...nothingPending(id), ...sent }, piece);
+      // Nobody else wrote in between, so this copy is the newest.
+      this.store.take(id, (now) => (now.revision === previousRevision ? { ...now, revision } : now));
+      return true;
+    } catch (error) {
+      if (!(error instanceof ApiError) || !FULL.has(error.reason)) throw error;
+      this.trouble = errorMessage(error);
+      return false;
+    }
   }
 
   // ---- And back ---------------------------------------------------------------------------------------------------
