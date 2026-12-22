@@ -1,6 +1,6 @@
 Branch: claude/project-thread-43ybt7
 Status: merged
-Updated: 2026-12-21
+Updated: 2026-12-22
 Archived: 2026-12-21
 
 # Release check isolation pin
@@ -12,12 +12,13 @@ Archived: 2026-12-21
   they did so only while the source was still the deferred release's own parent, so one unrelated commit on `main` left
   it waiting for the next private change. A run after CI still does not retry it, and nothing extra runs without a
   deferral.
-- The pin advances the private component: one private application's failed or unread release check no longer holds the
-  other applications back. Details are in the private repository.
+- The private half (one private application's failed or unread release check no longer holds the other applications
+  back) reached `main` with an earlier pin, so this branch no longer moves the pin. Details are in the private
+  repository.
 
 ## Merge order
 
-The private change first, at the head this branch's CI checked; then this pin at the commit it merged as.
+None left: the private change is merged and pinned on `main`, and this branch changes public files only.
 
 ## Evidence
 
