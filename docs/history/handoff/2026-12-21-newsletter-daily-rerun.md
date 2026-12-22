@@ -29,5 +29,9 @@ holds no model call for the run, so no context had opened.
 
 ## Checks
 
-Unit tests of the Router, the Newsletter and the deployment controller. After release the live check is in
-[the Newsletter follow-up](../../../handoff/newsletter-live-checks.md).
+Unit tests of the Router, the Newsletter and the deployment controller.
+
+Live, on 2026-12-21 PT: the Router and the VPS services ran the merge commit from 16:59. The 17:00 invocation started
+the date's second run, which ended `ready` after 23 minutes with 25 completed model calls. The console shows it as the
+date's scheduled run. The edition was accepted by the provider once, at 17:23, and reached `newsletter_today`. The
+18:00 invocation started no run and sent nothing. The failed-job and overdue-delivery signals cleared.

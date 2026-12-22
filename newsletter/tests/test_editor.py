@@ -1080,7 +1080,7 @@ def test_schema_enums_exactly_match_shared_contract_values(enum_fields):
         "technology",
         "health",
     )
-    assert contracts.CHART_KINDS == ("bar", "line")
+    assert contracts.CHART_KINDS == ("bar", "line", "share", "steps")
     assert contracts.SOURCE_ACCESS_SCOPES == (
         "metadata",
         "abstract",
@@ -1108,6 +1108,8 @@ def test_every_schema_enum_combination_is_accepted_by_contracts(
 ):
     schema_draft.sections[0].kind = section_kind
     schema_draft.chart.kind = chart_kind
+    if chart_kind == "steps":
+        schema_draft.chart.points[0].ClearField("decimal_value")
     schema_packet.content.sources[0].access_scope = access_scope
     assert section_kind in enum_fields["section_kind"]["enum"]
     assert chart_kind in enum_fields["chart_kind"]["enum"]
@@ -1129,6 +1131,20 @@ def test_real_run_section_aliases_are_rejected_by_schema_and_contracts(
     with pytest.raises(
         contracts.ContractError, match="Unsupported section kind"
     ):
+        contracts.validate_draft(schema_draft, [schema_packet])
+
+
+def test_steps_rows_are_cited_text_without_a_number(
+    schema_packet, schema_draft
+):
+    schema_draft.chart.kind = "steps"
+    point = schema_draft.chart.points[0]
+    with pytest.raises(contracts.ContractError, match="only a citation"):
+        contracts.validate_draft(schema_draft, [schema_packet])
+    point.ClearField("decimal_value")
+    contracts.validate_draft(schema_draft, [schema_packet])
+    point.ClearField("citations")
+    with pytest.raises(contracts.ContractError, match="only a citation"):
         contracts.validate_draft(schema_draft, [schema_packet])
 
 
