@@ -14,8 +14,8 @@ Archived: 2026-12-22
 - Model Router answers a repeated ID before any budget check, refuses it for another caller, model or entry count
   (`BATCH_EXISTS`), stops the second of two submissions that ran at the same time, and keeps the batch of a caller that
   left if the caller had named it. Without an ID nothing changes, so the present callers go on as they are.
-- One gap stays, written in [the design](../../../model-router/docs/design.md): the platform cutting the Router off
-  between the provider's answer and the row in D1.
+- Two gaps stay, written in [the design](../../../model-router/docs/design.md): the provider's own answer getting lost on
+  its way to the Router, and the platform cutting the Router off before the row is in D1.
 
 ## Not in this change
 
