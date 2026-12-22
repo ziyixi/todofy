@@ -24,14 +24,21 @@ import { BindingMocks, type BindingMock } from './binding-mock.ts';
 import { HttpFake, type FakeHost, type MockService, type RawReply, type RawRequest } from './http-fake.ts';
 import { Mocks, type MockMethod } from './mock.ts';
 import { ProcessService, type Finished, type ProcessLaunch, type StartOptions } from './process.ts';
-import { bindingKinds, readWranglerOptions, WorkerService, type Target, type WorkerLaunch } from './worker.ts';
+import {
+  bindingKinds,
+  readWranglerOptions,
+  WorkerService,
+  type ServiceBinding,
+  type Target,
+  type WorkerLaunch,
+} from './worker.ts';
 
 export * from './actions.ts';
 export { atLeast, atMost, between, expectCall, onCall, type Call, type MockMethod, type Times } from './mock.ts';
 export type { BindingCall, BindingMock } from './binding-mock.ts';
 export type { MockService, RawReply, RawRequest } from './http-fake.ts';
 export { succeeded, type Finished, type StartOptions } from './process.ts';
-export type { Target } from './worker.ts';
+export type { ServiceBinding, Target } from './worker.ts';
 export { expect } from 'vitest';
 
 /** Repeats an assertion until it holds. `expect.poll` fails here: the tests of a file run side by side. */
@@ -57,8 +64,11 @@ type Launch = {
 
 /** The service under test, running. The same for a Worker and a VPS program, but for the last two groups. */
 export interface RunningService {
-  /** A request to it, any status. `listener` picks another port than a program's main one. */
-  fetch(path: string, init?: RequestInit & { readonly listener?: string }): Promise<Response>;
+  /**
+   * A request to it, any status. `listener` picks another port than a program's main one; `binding` sends it over another
+   * Worker's service binding.
+   */
+  fetch(path: string, init?: RequestInit & Way): Promise<Response>;
   /** A typed client of one of its proto services: over HTTP, or as another Worker calls its `entrypoint`. */
   client<D extends DescService>(service: D, options?: ClientOptions): HttpClient<ShapeOf<D>>;
   /** What it logged. */
@@ -84,10 +94,15 @@ export interface RunningService {
   sql(binding: string, query: string, ...params: unknown[]): Promise<Record<string, unknown>[]>;
 }
 
-export interface ClientOptions {
-  readonly headers?: HeaderMap;
+/** Which door a request comes in by, when it is not the public address. */
+export interface Way {
   readonly listener?: string;
-  /** A Worker's named entrypoint, called through a service binding. */
+  readonly binding?: ServiceBinding;
+}
+
+export interface ClientOptions extends Way {
+  readonly headers?: HeaderMap;
+  /** A Worker's named entrypoint whose methods are the service's own, called through a service binding. */
   readonly entrypoint?: string;
   /** Ends each call after this long, as an impatient caller does. */
   readonly signal?: AbortSignal;
@@ -136,11 +151,13 @@ function running(program: Program): RunningService {
     if (!right) throw new Error(`only a ${kind === 'process' ? 'VPS program' : 'Worker'} has this`);
     return program as K extends 'process' ? ProcessService : WorkerService;
   };
-  const fetchService: RunningService['fetch'] = (path, { listener, ...init } = {}) =>
-    fetch(program instanceof ProcessService ? program.url(path, listener) : program.url(path), {
-      redirect: 'manual',
-      ...init,
-    });
+  const fetchService: RunningService['fetch'] = (path, { listener, binding, ...init } = {}) =>
+    binding === undefined
+      ? fetch(program instanceof ProcessService ? program.url(path, listener) : program.url(path), {
+          redirect: 'manual',
+          ...init,
+        })
+      : only('worker').fetchBound(binding, path, init);
   return {
     fetch: fetchService,
     client: (service, options = {}) =>
@@ -180,7 +197,7 @@ function httpClient<D extends DescService>(
   fetchService: RunningService['fetch'],
   origin: string,
   service: D,
-  { headers, listener, signal }: ClientOptions,
+  { headers, listener, binding, signal }: ClientOptions,
 ): HttpClient<ShapeOf<D>> {
   return createHttpClient(
     service as never,
@@ -196,6 +213,7 @@ function httpClient<D extends DescService>(
         },
         ...(call.body === undefined ? {} : { body: call.body }),
         ...(listener === undefined ? {} : { listener }),
+        ...(binding === undefined ? {} : { binding }),
         ...(signal === undefined ? {} : { signal }),
       }) as never,
   ) as unknown as HttpClient<ShapeOf<D>>;

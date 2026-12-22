@@ -42,8 +42,15 @@ interface WranglerOptions {
 /** Something of the Worker another Worker can call: a named entrypoint, or one object of a Durable Object binding. */
 export type Target = { readonly entrypoint: string } | { readonly binding: string; readonly object: string };
 
+/** How another Worker is bound to one of the service's entrypoints, as its wrangler.toml says. */
+export interface ServiceBinding {
+  readonly entrypoint: string;
+  readonly props?: Readonly<Record<string, unknown>>;
+}
+
 const SHIM = new URL('../shim/', import.meta.url);
 const DRIVER = 'service-test-driver';
+const OUTBOUND = 'service-test-outbound';
 const TYPES: Readonly<Record<string, 'ESModule' | 'CompiledWasm' | 'Data' | 'Text'>> = {
   '.js': 'ESModule',
   '.mjs': 'ESModule',
@@ -210,6 +217,15 @@ export class WorkerService {
     return answer.ok;
   }
 
+  /** A request over another Worker's service binding. */
+  async fetchBound({ entrypoint, props = {} }: ServiceBinding, path: string, init: RequestInit): Promise<Response> {
+    const driver = await this.#running().getWorker(DRIVER);
+    const headers = new Headers(init.headers);
+    headers.set('service-test-entrypoint', entrypoint);
+    headers.set('service-test-props', JSON.stringify(props));
+    return (await driver.fetch(`http://service${path}`, { ...init, headers: [...headers] } as never)) as never;
+  }
+
   /** Runs the cron trigger, as Cloudflare does at `at` (now by default). */
   async cron(expression = '* * * * *', at = new Date(Date.now() + this.#clockOffsetMs)): Promise<string> {
     const worker = await this.#running().getWorker(this.#parts.launch.name);
@@ -244,7 +260,7 @@ export class WorkerService {
   }
 
   async #workers(): Promise<V4WorkerOptions[]> {
-    const { launch, mocks, origins, standIns } = this.#parts;
+    const { launch, mocks, origins, standIns, hosts } = this.#parts;
     const { assets, bindings, durableObjects, serviceBindings, ...options } = readWranglerOptions(launch);
     const modules = await modulesOf(launch.bundle);
     const entrypoints = exportsOf(await readFile(join(launch.bundle, 'index.js'), 'utf8')).filter(
@@ -287,7 +303,7 @@ export class WorkerService {
       },
       ...(web === undefined ? {} : { assets: { ...assets, directory: web } }),
       // Nothing leaves the machine: an outbound call is a dependency to declare.
-      outboundService: (request: Request) => this.#outbound(request) as never,
+      outboundService: OUTBOUND,
     } as unknown as V4WorkerOptions;
     const driver = {
       name: DRIVER,
@@ -304,6 +320,13 @@ export class WorkerService {
         Object.entries(durableObjects).map(([name, object]) => [name, { ...object, scriptName: launch.name }]),
       ),
     } as unknown as V4WorkerOptions;
+    const outbound = {
+      name: OUTBOUND,
+      modules: true,
+      script: await readFile(new URL('outbound.js', SHIM), 'utf8'),
+      compatibilityDate: options.compatibilityDate,
+      bindings: { FAKES: Object.fromEntries([...Object.values(origins).map((origin) => [origin, origin]), ...hosts]) },
+    } as unknown as V4WorkerOptions;
     const others = [...standIns].map(
       ([name, script]) =>
         ({
@@ -313,21 +336,6 @@ export class WorkerService {
           compatibilityDate: options.compatibilityDate,
         }) as unknown as V4WorkerOptions,
     );
-    return [service, driver, ...others];
-  }
-
-  /** The declared HTTP dependencies are on the loopback, and so are the mocked hosts; anything else is refused. */
-  async #outbound(request: Request): Promise<Response> {
-    const { origin, pathname, search } = new URL(request.url);
-    const host = Object.values(this.#parts.origins).includes(origin) ? origin : this.#parts.hosts.get(origin);
-    if (host !== undefined) {
-      // Miniflare's Request is not Node's own, which is the only one this fetch takes.
-      const { method, headers, signal } = request;
-      const body = ['GET', 'HEAD'].includes(method) ? null : await request.arrayBuffer();
-      const url = `${host}${pathname}${search}`;
-      return fetch(url, { method, headers: [...headers], body, redirect: 'manual', signal });
-    }
-    this.#logs.push(`service test: an undeclared request to ${origin} was refused`);
-    return new Response('undeclared dependency', { status: 599 });
+    return [service, driver, outbound, ...others];
   }
 }

@@ -119,6 +119,10 @@ that was not met, fails the test.
 and `maxFileBytes` fills a program's disk. `timeScale` shortens the service's own limits, so a test of a 5 s limit takes
 0.1 s; it changes no answer.
 
+`service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
+comes in over another Worker's service binding, with the `props` that binding carries, and
+`service.call({ entrypoint: 'Ops' }, 'status')` calls one method of an entrypoint.
+
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.
 

@@ -42,20 +42,21 @@ def _kits(app):
 def _links(app):
     return [_worker(app) + kit_link(kit) for kit in _kits(app)]
 
-def _export_sources(app):
+def _export_sources(app, deps = []):
     native.exports_files(
         native.glob(["**"], exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES),
         visibility = ["//" + app + ":__subpackages__"],
     )
-    source_audit_files(exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES, patterns = ["**"])
+    source_audit_files(deps = deps, exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES, patterns = ["**"])
 
-def worker_app(checks = [], web = None, operations_test = None):
+def worker_app(checks = [], web = None, operations_test = None, release = []):
     """`<app>/`: the bundle, the release archive and target, the app's checks and its configuration.
 
     Args:
       checks: the checks of the app's other parts (its web UI, its tools).
       web: the web UI's bundle.
       operations_test: the test app.toml names as `operations_test`, read by the catalog's own check.
+      release: what else the release job runs from this app's directory.
     """
     app = _app()
     public = ["//visibility:public"]
@@ -93,7 +94,7 @@ def worker_app(checks = [], web = None, operations_test = None):
             ":declaration",
             "//.github/actions:release-" + app + "/action.yml",
             "//" + app + "/deploy:source_deploy_vars_mjs",
-        ],
+        ] + release,
         tags = ["artifact://" + app + ":" + app, "recipe-user:worker", "release:worker:" + app],
         visibility = public,
     )
@@ -148,7 +149,10 @@ def worker_sources(protos = [], plugins = [], deps = [], web_limits = False):
         copied_source_files(name = "web_limits_types_srcs", srcs = ["limits.ts"])
         js_library(name = "limits_web", srcs = ["limits.ts"], deps = [_worker(app) + ":web_limits_types"])
     use_plugins(plugins)
-    _export_sources(app)
+
+    # A plugin of the app's own, such as a declared AI feature, is a package only this line names.
+    own = {plugin.split(":")[0]: None for plugin in plugins if plugin.startswith("//" + app + "/")}
+    _export_sources(app, deps = [package + ":source_audit_files" for package in own])
 
 def worker_tests(vitest, data = {}, npm = []):
     """`<app>/worker/test/`: the unit tests (`*.test.ts`), the tests in workerd (`runtime/*.test.ts`) and what they share

@@ -174,6 +174,16 @@ function wrapEnv(env) {
 
 // ---- exports ---------------------------------------------------------------------------------------------------------
 
+/** A request from a caller whose binding carries `props`; the test names them in a header. */
+function fetchAs(request) {
+  const headers = new Headers(request.headers);
+  const props = headers.get('service-test-props');
+  if (props !== null) Object.defineProperty(this.ctx, 'props', { value: JSON.parse(props) });
+  for (const name of ['service-test-entrypoint', 'service-test-props']) headers.delete(name);
+  const inherited = Object.getPrototypeOf(Object.getPrototypeOf(this)).fetch;
+  return inherited.call(this, new Request(request, { headers }));
+}
+
 /** One export of the bundle: a Durable Object, an entrypoint class, or the default object of handlers. */
 export function wrap(service) {
   if (typeof service !== 'function') {
@@ -196,12 +206,15 @@ export function wrap(service) {
         return this.ctx.storage.getAlarm();
       }
     };
-  if (service.prototype instanceof WorkerEntrypoint)
-    return class extends service {
+  if (service.prototype instanceof WorkerEntrypoint) {
+    const Entrypoint = class extends service {
       constructor(ctx, env) {
         super(ctx, wrapEnv(env));
       }
     };
+    if (typeof service.prototype.fetch === 'function') Entrypoint.prototype.fetch = fetchAs;
+    return Entrypoint;
+  }
   return service;
 }
 
