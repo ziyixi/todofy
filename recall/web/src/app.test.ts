@@ -1,5 +1,5 @@
 /**
- * The shell against the fake API: the three tabs (only marked, so a tab chosen by keyboard keeps the focus), the quiet
+ * The shell against the fake API: the 阅读 suite's bar (its links only marked, so a tab chosen by keyboard keeps the focus), the quiet
  * status line and its problems (a device that stopped, the Dropbox backup not connected or a day behind, storage near
  * its budget; a retired device stops warning), an unknown path, `/` focusing the search box, a page's detail over the tab it came from, and back.
  */
@@ -17,29 +17,30 @@ const line = (root: HTMLElement) =>
 const DAY = 24 * HOUR;
 
 describe('the shell', () => {
-  it('has three tabs, the quiet status line, and answers an unknown path', async () => {
+  it("has the 阅读 suite's bar, the quiet status line, and answers an unknown path", async () => {
     const root = await open(new FakeServer(), '/nowhere');
     const switcher = root.querySelector('.pc-appbar .pc-switcher-button');
-    expect(switcher?.getAttribute('aria-label')).toBe('浏览记录，切换应用');
+    expect(switcher?.getAttribute('aria-label')).toBe('阅读，切换应用');
     expect(root.querySelector('.pc-appbar-end .status-line')).not.toBeNull();
-    const tabs = [...root.querySelectorAll<HTMLAnchorElement>('.tabs a')];
+    const tabs = [...root.querySelectorAll<HTMLAnchorElement>('.pc-tabs a')];
     expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['时间线', '/'],
-      ['搜索', '/search'],
-      ['设置', '/settings'],
+      ['每日简报', 'https://news.localhost/#/'],
+      ['网页监视', 'https://watch.localhost/'],
+      ['浏览记录', '/'],
+      ['查找', '/search'],
     ]);
-    expect(root.querySelector('.tabs a[aria-current]')).toBeNull();
+    expect(root.querySelector('.pc-tabs a[aria-current]')).toBeNull();
     expect(line(root)).toEqual([
       ['最近连接 3 分钟前', ''],
       ['Dropbox 已备份', ''],
     ]);
     expect(root.textContent).toContain('找不到这个页面');
-    expect(document.title).toBe('浏览记录');
+    expect(document.title).toBe('阅读');
   });
 
-  it('names the browser tab after the page, then the app', async () => {
+  it('names the browser tab after the page, its tab and the suite', async () => {
     await open(new FakeServer(), '/settings');
-    expect(document.title).toBe('设置 · 浏览记录');
+    expect(document.title).toBe('设置 · 浏览记录 · 阅读');
   });
 
   it('says in the warning color what stopped: a device, the backup, the storage', async () => {
@@ -118,7 +119,7 @@ describe('the shell', () => {
 
   it('keeps the focus on a tab chosen by keyboard: the tabs are only marked, never drawn again', async () => {
     const root = await open(new FakeServer(), '/');
-    const settings = root.querySelector<HTMLAnchorElement>('.tabs a[href="/settings"]');
+    const settings = root.querySelector<HTMLAnchorElement>('.pc-subtabs a[href="/settings"]');
     if (settings === null) throw new Error('no tab');
     settings.focus();
     settings.click();
@@ -126,7 +127,7 @@ describe('the shell', () => {
     expect(settings.isConnected).toBe(true);
     expect(document.activeElement).toBe(settings);
     expect(settings.getAttribute('aria-current')).toBe('page');
-    expect(root.querySelectorAll('.tabs a[aria-current]').length).toBe(1);
+    expect(root.querySelectorAll('.pc-subtabs a[aria-current]').length).toBe(1);
   });
 
   it('focuses the search box with / from anywhere, but not while typing', async () => {
@@ -149,21 +150,21 @@ describe('the shell', () => {
     fake.addText(read, textOf('a', '一段读过的正文'));
     fake.pages = [read];
     let root = await open(fake, '/settings');
-    root.querySelector<HTMLAnchorElement>('.tabs a[href="/search"]')?.click();
+    root.querySelector<HTMLAnchorElement>('.pc-tabs a[href="/search"]')?.click();
     await settled();
     root.querySelector<HTMLAnchorElement>('a.result-link')?.click();
     await settled();
     expect(window.location.pathname).toBe(`/pages/${pageId('a')}`);
-    expect(root.querySelector('.tabs a[aria-current]')?.textContent).toBe('搜索');
+    expect(root.querySelector('.pc-tabs a[aria-current]')?.textContent).toBe('查找');
     window.history.back();
     await new Promise((resolve) => setTimeout(resolve, 20));
     await settled();
     expect(window.location.pathname).toBe('/search');
-    expect(root.querySelector('.tabs a[aria-current]')?.textContent).toBe('搜索');
-    // A link opened afresh: 搜索 when it carries a query, else 时间线.
+    expect(root.querySelector('.pc-tabs a[aria-current]')?.textContent).toBe('查找');
+    // A link opened afresh: 查找 when it carries a query, else 浏览记录.
     root = await open(fake, `/pages/${pageId('a')}?q=x`);
-    expect(root.querySelector('.tabs a[aria-current]')?.textContent).toBe('搜索');
+    expect(root.querySelector('.pc-tabs a[aria-current]')?.textContent).toBe('查找');
     root = await open(fake, `/pages/${pageId('a')}`);
-    expect(root.querySelector('.tabs a[aria-current]')?.textContent).toBe('时间线');
+    expect(root.querySelector('.pc-tabs a[aria-current]')?.textContent).toBe('浏览记录');
   });
 });

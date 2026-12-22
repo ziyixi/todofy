@@ -58,6 +58,7 @@ import {
 import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
 import { MINUTE_MS, PAID_BILLING_ANCHOR_DAY, utcDay } from './time.ts';
+import { STATUS_SCHEMA, StatusDays } from './status-days.ts';
 import { headlineOf, USAGE_SCHEMA, UsageStore, type ForecastDoc } from './usage-history.ts';
 import { fnv1a } from './views.ts';
 
@@ -198,6 +199,7 @@ export const SCHEMA = [
   PLATFORM_OPS_KEY_SCHEMA,
   ...PASSKEY_SCHEMA,
   ...USAGE_SCHEMA,
+  ...STATUS_SCHEMA,
 ];
 
 /** The usage history's key in `state`: the last forecasts and anomalies (usage-history.ts ForecastDoc). */
@@ -310,6 +312,9 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The usage history's tables (usage-history.ts). */
   protected readonly usageHistory: UsageStore;
 
+  /** The status history's table (status-days.ts). */
+  protected readonly statusDays: StatusDays;
+
   protected readonly registry: RegistryDef;
 
   protected readonly desired: DesiredState;
@@ -399,6 +404,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.guardrails = guardrails;
     const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;
     this.usageHistory = new UsageStore(ctx.storage.sql, readRows, this.registry);
+    this.statusDays = new StatusDays(ctx.storage.sql, readRows);
     this.home = new OpsHome({
       guardrails,
       registry: guarded,

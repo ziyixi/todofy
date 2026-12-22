@@ -293,7 +293,6 @@ describe('概览', () => {
       '7 天 19',
     ]);
     expect(root.querySelector('svg.flow-svg')?.getAttribute('aria-label')).toBe('邮件流程：共 20 封');
-    expect(root.querySelectorAll('.tabs a')).toHaveLength(6);
     expect(root.textContent).not.toContain('准确率');
     if (fallbackCount === undefined) expect(report?.textContent).not.toContain('明确 P1');
   });

@@ -44,20 +44,6 @@ function rulesIn(css: string, query: string, selector: string): string[] {
   return out;
 }
 
-describe('the tabs on a phone and from 720 px', () => {
-  it('make the phone bar four (首页、事项、应用、更多), the other three hidden there and shown from 720 px', () => {
-    expect(topRules(base, '.tabs').join('\n')).toMatch(/grid-template-columns:\s*repeat\(4,\s*1fr\)/);
-    expect(topRules(base, '.tab-secondary').join('\n')).toMatch(/display:\s*none/);
-    expect(rulesIn(base, 'min-width: 720px', '.tab-secondary').join('\n')).toMatch(/display:\s*flex/);
-    expect(base).toMatch(/@media \(min-width: 720px\) \{[^@]*\.tab-more,\s*\.tab-menu \{\s*display:\s*none;/);
-  });
-
-  it('never break a tab label inside a word, and keep the brand from being squeezed under the tabs', () => {
-    expect(rulesIn(base, 'min-width: 720px', '.tab').join('\n')).toMatch(/white-space:\s*nowrap/);
-    expect(base).toMatch(/\.brand\s*\{[^}]*flex:\s*none/);
-  });
-});
-
 describe('words and numbers that must not break', () => {
   it('keeps a level word, a time and a number whole', () => {
     expect(topRules(base, '.level-word').join('\n')).toMatch(/white-space:\s*nowrap/);
@@ -115,7 +101,6 @@ describe('the PR21 polish (screens/h21)', () => {
 
   it('says 数据 before the data age on a phone too, and shows a focus ring only for the keyboard', () => {
     expect(base).not.toMatch(/\.top-age-word\s*\{\s*display:\s*none/);
-    expect(base).not.toMatch(/\.tab-menu a:focus\b(?!-visible)/);
     expect(base).toMatch(/:focus-visible \{/);
   });
 

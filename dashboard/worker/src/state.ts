@@ -309,6 +309,7 @@ export class HomeState extends HomeTick {
       this.ctx.storage.sql.exec('DELETE FROM canary_runs WHERE created_at < ?', now - CANARY_RETENTION_MS);
       this.dropOrphanProbes();
       this.putDoc('meta', { ...meta, last_tick_at: now, last_tick_scheduled: now, rev: (meta.rev ?? 0) + 1 }, now);
+      this.recordStatuses(now);
       console.log(
         JSON.stringify({
           event: 'tick',
@@ -962,11 +963,12 @@ export class HomeState extends HomeTick {
         return;
       }
     } else {
-      // The inbox's, the guardrails' and the usage history's retention run before each step (items/store.ts,
-      // guardrails/conditions.ts, usage-history.ts).
+      // The inbox's, the guardrails', the usage history's and the status history's retention run before each step
+      // (items/store.ts, guardrails/conditions.ts, usage-history.ts, status-days.ts).
       this.inbox.prune(now);
       pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
       this.usageHistory.prune(now);
+      this.statusDays.prune(now);
       if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now)
         await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
       else if (verifyDue(this.ctx.storage, this.env.HOME_BACKUPS) <= now)

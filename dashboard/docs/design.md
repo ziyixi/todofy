@@ -73,8 +73,9 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as `OPS_POLICY` says (§13) |
 | `ops_rounds`, `ops_runs`, `ops_tokens`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): rounds and the operation ledger kept as long as the audit (each run with its dispatch by the operation queue, §15), at most 2,048 rounds; at most 256 one-time tokens (never backed up), 1,024 request ids for two days, one fix lock per item |
 | `usage_days`, `usage_windows` | The usage history (§20): each quota line's UTC days for 400 days; at most 16 windows of expected usage, kept 35 days after their end |
+| `status_days` | The status history (§21): one row per UTC day with every entry's level at each half-hour tick, kept 90 days |
 
-HomeState's Alarm prunes the inbox, the guardrails and the usage history (§20), backs every table up daily into
+HomeState's Alarm prunes the inbox, the guardrails, the usage history (§20) and the status history (§21), backs every table up daily into
 `home-backups`, checks the newest backup while a `backup_verify` runs, copies the newest complete backup into Dropbox
 through Storage's `BackupObjects`, runs a restore and runs the operation queue (§15), one bounded step per invocation
 through the same serialized chain; it arms itself for whichever is due first, and a tick arms a lost one (and one
@@ -1288,3 +1289,17 @@ budgets. AddUsageWindow and EndUsageWindow are owner mutations with Origin, CSRF
 eight). `test/usage-history.test.ts` checks the days, the judgements and the windows on HomeState's schema;
 `test/runtime/usage-history.test.ts` the owner API, the readUsage read and the CSRF checks through the real Worker, and
 `test/runtime/op-queue.test.ts` the operation through the queue.
+
+## 21. Status history
+
+HomeState keeps how each monitored entry stood through the day (`worker/src/status-days.ts`), so a page can show days
+side by side and one day's course. The tick writes it last, from the same states the home view shows
+(`evaluate.ts` `entryState`); it calls nothing.
+
+`status_days` holds one row per UTC day: per entry 48 letters, one per half-hour slot (`o` ok, `h` held, `w` warning,
+`u` unknown, `c` critical, `-` for a slot no tick wrote), and how many ticks each reason held (at most six reasons; the
+rest count as `other`). When two ticks fall in one slot the worse state stays. An entry without a level of its own (a
+link, an unmonitored one) is left out, and an owner's refresh between ticks writes nothing. Beside them stand the
+status's daily counters, those named `…today…` or `…24h…` (at most sixteen), each at the highest value a tick read that
+day, so a day's count misses at most what came after its last tick; a status read on an earlier day adds none. A tick
+reads and rewrites that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.

@@ -27,6 +27,7 @@ copied_source_files(
         "host-converge.ts",
         "http.ts",
         "index.ts",
+        "job-runs.ts",
         "metrics.ts",
         "newsletter-config.ts",
         "ops.ts",
@@ -62,6 +63,12 @@ copied_source_files(
 ts_source_library(
     name = "metrics",
     srcs = [":metrics.ts"],
+    deps = ["//proto/fleet/telemetry/v1:ts"],
+)
+
+ts_source_library(
+    name = "job-runs",
+    srcs = [":job-runs.ts"],
     deps = ["//proto/fleet/telemetry/v1:ts"],
 )
 
@@ -126,6 +133,7 @@ ts_source_library(
     ],
     deps = [
         ":health",
+        ":job-runs",
         ":metrics",
         ":report",
         "//packages/ui-shell:lib",
