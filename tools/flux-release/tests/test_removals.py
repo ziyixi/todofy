@@ -66,6 +66,23 @@ class Removals(unittest.TestCase):
         # An empty rendering is a mistake, never a service without objects.
         self.assertEqual(self.run_main(both, ""), (2, ["FLUX_RELEASE_ERROR RENDERED_MANIFEST_EMPTY"]))
 
+    def test_changed_settings_replace_the_generated_config_map(self):
+        def settings(name: str, kind: str = "ConfigMap") -> str:
+            return f"{SERVICE}---\napiVersion: v1\nkind: {kind}\nmetadata:\n  name: {name}\n"
+
+        running, checked = settings("settings-78hf74htfd"), (0, ["FLUX_REMOVALS_CHECKED kv-store removed=0"])
+        self.assertEqual(self.run_main(running, settings("settings-b2k9m5c7g4")), checked)
+        self.assertEqual(self.run_main(settings("a-78hf74htfd", "Secret"), settings("a-b2k9m5c7g4", "Secret")), checked)
+        refused = ["FLUX_REMOVAL_UNDECLARED ConfigMap/settings-78hf74htfd", "FLUX_RELEASE_ERROR REMOVALS_NOT_DECLARED"]
+        for following in (
+            SERVICE,
+            settings("settings"),
+            settings("others-b2k9m5c7g4"),
+            settings("settings-b2k9m5c7g4", "Secret"),
+        ):
+            with self.subTest(following=following):
+                self.assertEqual(self.run_main(running, following), (2, refused))
+
     def test_an_entry_whose_object_is_still_released_is_refused(self):
         self.declare('"Service/one" = "going"\n')
         refused = ["FLUX_REMOVAL_STILL_THERE Service/one", "FLUX_RELEASE_ERROR REMOVALS_NOT_DECLARED"]
