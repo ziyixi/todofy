@@ -118,6 +118,71 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     expect(view.changes[1]?.code).toBe('resolved_daemon_ssh_failed');
   });
 
+  it('lists the runs of the jobs a report names, and refuses a malformed parent', async () => {
+    const { env, state } = createFleetState({ DEV_AUTH_BYPASS: 'true', DEV_NOW: '2026-10-03T00:00:00Z' });
+    const row = { state: 'ready', readiness_probe: false, active_count: 0 };
+    const text = JSON.stringify({
+      ...fixture,
+      workload_inventory: {
+        state: 'observed',
+        workloads: [],
+        jobs: ['alpha', 'beta'].map((key, index) => ({
+          ...row,
+          workload_key: key,
+          last_schedule_time: `2026-10-02T2${String(index)}:00:00Z`,
+          last_success_time: `2026-10-02T2${String(index)}:04:00Z`,
+        })),
+      },
+    });
+    state.accept(text, hashText(text), NOW);
+    const read = async (path: string) => {
+      const response = await handleRequest(new Request(`http://127.0.0.1/api/v1/${path}`), env);
+      const body = await response.json<{ job_runs?: { name: string }[] }>();
+      return { status: response.status, body };
+    };
+    const names = async (path: string) => (await read(path)).body.job_runs?.map((run) => run.name.split('/')[1]) ?? [];
+    expect((await read('jobs/alpha/runs')).body).toEqual({
+      job_runs: [
+        {
+          name: `jobs/alpha/runs/${String(Date.parse('2026-10-02T20:00:00Z') / 1000)}`,
+          schedule_time: '2026-10-02T20:00:00Z',
+          state: 'succeeded',
+          end_time: '2026-10-02T20:04:00Z',
+        },
+      ],
+    });
+    expect(await names('jobs/-/runs')).toEqual(['alpha', 'beta']);
+    expect(await names('jobs/-/runs?start_time=2026-10-02T20:30:00Z')).toEqual(['beta']);
+    expect(await names('jobs/gone/runs')).toEqual([]);
+    for (const path of ['jobs/Alpha/runs', 'jobs/-/runs?page_token=next', 'jobs/-/runs?page_size=-1'])
+      expect((await read(path)).status).toBe(400);
+  });
+
+  it('keeps when a workload’s running release changed, and nothing while it could not be verified', () => {
+    const { state } = createFleetState();
+    const runtimeOf = (sha: string | null) => {
+      const runtime = structuredClone(fixture.runtime);
+      const release = runtime.workloads[0]?.release as { actual: { source_sha: string } | null };
+      if (sha === null || release.actual === null) release.actual = null;
+      else release.actual.source_sha = sha;
+      return runtime;
+    };
+    ['1', '1', null, '2'].forEach((digit, index) => {
+      const text = JSON.stringify({
+        ...fixture,
+        sequence: index + 1,
+        receipt_id: `11111111-2222-4333-8444-55555555550${String(index)}`,
+        runtime: runtimeOf(digit === null ? null : digit.repeat(40)),
+      });
+      state.accept(text, hashText(text), NOW + index * 60_000);
+    });
+    const { releases } = JSON.parse(state.view(NOW)) as { releases: unknown[] };
+    expect(releases).toEqual([
+      { observation_time: '2026-10-03T00:03:00Z', workload: 'newsletter', source_sha: '2'.repeat(40) },
+      { observation_time: '2026-10-03T00:00:00Z', workload: 'newsletter', source_sha: '1'.repeat(40) },
+    ]);
+  });
+
   it('delegates Ops and VpsOps (by its props) status() and rejects setGuard()', async () => {
     const { env } = createFleetState();
     const ctx = (props?: unknown) => ({ props }) as unknown as ExecutionContext;

@@ -5,33 +5,6 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_E
 
 package(default_visibility = ["//fleet:__subpackages__"])
 
-COMMON_TEST_DATA = [
-    "//fleet/web:package_json",
-    ":setup.ts",
-    "//fleet/web:test_config",
-    "//fleet/web:node_modules/@testing-library/dom",
-    "//fleet/web:node_modules/@testing-library/user-event",
-    "//fleet/web:node_modules/@vitejs/plugin-react",
-    "//fleet/web:node_modules/jsdom",
-    "//fleet/web:node_modules/vite",
-    "//:node_modules/vitest",
-    "//fleet/deploy:public-navigation",
-]
-
-COMMON_TEST_DATA_2 = [
-    "//fleet/web:package_json",
-    ":setup.ts",
-    "//fleet/web:test_config",
-    "//fleet/web:node_modules/@testing-library/dom",
-    "//fleet/web:node_modules/@testing-library/react",
-    "//fleet/web:node_modules/@testing-library/user-event",
-    "//fleet/web:node_modules/@vitejs/plugin-react",
-    "//fleet/web:node_modules/jsdom",
-    "//fleet/web:node_modules/vite",
-    "//:node_modules/vitest",
-    "//fleet/deploy:public-navigation",
-]
-
 exports_files(
     glob(
         ["**"],
@@ -47,6 +20,55 @@ filegroup(
     visibility = ["//tools/service-catalog:__subpackages__"],
 )
 
+# The shaping of data for the charts, one unit test each.
+_SHAPES = [
+    "apps.ts",
+    "drawings.ts",
+    "format.ts",
+    "lanes.ts",
+    "links.ts",
+    "metrics.ts",
+    "names.ts",
+    "server.ts",
+]
+
+# What the owner sees: the two pages and the detail windows over the first.
+_VIEWS = [
+    "Figures.tsx",
+    "Overview.tsx",
+    "ResourcesView.tsx",
+    "api.ts",
+    "data.ts",
+    "deployment.ts",
+    "details/AppDetail.tsx",
+    "details/DetailWindow.tsx",
+    "details/HostConvergeView.tsx",
+    "details/JobDetail.tsx",
+    "details/LoadDetails.tsx",
+    "details/NewsletterConfigView.tsx",
+    "details/NewsletterView.tsx",
+    "details/ReconcileView.tsx",
+    "details/RuntimeView.tsx",
+    "details/SystemDetails.tsx",
+    "details/shared.tsx",
+]
+
+_SHAPE_TESTS = [
+    "drawings.test.ts",
+    "format.test.ts",
+    "lanes.test.ts",
+    "links.test.ts",
+    "metrics.test.ts",
+    "names.test.ts",
+    "server.test.ts",
+]
+
+_VIEW_TESTS = [
+    "App.test.tsx",
+    "ResourcesView.test.tsx",
+    "details/details.test.tsx",
+]
+
 copied_source_files(
     name = "application_sources_srcs",
     srcs = glob(
@@ -58,35 +80,9 @@ copied_source_files(
 
 copied_source_files(
     name = "typecheck_project_srcs",
-    srcs = [
-        "App.test.tsx",
+    srcs = _SHAPES + _VIEWS + _SHAPE_TESTS + _VIEW_TESTS + [
         "App.tsx",
-        "HostConvergeView.test.tsx",
-        "HostConvergeView.tsx",
-        "HostReportView.tsx",
-        "Mark.tsx",
-        "NewsletterConfigView.test.tsx",
-        "NewsletterConfigView.tsx",
-        "Overview.tsx",
-        "ReconcileView.test.tsx",
-        "ReconcileView.tsx",
-        "ResourcesView.test.tsx",
-        "ResourcesView.tsx",
-        "RuntimeView.tsx",
-        "TimeChart.test.tsx",
-        "TimeChart.tsx",
-        "WorkloadInventoryView.test.tsx",
-        "WorkloadInventoryView.tsx",
-        "api.ts",
-        "apps.ts",
-        "chart.test.ts",
-        "chart.ts",
-        "deployment.ts",
-        "format.test.ts",
-        "format.ts",
         "main.tsx",
-        "metrics.test.ts",
-        "metrics.ts",
         "setup.ts",
         "test/nodes.ts",
         "vite-env.d.ts",
@@ -106,124 +102,12 @@ copied_source_files(
 )
 
 ts_source_library(
-    name = "src__api",
-    srcs = [":api.ts"],
+    name = "shapes",
+    srcs = _SHAPES,
     deps = [
-        "//proto/fleet/ui/v1:ts",
-        "//proto/ts:http-client",
-    ],
-)
-
-ts_source_library(
-    name = "src__format",
-    srcs = [":format.ts"],
-)
-
-ts_source_library(
-    name = "src__apps",
-    srcs = [":apps.ts"],
-)
-
-ts_source_library(
-    name = "src__Mark",
-    srcs = [":Mark.tsx"],
-    deps = [
-        ":src__format",
-        "//fleet/web:node_modules/react",
-    ],
-)
-
-ts_source_library(
-    name = "src__deployment",
-    srcs = [":deployment.ts"],
-)
-
-ts_source_library(
-    name = "src__ReconcileView",
-    srcs = [":ReconcileView.tsx"],
-    deps = [
-        ":src__deployment",
-        ":src__format",
-        "//fleet/web:node_modules/react",
-        "//proto/platform/runtime/v1:ts",
-    ],
-)
-
-ts_source_library(
-    name = "src__RuntimeView",
-    srcs = [":RuntimeView.tsx"],
-    deps = [
-        ":src__Mark",
-        ":src__ReconcileView",
-        ":src__format",
-        "//fleet/web:node_modules/react",
-        "//proto/platform/runtime/v1:ts",
-    ],
-)
-
-ts_source_library(
-    name = "src__NewsletterConfigView",
-    srcs = [":NewsletterConfigView.tsx"],
-    deps = [
-        ":src__format",
-        "//fleet/web:node_modules/react",
-        "//fleet/worker/src:newsletter_config_web",
-        "//proto/fleet/telemetry/v1:ts",
-    ],
-)
-
-ts_source_library(
-    name = "src__WorkloadInventoryView",
-    srcs = [":WorkloadInventoryView.tsx"],
-    deps = [
-        ":src__Mark",
-        ":src__apps",
-        ":src__format",
-        "//fleet/web:node_modules/react",
-        "//proto/fleet/telemetry/v1:ts",
-    ],
-)
-
-ts_source_library(
-    name = "src__HostConvergeView",
-    srcs = [":HostConvergeView.tsx"],
-    deps = [
-        ":src__Mark",
-        ":src__format",
-        "//fleet/web:node_modules/react",
-        "//proto/fleet/telemetry/v1:ts",
-    ],
-)
-
-ts_source_library(
-    name = "src__HostReportView",
-    srcs = [":HostReportView.tsx"],
-    deps = [
-        ":src__HostConvergeView",
-        ":src__Mark",
-        ":src__NewsletterConfigView",
-        ":src__RuntimeView",
-        ":src__WorkloadInventoryView",
-        ":src__format",
-        "//fleet/web:node_modules/react",
-        "//proto/fleet/telemetry/v1:ts",
-    ],
-)
-
-ts_source_library(
-    name = "src__metrics",
-    srcs = [":metrics.ts"],
-    deps = ["//proto/fleet/ui/v1:ts"],
-)
-
-ts_source_library(
-    name = "src__Overview",
-    srcs = [":Overview.tsx"],
-    deps = [
-        ":src__HostReportView",
-        ":src__Mark",
-        ":src__format",
-        ":src__metrics",
+        "//fleet/web:node_modules/@ziyixi/ui-charts",
+        "//fleet/web:node_modules/@ziyixi/ui-kit",
+        "//fleet/web:node_modules/@ziyixi/ui-shell",
         "//fleet/web:node_modules/react",
         "//proto/fleet/telemetry/v1:ts",
         "//proto/fleet/ui/v1:ts",
@@ -231,34 +115,21 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__chart",
-    srcs = [":chart.ts"],
-    deps = [":src__format"],
-)
-
-ts_source_library(
-    name = "src__TimeChart",
-    srcs = [":TimeChart.tsx"],
+    name = "views",
+    srcs = _VIEWS,
     deps = [
-        ":src__chart",
-        "//fleet/web:node_modules/react",
-    ],
-)
-
-ts_source_library(
-    name = "src__ResourcesView",
-    srcs = [":ResourcesView.tsx"],
-    deps = [
-        ":src__TimeChart",
-        ":src__api",
-        ":src__chart",
-        ":src__format",
-        ":src__metrics",
+        ":shapes",
         "//fleet/web:node_modules/@tanstack/react-query",
+        "//fleet/web:node_modules/@ziyixi/ui-charts",
         "//fleet/web:node_modules/@ziyixi/ui-kit",
         "//fleet/web:node_modules/react",
         "//fleet/web:node_modules/react-dom",
+        "//fleet/worker/src:newsletter_config_web",
+        "//proto/fleet/telemetry/v1:ts",
         "//proto/fleet/ui/v1:ts",
+        "//proto/platform/runtime/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf-wkt",
         "//proto/ts:wire-json",
     ],
 )
@@ -271,16 +142,9 @@ js_library(
     ],
     types = [":App.tsx"],
     deps = [
-        ":src__Overview",
-        ":src__ResourcesView",
-        ":src__api",
-        "//fleet/web:node_modules/@tanstack/react-query",
-        "//fleet/web:node_modules/@ziyixi/ui-kit",
+        ":views",
         "//fleet/web:node_modules/@ziyixi/ui-shell",
         "//fleet/web:node_modules/@ziyixi/ui-tokens",
-        "//fleet/web:node_modules/react",
-        "//proto/fleet/ui/v1:ts",
-        "//proto/ts:wire-json",
     ],
 )
 
@@ -299,274 +163,62 @@ js_library(
     name = "lib",
     deps = [
         ":src__App",
-        ":src__HostConvergeView",
-        ":src__HostReportView",
-        ":src__Mark",
-        ":src__NewsletterConfigView",
-        ":src__Overview",
-        ":src__ReconcileView",
-        ":src__ResourcesView",
-        ":src__RuntimeView",
-        ":src__TimeChart",
-        ":src__WorkloadInventoryView",
-        ":src__api",
-        ":src__apps",
-        ":src__chart",
-        ":src__deployment",
-        ":src__format",
         ":src__main",
-        ":src__metrics",
     ],
 )
 
-proto_vitest_test(
-    name = "src__App_test",
-    config = "//fleet/web:test_config",
-    data = [
-        ":setup.ts",
-        ":style.css",
-        ":test/nodes.ts",
-        "//:node_modules/vitest",
-        "//fleet/deploy:public-navigation",
-        "//fleet/web:node_modules/@testing-library/dom",
-        "//fleet/web:node_modules/@vitejs/plugin-react",
-        "//fleet/web:node_modules/jsdom",
-        "//fleet/web:node_modules/vite",
-        "//fleet/web:package_json",
-        "//fleet/web:test_config",
-    ],
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":App.test.tsx"],
-    deps = [
-        ":src__App",
-        ":src__HostConvergeView",
-        ":src__HostReportView",
-        ":src__Mark",
-        ":src__NewsletterConfigView",
-        ":src__Overview",
-        ":src__ReconcileView",
-        ":src__ResourcesView",
-        ":src__RuntimeView",
-        ":src__TimeChart",
-        ":src__WorkloadInventoryView",
-        ":src__api",
-        ":src__apps",
-        ":src__chart",
-        ":src__deployment",
-        ":src__format",
-        ":src__metrics",
-        "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//fleet/web:node_modules/@tanstack/react-query",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/@testing-library/react",
-        "//fleet/web:node_modules/@testing-library/user-event",
-        "//fleet/web:node_modules/vitest",
-        "//proto/fleet/ui/v1:ts",
-        "//proto/ts:wire-json",
-    ],
-)
+_TEST_DATA = [
+    ":setup.ts",
+    ":test/nodes.ts",
+    # @testing-library/jest-dom/vitest imports vitest from beside itself: the root workspace link.
+    "//:node_modules/vitest",
+    "//fleet/deploy:public-navigation",
+    "//fleet/web:node_modules/@testing-library/dom",
+    "//fleet/web:node_modules/@testing-library/jest-dom",
+    "//fleet/web:node_modules/@testing-library/react",
+    "//fleet/web:node_modules/@testing-library/user-event",
+    "//fleet/web:node_modules/@vitejs/plugin-react",
+    "//fleet/web:node_modules/jsdom",
+    "//fleet/web:node_modules/vite",
+    "//fleet/web:node_modules/vitest",
+    "//fleet/web:package_json",
+    "//fleet/web:test_config",
+    "//fleet/web:ui_charts_links",
+]
 
-proto_vitest_test(
-    name = "src__HostConvergeView_test",
-    config = "//fleet/web:test_config",
-    data = COMMON_TEST_DATA,
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":HostConvergeView.test.tsx"],
-    deps = [
-        ":src__HostConvergeView",
-        ":src__Mark",
-        ":src__format",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/@testing-library/react",
-        "//fleet/web:node_modules/vitest",
-        "//proto/fleet/telemetry/v1:ts",
-    ],
-)
+[
+    proto_vitest_test(
+        name = "src__" + test.split(".")[0] + "_test",
+        config = "//fleet/web:test_config",
+        data = _TEST_DATA,
+        project = "fleet/web",
+        runner = vitest.vitest_test,
+        tags = ["unit"],
+        tests = [":" + test],
+        deps = [
+            ":shapes",
+            "//contracts:fleet-report-v1/fixtures/healthy.json_data",
+        ],
+    )
+    for test in _SHAPE_TESTS
+]
 
-proto_vitest_test(
-    name = "src__WorkloadInventoryView_test",
-    config = "//fleet/web:test_config",
-    data = COMMON_TEST_DATA,
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":WorkloadInventoryView.test.tsx"],
-    deps = [
-        ":src__Mark",
-        ":src__WorkloadInventoryView",
-        ":src__apps",
-        ":src__format",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/@testing-library/react",
-        "//fleet/web:node_modules/vitest",
-        "//proto/fleet/telemetry/v1:ts",
-    ],
-)
-
-proto_vitest_test(
-    name = "src__NewsletterConfigView_test",
-    config = "//fleet/web:test_config",
-    data = COMMON_TEST_DATA,
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":NewsletterConfigView.test.tsx"],
-    deps = [
-        ":src__NewsletterConfigView",
-        ":src__format",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/@testing-library/react",
-        "//fleet/web:node_modules/vitest",
-        "//proto/fleet/telemetry/v1:ts",
-    ],
-)
-
-proto_vitest_test(
-    name = "src__ReconcileView_test",
-    config = "//fleet/web:test_config",
-    data = COMMON_TEST_DATA,
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":ReconcileView.test.tsx"],
-    deps = [
-        ":src__ReconcileView",
-        ":src__deployment",
-        ":src__format",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/@testing-library/react",
-        "//fleet/web:node_modules/vitest",
-        "//proto/platform/runtime/v1:ts",
-    ],
-)
-
-proto_vitest_test(
-    name = "src__ResourcesView_test",
-    config = "//fleet/web:test_config",
-    data = [
-        ":setup.ts",
-        ":test/nodes.ts",
-        "//:node_modules/vitest",
-        "//fleet/deploy:public-navigation",
-        "//fleet/web:node_modules/@testing-library/dom",
-        "//fleet/web:node_modules/@vitejs/plugin-react",
-        "//fleet/web:node_modules/jsdom",
-        "//fleet/web:node_modules/vite",
-        "//fleet/web:package_json",
-        "//fleet/web:test_config",
-    ],
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":ResourcesView.test.tsx"],
-    deps = [
-        ":src__ResourcesView",
-        ":src__TimeChart",
-        ":src__api",
-        ":src__chart",
-        ":src__format",
-        ":src__metrics",
-        "//fleet/web:node_modules/@tanstack/react-query",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/@testing-library/react",
-        "//fleet/web:node_modules/@testing-library/user-event",
-        "//fleet/web:node_modules/vitest",
-        "//proto/fleet/ui/v1:ts",
-        "//proto/ts:wire-json",
-    ],
-)
-
-proto_vitest_test(
-    name = "src__TimeChart_test",
-    config = "//fleet/web:test_config",
-    data = [
-        ":setup.ts",
-        "//:node_modules/vitest",
-        "//fleet/deploy:public-navigation",
-        "//fleet/web:node_modules/@testing-library/dom",
-        "//fleet/web:node_modules/@vitejs/plugin-react",
-        "//fleet/web:node_modules/jsdom",
-        "//fleet/web:node_modules/vite",
-        "//fleet/web:package_json",
-        "//fleet/web:test_config",
-    ],
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":TimeChart.test.tsx"],
-    deps = [
-        ":src__TimeChart",
-        ":src__chart",
-        ":src__format",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/@testing-library/react",
-        "//fleet/web:node_modules/@testing-library/user-event",
-        "//fleet/web:node_modules/vitest",
-    ],
-)
-
-proto_vitest_test(
-    name = "src__chart_test",
-    config = "//fleet/web:test_config",
-    data = COMMON_TEST_DATA_2,
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":chart.test.ts"],
-    deps = [
-        ":src__chart",
-        ":src__format",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/vitest",
-    ],
-)
-
-proto_vitest_test(
-    name = "src__format_test",
-    config = "//fleet/web:test_config",
-    data = COMMON_TEST_DATA_2,
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":format.test.ts"],
-    deps = [
-        ":src__format",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/vitest",
-    ],
-)
-
-proto_vitest_test(
-    name = "src__metrics_test",
-    config = "//fleet/web:test_config",
-    data = [
-        ":setup.ts",
-        ":test/nodes.ts",
-        "//:node_modules/vitest",
-        "//fleet/deploy:public-navigation",
-        "//fleet/web:node_modules/@testing-library/dom",
-        "//fleet/web:node_modules/@testing-library/react",
-        "//fleet/web:node_modules/@testing-library/user-event",
-        "//fleet/web:node_modules/@vitejs/plugin-react",
-        "//fleet/web:node_modules/jsdom",
-        "//fleet/web:node_modules/vite",
-        "//fleet/web:package_json",
-        "//fleet/web:test_config",
-    ],
-    project = "fleet/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":metrics.test.ts"],
-    deps = [
-        ":src__metrics",
-        "//fleet/web:node_modules/@testing-library/jest-dom",
-        "//fleet/web:node_modules/vitest",
-    ],
-)
+[
+    proto_vitest_test(
+        name = "src__" + test.split("/")[-1].split(".")[0] + "_test",
+        config = "//fleet/web:test_config",
+        data = _TEST_DATA,
+        project = "fleet/web",
+        runner = vitest.vitest_test,
+        tags = ["unit"],
+        tests = [":" + test],
+        deps = [
+            ":src__App",
+            "//contracts:fleet-report-v1/fixtures/healthy.json_data",
+        ],
+    )
+    for test in _VIEW_TESTS
+]
 
 source_audit_files(
     exclude = SOURCE_AUDIT_EXCLUDES,

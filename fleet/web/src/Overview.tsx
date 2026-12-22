@@ -1,263 +1,238 @@
+/** The server's first screen: the load and who was running on one time axis, where the memory goes, four figures. */
+import { useMemo, useState } from 'react';
+import { ring, seriesColour, timeline, type TimelineSeries } from '@ziyixi/ui-charts';
+import { Board, Chart, Facts, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
+import { Segmented } from '@ziyixi/ui-kit';
 import type { FleetStatus } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_wire';
 import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import type { Node } from '@ziyixi/proto/fleet/ui/v1/node_wire';
-import { ago, bytes, bytesOf, duration, label, load, percent, rate, SHAPES, time, tone } from './format.ts';
-import { HostReportView } from './HostReportView.tsx';
-import { Mark } from './Mark.tsx';
-import { labelsOf, latestValues, nodeFreshness, nodeKey, orderRoles, roleName } from './metrics.ts';
+import { RANGE_LABELS, useGrid, useRuns } from './data.ts';
+import { DetailWindow } from './details/DetailWindow.tsx';
+import type { ServerData } from './details/shared.tsx';
+import { Figures } from './Figures.tsx';
+import { ago, bytes, duration, percent, time } from './format.ts';
+import { serverLanes } from './lanes.ts';
+import { useOpened, type Opened } from './links.ts';
+import { filesystemPercent, fullest, latestValues, memoryPercent, nodeFreshness, type Grid } from './metrics.ts';
+import { DAY, HOUR, memoryUse, moments, serverApps, serverSteps, type Run } from './server.ts';
 
-const NODE_STATES: Readonly<Record<string, string>> = {
-  fresh: '指标及时',
-  stale: '指标延迟',
-  missing: '指标中断',
-  never_seen: '尚无指标',
-};
+type WindowName = 'day' | 'week';
+const LENGTHS: Readonly<Record<WindowName, number>> = { day: DAY, week: 7 * DAY };
+const WINDOWS = (['day', 'week'] as const).map((value) => ({ value, label: RANGE_LABELS[value] }));
 
-export function Overview({
-  view,
-  nodes,
-  nodesError,
-  now,
-}: {
-  /** Undefined until the node list first answers, so an older-observer card never flashes in first. */
-  view: FleetStatus;
-  nodes: readonly Node[] | undefined;
-  nodesError: boolean;
-  now: number;
-}) {
-  const freshness = view.freshness ?? 'never_seen';
-  const level = tone(freshness);
-  const report = view.report ?? undefined;
-  const settled = nodes !== undefined || nodesError;
-  const legacy =
-    report && settled && !nodes?.some((node) => node.name === `nodes/${report.host_key}`) ? report : undefined;
+/** What each step of the strip opens, in the strip's order. */
+const BEHIND: readonly Opened[] = [
+  { kind: 'host' },
+  { kind: 'services' },
+  { kind: 'tunnel' },
+  { kind: 'jobs' },
+  { kind: 'backups' },
+  { kind: 'releases' },
+];
+
+export interface OverviewProps {
+  readonly view: FleetStatus;
+  /** Undefined until the node list first answers. */
+  readonly nodes: readonly Node[] | undefined;
+  readonly nodesError: boolean;
+  readonly now: number;
+}
+
+export function Overview(props: OverviewProps) {
+  const { report } = props.view;
+  if (!report) {
+    return (
+      <section className="pc-card empty-state">
+        <h2>服务器还没有上报过</h2>
+        <p>服务器上的上报程序每 5 分钟发一次报告；收到第一份后，这里会显示负载、任务和内存。</p>
+      </section>
+    );
+  }
+  return <Server {...props} report={report} />;
+}
+
+function Server({ view, report, nodes, nodesError, now }: OverviewProps & { report: HostReport }) {
+  const { opened, open, close } = useOpened();
+  const [name, setName] = useState<WindowName>('day');
+  const node = nodes?.find((each) => each.name === `nodes/${report.host_key}`) ?? nodes?.[0];
+  const { data: grid, failed } = useGrid(node?.name, name);
+  const { data: runs, failed: runsFailed } = useRuns('-', { since: now - LENGTHS[name] });
+  const apps = useMemo(() => serverApps(report), [report]);
+  const values = useMemo(() => latestValues(node), [node]);
+  const data: ServerData = useMemo(
+    () => ({
+      view,
+      report,
+      apps,
+      node,
+      values,
+      grid,
+      runs: runs ?? [],
+      window: `最近 ${RANGE_LABELS[name]}`,
+      from: grid?.start ?? now - LENGTHS[name],
+      now,
+      open,
+    }),
+    [view, report, apps, node, values, grid, runs, name, now, open],
+  );
+  const fresh = view.freshness === 'fresh';
+  const day = runs?.filter((run) => run.from >= now - DAY) ?? null;
+  const steps = serverSteps(report, { fresh, day, now }).map((step, index) => ({
+    ...step,
+    pick: () => open(BEHIND[index] ?? { kind: 'host' }),
+  }));
+  const trouble = [
+    ...(failed || nodesError ? ['负载曲线暂时读不到'] : []),
+    ...(runsFailed ? ['任务的运行记录暂时读不到'] : []),
+  ];
   return (
     <>
-      <section className="status" aria-label="最近报告">
-        <div className="status-head">
-          <h2 className={`state ${level}`}>
-            <span aria-hidden="true">{SHAPES[level]} </span>
-            {label(freshness)}
-          </h2>
-          <p>
-            最后接收：{time(view.receive_time)}（{ago(view.receive_time, now)}） · 观测时间：
-            {time(view.report?.observation_time)}
-          </p>
-        </div>
-        {view.freshness !== 'fresh' && view.report && (
-          <p role="status" className="notice">
-            以下是历史观测，不能代表当前服务健康。
-          </p>
-        )}
-        <p className="muted">报告中断可能是主机、网络、Tunnel 或监控身份异常，不能据此确定故障原因。</p>
-        {nodes?.map((node) => (
-          <NodeSummary key={node.name} node={node} now={now} />
-        ))}
-        {legacy && <NodeSummary report={legacy} reportFreshness={freshness} unread={nodesError} now={now} />}
-        {nodesError && <p className="muted">节点指标暂时无法读取；以上主机状态不受影响。</p>}
-      </section>
-      {view.report && <HostReportView report={view.report} now={now} />}
-      <section>
-        <h2>最近状态变化</h2>
-        {view.changes?.length ? (
-          <ul className="changes">
-            {view.changes.map((change, index) => (
-              <li key={`${change.observation_time}-${index}`}>
-                <time dateTime={change.observation_time}>{time(change.observation_time)}</time>{' '}
-                <code>{change.code}</code>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>暂无记录</p>
-        )}
-      </section>
+      <Facts items={factsOf({ view, node, values, now })} />
+      {fresh ? null : (
+        <p role="status" className="notice">
+          最近一次上报在 {ago(view.receive_time, now)}
+          ：下面是当时的样子，不代表现在。可能是服务器、网络或上报程序出了问题。
+        </p>
+      )}
+      <Steps label="服务器各部分" items={steps} />
+      <Board>
+        <Panel
+          title={`最近 ${RANGE_LABELS[name]}`}
+          note={[lanesNote(runs, data.from), ...trouble].join('。')}
+          span={8}
+          aside={<Segmented label="看多久" options={WINDOWS} value={name} onChange={setName} />}
+        >
+          <LoadChart data={data} />
+        </Panel>
+        <Panel title="内存用在哪" note="点一块看这个应用" span={4}>
+          <MemoryRing data={data} />
+        </Panel>
+        <Figures data={data} />
+      </Board>
+      {opened === null ? null : <DetailWindow data={data} opened={opened} close={close} />}
     </>
   );
 }
 
-/**
- * One node's latest sample as tiles. A report without metrics (an older observer, or node metrics that could
- * not be read) keeps its two legacy percentages, as current as the report itself, and shows the rest as unknown.
- */
-export function NodeSummary({
-  node,
-  report,
-  reportFreshness,
-  unread = false,
-  now,
-}: {
-  node?: Node;
-  report?: HostReport;
-  reportFreshness?: string;
-  unread?: boolean;
-  now: number;
-}) {
-  const values = latestValues(node);
-  const get: Get = (key) => values.get(key);
-  const freshness = node ? nodeFreshness(node.receive_time, now) : (reportFreshness ?? 'never_seen');
-  const name = node ? nodeKey(node.name) : (report?.host_key ?? '');
-  return (
-    <article className={freshness === 'fresh' ? 'node' : 'node dated'} aria-label={`节点 ${name}`}>
-      <header>
-        <h3>{name}</h3>
-        <SampleLine node={node} freshness={freshness} unread={unread} now={now} />
-        <p className="uptime">{uptime(node, now)}</p>
-      </header>
-      <dl className="tiles">
-        <CpuTile get={get} node={node} />
-        <MemoryTile get={get} report={report} />
-        <DiskTile get={get} roles={orderRoles(labelsOf(values.keys(), 'filesystem_used_bytes'))} report={report} />
-        <NetworkTile get={get} node={node} />
-        <LoadTile get={get} />
-      </dl>
-    </article>
-  );
+/** What the lanes stand for, and since when runs are recorded while that is shorter than the window. */
+export function lanesNote(runs: readonly Run[] | null, from: number): string {
+  const base = '上面是负载，下面是谁在跑，同一条时间轴';
+  if (runs === null) return base;
+  if (runs.length === 0) return `${base}。还没有任务的运行记录`;
+  const first = Math.min(...runs.map((run) => run.from));
+  return first - from > 6 * HOUR ? `${base}。任务从 ${time(new Date(first).toISOString())} 起有记录` : base;
 }
 
-type Get = (key: string) => number | undefined;
-
-function SampleLine({
+function factsOf({
+  view,
   node,
-  freshness,
-  unread,
+  values,
   now,
 }: {
+  view: FleetStatus;
   node: Node | undefined;
-  freshness: string;
-  unread: boolean;
+  values: ReadonlyMap<string, number>;
   now: number;
 }) {
-  if (node)
-    return (
-      <p>
-        <Mark state={freshness} text={NODE_STATES[freshness]} /> · 样本 {time(node.sample_time)}（
-        {ago(node.sample_time, now)}）
-      </p>
-    );
-  if (unread)
-    return (
-      <p>
-        <Mark state="unknown" text="指标暂时无法读取" /> · 只显示主机报告中的百分比
-      </p>
-    );
-  return (
-    <p>
-      <Mark state="unknown" text="未上报指标" /> · 观察器尚未发送节点数值
-    </p>
-  );
-}
-
-function CpuTile({ get, node }: { get: Get; node: Node | undefined }) {
-  const cpuCount = node?.cpu_count ?? 0;
-  return (
-    <div>
-      <dt>CPU 使用率</dt>
-      <dd className="value">{percent(get('cpu_percent'))}</dd>
-      <dd>
-        {cpuCount ? `${cpuCount} 核` : '核数未知'}
-        {get('cpu_iowait_percent') != null ? ` · I/O 等待 ${percent(get('cpu_iowait_percent'))}` : ''}
-      </dd>
-      {node && get('cpu_percent') == null && <dd className="muted">需要同一次开机内的连续两份报告</dd>}
-    </div>
-  );
-}
-
-function MemoryTile({ get, report }: { get: Get; report: HostReport | undefined }) {
-  const memoryUsed = get('memory_used_bytes');
-  const memoryTotal = get('memory_total_bytes');
-  const swapUsed = get('swap_used_bytes');
-  return (
-    <div>
-      <dt>内存</dt>
-      {memoryUsed != null && memoryTotal ? (
-        <>
-          <dd className="value">{bytesOf(memoryUsed, memoryTotal)}</dd>
-          <dd>
-            <Meter value={(100 * memoryUsed) / memoryTotal} /> {percent((100 * memoryUsed) / memoryTotal)}
-            {swapUsed != null ? ` · 交换 ${bytes(swapUsed)}` : ''}
-          </dd>
-        </>
-      ) : (
-        <>
-          <dd className="value">{percent(report?.memory_used_percent)}</dd>
-          <dd>{report?.memory_used_percent != null ? '只有百分比' : '未上报'}</dd>
-        </>
-      )}
-    </div>
-  );
-}
-
-function DiskTile({ get, roles, report }: { get: Get; roles: string[]; report: HostReport | undefined }) {
-  return (
-    <div className="disks">
-      <dt>磁盘</dt>
-      {roles.length ? (
-        roles.map((role) => {
-          const used = get(`filesystem_used_bytes:${role}`) ?? 0;
-          const total = used + (get(`filesystem_available_bytes:${role}`) ?? 0);
-          const share = total > 0 ? (100 * used) / total : null;
-          return (
-            <dd key={role} className="disk">
-              <span>{roleName(role)}</span>
-              {share != null && <Meter value={share} />}
-              <span>
-                {percent(share)} · {bytesOf(used, total)}
-              </span>
-            </dd>
-          );
-        })
-      ) : (
-        <>
-          <dd className="value">{percent(report?.disk_used_percent)}</dd>
-          <dd>{report?.disk_used_percent != null ? '系统与 k3s 数据中较满的一个，只有百分比' : '未上报'}</dd>
-        </>
-      )}
-    </div>
-  );
-}
-
-function NetworkTile({ get, node }: { get: Get; node: Node | undefined }) {
-  const receive = get('network_receive_bytes_per_second');
-  const transmit = get('network_transmit_bytes_per_second');
-  return (
-    <div>
-      <dt>网络</dt>
-      <dd className="value">{receive != null ? `↓ ${rate(receive)}` : '未知'}</dd>
-      <dd>{transmit != null ? `↑ ${rate(transmit)}` : node ? '需要连续两份报告' : '未上报'}</dd>
-    </div>
-  );
-}
-
-function LoadTile({ get }: { get: Get }) {
-  const load1 = get('load_1m');
-  return (
-    <div>
-      <dt>负载</dt>
-      <dd className="value">{load(load1)}</dd>
-      <dd>{load1 != null ? `5 分钟 ${load(get('load_5m'))} · 15 分钟 ${load(get('load_15m'))}` : '未上报'}</dd>
-    </div>
-  );
-}
-
-/** Up to now while fresh; otherwise only as far as the last sample proves. */
-function uptime(node: Node | undefined, now: number): string {
+  const total = values.get('memory_total_bytes');
   const boot = Date.parse(node?.boot_time ?? '');
-  if (!node?.boot_time || !Number.isFinite(boot)) return '运行时间：未知';
-  const since = `（开机于 ${time(node.boot_time)}）`;
-  if (nodeFreshness(node.receive_time, now) === 'fresh') return `运行时间：${duration((now - boot) / 1000)}${since}`;
-  const sample = Date.parse(node.sample_time ?? '');
-  return Number.isFinite(sample) && sample > boot
-    ? `运行时间：截至最近样本已运行 ${duration((sample - boot) / 1000)}${since}`
-    : `运行时间：未知${since}`;
+  const running = nodeFreshness(node?.receive_time, now) === 'fresh' && Number.isFinite(boot);
+  const size = [...(node?.cpu_count ? [`${String(node.cpu_count)} 核`] : []), ...(total ? [bytes(total)] : [])];
+  return [
+    ...(running ? [{ name: '已运行', value: duration((now - boot) / 1000) }] : []),
+    ...(size.length === 0 ? [] : [{ name: '配置', value: size.join(' ') }]),
+    { name: '最近上报', value: ago(view.receive_time, now) },
+  ];
 }
 
-/** Usage against capacity; the word and number beside it carry the meaning, the bar only reinforces it. */
-function Meter({ value }: { value: number }) {
-  const level = value >= 90 ? 'bad' : value >= 80 ? 'warn' : 'ok';
+/** The lines' colours, named above the chart where it is too narrow to name them at their ends. */
+const LINES = [
+  { name: 'CPU', colour: 1 },
+  { name: '内存', colour: seriesColour(1) },
+  { name: '磁盘', colour: 'neutral' },
+] as const;
+
+/** CPU, memory and the fullest filesystem as shares, so one scale carries all three. */
+function shareLines(grid: Grid, disk: string | undefined): TimelineSeries[] {
+  const lines = [
+    { name: 'CPU', values: grid.mean.get('cpu_percent') ?? [], area: true },
+    { name: '内存', values: memoryPercent(grid) },
+    { name: '磁盘', values: disk === undefined ? [] : filesystemPercent(grid, disk), colour: 'neutral' as const },
+  ];
+  return lines.filter((line) => line.values.some((value) => value !== null));
+}
+
+function LoadChart({ data }: { data: ServerData }) {
+  const { view, apps, runs, grid, values, from, now, open } = data;
+  const drawing = useMemo(() => {
+    const lanes = serverLanes({
+      apps,
+      runs,
+      grid,
+      changes: view.changes,
+      releases: view.releases,
+      from,
+      to: now,
+      openJob: (key) => open({ kind: 'job', key }),
+      openApp: (key) => open({ kind: 'app', key }),
+      openReleases: () => open({ kind: 'releases' }),
+      openHost: () => open({ kind: 'host' }),
+      openServices: () => open({ kind: 'services' }),
+    });
+    const at = grid === null ? [] : moments(grid);
+    const series = grid === null ? [] : shareLines(grid, fullest(values)?.role);
+    const pick = (index: number): void => {
+      const moment = at[index];
+      if (moment !== undefined) open({ kind: 'moment', at: moment });
+    };
+    const format = (value: number): string => `${String(Math.round(value))}%`;
+    return timeline({
+      label: '负载和任务',
+      from,
+      to: now,
+      zoom: true,
+      lanes,
+      ...(series.length === 0 ? {} : { lines: { at, height: 176, max: 100, format, series, pick } }),
+    });
+  }, [view, apps, runs, grid, values, from, now, open]);
   return (
-    <span className={`meter ${level}`} aria-hidden="true">
-      <span style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
-    </span>
+    <>
+      <div className="narrow-only">
+        <Legend items={LINES} />
+      </div>
+      <Chart drawing={drawing} />
+    </>
   );
+}
+
+function MemoryRing({ data }: { data: ServerData }) {
+  const { values, apps, report, open } = data;
+  const drawing = useMemo(() => {
+    const use = memoryUse(values, apps);
+    if (use === null) return null;
+    const share = (value: number): string => percent((100 * value) / use.total);
+    const parts = use.apps.map(({ app, bytes: held }) => ({
+      name: app.name,
+      value: held,
+      text: bytes(held),
+      rows: [{ name: '占全部内存', value: share(held) }],
+      colour: app.colour,
+      pick: () => open({ kind: 'app', key: app.id }),
+    }));
+    const rest = { name: '系统和 k3s', value: use.rest, text: bytes(use.rest), colour: 'neutral' as const };
+    return ring({
+      label: '内存用在哪',
+      parts: [...parts, { ...rest, pick: () => open({ kind: 'metric', metric: 'memory' }) }],
+      dots: true,
+      columns: 2,
+      centre: {
+        value: `${String(Math.round((100 * use.used) / use.total))}%`,
+        lines: [`已用 ${bytes(use.used)}`, `一共 ${bytes(use.total)}`],
+      },
+    });
+  }, [values, apps, open]);
+  if (drawing !== null) {
+    return <Chart drawing={drawing} />;
+  }
+  return <p className="muted">还没有每个应用的内存读数。报告里的总用量是 {percent(report.memory_used_percent)}。</p>;
 }

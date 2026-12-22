@@ -40,6 +40,13 @@ function nodeKey(name: string): string {
   return match[1];
 }
 
+/** The job a parent names; `-` is every job of the latest report. */
+function jobKey(parent: string): string {
+  const match = /^jobs\/(-|[a-z][a-z0-9_-]{0,31})$/.exec(parent);
+  if (!match?.[1]) throw error(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+  return match[1];
+}
+
 /** Every Durable Object call is the one dependency: its failure is UNAVAILABLE, its null answer NOT_FOUND. */
 async function fromState(
   context: OwnerContext,
@@ -80,6 +87,12 @@ const api = new HttpTranscoder<typeof FleetUiService.method, OwnerContext>(
         throw error(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
       }
       return fromState(context, (stub) => stub.summarize(node, range, end, request.metrics));
+    },
+    listJobRuns: (request, context) => {
+      const job = jobKey(request.parent);
+      if (request.pageSize < 0 || request.pageToken !== '') throw error(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+      const since = request.startTime ? timestampMs(request.startTime) : 0;
+      return fromState(context, (stub) => stub.runs(job, request.pageSize, since));
     },
   },
   {
