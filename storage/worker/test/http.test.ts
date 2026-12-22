@@ -431,7 +431,7 @@ describe('owner console', () => {
   it('ships a script that parses, reads only the overview and never polls', () => {
     expect(() => new Script(SCRIPT)).not.toThrow();
     const html = page('storage.example.test');
-    for (const tab of ['#overview', '#keys', '#activity']) expect(html).toContain('href="' + tab + '"');
+    for (const tab of ['#overview', '#keys', '#activity']) expect(html).toContain('href="/' + tab + '"');
     expect(SCRIPT.match(/api\('[a-z]+'\)/g)).toEqual(["api('overview')"]);
     expect(SCRIPT).not.toMatch(/setInterval|setTimeout/);
     // Revoking and disconnecting each need a second, explicit confirmation.
@@ -460,12 +460,14 @@ describe('owner console', () => {
     expect(style.indexOf('.pc-switcher-button')).toBeLessThan(style.indexOf('--bg:var(--pc-bg)'));
     // The console's own rules name tokens, not colours, apart from the theme colour.
     expect(style.slice(style.indexOf('--bg:var(--pc-bg)'))).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(html).toContain('<header class="pc-appbar top">');
-    expect(html).toContain('aria-label="存储，切换应用"');
-    expect(html).toContain('<a class="pc-switcher-link" href="https://storage.example.test/" aria-current="page">');
+    expect(html).toContain('<div class="pc-suite"><header class="pc-appbar">');
+    expect(html).toContain('aria-label="个人控制台，切换应用"');
+    expect(html).toContain('<a class="pc-switcher-link" href="https://home.example.test/#/" aria-current="page">');
+    expect(html).toContain('<a class="pc-subtab" href="/#overview" aria-current="page">概览</a>');
+    expect(html).toContain('<a class="pc-subtab" href="https://home.example.test/#/backups">备份</a>');
     expect(html).toContain('href="https://tasks.example.test/"');
-    expect(html).toContain('<title>概览 · 存储</title>');
-    expect(SCRIPT).toContain("document.title=a.textContent+' · 存储'");
+    expect(html).toContain('<title>存储 · 个人控制台</title>');
+    expect(SCRIPT).toContain("a.getAttribute('href')==='/#'+view");
     expect(SCRIPT).toContain("e.key==='Escape'");
   });
 });

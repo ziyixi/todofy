@@ -64,9 +64,9 @@ export const BACKUP_FORMAT = 'storage-backup-v1';
 /**
  * StorageState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). 2: the
  * manifest cleanup's `cleanup_batches` and `cleanup_entries` and the namespaces' `cleanup` switch; a version 1 backup
- * restores into it.
+ * restores into it. 3: the bytes per day, `namespace_days`; an older backup restores with it empty.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 /** Complete backups kept, the new one included. */
 export const KEEP = BACKUP_KEEP;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */

@@ -6,15 +6,25 @@ import os
 import re
 import sys
 import time
+from typing import cast
 import urllib.error as errors
 import urllib.parse as parse
 import urllib.request as request
+import uuid
+
+import newsletter.drain as drain
+
+# How long a stop waits for tracked activity with no running work behind it: a
+# short write ends by itself, and only a new process settles a lost activity.
+LEFTOVER_SECONDS = 120
+# How many status reads in a row may fail before a stop gives up waiting.
+STOP_READ_FAILURES = 3
 
 
 def configure(parser: argparse.ArgumentParser) -> None:
     """Register explicit drain controls with bounded optional waiting."""
     parser.add_argument(
-        "action", choices=("status", "begin", "freeze", "resume")
+        "action", choices=("status", "begin", "freeze", "resume", "stop")
     )
     parser.add_argument("--request-key")
     parser.add_argument("--wait", action="store_true")
@@ -166,10 +176,63 @@ class _NoRedirect(request.HTTPRedirectHandler):
         return None
 
 
+def _leftover(status: dict[str, object]) -> bool:
+    """Whether nothing but tracked activity is left, with no work behind it."""
+    inflight = cast("dict[str, int]", status["inflight"])
+    queued = cast("dict[str, int]", status["queued"])
+    return queued["collection_runs"] == 0 and not any(
+        count for name, count in inflight.items() if name != "activities"
+    )
+
+
+def _close_or_read(key: str) -> dict[str, object]:
+    """The gate's status, closed under `key` when nothing else closed it."""
+    status = call("status", None)
+    return call("begin", key) if status["state"] == "active" else status
+
+
+def stop(timeout: float) -> dict[str, object]:
+    """Close admission and wait for the running work, before a Pod's exit.
+
+    A gate another operation holds stays that operation's: it is closed
+    already, and it stays closed after the restart.
+    """
+    key = drain.STOP_PREFIX + str(uuid.uuid4())
+    deadline = time.monotonic() + timeout
+    leftover_since: float | None = None
+    failures = 0
+    while True:
+        try:
+            status = _close_or_read(key)
+            failures = 0
+        except OSError:
+            failures += 1
+            if failures >= STOP_READ_FAILURES:
+                raise
+            time.sleep(2)
+            continue
+        now = time.monotonic()
+        if not status["busy"]:
+            return status
+        if not _leftover(status):
+            leftover_since = None
+        elif leftover_since is None:
+            leftover_since = now
+        elif now - leftover_since >= LEFTOVER_SECONDS:
+            return status
+        if now >= deadline:
+            raise TimeoutError("Running work outlasted the stop")
+        time.sleep(min(2, max(0, deadline - now)))
+
+
 def execute(args: argparse.Namespace) -> dict[str, object]:
     """Wait for an explicit freeze; a timeout leaves admission closed."""
     if not 0 < args.timeout <= 86400 or (args.wait and args.action != "freeze"):
         raise ValueError("Invalid deployment wait")
+    if args.action == "stop":
+        if args.request_key is not None:
+            raise ValueError("A stop names its own operation")
+        return stop(args.timeout)
     deadline = time.monotonic() + args.timeout
     while True:
         try:

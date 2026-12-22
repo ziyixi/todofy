@@ -73,7 +73,7 @@ into it. To register a passkey: set it to an instant an hour or so ahead, releas
 个人控制台, 通行密钥) before that instant, then set it back to `closed` and release again (the window also closes by
 itself at its instant). The first passkey needs only the window; each later one is proved first by a registered
 passkey on the same page. Then check that `GET /api/v1/passkeyStatus` lists only the passkeys you registered, and that
-首页's passkey line shows the registrations. Keep at least two (a second device or a security key): removing a passkey
+事项's passkey line shows the registrations. Keep at least two (a second device or a security key): removing a passkey
 takes a proof by a registered passkey, and the last one cannot be removed.
 
 `DASHBOARD_PASSKEY_RECOVERY` is `off` (also when unset or empty) or `reset`; anything else fails the release. With

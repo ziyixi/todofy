@@ -24,10 +24,7 @@
           {"id": "services", "name": "后台服务", "order": 3},
           {"id": "hidden", "name": "平台", "order": 9}
         ],
-        "flow_groups": [
-          {"id": "mail", "name": "邮件与任务", "order": 1},
-          {"id": "content", "name": "内容与发布", "order": 2}
-        ],
+        "flow_groups": [{"id": "mail", "name": "邮件与任务", "order": 1}, {"id": "content", "name": "内容与发布", "order": 2}],
         "entries": [
           {
             "id": "mail-hero",
@@ -39,7 +36,13 @@
             "url": "https://mail-hero.ziyixi.science/",
             "access": true,
             "tile_metric": {"kind": "counter", "name": "ingest_today_messages"},
-            "app_only_signals": ["backup_stale", "backup_active", "second_copy_failed", "second_copy_stale", "second_copy_retention_held"],
+            "app_only_signals": [
+              "backup_stale",
+              "backup_active",
+              "second_copy_failed",
+              "second_copy_stale",
+              "second_copy_retention_held"
+            ],
             "order": 1,
             "status_type": "ops_v1",
             "host": "mail-hero.ziyixi.science",
@@ -300,7 +303,13 @@
             "url": "https://tasks.ziyixi.science/",
             "access": true,
             "tile_metric": null,
-            "app_only_signals": ["backup_stale", "backup_failed", "backup_verify_failed", "second_copy_failed", "second_copy_stale"],
+            "app_only_signals": [
+              "backup_stale",
+              "backup_failed",
+              "backup_verify_failed",
+              "second_copy_failed",
+              "second_copy_stale"
+            ],
             "order": 30,
             "status_type": "ops_v1",
             "host": "tasks.ziyixi.science",
@@ -341,7 +350,13 @@
             "url": null,
             "access": false,
             "tile_metric": null,
-            "app_only_signals": ["host_never_seen", "host_stale", "host_missing", "codex_gateway_unavailable", "deployment_pending"],
+            "app_only_signals": [
+              "host_never_seen",
+              "host_stale",
+              "host_missing",
+              "codex_gateway_unavailable",
+              "deployment_pending"
+            ],
             "order": 5,
             "status_type": "ops_v1",
             "host": null,
@@ -357,7 +372,12 @@
             "url": "https://models.ziyixi.science/",
             "access": true,
             "tile_metric": null,
-            "app_only_signals": ["model_execution_unknown", "backup_stale", "restore_drill_failed", "restore_drill_stale"],
+            "app_only_signals": [
+              "model_execution_unknown",
+              "backup_stale",
+              "restore_drill_failed",
+              "restore_drill_stale"
+            ],
             "order": 31,
             "status_type": "ops_v1",
             "host": "models.ziyixi.science",
@@ -429,102 +449,22 @@
           }
         ],
         "workers": [
-          {
-            "script": "mail-hero",
-            "entry": "mail-hero",
-            "role": "收件、投递与 UI",
-            "flows": ["mail-to-task"]
-          },
-          {
-            "script": "todofy",
-            "entry": "todofy",
-            "role": "网关与 UI",
-            "flows": ["mail-to-task", "daily-newsletter"]
-          },
-          {
-            "script": "todofy-core",
-            "entry": "todofy",
-            "role": "处理核心（TodofyCore）",
-            "flows": ["mail-to-task", "gtd"]
-          },
-          {
-            "script": "home",
-            "entry": "home",
-            "role": "本面板",
-            "flows": []
-          },
-          {
-            "script": "links",
-            "entry": "links",
-            "role": "短链接跳转与启动器",
-            "flows": []
-          },
-          {
-            "script": "watch",
-            "entry": "watch",
-            "role": "网页监视与 UI",
-            "flows": ["web-watch"]
-          },
-          {
-            "script": "ziyixi-notion-publish",
-            "entry": "notion-publish",
-            "role": "发布 Worker",
-            "flows": ["site-publish"]
-          },
-          {
-            "script": "ziyixi-website",
-            "entry": "website",
-            "role": "静态网站（仅静态资源）",
-            "flows": ["site-publish"]
-          },
-          {
-            "script": "fleet",
-            "entry": "fleet",
-            "role": "VPS 与后台服务监控",
-            "flows": []
-          },
-          {
-            "script": "mailsort",
-            "entry": "mailsort",
-            "role": "Gmail 分拣与 UI",
-            "flows": []
-          },
-          {
-            "script": "recall",
-            "entry": "recall",
-            "role": "浏览记录、搜索与归档",
-            "flows": []
-          },
-          {
-            "script": "tasks",
-            "entry": "tasks",
-            "role": "任务存储与桌面规划",
-            "flows": ["gtd"]
-          },
-          {
-            "script": "personal-mcp",
-            "entry": "personal-mcp",
-            "role": "私有工具与事件订阅",
-            "flows": []
-          },
-          {
-            "script": "model-router",
-            "entry": "model-router",
-            "role": "统一模型推理与私有控制台",
-            "flows": []
-          },
-          {
-            "script": "newsletter-console",
-            "entry": "newsletter-console",
-            "role": "每日简报的只读控制台",
-            "flows": []
-          },
-          {
-            "script": "storage",
-            "entry": "storage",
-            "role": "共享文件存储",
-            "flows": []
-          }
+          {"script": "mail-hero", "entry": "mail-hero", "role": "收件、投递与 UI", "flows": ["mail-to-task"]},
+          {"script": "todofy", "entry": "todofy", "role": "网关与 UI", "flows": ["mail-to-task", "daily-newsletter"]},
+          {"script": "todofy-core", "entry": "todofy", "role": "处理核心（TodofyCore）", "flows": ["mail-to-task", "gtd"]},
+          {"script": "home", "entry": "home", "role": "本面板", "flows": []},
+          {"script": "links", "entry": "links", "role": "短链接跳转与启动器", "flows": []},
+          {"script": "watch", "entry": "watch", "role": "网页监视与 UI", "flows": ["web-watch"]},
+          {"script": "ziyixi-notion-publish", "entry": "notion-publish", "role": "发布 Worker", "flows": ["site-publish"]},
+          {"script": "ziyixi-website", "entry": "website", "role": "静态网站（仅静态资源）", "flows": ["site-publish"]},
+          {"script": "fleet", "entry": "fleet", "role": "VPS 与后台服务监控", "flows": []},
+          {"script": "mailsort", "entry": "mailsort", "role": "Gmail 分拣与 UI", "flows": []},
+          {"script": "recall", "entry": "recall", "role": "浏览记录、搜索与归档", "flows": []},
+          {"script": "tasks", "entry": "tasks", "role": "任务存储与桌面规划", "flows": ["gtd"]},
+          {"script": "personal-mcp", "entry": "personal-mcp", "role": "私有工具与事件订阅", "flows": []},
+          {"script": "model-router", "entry": "model-router", "role": "统一模型推理与私有控制台", "flows": []},
+          {"script": "newsletter-console", "entry": "newsletter-console", "role": "每日简报的只读控制台", "flows": []},
+          {"script": "storage", "entry": "storage", "role": "共享文件存储", "flows": []}
         ],
         "resources": [
           {"id": "model-router-db", "kind": "d1", "name": "Model Router 请求元数据", "entry": "model-router"},
@@ -587,13 +527,7 @@
             "description": "来源邮箱转发的邮件经 Mail Hero 保存、解析、投递给 Todofy，生成摘要，出现在 Tasks 的 Mail 页。",
             "order": 1,
             "stages": [
-              {
-                "id": "forward",
-                "name": "来源转发",
-                "entry": null,
-                "signals": [],
-                "note": "来源邮箱的转发在面板之外"
-              },
+              {"id": "forward", "name": "来源转发", "entry": null, "signals": [], "note": "来源邮箱的转发在面板之外"},
               {
                 "id": "ingest",
                 "name": "收件与保存",
@@ -630,7 +564,13 @@
                 "name": "Todofy 摘要",
                 "entry": "todofy",
                 "workers": ["todofy", "todofy-core"],
-                "signals": ["maintenance_mode", "processing_paused", "gemini_budget_80", "gemini_budget_95", "due_backlog"],
+                "signals": [
+                  "maintenance_mode",
+                  "processing_paused",
+                  "gemini_budget_80",
+                  "gemini_budget_95",
+                  "due_backlog"
+                ],
                 "hold_signals": ["processing_paused"],
                 "counters": ["received_24h", "gemini_calls", "active_events"],
                 "analytics": true
@@ -694,13 +634,7 @@
                 "signals": ["review_overdue", "gtd_stale"],
                 "counters": ["review_age_days", "completed_7d"]
               },
-              {
-                "id": "engage",
-                "name": "执行",
-                "entry": null,
-                "signals": [],
-                "note": "在 Tasks 中完成，面板之外"
-              }
+              {"id": "engage", "name": "执行", "entry": null, "signals": [], "note": "在 Tasks 中完成，面板之外"}
             ],
             "canary": null
           },
@@ -711,13 +645,7 @@
             "description": "Notion 内容经发布 Worker 上线到个人网站。",
             "order": 1,
             "stages": [
-              {
-                "id": "source",
-                "name": "Notion",
-                "entry": null,
-                "signals": [],
-                "note": "内容源在面板之外"
-              },
+              {"id": "source", "name": "Notion", "entry": null, "signals": [], "note": "内容源在面板之外"},
               {
                 "id": "publish",
                 "name": "内容同步",
@@ -730,12 +658,7 @@
                   "website_sync_provider_unavailable"
                 ]
               },
-              {
-                "id": "serve",
-                "name": "网站可用",
-                "entry": "website",
-                "signals": []
-              }
+              {"id": "serve", "name": "网站可用", "entry": "website", "signals": []}
             ],
             "canary": null
           },
@@ -746,13 +669,7 @@
             "description": "每日 07:00（洛杉矶）采编并投递，可选读取 Todofy 个人事项；Notion 是异步备份，详情见 Newsletter 控制台。",
             "order": 2,
             "stages": [
-              {
-                "id": "report",
-                "name": "Todofy 个人事项",
-                "entry": "todofy",
-                "workers": ["todofy"],
-                "signals": []
-              },
+              {"id": "report", "name": "Todofy 个人事项", "entry": "todofy", "workers": ["todofy"], "signals": []},
               {
                 "id": "fetch",
                 "name": "采编与投递",
@@ -784,13 +701,7 @@
             "description": "网页、订阅与接口按计划检查，确认的变化进收件箱，每日摘要与紧急变化在 Tasks 创建任务。",
             "order": 3,
             "stages": [
-              {
-                "id": "source",
-                "name": "网站",
-                "entry": null,
-                "signals": [],
-                "note": "被监视的网站在面板之外"
-              },
+              {"id": "source", "name": "网站", "entry": null, "signals": [], "note": "被监视的网站在面板之外"},
               {
                 "id": "check",
                 "name": "检查",
@@ -798,13 +709,7 @@
                 "signals": ["scheduler_stale", "watches_broken"],
                 "counters": ["fetches_today", "watches_failing"]
               },
-              {
-                "id": "inbox",
-                "name": "变化收件箱",
-                "entry": "watch",
-                "signals": [],
-                "counters": ["changes_new"]
-              },
+              {"id": "inbox", "name": "变化收件箱", "entry": "watch", "signals": [], "counters": ["changes_new"]},
               {
                 "id": "send",
                 "name": "交给 Tasks",
@@ -864,9 +769,7 @@
             "reason": "gemini_budget_80",
             "checked_at": "2026-09-29T16:30:04.000Z",
             "consecutive_failures": 0,
-            "top_signals": [
-              {"code": "gemini_budget_80", "severity": "warning", "since": "2026-09-29T03:20:00.000Z"}
-            ],
+            "top_signals": [{"code": "gemini_budget_80", "severity": "warning", "since": "2026-09-29T03:20:00.000Z"}],
             "metric": {"kind": "counter", "name": "received_24h", "value": 41}
           },
           {
@@ -980,7 +883,12 @@
               "guard_trigger": true,
               "truncated": false,
               "breakdown": [
-                {"name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc", "value": 5210, "kind": "d1", "resource": "mail-hero-db"},
+                {
+                  "name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc",
+                  "value": 5210,
+                  "kind": "d1",
+                  "resource": "mail-hero-db"
+                },
                 {"name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1"}
               ],
               "source": "https://developers.cloudflare.com/workers/platform/limits/",
@@ -1097,7 +1005,12 @@
                   {"name": "capacity_used_bytes", "value": 1288490188}
                 ],
                 "canary": null,
-                "analytics": {"requests": 268, "errors": 0, "error_percent": 0, "last_active_hour": "2026-09-29T16:00:00.000Z"},
+                "analytics": {
+                  "requests": 268,
+                  "errors": 0,
+                  "error_percent": 0,
+                  "last_active_hour": "2026-09-29T16:00:00.000Z"
+                },
                 "probe": null,
                 "checked_at": "2026-09-29T16:30:04.000Z"
               },
@@ -1107,10 +1020,7 @@
                 "reason": null,
                 "held": false,
                 "signals": [],
-                "counters": [
-                  {"name": "jobs_pending", "value": 0},
-                  {"name": "oldest_pending_age_seconds", "value": 0}
-                ],
+                "counters": [{"name": "jobs_pending", "value": 0}, {"name": "oldest_pending_age_seconds", "value": 0}],
                 "canary": null,
                 "analytics": null,
                 "probe": null,
@@ -1122,10 +1032,7 @@
                 "reason": null,
                 "held": false,
                 "signals": [],
-                "counters": [
-                  {"name": "delivery_failed", "value": 0},
-                  {"name": "blocked_waiting", "value": 0}
-                ],
+                "counters": [{"name": "delivery_failed", "value": 0}, {"name": "blocked_waiting", "value": 0}],
                 "canary": "verified",
                 "analytics": null,
                 "probe": null,
@@ -1150,7 +1057,12 @@
                   {"name": "active_events", "value": 0}
                 ],
                 "canary": "verified",
-                "analytics": {"requests": 310, "errors": 2, "error_percent": 0.6, "last_active_hour": "2026-09-29T16:00:00.000Z"},
+                "analytics": {
+                  "requests": 310,
+                  "errors": 2,
+                  "error_percent": 0.6,
+                  "last_active_hour": "2026-09-29T16:00:00.000Z"
+                },
                 "probe": null,
                 "checked_at": "2026-09-29T16:30:04.000Z"
               },
@@ -1160,9 +1072,7 @@
                 "reason": null,
                 "held": false,
                 "signals": [],
-                "counters": [
-                  {"name": "attention_events", "value": 0}
-                ],
+                "counters": [{"name": "attention_events", "value": 0}],
                 "canary": null,
                 "analytics": null,
                 "probe": null,
@@ -1620,7 +1530,15 @@
           "checked_at": "2026-09-29T02:30:05.000Z",
           "in_progress": false,
           "desired_workers": 7,
-          "counts": {"scripts": 0, "custom_domains": 0, "routes": 0, "crons": 0, "bindings": 0, "workers_dev": 0, "personal": 0},
+          "counts": {
+            "scripts": 0,
+            "custom_domains": 0,
+            "routes": 0,
+            "crons": 0,
+            "bindings": 0,
+            "workers_dev": 0,
+            "personal": 0
+          },
           "findings": [],
           "findings_omitted": 0,
           "zones_unchecked": 0,
@@ -1639,6 +1557,255 @@
           "last_error_at": null,
           "consecutive_failures": 0,
           "rows": [
+            {
+              "id": "workers_requests",
+              "period": "monthly",
+              "unit": "requests",
+              "limit": 10000000,
+              "used": 1046200,
+              "percent": 10.5,
+              "projected": 8710000,
+              "projected_percent": 87.1,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "home", "value": 402000},
+                {"name": "mail-hero", "value": 236000},
+                {"name": "model-router", "value": 171000},
+                {"name": "todofy", "value": 96000},
+                {"name": "recall", "value": 61000}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "workers_cpu_ms",
+              "period": "monthly",
+              "unit": "milliseconds",
+              "limit": 30000000,
+              "used": 4810000,
+              "percent": 16.0,
+              "projected": 25300000,
+              "projected_percent": 84.3,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "home", "value": 2050000},
+                {"name": "recall", "value": 890000},
+                {"name": "mail-hero", "value": 640000}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/pricing/"
+            },
+            {
+              "id": "d1_rows_read",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 25000000000,
+              "used": 2160000000,
+              "percent": 8.6,
+              "projected": 11800000000,
+              "projected_percent": 47.2,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {
+                  "name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc",
+                  "value": 5210,
+                  "kind": "d1",
+                  "resource": "mail-hero-db"
+                },
+                {"name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "d1_rows_written",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 50000000,
+              "used": 1420000,
+              "percent": 2.8,
+              "projected": 7400000,
+              "projected_percent": 14.8,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "do_requests",
+              "period": "monthly",
+              "unit": "requests",
+              "limit": 1000000,
+              "used": 214000,
+              "percent": 21.4,
+              "projected": 1120000,
+              "projected_percent": 112.0,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [{"name": "mail-hero", "value": 1020}, {"name": "todofy-core", "value": 360}],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "do_duration",
+              "period": "monthly",
+              "unit": "gb_seconds",
+              "limit": 400000,
+              "used": 38100,
+              "percent": 9.5,
+              "projected": 204000,
+              "projected_percent": 51.0,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "do_rows_read",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 25000000000,
+              "used": 3310000000,
+              "percent": 13.2,
+              "projected": 17100000000,
+              "projected_percent": 68.4,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "do_rows_written",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 50000000,
+              "used": 3960000,
+              "percent": 7.9,
+              "projected": 20300000,
+              "projected_percent": 40.6,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {
+                  "name": "a87ff679a2f3471d8c2b0000000000dd",
+                  "value": 1020,
+                  "kind": "do",
+                  "resource": "mail-coordinator"
+                },
+                {"name": "e4da3b7fbbce4a5c9f7e0000000000ee", "value": 610, "kind": "do", "resource": "todofy-core-do"},
+                {"name": "1679091c5a884faf9fb50000000000ff", "value": 240, "kind": "do", "resource": "home-state"},
+                {"name": "0123456789abcdef0123456789abcdef", "value": 50, "kind": "do"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "ai_neurons",
+              "period": "daily",
+              "unit": "neurons",
+              "limit": 10000,
+              "used": 1912,
+              "percent": 19.1,
+              "projected": 2700,
+              "projected_percent": 27.0,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "@cf/meta/llama-3.1-8b-instruct", "value": 225},
+                {"name": "@cf/baai/bge-m3", "value": 75}
+              ],
+              "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/"
+            },
+            {
+              "id": "r2_class_a",
+              "period": "monthly",
+              "unit": "operations",
+              "limit": 1000000,
+              "used": 87300,
+              "percent": 8.7,
+              "projected": 90300,
+              "projected_percent": 9.0,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "r2_class_b",
+              "period": "monthly",
+              "unit": "operations",
+              "limit": 10000000,
+              "used": 402000,
+              "percent": 4.0,
+              "projected": 415800,
+              "projected_percent": 4.2,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "d1_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 5000000000,
+              "used": 1310000000,
+              "percent": 26.2,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "d1_database_max",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 10000000000,
+              "used": 780000000,
+              "percent": 7.8,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "do_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 5000000000,
+              "used": 612000000,
+              "percent": 12.2,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "r2_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 10000000000,
+              "used": 6920000000,
+              "percent": 69.2,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "mail-hero-store", "value": 781000000, "kind": "r2", "resource": "mail-hero-store"},
+                {"name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups"},
+                {"name": "scratch-bucket", "value": 4000000, "kind": "r2"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            }
+          ],
+          "unclassified_r2_operations": 0,
+          "plan": "paid",
+          "alternate_rows": [
             {
               "used": 712,
               "percent": 0.7,
@@ -1665,7 +1832,12 @@
               "guard_trigger": true,
               "truncated": false,
               "breakdown": [
-                {"name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc", "value": 5210, "kind": "d1", "resource": "mail-hero-db"},
+                {
+                  "name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc",
+                  "value": 5210,
+                  "kind": "d1",
+                  "resource": "mail-hero-db"
+                },
                 {"name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1"}
               ],
               "source": "https://developers.cloudflare.com/workers/platform/limits/",
@@ -1695,10 +1867,7 @@
               "projected_percent": null,
               "guard_trigger": true,
               "truncated": false,
-              "breakdown": [
-                {"name": "mail-hero", "value": 1020},
-                {"name": "todofy-core", "value": 360}
-              ],
+              "breakdown": [{"name": "mail-hero", "value": 1020}, {"name": "todofy-core", "value": 360}],
               "source": "https://developers.cloudflare.com/workers/platform/limits/",
               "id": "do_requests",
               "period": "daily",
@@ -1741,7 +1910,12 @@
               "guard_trigger": true,
               "truncated": false,
               "breakdown": [
-                {"name": "a87ff679a2f3471d8c2b0000000000dd", "value": 1020, "kind": "do", "resource": "mail-coordinator"},
+                {
+                  "name": "a87ff679a2f3471d8c2b0000000000dd",
+                  "value": 1020,
+                  "kind": "do",
+                  "resource": "mail-coordinator"
+                },
                 {"name": "e4da3b7fbbce4a5c9f7e0000000000ee", "value": 610, "kind": "do", "resource": "todofy-core-do"},
                 {"name": "1679091c5a884faf9fb50000000000ff", "value": 240, "kind": "do", "resource": "home-state"},
                 {"name": "0123456789abcdef0123456789abcdef", "value": 50, "kind": "do"}
@@ -1858,319 +2032,263 @@
               "limit": 10000000000
             }
           ],
-          "unclassified_r2_operations": 0,
-          "plan": "free",
-          "alternate_rows": [
-            {
-              "used": 712,
-              "percent": 0,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/pricing/",
-              "id": "workers_requests",
-              "period": "monthly",
-              "unit": "requests",
-              "limit": 10000000
-            },
-            {
-              "used": 12000,
-              "percent": 0,
-              "projected": 600000,
-              "projected_percent": 2,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/pricing/",
-              "id": "workers_cpu_ms",
-              "period": "monthly",
-              "unit": "milliseconds",
-              "limit": 30000000
-            },
-            {
-              "used": 7142,
-              "percent": 0,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                {"name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc", "value": 5210, "kind": "d1", "resource": "mail-hero-db"},
-                {"name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1"}
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_rows_read",
-              "period": "monthly",
-              "unit": "rows",
-              "limit": 25000000000
-            },
-            {
-              "used": 486,
-              "percent": 0,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_rows_written",
-              "period": "monthly",
-              "unit": "rows",
-              "limit": 50000000
-            },
-            {
-              "used": 1380,
-              "percent": 0.1,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                {"name": "mail-hero", "value": 1020},
-                {"name": "todofy-core", "value": 360}
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_requests",
-              "period": "monthly",
-              "unit": "requests",
-              "limit": 1000000
-            },
-            {
-              "used": 212,
-              "percent": 0.1,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_duration",
-              "period": "monthly",
-              "unit": "gb_seconds",
-              "limit": 400000
-            },
-            {
-              "used": 21400,
-              "percent": 0,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_rows_read",
-              "period": "monthly",
-              "unit": "rows",
-              "limit": 25000000000
-            },
-            {
-              "used": 1920,
-              "percent": 0,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                {"name": "a87ff679a2f3471d8c2b0000000000dd", "value": 1020, "kind": "do", "resource": "mail-coordinator"},
-                {"name": "e4da3b7fbbce4a5c9f7e0000000000ee", "value": 610, "kind": "do", "resource": "todofy-core-do"},
-                {"name": "1679091c5a884faf9fb50000000000ff", "value": 240, "kind": "do", "resource": "home-state"},
-                {"name": "0123456789abcdef0123456789abcdef", "value": 50, "kind": "do"}
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_rows_written",
-              "period": "monthly",
-              "unit": "rows",
-              "limit": 50000000
-            },
-            {
-              "used": 300,
-              "percent": 3,
-              "projected": 423.5,
-              "projected_percent": 4.2,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                {"name": "@cf/meta/llama-3.1-8b-instruct", "value": 225},
-                {"name": "@cf/baai/bge-m3", "value": 75}
-              ],
-              "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
-              "id": "ai_neurons",
-              "period": "daily",
-              "unit": "neurons",
-              "limit": 10000
-            },
-            {
-              "used": 18450,
-              "percent": 1.8,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "r2_class_a",
-              "period": "monthly",
-              "unit": "operations",
-              "limit": 1000000
-            },
-            {
-              "used": 61200,
-              "percent": 0.6,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "r2_class_b",
-              "period": "monthly",
-              "unit": "operations",
-              "limit": 10000000
-            },
-            {
-              "used": 46200000,
-              "percent": 0.9,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_storage",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 5000000000
-            },
-            {
-              "used": 38900000,
-              "percent": 0.4,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_database_max",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 10000000000
-            },
-            {
-              "used": 12400000,
-              "percent": 0.2,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_storage",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 5000000000
-            },
-            {
-              "used": 837000000,
-              "percent": 8.4,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                {"name": "mail-hero-store", "value": 781000000, "kind": "r2", "resource": "mail-hero-store"},
-                {"name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups"},
-                {"name": "scratch-bucket", "value": 4000000, "kind": "r2"}
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "r2_storage",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 10000000000
-            }
-          ],
           "billing_period_start": "2026-09-24",
           "billing_period_end": "2026-10-23"
         },
         "workers": [
           {
-            "script": "todofy",
-            "entry": "todofy",
-            "requests": 214,
-            "errors": 2,
-            "error_percent": 0.9,
+            "script": "model-router",
+            "entry": "model-router",
+            "requests": 7300,
+            "errors": 41,
+            "error_percent": 0.6,
             "level": "ok",
-            "subrequests": 58,
-            "cpu_p50_us": 900,
-            "cpu_p99_us": 3600,
-            "do_requests": null,
-            "do_errors": null,
-            "first_seen_day": "2026-09-01",
-            "last_seen_day": "2026-09-29",
-            "last_active_hour": "2026-09-29T16:00:00.000Z"
-          },
-          {
-            "script": "ziyixi-notion-publish",
-            "entry": "notion-publish",
-            "requests": 16,
-            "errors": 1,
-            "error_percent": null,
-            "level": "ok",
-            "subrequests": 48,
-            "cpu_p50_us": 2300,
-            "cpu_p99_us": 8400,
-            "do_requests": null,
-            "do_errors": null,
-            "first_seen_day": "2026-09-01",
+            "subrequests": 2433,
+            "cpu_p50_us": 2587,
+            "cpu_p99_us": 45652,
+            "do_requests": 1460,
+            "do_errors": 0,
+            "first_seen_day": "2026-08-01",
             "last_seen_day": "2026-09-29",
             "last_active_hour": "2026-09-29T16:00:00.000Z"
           },
           {
             "script": "mail-hero",
             "entry": "mail-hero",
-            "requests": 268,
-            "errors": 0,
-            "error_percent": 0,
+            "requests": 9120,
+            "errors": 3,
+            "error_percent": 0.0,
             "level": "ok",
-            "subrequests": 41,
-            "cpu_p50_us": 1100,
-            "cpu_p99_us": 4800,
-            "do_requests": 612,
+            "subrequests": 3040,
+            "cpu_p50_us": 1244,
+            "cpu_p99_us": 32318,
+            "do_requests": 1824,
             "do_errors": 0,
-            "first_seen_day": "2026-09-01",
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "watch",
+            "entry": "watch",
+            "requests": 980,
+            "errors": 2,
+            "error_percent": 0.2,
+            "level": "ok",
+            "subrequests": 326,
+            "cpu_p50_us": 3021,
+            "cpu_p99_us": 22541,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
             "last_seen_day": "2026-09-29",
             "last_active_hour": "2026-09-29T16:00:00.000Z"
           },
           {
             "script": "home",
             "entry": "home",
-            "requests": 118,
+            "requests": 21400,
             "errors": 0,
-            "error_percent": 0,
+            "error_percent": 0.0,
             "level": "ok",
-            "subrequests": 29,
-            "cpu_p50_us": 800,
-            "cpu_p99_us": 2900,
-            "do_requests": 136,
+            "subrequests": 7133,
+            "cpu_p50_us": 1409,
+            "cpu_p99_us": 20348,
+            "do_requests": 4280,
             "do_errors": 0,
-            "first_seen_day": "2026-09-01",
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "todofy",
+            "entry": "todofy",
+            "requests": 3810,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 1270,
+            "cpu_p50_us": 3461,
+            "cpu_p99_us": 20396,
+            "do_requests": 762,
+            "do_errors": 0,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "recall",
+            "entry": "recall",
+            "requests": 2904,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 968,
+            "cpu_p50_us": 3763,
+            "cpu_p99_us": 40295,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "mailsort",
+            "entry": "mailsort",
+            "requests": 1620,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 540,
+            "cpu_p50_us": 4169,
+            "cpu_p99_us": 12940,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "storage",
+            "entry": "storage",
+            "requests": 1330,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 443,
+            "cpu_p50_us": 3893,
+            "cpu_p99_us": 24262,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "tasks",
+            "entry": "tasks",
+            "requests": 1210,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 403,
+            "cpu_p50_us": 1903,
+            "cpu_p99_us": 23310,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "personal-mcp",
+            "entry": "personal-mcp",
+            "requests": 610,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 203,
+            "cpu_p50_us": 2227,
+            "cpu_p99_us": 21649,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
             "last_seen_day": "2026-09-29",
             "last_active_hour": "2026-09-29T16:00:00.000Z"
           },
           {
             "script": "todofy-core",
             "entry": "todofy",
-            "requests": 96,
+            "requests": 540,
             "errors": 0,
-            "error_percent": 0,
+            "error_percent": 0.0,
             "level": "ok",
-            "subrequests": 37,
-            "cpu_p50_us": 1400,
-            "cpu_p99_us": 6200,
-            "do_requests": 632,
-            "do_errors": 0,
-            "first_seen_day": "2026-09-01",
+            "subrequests": 180,
+            "cpu_p50_us": 3723,
+            "cpu_p99_us": 22061,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "links",
+            "entry": "links",
+            "requests": 322,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 107,
+            "cpu_p50_us": 1515,
+            "cpu_p99_us": 33796,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "fleet",
+            "entry": "fleet",
+            "requests": 310,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 103,
+            "cpu_p50_us": 1713,
+            "cpu_p99_us": 17172,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "newsletter-console",
+            "entry": "newsletter-console",
+            "requests": 94,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 31,
+            "cpu_p50_us": 1704,
+            "cpu_p99_us": 20433,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "ziyixi-notion-publish",
+            "entry": "notion-publish",
+            "requests": 36,
+            "errors": 0,
+            "error_percent": 0.0,
+            "level": "ok",
+            "subrequests": 12,
+            "cpu_p50_us": 1328,
+            "cpu_p99_us": 23438,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "new-worker",
+            "entry": null,
+            "requests": 3,
+            "errors": 0,
+            "error_percent": null,
+            "level": "ok",
+            "subrequests": 1,
+            "cpu_p50_us": 3068,
+            "cpu_p99_us": 17337,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-08-01",
             "last_seen_day": "2026-09-29",
             "last_active_hour": "2026-09-29T16:00:00.000Z"
           }
@@ -2236,24 +2354,12 @@
           "thresholds": {"shed_percent": 80, "clear_percent": 70},
           "apps": {
             "mail-hero": {
-              "state": {
-                "level": "normal",
-                "reason": null,
-                "until": null,
-                "set_at": null,
-                "deferred": []
-              },
+              "state": {"level": "normal", "reason": null, "until": null, "set_at": null, "deferred": []},
               "last_call_at": null,
               "last_error": null
             },
             "todofy": {
-              "state": {
-                "level": "normal",
-                "reason": null,
-                "until": null,
-                "set_at": null,
-                "deferred": []
-              },
+              "state": {"level": "normal", "reason": null, "until": null, "set_at": null, "deferred": []},
               "last_call_at": null,
               "last_error": null
             }
@@ -2297,24 +2403,12 @@
           "thresholds": {"shed_percent": 80, "clear_percent": 70},
           "apps": {
             "mail-hero": {
-              "state": {
-                "level": "normal",
-                "reason": null,
-                "until": null,
-                "set_at": null,
-                "deferred": []
-              },
+              "state": {"level": "normal", "reason": null, "until": null, "set_at": null, "deferred": []},
               "last_call_at": null,
               "last_error": null
             },
             "todofy": {
-              "state": {
-                "level": "normal",
-                "reason": null,
-                "until": null,
-                "set_at": null,
-                "deferred": []
-              },
+              "state": {"level": "normal", "reason": null, "until": null, "set_at": null, "deferred": []},
               "last_call_at": null,
               "last_error": null
             }
@@ -2674,13 +2768,7 @@
                 "forwarding": true,
                 "backup_active": false
               },
-              "guard": {
-                "level": "normal",
-                "reason": null,
-                "until": null,
-                "set_at": null,
-                "deferred": []
-              },
+              "guard": {"level": "normal", "reason": null, "until": null, "set_at": null, "deferred": []},
               "signals": [],
               "counters": {
                 "jobs_pending": 0,
@@ -2717,13 +2805,7 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": {"maintenance": false, "processing_paused": false, "backup_active": false},
-              "guard": {
-                "level": "normal",
-                "reason": null,
-                "until": null,
-                "set_at": null,
-                "deferred": []
-              },
+              "guard": {"level": "normal", "reason": null, "until": null, "set_at": null, "deferred": []},
               "signals": [],
               "counters": {
                 "active_events": 2,
@@ -2821,7 +2903,11 @@
         "state": "succeeded",
         "last_backup_time": "2026-09-29T16:00:00Z",
         "last_backup": "backups/2026-09-29T155800Z/",
-        "second_copy": {"state": "succeeded", "copy_time": "2026-09-29T16:00:20Z", "backup_time": "2026-09-29T16:00:00Z"}
+        "second_copy": {
+          "state": "succeeded",
+          "copy_time": "2026-09-29T16:00:20Z",
+          "backup_time": "2026-09-29T16:00:00Z"
+        }
       }
     },
     "GET /api/v1/backupOverview": {
@@ -2837,7 +2923,11 @@
               "state": "succeeded",
               "last_backup_time": "2026-09-29T16:00:00Z",
               "last_backup": "backups/2026-09-29T155800Z/",
-              "second_copy": {"state": "succeeded", "copy_time": "2026-09-29T16:00:20Z", "backup_time": "2026-09-29T16:00:00Z"}
+              "second_copy": {
+                "state": "succeeded",
+                "copy_time": "2026-09-29T16:00:20Z",
+                "backup_time": "2026-09-29T16:00:00Z"
+              }
             }
           }
         ]
@@ -2940,6 +3030,126 @@
             "deploy_job": null,
             "unverified": null,
             "desired": "2c71a09000000000000000000000000000000000"
+          },
+          {
+            "unit": "todofy",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "recall",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "mailsort",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "storage",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "model-router",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "personal-mcp",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "fleet",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "dashboard",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "website",
+            "kind": "website",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
+          },
+          {
+            "unit": "newsletter-console",
+            "kind": "worker",
+            "state": "in_sync",
+            "since": null,
+            "source": "8e438df000000000000000000000000000000000",
+            "verified_at": "2026-09-29T15:40:00Z",
+            "run_id": "4100",
+            "deploy_job": null,
+            "unverified": null,
+            "desired": "8e438df000000000000000000000000000000000"
           }
         ],
         "infra": {
@@ -2966,27 +3176,15 @@
             "expected": "false",
             "digest_only": false
           },
-          {
-            "name": "PLATFORM_OPS_PUBLIC_KEYS",
-            "drift": false,
-            "value": null,
-            "expected": null,
-            "digest_only": true
-          },
-          {
-            "name": "VPS_DEPLOY_ENABLED",
-            "drift": false,
-            "value": "true",
-            "expected": null,
-            "digest_only": false
-          }
+          {"name": "PLATFORM_OPS_PUBLIC_KEYS", "drift": false, "value": null, "expected": null, "digest_only": true},
+          {"name": "VPS_DEPLOY_ENABLED", "drift": false, "value": "true", "expected": null, "digest_only": false}
         ],
         "desired": {
           "controller": true,
           "source": "8e438df000000000000000000000000000000000",
           "run_id": "4100",
-          "converged": 2,
-          "units": 5
+          "converged": 13,
+          "units": 16
         }
       }
     },
@@ -3045,384 +3243,1648 @@
         "items_omitted": 0
       }
     },
-    "GET /api/v1/usageHistory?quota=do_requests&days=30": {
+    "GET /api/v1/opsItems?page_size=50": {"status": 200, "body": {"ops_items": [], "next_page_token": ""}},
+    "GET /api/v1/systemOverview": {
+      "status": 200,
+      "body": {
+        "name": "systemOverview",
+        "generated_at": "2026-09-29T17:00:00.000Z",
+        "starts_at": "2026-09-15T00:00:00.000Z",
+        "entries": [
+          {
+            "id": "mail-hero",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooccccccooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": [
+              {
+                "code": "probe_failed",
+                "critical": true,
+                "opened_at": "2026-09-21T09:30:00.000Z",
+                "last_at": "2026-09-21T12:30:00.000Z"
+              }
+            ]
+          },
+          {
+            "id": "todofy",
+            "levels": "ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooowwwwwwwwwwwwwwwwwwooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooowwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+            "episodes": [
+              {
+                "code": "gemini_budget_80",
+                "critical": false,
+                "opened_at": "2026-09-25T04:30:00.000Z",
+                "last_at": "2026-09-25T13:30:00.000Z"
+              },
+              {"code": "gemini_budget_80", "critical": false, "opened_at": "2026-09-29T02:00:00.000Z", "last_at": null}
+            ]
+          },
+          {
+            "id": "links",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "watch",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "website",
+            "levels": "ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooccccoooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": [
+              {
+                "code": "probe_failed",
+                "critical": true,
+                "opened_at": "2026-09-23T12:00:00.000Z",
+                "last_at": "2026-09-23T14:00:00.000Z"
+              }
+            ]
+          },
+          {
+            "id": "notion-publish",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "newsletter",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooowwwwwwwwoooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": [
+              {
+                "code": "newsletter_delivery_late",
+                "critical": false,
+                "opened_at": "2026-09-26T12:00:00.000Z",
+                "last_at": "2026-09-26T16:00:00.000Z"
+              }
+            ]
+          },
+          {
+            "id": "home",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "fleet",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "mailsort",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "recall",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooowwwwwwwwwwoooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": [
+              {
+                "code": "archive_behind",
+                "critical": false,
+                "opened_at": "2026-09-19T07:00:00.000Z",
+                "last_at": "2026-09-19T12:00:00.000Z"
+              }
+            ]
+          },
+          {
+            "id": "tasks",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "personal-mcp",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "codex-gateway",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "model-router",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooowwwwwwwwoooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": [
+              {
+                "code": "usage_unavailable",
+                "critical": false,
+                "opened_at": "2026-09-17T14:00:00.000Z",
+                "last_at": "2026-09-17T18:00:00.000Z"
+              }
+            ]
+          },
+          {
+            "id": "newsletter-console",
+            "levels": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          },
+          {
+            "id": "storage",
+            "levels": "------------------------------------------------------------------------------------------------oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+            "episodes": []
+          }
+        ],
+        "stops": [
+          {
+            "id": "mailbox",
+            "title": "邮箱",
+            "entry": null,
+            "column": 0,
+            "row": 0.5,
+            "throughput": {
+              "unit": "封",
+              "last_day": 67,
+              "last_week": 498,
+              "days": [
+                {"day": "2026-08-31", "value": 82},
+                {"day": "2026-09-01", "value": 74},
+                {"day": "2026-09-02", "value": 98},
+                {"day": "2026-09-03", "value": 70},
+                {"day": "2026-09-04", "value": 92},
+                {"day": "2026-09-05", "value": 59},
+                {"day": "2026-09-06", "value": 48},
+                {"day": "2026-09-07", "value": 91},
+                {"day": "2026-09-08", "value": 68},
+                {"day": "2026-09-09", "value": 87},
+                {"day": "2026-09-10", "value": 70},
+                {"day": "2026-09-11", "value": 71},
+                {"day": "2026-09-12", "value": 61},
+                {"day": "2026-09-13", "value": 75},
+                {"day": "2026-09-14", "value": 72},
+                {"day": "2026-09-15", "value": 77},
+                {"day": "2026-09-16", "value": 97},
+                {"day": "2026-09-17", "value": 112},
+                {"day": "2026-09-18", "value": 94},
+                {"day": "2026-09-19", "value": 60},
+                {"day": "2026-09-20", "value": 80},
+                {"day": "2026-09-21", "value": 69},
+                {"day": "2026-09-22", "value": 108},
+                {"day": "2026-09-23", "value": 80},
+                {"day": "2026-09-24", "value": 73},
+                {"day": "2026-09-25", "value": 72},
+                {"day": "2026-09-26", "value": 57},
+                {"day": "2026-09-27", "value": 74},
+                {"day": "2026-09-28", "value": 75},
+                {"day": "2026-09-29", "value": 67}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 4}
+              ]
+            },
+            "last_at": null
+          },
+          {"id": "feeds", "title": "订阅源", "entry": null, "column": 0, "row": 2, "throughput": null, "last_at": null},
+          {
+            "id": "pages",
+            "title": "盯着的页面",
+            "entry": null,
+            "column": 0,
+            "row": 3,
+            "throughput": {
+              "unit": "次",
+              "last_day": 517,
+              "last_week": 3477,
+              "days": [
+                {"day": "2026-08-31", "value": 512},
+                {"day": "2026-09-01", "value": 627},
+                {"day": "2026-09-02", "value": 474},
+                {"day": "2026-09-03", "value": 687},
+                {"day": "2026-09-04", "value": 720},
+                {"day": "2026-09-05", "value": 459},
+                {"day": "2026-09-06", "value": 530},
+                {"day": "2026-09-07", "value": 567},
+                {"day": "2026-09-08", "value": 697},
+                {"day": "2026-09-09", "value": 662},
+                {"day": "2026-09-10", "value": 658},
+                {"day": "2026-09-11", "value": 616},
+                {"day": "2026-09-12", "value": 522},
+                {"day": "2026-09-13", "value": 547},
+                {"day": "2026-09-14", "value": 622},
+                {"day": "2026-09-15", "value": 686},
+                {"day": "2026-09-16", "value": 481},
+                {"day": "2026-09-17", "value": 699},
+                {"day": "2026-09-18", "value": 680},
+                {"day": "2026-09-19", "value": 558},
+                {"day": "2026-09-20", "value": 518},
+                {"day": "2026-09-21", "value": 557},
+                {"day": "2026-09-22", "value": 592},
+                {"day": "2026-09-23", "value": 688},
+                {"day": "2026-09-24", "value": 468},
+                {"day": "2026-09-25", "value": 617},
+                {"day": "2026-09-26", "value": 362},
+                {"day": "2026-09-27", "value": 350},
+                {"day": "2026-09-28", "value": 481},
+                {"day": "2026-09-29", "value": 511}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 23},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 30},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 39},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 57},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 32},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 45},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 47},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 54},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 46},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 40},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 21},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 16},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 8},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 11},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 23}
+              ]
+            },
+            "last_at": null
+          },
+          {
+            "id": "browsing",
+            "title": "你看的网页",
+            "entry": null,
+            "column": 0,
+            "row": 4,
+            "throughput": {
+              "unit": "页",
+              "last_day": 168,
+              "last_week": 1143,
+              "days": [
+                {"day": "2026-08-31", "value": 192},
+                {"day": "2026-09-01", "value": 214},
+                {"day": "2026-09-02", "value": 257},
+                {"day": "2026-09-03", "value": 228},
+                {"day": "2026-09-04", "value": 209},
+                {"day": "2026-09-05", "value": 154},
+                {"day": "2026-09-06", "value": 159},
+                {"day": "2026-09-07", "value": 157},
+                {"day": "2026-09-08", "value": 251},
+                {"day": "2026-09-09", "value": 238},
+                {"day": "2026-09-10", "value": 249},
+                {"day": "2026-09-11", "value": 240},
+                {"day": "2026-09-12", "value": 136},
+                {"day": "2026-09-13", "value": 137},
+                {"day": "2026-09-14", "value": 163},
+                {"day": "2026-09-15", "value": 222},
+                {"day": "2026-09-16", "value": 158},
+                {"day": "2026-09-17", "value": 159},
+                {"day": "2026-09-18", "value": 174},
+                {"day": "2026-09-19", "value": 118},
+                {"day": "2026-09-20", "value": 132},
+                {"day": "2026-09-21", "value": 157},
+                {"day": "2026-09-22", "value": 151},
+                {"day": "2026-09-23", "value": 168},
+                {"day": "2026-09-24", "value": 162},
+                {"day": "2026-09-25", "value": 192},
+                {"day": "2026-09-26", "value": 108},
+                {"day": "2026-09-27", "value": 174},
+                {"day": "2026-09-28", "value": 220},
+                {"day": "2026-09-29", "value": 119}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 8},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 11},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 12},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 11},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 19},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 21},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 14},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 14},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 9},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 9}
+              ]
+            },
+            "last_at": null
+          },
+          {
+            "id": "receive",
+            "title": "邮件收取",
+            "entry": "mail-hero",
+            "column": 1,
+            "row": 0.5,
+            "throughput": {
+              "unit": "封",
+              "last_day": 67,
+              "last_week": 498,
+              "days": [
+                {"day": "2026-08-31", "value": 82},
+                {"day": "2026-09-01", "value": 74},
+                {"day": "2026-09-02", "value": 98},
+                {"day": "2026-09-03", "value": 70},
+                {"day": "2026-09-04", "value": 92},
+                {"day": "2026-09-05", "value": 59},
+                {"day": "2026-09-06", "value": 48},
+                {"day": "2026-09-07", "value": 91},
+                {"day": "2026-09-08", "value": 68},
+                {"day": "2026-09-09", "value": 87},
+                {"day": "2026-09-10", "value": 70},
+                {"day": "2026-09-11", "value": 71},
+                {"day": "2026-09-12", "value": 61},
+                {"day": "2026-09-13", "value": 75},
+                {"day": "2026-09-14", "value": 72},
+                {"day": "2026-09-15", "value": 77},
+                {"day": "2026-09-16", "value": 97},
+                {"day": "2026-09-17", "value": 112},
+                {"day": "2026-09-18", "value": 94},
+                {"day": "2026-09-19", "value": 60},
+                {"day": "2026-09-20", "value": 80},
+                {"day": "2026-09-21", "value": 69},
+                {"day": "2026-09-22", "value": 108},
+                {"day": "2026-09-23", "value": 80},
+                {"day": "2026-09-24", "value": 73},
+                {"day": "2026-09-25", "value": 72},
+                {"day": "2026-09-26", "value": 57},
+                {"day": "2026-09-27", "value": 74},
+                {"day": "2026-09-28", "value": 75},
+                {"day": "2026-09-29", "value": 67}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 4}
+              ]
+            },
+            "last_at": null
+          },
+          {
+            "id": "watch",
+            "title": "网页监视",
+            "entry": "watch",
+            "column": 1,
+            "row": 3,
+            "throughput": {
+              "unit": "次",
+              "last_day": 517,
+              "last_week": 3477,
+              "days": [
+                {"day": "2026-08-31", "value": 512},
+                {"day": "2026-09-01", "value": 627},
+                {"day": "2026-09-02", "value": 474},
+                {"day": "2026-09-03", "value": 687},
+                {"day": "2026-09-04", "value": 720},
+                {"day": "2026-09-05", "value": 459},
+                {"day": "2026-09-06", "value": 530},
+                {"day": "2026-09-07", "value": 567},
+                {"day": "2026-09-08", "value": 697},
+                {"day": "2026-09-09", "value": 662},
+                {"day": "2026-09-10", "value": 658},
+                {"day": "2026-09-11", "value": 616},
+                {"day": "2026-09-12", "value": 522},
+                {"day": "2026-09-13", "value": 547},
+                {"day": "2026-09-14", "value": 622},
+                {"day": "2026-09-15", "value": 686},
+                {"day": "2026-09-16", "value": 481},
+                {"day": "2026-09-17", "value": 699},
+                {"day": "2026-09-18", "value": 680},
+                {"day": "2026-09-19", "value": 558},
+                {"day": "2026-09-20", "value": 518},
+                {"day": "2026-09-21", "value": 557},
+                {"day": "2026-09-22", "value": 592},
+                {"day": "2026-09-23", "value": 688},
+                {"day": "2026-09-24", "value": 468},
+                {"day": "2026-09-25", "value": 617},
+                {"day": "2026-09-26", "value": 362},
+                {"day": "2026-09-27", "value": 350},
+                {"day": "2026-09-28", "value": 481},
+                {"day": "2026-09-29", "value": 511}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 23},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 30},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 39},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 57},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 32},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 45},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 47},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 54},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 46},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 40},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 21},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 16},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 8},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 11},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 23}
+              ]
+            },
+            "last_at": null
+          },
+          {
+            "id": "recall",
+            "title": "浏览记录",
+            "entry": "recall",
+            "column": 1,
+            "row": 4,
+            "throughput": {
+              "unit": "篇正文",
+              "last_day": 61,
+              "last_week": 470,
+              "days": [
+                {"day": "2026-08-31", "value": 64},
+                {"day": "2026-09-01", "value": 68},
+                {"day": "2026-09-02", "value": 60},
+                {"day": "2026-09-03", "value": 84},
+                {"day": "2026-09-04", "value": 74},
+                {"day": "2026-09-05", "value": 59},
+                {"day": "2026-09-06", "value": 46},
+                {"day": "2026-09-07", "value": 62},
+                {"day": "2026-09-08", "value": 85},
+                {"day": "2026-09-09", "value": 92},
+                {"day": "2026-09-10", "value": 87},
+                {"day": "2026-09-11", "value": 85},
+                {"day": "2026-09-12", "value": 60},
+                {"day": "2026-09-13", "value": 58},
+                {"day": "2026-09-14", "value": 62},
+                {"day": "2026-09-15", "value": 74},
+                {"day": "2026-09-16", "value": 67},
+                {"day": "2026-09-17", "value": 54},
+                {"day": "2026-09-18", "value": 54},
+                {"day": "2026-09-19", "value": 45},
+                {"day": "2026-09-20", "value": 44},
+                {"day": "2026-09-21", "value": 80},
+                {"day": "2026-09-22", "value": 91},
+                {"day": "2026-09-23", "value": 71},
+                {"day": "2026-09-24", "value": 90},
+                {"day": "2026-09-25", "value": 92},
+                {"day": "2026-09-26", "value": 64},
+                {"day": "2026-09-27", "value": 47},
+                {"day": "2026-09-28", "value": 62},
+                {"day": "2026-09-29", "value": 44}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 2}
+              ]
+            },
+            "last_at": null
+          },
+          {
+            "id": "summary",
+            "title": "邮件摘要",
+            "entry": "todofy",
+            "column": 2,
+            "row": 0,
+            "throughput": {
+              "unit": "封",
+              "last_day": 68,
+              "last_week": 512,
+              "days": [
+                {"day": "2026-08-31", "value": 69},
+                {"day": "2026-09-01", "value": 70},
+                {"day": "2026-09-02", "value": 106},
+                {"day": "2026-09-03", "value": 101},
+                {"day": "2026-09-04", "value": 70},
+                {"day": "2026-09-05", "value": 71},
+                {"day": "2026-09-06", "value": 76},
+                {"day": "2026-09-07", "value": 94},
+                {"day": "2026-09-08", "value": 80},
+                {"day": "2026-09-09", "value": 89},
+                {"day": "2026-09-10", "value": 69},
+                {"day": "2026-09-11", "value": 64},
+                {"day": "2026-09-12", "value": 76},
+                {"day": "2026-09-13", "value": 66},
+                {"day": "2026-09-14", "value": 88},
+                {"day": "2026-09-15", "value": 107},
+                {"day": "2026-09-16", "value": 84},
+                {"day": "2026-09-17", "value": 104},
+                {"day": "2026-09-18", "value": 102},
+                {"day": "2026-09-19", "value": 51},
+                {"day": "2026-09-20", "value": 53},
+                {"day": "2026-09-21", "value": 77},
+                {"day": "2026-09-22", "value": 75},
+                {"day": "2026-09-23", "value": 91},
+                {"day": "2026-09-24", "value": 75},
+                {"day": "2026-09-25", "value": 83},
+                {"day": "2026-09-26", "value": 49},
+                {"day": "2026-09-27", "value": 74},
+                {"day": "2026-09-28", "value": 80},
+                {"day": "2026-09-29", "value": 60}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 8},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 3}
+              ]
+            },
+            "last_at": null
+          },
+          {
+            "id": "sort",
+            "title": "邮件分拣",
+            "entry": "mailsort",
+            "column": 2,
+            "row": 1,
+            "throughput": {
+              "unit": "封",
+              "last_day": 69,
+              "last_week": 495,
+              "days": [
+                {"day": "2026-08-31", "value": 96},
+                {"day": "2026-09-01", "value": 84},
+                {"day": "2026-09-02", "value": 87},
+                {"day": "2026-09-03", "value": 95},
+                {"day": "2026-09-04", "value": 102},
+                {"day": "2026-09-05", "value": 57},
+                {"day": "2026-09-06", "value": 62},
+                {"day": "2026-09-07", "value": 84},
+                {"day": "2026-09-08", "value": 84},
+                {"day": "2026-09-09", "value": 92},
+                {"day": "2026-09-10", "value": 82},
+                {"day": "2026-09-11", "value": 85},
+                {"day": "2026-09-12", "value": 58},
+                {"day": "2026-09-13", "value": 73},
+                {"day": "2026-09-14", "value": 93},
+                {"day": "2026-09-15", "value": 101},
+                {"day": "2026-09-16", "value": 104},
+                {"day": "2026-09-17", "value": 73},
+                {"day": "2026-09-18", "value": 86},
+                {"day": "2026-09-19", "value": 73},
+                {"day": "2026-09-20", "value": 69},
+                {"day": "2026-09-21", "value": 67},
+                {"day": "2026-09-22", "value": 67},
+                {"day": "2026-09-23", "value": 81},
+                {"day": "2026-09-24", "value": 64},
+                {"day": "2026-09-25", "value": 72},
+                {"day": "2026-09-26", "value": 45},
+                {"day": "2026-09-27", "value": 64},
+                {"day": "2026-09-28", "value": 97},
+                {"day": "2026-09-29", "value": 72}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 6},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 8},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 8},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 7},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 5},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 3},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 0},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 3}
+              ]
+            },
+            "last_at": null
+          },
+          {
+            "id": "newsletter",
+            "title": "每日简报",
+            "entry": "newsletter",
+            "column": 2,
+            "row": 2,
+            "throughput": null,
+            "last_at": "2026-09-29T13:37:00.000Z"
+          },
+          {
+            "id": "tasks",
+            "title": "任务",
+            "entry": "tasks",
+            "column": 3,
+            "row": 0.5,
+            "throughput": {
+              "unit": "件在收件箱",
+              "last_day": 16,
+              "last_week": 16,
+              "days": [
+                {"day": "2026-08-31", "value": 14},
+                {"day": "2026-09-01", "value": 14},
+                {"day": "2026-09-02", "value": 14},
+                {"day": "2026-09-03", "value": 14},
+                {"day": "2026-09-04", "value": 14},
+                {"day": "2026-09-05", "value": 14},
+                {"day": "2026-09-06", "value": 14},
+                {"day": "2026-09-07", "value": 14},
+                {"day": "2026-09-08", "value": 15},
+                {"day": "2026-09-09", "value": 15},
+                {"day": "2026-09-10", "value": 15},
+                {"day": "2026-09-11", "value": 15},
+                {"day": "2026-09-12", "value": 15},
+                {"day": "2026-09-13", "value": 15},
+                {"day": "2026-09-14", "value": 15},
+                {"day": "2026-09-15", "value": 15},
+                {"day": "2026-09-16", "value": 15},
+                {"day": "2026-09-17", "value": 15},
+                {"day": "2026-09-18", "value": 15},
+                {"day": "2026-09-19", "value": 15},
+                {"day": "2026-09-20", "value": 15},
+                {"day": "2026-09-21", "value": 15},
+                {"day": "2026-09-22", "value": 15},
+                {"day": "2026-09-23", "value": 15},
+                {"day": "2026-09-24", "value": 15},
+                {"day": "2026-09-25", "value": 15},
+                {"day": "2026-09-26", "value": 16},
+                {"day": "2026-09-27", "value": 16},
+                {"day": "2026-09-28", "value": 16},
+                {"day": "2026-09-29", "value": 16}
+              ],
+              "hours": []
+            },
+            "last_at": null
+          },
+          {
+            "id": "reading",
+            "title": "每日简报信",
+            "entry": "newsletter-console",
+            "column": 3,
+            "row": 2,
+            "throughput": null,
+            "last_at": "2026-09-29T13:37:00.000Z"
+          },
+          {"id": "search", "title": "查找", "entry": "recall", "column": 3, "row": 4, "throughput": null, "last_at": null}
+        ],
+        "links": [
+          {"source": "mailbox", "target": "receive", "via": null, "last_day": 67, "last_week": 498},
+          {"source": "receive", "target": "summary", "via": null, "last_day": 68, "last_week": 512},
+          {"source": "receive", "target": "sort", "via": null, "last_day": 69, "last_week": 495},
+          {"source": "summary", "target": "tasks", "via": null, "last_day": null, "last_week": null},
+          {"source": "sort", "target": "tasks", "via": null, "last_day": 31, "last_week": 196},
+          {"source": "feeds", "target": "newsletter", "via": 2, "last_day": null, "last_week": null},
+          {"source": "newsletter", "target": "reading", "via": null, "last_day": null, "last_week": null},
+          {"source": "pages", "target": "watch", "via": null, "last_day": 517, "last_week": 3477},
+          {"source": "watch", "target": "tasks", "via": 3, "last_day": 2, "last_week": 11},
+          {"source": "browsing", "target": "recall", "via": null, "last_day": 168, "last_week": 1143},
+          {"source": "recall", "target": "search", "via": 4, "last_day": 61, "last_week": 470}
+        ],
+        "base": [
+          {
+            "id": "models",
+            "title": "模型路由",
+            "entry": "model-router",
+            "column": 0,
+            "row": 0,
+            "throughput": {
+              "unit": "次",
+              "last_day": 321,
+              "last_week": 2606,
+              "days": [
+                {"day": "2026-08-31", "value": 452},
+                {"day": "2026-09-01", "value": 426},
+                {"day": "2026-09-02", "value": 324},
+                {"day": "2026-09-03", "value": 534},
+                {"day": "2026-09-04", "value": 489},
+                {"day": "2026-09-05", "value": 372},
+                {"day": "2026-09-06", "value": 233},
+                {"day": "2026-09-07", "value": 370},
+                {"day": "2026-09-08", "value": 319},
+                {"day": "2026-09-09", "value": 487},
+                {"day": "2026-09-10", "value": 371},
+                {"day": "2026-09-11", "value": 339},
+                {"day": "2026-09-12", "value": 284},
+                {"day": "2026-09-13", "value": 362},
+                {"day": "2026-09-14", "value": 496},
+                {"day": "2026-09-15", "value": 369},
+                {"day": "2026-09-16", "value": 344},
+                {"day": "2026-09-17", "value": 519},
+                {"day": "2026-09-18", "value": 440},
+                {"day": "2026-09-19", "value": 328},
+                {"day": "2026-09-20", "value": 231},
+                {"day": "2026-09-21", "value": 323},
+                {"day": "2026-09-22", "value": 466},
+                {"day": "2026-09-23", "value": 407},
+                {"day": "2026-09-24", "value": 326},
+                {"day": "2026-09-25", "value": 523},
+                {"day": "2026-09-26", "value": 318},
+                {"day": "2026-09-27", "value": 345},
+                {"day": "2026-09-28", "value": 329},
+                {"day": "2026-09-29", "value": 358}
+              ],
+              "hours": [
+                {"starts_at": "2026-09-28T17:00:00.000Z", "value": 14},
+                {"starts_at": "2026-09-28T18:00:00.000Z", "value": 32},
+                {"starts_at": "2026-09-28T19:00:00.000Z", "value": 27},
+                {"starts_at": "2026-09-28T20:00:00.000Z", "value": 27},
+                {"starts_at": "2026-09-28T21:00:00.000Z", "value": 33},
+                {"starts_at": "2026-09-28T22:00:00.000Z", "value": 41},
+                {"starts_at": "2026-09-28T23:00:00.000Z", "value": 25},
+                {"starts_at": "2026-09-29T00:00:00.000Z", "value": 20},
+                {"starts_at": "2026-09-29T01:00:00.000Z", "value": 26},
+                {"starts_at": "2026-09-29T02:00:00.000Z", "value": 17},
+                {"starts_at": "2026-09-29T03:00:00.000Z", "value": 12},
+                {"starts_at": "2026-09-29T04:00:00.000Z", "value": 9},
+                {"starts_at": "2026-09-29T05:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T06:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T07:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T08:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T09:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T10:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T11:00:00.000Z", "value": 2},
+                {"starts_at": "2026-09-29T12:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T13:00:00.000Z", "value": 1},
+                {"starts_at": "2026-09-29T14:00:00.000Z", "value": 4},
+                {"starts_at": "2026-09-29T15:00:00.000Z", "value": 9},
+                {"starts_at": "2026-09-29T16:00:00.000Z", "value": 11}
+              ]
+            },
+            "last_at": null
+          },
+          {
+            "id": "files",
+            "title": "存储",
+            "entry": "storage",
+            "column": 0,
+            "row": 0,
+            "throughput": {
+              "unit": "字节",
+              "last_day": 68544000000,
+              "last_week": 68544000000,
+              "days": [
+                {"day": "2026-08-31", "value": 61444800000},
+                {"day": "2026-09-01", "value": 61689600000},
+                {"day": "2026-09-02", "value": 61934400000},
+                {"day": "2026-09-03", "value": 62179200000},
+                {"day": "2026-09-04", "value": 62424000000},
+                {"day": "2026-09-05", "value": 62668800000},
+                {"day": "2026-09-06", "value": 62913600000},
+                {"day": "2026-09-07", "value": 63158400000},
+                {"day": "2026-09-08", "value": 63403200000},
+                {"day": "2026-09-09", "value": 63648000000},
+                {"day": "2026-09-10", "value": 63892800000},
+                {"day": "2026-09-11", "value": 64137600000},
+                {"day": "2026-09-12", "value": 64382400000},
+                {"day": "2026-09-13", "value": 64627200000},
+                {"day": "2026-09-14", "value": 64872000000},
+                {"day": "2026-09-15", "value": 65116800000},
+                {"day": "2026-09-16", "value": 65361600000},
+                {"day": "2026-09-17", "value": 65606400000},
+                {"day": "2026-09-18", "value": 65851200000},
+                {"day": "2026-09-19", "value": 66096000000},
+                {"day": "2026-09-20", "value": 66340800000},
+                {"day": "2026-09-21", "value": 66585600000},
+                {"day": "2026-09-22", "value": 66830400000},
+                {"day": "2026-09-23", "value": 67075200000},
+                {"day": "2026-09-24", "value": 67320000000},
+                {"day": "2026-09-25", "value": 67564800000},
+                {"day": "2026-09-26", "value": 67809600000},
+                {"day": "2026-09-27", "value": 68054400000},
+                {"day": "2026-09-28", "value": 68299200000},
+                {"day": "2026-09-29", "value": 68544000000}
+              ],
+              "hours": []
+            },
+            "last_at": null
+          },
+          {
+            "id": "servers",
+            "title": "服务器",
+            "entry": "fleet",
+            "column": 0,
+            "row": 0,
+            "throughput": null,
+            "last_at": null
+          },
+          {
+            "id": "home",
+            "title": "巡检",
+            "entry": "home",
+            "column": 0,
+            "row": 0,
+            "throughput": null,
+            "last_at": "2026-09-29T16:30:00.000Z"
+          }
+        ],
+        "spend": {
+          "usd": 58.42,
+          "providers": [
+            {"provider": "anthropic", "usd": 41.3},
+            {"provider": "openai", "usd": 12.9},
+            {"provider": "gemini", "usd": 4.22}
+          ],
+          "read_at": "2026-09-29T16:30:00.000Z"
+        }
+      }
+    },
+    "GET /api/v1/releaseHistory": {
+      "status": 200,
+      "body": {
+        "name": "releaseHistory",
+        "generated_at": "2026-09-29T17:00:00.000Z",
+        "commits": [
+          {
+            "source": "b5b3902000000000000000000000000000000000",
+            "merged_at": "2026-09-29T14:01:37.000Z",
+            "checked_at": "2026-09-29T14:17:13.000Z",
+            "units": [{"unit": "todofy", "live_at": "2026-09-29T14:35:34.000Z", "attempt": 1}]
+          },
+          {
+            "source": "292322d000000000000000000000000000000000",
+            "merged_at": "2026-09-28T17:37:03.000Z",
+            "checked_at": "2026-09-28T17:51:27.000Z",
+            "units": [
+              {"unit": "tasks", "live_at": "2026-09-28T18:06:51.000Z", "attempt": 1},
+              {"unit": "mail-hero", "live_at": "2026-09-28T18:05:54.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "51cdf2f000000000000000000000000000000000",
+            "merged_at": "2026-09-28T14:24:21.000Z",
+            "checked_at": "2026-09-28T14:35:18.000Z",
+            "units": [{"unit": "private", "live_at": "2026-09-28T14:41:21.000Z", "attempt": 1}]
+          },
+          {
+            "source": "6e106c0000000000000000000000000000000000",
+            "merged_at": "2026-09-28T04:53:47.000Z",
+            "checked_at": "2026-09-28T04:58:50.000Z",
+            "units": [
+              {"unit": "links", "live_at": "2026-09-28T05:14:26.000Z", "attempt": 1},
+              {"unit": "watch", "live_at": "2026-09-28T05:40:44.000Z", "attempt": 2},
+              {"unit": "dashboard", "live_at": "2026-09-28T05:12:24.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "ec9a360000000000000000000000000000000000",
+            "merged_at": "2026-09-28T03:13:11.000Z",
+            "checked_at": "2026-09-28T03:22:32.000Z",
+            "units": [{"unit": "mailsort", "live_at": "2026-09-28T03:35:26.000Z", "attempt": 1}]
+          },
+          {
+            "source": "e6077d7000000000000000000000000000000000",
+            "merged_at": "2026-09-27T22:22:53.000Z",
+            "checked_at": "2026-09-27T22:32:45.000Z",
+            "units": [{"unit": "platform", "live_at": "2026-09-27T22:46:36.000Z", "attempt": 1}]
+          },
+          {
+            "source": "cfd3bb7000000000000000000000000000000000",
+            "merged_at": "2026-09-27T17:16:32.000Z",
+            "checked_at": "2026-09-27T17:26:00.000Z",
+            "units": [{"unit": "newsletter-console", "live_at": "2026-09-27T17:42:49.000Z", "attempt": 1}]
+          },
+          {
+            "source": "4f06e95000000000000000000000000000000000",
+            "merged_at": "2026-09-27T01:45:24.000Z",
+            "checked_at": "2026-09-27T01:50:26.000Z",
+            "units": [{"unit": "todofy", "live_at": "2026-09-27T02:03:26.000Z", "attempt": 1}]
+          },
+          {
+            "source": "71436e1000000000000000000000000000000000",
+            "merged_at": "2026-09-27T00:47:33.000Z",
+            "checked_at": "2026-09-27T01:00:23.000Z",
+            "units": [{"unit": "fleet", "live_at": "2026-09-27T01:18:01.000Z", "attempt": 1}]
+          },
+          {
+            "source": "544940e000000000000000000000000000000000",
+            "merged_at": "2026-09-26T23:41:32.000Z",
+            "checked_at": "2026-09-26T23:48:45.000Z",
+            "units": [{"unit": "mail-hero", "live_at": "2026-09-27T00:49:05.000Z", "attempt": 3}]
+          },
+          {
+            "source": "0d456be000000000000000000000000000000000",
+            "merged_at": "2026-09-26T17:15:28.000Z",
+            "checked_at": "2026-09-26T17:26:18.000Z",
+            "units": [
+              {"unit": "private", "live_at": "2026-09-26T17:41:13.000Z", "attempt": 1},
+              {"unit": "website", "live_at": "2026-09-26T18:02:35.000Z", "attempt": 2}
+            ]
+          },
+          {
+            "source": "2ff3c23000000000000000000000000000000000",
+            "merged_at": "2026-09-26T05:27:52.000Z",
+            "checked_at": "2026-09-26T05:35:17.000Z",
+            "units": [
+              {"unit": "recall", "live_at": "2026-09-26T05:49:21.000Z", "attempt": 1},
+              {"unit": "private", "live_at": "2026-09-26T06:13:10.000Z", "attempt": 2}
+            ]
+          },
+          {
+            "source": "3489349000000000000000000000000000000000",
+            "merged_at": "2026-09-26T01:54:17.000Z",
+            "checked_at": "2026-09-26T02:07:54.000Z",
+            "units": [{"unit": "storage", "live_at": "2026-09-26T02:19:26.000Z", "attempt": 1}]
+          },
+          {
+            "source": "08ba9bd000000000000000000000000000000000",
+            "merged_at": "2026-09-25T19:42:58.000Z",
+            "checked_at": "2026-09-25T19:58:35.000Z",
+            "units": [{"unit": "dashboard", "live_at": "2026-09-25T20:10:44.000Z", "attempt": 1}]
+          },
+          {
+            "source": "0593dba000000000000000000000000000000000",
+            "merged_at": "2026-09-25T18:35:37.000Z",
+            "checked_at": "2026-09-25T18:52:08.000Z",
+            "units": [
+              {"unit": "recall", "live_at": "2026-09-25T19:10:52.000Z", "attempt": 1},
+              {"unit": "mailsort", "live_at": "2026-09-25T19:04:59.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "ff125eb000000000000000000000000000000000",
+            "merged_at": "2026-09-25T15:22:59.000Z",
+            "checked_at": "2026-09-25T15:29:19.000Z",
+            "units": [
+              {"unit": "todofy", "live_at": "2026-09-25T15:40:13.000Z", "attempt": 1},
+              {"unit": "newsletter-console", "live_at": "2026-09-25T15:37:56.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "873b990000000000000000000000000000000000",
+            "merged_at": "2026-09-25T03:53:15.000Z",
+            "checked_at": "2026-09-25T03:58:16.000Z",
+            "units": [{"unit": "storage", "live_at": "2026-09-25T04:30:17.000Z", "attempt": 2}]
+          },
+          {
+            "source": "8d2f29e000000000000000000000000000000000",
+            "merged_at": "2026-09-24T20:05:16.000Z",
+            "checked_at": "2026-09-24T20:13:15.000Z",
+            "units": [
+              {"unit": "mail-hero", "live_at": "2026-09-24T20:23:16.000Z", "attempt": 1},
+              {"unit": "dashboard", "live_at": "2026-09-24T20:21:33.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "77d8c56000000000000000000000000000000000",
+            "merged_at": "2026-09-24T01:26:59.000Z",
+            "checked_at": "2026-09-24T01:37:06.000Z",
+            "units": [
+              {"unit": "newsletter-console", "live_at": "2026-09-24T01:56:52.000Z", "attempt": 1},
+              {"unit": "watch", "live_at": "2026-09-24T01:53:15.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "05955fb000000000000000000000000000000000",
+            "merged_at": "2026-09-24T00:44:32.000Z",
+            "checked_at": "2026-09-24T00:59:43.000Z",
+            "units": [
+              {"unit": "fleet", "live_at": "2026-09-24T01:12:19.000Z", "attempt": 1},
+              {"unit": "model-router", "live_at": "2026-09-24T01:11:35.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "a12f3a9000000000000000000000000000000000",
+            "merged_at": "2026-09-23T16:37:08.000Z",
+            "checked_at": "2026-09-23T16:46:40.000Z",
+            "units": [{"unit": "personal-mcp", "live_at": "2026-09-23T16:57:55.000Z", "attempt": 1}]
+          },
+          {
+            "source": "0524137000000000000000000000000000000000",
+            "merged_at": "2026-09-23T00:00:33.000Z",
+            "checked_at": "2026-09-23T00:07:39.000Z",
+            "units": [{"unit": "mailsort", "live_at": "2026-09-23T00:18:35.000Z", "attempt": 1}]
+          },
+          {
+            "source": "3141977000000000000000000000000000000000",
+            "merged_at": "2026-09-22T22:33:14.000Z",
+            "checked_at": "2026-09-22T22:40:11.000Z",
+            "units": [
+              {"unit": "recall", "live_at": "2026-09-22T22:54:26.000Z", "attempt": 1},
+              {"unit": "newsletter-console", "live_at": "2026-09-22T22:46:43.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "1ea7722000000000000000000000000000000000",
+            "merged_at": "2026-09-22T21:36:06.000Z",
+            "checked_at": "2026-09-22T21:46:02.000Z",
+            "units": [
+              {"unit": "storage", "live_at": "2026-09-22T21:59:32.000Z", "attempt": 1},
+              {"unit": "recall", "live_at": "2026-09-22T21:58:06.000Z", "attempt": 1},
+              {"unit": "watch", "live_at": "2026-09-22T22:01:41.000Z", "attempt": 1},
+              {"unit": "mailsort", "live_at": "2026-09-22T21:57:57.000Z", "attempt": 1},
+              {"unit": "links", "live_at": "2026-09-22T22:01:49.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "8c9a375000000000000000000000000000000000",
+            "merged_at": "2026-09-22T05:53:24.000Z",
+            "checked_at": "2026-09-22T06:02:53.000Z",
+            "units": [{"unit": "fleet", "live_at": "2026-09-22T06:24:52.000Z", "attempt": 1}]
+          },
+          {
+            "source": "50cb407000000000000000000000000000000000",
+            "merged_at": "2026-09-22T04:47:43.000Z",
+            "checked_at": "2026-09-22T04:53:56.000Z",
+            "units": [{"unit": "recall", "live_at": "2026-09-22T05:32:03.000Z", "attempt": 2}]
+          },
+          {
+            "source": "dab0792000000000000000000000000000000000",
+            "merged_at": "2026-09-22T04:32:17.000Z",
+            "checked_at": "2026-09-22T04:38:04.000Z",
+            "units": [{"unit": "personal-mcp", "live_at": "2026-09-22T04:52:09.000Z", "attempt": 1}]
+          },
+          {
+            "source": "4a327e2000000000000000000000000000000000",
+            "merged_at": "2026-09-22T03:01:11.000Z",
+            "checked_at": "2026-09-22T03:06:12.000Z",
+            "units": [{"unit": "todofy", "live_at": "2026-09-22T03:25:35.000Z", "attempt": 1}]
+          },
+          {
+            "source": "1ef3ea4000000000000000000000000000000000",
+            "merged_at": "2026-09-21T17:28:58.000Z",
+            "checked_at": "2026-09-21T17:34:01.000Z",
+            "units": [{"unit": "private", "live_at": "2026-09-21T17:45:48.000Z", "attempt": 1}]
+          },
+          {
+            "source": "64e2760000000000000000000000000000000000",
+            "merged_at": "2026-09-21T17:21:07.000Z",
+            "checked_at": "2026-09-21T17:33:42.000Z",
+            "units": [{"unit": "recall", "live_at": "2026-09-21T17:47:40.000Z", "attempt": 1}]
+          },
+          {
+            "source": "24491df000000000000000000000000000000000",
+            "merged_at": "2026-09-21T01:29:28.000Z",
+            "checked_at": "2026-09-21T01:39:59.000Z",
+            "units": [
+              {"unit": "mailsort", "live_at": "2026-09-21T02:00:30.000Z", "attempt": 1},
+              {"unit": "todofy", "live_at": "2026-09-21T01:57:14.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "7912ef4000000000000000000000000000000000",
+            "merged_at": "2026-09-21T01:23:58.000Z",
+            "checked_at": "2026-09-21T01:35:09.000Z",
+            "units": [{"unit": "todofy", "live_at": "2026-09-21T01:44:02.000Z", "attempt": 1}]
+          },
+          {
+            "source": "7d575d1000000000000000000000000000000000",
+            "merged_at": "2026-09-20T23:36:43.000Z",
+            "checked_at": "2026-09-20T23:44:06.000Z",
+            "units": [
+              {"unit": "storage", "live_at": "2026-09-20T23:58:03.000Z", "attempt": 1},
+              {"unit": "newsletter-console", "live_at": "2026-09-21T00:02:27.000Z", "attempt": 1},
+              {"unit": "website", "live_at": "2026-09-20T23:55:40.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "9df2025000000000000000000000000000000000",
+            "merged_at": "2026-09-20T18:24:09.000Z",
+            "checked_at": "2026-09-20T18:37:54.000Z",
+            "units": [
+              {"unit": "newsletter-console", "live_at": "2026-09-20T18:47:28.000Z", "attempt": 1},
+              {"unit": "dashboard", "live_at": "2026-09-20T18:50:04.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "d89c36b000000000000000000000000000000000",
+            "merged_at": "2026-09-20T16:47:51.000Z",
+            "checked_at": "2026-09-20T16:52:54.000Z",
+            "units": [
+              {"unit": "links", "live_at": "2026-09-20T17:11:23.000Z", "attempt": 1},
+              {"unit": "model-router", "live_at": "2026-09-20T17:11:57.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "04d2be0000000000000000000000000000000000",
+            "merged_at": "2026-09-20T02:15:01.000Z",
+            "checked_at": "2026-09-20T02:29:35.000Z",
+            "units": [
+              {"unit": "recall", "live_at": "2026-09-20T02:46:09.000Z", "attempt": 1},
+              {"unit": "platform", "live_at": "2026-09-20T03:05:48.000Z", "attempt": 2},
+              {"unit": "watch", "live_at": "2026-09-20T02:40:52.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "d38f8c4000000000000000000000000000000000",
+            "merged_at": "2026-09-19T20:13:08.000Z",
+            "checked_at": "2026-09-19T20:28:02.000Z",
+            "units": [
+              {"unit": "private", "live_at": "2026-09-19T20:43:26.000Z", "attempt": 1},
+              {"unit": "website", "live_at": "2026-09-19T20:46:08.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "a4aa07b000000000000000000000000000000000",
+            "merged_at": "2026-09-19T19:24:21.000Z",
+            "checked_at": "2026-09-19T19:31:13.000Z",
+            "units": [
+              {"unit": "fleet", "live_at": "2026-09-19T19:52:54.000Z", "attempt": 1},
+              {"unit": "newsletter-console", "live_at": "2026-09-19T19:50:33.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "95e8c93000000000000000000000000000000000",
+            "merged_at": "2026-09-18T16:59:14.000Z",
+            "checked_at": "2026-09-18T17:05:19.000Z",
+            "units": [{"unit": "storage", "live_at": "2026-09-18T17:14:48.000Z", "attempt": 1}]
+          },
+          {
+            "source": "17420e9000000000000000000000000000000000",
+            "merged_at": "2026-09-18T15:23:32.000Z",
+            "checked_at": "2026-09-18T15:32:15.000Z",
+            "units": [
+              {"unit": "links", "live_at": "2026-09-18T15:45:04.000Z", "attempt": 1},
+              {"unit": "recall", "live_at": "2026-09-18T15:46:09.000Z", "attempt": 1}
+            ]
+          },
+          {
+            "source": "08d1801000000000000000000000000000000000",
+            "merged_at": "2026-09-17T21:51:35.000Z",
+            "checked_at": "2026-09-17T21:59:39.000Z",
+            "units": [
+              {"unit": "fleet", "live_at": "2026-09-17T22:10:40.000Z", "attempt": 1},
+              {"unit": "dashboard", "live_at": "2026-09-17T22:06:06.000Z", "attempt": 1},
+              {"unit": "mailsort", "live_at": "2026-09-17T22:04:28.000Z", "attempt": 1},
+              {"unit": "model-router", "live_at": "2026-09-17T22:07:24.000Z", "attempt": 1},
+              {"unit": "private", "live_at": "2026-09-17T22:29:21.000Z", "attempt": 2}
+            ]
+          },
+          {
+            "source": "a01d616000000000000000000000000000000000",
+            "merged_at": "2026-09-17T14:50:13.000Z",
+            "checked_at": "2026-09-17T15:05:48.000Z",
+            "units": [{"unit": "platform", "live_at": "2026-09-17T15:16:57.000Z", "attempt": 1}]
+          },
+          {
+            "source": "64a149f000000000000000000000000000000000",
+            "merged_at": "2026-09-16T14:52:05.000Z",
+            "checked_at": "2026-09-16T15:03:42.000Z",
+            "units": [
+              {"unit": "mail-hero", "live_at": "2026-09-16T15:12:40.000Z", "attempt": 1},
+              {"unit": "model-router", "live_at": "2026-09-16T15:16:18.000Z", "attempt": 1}
+            ]
+          }
+        ]
+      }
+    },
+    "GET /api/v1/usageHistory?quota=workers_requests&days=28": {
       "status": 200,
       "body": {
         "name": "usageHistory",
         "generated_at": "2026-09-29T17:00:00.000Z",
-        "quota": "do_requests",
+        "quota": "workers_requests",
         "first_day": "2026-08-30",
         "plan": "paid",
         "forecast_at": "2026-09-29T16:30:00.000Z",
         "days": [
           {
-            "day": "2026-08-30",
-            "used": 3000,
-            "baseline": null,
-            "high": false,
-            "explained": false,
-            "partial": false,
-            "top": [
-              {"app": "mail-hero", "name": null, "value": 1800},
-              {"app": null, "name": "retired-worker", "value": 300}
-            ]
-          },
-          {
-            "day": "2026-08-31",
-            "used": 3100,
-            "baseline": null,
-            "high": false,
-            "explained": false,
-            "partial": false,
-            "top": [
-              {"app": "mail-hero", "name": null, "value": 1860},
-              {"app": null, "name": "retired-worker", "value": 310}
-            ]
-          },
-          {
-            "day": "2026-09-01",
-            "used": 3200,
-            "baseline": null,
-            "high": false,
-            "explained": false,
-            "partial": false,
-            "top": [
-              {"app": "mail-hero", "name": null, "value": 1920},
-              {"app": null, "name": "retired-worker", "value": 320}
-            ]
-          },
-          {
             "day": "2026-09-02",
-            "used": 3300,
+            "used": 49291,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1980},
-              {"app": null, "name": "retired-worker", "value": 330}
+              {"app": "home", "name": null, "value": 20568},
+              {"app": "mail-hero", "name": null, "value": 9630},
+              {"app": "model-router", "name": null, "value": 6265}
             ]
           },
           {
             "day": "2026-09-03",
-            "used": 3400,
+            "used": 56812,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2040},
-              {"app": null, "name": "retired-worker", "value": 340}
+              {"app": "home", "name": null, "value": 23699},
+              {"app": "mail-hero", "name": null, "value": 9949},
+              {"app": "model-router", "name": null, "value": 7705}
             ]
           },
           {
             "day": "2026-09-04",
-            "used": 3500,
+            "used": 56978,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2100},
-              {"app": null, "name": "retired-worker", "value": 350}
+              {"app": "home", "name": null, "value": 23353},
+              {"app": "mail-hero", "name": null, "value": 9801},
+              {"app": "model-router", "name": null, "value": 7366}
             ]
           },
           {
             "day": "2026-09-05",
-            "used": 3600,
+            "used": 35927,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2160},
-              {"app": null, "name": "retired-worker", "value": 360}
+              {"app": "home", "name": null, "value": 14925},
+              {"app": "todofy", "name": null, "value": 7155},
+              {"app": "model-router", "name": null, "value": 5445}
             ]
           },
           {
             "day": "2026-09-06",
-            "used": 3000,
+            "used": 39005,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1800},
-              {"app": null, "name": "retired-worker", "value": 300}
+              {"app": "home", "name": null, "value": 14263},
+              {"app": "mail-hero", "name": null, "value": 7138},
+              {"app": "model-router", "name": null, "value": 5703}
             ]
           },
           {
             "day": "2026-09-07",
-            "used": 3100,
+            "used": 58953,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1860},
-              {"app": null, "name": "retired-worker", "value": 310}
+              {"app": "home", "name": null, "value": 22381},
+              {"app": "todofy", "name": null, "value": 11849},
+              {"app": "model-router", "name": null, "value": 7464}
             ]
           },
           {
             "day": "2026-09-08",
-            "used": 3200,
+            "used": 49952,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1920},
-              {"app": null, "name": "retired-worker", "value": 320}
+              {"app": "home", "name": null, "value": 17102},
+              {"app": "todofy", "name": null, "value": 9129},
+              {"app": "model-router", "name": null, "value": 6992}
             ]
           },
           {
             "day": "2026-09-09",
-            "used": 3300,
+            "used": 54366,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1980},
-              {"app": null, "name": "retired-worker", "value": 330}
+              {"app": "home", "name": null, "value": 17619},
+              {"app": "todofy", "name": null, "value": 10132},
+              {"app": "model-router", "name": null, "value": 7760}
             ]
           },
           {
             "day": "2026-09-10",
-            "used": 3400,
+            "used": null,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
-            "top": [
-              {"app": "mail-hero", "name": null, "value": 2040},
-              {"app": null, "name": "retired-worker", "value": 340}
-            ]
+            "top": []
           },
           {
             "day": "2026-09-11",
-            "used": 3500,
+            "used": 47373,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2100},
-              {"app": null, "name": "retired-worker", "value": 350}
+              {"app": "home", "name": null, "value": 17768},
+              {"app": "mail-hero", "name": null, "value": 8203},
+              {"app": "model-router", "name": null, "value": 5805}
             ]
           },
           {
             "day": "2026-09-12",
-            "used": 3600,
+            "used": 39286,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2160},
-              {"app": null, "name": "retired-worker", "value": 360}
+              {"app": "home", "name": null, "value": 15075},
+              {"app": "mail-hero", "name": null, "value": 6858},
+              {"app": "model-router", "name": null, "value": 4900}
             ]
           },
           {
             "day": "2026-09-13",
-            "used": 3000,
+            "used": 42938,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1800},
-              {"app": null, "name": "retired-worker", "value": 300}
+              {"app": "home", "name": null, "value": 15025},
+              {"app": "mail-hero", "name": null, "value": 7960},
+              {"app": "model-router", "name": null, "value": 6542}
             ]
           },
           {
             "day": "2026-09-14",
-            "used": 3100,
+            "used": 49073,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1860},
-              {"app": null, "name": "retired-worker", "value": 310}
+              {"app": "home", "name": null, "value": 17516},
+              {"app": "mail-hero", "name": null, "value": 9364},
+              {"app": "model-router", "name": null, "value": 7324}
             ]
           },
           {
             "day": "2026-09-15",
-            "used": 3200,
+            "used": 59747,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1920},
-              {"app": null, "name": "retired-worker", "value": 320}
+              {"app": "home", "name": null, "value": 20418},
+              {"app": "mail-hero", "name": null, "value": 12332},
+              {"app": "model-router", "name": null, "value": 7536}
             ]
           },
           {
             "day": "2026-09-16",
-            "used": 3300,
+            "used": 44292,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1980},
-              {"app": null, "name": "retired-worker", "value": 330}
+              {"app": "home", "name": null, "value": 16089},
+              {"app": "mail-hero", "name": null, "value": 9346},
+              {"app": "model-router", "name": null, "value": 5900}
             ]
           },
           {
             "day": "2026-09-17",
-            "used": 3400,
+            "used": 57972,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2040},
-              {"app": null, "name": "retired-worker", "value": 340}
+              {"app": "home", "name": null, "value": 19620},
+              {"app": "mail-hero", "name": null, "value": 9898},
+              {"app": "model-router", "name": null, "value": 8018}
             ]
           },
           {
             "day": "2026-09-18",
-            "used": 3500,
+            "used": 54194,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2100},
-              {"app": null, "name": "retired-worker", "value": 350}
+              {"app": "home", "name": null, "value": 17963},
+              {"app": "mail-hero", "name": null, "value": 10899},
+              {"app": "model-router", "name": null, "value": 7152}
             ]
           },
           {
             "day": "2026-09-19",
-            "used": 3600,
+            "used": 40614,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2160},
-              {"app": null, "name": "retired-worker", "value": 360}
+              {"app": "home", "name": null, "value": 14211},
+              {"app": "todofy", "name": null, "value": 7963},
+              {"app": "model-router", "name": null, "value": 6149}
             ]
           },
           {
             "day": "2026-09-20",
-            "used": 3000,
+            "used": 35800,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1800},
-              {"app": null, "name": "retired-worker", "value": 300}
+              {"app": "home", "name": null, "value": 14301},
+              {"app": "mail-hero", "name": null, "value": 7817},
+              {"app": "model-router", "name": null, "value": 4507}
             ]
           },
           {
             "day": "2026-09-21",
-            "used": 9600,
+            "used": 46176,
             "baseline": null,
-            "high": true,
-            "explained": true,
+            "high": false,
+            "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 5760},
-              {"app": null, "name": "retired-worker", "value": 960}
+              {"app": "home", "name": null, "value": 19194},
+              {"app": "mail-hero", "name": null, "value": 8964},
+              {"app": "model-router", "name": null, "value": 5581}
             ]
           },
           {
             "day": "2026-09-22",
-            "used": 3200,
+            "used": 58648,
             "baseline": null,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1920},
-              {"app": null, "name": "retired-worker", "value": 320}
+              {"app": "home", "name": null, "value": 23981},
+              {"app": "mail-hero", "name": null, "value": 11789},
+              {"app": "model-router", "name": null, "value": 8672}
             ]
           },
           {
             "day": "2026-09-23",
-            "used": 3300,
-            "baseline": null,
+            "used": 46700,
+            "baseline": 52000,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1980},
-              {"app": null, "name": "retired-worker", "value": 330}
+              {"app": "home", "name": null, "value": 16069},
+              {"app": "mail-hero", "name": null, "value": 8883},
+              {"app": "model-router", "name": null, "value": 6941}
             ]
           },
           {
             "day": "2026-09-24",
-            "used": 3400,
-            "baseline": null,
+            "used": 57135,
+            "baseline": 52000,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2040},
-              {"app": null, "name": "retired-worker", "value": 340}
+              {"app": "home", "name": null, "value": 19639},
+              {"app": "todofy", "name": null, "value": 10855},
+              {"app": "model-router", "name": null, "value": 7835}
             ]
           },
           {
             "day": "2026-09-25",
-            "used": 3500,
-            "baseline": null,
+            "used": 50184,
+            "baseline": 52000,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2100},
-              {"app": null, "name": "retired-worker", "value": 350}
+              {"app": "home", "name": null, "value": 17387},
+              {"app": "todofy", "name": null, "value": 10350},
+              {"app": "model-router", "name": null, "value": 7548}
             ]
           },
           {
             "day": "2026-09-26",
-            "used": 3600,
-            "baseline": null,
+            "used": 34976,
+            "baseline": 40560,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 2160},
-              {"app": null, "name": "retired-worker", "value": 360}
+              {"app": "home", "name": null, "value": 13814},
+              {"app": "mail-hero", "name": null, "value": 6013},
+              {"app": "model-router", "name": null, "value": 5188}
             ]
           },
           {
             "day": "2026-09-27",
-            "used": 3000,
-            "baseline": 3000,
+            "used": 35909,
+            "baseline": 40560,
             "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 1800},
-              {"app": null, "name": "retired-worker", "value": 300}
+              {"app": "home", "name": null, "value": 13475},
+              {"app": "mail-hero", "name": null, "value": 7230},
+              {"app": "model-router", "name": null, "value": 4658}
             ]
           },
           {
             "day": "2026-09-28",
-            "used": 12000,
-            "baseline": 3100,
-            "high": true,
+            "used": 50753,
+            "baseline": 52000,
+            "high": false,
             "explained": false,
             "partial": false,
             "top": [
-              {"app": "mail-hero", "name": null, "value": 7200},
-              {"app": null, "name": "retired-worker", "value": 1200}
+              {"app": "home", "name": null, "value": 18446},
+              {"app": "mail-hero", "name": null, "value": 10300},
+              {"app": "model-router", "name": null, "value": 6833}
             ]
           },
           {
             "day": "2026-09-29",
-            "used": 2100,
-            "baseline": null,
+            "used": 36152,
+            "baseline": 52000,
             "high": false,
             "explained": false,
             "partial": true,
-            "top": []
+            "top": [
+              {"app": "home", "name": null, "value": 13803},
+              {"app": "todofy", "name": null, "value": 7031},
+              {"app": "model-router", "name": null, "value": 4600}
+            ]
           }
         ],
         "windows": [
@@ -3481,16 +4943,437 @@
             "windows": 0
           }
         ],
-        "anomalies": [
-          {"quota": "do_requests", "day": "2026-09-28", "used": 12000, "baseline": 3100, "ratio": 3.9}
-        ]
+        "anomalies": [{"quota": "do_requests", "day": "2026-09-28", "used": 12000, "baseline": 3100, "ratio": 3.9}]
       }
     },
-    "GET /api/v1/opsItems?page_size=50": {
+    "GET /api/v1/usageHistory?quota=do_requests&days=28": {
       "status": 200,
       "body": {
-        "ops_items": [],
-        "next_page_token": ""
+        "name": "usageHistory",
+        "generated_at": "2026-09-29T17:00:00.000Z",
+        "quota": "do_requests",
+        "first_day": "2026-08-30",
+        "plan": "paid",
+        "forecast_at": "2026-09-29T16:30:00.000Z",
+        "days": [
+          {
+            "day": "2026-09-02",
+            "used": 7985,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2927},
+              {"app": "home", "name": null, "value": 1429},
+              {"app": "todofy", "name": null, "value": 1082}
+            ]
+          },
+          {
+            "day": "2026-09-03",
+            "used": 6528,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2376},
+              {"app": "model-router", "name": null, "value": 1140},
+              {"app": "todofy", "name": null, "value": 878}
+            ]
+          },
+          {
+            "day": "2026-09-04",
+            "used": 7423,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2846},
+              {"app": "model-router", "name": null, "value": 1292},
+              {"app": "todofy", "name": null, "value": 1074}
+            ]
+          },
+          {
+            "day": "2026-09-05",
+            "used": 6253,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2052},
+              {"app": "home", "name": null, "value": 1221},
+              {"app": "todofy", "name": null, "value": 827}
+            ]
+          },
+          {
+            "day": "2026-09-06",
+            "used": 6553,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2650},
+              {"app": "model-router", "name": null, "value": 1440},
+              {"app": "todofy", "name": null, "value": 948}
+            ]
+          },
+          {
+            "day": "2026-09-07",
+            "used": 8099,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 3371},
+              {"app": "model-router", "name": null, "value": 1576},
+              {"app": "todofy", "name": null, "value": 1235}
+            ]
+          },
+          {
+            "day": "2026-09-08",
+            "used": 8324,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 3312},
+              {"app": "model-router", "name": null, "value": 1802},
+              {"app": "todofy", "name": null, "value": 1010}
+            ]
+          },
+          {
+            "day": "2026-09-09",
+            "used": 7069,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2390},
+              {"app": "home", "name": null, "value": 1519},
+              {"app": "todofy", "name": null, "value": 909}
+            ]
+          },
+          {
+            "day": "2026-09-10",
+            "used": null,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": []
+          },
+          {
+            "day": "2026-09-11",
+            "used": 7405,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2538},
+              {"app": "home", "name": null, "value": 1356},
+              {"app": "todofy", "name": null, "value": 1012}
+            ]
+          },
+          {
+            "day": "2026-09-12",
+            "used": 5459,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1858},
+              {"app": "model-router", "name": null, "value": 972},
+              {"app": "todofy", "name": null, "value": 829}
+            ]
+          },
+          {
+            "day": "2026-09-13",
+            "used": 6083,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2062},
+              {"app": "home", "name": null, "value": 1273},
+              {"app": "todofy", "name": null, "value": 748}
+            ]
+          },
+          {
+            "day": "2026-09-14",
+            "used": 7468,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2667},
+              {"app": "home", "name": null, "value": 1596},
+              {"app": "todofy", "name": null, "value": 1034}
+            ]
+          },
+          {
+            "day": "2026-09-15",
+            "used": 7578,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2523},
+              {"app": "home", "name": null, "value": 1664},
+              {"app": "todofy", "name": null, "value": 1069}
+            ]
+          },
+          {
+            "day": "2026-09-16",
+            "used": 7165,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2495},
+              {"app": "home", "name": null, "value": 1573},
+              {"app": "todofy", "name": null, "value": 997}
+            ]
+          },
+          {
+            "day": "2026-09-17",
+            "used": 7090,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2588},
+              {"app": "home", "name": null, "value": 1268},
+              {"app": "todofy", "name": null, "value": 1028}
+            ]
+          },
+          {
+            "day": "2026-09-18",
+            "used": 6397,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2220},
+              {"app": "home", "name": null, "value": 1292},
+              {"app": "todofy", "name": null, "value": 982}
+            ]
+          },
+          {
+            "day": "2026-09-19",
+            "used": 5921,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2088},
+              {"app": "home", "name": null, "value": 1007},
+              {"app": "todofy", "name": null, "value": 712}
+            ]
+          },
+          {
+            "day": "2026-09-20",
+            "used": 5165,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1880},
+              {"app": "home", "name": null, "value": 1010},
+              {"app": "todofy", "name": null, "value": 777}
+            ]
+          },
+          {
+            "day": "2026-09-21",
+            "used": 6583,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2535},
+              {"app": "model-router", "name": null, "value": 1126},
+              {"app": "todofy", "name": null, "value": 784}
+            ]
+          },
+          {
+            "day": "2026-09-22",
+            "used": 7078,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2526},
+              {"app": "model-router", "name": null, "value": 1283},
+              {"app": "todofy", "name": null, "value": 987}
+            ]
+          },
+          {
+            "day": "2026-09-23",
+            "used": 7598,
+            "baseline": 7400,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2905},
+              {"app": "model-router", "name": null, "value": 1472},
+              {"app": "todofy", "name": null, "value": 940}
+            ]
+          },
+          {
+            "day": "2026-09-24",
+            "used": 8369,
+            "baseline": 7400,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2822},
+              {"app": "model-router", "name": null, "value": 1463},
+              {"app": "todofy", "name": null, "value": 1183}
+            ]
+          },
+          {
+            "day": "2026-09-25",
+            "used": 8224,
+            "baseline": 7400,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2970},
+              {"app": "home", "name": null, "value": 1507},
+              {"app": "todofy", "name": null, "value": 982}
+            ]
+          },
+          {
+            "day": "2026-09-26",
+            "used": 6023,
+            "baseline": 5772,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2146},
+              {"app": "home", "name": null, "value": 1218},
+              {"app": "todofy", "name": null, "value": 810}
+            ]
+          },
+          {
+            "day": "2026-09-27",
+            "used": 6529,
+            "baseline": 5772,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2263},
+              {"app": "home", "name": null, "value": 1405},
+              {"app": "todofy", "name": null, "value": 787}
+            ]
+          },
+          {
+            "day": "2026-09-28",
+            "used": 21663,
+            "baseline": 7400,
+            "high": true,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 7486},
+              {"app": "home", "name": null, "value": 3746},
+              {"app": "todofy", "name": null, "value": 3168}
+            ]
+          },
+          {
+            "day": "2026-09-29",
+            "used": 4475,
+            "baseline": 7400,
+            "high": false,
+            "explained": false,
+            "partial": true,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1845},
+              {"app": "home", "name": null, "value": 793},
+              {"app": "todofy", "name": null, "value": 564}
+            ]
+          }
+        ],
+        "windows": [
+          {
+            "name": "usageWindows/w-synthetic-open",
+            "quota": "do_requests",
+            "starts_at": "2026-09-29T12:00:00.000Z",
+            "ends_at": "2026-10-01T12:00:00.000Z",
+            "expected_extra": 40000,
+            "via": "owner_home",
+            "created_at": "2026-09-29T11:00:00.000Z",
+            "open": true
+          },
+          {
+            "name": "usageWindows/op-synthetic",
+            "quota": null,
+            "starts_at": "2026-09-21T00:00:00.000Z",
+            "ends_at": "2026-09-22T00:00:00.000Z",
+            "expected_extra": null,
+            "via": "agent",
+            "created_at": "2026-09-21T00:00:00.000Z",
+            "open": false
+          }
+        ],
+        "forecasts": [
+          {
+            "quota": "do_requests",
+            "used": 700000,
+            "limit": 1000000,
+            "period_end": "2026-10-23",
+            "period_days_left": 24,
+            "rate": 25000,
+            "rate_days": 7,
+            "window_extra": 40000,
+            "days_left": 10.4,
+            "runs_out": true,
+            "remaining_at_period_end": -340000,
+            "window_ends_at": "2026-10-01T12:00:00.000Z",
+            "remaining_after_window": 165000,
+            "windows": 1
+          },
+          {
+            "quota": "workers_requests",
+            "used": 1000000,
+            "limit": 10000000,
+            "period_end": "2026-10-23",
+            "period_days_left": 24,
+            "rate": 50000,
+            "rate_days": 7,
+            "window_extra": 0,
+            "days_left": null,
+            "runs_out": false,
+            "remaining_at_period_end": 7800000,
+            "window_ends_at": null,
+            "remaining_after_window": null,
+            "windows": 0
+          }
+        ],
+        "anomalies": [{"quota": "do_requests", "day": "2026-09-28", "used": 12000, "baseline": 3100, "ratio": 3.9}]
       }
     }
   },

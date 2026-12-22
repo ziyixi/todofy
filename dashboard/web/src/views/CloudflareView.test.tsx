@@ -24,209 +24,246 @@ import {
   type Handler,
   PATHS,
 } from '../test/harness';
+import { usageHistory } from '../test/ops-fixtures';
 
-async function showCloudflare(
-  scenario: Scenario | ((call: Call) => Scenario),
-  hash = '#/usage',
-  other: Handler | undefined = undefined,
-) {
+interface Shown {
+  hash?: string;
+  other?: Handler;
+  /** The part of 明细 to open; Worker is the first shown. */
+  part?: '资源' | '配置核对' | '预期窗口' | '套餐';
+}
+
+async function showCloudflare(scenario: Scenario | ((call: Call) => Scenario), shown: Shown = {}) {
   freezeClock();
-  const calls = serve(scenario, other);
-  renderApp(hash);
-  await screen.findByRole('heading', { name: '账户额度' });
+  const calls = serve(scenario, shown.other);
+  renderApp(shown.hash ?? '#/usage');
+  await screen.findByRole('region', { name: '明细' });
+  if (shown.part !== undefined) await openPart(shown.part);
   return calls;
 }
 
 const section = (name: string) => screen.getByRole('region', { name });
 
-describe('Cloudflare 监控', () => {
-  it('shows the 14 allowances in three groups, with the guard ticks and estimates', async () => {
-    await showCloudflare(healthy());
-    // The day as every other date on the page reads; the whole account is the footer's line, not repeated here.
-    expect(screen.getByText(/数据来自 Cloudflare GraphQL/)).toHaveTextContent(
-      '获取于 00:30（统计日 9月29日，UTC） · 最新',
-    );
-    expect(screen.queryByText('用量按整个账户统计，其他项目也算在内。')).toBeNull();
+async function openPart(name: string): Promise<void> {
+  const parts = within(section('明细')).getByRole('group', { name: '明细' });
+  await userEvent.setup().click(within(parts).getByRole('button', { name }));
+}
 
-    const quota = section('账户额度');
-    expect(within(quota).getAllByRole('meter')).toHaveLength(14);
-    for (const name of ['每日', '每月', '存储'])
-      expect(within(quota).getByRole('region', { name })).toBeInTheDocument();
-    const workers = within(quota).getByRole('meter', { name: 'Workers 请求' });
-    expect(workers).toHaveAttribute('aria-valuetext', '已用 712 次，上限 100,000 次，0.7%');
-    expect(within(quota).getByText(/按当前速度线性估算，本 UTC 日结束约 790 次（0.8%）/)).toBeInTheDocument();
+/** An allowance's row on the first screen. */
+const allowance = (name: string) =>
+  within(section('每项额度用了多少')).getByRole('button', { name: new RegExp(`^${name}，`) });
+
+/** An allowance's window. */
+async function openAllowance(name: string): Promise<HTMLElement> {
+  await userEvent.setup().click(allowance(name));
+  return screen.findByRole('dialog', { name });
+}
+
+/** `scenario` with some allowances changed. */
+function withRows(patch: Parameters<typeof quotaRows>[0]): Scenario {
+  const base = healthy();
+  return {
+    ...base,
+    cloudflare: { ...base.cloudflare, usage: { ...base.cloudflare.usage, rows: quotaRows(patch) } },
+  };
+}
+
+describe('用量 on its first screen', () => {
+  it('says the plan, whether the allowances last and when they were read, then shows all 14, the fullest first', async () => {
+    await showCloudflare(healthy());
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('套餐 Workers Free');
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('预计 都够用');
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('读取于 00:30');
+    const rows = within(section('每项额度用了多少')).getAllByRole('button');
+    expect(rows).toHaveLength(14);
+    expect(allowance('Workers 请求')).toHaveTextContent('712 / 10万 次');
+    // Trouble is the colour of its part: nothing on this page lists it.
+    expect(screen.queryByRole('region', { name: /全部正常|需关注/ })).toBeNull();
+  });
+
+  it("opens an allowance's window: what is used, where it is heading, its days and who used the most", async () => {
+    const calls = await showCloudflare(healthy());
+    const window_ = await openAllowance('Workers 请求');
+    expect(window_).toHaveTextContent('已用 712 次，共 100,000 次（0.7%）。');
+    expect(window_).toHaveTextContent('按当前速度线性估算，本 UTC 日结束约 790 次（0.8%）');
     // Top contributors carry their registry names; unknown scripts stay raw.
-    const item = workers.closest('li') as HTMLElement;
-    expect(within(item).getByText('mail-hero（邮件 › 收件）')).toBeInTheDocument();
-    expect(within(item).getByText('new-worker')).toBeInTheDocument();
+    const who = within(window_).getByRole('group', { name: 'Workers 请求，谁用得最多' });
+    expect(who).toHaveTextContent('mail-hero（邮件 › 收件）');
+    expect(who).toHaveTextContent('new-worker');
+    await waitFor(() => expect(within(window_).getByRole('group', { name: /，每天的用量$/ })).toBeInTheDocument());
+    expect(calls.some((call) => call.path === `${PATHS.usageHistory}?quota=workers_requests&days=28`)).toBe(true);
   });
 
   it('names D1, Durable Object and R2 contributors from the registry, never by a bare ID', async () => {
     await showCloudflare(healthy());
-    const quota = section('账户额度');
-    const itemOf = (name: string) => within(quota).getByRole('meter', { name }).closest('li') as HTMLElement;
-
-    const d1 = itemOf('D1 读取行数');
-    const mailDb = within(d1).getByText('mail-hero 主库 · 邮件 › 收件');
-    expect(mailDb).toHaveAttribute('title', IDS.mailHeroDb);
-    expect(mailDb.tagName).toBe('SPAN');
-    const unknownDb = within(d1).getByText('未登记 · 8f14e45f');
-    expect(unknownDb).toHaveAttribute('title', IDS.unknownDb);
-    expect(unknownDb).toHaveClass('muted');
-    expect(d1).not.toHaveTextContent(IDS.mailHeroDb);
-
-    const doRows = itemOf('Durable Objects SQLite 写入行数');
-    expect(within(doRows).getByText('MailCoordinator · 邮件 › 收件')).toHaveAttribute('title', IDS.mailCoordinator);
-    expect(within(doRows).getByText('TodofyCore · 邮件 › 摘要')).toBeInTheDocument();
-    expect(within(doRows).getByText('HomeState · 个人控制台')).toBeInTheDocument();
-    expect(within(doRows).getByText('未登记 · 01234567')).toHaveAttribute('title', IDS.unknownNs);
-    expect(doRows).not.toHaveTextContent('a87ff679');
-
-    // DO requests are counted per script: named like the Worker rows.
-    const doRequests = itemOf('Durable Objects 请求');
-    expect(within(doRequests).getByText('mail-hero（邮件 › 收件）')).toBeInTheDocument();
-    expect(within(doRequests).getByText('todofy-core（邮件 › 摘要）')).toBeInTheDocument();
-
-    // A bucket: its registry name, the bucket name as the tooltip; an unregistered one in full.
-    const r2 = itemOf('R2 存储');
-    expect(within(r2).getByText('mail-hero 邮件存储 · 邮件 › 收件')).toHaveAttribute('title', 'mail-hero-store');
-    expect(within(r2).getByText('todofy 备份 · 邮件 › 摘要')).toBeInTheDocument();
-    expect(within(r2).getByText('未登记 · scratch-bucket')).toBeInTheDocument();
+    const seen: [allowance: string, names: string[], never: string][] = [
+      ['D1 读取行数', ['mail-hero 主库 · 邮件 › 收件', '未登记 · 8f14e45f'], IDS.mailHeroDb],
+      [
+        'Durable Objects SQLite 写入行数',
+        ['MailCoordinator · 邮件 › 收件', 'TodofyCore · 邮件 › 摘要', 'HomeState · 个人控制台', '未登记 · 01234567'],
+        'a87ff679',
+      ],
+      // Counted per script: named like the Worker rows.
+      ['Durable Objects 请求', ['mail-hero（邮件 › 收件）', 'todofy-core（邮件 › 摘要）'], 'a87ff679'],
+      [
+        'R2 存储',
+        ['mail-hero 邮件存储 · 邮件 › 收件', 'todofy 备份 · 邮件 › 摘要', '未登记 · scratch-bucket'],
+        'a87ff679',
+      ],
+    ];
+    for (const [name, names, never] of seen) {
+      const window_ = await openAllowance(name);
+      const who = within(window_).getByRole('group', { name: `${name}，谁用得最多` });
+      for (const each of names) expect(who, name).toHaveTextContent(each);
+      expect(who, name).not.toHaveTextContent(never);
+      await userEvent.setup().click(within(window_).getByRole('button', { name: '关闭' }));
+    }
   });
 
-  it('words an unregistered ID the same in the resource table and in 主要来源 (UX-1)', async () => {
-    await showCloudflare(healthy());
-    const view = document.body;
-    // Both places: one wording, "未登记 · <first 8>", the full ID as the tooltip.
+  it('words an unregistered ID in a window as the resource table does (UX-1)', async () => {
+    await showCloudflare(healthy(), { part: '资源' });
     for (const [id, text] of [
       [IDS.unknownDb, '未登记 · 8f14e45f'],
       [IDS.unknownNs, '未登记 · 01234567'],
-    ] as const) {
-      const shown = within(view).getAllByText(text);
-      expect(shown.length, text).toBeGreaterThanOrEqual(2);
-      expect(
-        shown.some((el) => el.closest('.breakdown') !== null),
-        text,
-      ).toBe(true);
-      expect(
-        shown.some((el) => el.closest('.res') !== null),
-        text,
-      ).toBe(true);
-      for (const el of shown) expect(el).toHaveAttribute('title', id);
-    }
-    expect(within(view).queryByText(/^未登记 [^·]/)).toBeNull();
+    ] as const)
+      expect(within(section('存储与资源')).getByText(text)).toHaveAttribute('title', id);
+    expect(screen.queryByText(/^未登记 [^·]/)).toBeNull();
   });
 
   it('reads a D1, DO or R2 contributor measured without its identifier as 未归类, never as unknown (UX-2)', async () => {
-    const base = healthy();
     const unclassified = (kind: 'd1' | 'do' | 'r2', value: number) => ({ name: 'unknown', value, kind });
-    const rows = quotaRows({
-      d1_rows_written: {
-        breakdown: [{ name: IDS.mailHeroDb, value: 300, kind: 'd1', resource: 'mail-hero-db' }, unclassified('d1', 18)],
-      },
-      do_rows_read: { breakdown: [unclassified('do', 40)] },
-      r2_class_a: {
-        breakdown: [
-          { name: 'mail-hero-store', value: 900, kind: 'r2', resource: 'mail-hero-store' },
-          unclassified('r2', 4),
-        ],
-      },
-    });
-    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, usage: { ...base.cloudflare.usage, rows } } });
-    const quota = section('账户额度');
-    const itemOf = (name: string) => within(quota).getByRole('meter', { name }).closest('li') as HTMLElement;
-    const d1 = within(itemOf('D1 写入行数')).getByText('未归类');
-    expect(d1).toHaveAttribute('title', 'unknown');
-    expect(d1.tagName).toBe('SPAN');
-    expect(d1).not.toHaveClass('muted');
-    expect(within(itemOf('Durable Objects SQLite 读取行数')).getByText('未归类')).toBeInTheDocument();
-    // R2: the table's wording for operations without a bucket.
-    expect(within(itemOf('R2 A 类操作')).getByText('未归类操作')).toHaveAttribute('title', 'unknown');
-    expect(within(quota).queryByText('unknown')).toBeNull();
-    // The value keeps its own non-wrapping cell next to the name (UX-3).
-    expect(within(itemOf('D1 写入行数')).getByText('18 行')).toHaveClass('breakdown-value');
-    expect(within(section('存储与资源')).getByText('未归类操作')).toBeInTheDocument();
+    await showCloudflare(
+      withRows({
+        d1_rows_written: {
+          breakdown: [
+            { name: IDS.mailHeroDb, value: 300, kind: 'd1', resource: 'mail-hero-db' },
+            unclassified('d1', 18),
+          ],
+        },
+        do_rows_read: { breakdown: [unclassified('do', 40)] },
+        r2_class_a: {
+          breakdown: [
+            { name: 'mail-hero-store', value: 900, kind: 'r2', resource: 'mail-hero-store' },
+            unclassified('r2', 4),
+          ],
+        },
+      }),
+    );
+    for (const [name, text] of [
+      ['D1 写入行数', '未归类 18 行'],
+      ['Durable Objects SQLite 读取行数', '未归类 40 行'],
+      ['R2 A 类操作', '未归类操作 4 次'],
+    ] as const) {
+      const window_ = await openAllowance(name);
+      const who = within(window_).getByRole('group', { name: `${name}，谁用得最多` });
+      expect(who).toHaveTextContent(text);
+      expect(who).not.toHaveTextContent('unknown');
+      await userEvent.setup().click(within(window_).getByRole('button', { name: '关闭' }));
+    }
   });
 
   it('still shows a breakdown stored before the resource join by its raw key', async () => {
-    const base = healthy();
-    const rows = quotaRows({ d1_rows_read: { breakdown: [{ name: IDS.mailHeroDb, value: 5_210 }] } });
-    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, usage: { ...base.cloudflare.usage, rows } } });
-    const item = within(section('账户额度')).getByRole('meter', { name: 'D1 读取行数' }).closest('li') as HTMLElement;
-    expect(within(item).getByText(IDS.mailHeroDb).tagName).toBe('CODE');
+    await showCloudflare(withRows({ d1_rows_read: { breakdown: [{ name: IDS.mailHeroDb, value: 5_210 }] } }));
+    expect(await openAllowance('D1 读取行数')).toHaveTextContent(IDS.mailHeroDb);
   });
 
-  it('shows Workers AI neurons as a daily row with the neurons left, its top models and no guard', async () => {
+  it('says what is left of the Workers AI neurons, its top models and the provider’s page', async () => {
     await showCloudflare(healthy());
-    const daily = within(section('账户额度')).getByRole('region', { name: '每日' });
-    expect(within(daily).getByText(/每天 00:00 UTC 重置/)).toHaveTextContent(
-      '每天 00:00 UTC 重置，计入自动降载（Workers AI neurons 除外）',
-    );
-    const meter = within(daily).getByRole('meter', { name: 'Workers AI neurons' });
-    expect(meter).toHaveAttribute('aria-valuetext', '已用 300 neurons，上限 10,000 neurons，3%，剩余 9,700 neurons');
-    const item = meter.closest('li') as HTMLElement;
-    expect(item).toHaveClass('quota-ok');
-    expect(within(item).getByText('剩余 9,700 neurons')).toHaveClass('quota-remaining');
-    expect(within(item).getByText('估算与主要来源')).toBeInTheDocument();
-    expect(within(item).getByText('@cf/meta/llama-3.1-8b-instruct')).toBeInTheDocument();
-    expect(within(item).getByText('225 neurons')).toBeInTheDocument();
-    expect(within(item).getByText(/本 UTC 日结束约 423.5 neurons（4.2%）/)).toBeInTheDocument();
-    expect(within(item).getByRole('link', { name: /限额说明/ })).toHaveAttribute(
+    const window_ = await openAllowance('Workers AI neurons');
+    expect(window_).toHaveTextContent('已用 300 neurons，共 10,000 neurons（3%），剩余 9,700 neurons。');
+    expect(window_).toHaveTextContent('@cf/meta/llama-3.1-8b-instruct 225 neurons');
+    expect(window_).toHaveTextContent('本 UTC 日结束约 423.5 neurons（4.2%）');
+    expect(within(window_).getByRole('link', { name: /限额说明/ })).toHaveAttribute(
       'href',
       'https://developers.cloudflare.com/workers-ai/platform/pricing/',
     );
-    // No other row states a remainder.
-    expect(within(section('账户额度')).getAllByText(/^剩余 /)).toHaveLength(1);
   });
 
-  it('reads a day without AI calls as 0 used with everything left, and a high one as a warning that never sheds', async () => {
-    const base = healthy();
-    const idle = quotaRows({ ai_neurons: { used: 0, projected: 0, projected_percent: 0, breakdown: [] } });
-    await showCloudflare({
-      ...base,
-      cloudflare: { ...base.cloudflare, usage: { ...base.cloudflare.usage, rows: idle } },
+  it('reads a day without AI calls as 0 used with everything left', async () => {
+    await showCloudflare(
+      withRows({ ai_neurons: { used: 0, percent: 0, projected: 0, projected_percent: 0, breakdown: [] } }),
+    );
+    expect(allowance('Workers AI neurons')).toHaveTextContent('0 / 1万 neurons');
+    const window_ = await openAllowance('Workers AI neurons');
+    expect(window_).toHaveTextContent('已用 0 neurons，共 10,000 neurons（0%），剩余 10,000 neurons。');
+    expect(window_).not.toHaveTextContent('无数据');
+  });
+
+  it("opens an app from the ring: its Workers' requests, and the rest of the apps as one part", async () => {
+    await showCloudflare(healthy());
+    const ring = section('请求是谁用的');
+    expect(ring).toHaveTextContent('712');
+    await userEvent.setup().click(within(ring).getByRole('button', { name: /^邮件 › 摘要，/ }));
+    const window_ = await screen.findByRole('dialog', { name: '邮件 › 摘要' });
+    const workers = within(window_).getByRole('group', { name: '邮件 › 摘要，今天每个 Worker 的请求' });
+    expect(
+      within(workers)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual([expect.stringMatching(/^todofy /) as string, expect.stringMatching(/^todofy-core /) as string]);
+    expect(within(window_).getByRole('link', { name: '信号、操作和备份' })).toHaveAttribute('href', '#/apps/todofy');
+  });
+
+  it('opens a day of requests: how many, against its usual, and who made the most', async () => {
+    await showCloudflare({ ...healthy(), usageHistory: { ...usageHistory(), quota: 'workers_requests' } });
+    const days = await screen.findByRole('group', { name: '每天的请求，按应用' });
+    await userEvent.setup().click(within(days).getByRole('button', { name: /^9\/28/ }));
+    const window_ = await screen.findByRole('dialog', { name: '9月28日（UTC）' });
+    expect(window_).toHaveTextContent('这一天 12,000 次请求，平时这个星期几约 3,100 次，偏高。');
+    expect(window_).toHaveTextContent('邮件 › 收件 7,200 次');
+    expect(window_).toHaveTextContent('其他 3,600 次');
+  });
+
+  it('says when the days cannot be read, and keeps the allowances', async () => {
+    const calls = await showCloudflare((call) => {
+      if (call.path.startsWith(PATHS.usageHistory)) throw new TypeError('synthetic read failure');
+      return healthy();
     });
-    const meter = within(section('账户额度')).getByRole('meter', { name: 'Workers AI neurons' });
-    expect(meter).toHaveAttribute('aria-valuetext', '已用 0 neurons，上限 10,000 neurons，0%，剩余 10,000 neurons');
-    // Each amount whole: "10,000 neurons" never breaks between its number and its unit.
-    expect(meter.closest('li')?.querySelector('.quota-amount')).toHaveTextContent(/^0 neurons \/ 10,000 neurons$/);
-    expect(within(meter.closest('li') as HTMLElement).getByText('/ 10,000 neurons')).toHaveClass('nowrap');
-    expect(within(meter.closest('li') as HTMLElement).getByText('剩余 10,000 neurons')).toBeInTheDocument();
-    expect(meter.closest('li')).not.toHaveTextContent('无数据');
+    expect(await screen.findByText(/^读不到每天的用量：/)).toBeInTheDocument();
+    expect(allowance('Workers 请求')).toBeInTheDocument();
+    expect(calls.some((call) => call.path.startsWith(PATHS.usageHistory))).toBe(true);
+  });
+});
+
+describe('用量 in 明细', () => {
+  it('lists the allowances of the plan by period, with when each starts again and what the guard does', async () => {
+    await showCloudflare(healthy(), { part: '套餐' });
+    const plan = section('套餐和额度');
+    for (const name of ['每日', '每月', '存储']) expect(within(plan).getByRole('region', { name })).toBeInTheDocument();
+    expect(within(plan).getByText(/每天 00:00 UTC 重置/)).toHaveTextContent(
+      '每天 00:00 UTC 重置，计入自动降载（Workers AI neurons 除外）',
+    );
+    const row = within(plan).getByRole('row', { name: /^Workers 请求/ });
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent?.trim()),
+    ).toEqual(['712 次', '100,000 次', '0.7%', '0.8%']);
   });
 
   it("warns on Workers AI at 80 % but never names it as the guard's highest trigger", async () => {
-    const base = healthy();
-    const high = quotaRows({ ai_neurons: { used: 9_650.4, projected: null, projected_percent: null } });
-    await showCloudflare({
-      ...base,
-      cloudflare: { ...base.cloudflare, usage: { ...base.cloudflare.usage, rows: high } },
+    await showCloudflare(withRows({ ai_neurons: { used: 9_650.4, projected: null, projected_percent: null } }), {
+      part: '套餐',
     });
-    const item = within(section('账户额度'))
-      .getByRole('meter', { name: 'Workers AI neurons' })
-      .closest('li') as HTMLElement;
-    expect(item).toHaveClass('quota-danger');
-    expect(within(item).getByText('超过 95%')).toBeInTheDocument();
-    // Rounded down: 349.6 left reads 349, never more than there is.
-    expect(within(item).getByText('剩余 349 neurons')).toBeInTheDocument();
+    expect(within(section('套餐和额度')).getByRole('row', { name: /^Workers AI neurons/ })).toHaveTextContent(
+      '超过 95%',
+    );
     const guard = section('非关键后台工作');
     expect(guard).toHaveTextContent('未降载');
     expect(guard).not.toHaveTextContent('Workers AI');
+    // Rounded down: 349.6 left reads 349, never more than there is.
+    expect(await openAllowance('Workers AI neurons')).toHaveTextContent('剩余 349 neurons');
   });
 
   it('marks a quota row by its measured value, as the guard does: 79.95 % reads 80 % but is below it (C3)', async () => {
-    const base = healthy();
-    const rows = quotaRows({ d1_rows_read: { used: 3_997_500 }, d1_rows_written: { used: 80_000 } });
-    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, usage: { ...base.cloudflare.usage, rows } } });
-    const quota = section('账户额度');
-    const read = within(quota).getByRole('meter', { name: 'D1 读取行数' });
-    expect(read).toHaveAttribute('aria-valuenow', '80');
-    const readItem = read.closest('li') as HTMLElement;
-    expect(readItem).toHaveClass('quota-ok');
-    expect(within(readItem).queryByText('超过 80%')).toBeNull();
-    const written = within(quota).getByRole('meter', { name: 'D1 写入行数' }).closest('li') as HTMLElement;
-    expect(written).toHaveClass('quota-warn');
-    expect(within(written).getByText('超过 80%')).toBeInTheDocument();
+    await showCloudflare(withRows({ d1_rows_read: { used: 3_997_500 }, d1_rows_written: { used: 80_000 } }), {
+      part: '套餐',
+    });
+    const plan = section('套餐和额度');
+    const read = within(plan).getByRole('row', { name: /^D1 读取行数/ });
+    expect(read).toHaveTextContent('80%');
+    expect(read).not.toHaveTextContent('超过');
+    expect(within(plan).getByRole('row', { name: /^D1 写入行数/ })).toHaveTextContent('超过 80%');
   });
 
   it('lists the discovered Workers with owner, flows, errors and CPU against 10 ms', async () => {
@@ -299,19 +336,6 @@ describe('Cloudflare 监控', () => {
     expect(within(more).getByText('流程').nextElementSibling).toHaveTextContent('邮件 → 任务、每日 Newsletter');
   });
 
-  it('keeps quota rows compact: an estimate is behind a disclosure unless it reaches 80 % (F9)', async () => {
-    const base = healthy();
-    const rows = base.cloudflare.usage.rows.map((row) =>
-      row.id === 'd1_rows_written' ? { ...row, projected: 90_000, projected_percent: 90 } : row,
-    );
-    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, usage: { ...base.cloudflare.usage, rows } } });
-    const quota = section('账户额度');
-    const quiet = within(quota).getByText(/按当前速度线性估算，本 UTC 日结束约 790 次/);
-    expect(quiet.closest('details')).not.toBeNull();
-    const urgent = within(quota).getByText(/按当前速度线性估算，本 UTC 日结束约 90,000 行/);
-    expect(urgent.closest('details')).toBeNull();
-  });
-
   it('shows an empty table honestly with no Workers', async () => {
     await showCloudflare(withWorkers(0));
     const empty = section('Worker · 0 个（自动发现）');
@@ -338,17 +362,17 @@ describe('Cloudflare 监控', () => {
 
   it('explains unavailable analytics without inventing numbers', async () => {
     await showCloudflare(analyticsUnavailable());
-    expect(screen.getByText(/数据来自 Cloudflare GraphQL/)).toHaveTextContent('还没有成功获取过用量数据 · 无法获取');
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('读取于 还没有读到过');
     expect(screen.getByText(/获取用量失败：HTTP 401：令牌无效或权限不足（连续 5 次）/)).toBeInTheDocument();
     expect(screen.getByText(/没有最新用量时不会自动进入降载。/)).toBeInTheDocument();
-    expect(within(section('账户额度')).queryAllByRole('meter')).toHaveLength(0);
+    expect(within(section('每项额度用了多少')).queryAllByRole('button')).toHaveLength(0);
     expect(
       within(section('Worker · 0 个（自动发现）')).getByText('用量数据无法获取，暂时没有 Worker 的指标。'),
     ).toBeInTheDocument();
   });
 
   it('names registered resources and shows the rest as 未登记 with their ID prefix', async () => {
-    await showCloudflare(healthy());
+    await showCloudflare(healthy(), { part: '资源' });
     const resources = section('存储与资源');
     const d1 = within(resources).getByRole('region', { name: 'D1 数据库' });
     expect(within(d1).getByText('未登记 · 8f14e45f')).toBeInTheDocument();
@@ -386,7 +410,7 @@ describe('Cloudflare 监控', () => {
         class_b: 1,
       },
     ];
-    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, resources } });
+    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, resources } }, { part: '资源' });
     const r2 = within(section('存储与资源')).getByRole('region', { name: 'R2 存储桶' });
     expect(within(r2).getByText('未登记 · mail-hero-backup')).toBeInTheDocument();
     expect(within(r2).getByText('未登记 · mail-hero-backup-old')).toBeInTheDocument();
@@ -407,7 +431,7 @@ describe('Cloudflare 监控', () => {
         class_b: 3,
       },
     ];
-    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, resources } });
+    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, resources } }, { part: '资源' });
     const r2 = within(section('存储与资源')).getByRole('region', { name: 'R2 存储桶' });
     const row = within(r2).getByText('VPS 备份').closest('tr') as HTMLElement;
     expect(row).not.toHaveClass('row-muted');
@@ -417,7 +441,7 @@ describe('Cloudflare 监控', () => {
   });
 
   it('shows 配置漂移 as ok with when it was checked and what it compares', async () => {
-    await showCloudflare(healthy());
+    await showCloudflare(healthy(), { part: '配置核对' });
     const drift = section('配置漂移');
     expect(within(drift).getByText('无配置差异')).toBeInTheDocument();
     expect(within(drift).getByText(/上次完成检查/)).toBeInTheDocument();
@@ -426,8 +450,8 @@ describe('Cloudflare 监控', () => {
     expect(within(drift).getByRole('list', { name: '各类差异' })).toHaveTextContent('个人值未设为密钥 0');
   });
 
-  it('lists each drift finding by category, Worker and name, and the strip points here', async () => {
-    await showCloudflare(configDrift());
+  it('lists each drift finding by category, Worker and name', async () => {
+    await showCloudflare(configDrift(), { part: '配置核对' });
     const drift = section('配置漂移');
     expect(within(drift).getByText('与代码不一致：4 处')).toBeInTheDocument();
     const table = within(drift).getByRole('table', { name: '配置差异' });
@@ -442,7 +466,6 @@ describe('Cloudflare 监控', () => {
       '绑定与密钥watchSYNTHETIC_KEY代码中有（secret_text），线上没有',
       '个人值未设为密钥mail-heroSYNTHETIC_PERSONAL应为密钥（secret_text），线上为 plain_text',
     ]);
-    expect(screen.getAllByText(/线上配置与代码不一致/).length).toBeGreaterThan(0);
   });
 
   it.each(['ok', 'drift'] as const)(
@@ -466,7 +489,7 @@ describe('Cloudflare 监控', () => {
           ],
         }),
       };
-      await showCloudflare(changed);
+      await showCloudflare(changed, { part: '配置核对' });
       const drift = section('配置漂移');
       expect(within(drift).getByText('无配置差异').closest('.level')).toHaveClass('level-ok');
       expect(within(drift).queryByText(/与代码不一致/)).toBeNull();
@@ -502,7 +525,7 @@ describe('Cloudflare 监控', () => {
         ],
       },
     };
-    await showCloudflare(changed);
+    await showCloudflare(changed, { part: '配置核对' });
     const drift = section('配置漂移');
     expect(within(drift).getByText('与代码不一致：4 处')).toBeInTheDocument();
     expect(within(drift).getByRole('table', { name: '配置差异' })).not.toHaveTextContent('tokens');
@@ -510,7 +533,7 @@ describe('Cloudflare 监控', () => {
   });
 
   it('shows an empty historical window separately from a clean configuration result', async () => {
-    await showCloudflare(healthy());
+    await showCloudflare(healthy(), { part: '配置核对' });
     expect(within(section('配置漂移')).getByText('无配置差异')).toBeInTheDocument();
     const history = section('最近账户操作');
     expect(history).toHaveTextContent('此历史窗口内没有账户操作记录。');
@@ -530,7 +553,7 @@ describe('Cloudflare 监控', () => {
         consecutive_failed_days: 2,
       }),
     };
-    await showCloudflare(failing);
+    await showCloudflare(failing, { part: '配置核对' });
     const drift = section('配置漂移');
     expect(within(drift).getByText('无配置差异')).toBeInTheDocument();
     expect(within(drift).getByText(/检查失败：HTTP 403：令牌无效或权限不足（连续 2 天）/)).toHaveTextContent(
@@ -542,7 +565,7 @@ describe('Cloudflare 监控', () => {
   it('says when the token could not read the audit log', async () => {
     const unchecked = healthy();
     unchecked.cloudflare = { ...unchecked.cloudflare, drift: driftView({ audit_unchecked: true }) };
-    await showCloudflare(unchecked);
+    await showCloudflare(unchecked, { part: '配置核对' });
     expect(
       within(section('配置漂移')).getByText(/读不了账号审计日志（需要 Account Settings Read）/),
     ).toBeInTheDocument();
@@ -560,7 +583,7 @@ describe('Cloudflare 监控', () => {
         consecutive_failed_days: 2,
       }),
     };
-    await showCloudflare(failing);
+    await showCloudflare(failing, { part: '配置核对' });
     const drift = section('配置漂移');
     expect(within(drift).getByText(/检查失败：HTTP 403：令牌无效或权限不足（连续 2 天）/)).toBeInTheDocument();
     expect(within(drift).getByText(/下方为上次完成的检查结果/)).toBeInTheDocument();
@@ -569,7 +592,7 @@ describe('Cloudflare 监控', () => {
   it('says 未配置令牌 for the drift check without the token', async () => {
     const none = healthy();
     none.cloudflare = { ...none.cloudflare, drift: driftView({ status: 'not_configured', checked_at: null }) };
-    await showCloudflare(none);
+    await showCloudflare(none, { part: '配置核对' });
     const drift = section('配置漂移');
     expect(within(drift).getByText('未配置令牌')).toBeInTheDocument();
     expect(within(drift).queryByRole('list', { name: '各类差异' })).toBeNull();
@@ -578,7 +601,7 @@ describe('Cloudflare 监控', () => {
   });
 
   it('shows the guard read-only, each service linked to its page, where it is adjusted', async () => {
-    await showCloudflare(guardShed());
+    await showCloudflare(guardShed(), { part: '套餐' });
     const guard = section('非关键后台工作');
     expect(guard).toHaveTextContent('降载中');
     expect(guard).toHaveTextContent('配额：D1 读取行数');
@@ -613,12 +636,9 @@ describe('Cloudflare 监控', () => {
     const button = screen.getByRole('button', { name: '刷新用量与配置' });
     expect(button).toHaveAccessibleDescription('至少间隔 60 秒');
     await user.click(button);
-    await waitFor(() => expect(screen.getByText('用量已刷新，配置核验状态见下方。')).toHaveAttribute('role', 'status'));
+    await waitFor(() => expect(screen.getByText('用量已刷新，配置核验状态见明细。')).toHaveAttribute('role', 'status'));
     expect(calls.map((call) => call.path)).toContain(PATHS.refreshCloudflare);
-    expect(within(section('账户额度')).getByRole('meter', { name: 'Workers 请求' })).toHaveAttribute(
-      'aria-valuetext',
-      '已用 800 次，上限 100,000 次，0.8%',
-    );
+    expect(allowance('Workers 请求')).toHaveTextContent('800 / 10万 次');
 
     refreshed = false;
     await user.click(screen.getByRole('button', { name: '刷新用量与配置' }));
@@ -627,14 +647,17 @@ describe('Cloudflare 监控', () => {
 
   it('does not call a usage refresh a completed configuration check while its bounded check is in progress', async () => {
     const base = configDrift();
-    const calls = await showCloudflare((call) => ({
-      ...base,
-      cloudflare: {
-        ...base.cloudflare,
-        drift: { ...base.cloudflare.drift, in_progress: call.path === PATHS.refreshCloudflare },
-        refresh: { ...base.cloudflare.refresh, refreshed: call.path === PATHS.refreshCloudflare },
-      },
-    }));
+    const calls = await showCloudflare(
+      (call) => ({
+        ...base,
+        cloudflare: {
+          ...base.cloudflare,
+          drift: { ...base.cloudflare.drift, in_progress: call.path === PATHS.refreshCloudflare },
+          refresh: { ...base.cloudflare.refresh, refreshed: call.path === PATHS.refreshCloudflare },
+        },
+      }),
+      { part: '配置核对' },
+    );
     const drift = section('配置漂移');
     const checkedAt = base.cloudflare.drift.checked_at as string;
     expect(drift.querySelector(`time[datetime="${checkedAt}"]`)).not.toBeNull();
@@ -664,13 +687,13 @@ describe('Cloudflare 监控', () => {
   });
 
   it('highlights the Worker named in the route', async () => {
-    await showCloudflare(healthy(), '#/usage/worker/todofy-core');
+    await showCloudflare(healthy(), { hash: '#/usage/worker/todofy-core' });
     const row = document.getElementById('worker-todofy-core') as HTMLElement;
     expect(row).toHaveAttribute('aria-current', 'true');
   });
 
   it('says when the Worker named in the route has no data', async () => {
-    await showCloudflare(healthy(), '#/usage/worker/old-worker');
+    await showCloudflare(healthy(), { hash: '#/usage/worker/old-worker' });
     expect(screen.getByText(/没有 Worker/)).toHaveTextContent(
       '没有 Worker old-worker 的数据：它最近 30 天没有请求，或还没有被发现。',
     );
@@ -702,25 +725,17 @@ describe('Cloudflare 监控', () => {
         }
         return base;
       },
-      '#/usage',
-      (call) => passkeyAnswer(call) ?? apiError(404, 'not_found'),
+      { other: (call) => passkeyAnswer(call) ?? apiError(404, 'not_found'), part: '套餐' },
     );
-    const quota = section('账户额度');
+    const quota = section('套餐和额度');
     const user = userEvent.setup();
     await user.click(within(quota).getByRole('button', { name: 'Paid · 月度含额' }));
-    expect(within(quota).getByText('本账期含额（Workers Paid 与 R2）')).toBeInTheDocument();
+    expect(within(quota).getByText('按订阅账期累计，跨自然月不清零；只提醒，不触发降载')).toBeInTheDocument();
+    expect(within(quota).getByText(/按订阅账期累计（9月24日 – 10月23日（UTC），跨自然月不清零）/)).toBeInTheDocument();
+    expect(within(quota).getByRole('row', { name: /^Workers 请求 712 次 10,000,000 次 0%/ })).toBeInTheDocument();
     expect(
-      within(quota).getByText(/账期 9月24日 – 10月23日（UTC，按订阅续费日累计，跨自然月不清零）/),
+      within(quota).getByRole('row', { name: /^Workers CPU 时间 12,000 ms 30,000,000 ms 0%/ }),
     ).toBeInTheDocument();
-    expect(within(quota).getByRole('meter', { name: 'Workers 请求' })).toHaveAttribute(
-      'aria-valuetext',
-      '已用 712 次，上限 10,000,000 次，0%',
-    );
-    expect(within(quota).getByRole('meter', { name: 'Workers CPU 时间' })).toHaveAttribute(
-      'aria-valuetext',
-      '已用 12,000 ms，上限 30,000,000 ms，0%',
-    );
-    expect(within(quota).getByText('每天 1 万 neurons 以内免费，超出按量计费')).toBeInTheDocument();
     const activate = within(quota).getByRole('button', { name: '设为生效套餐' });
     await user.click(activate);
     await waitFor(() => expect(screen.getByText(/已将生效套餐切换为 Workers Paid/)).toBeInTheDocument());
@@ -730,8 +745,13 @@ describe('Cloudflare 监控', () => {
     const assertion = calls.find((call) => call.path.endsWith(':startPasskeyAssertion'));
     expect(JSON.parse(assertion?.body ?? '{}')).toEqual({ purpose: { kind: 'quota_plan', value: 'paid' } });
     expect(screen.queryByText('接近 Free 10 ms')).toBeNull();
-    expect(within(quota).getByText(/Workers \/ Durable Objects 会被消费上限全部拦截到账期结束/)).toBeInTheDocument();
-    expect(within(quota).getByText(/已按命名空间归属剔除跨 Worker 的 Service Binding 调用/)).toBeInTheDocument();
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('预计 Durable Objects 时长会超');
+    const duration = await openAllowance('Durable Objects 时长');
+    expect(duration).toHaveTextContent('Workers / Durable Objects 会被消费上限全部拦截到账期结束');
+    await user.click(within(duration).getByRole('button', { name: '关闭' }));
+    expect(await openAllowance('Durable Objects 请求')).toHaveTextContent(
+      '已按命名空间归属剔除跨 Worker 的 Service Binding 调用',
+    );
   });
 
   it('renders non-ok invocation status counts for Workers and Durable Objects', async () => {

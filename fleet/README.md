@@ -58,6 +58,11 @@ Owner API（`proto/fleet/ui/v1`）：`GET /api/v1/nodes`、`GET /api/v1/nodes/{n
 `GET /api/v1/nodes/{node}:summarizeMetrics?range=&end_time=&metrics=`（每点为步长内 5 分钟样本的均值与最大值，
 一次最多读 730 行）。任一上报文件系统用量 ≥90% 沿用现有 `disk_high`；ZFS 上按数据集计算。
 
+定时任务的历史在 `job_runs`（`worker/src/job-runs.ts`）：报告只带每个 CronJob 最近一次按计划的运行，Fleet 每看到一次新的
+运行就记一行（计划时间、结束时间、结果、失败原因与退出码），保留 90 天；只在开始和结束时写，其余报告每个任务只读一行。
+成功的结束时间来自 Kubernetes，失败的是首份看到失败的报告的时间（最多晚 5 分钟）；两份报告之间被下一次运行盖过、又没看到
+结束的记 `unseen`。失败之后手动补跑成功不改那次失败。
+
 Observer 的检查随 `//platform:check`；所有固定状态/遥测测试使用合成数据。生产仅通过 main Actions 发布，
 安装与身份配置由根部署流程管理。
 
