@@ -41,6 +41,7 @@ import {
   type OpHost,
   type OpRunOutcome,
 } from '@ziyixi/ops-kit';
+import type { Job as JobReport } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { checkDue, checking, checkProgress, lastCheck, runCheck, startCheck, type CheckResult } from './check.ts';
 import {
@@ -74,6 +75,8 @@ export interface BackupReport {
   readonly backup: BackupFacts | null;
   readonly verify: CheckResult | null;
   readonly copy: CopyFacts | null;
+  /** The scheduled job's record, when it was asked for; none without the bucket. */
+  readonly job?: JobReport | undefined;
 }
 
 export interface BackupHost {
@@ -81,7 +84,8 @@ export interface BackupHost {
   due(): number;
   /** Takes the steps due at `now`. */
   step(now: number): Promise<void>;
-  report(): BackupReport;
+  /** With a time, the scheduled job's record at that time is in it: what a status asks for. */
+  report(now?: number): BackupReport;
   /** ops.catalog.v1: the recorded run of the input's run_id, or a new one, refused or started; `due` is then now. */
   runOp(input: unknown, now: number): OpRunOutcome;
   /** ops.catalog.v1: where the run is, or not_found. */
@@ -166,7 +170,12 @@ export function backupHost(storage: BackupStorage, config: BackupHostConfig): Ba
       await runCheck(storage, bucket, job, time, ended);
       await runCopy(copy(), time, running());
     },
-    report: () => ({ backup: facts(), verify: bucket ? lastCheck(storage) : null, copy: copyFacts(copy()) }),
+    report: (time) => ({
+      backup: facts(),
+      verify: bucket ? lastCheck(storage) : null,
+      copy: copyFacts(copy()),
+      ...(bucket && time !== undefined ? { job: job.jobReport(storage, time) } : {}),
+    }),
     runOp: (input, time) => runOutcome(() => ledger.run(input, time)),
     getOpRun: (runId, time) => readOutcome(runId, (id) => ledger.read(id, time)),
   };
@@ -187,7 +196,7 @@ export function backupParts<S>(
   ] as const;
 }
 
-/** A status's part about the backup (@ziyixi/ops-kit `joinParts`): its counters, its signals and the last backup's time. */
+/** A status's part about the backup (@ziyixi/ops-kit `joinParts`): counters, signals, the last backup's time, the job. */
 export function backupReport(report: BackupReport, now: number) {
-  return joinParts(...backupParts(report, now, SEVERITY));
+  return joinParts(...backupParts(report, now, SEVERITY), { jobs: report.job ? [report.job] : [] });
 }

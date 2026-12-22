@@ -4,26 +4,53 @@ import (
 	"math"
 
 	"github.com/ziyixi/todofy/platform/go/kube"
+	jobsv1 "github.com/ziyixi/todofy/proto/common/jobs/v1"
 	telemetry "github.com/ziyixi/todofy/proto/fleet/telemetry/v1"
+	"github.com/ziyixi/todofy/proto/go/wirejson"
 )
 
 // runs are the finished Pods of CronJobs, by the workload they belong to. Times are text in timePattern's form.
 type runs struct {
 	failed    map[place][]kube.Pod
 	succeeded map[place]string
+	records   map[place]record
+}
+
+// record is what the newest look at a declared job left of it (packages/go-jobkit/durable).
+type record struct {
+	at  string
+	job *jobsv1.Job
 }
 
 func finishedRuns(failed, succeeded *kube.List[kube.Pod]) runs {
-	found := runs{failed: map[place][]kube.Pod{}, succeeded: map[place]string{}}
+	found := runs{failed: map[place][]kube.Pod{}, succeeded: map[place]string{}, records: map[place]record{}}
 	for _, pod := range finished(failed) {
 		of := placeOf(pod.Metadata)
 		found.failed[of] = append(found.failed[of], pod)
+		found.keep(of, pod)
 	}
 	for _, pod := range finished(succeeded) {
 		of := placeOf(pod.Metadata)
 		found.succeeded[of] = max(found.succeeded[of], succeededAt(pod))
+		found.keep(of, pod)
 	}
 	return found
+}
+
+// keep remembers the record a Pod left, unless a newer one did. A Pod that was killed leaves none, and other programs
+// leave other words.
+func (r runs) keep(of place, pod kube.Pod) {
+	for _, status := range pod.Status.ContainerStatuses {
+		ended := status.State.Terminated
+		if ended == nil || validTime(ended.FinishedAt) <= r.records[of].at {
+			continue
+		}
+		job := new(jobsv1.Job)
+		_, err := wirejson.Unmarshal([]byte(ended.Message), job, wirejson.ReadOptions{Strict: true})
+		if err == nil && job.GetName() == "jobs/"+of.key {
+			r.records[of] = record{at: ended.FinishedAt, job: job}
+		}
+	}
 }
 
 func placeOf(meta kube.Meta) place { return place{namespace: meta.Namespace, key: workloadKey(meta)} }
@@ -80,6 +107,7 @@ func (r runs) row(schedule kube.CronJob, key, remembered string) (*telemetry.Wor
 		ActiveCount:      &active,
 		LastScheduleTime: at(scheduled),
 		LastSuccessTime:  at(succeeded),
+		Job:              r.records[of].job,
 	}
 	if row.GetState() == degraded {
 		row.LastFailure, row.LastExitCode = failure(r.failed[of], succeeded)

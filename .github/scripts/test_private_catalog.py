@@ -121,6 +121,8 @@ class PrivateCatalogue(unittest.TestCase):
             'domain = "money"\ntarget = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
             '[platform.backup]\njob = "synthetic-snapshot"\n[platform.restore_drill]\nby = "self"\n'
             '[platform.switcher]\ngroup = "research"\norder = 1\n'
+            '[[jobs]]\nid = "synthetic-snapshot"\ntitle = "示例快照"\nschedule = "40 11 * * *"\ntime_zone = "Etc/UTC"\n'
+            'catch_up = "latest"\ntimeout_minutes = 60\ngive_up_hours = 20\n'
         )
         with tempfile.TemporaryDirectory() as directory:
             root = self.source(directory, script)
@@ -160,6 +162,9 @@ class PrivateCatalogue(unittest.TestCase):
             self.assertEqual(
                 json.loads(output.read_text())["callers"], [{"caller": "synthetic-caller", "entry": "synthetic"}]
             )
+            # Home lists its scheduled job with the public ones.
+            jobs = json.loads(output.read_text())["jobs"]
+            self.assertEqual([(job["id"], job["entry"]) for job in jobs], [("synthetic-snapshot", "synthetic")])
             # Without the private ops policy no directory is split (tools/service-catalog/fix_splits.py), so Home
             # approves nothing in one a guarded path touches.
             self.assertNotIn("fix_splits", json.loads(output.read_text()))

@@ -16,7 +16,9 @@ Deployment、CronJob 与 Pod 模板上的 `fleet.ziyixi.science/workload` 标签
 记住该完成时间，直到下一次计划运行或 Kubernetes 自身记录更晚的 `lastSuccessfulTime`；读不到 CronJob 时清单记为截断；运行中的 CronJob Pod 另参与资源曲线。某行的当前 Pod 有容器在等镜像
 （`ErrImagePull`、`ImagePullBackOff`）时，该行带 `image_pull_failed: true`，不报原因文字。上次运行失败的 CronJob 行
 另读该别名在上次成功之后最新的失败 Pod，带 `last_failure`（`oom_killed` 内存上限、`deadline_exceeded` 超时、`evicted`
-被驱逐、`error` 其他非零退出）和容器退出码 `last_exit_code`，不报终止消息或日志；失败 Pod 已被清掉或读不到时不带。
+被驱逐、`error` 其他非零退出）和容器退出码 `last_exit_code`，不报日志；失败 Pod 已被清掉或读不到时不带。CronJob 行另带它最近一次运行留下的任务记录 `job`
+（`common.jobs.v1.Job`，任务框架写在容器的终止消息里，见 [docs/jobs.md](../../docs/jobs.md)），读不懂的终止消息不报；
+报告超过 64 KiB 时先省去这些记录。
 Flux 的 Kustomization 带同一标签时（`platform/flux/releases`、私有应用的设置）也是一行任务
 （`platform/go/observer/deliveries.go`）：它的一次运行是 Flux 拿到的一个新版本，时间取自 Flux 自己的记录。
 来源取不到或签名不对（这时 Kustomization 仍显示就绪，用着旧版本）、应用被拒绝、或新版本没有就绪，连续两次报告都是如此才算

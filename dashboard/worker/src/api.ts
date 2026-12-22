@@ -89,6 +89,8 @@ import { parseTimestamp } from './time.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview, ListRequestsResponse } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { RequestSelectorSchema, type RequestSelector } from '@ziyixi/proto/traces/query/v2/traces_query_service_pb';
+import { JobOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/job_overview_pb';
+import type { JobOverview } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
 import { ReleasesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/releases_view_pb';
 import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
@@ -508,6 +510,14 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
       () => home(ctx.env).backupOverview(requestNow(ctx.env)) as unknown as Promise<BackupOverview>,
     );
     return ownAnswer(BackupOverviewSchema, overview);
+  },
+
+  async getJobOverview(request, ctx) {
+    if (request.name !== 'jobOverview') throw dashboardError('NOT_FOUND');
+    const overview = await callHome(
+      () => home(ctx.env).jobOverview(requestNow(ctx.env)) as unknown as Promise<JobOverview>,
+    );
+    return ownAnswer(JobOverviewSchema, overview);
   },
 
   async getReleasesView(request, ctx) {

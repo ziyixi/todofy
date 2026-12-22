@@ -39,7 +39,7 @@ import {
   type BackupStorage,
   type StartedRestore,
 } from '@ziyixi/backup-kit';
-import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { ScheduledJob, type JobReport } from '@ziyixi/worker-jobs';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { step } from '@ziyixi/tracing';
 import { JOBS } from './jobs.ts';
@@ -70,6 +70,8 @@ export interface BackupReport {
   /** Null without the bucket. */
   readonly backup: BackupFacts | null;
   readonly copy: CopyFacts;
+  /** The scheduled job's record. */
+  readonly job: JobReport | null;
 }
 
 export class LedgerBackup {
@@ -109,17 +111,18 @@ export class LedgerBackup {
     return restore.startRestore(this.storage, this.bucket, named, now);
   }
 
-  report(): BackupReport {
+  report(now: number): BackupReport {
     return {
       restoring: this.restoring(),
       backup: job.backupStatus(this.storage, this.bucket).facts,
       copy: copyFacts(this.copyDeps()),
+      job: this.bucket ? job.jobReport(this.storage, now) : null,
     };
   }
 
   /** The owner's view (common.backup.v1). */
   status(now: number): BackupStatusView {
-    const { backup, copy } = this.report();
+    const { backup, copy } = this.report(now);
     const restored = restore.restoreState(this.storage);
     return backupStatusView(backup, {
       restore: restored === undefined ? null : restoreView(restored, restore.restoreProgress(restored)),
@@ -159,5 +162,6 @@ export function backupSignals(report: BackupReport, now: number) {
     counters: { ...counters, ...copy.counters },
     signals: [...signals, ...copy.signals],
     lastBackupAt,
+    jobs: report.job ? [report.job] : [],
   };
 }

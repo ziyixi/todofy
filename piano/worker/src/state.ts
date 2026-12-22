@@ -128,7 +128,7 @@ export class PianoState extends DurableObject<Env> {
   }
 
   report(): StateReport {
-    return { pieces: this.api.store.shelfCount(), ...this.api.backup.report() };
+    return { pieces: this.api.store.shelfCount(), ...this.api.backup.report(Date.now()) };
   }
 
   override fetch(request: Request): Promise<Response> {

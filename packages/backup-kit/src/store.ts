@@ -48,7 +48,7 @@ export interface StoreReport extends BackupReport {
 
 export interface StoreHost extends Omit<BackupHost, 'due' | 'report'> {
   due(now: number): number;
-  report(): StoreReport;
+  report(now?: number): StoreReport;
   /** The store is being restored, or it is not known yet whether it has to be: nothing may write to it. */
   settling(): boolean;
   /** Starts (or resumes) the restore of `named`, or of the newest complete backup when it is empty. */
@@ -100,8 +100,8 @@ export function storeHost(storage: BackupStorage, config: StoreHostConfig): Stor
     return found?.done === false ? found.again_at : now;
   }
 
-  const report = (): StoreReport => ({
-    ...host.report(),
+  const report = (now?: number): StoreReport => ({
+    ...host.report(now),
     restoring: restore.restoreUnfinished(storage) || settled()?.done === false,
   });
 

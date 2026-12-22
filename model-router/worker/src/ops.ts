@@ -190,7 +190,7 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
   )
     .bind(now - 2 * DAY, now - 15 * 60000, now - BATCH_STUCK_MS, now - PRIVATE_BATCH_STUCK_MS)
     .first<{ stale: number }>();
-  const { drill, pause, ...backup } = await engine(env).report();
+  const { drill, pause, cleanup, ...backup } = await engine(env).report();
   // Router's own estimates for the UTC month (design.md "Anthropic estimate"), and the spend and key signals.
   const store = new Store(env);
   const spend = await spendAndKeySignals(env, store, now);
@@ -219,6 +219,7 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
     down: maintenance,
     ...joinParts(
       { counters: calls, signals: callSignals(now, { stale, premises, pause, maintenance }) },
+      { jobs: [cleanup] },
       backupReport(backup, now),
       drillOps(drill, now, { warning: Severity.WARNING }, DRILL_PACE),
       spend,

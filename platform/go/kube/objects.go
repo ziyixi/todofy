@@ -75,6 +75,7 @@ type ContainerStatus struct {
 			ExitCode   int64  `json:"exitCode"`
 			Reason     string `json:"reason"`
 			FinishedAt string `json:"finishedAt"`
+			Message    string `json:"message"`
 		} `json:"terminated"`
 	} `json:"state"`
 }

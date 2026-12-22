@@ -34,6 +34,7 @@ go_library(
         "//platform/go/newsletter",
         "//platform/go/runtimeapi",
         "//platform/go/systemd",
+        "//proto/common/jobs/v1:go",
         "//proto/fleet/telemetry/v1:go",
         "//proto/go/wirejson",
         "//proto/platform/runtime/v1:go",

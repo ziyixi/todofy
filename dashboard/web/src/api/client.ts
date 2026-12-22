@@ -82,6 +82,8 @@ import type {
 import type { Domain } from '@ziyixi/proto/dashboard/ui/v1/registry_wire';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { FlowsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/flows_view_pb';
+import { JobOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/job_overview_pb';
+import type { JobOverview } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
 import { ReleaseHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/release_history_pb';
 import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
 import { ReleasesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/releases_view_pb';
@@ -397,6 +399,9 @@ export const api = {
   /** Every backup Home can see, each with its second copy and newest verification (dashboard/docs/backup.md). */
   backupOverview: (): Promise<BackupOverview> =>
     wire(BackupOverviewSchema, () => client.getBackupOverview({ name: 'backupOverview' })),
+  /** Every scheduled job the applications declare, each with its record (docs/jobs.md). */
+  jobOverview: (): Promise<JobOverview> =>
+    wire(JobOverviewSchema, () => client.getJobOverview({ name: 'jobOverview' })),
   /** What production runs next to what main asks for (docs/design.md "Releases"): 发布 shows it. */
   releasesView: (): Promise<ReleasesView> =>
     wire(ReleasesViewSchema, () => client.getReleasesView({ name: 'releasesView' })),

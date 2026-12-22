@@ -9,6 +9,7 @@ import { joinParts, type SignalFacts, type StatusPart, writeStatus } from '@ziyi
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import type { JobReport } from '@ziyixi/worker-jobs';
 import { restoreDrillOps } from './backup.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
 import { guardOps, readGuardInput } from './guard.ts';
@@ -63,7 +64,7 @@ function connectionOps(status: ConnectionStatus): StatusPart {
 }
 
 /** The status of what the store says, or of a store that does not answer: down, `status_unavailable`, no capability. */
-export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wire.OpsStatus {
+export function buildOpsStatus(status?: ConnectionStatus, now = Date.now(), job?: JobReport): wire.OpsStatus {
   const frame = {
     app: 'personal-mcp',
     now,
@@ -79,7 +80,7 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wir
     const maintenance = status.restore !== null && status.restore.phase !== 'done';
     const parts = joinParts(
       connectionOps(status),
-      backupReport({ backup: status.backup, verify: status.verify, copy: status.second_copy }, now),
+      backupReport({ backup: status.backup, verify: status.verify, copy: status.second_copy, job }, now),
       restoreDrillOps(status.drill, now),
       { signals: [...guard.signals, ...(maintenance ? [MAINTENANCE] : [])] },
     );

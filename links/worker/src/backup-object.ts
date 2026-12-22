@@ -40,7 +40,7 @@ export class LinksBackup extends DurableObject<Env> {
 
   async report(): Promise<BackupReport> {
     await this.arm();
-    return this.backup.report();
+    return this.backup.report(Date.now());
   }
 
   /** ops.catalog.v1 runOp: the recorded run of its run_id, or a new one, refused or started, whose job runs at once. */

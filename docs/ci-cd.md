@@ -1057,7 +1057,7 @@ through) only when Cloudflare answers that after every wait. The log gets only f
 
 The release job stays failed and writes no receipt. The next record reads that run's release jobs (the run that
 releases names itself in `desired.json`'s `run`) and marks the unit `failed` with its count (`failures`): it is not
-released from the same commit again until 1, 2, 4 … hours after the failed run started, at most a day, and every Deploy
+released from the same commit again until 1, 2, 4 … hours after the failed run ended, at most a day, and every Deploy
 run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=… retry_at=… run=…`), so Home opens
 `actions_deploy_failed`, which the ops fix runs take up, and 发布 shows the unit 卡住. A newer desired commit (the fix
 merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,

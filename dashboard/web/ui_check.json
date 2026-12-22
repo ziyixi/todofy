@@ -13,6 +13,7 @@
     { "name": "flow", "path": "/#/flows/mail-to-task" },
     { "name": "stage", "path": "/#/flows/mail-to-task/consume" },
     { "name": "requests", "path": "/#/requests" },
+    { "name": "jobs", "path": "/#/jobs" },
     { "name": "schedules", "path": "/#/schedules" },
     { "name": "agreements", "path": "/#/agreements" }
   ],
@@ -3528,6 +3529,388 @@
           "copy_time": "2026-09-29T16:00:20Z",
           "backup_time": "2026-09-29T16:00:00Z"
         }
+      }
+    },
+    "GET /api/v1/jobOverview": {
+      "status": 200,
+      "body": {
+        "name": "jobOverview",
+        "jobs": [
+          {
+            "id": "home-backup",
+            "entry": "home",
+            "title": "Home 备份",
+            "schedule": "47 5 * * *",
+            "time_zone": "Etc/UTC",
+            "timeout_minutes": 30,
+            "give_up_hours": 20,
+            "read_time": "2026-09-29T17:00:00Z",
+            "job": {
+              "name": "jobs/home-backup",
+              "next_run_time": "2026-09-30T05:47:00Z",
+              "expected_run_time": "2026-09-29T05:47:00Z",
+              "recent_runs": [
+                {
+                  "name": "operations/home-backup-1790660820000",
+                  "kind": "home-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-29T05:47:00Z",
+                  "start_time": "2026-09-29T05:48:00Z",
+                  "end_time": "2026-09-29T05:48:04Z"
+                },
+                {
+                  "name": "operations/home-backup-1790574420000",
+                  "kind": "home-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-28T05:47:00Z",
+                  "start_time": "2026-09-28T05:48:00Z",
+                  "end_time": "2026-09-28T05:48:04Z"
+                },
+                {
+                  "name": "operations/home-backup-1790488020000",
+                  "kind": "home-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-27T05:47:00Z",
+                  "start_time": "2026-09-27T05:48:00Z",
+                  "end_time": "2026-09-27T05:48:04Z"
+                },
+                {
+                  "name": "operations/home-backup-1790401620000",
+                  "kind": "home-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-26T05:47:00Z",
+                  "start_time": "2026-09-26T05:48:00Z",
+                  "end_time": "2026-09-26T05:48:04Z"
+                },
+                {
+                  "name": "operations/home-backup-1790315220000",
+                  "kind": "home-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-25T05:47:00Z",
+                  "start_time": "2026-09-25T05:48:00Z",
+                  "end_time": "2026-09-25T05:48:04Z"
+                },
+                {
+                  "name": "operations/home-backup-1790228820000",
+                  "kind": "home-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-24T05:47:00Z",
+                  "start_time": "2026-09-24T05:48:00Z",
+                  "end_time": "2026-09-24T05:48:04Z"
+                },
+                {
+                  "name": "operations/home-backup-1790142420000",
+                  "kind": "home-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-23T05:47:00Z",
+                  "start_time": "2026-09-23T05:48:00Z",
+                  "end_time": "2026-09-23T05:48:04Z"
+                },
+                {
+                  "name": "operations/home-backup-1790056020000",
+                  "kind": "home-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-22T05:47:00Z",
+                  "start_time": "2026-09-22T05:48:00Z",
+                  "end_time": "2026-09-22T05:48:04Z"
+                }
+              ]
+            }
+          },
+          {
+            "id": "mail-backup",
+            "entry": "mail-hero",
+            "title": "收件备份",
+            "schedule": "17 4 * * *",
+            "time_zone": "Etc/UTC",
+            "timeout_minutes": 10,
+            "give_up_hours": 20,
+            "read_time": "2026-09-29T17:00:00Z",
+            "job": {
+              "name": "jobs/mail-backup",
+              "next_run_time": "2026-09-30T04:17:00Z",
+              "expected_run_time": "2026-09-29T04:17:00Z",
+              "recent_runs": [
+                {
+                  "name": "operations/mail-backup-1790655420000",
+                  "kind": "mail-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-29T04:17:00Z",
+                  "start_time": "2026-09-29T04:18:00Z",
+                  "end_time": "2026-09-29T04:25:00Z"
+                },
+                {
+                  "name": "operations/mail-backup-1790569020000",
+                  "kind": "mail-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-28T04:17:00Z",
+                  "start_time": "2026-09-28T04:18:00Z",
+                  "end_time": "2026-09-28T04:25:00Z"
+                },
+                {
+                  "name": "operations/mail-backup-1790482620000",
+                  "kind": "mail-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-27T04:17:00Z",
+                  "start_time": "2026-09-27T04:18:00Z",
+                  "end_time": "2026-09-27T04:25:00Z"
+                },
+                {
+                  "name": "operations/mail-backup-1790396220000",
+                  "kind": "mail-backup",
+                  "state": "succeeded",
+                  "attempt_count": 2,
+                  "create_time": "2026-09-26T04:17:00Z",
+                  "start_time": "2026-09-26T04:18:00Z",
+                  "end_time": "2026-09-26T04:25:00Z"
+                },
+                {
+                  "name": "operations/mail-backup-1790309820000",
+                  "kind": "mail-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-25T04:17:00Z",
+                  "start_time": "2026-09-25T04:18:00Z",
+                  "end_time": "2026-09-25T04:25:00Z"
+                },
+                {
+                  "name": "operations/mail-backup-1790223420000",
+                  "kind": "mail-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-24T04:17:00Z",
+                  "start_time": "2026-09-24T04:18:00Z",
+                  "end_time": "2026-09-24T04:25:00Z"
+                },
+                {
+                  "name": "operations/mail-backup-1790137020000",
+                  "kind": "mail-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-23T04:17:00Z",
+                  "start_time": "2026-09-23T04:18:00Z",
+                  "end_time": "2026-09-23T04:25:00Z"
+                },
+                {
+                  "name": "operations/mail-backup-1790050620000",
+                  "kind": "mail-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-22T04:17:00Z",
+                  "start_time": "2026-09-22T04:18:00Z",
+                  "end_time": "2026-09-22T04:25:00Z"
+                }
+              ]
+            }
+          },
+          {
+            "id": "todofy-backup",
+            "entry": "todofy",
+            "title": "摘要备份",
+            "schedule": "0 10 * * *",
+            "time_zone": "Etc/UTC",
+            "timeout_minutes": 30,
+            "give_up_hours": 20,
+            "read_time": "2026-09-29T17:00:00Z",
+            "job": {
+              "name": "jobs/todofy-backup",
+              "next_run_time": "2026-09-30T10:00:00Z",
+              "expected_run_time": "2026-09-29T10:00:00Z",
+              "recent_runs": [
+                {
+                  "name": "operations/todofy-backup-1790676000000",
+                  "kind": "todofy-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-29T10:00:00Z",
+                  "start_time": "2026-09-29T10:01:00Z",
+                  "end_time": "2026-09-29T10:01:40Z"
+                },
+                {
+                  "name": "operations/todofy-backup-1790589600000",
+                  "kind": "todofy-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-28T10:00:00Z",
+                  "start_time": "2026-09-28T10:01:00Z",
+                  "end_time": "2026-09-28T10:01:40Z"
+                },
+                {
+                  "name": "operations/todofy-backup-1790503200000",
+                  "kind": "todofy-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-27T10:00:00Z",
+                  "start_time": "2026-09-27T10:01:00Z",
+                  "end_time": "2026-09-27T10:01:40Z"
+                },
+                {
+                  "name": "operations/todofy-backup-1790416800000",
+                  "kind": "todofy-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-26T10:00:00Z",
+                  "start_time": "2026-09-26T10:01:00Z",
+                  "end_time": "2026-09-26T10:01:40Z"
+                },
+                {
+                  "name": "operations/todofy-backup-1790330400000",
+                  "kind": "todofy-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-25T10:00:00Z",
+                  "start_time": "2026-09-25T10:01:00Z",
+                  "end_time": "2026-09-25T10:01:40Z"
+                },
+                {
+                  "name": "operations/todofy-backup-1790244000000",
+                  "kind": "todofy-backup",
+                  "state": "failed",
+                  "attempt_count": 5,
+                  "create_time": "2026-09-24T10:00:00Z",
+                  "start_time": "2026-09-24T10:01:00Z",
+                  "end_time": "2026-09-24T10:01:40Z",
+                  "error": {
+                    "reason": "job_too_late",
+                    "retryable": false
+                  }
+                },
+                {
+                  "name": "operations/todofy-backup-1790157600000",
+                  "kind": "todofy-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-23T10:00:00Z",
+                  "start_time": "2026-09-23T10:01:00Z",
+                  "end_time": "2026-09-23T10:01:40Z"
+                },
+                {
+                  "name": "operations/todofy-backup-1790071200000",
+                  "kind": "todofy-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-22T10:00:00Z",
+                  "start_time": "2026-09-22T10:01:00Z",
+                  "end_time": "2026-09-22T10:01:40Z"
+                }
+              ]
+            }
+          },
+          {
+            "id": "watch-backup",
+            "entry": "watch",
+            "title": "监视备份",
+            "schedule": "23 11 * * *",
+            "time_zone": "Etc/UTC",
+            "timeout_minutes": 30,
+            "give_up_hours": 20,
+            "read_time": "2026-09-29T17:00:00Z",
+            "job": {
+              "name": "jobs/watch-backup",
+              "next_run_time": "2026-09-30T11:23:00Z",
+              "expected_run_time": "2026-09-29T11:23:00Z",
+              "late": true,
+              "recent_runs": [
+                {
+                  "name": "operations/watch-backup-1790680980000",
+                  "kind": "watch-backup",
+                  "state": "failed",
+                  "attempt_count": 5,
+                  "create_time": "2026-09-29T11:23:00Z",
+                  "start_time": "2026-09-29T11:24:00Z",
+                  "end_time": "2026-09-29T11:24:09Z",
+                  "error": {
+                    "reason": "job_too_late",
+                    "retryable": false
+                  }
+                },
+                {
+                  "name": "operations/watch-backup-1790594580000",
+                  "kind": "watch-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-28T11:23:00Z",
+                  "start_time": "2026-09-28T11:24:00Z",
+                  "end_time": "2026-09-28T11:24:09Z"
+                },
+                {
+                  "name": "operations/watch-backup-1790508180000",
+                  "kind": "watch-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-27T11:23:00Z",
+                  "start_time": "2026-09-27T11:24:00Z",
+                  "end_time": "2026-09-27T11:24:09Z"
+                },
+                {
+                  "name": "operations/watch-backup-1790421780000",
+                  "kind": "watch-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-26T11:23:00Z",
+                  "start_time": "2026-09-26T11:24:00Z",
+                  "end_time": "2026-09-26T11:24:09Z"
+                },
+                {
+                  "name": "operations/watch-backup-1790335380000",
+                  "kind": "watch-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-25T11:23:00Z",
+                  "start_time": "2026-09-25T11:24:00Z",
+                  "end_time": "2026-09-25T11:24:09Z"
+                },
+                {
+                  "name": "operations/watch-backup-1790248980000",
+                  "kind": "watch-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-24T11:23:00Z",
+                  "start_time": "2026-09-24T11:24:00Z",
+                  "end_time": "2026-09-24T11:24:09Z"
+                },
+                {
+                  "name": "operations/watch-backup-1790162580000",
+                  "kind": "watch-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-23T11:23:00Z",
+                  "start_time": "2026-09-23T11:24:00Z",
+                  "end_time": "2026-09-23T11:24:09Z"
+                },
+                {
+                  "name": "operations/watch-backup-1790076180000",
+                  "kind": "watch-backup",
+                  "state": "succeeded",
+                  "attempt_count": 1,
+                  "create_time": "2026-09-22T11:23:00Z",
+                  "start_time": "2026-09-22T11:24:00Z",
+                  "end_time": "2026-09-22T11:24:09Z"
+                }
+              ]
+            }
+          },
+          {
+            "id": "store-backup",
+            "entry": "nowhere",
+            "title": "整库备份",
+            "schedule": "35 11 * * *",
+            "time_zone": "Etc/UTC",
+            "timeout_minutes": 30,
+            "give_up_hours": 20
+          }
+        ]
       }
     },
     "GET /api/v1/backupOverview": {

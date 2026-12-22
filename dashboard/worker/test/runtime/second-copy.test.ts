@@ -11,6 +11,8 @@ import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import { BackupOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { JobOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/job_overview_pb';
+import type { JobOverview } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -160,6 +162,9 @@ describe("HomeState's second copy", () => {
     const mailHero = overview.apps.find((app) => app.entry === 'mail-hero');
     expect(mailHero).toMatchObject({ status_at: new Date(T).toISOString() });
     expect(mailHero?.backup?.second_copy).toBeUndefined();
+    // GetJobOverview has the run that made it, in Home's own record of the job.
+    const { jobs } = await read<JobOverview>(flows, PATHS.jobOverview, JobOverviewSchema);
+    expect(jobs.find((job) => job.id === 'home-backup')?.job?.recent_runs?.[0]).toMatchObject({ state: 'succeeded' });
 
     // The next day's backup is copied in turn; the first is never created again.
     await alarms(flows, home, Math.max(at, NEXT_SLOT), async () => (await newest(bucket)).prefix !== prefix);

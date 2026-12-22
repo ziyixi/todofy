@@ -3,6 +3,7 @@ import { writeStatus, type SignalFacts } from '@ziyixi/ops-kit';
 import type { NewsletterConfigSync, WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
+import type { JobReport } from '@ziyixi/worker-jobs';
 import type { Report } from './report.ts';
 import { failedJob, FRESH_MS, freshness, pullFailed, reportCodes, unready } from './report.ts';
 import { STATUS_APPS } from './status-apps.ts';
@@ -236,6 +237,8 @@ export interface StatusView {
    * known, which counts as long-standing.
    */
   readonly since?: ((code: string) => number | null) | undefined;
+  /** The records of its scheduled jobs (job-records.ts). */
+  readonly jobs?: readonly JobReport[];
 }
 
 export function statusSnapshot(
@@ -275,6 +278,7 @@ export function statusSnapshot(
       // The signed report carries no backup observation, so the time stays null rather than a guess
       // (contracts/ops-v1/IMPLEMENTATION.md, "Fleet, Newsletter and Codex gateway").
       lastBackupAt: null,
+      jobs: view.jobs ?? [],
     }),
   );
 }

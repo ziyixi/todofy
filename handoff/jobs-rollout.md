@@ -55,7 +55,8 @@ and Home's website card shows that check's time. More than one `cron` run a day 
 ## Remaining
 
 1. Recall archives all the time and Fleet stores nothing of its own, so neither has a job to move.
-2. Home's page of all jobs (next run, last result, late, waiting for what) from `common.jobs.v1`, which nothing serves
-   yet.
+2. Home's page 后台任务 after its release: every row has a record once its application, Fleet and then the platform are
+   released (the VPS jobs after their first look with the new image: the KV store's two and the platform's backup; the
+   daily mail at once, from its CronJob's runs). A row that stays at 看不到记录 is a fault of this change.
 3. The rest of the order in docs/jobs.md, one service per change; `Wait`, and `once_per` in the Go package, with the
    first job there that needs them. The daily mail declares its day already.

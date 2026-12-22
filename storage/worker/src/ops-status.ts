@@ -22,6 +22,7 @@
 import { joinParts, writeStatus, type SignalFacts, type StatusPart } from '@ziyixi/ops-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import type { JobReport } from '@ziyixi/worker-jobs';
 import { backupOps, type BackupFacts } from './backup.ts';
 import { codeOps, type CodeBackupState } from './code-backup.ts';
 import { retentionOps, type RetentionState } from './copy-retention.ts';
@@ -42,6 +43,8 @@ export const STORAGE_CAPABILITIES = ['op_catalog'] as const;
 export interface StatusFacts {
   readonly restoring: boolean;
   readonly backup: BackupFacts | null;
+  /** The daily backup's record; absent without the bucket. */
+  readonly job?: JobReport;
   readonly connected: boolean;
   readonly providerError: ProviderError | null;
   /** Milliseconds; 0 when none. */
@@ -166,6 +169,7 @@ export function storageStatus(host: string | null, read: () => StatusFacts, now 
       modes: { maintenance: facts.restoring },
       down: facts.restoring,
       ...joinParts(ownPart(facts, now), backupOps(facts.backup, now), ...optionalOps(facts, now)),
+      jobs: facts.job ? [facts.job] : [],
     };
   });
 }

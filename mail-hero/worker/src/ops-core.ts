@@ -45,7 +45,14 @@ import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
 import type { IntakeFacts } from './intake.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
-import { OP_CATALOG_ERROR_CODES, opsCall, opsError, withSecretFingerprints } from '@ziyixi/ops-kit';
+import {
+  jobRecords,
+  OP_CATALOG_ERROR_CODES,
+  opsCall,
+  opsError,
+  withSecretFingerprints,
+  type StatusPart,
+} from '@ziyixi/ops-kit';
 
 type SeverityName = wire.Signal['severity'];
 export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'guard', 'op_catalog'] as const;
@@ -109,6 +116,8 @@ export interface CoordinatorOpsStatus {
   pause?: { until: number; since: number } | null;
   /** The newest snapshot's second copy (second-copy.ts); not_configured without its binding. */
   second_copy?: CopyFacts;
+  /** The daily snapshot's record (native-backup-runner.ts). */
+  jobs?: StatusPart['jobs'];
   /** The rolling retention's hold on another lineage's snapshots (second-copy.ts retentionHold): its code and end. */
   second_copy_retention?: { code: string; until: number } | null;
   /** Today's intake by sender class, its refusals and the newest saved mail (intake.ts). */
@@ -341,6 +350,7 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
       signals: signals.slice(0, MAX_SIGNALS),
       counters: statusCounters(facts),
       lastBackupAt: timestamp(snapshot.last_backup_at) ?? undefined,
+      jobs: jobRecords(coordinator.jobs),
     }),
   );
 }

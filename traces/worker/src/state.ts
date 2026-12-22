@@ -107,7 +107,7 @@ export class TracesState extends DurableObject<Env> {
       ...this.store.recent(now),
       archivedDays: this.store.archivedDays().length,
       lateDays: this.archive.lateDays(now),
-      ...this.backup.report(),
+      ...this.backup.report(now),
     };
   }
 }

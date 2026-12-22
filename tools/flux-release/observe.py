@@ -18,7 +18,7 @@ from pathlib import Path
 
 from evidence import write_evidence
 from release_identity import UNITS, release_id, verified_image, workload_key
-from status import Status, connect, running
+from status import Status, connect, running, stopped
 from transport import ReleaseFailure
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
@@ -28,12 +28,19 @@ TIMEOUT_SECONDS = 1200
 # The old Pod of these first finishes its work: Newsletter the step it is in, the gateway its open conversations.
 DRAINING_SECONDS = 3000
 DRAINING = ("codex-gateway", "newsletter")
+# The release's own Pod still ends this long after it first did: it will not start, and the releases behind it go on.
+STOPPED_SECONDS = 300
 
 
 def observe(status: Status, target: pb.ReleaseTarget, timeout: float) -> None:
-    """Returns once the status API reports the release running."""
+    """Returns once the status API reports the release running; ends early when its Pod keeps ending."""
     deadline = status.monotonic() + timeout
-    while not running(status.node(deadline), target, status.now()):
+    first: float | None = None
+    while not running(node := status.node(deadline), target, status.now()):
+        if stopped(node, target, status.now()):
+            first = status.monotonic() if first is None else first
+            if status.monotonic() - first >= STOPPED_SECONDS:
+                raise ReleaseFailure("RELEASE_DOES_NOT_START")
         status.wait(deadline)
 
 

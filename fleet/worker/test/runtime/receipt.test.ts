@@ -45,7 +45,7 @@ describe('a host that has not reported', () => {
     expect((await h.mf.dispatchFetch('https://fleet.example.com/api/v1/fleetStatus')).status).toBe(401);
   });
   it('enforces the body bound before JSON decoding', async () => {
-    expect((await h.send({ ...fixture, unexpected: 'x'.repeat(17000) })).status).toBe(413);
+    expect((await h.send({ ...fixture, unexpected: 'x'.repeat(66_000) })).status).toBe(413);
   });
 });
 

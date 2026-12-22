@@ -1,0 +1,59 @@
+// Every scheduled job of the applications (docs/jobs.md), as Home shows them on one page.
+syntax = "proto3";
+
+package dashboard.ui.v1;
+
+import "common/jobs/v1/jobs.proto";
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "JobOverviewProto";
+option java_package = "science.ziyixi.dashboard.ui.v1";
+
+// The jobs the applications declare and how each goes, a singleton (AIP-156). The declarations are this build's; the
+// records are what each application's last ops-v1 status said. The assistant's own scheduled tasks are SchedulesView.
+message JobOverview {
+  option (google.api.resource) = {
+    type: "home.ziyixi.science/JobOverview"
+    pattern: "jobOverview"
+    singular: "jobOverview"
+    plural: "jobOverviews"
+  };
+
+  // Always `jobOverview`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Every declared job, by application.
+  repeated DeclaredJob jobs = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 64
+  ];
+}
+
+// One `[[jobs]]` row of an application's app.toml, and what the application says of it.
+message DeclaredJob {
+  // The row's id, unique among all jobs.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // The registry entry of the application it belongs to.
+  string entry = 2 [(google.api.field_behavior) = REQUIRED];
+  // 中文, at most 40 characters.
+  string title = 3 [(google.api.field_behavior) = REQUIRED];
+  // Five cron fields, read in `time_zone`.
+  string schedule = 4 [(google.api.field_behavior) = REQUIRED];
+  // An IANA time zone.
+  string time_zone = 5 [(google.api.field_behavior) = REQUIRED];
+  // What one try may take.
+  int32 timeout_minutes = 6 [(google.api.field_behavior) = REQUIRED];
+  // How long after its time a run is still tried.
+  int32 give_up_hours = 7 [(google.api.field_behavior) = REQUIRED];
+  // When Home read `job`; absent without one.
+  google.protobuf.Timestamp read_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its record; absent while no status holds one.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: one page shows every job; by name it would take a call for each. --)
+  // (-- api-linter: core::0215::foreign-type-reference=disabled
+  //     aip.dev/not-precedent: common.jobs.v1 is the shape of a job that every service shares. --)
+  common.jobs.v1.Job job = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

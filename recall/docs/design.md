@@ -214,7 +214,9 @@ translates tombstone comparisons to the Recall clock; items are not rejected mer
 conflicting document identity and newer unsupported fields/kinds have separate rejection codes.
 
 Blob bytes go to R2 with digest checks before the row transaction. New/changed rows, seqs and index state commit
-atomically; retry rewrites the same blob key if the transaction failed. One device update occurs per batch.
+atomically; retry rewrites the same blob key if the transaction failed. An R2 call that fails, or does not answer
+within `BUCKET_WAIT_MS`, answers 503 with Retry-After, so the next upload is not held up. One device update occurs per
+batch.
 Rows read/written are charged from SQLite cursors after every object call. Limits are in §5.3; owner mutations,
 timeline and page reads retain their defined behavior when upload/search quotas are exhausted.
 

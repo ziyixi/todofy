@@ -4,7 +4,8 @@ import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { WebsiteSyncStatusSchema } from '@ziyixi/proto/website/sync/v1/sync_pb';
 import type { WebsiteSyncAttempt, WebsiteSyncStatus } from '@ziyixi/proto/website/sync/v1/sync_wire';
-import { nextCheck } from './daily.ts';
+import type { JobReport } from '@ziyixi/worker-jobs';
+import { dailyReport, nextCheck } from './daily.ts';
 import type { Env } from './env.ts';
 import {
   ACTIVE_STATUSES,
@@ -161,9 +162,17 @@ async function observeWebsite(env: Env, release: Release, signal: AbortSignal): 
   }
 }
 /** One bounded observation: a green workflow cannot stand in for a missing content receipt. */
-export async function getSyncStatus(env: Env, now = new Date()): Promise<WebsiteSyncStatus> {
+export const getSyncStatus = async (env: Env, now = new Date()): Promise<WebsiteSyncStatus> =>
+  (await observe(env, now)).sync;
+
+/** What GitHub and the website say now, and the day's check as Home's list of jobs shows it; no record without GitHub. */
+interface Observation {
+  readonly sync: WebsiteSyncStatus;
+  readonly jobs: readonly JobReport[];
+}
+async function observe(env: Env, now: Date): Promise<Observation> {
   const base = { observed_at: now.toISOString(), next_check_at: nextCheck(now) };
-  if (!env.GITHUB_DISPATCH_TOKEN) return { ...base, error_code: 'not_configured' };
+  if (!env.GITHUB_DISPATCH_TOKEN) return { sync: { ...base, error_code: 'not_configured' }, jobs: [] };
   try {
     const signal = AbortSignal.timeout(WAIT_MS);
     const [runs, checks, release] = await Promise.all([
@@ -214,13 +223,16 @@ export async function getSyncStatus(env: Env, now = new Date()): Promise<Website
       ...(active ? { active_run: attempt(env, active, activeSettled) } : {}),
       ...(websiteError ? { error_code: websiteError } : {}),
     };
-    return toWire(WebsiteSyncStatusSchema, fromWire(WebsiteSyncStatusSchema, value, { strict: true }).message);
+    return {
+      sync: toWire(WebsiteSyncStatusSchema, fromWire(WebsiteSyncStatusSchema, value, { strict: true }).message),
+      jobs: [dailyReport(runs, checks, now.getTime())],
+    };
   } catch (error) {
     const code =
       error instanceof Error && ['github_permission_denied', 'github_response_invalid'].includes(error.message)
         ? error.message
         : 'github_unavailable';
-    return { ...base, error_code: code };
+    return { sync: { ...base, error_code: code }, jobs: [] };
   }
 }
 const MODES = { maintenance: false };
@@ -252,9 +264,9 @@ function signalsOf({ error_code, last_check, latest_attempt }: WebsiteSyncStatus
 }
 /** What Home shows of the relay: down while GitHub or the website cannot be read, else what the evidence says. */
 export async function opsStatus(env: Env, now = new Date()): Promise<OpsStatus> {
-  const sync = await getSyncStatus(env, now);
+  const { sync, jobs } = await observe(env, now);
   return writeStatus(
     { app: 'notion-publish', now: now.getTime(), milliseconds: true, host: null, capabilities: [], knownModes: MODES },
-    () => ({ modes: MODES, down: sync.error_code !== undefined, signals: signalsOf(sync, now), counters: {} }),
+    () => ({ modes: MODES, down: sync.error_code !== undefined, signals: signalsOf(sync, now), counters: {}, jobs }),
   );
 }

@@ -51,6 +51,7 @@ syntax = "proto3";
 
 package ops.v1;
 
+import "common/jobs/v1/jobs.proto";
 import "common/wire/v1/wire.proto";
 import "google/api/field_behavior.proto";
 
@@ -241,6 +242,13 @@ message OpsStatus {
   // app.toml's vaulted credentials), each name once; a credential the app does not hold now is left out. The dashboard
   // compares them with the copy's own fingerprints. Never a value.
   repeated CredentialFingerprint credentials = 14 [(common.wire.v1.field).max_items = 16];
+  // The app's scheduled jobs as it kept them (docs/jobs.md): when each runs next, whether it is late and its last runs.
+  // Left out by a status that could not read them; the dashboard knows from app.toml which jobs there should be.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: a status is one snapshot; by name each job would take a call of its own. --)
+  // (-- api-linter: core::0215::foreign-type-reference=disabled
+  //     aip.dev/not-precedent: common.jobs.v1 is the shape of a job that every service shares. --)
+  repeated common.jobs.v1.Job jobs = 15 [(common.wire.v1.field).max_items = 16];
 }
 
 // One held credential's fingerprint (OpsStatus.credentials).

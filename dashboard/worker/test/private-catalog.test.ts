@@ -18,6 +18,7 @@ import {
 } from '../src/private-catalog.ts';
 import { resourceRows, workerRows, mergeScripts } from '../src/discovery.ts';
 import { CAPABILITY_REPORTS } from '../src/capability-report.ts';
+import { DECLARED_JOBS } from '../src/registry-jobs.ts';
 import { PUBLIC_MAP } from '../src/system-map.ts';
 
 const raw = JSON.stringify(fixture);
@@ -39,6 +40,7 @@ describe('optional private registration', () => {
       fixRoots: {},
       fixSplits: {},
       map: PUBLIC_MAP,
+      jobs: DECLARED_JOBS,
       releaseUnits: [],
       privateWorkflows: [],
     });
@@ -328,6 +330,37 @@ describe('optional private registration', () => {
       expect(() => parsePrivateCatalog(withEntry(patch)), JSON.stringify(patch)).toThrow(PRIVATE_CATALOG_ERROR);
     }
     expect(homeCatalog(withEntry({ url: 'https://demo-one.ziyixi.science/app/' })).shellApps[0]?.path).toBe('/app/');
+  });
+
+  it("lists the private apps' scheduled jobs after the public ones, and refuses a row that is no declared job", () => {
+    const job = {
+      id: 'demo-copy',
+      entry: 'demo-one',
+      title: '示例备份',
+      schedule: '40 1,13 * * *',
+      time_zone: 'Etc/UTC',
+      timeout_minutes: 60,
+      give_up_hours: 6,
+    };
+    const withJobs = (jobs: unknown) => JSON.stringify({ ...fixture, jobs });
+    expect(homeCatalog(withJobs([job])).jobs).toEqual([...DECLARED_JOBS, job]);
+    const { give_up_hours: _, ...unfinished } = job;
+    for (const jobs of [
+      {},
+      [null],
+      [unfinished],
+      [{ ...job, note: 'x' }],
+      [job, job],
+      [{ ...job, id: first(DECLARED_JOBS).id }],
+      [{ ...job, entry: first(REGISTRY.entries).id }],
+      [{ ...job, title: '' }],
+      [{ ...job, schedule: 'daily' }],
+      [{ ...job, time_zone: '' }],
+      [{ ...job, timeout_minutes: 0 }],
+      [{ ...job, give_up_hours: 1.5 }],
+      Array.from({ length: 33 }, (_unused, n) => ({ ...job, id: `demo-${String(n)}` })),
+    ])
+      expect(() => parsePrivateCatalog(withJobs(jobs)), JSON.stringify(jobs)).toThrow(PRIVATE_CATALOG_ERROR);
   });
 
   it("names the app behind each of the Model Router's private callers", () => {

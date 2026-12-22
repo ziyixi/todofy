@@ -186,7 +186,7 @@ export async function readOpsStatus(
     geminiReserved: usage.reserved_tokens,
     geminiBudget: usage.token_budget,
     geminiCalls: usage.calls,
-    backup: coordinator.backup.report(),
+    backup: coordinator.backup.report(now * 1000),
     guard: readGuard(store),
     publicHost: variable(env, 'TODOFY_PUBLIC_HOST'),
     opPause: readPause(store, now * 1000),
