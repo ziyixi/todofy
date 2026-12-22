@@ -1,6 +1,6 @@
 /**
  * Hash routes of the pages (docs/design.md "Home's pages"; DESIGN 4.10): 总览、事项、应用 (and one page per app)、
- * 发布、用量、备份、流程、请求、定时任务、约定. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
+ * 发布、用量、备份、流程、请求追踪、定时任务、约定. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
@@ -9,7 +9,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { ViewId } from '../../worker/src/api-types.ts';
 
-/** What 请求 can be narrowed to, each in the address as its name and its value: `#/requests/time/7d/service/todofy`. */
+/** What 请求追踪 can be narrowed to, each in the address as its name and its value: `#/requests/time/7d/service/todofy`. */
 const REQUEST_PARTS = {
   /** The time, as ui-charts' range.ts writes it; the last 24 hours without one. */
   time: /^(?:all|\d{1,4}[hd]|\d{4}-\d\d-\d\d(?:T\d\d)?_\d{4}-\d\d-\d\d(?:T\d\d)?)$/,
@@ -41,7 +41,7 @@ export type TabId = Route['view'];
 
 /**
  * The view (GetXView) whose shell a tab shows (the attention strip, the data age): 应用's
- * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 请求, 定时任务 and 约定 show the home view's,
+ * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 请求追踪, 定时任务 and 约定 show the home view's,
  * 备份 the ops view's.
  */
 export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {

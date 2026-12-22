@@ -418,10 +418,10 @@ Worker without another codec pass. Tests strictly decode and re-encode real Work
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
 
-The UI has ten hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 请求 (§6.2), 定时任务 and 约定 (§6.1), 事项 and 备份 (§19),
+The UI has ten hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 请求追踪 (§6.2), 定时任务 and 约定 (§6.1), 事项 and 备份 (§19),
 用量 (the Cloudflare observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
 ([`packages/ui-shell`](../../packages/ui-shell/README.md)), whose other apps (服务器, 模型, 存储) each stay an app of
-their own: 总览, with 应用, 流程, 请求, 定时任务, 约定 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
+their own: 总览, with 应用, 流程, 请求追踪, 定时任务, 约定 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
 The name in the bar is the shared app switcher, which opens every owner app. Home also answers that
 switcher's private rows for every owner page: its `ShellApps` entrypoint (`src/shell-apps.ts`, read-only, no props)
 makes them from the private catalogue's `switcher` places and their page entries (`src/shell-rows.ts`, checked as the
@@ -436,14 +436,14 @@ ink `#1d2126`, muted text `#5a5f66` and accent `#2b5c8a`), light whatever the sy
 `styles/base.css`, with their React wrappers in `components/ui.tsx` and `components/status.tsx`: card, status mark
 (shape plus word, never colour alone), number, table (label and value rows on a phone, never a sideways scroll),
 button, tabs, list, notice, section and layout (two columns from 960 px, one on a phone in the same order), and the
-dialog and form field. 事项, 应用 and 备份 use only these. 总览, 请求, 定时任务, 约定, 用量 and 发布 are drawn with the shared charts
+dialog and form field. 事项, 应用 and 备份 use only these. 总览, 请求追踪, 定时任务, 约定, 用量 and 发布 are drawn with the shared charts
 ([`packages/ui-charts`](../../packages/ui-charts/README.md)): facts, steps, a board of panels and figures, each chart with
 a readout on hover and a window on click. Their few rules and the older pages' (the strip, 流程, 用量's tables, 金丝雀)
 are in `styles/app.css`. External fonts, gradients and status-only colour meanings are avoided. Text is never scaled with a chart: a chart is laid out for its
 width, and its labels stay at the page's size. A key or code without a Chinese name is never shown inline, only under a
 folded 原始计数. `styles/layout.test.ts` pins these rules.
 
-**No list of trouble above the charts.** 总览, 请求, 定时任务, 约定, 用量 and 发布 show trouble as the colour and the shape of the part it is in
+**No list of trouble above the charts.** 总览, 请求追踪, 定时任务, 约定, 用量 and 发布 show trouble as the colour and the shape of the part it is in
 and carry no strip; 事项, 应用, 流程 and 备份 keep it. What waits for the owner is a task in Tasks and an item on 事项.
 
 | Observation | Level rule |
@@ -489,7 +489,7 @@ report, is unknown: a gap, never a miss and never fine.
 
 ### 6.2 Requests
 
-**请求** (`#/requests`) shows what the services ran, how long it took and what failed, as the trace store keeps it
+**请求追踪** (`#/requests`) shows what the services ran, how long it took and what failed, as the trace store keeps it
 ([what it keeps](../../traces/README.md)): names, times and states, never what a request was about.
 [`requests.ts`](../worker/src/requests.ts) reads the store's `TracesApi` entrypoint (`traces.query.v2`, binding `TRACES`)
 once for each GetRequestCounts, ListRequests or GetRequestWork, with the contract's rules. No tick reads it, HomeState and its backup hold

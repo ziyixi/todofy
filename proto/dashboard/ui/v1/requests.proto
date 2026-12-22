@@ -1,4 +1,4 @@
-// 请求 (dashboard/docs/design.md "Requests"): what the services ran, how long it took and what failed, as the trace
+// 请求追踪 (dashboard/docs/design.md "Requests"): what the services ran, how long it took and what failed, as the trace
 // store keeps it (traces.query.v2, traces/README.md). The Worker reads it through its service binding for each request
 // and keeps nothing: none of it is in HomeState or its backup. Read-only.
 //

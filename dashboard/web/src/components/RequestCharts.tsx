@@ -1,5 +1,5 @@
 /**
- * 请求's charts (docs/design.md "Requests"): how many there were over everything kept, with the time the page reads on
+ * 请求追踪's charts (docs/design.md "Requests"): how many there were over everything kept, with the time the page reads on
  * it, and beside it which service ran them and how long they took. A click in either of the two narrows the page to it.
  */
 import { bars, columns, history, rangeOf, type Share } from '@ziyixi/ui-charts';

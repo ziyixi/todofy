@@ -31,7 +31,7 @@ const { steps } = requestWork().work;
 const DAY = 86_400_000;
 const asked = (hash: string, at = now) => askedOf(parseHash(hash) as RequestsRoute, at);
 
-describe('the address of 请求', () => {
+describe('the address of 请求追踪', () => {
   it('is what the store is asked, the last 24 full hours at first', () => {
     const at = Date.parse('2026-09-29T17:03:00.000Z');
     expect(asked('#/requests', at)).toMatchObject({
@@ -163,7 +163,7 @@ describe('one piece of work', () => {
   });
 });
 
-describe('请求', () => {
+describe('请求追踪', () => {
   const region = (name: string | RegExp) => screen.findByRole('region', { name });
 
   it('shows the last 24 hours: how many, which services, how long, and one line each', async () => {
@@ -171,7 +171,7 @@ describe('请求', () => {
     const calls = serve(healthy());
     renderApp('#/requests');
     expect(await region('一共多少次')).toHaveTextContent(/9\/29 02:00 – 9\/30 02:00，\d+ 次/);
-    expect(screen.getByRole('heading', { level: 1, name: '请求' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '请求追踪' })).toBeInTheDocument();
     for (const name of ['哪个服务', '用了多久', '每一次']) expect(await region(name)).toBeInTheDocument();
     const list = await region('每一次');
     const mails = await within(list).findAllByRole('button', { name: /收件.*收信、解析邮件.*5.55 秒/ });

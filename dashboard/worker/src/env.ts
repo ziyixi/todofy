@@ -83,7 +83,7 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
    */
   readonly ASSISTANT_RECORDS?: Service<AssistantRecordsEntrypoint>;
   /**
-   * The trace store's TracesApi entrypoint: what the services ran, read for the page 请求 alone (requests.ts); names,
+   * The trace store's TracesApi entrypoint: what the services ran, read for the page 请求追踪 alone (requests.ts); names,
    * times and states only. Absent in tests without it: the page says it is unavailable.
    */
   readonly TRACES?: Service<TracesEntrypoint>;

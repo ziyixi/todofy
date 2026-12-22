@@ -946,6 +946,9 @@ button.pc-step:hover {
 .pc-step > b {
   display: block;
   overflow: hidden;
+  /* A circled number is taller than its line in some fonts; the cut for long names must not take its edge. */
+  margin-block: -2px;
+  padding-block: 2px;
   font-size: var(--pc-text-s);
   font-weight: 600;
   text-overflow: ellipsis;
@@ -1126,6 +1129,10 @@ button.pc-step:hover {
   font-weight: 650;
 }
 
+.pc-detail > .pc-steps:not(:last-child) {
+  margin-bottom: 14px;
+}
+
 .pc-detail > :first-child {
   margin-top: 0;
 }
@@ -1277,6 +1284,23 @@ button.pc-step:hover {
   .pc-record-text {
     grid-column: 3 / -1;
     grid-row: 2;
+  }
+
+  /* Without a time or a state the words begin at the edge. */
+  .pc-records:not(:has(.pc-state)) .pc-record-name {
+    grid-column: 2 / 4;
+  }
+
+  .pc-records:not(:has(.pc-state)) .pc-record-text {
+    grid-column: 2 / -1;
+  }
+
+  .pc-records:not(:has(.pc-state, .pc-record-time)) .pc-record-name {
+    grid-column: 1 / 4;
+  }
+
+  .pc-records:not(:has(.pc-state, .pc-record-time)) .pc-record-text {
+    grid-column: 1 / -1;
   }
 
   .pc-chart-rows {

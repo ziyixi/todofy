@@ -1,4 +1,4 @@
-/** What a line of 请求 opens: one piece of work on a time axis, from its first step to its last. */
+/** What a line of 请求追踪 opens: one piece of work on a time axis, from its first step to its last. */
 import { split, timeline, type Drawing, type TimelineRun } from '@ziyixi/ui-charts';
 import { Chart, Detail, Legend } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';

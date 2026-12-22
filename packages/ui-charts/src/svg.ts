@@ -73,8 +73,8 @@ export function fitText(text: string, room: number, size = 12): string {
     kept += character;
   }
   const inWord = /\w$/.test(kept) && /^\w/.test(text.slice(kept.length));
-  const whole = inWord ? kept.replace(/\W+\w+$/, '') : kept.trimEnd();
-  return `${whole}…`;
+  const whole = inWord ? kept.replace(/[^\p{L}\p{N}_]+\w+$/u, '') : kept.trimEnd();
+  return `${whole || kept}…`;
 }
 
 /**

@@ -1,11 +1,11 @@
-# 请求 in Home: time and conditions first, over everything kept
+# 请求追踪 in Home: time and conditions first, over everything kept
 
 Branch: claude/project-thread-7spo8q
 Status: merged
 Updated: 2026-12-22
 Archived: 2026-12-22
 
-- **What**: the page 请求 (`#/requests`) no longer lists one day at a time. One chart over the whole year kept chooses the
+- **What**: the page 请求追踪 (`#/requests`) no longer lists one day at a time. One chart over the whole year kept chooses the
   time; the service, what it did, how long it took and the failed ones narrow it by a click; the requests stand below, a
   page at a time, and each opens as before. The address holds the choice. The rules are in
   [the design, §6.2](../../../dashboard/docs/design.md#62-requests).

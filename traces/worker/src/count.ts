@@ -1,4 +1,4 @@
-/** What the page 请求 counts by: hour, service, name and duration, each beside the filter's other conditions. */
+/** What the page 请求追踪 counts by: hour, service, name and duration, each beside the filter's other conditions. */
 import { BANDS_MS, dayStart, HOUR_MS, inside, matches, type Cell, type RequestFilter, type Store } from './store.ts';
 
 export interface Tally {
