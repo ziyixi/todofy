@@ -182,7 +182,7 @@ describe('流程', () => {
       expect.stringMatching(/^Todofy 完成完成 · 00:06（\+6 分钟）/),
       expect.stringMatching(/^结束完成 · 00:06（\+6 分钟）/),
     ]);
-    expect(within(canary).getByText('本 UTC 日（9月29日）手动运行').nextElementSibling).toHaveTextContent('0 / 3 次');
+    expect(within(canary).getByText('9月29日（UTC）手动运行')).toHaveTextContent('0 / 3 次');
     expect(within(canary).getByRole('link', { name: '「个人控制台」的应用页' })).toHaveAttribute('href', '#/apps/home');
     expect(within(canary).getByText('最近 14 天，每天最后一次运行')).toBeInTheDocument();
   });
@@ -203,7 +203,7 @@ describe('流程', () => {
     await showFlows(canaryDisabled(), '#/flows/mail-to-task');
     const mail = window_('邮件 → 任务');
     expect(within(mail).getByText(CANARY_DISABLED_NOTE)).toBeInTheDocument();
-    expect(within(mail).getByText('下次定时运行').nextElementSibling).toHaveTextContent('已关闭');
+    expect(within(mail).getByText('下次定时运行')).toHaveTextContent('已关闭');
     expect(within(mail).getByRole('heading', { name: '正在运行' })).toBeInTheDocument();
   });
 

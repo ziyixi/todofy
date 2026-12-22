@@ -929,16 +929,22 @@
 
 .stage-detail,
 .canary-block {
-  padding: 14px 16px;
-  border-radius: var(--radius-m);
-  border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .stage-detail {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
   background: var(--surface-2);
+}
+
+.canary-block {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 
 .stage-detail-title {
@@ -967,15 +973,10 @@
   min-height: 32px;
 }
 
-.canary-block h4 {
-  font-size: 14.5px;
-}
-
 .canary-days {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-width: 420px;
 }
 
 .day-cells {
@@ -1153,13 +1154,12 @@
 /* Wide screens: the run's steps read left to right inside the canary block, like the mockup. */
 @media (min-width: 960px) {
   .canary-block .timeline {
-    display: flex;
-    flex-wrap: wrap;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 8px 14px;
   }
 
   .canary-block .step {
-    grid-template-columns: 14px auto;
+    grid-template-columns: 14px minmax(0, 1fr);
     gap: 4px;
     padding: 0;
   }
