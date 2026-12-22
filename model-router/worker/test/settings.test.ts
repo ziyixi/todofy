@@ -65,7 +65,11 @@ const cap = async (db: D1Database, now: number) =>
 
 it('starts from the budget the migration holds, and takes a written one once its copy is old', async () => {
   const { db, state, store } = database();
-  expect([...budgetCallers(await currentBudget(db, 0))].sort()).toEqual([...ROUTER_CALLERS].sort());
+  // A caller that came after the migration has nothing until the Settings workflow's first run.
+  const seeded = await currentBudget(db, 0);
+  const after = ROUTER_CALLERS.filter((app) => !budgetCallers(seeded).includes(app));
+  expect(after).toEqual(['books']);
+  expect(callerBudget(seeded, 'books', 0).capMicrousd).toBe(0);
   store(small(7));
   await currentBudget(db, SETTINGS_TTL_MS - 1);
   expect(state.reads).toBe(1);
