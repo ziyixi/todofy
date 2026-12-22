@@ -43,19 +43,16 @@ MANUAL = {
     "ROUTE_OWNERSHIP_CONFLICT",
     "D1_AHEAD_OF_SOURCE",
 }
-# Exact non-secret bindings the owner retired; normal releases remove them, repairs still stop.
-# Remove each entry in a later change after a verified release has removed those bindings.
-# Todofy no longer writes Tasks through its TASKS service binding (2026-10-21).
-# Its direct Gemini URL and model-chain variables move to Model Router.
-# Mailsort replaces Workers AI with its native Claude API client (2026-10-24).
-# Model Router owns the migrated caller connections: Mailsort's direct executor URL retires.
-# Mailsort's Haiku comparison run ended once its per-mail model became Haiku (2026-12-08).
+# Exact non-secret bindings and variables each Worker (by its name in wrangler.toml) no longer declares while its live
+# version still has them: a normal release removes them, a repair still stops. A change that renames or removes one adds
+# it here, or that Worker's next release stops. Remove an entry in a later change, after a verified release.
+# The three below got the service framework's names on 2026-12-22, and nothing they point at goes: Home's backup bucket
+# is bound as BACKUPS, Todofy's gateway reads PUBLIC_HOST, and Mail Hero's backup time is in its job's declaration.
 # Secrets never go here: deploy keeps unnamed secrets, so retire those separately before release.
 RETIRED_BINDINGS: dict[str, set[str]] = {
-    "todofy": {"TASKS", "GEMINI_API_BASE", "GEMINI_EMAIL_MODELS", "GEMINI_MODELS"},
-    "mailsort": {"AI", "CODEX_ENDPOINT_URL", "COMPARISON_MODEL"},
-    # The monthly stops moved to model-router/worker/src/budget.json (contracts/model-budget-v1's gate reads it).
-    "model-router": {"ANTHROPIC_MONTHLY_LIMIT_USD", "OPENAI_MONTHLY_LIMIT_USD"},
+    "home": {"HOME_BACKUPS"},
+    "mail-hero": {"NATIVE_BACKUP_AT_UTC"},
+    "todofy": {"TODOFY_PUBLIC_HOST"},
 }
 
 
@@ -474,8 +471,10 @@ def preflight(  # noqa: PLR0917
         for change in changes:
             if change["reason"] == "OPERATIONAL_SWITCH_CHANGED":
                 change["reason"] = "OPERATIONAL_RELEASE_UPDATE"
-            if change["reason"] == "BINDING_UNDECLARED" and change["field"] in RETIRED_BINDINGS.get(app, ()):
-                # Explicit owner-approved retirement; repair still cannot remove it.
+            if change["reason"] == "BINDING_UNDECLARED" and change["field"] in RETIRED_BINDINGS.get(
+                change["script"], ()
+            ):
+                # An explicit retirement; a repair still cannot remove it.
                 change["reason"] = "RETIRED_BINDING"
     if any(item["reason"] in MANUAL for item in changes):
         print(json.dumps({"state": "manual_required", "changes": changes}))
