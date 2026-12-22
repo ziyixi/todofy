@@ -277,6 +277,7 @@ file watch/ui/v1/watch_ui_service.proto
 -      post: "/api/v1/{name=watches/*/changes/*}:acknowledge"
 -      body: "*"
 -    };
+-    option (common.effect.v1.effect) = EFFECT_CHANGE;
 -    option (google.api.method_signature) = "name";
 @@
 -message AcknowledgeChangeRequest {
@@ -361,6 +362,7 @@ file watch/ui/v1/watch_ui_service.proto
 -      post: "/api/v1/{name=watches/*/changes/*}:acknowledge"
 -      body: "*"
 -    };
+-    option (common.effect.v1.effect) = EFFECT_CHANGE;
 -    option (google.api.method_signature) = "name";
 @@
 -message AcknowledgeChangeRequest {
