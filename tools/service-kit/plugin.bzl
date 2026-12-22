@@ -18,6 +18,10 @@ service, as JSON), `:<name>_check` (its tests) and `:<name>_fakes` (its fakes an
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 
+def _label(value):
+    """A macro in another repository hands over a Label; its strings would mean a target of that repository."""
+    return value if type(value) == "Label" else native.package_relative_label(value)
+
 def service_plugin(name, needs, proto = None, without_proto = None, code = None, checks = [], fakes = None, visibility = None):
     """Declare a plugin's four targets.
 
@@ -25,7 +29,8 @@ def service_plugin(name, needs, proto = None, without_proto = None, code = None,
       name: the plugin's target; also one of the app's feature names when an app uses a plugin more than once.
       needs: what tools/service-catalog/service_check.py holds the app to: a dict, or the label of a JSON file with it.
       proto: the package of the plugin's interface, such as "//proto/common/operations/v1" (proto/README.md "Framework
-        interfaces"). It is written and reviewed before the code.
+        interfaces"); a Label where the plugin's macro is also called from the private repository. It is written and
+        reviewed before the code.
       without_proto: why a plugin has no interface of its own; one of the two is required.
       code: the library the app imports; None when `:<name>` exists already.
       checks: tests of this use of the plugin; they join the app's own checks.
@@ -40,14 +45,14 @@ def service_plugin(name, needs, proto = None, without_proto = None, code = None,
         write_file(name = name + "_needs", out = name + ".needs.json", content = [json.encode(needs), ""], visibility = visibility)
     else:
         native.alias(name = name + "_needs", actual = needs, visibility = visibility)
-    js_library(name = name + "_fakes", testonly = True, deps = ([fakes] if fakes else []) + ([proto + ":ts"] if proto else []), visibility = visibility)
+    js_library(name = name + "_fakes", testonly = True, deps = ([fakes] if fakes else []) + ([_label(proto).same_package_label("ts")] if proto else []), visibility = visibility)
 
     # An empty test_suite would mean every test of the package.
     native.test_suite(name = name + "_check", tags = [] if checks else ["none"], tests = checks, visibility = visibility)
 
 def plugin_part(plugins, suffix):
     """The labels of one of the four targets of each plugin: "" (the code), "_needs", "_check" or "_fakes"."""
-    labels = [native.package_relative_label(plugin) for plugin in plugins]
+    labels = [_label(plugin) for plugin in plugins]
     return [label.same_package_label(label.name + suffix) for label in labels]
 
 def use_plugins(plugins):

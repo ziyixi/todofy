@@ -62,7 +62,7 @@ export interface RunningService {
   readonly output: string;
   /** Resolves once it has logged `count` entries that match. */
   logged(pattern: RegExp, count?: number): Promise<void>;
-  /** Dies at once. */
+  /** Dies at once, its one-shot commands too. */
   kill(): Promise<void>;
   /** Resolves once a `crash` has ended it. */
   crashed(): Promise<void>;
@@ -96,6 +96,8 @@ export interface ServiceTestContext {
   mock<D extends DescService>(id: string, service: D): MockService<D>;
   /** A route of the declared dependency `id` that no proto describes (binary bodies, third parties). */
   mockRoute(id: string, method: string, path: string): MockMethod<RawRequest, RawReply>;
+  /** A route of a host the Worker reaches by an address of its own (`https://…`, the login keys), before `start`. */
+  mockHost(origin: string, method: string, path: string): MockMethod<RawRequest, RawReply>;
   /** A Worker's binding by its name in wrangler.toml: D1, R2 and KV do the real thing until a test says otherwise. */
   binding(name: string): BindingMock;
   /** Runs `module` as the Worker behind a service binding; its calls reach it unless a test says otherwise. */
@@ -199,7 +201,7 @@ function httpClient<D extends DescService>(
 function bindingClient<D extends DescService>(program: WorkerService, service: D, entrypoint: string) {
   const methods = service.methods.map((method) => [
     method.localName,
-    async (request: object) => {
+    async (request: Record<string, unknown>) => {
       const args = toWireArguments(method, create(method.input, request));
       return fromWire(method.output, await program.call({ entrypoint }, method.localName, ...args)).message;
     },
@@ -213,12 +215,15 @@ class Bench {
   readonly #mocks = new Mocks();
   readonly #fakes = new Map<string, HttpFake>();
   readonly #standIns = new Map<string, string>();
+  readonly #hosts = new Map<string, HttpFake>();
+  readonly #host: FakeHost;
   readonly #bindings: BindingMocks | undefined;
   #service: Program | undefined;
 
   constructor(launch: Launch) {
     this.#launch = launch;
-    const host: FakeHost = { mocks: this.#mocks, crash: async () => this.#service?.crash() };
+    const host: FakeHost = { mocks: this.#mocks, crash: async () => this.#service?.kill() };
+    this.#host = host;
     for (const { id } of launch.dependencies) this.#fakes.set(id, new HttpFake(id, host));
     if (launch.kind === 'worker') {
       const byBinding = launch.dependencies.flatMap(({ id, via, name }) =>
@@ -241,6 +246,12 @@ class Bench {
         return this.#fake(id).service(service);
       },
       mockRoute: (id, method, path) => this.#fake(id).route(method, path),
+      mockHost: (origin, method, path) => {
+        this.#workerBindings();
+        const fake = this.#hosts.get(origin) ?? new HttpFake(new URL(origin).host, this.#host);
+        this.#hosts.set(origin, fake);
+        return fake.route(method, path);
+      },
       binding: (name) => this.#workerBindings().get(name),
       standIn: (name, module) => {
         this.#standIns.set(name, module);
@@ -250,6 +261,7 @@ class Bench {
       takeDown: (id) => this.#fake(id).close(),
       start: async (options) => {
         const origins = Object.fromEntries(this.#overHttp().map(({ id, name }) => [name, this.#fake(id).origin]));
+        await Promise.all([...this.#hosts.values()].map((fake) => fake.listen()));
         this.#service = this.#program(origins);
         await this.#service.start(options);
         return running(this.#service);
@@ -264,7 +276,7 @@ class Bench {
   async close(): Promise<void> {
     this.#bindings?.close();
     await this.#service?.dispose();
-    await Promise.all([...this.#fakes.values()].map((fake) => fake.close()));
+    await Promise.all([...this.#fakes.values(), ...this.#hosts.values()].map((fake) => fake.close()));
   }
 
   #program(origins: Record<string, string>): Program {
@@ -278,6 +290,7 @@ class Bench {
       mocks: this.#workerBindings(),
       origins,
       standIns: this.#standIns,
+      hosts: new Map([...this.#hosts].map(([origin, fake]) => [origin, fake.origin])),
     });
   }
 

@@ -105,7 +105,7 @@ export interface FakeBackupCopies {
   /** Every object it holds, by key: its size and hash; the bytes stay in the Worker. */
   readonly objects: Map<string, { readonly size_bytes: unknown; readonly content_hash: unknown }>;
   /** What a call does by default, for an action that fails afterwards. */
-  readonly accept: Action<BindingCall>;
+  readonly accept: Action<BindingCall, unknown>;
 }
 
 /** Storage's BackupObjects entrypoint, as a Worker's second-copy binding reaches it: create-only. */
@@ -128,7 +128,7 @@ export function fakeBackupCopies(binding: BindingMock): FakeBackupCopies {
     if (objects.has(key)) return fail('REVISION_CONFLICT');
     objects.set(key, { size_bytes: args[1], content_hash: args[2] });
     return reply(metadata(key));
-  }) as Action<BindingCall>;
+  });
   onCall(binding).willByDefault(accept);
   return { objects, accept };
 }

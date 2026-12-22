@@ -29,8 +29,8 @@ type DependencySpec struct {
 }
 
 // Wrap goes around every attempt of a dependency's calls, for tracing: it may add a header and time the call. The
-// request's context is in the spec.
-type Wrap func(gojobkit.Transport) gojobkit.Transport
+// spec names the dependency (ID); the request's context is in each RequestSpec.
+type Wrap func(DependencySpec, gojobkit.Transport) gojobkit.Transport
 
 var originPattern = regexp.MustCompile(`\A(?:https://[a-z0-9.-]+(?::\d+)?|http://[a-z0-9.-]+(?::\d+)?)\z`)
 
@@ -60,7 +60,7 @@ func (s DependencySpec) Open(credential string, wraps ...Wrap) (*Dependency, err
 	s.Deadline = time.Duration(float64(s.Deadline) * scale)
 	send := gojobkit.Transport(gojobkit.Send)
 	for _, wrap := range wraps {
-		send = wrap(send)
+		send = wrap(s, send)
 	}
 	return &Dependency{spec: s, origin: origin, credential: credential, send: send}, nil
 }

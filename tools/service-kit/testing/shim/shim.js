@@ -9,6 +9,7 @@ import { DurableObject, env as moduleEnv, WorkerEntrypoint } from 'cloudflare:wo
 
 /** `{kinds: {BINDING: 'd1' | 'r2' | 'kv' | 'service'}, objects: {CLASS: BINDING}, timeScale, clockOffsetMs}`. */
 const setup = moduleEnv.__SERVICE_TEST;
+const { scheduler } = globalThis;
 
 // ---- time ------------------------------------------------------------------------------------------------------------
 

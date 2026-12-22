@@ -3,8 +3,9 @@
  * environment, reached over the loopback, killed and started again on the same data.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer, type AddressInfo } from 'node:net';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -41,16 +42,30 @@ export function succeeded(finished: Finished): Finished {
   throw new Error(`the command ended with ${String(finished.code ?? finished.signal)}: ${finished.output.trim()}`);
 }
 
+const taken = new Set<number>();
+
+/**
+ * A port no other test of this process holds, below the range the kernel hands out by itself (from 32768): there a mock
+ * or an outgoing connection could take it before the program listens.
+ */
 async function freePort(): Promise<number> {
-  const server = createServer();
-  const { promise, resolve } = Promise.withResolvers<undefined>();
-  server.listen(0, '127.0.0.1', () => {
-    resolve(undefined);
-  });
-  await promise;
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  return port;
+  for (;;) {
+    const port = randomInt(10_000, 32_000);
+    if (taken.has(port)) continue;
+    taken.add(port);
+    const server = createServer();
+    const free = await new Promise<boolean>((resolve) => {
+      server.once('error', () => {
+        resolve(false);
+      });
+      server.listen(port, '127.0.0.1', () => {
+        server.close(() => {
+          resolve(true);
+        });
+      });
+    });
+    if (free) return port;
+  }
 }
 
 const pause = (ms: number): Promise<void> =>
@@ -109,12 +124,6 @@ export class ProcessService {
     return this.#main?.output.join('') ?? '';
   }
 
-  /** SIGKILL: no goodbye, whatever it was doing. */
-  async kill(): Promise<void> {
-    this.#main?.child.kill('SIGKILL');
-    await this.#main?.ended;
-  }
-
   /** SIGTERM, as a release sends it; answers how it ended and how long that took. */
   async stop(): Promise<Finished & { readonly tookMs: number }> {
     if (this.#main === undefined) throw new Error('the service is not running');
@@ -135,8 +144,8 @@ export class ProcessService {
     return this.#spawn(args, options).ended;
   }
 
-  /** Kills every process of the program: what a node that loses its power does. */
-  async crash(): Promise<void> {
+  /** Kills every process of the program, one-shot commands too: what a node that loses its power does. */
+  async kill(): Promise<void> {
     const ended = [...this.#children].map(
       (child) =>
         new Promise((resolve) => {
@@ -148,7 +157,7 @@ export class ProcessService {
   }
 
   async dispose(): Promise<void> {
-    await this.crash();
+    await this.kill();
     if (this.dataDir !== '') await rm(this.dataDir, { recursive: true, force: true });
   }
 

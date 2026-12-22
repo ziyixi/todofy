@@ -6,8 +6,8 @@
 
 It refuses an app.toml that leaves out a platform capability its profile needs (backup, second copy, restore drill,
 switcher; rule PLATFORM), and an app that leaves out what a plugin it uses needs (docs/service-plugins.md): a dependency
-within the plugin's limits, a resource, variable or secret, an Access application, an export of the Worker's entry file, a
-capability. completeness.py checks the rest, which takes the whole repository, in CI.
+within the plugin's limits, a resource, variable or secret, an Access application, an export of the Worker's entry file,
+a capability. completeness.py checks the rest, which takes the whole repository, in CI.
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ from service_sections import SectionError, service_sections
 
 NEEDS = {"plugin", "access", "dependencies", "exports", "platform", "resources"}
 DEPENDENCY_NEEDS = {"app", "service", "via", "name", "attempt_ms", "deadline_ms", "attempts"}
-# A resource by what it is, not by whose product it is, so a plugin asks the same of a Worker and of a VPS program. For a
-# Worker, where wrangler.toml keeps each kind: the path of its list, and the field with the binding's name.
+# A resource by what it is, not by whose product it is, so a plugin asks the same of a Worker and of a VPS program. For
+# a Worker, where wrangler.toml keeps each kind: the path of its list, and the field with the binding's name.
 WORKER_RESOURCES = {
     "database": (("d1_databases",), "binding"),
     "files": (("r2_buckets",), "binding"),

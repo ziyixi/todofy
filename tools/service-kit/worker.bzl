@@ -285,5 +285,4 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None):
         fakes = [_worker(app) + "/src:plugin_fakes"],
         service = ":service",
     )
-    native.test_suite(name = "check", tests = [":fault_test"])
     source_audit_files()

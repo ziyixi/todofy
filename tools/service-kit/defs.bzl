@@ -16,9 +16,12 @@ turns one test file plus that service into a test of the really running program 
 docs/service-kit.md says what the pieces are and how to write a test.
 """
 
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@aspect_rules_js//js:providers.bzl", "JsInfo")
 load("@npm//tools/bazel/js-deps:vitest/package_json.bzl", vitest = "bin")
 load("//tools/bazel:js.bzl", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
 ServiceInfo = provider(
     doc = "A service as the tests and the generators see it.",
@@ -165,8 +168,56 @@ _test_config = rule(
     },
 )
 
+_LINT = Label("//tools/service-kit:eslint_config")
+
+def typecheck_test(name, srcs, data):
+    """Type checks test files with everything they import, without a tsconfig.json of their own.
+
+    Args:
+      name: the test's name.
+      srcs: the files.
+      data: libraries that hold them and what they import.
+    """
+    js_test(
+        name = name,
+        args = [native.package_name() + "/" + src for src in srcs],
+        data = data + [
+            Label("//:node_modules/@typescript/native"),
+            Label("//tools/bazel/js-deps:node_modules/@types/node"),
+            Label("//tools/bazel/js-deps:node_modules/miniflare"),
+            Label("//tools/bazel/js-deps:node_modules/vitest"),
+            Label("//tools/config:worker_tsconfig_file"),
+        ],
+        entry_point = Label("//tools/service-kit/testing:typecheck"),
+        include_transitive_types = True,
+        include_types = True,
+    )
+
+def _checked(name, srcs, data):
+    typecheck_test(name = name + "_types", srcs = srcs, data = data)
+    eslint_test(name = name + "_lint", config = _LINT, sources = srcs)
+
+def service_fakes(name = "testing", srcs = ["index.ts"], deps = []):
+    """`tools/<plugin>/testing/`: a plugin's fakes and ready fault tests, imported as `@ziyixi/service-test/<plugin>`.
+
+    Args:
+      name: the library.
+      srcs: its files; index.ts is what the tests import.
+      deps: the proto packages and libraries it uses besides the test library.
+    """
+    ts_source_library(
+        name = name,
+        srcs = srcs,
+        visibility = ["//visibility:public"],
+        deps = deps + [Label("//tools/service-kit/testing:lib")],
+    )
+    _checked(name, srcs, [":" + name])
+    native.test_suite(name = "check", tests = [":" + name + "_lint", ":" + name + "_types"], visibility = ["//tools:__pkg__"])
+    source_audit_files()
+
 def service_test(name, service, srcs, fakes = [], data = [], size = "medium", tags = [], **kwargs):
-    """Fault tests of a running service, one test per `serviceTest(...)` in the files.
+    """Fault tests of a running service, one test per `serviceTest(...)` in the files; `:check` runs them with the type
+    check and the lint of the files.
 
     Args:
       name: the test's name.
@@ -180,18 +231,18 @@ def service_test(name, service, srcs, fakes = [], data = [], size = "medium", ta
     """
     _test_config(name = name + "_config", service = service, srcs = srcs, testonly = True)
     ts_source_library(name = name + "_srcs", srcs = srcs, testonly = True)
+    inputs = data + fakes + [service, ":" + name + "_srcs", Label("//tools/service-kit/testing:lib")]
     vitest.vitest_test(
         name = name,
         args = ["run", "--config", "$(rootpath :{}_config)".format(name)],
-        data = data + fakes + [
-            service,
+        data = inputs + [
             ":" + name + "_config",
-            ":" + name + "_srcs",
             Label("//tools/bazel/js-deps:node_modules/miniflare"),
             Label("//tools/bazel/js-deps:node_modules/vitest"),
-            Label("//tools/service-kit/testing:lib"),
         ],
         size = size,
         tags = ["service"] + tags,
         **kwargs
     )
+    _checked(name, srcs, inputs)
+    native.test_suite(name = "check", tests = [":" + name, ":" + name + "_lint", ":" + name + "_types"])

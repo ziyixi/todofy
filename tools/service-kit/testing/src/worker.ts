@@ -130,6 +130,8 @@ export interface WorkerParts {
   readonly origins: Readonly<Record<string, string>>;
   /** Workers the test runs behind service bindings, for `callReal()`: the binding to its module. */
   readonly standIns: ReadonlyMap<string, string>;
+  /** Mocked hosts on the internet: the address the Worker asks to the fake's. */
+  readonly hosts: ReadonlyMap<string, string>;
 }
 
 export class WorkerService {
@@ -185,10 +187,6 @@ export class WorkerService {
     const mf = this.#mf;
     this.#mf = undefined;
     await mf?.dispose();
-  }
-
-  crash(): Promise<void> {
-    return this.kill();
   }
 
   async restart(options: StartOptions = this.#options): Promise<void> {
@@ -318,10 +316,12 @@ export class WorkerService {
     return [service, driver, ...others];
   }
 
-  /** The declared HTTP dependencies are on the loopback; anything else is refused. */
+  /** The declared HTTP dependencies are on the loopback, and so are the mocked hosts; anything else is refused. */
   async #outbound(request: Request): Promise<Response> {
-    const { origin } = new URL(request.url);
+    const { origin, pathname, search } = new URL(request.url);
     if (Object.values(this.#parts.origins).includes(origin)) return fetch(request);
+    const host = this.#parts.hosts.get(origin);
+    if (host !== undefined) return fetch(new Request(`${host}${pathname}${search}`, request));
     this.#logs.push(`service test: an undeclared request to ${origin} was refused`);
     return new Response('undeclared dependency', { status: 599 });
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The service half of an app.toml: what a service depends on, the plugins it uses and the settings pushed apart from its
-code.
+"""The service half of an app.toml: what a service depends on, the plugins it uses and the settings pushed apart from
+its code.
 
 catalog.py validates these sections with the rest of the manifest, and the Bazel rules of tools/service-kit/defs.bzl
 compile them into the one JSON file the generated code and the fault tests read:

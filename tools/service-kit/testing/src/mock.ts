@@ -74,14 +74,14 @@ export class Expectation<I, O> {
   }
 
   /** What the next call not yet spoken for does. */
-  willOnce(action: Action<I, O> | Action): this {
-    this.#once.push(action as Action<I, O>);
+  willOnce(action: Action<I, O>): this {
+    this.#once.push(action);
     return this;
   }
 
   /** What every later call does. */
-  willRepeatedly(action: Action<I, O> | Action): this {
-    this.#repeated = action as Action<I, O>;
+  willRepeatedly(action: Action<I, O>): this {
+    this.#repeated = action;
     return this;
   }
 
@@ -132,7 +132,7 @@ export class Expectation<I, O> {
 
 /** The action with every `act` in it decided. */
 function decided<I, O>(action: Action<I, O>, input: I): Action<I, O> {
-  if (action.do === 'act') return decided(action.decide(input) as Action<I, O>, input);
+  if (action.do === 'act') return decided(action.decide(input), input);
   if (!('then' in action) || action.then === undefined) return action;
   return { ...action, then: decided(action.then, input) };
 }
@@ -169,7 +169,7 @@ export class MockMethod<I, O> {
     this.#mocks.fail(
       action === undefined ? `unexpected call: ${this.name} with ${describe(call.input)}` : action.problem,
     );
-    return replyError('UNIMPLEMENTED', 'UNEXPECTED_CALL', 'the test does not expect this call') as Action<I, O>;
+    return replyError('UNIMPLEMENTED', 'UNEXPECTED_CALL', 'the test does not expect this call');
   }
 
   /** Resolves once the method was called `count` times in all. */
@@ -248,10 +248,10 @@ export function expectCall<I, O>(method: MockMethod<I, O>, matcher?: Matcher<I>)
 }
 
 /** What `method` does when no expectation takes the call; such calls may happen any number of times. */
-export function onCall<I, O>(method: MockMethod<I, O>): { willByDefault(action: Action<I, O> | Action): void } {
+export function onCall<I, O>(method: MockMethod<I, O>): { willByDefault(action: Action<I, O>): void } {
   return {
     willByDefault(action) {
-      method.fallback = action as Action<I, O>;
+      method.fallback = action;
     },
   };
 }

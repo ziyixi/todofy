@@ -10,15 +10,15 @@ import unittest
 from pathlib import Path, PurePosixPath
 
 import yaml
+from build_text import build_text
 from workflow_sources import ROOT, expand_actions, jobs, release_jobs, workflow_data
 
 
 @functools.cache
 def build_targets(package):
     """The named top-level rules of a package's BUILD.bazel: {name: (quoted strings, glob patterns as regexes)}."""
-    path = ROOT / package / "BUILD.bazel"
     targets = {}
-    for rule in re.split(r"(?m)^(?=[A-Za-z_\[])", path.read_text() if path.is_file() else ""):
+    for rule in re.split(r"(?m)^(?=[A-Za-z_\[])", build_text(package)):
         if name := re.search(r'\bname = "([^"]+)"', rule):
             patterns = [
                 re.escape(pattern).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
@@ -57,7 +57,9 @@ RECIPES = {"worker": "//tools/cloud-release:worker_recipe"}
 def worker_release(app):
     """The package, target name and tags of an app's tagged Worker release target."""
     owner = next(
-        build.parent.name for build in ROOT.glob("*/BUILD.bazel") if f'"release:worker:{app}"' in build.read_text()
+        build.parent.name
+        for build in ROOT.glob("*/BUILD.bazel")
+        if f'"release:worker:{app}"' in build_text(build.parent.name)
     )
     name, strings = next(
         (name, strings) for name, (strings, _) in build_targets(owner).items() if f"release:worker:{app}" in strings

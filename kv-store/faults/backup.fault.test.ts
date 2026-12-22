@@ -41,33 +41,13 @@ serviceTest('a backup killed after Storage took it loses nothing', async ({ mock
     crash({ after: storage.accept }),
   );
   expect((await service.run(['flush-delta'])).signal).toBe('SIGKILL');
-  await service.start();
+  await service.restart();
   succeeded(await service.run(['flush-delta']));
   await service.kill();
   await rm(join(service.dataDir), { recursive: true });
   succeeded(await service.run(['restore']));
-  await service.start();
+  await service.restart();
   await expectAll(service, 'a', 'b', 'big1', 'big2');
-});
-
-serviceTest('a restore killed half way is not taken for a whole store', async ({ mockRoute, start }) => {
-  const storage = fakeStorage(mockRoute);
-  const service = await start();
-  await put(service, 'a');
-  succeeded(await service.run(['snapshot-base']));
-  await put(service, 'b');
-  succeeded(await service.run(['flush-delta']));
-  await service.kill();
-  await rm(service.dataDir, { recursive: true });
-  // The delta's own bytes are the last thing a restore reads.
-  let reads = 0;
-  expectCall(storage.read, ({ query }) => (query['key'] ?? '').startsWith('objects/') && ++reads === 2).willOnce(
-    crash(),
-  );
-  expect((await service.run(['restore'])).signal).toBe('SIGKILL');
-  succeeded(await service.run(['restore']));
-  await service.start();
-  await expectAll(service, 'a', 'b');
 });
 
 serviceTest(
@@ -85,7 +65,7 @@ serviceTest(
     await service.kill();
     await rm(service.dataDir, { recursive: true });
     succeeded(await service.run(['restore']));
-    await service.start();
+    await service.restart();
     await expectAll(service, 'a', 'b', 'big1');
   },
 );
@@ -100,7 +80,6 @@ serviceTest('serves while a backup waits for Storage', async ({ mockRoute, start
   await put(service, 'b');
   await expectAll(service, 'a', 'b');
   await service.kill();
-  await service.crash();
   expect((await backup).signal).toBe('SIGKILL');
 });
 

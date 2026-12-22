@@ -1,7 +1,11 @@
 /** Short links while D1, R2, Storage or Home fails: the production bundle, its real D1, R2 and Durable Object. */
 import { Link_Visibility } from '@ziyixi/proto/links/ui/v1/link_pb';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
-import { blackhole, expect, expectCall, fail, serviceTest, type RunningService } from '@ziyixi/service-test';
+import { blackhole, expect, expectCall, fail, reply, serviceTest, type RunningService } from '@ziyixi/service-test';
+import { accessClaims, testIssuer } from '../../tools/worker-test/jwt.mts';
+
+const ISSUER = 'https://team.cloudflareaccess.com';
+const AUDIENCE = 'a'.repeat(64);
 
 const makeLink = (service: RunningService, key: string) =>
   service
@@ -37,4 +41,21 @@ serviceTest('serves the launcher without the switcher while Home is silent', asy
   const answer = await service.fetch('/_/', { signal: AbortSignal.timeout(2000) });
   expect(answer.status).toBe(200);
   expect(await answer.text()).toContain('<div id="app">');
+});
+
+serviceTest('lets the owner in as soon as Access gives its keys again', async ({ mockHost, start }) => {
+  const issuer = await testIssuer();
+  const keys = mockHost(ISSUER, 'GET', '/cdn-cgi/access/certs');
+  expectCall(keys)
+    .willOnce(blackhole())
+    .willRepeatedly(reply({ body: JSON.stringify(issuer.jwks), headers: { 'content-type': 'application/json' } }));
+  const service = await start({
+    env: { DEV_AUTH_BYPASS: 'false', ACCESS_ISSUER: ISSUER, ACCESS_AUDIENCE: AUDIENCE },
+    timeScale: 0.02,
+  });
+  const assertion = await issuer.sign(accessClaims(ISSUER, AUDIENCE, 'owner@example.com'));
+  const list = () =>
+    service.client(LinksUiService, { headers: { 'cf-access-jwt-assertion': assertion } }).listLinks({});
+  await expect(list()).rejects.toMatchObject({ status: { status: 'UNAVAILABLE' } });
+  expect((await list()).links).toEqual([]);
 });

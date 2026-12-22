@@ -3,10 +3,8 @@ import { createHash } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { KvStoreService } from '@ziyixi/proto/kvstore/v1/kvstore_pb';
-import { ObjectStoreService } from '@ziyixi/proto/storage/objects/v1/objects_pb';
 import {
   blackhole,
-  crash,
   cutAfter,
   delay,
   expect,

@@ -141,6 +141,7 @@ AUDIT_ROOTS = [
     "//packages/edge-auth",
     "//packages/go-access",
     "//packages/go-jobkit",
+    "//packages/go-service",
     "//packages/model-router-client",
     "//packages/ops-kit",
     "//packages/owner-client",

@@ -4,15 +4,18 @@
  */
 import type { CodeName } from '@ziyixi/proto/rpc-status';
 
+/** A function of a call's input. As a method's type, it lets an action that ignores the input stand for any call's. */
+type OfInput<I, R> = { of(input: I): R }['of'];
+
 /** Answers, computed from the call's input when `value` is a function. */
-export type Reply<I, O> = O | ((input: I) => O | Promise<O>);
+export type Reply<I, O> = O | OfInput<I, O | Promise<O>>;
 
 export type Action<I = never, O = never> =
   | { readonly do: 'reply'; readonly value: Reply<I, O> }
   | { readonly do: 'error'; readonly code: CodeName; readonly reason: string; readonly message: string }
   | { readonly do: 'http'; readonly status: number; readonly body: string | Uint8Array; readonly headers: HeaderMap }
   | { readonly do: 'fail'; readonly message: string }
-  | { readonly do: 'act'; readonly decide: (input: I) => Action<I, O> | Action }
+  | { readonly do: 'act'; readonly decide: OfInput<I, Action<I, O>> }
   | { readonly do: 'blackhole' }
   | { readonly do: 'reset' }
   | { readonly do: 'real' }
@@ -28,7 +31,7 @@ export function reply<I, O>(value: Reply<I, O>): Action<I, O> {
 }
 
 /** Picks the action from the call's input when it arrives: a fake that remembers what it was told. */
-export function act<I, O>(decide: (input: I) => Action<I, O> | Action): Action<I, O> {
+export function act<I, O>(decide: (input: I) => Action<I, O>): Action<I, O> {
   return { do: 'act', decide };
 }
 

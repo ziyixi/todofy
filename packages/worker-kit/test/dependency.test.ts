@@ -56,6 +56,16 @@ describe('outbound', () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
+  it('ends with the request it was made for, and does not ask again', async () => {
+    const caller = new AbortController();
+    const upstream = vi.fn(silent);
+    const storage = outbound('Storage', { fetch: upstream }, { attemptMs: 60_000, deadlineMs: 60_000, attempts: 3 });
+    const answer = storage.fetch(new Request('https://storage.test/x', { signal: caller.signal }));
+    caller.abort();
+    await expect(answer).rejects.toThrow('aborted');
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
   it('hands each attempt to `send`, which may add a header', async () => {
     const upstream = vi.fn((sent: Request) => Promise.resolve(new Response(sent.headers.get('traceparent'))));
     const traced = outbound('Storage', { fetch: upstream }, limits, {

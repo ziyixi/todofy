@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//packages/go-service:__subpackages__"])
@@ -17,6 +17,24 @@ go_library(
         "//proto/go/wirejson",
         "@org_golang_google_protobuf//proto",
     ],
+)
+
+go_test(
+    name = "go_service_test",
+    srcs = [
+        "dependency_test.go",
+        "server_test.go",
+    ],
+    embed = [":go-service"],
+    deps = [
+        "//packages/go-jobkit",
+        "//proto/kvstore/v1:go",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [":go_service_test"],
 )
 
 source_audit_files()
