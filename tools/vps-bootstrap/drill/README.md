@@ -4,6 +4,7 @@ A fresh Ubuntu 24.04 GitHub runner stands in for a new VPS. The [Clean VPS drill
 workflow builds this commit's Newsletter and Platform images and the [bootstrap bundle](../README.md) for them, then runs
 the bundle's own installer on the runner, as on a new server. It runs when the install path changes (platform,
 Newsletter, the bundle, its installer or release tools), weekly, and on demand; Home reports a failed run on `main`.
+A branch that only merged `main`'s changes to that path skips it, since `main`'s own run checks them.
 
 ## What it proves
 
