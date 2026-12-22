@@ -124,7 +124,7 @@ function RunsPanel({ runs, open }: { runs: readonly Run[]; open: (run: Run) => v
 }
 
 function EnginePanel({ overview }: { overview: Overview }) {
-  const groups = [serviceRows(overview), interfaceRows(overview.dependencies ?? [], '外部接口，最近一次运行')];
+  const groups = [serviceRows(overview), interfaceRows(overview.dependencies ?? [], '外部接口，最近一次运行', false)];
   return (
     <Panel title="引擎和它调用的接口" span={4}>
       <Records label="引擎和它调用的接口" groups={groups} />
