@@ -11,12 +11,14 @@ import { z } from 'zod';
 export type RunReportStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
 /**
- * The scheduled runs that report: the weekly dependency upgrade (docs/dependency-upgrades.md), rules audit
- * (docs/rules-audit.md), CI health (docs/ci-health.md) and branch hygiene (docs/branch-hygiene.md) runs, and the
- * monthly security recheck (its runbook is private).
+ * The scheduled runs that report: the weekly dependency upgrade (docs/dependency-upgrades.md), the weekly upkeep
+ * (docs/scheduled-runs.md), which does the rules audit (docs/rules-audit.md), CI health (docs/ci-health.md) and branch
+ * hygiene (docs/branch-hygiene.md) in one run and leaves one report, those three for a run of one runbook alone, and
+ * the monthly security recheck (its runbook is private).
  */
 export const RUN_KINDS = [
   'dependency_upgrade',
+  'weekly_upkeep',
   'rules_audit',
   'ci_health',
   'branch_hygiene',
