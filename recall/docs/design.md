@@ -117,6 +117,10 @@ a 32×32 preview skip another image. Comparison is with the last saved image, so
 There is no daily capture cap.
 
 Capture reads at most 64 KiB UTF-8 text and checks URL, document, password fields and focus around screenshot capture.
+Password, card, one-time-code and secret-shaped fields are looked for in shadow roots and in the page's frames too; one
+that shows means no text and no screenshot. On desktop every loaded frame answers for itself; when one does not answer
+within five seconds, only the text is kept. Orion's top-frame script reads the frames of the page's own origin; while a
+frame of another origin is in the viewport, the phone keeps the text without a screenshot.
 Native WebP or verified native JPEG uses quality 0.75, longest edge 1920 and at most 384 KiB. Screenshot failure can
 still save text, and an image-only snapshot is supported. No OCR, full-page stitching or pixel redaction runs.
 
