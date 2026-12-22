@@ -1,0 +1,24 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//visibility:public"])
+
+go_library(
+    name = "go-gen_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/ziyixi/todofy/tools/service-kit/go-gen",
+    deps = [
+        "@org_golang_google_genproto_googleapis_api//annotations",
+        "@org_golang_google_protobuf//compiler/protogen",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/descriptorpb",
+        "@org_golang_google_protobuf//types/pluginpb",
+    ],
+)
+
+go_binary(
+    name = "go-gen",
+    embed = [":go-gen_lib"],
+)
+
+source_audit_files()

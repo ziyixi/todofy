@@ -33,6 +33,7 @@ from cloud_profile import (  # noqa: E402
     load_profile,
     worker_secret_specs,
 )
+from service_sections import SECTIONS, SectionError, check_dependencies, service_sections  # noqa: E402
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,63}")
 # The Workers whose further Access connections infra/access.tf declares: Personal MCP's two operations connections,
@@ -564,6 +565,7 @@ MANIFEST_FIELDS = {
     "operations",
     "operations_test",
     "platform",
+    *SECTIONS,
 }
 WORKER_FIELDS = {
     "config",
@@ -656,7 +658,14 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     _check_coverage(state)
     try:
         worker_secret_specs(root)
-    except ProfileError as error:
+        check_dependencies(
+            {app: service_sections(data, app) for app, data in state.apps.items()},
+            {
+                app: [state.configs[worker["script"]] for worker in state.workers if worker["app"] == app]
+                for app in state.apps
+            },
+        )
+    except (ProfileError, SectionError) as error:
         raise CatalogError(str(error)) from error
     position = {entry["id"]: entry["position"] for entry in state.entries}
     ops_bindings = state.ops_bindings

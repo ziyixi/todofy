@@ -1,0 +1,27 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel:js.bzl", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//visibility:public"])
+
+js_library(
+    name = "vitest_config",
+    srcs = ["vitest-config.mjs"],
+)
+
+ts_source_library(
+    name = "lib",
+    srcs = glob(["src/*.ts"]),
+    deps = [
+        "//proto/ts:http-client",
+        "//proto/ts:http-rule",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+    ],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "src/**",
+])

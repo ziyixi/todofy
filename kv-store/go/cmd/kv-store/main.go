@@ -2,24 +2,20 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
-	"os/signal"
 	"strconv"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/ziyixi/todofy/kv-store/go/auth"
 	"github.com/ziyixi/todofy/kv-store/go/engine"
 	"github.com/ziyixi/todofy/kv-store/go/server"
 	kvsync "github.com/ziyixi/todofy/kv-store/go/sync"
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
+	goservice "github.com/ziyixi/todofy/packages/go-service"
 )
 
 func resolveDataDir(arg string) string {
@@ -118,45 +114,16 @@ func runServe(args []string) error {
 	if storage != nil {
 		fetcher = kvsync.MakeRemoteBlobFetcher(storage)
 	}
-	pubHandler := server.NewHandler(eng, policy, server.Options{RequireAccess: true, BlobFetcher: fetcher})
-	intHandler := server.NewHandler(eng, policy, server.Options{RequireAccess: false, BlobFetcher: fetcher})
-
-	pubSrv := &http.Server{
-		Addr:              fmt.Sprintf("0.0.0.0:%d", *publicPort),
-		Handler:           pubHandler,
-		ReadHeaderTimeout: 15 * time.Second,
-	}
-	intSrv := &http.Server{
-		Addr:              fmt.Sprintf("0.0.0.0:%d", *internalPort),
-		Handler:           intHandler,
-		ReadHeaderTimeout: 15 * time.Second,
-	}
-
-	errCh := make(chan error, 2)
-	go func() { errCh <- pubSrv.ListenAndServe() }()
-	go func() { errCh <- intSrv.ListenAndServe() }()
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
-
-	select {
-	case <-sigCh:
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		_ = pubSrv.Shutdown(ctx)
-		_ = intSrv.Shutdown(ctx)
-		return nil
-	case srvErr := <-errCh:
-		if errors.Is(srvErr, http.ErrServerClosed) {
-			return nil
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = pubSrv.Shutdown(ctx)
-		_ = intSrv.Shutdown(ctx)
-		return srvErr
-	}
+	return goservice.Serve(
+		goservice.Listener{
+			Port:    *publicPort,
+			Handler: server.NewHandler(eng, policy, server.Options{RequireAccess: true, BlobFetcher: fetcher}),
+		},
+		goservice.Listener{
+			Port:    *internalPort,
+			Handler: server.NewHandler(eng, policy, server.Options{BlobFetcher: fetcher}),
+		},
+	)
 }
 
 func runSyncCommand(cmd string, args []string) error {

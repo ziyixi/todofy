@@ -1,10 +1,11 @@
+// Package server is the dual-ingress HTTP API of the KV store: kvstore.v1's rpcs, generated from the proto, and the
+// two binary routes of its content-addressed blobs.
 package server
 
 import (
+	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -12,10 +13,10 @@ import (
 
 	"github.com/ziyixi/todofy/kv-store/go/auth"
 	"github.com/ziyixi/todofy/kv-store/go/engine"
+	"github.com/ziyixi/todofy/kv-store/go/kvstoreapi"
 	goaccess "github.com/ziyixi/todofy/packages/go-access"
-	"github.com/ziyixi/todofy/proto/go/wirejson"
+	goservice "github.com/ziyixi/todofy/packages/go-service"
 	kvstorev1 "github.com/ziyixi/todofy/proto/kvstore/v1"
-	"google.golang.org/protobuf/proto"
 )
 
 const MaxJSONBodyBytes = 8 * 1024 * 1024
@@ -29,419 +30,237 @@ type Options struct {
 }
 
 type handler struct {
-	engine        *engine.Engine
-	policy        *auth.TokenPolicy
-	requireAccess bool
-	blobFetcher   engine.BlobFetcher
-	buildInfoPath string
-	sourceSHA     *string
-	ingressKind   string
+	engine  *engine.Engine
+	policy  *auth.TokenPolicy
+	options Options
 
-	verifierMu     sync.Mutex
-	accessVerifier *goaccess.Verifier
+	verifierMu sync.Mutex
 }
 
 // NewHandler constructs either the public (Access JWT + Bearer) or internal (Bearer only) HTTP handler.
 func NewHandler(eng *engine.Engine, policy *auth.TokenPolicy, opts Options) http.Handler {
-	var shaPtr *string
-	if sha := auth.BakedSourceSHA(opts.BuildInfoPath); sha != "" {
-		s := sha
-		shaPtr = &s
-	}
-	ingress := "internal"
-	if opts.RequireAccess {
-		ingress = "public"
-	}
-	h := &handler{
-		engine:         eng,
-		policy:         policy,
-		requireAccess:  opts.RequireAccess,
-		blobFetcher:    opts.BlobFetcher,
-		buildInfoPath:  opts.BuildInfoPath,
-		sourceSHA:      shaPtr,
-		ingressKind:    ingress,
-		accessVerifier: opts.AccessVerifier,
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", h.handleHealthz)
-	mux.HandleFunc("POST /api/kv/v1/batch-get", h.handleBatchGet)
-	mux.HandleFunc("POST /api/kv/v1/batch-put", h.handleBatchPut)
-	mux.HandleFunc("POST /api/kv/v1/batch-delete", h.handleBatchDelete)
-	mux.HandleFunc("POST /api/kv/v1/scan", h.handleScan)
-	mux.HandleFunc("POST /api/kv/v1/blobs/stat", h.handleStatBlobs)
-	mux.HandleFunc("POST /api/kv/v1/search", h.handleSearch)
-	mux.HandleFunc("PUT /api/kv/v1/blobs/{sha256}", h.handlePutBlob)
-	mux.HandleFunc("GET /api/kv/v1/blobs/{sha256}", h.handleGetBlob)
+	h := &handler{engine: eng, policy: policy, options: opts}
+	mux := goservice.NewMux(goservice.Options{
+		Name:         "KV",
+		Domain:       "common.ziyixi.science",
+		ReasonPrefix: "KV_",
+		MaxBodyBytes: MaxJSONBodyBytes,
+		Authorize:    h.authorize,
+		MapError:     statusOf,
+	})
+	kvstoreapi.RegisterKvStore(mux, h)
+	mux.Raw(goservice.RawRoute{
+		Pattern:      "PUT /api/kv/v1/blobs/{sha256}",
+		ContentType:  "application/octet-stream",
+		MaxBodyBytes: engine.MaxBlobBytes,
+		Check:        validDigest,
+		Serve:        h.putBlob,
+	})
+	mux.Raw(goservice.RawRoute{Pattern: "GET /api/kv/v1/blobs/{sha256}", Check: validDigest, Serve: h.getBlob})
+	mux.Health(h.health(auth.BakedSourceSHA(opts.BuildInfoPath)))
 	return mux
 }
 
-func (h *handler) resolveVerifier() (*goaccess.Verifier, *engine.KvError) {
-	h.verifierMu.Lock()
-	defer h.verifierMu.Unlock()
-	if h.accessVerifier != nil {
-		return h.accessVerifier, nil
-	}
-	v, kvErr := auth.BakedAccessVerifier(h.buildInfoPath)
-	if kvErr != nil {
-		return nil, kvErr
-	}
-	h.accessVerifier = v
-	return v, nil
-}
-
-func (h *handler) authorize(r *http.Request) (string, *engine.KvError) {
-	// Public ingress MUST verify Cloudflare Access JWT BEFORE reading any request body byte.
-	if h.requireAccess {
-		assertions := r.Header.Values("Cf-Access-Jwt-Assertion")
-		if len(assertions) != 1 || assertions[0] == "" {
-			return "", engine.NewKvError("UNAUTHENTICATED", "KV_ACCESS_REQUIRED", "Access assertion required")
-		}
-		verifier, kvErr := h.resolveVerifier()
-		if kvErr != nil {
-			return "", kvErr
-		}
-		if err := verifier.Verify(assertions[0]); err != nil {
-			if errors.Is(err, goaccess.ErrAccessKeysUnavailable) {
-				return "", engine.NewKvError("UNAVAILABLE", "ACCESS_KEYS_UNAVAILABLE", "Access signing keys unavailable")
-			}
-			return "", engine.NewKvError("UNAUTHENTICATED", "KV_ACCESS_INVALID", "Access assertion invalid")
-		}
-	}
-	return h.policy.AuthenticateBearer(r.Header.Get("Authorization"))
-}
-
-func readBoundedBody(r *http.Request, maxBytes int, contentType string) ([]byte, *engine.KvError) {
-	ct := strings.ToLower(strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]))
-	if ct != contentType {
-		return nil, engine.NewKvError("INVALID_ARGUMENT", "KV_INVALID_CONTENT_TYPE", "Use "+contentType)
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, int64(maxBytes)+1))
-	if err != nil {
-		return nil, engine.NewKvError("INVALID_ARGUMENT", "KV_INVALID_REQUEST", "Invalid request body")
-	}
-	if len(raw) > maxBytes {
-		return nil, engine.NewKvError("INVALID_ARGUMENT", "KV_BODY_TOO_LARGE", "Request body exceeds limit")
-	}
-	return raw, nil
-}
-
-func decodeProto(raw []byte, dst proto.Message) *engine.KvError {
-	if _, err := wirejson.Unmarshal(raw, dst, wirejson.ReadOptions{Strict: true}); err != nil {
-		return engine.NewKvError("INVALID_ARGUMENT", "KV_INVALID_REQUEST", "Invalid KV wire JSON request")
+// statusOf answers the engine's errors with their own code and reason.
+func statusOf(err error) *goservice.Error {
+	var known *engine.KvError
+	if errors.As(err, &known) {
+		return goservice.NewError(goservice.Code(known.Code), known.Reason, known.Message)
 	}
 	return nil
 }
 
-func writeWireJSON(w http.ResponseWriter, msg proto.Message) {
-	raw, err := wirejson.Marshal(msg, wirejson.WriteOptions{})
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	setPrivateHeaders(w.Header())
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(raw)
+type namespaceKey struct{}
+
+func namespaceOf(ctx context.Context) string {
+	namespace, _ := ctx.Value(namespaceKey{}).(string)
+	return namespace
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		writeError(w, err)
-		return
+func (h *handler) resolveVerifier() (*goaccess.Verifier, error) {
+	h.verifierMu.Lock()
+	defer h.verifierMu.Unlock()
+	if h.options.AccessVerifier == nil {
+		verifier, kvErr := auth.BakedAccessVerifier(h.options.BuildInfoPath)
+		if kvErr != nil {
+			return nil, kvErr
+		}
+		h.options.AccessVerifier = verifier
 	}
-	setPrivateHeaders(w.Header())
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(raw)
+	return h.options.AccessVerifier, nil
 }
 
-func itemToProto(rec engine.EntryRecord) *kvstorev1.KvItem {
-	valB64 := ""
-	if rec.Value != nil {
-		valB64 = base64.StdEncoding.EncodeToString(rec.Value)
-	}
-	return &kvstorev1.KvItem{
-		Key:         rec.Key,
-		ValueBase64: valB64,
-		Sha256:      rec.SHA256,
-		SizeBytes:   int32(rec.SizeBytes),
-		IsBlob:      rec.IsBlob(),
-		UpdatedMs:   float64(rec.UpdatedMs),
-	}
-}
-
-func decodeStrictBase64(s string) ([]byte, *engine.KvError) {
-	if strings.ContainsAny(s, "\r\n") {
-		return nil, engine.NewKvError("INVALID_ARGUMENT", "KV_INVALID_BASE64", "Invalid base64 payload")
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] > 127 {
-			return nil, engine.NewKvError("INVALID_ARGUMENT", "KV_INVALID_BASE64", "Invalid base64 payload")
+// authorize names the caller's namespace; the public ingress checks the Cloudflare Access assertion first.
+func (h *handler) authorize(r *http.Request) (context.Context, error) {
+	if h.options.RequireAccess {
+		assertions := r.Header.Values("Cf-Access-Jwt-Assertion")
+		if len(assertions) != 1 || assertions[0] == "" {
+			return nil, engine.NewKvError("UNAUTHENTICATED", "KV_ACCESS_REQUIRED", "Access assertion required")
+		}
+		verifier, err := h.resolveVerifier()
+		if err != nil {
+			return nil, err
+		}
+		if err := verifier.Verify(assertions[0]); err != nil {
+			if errors.Is(err, goaccess.ErrAccessKeysUnavailable) {
+				return nil, engine.NewKvError("UNAVAILABLE", "ACCESS_KEYS_UNAVAILABLE", "Access signing keys unavailable")
+			}
+			return nil, engine.NewKvError("UNAUTHENTICATED", "KV_ACCESS_INVALID", "Access assertion invalid")
 		}
 	}
-	decoded, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
+	namespace, kvErr := h.policy.AuthenticateBearer(r.Header.Get("Authorization"))
+	if kvErr != nil {
+		return nil, kvErr
+	}
+	return context.WithValue(r.Context(), namespaceKey{}, namespace), nil
+}
+
+func (h *handler) health(sourceSHA string) func() (map[string]any, error) {
+	facts := map[string]any{"service": "kv-store", "status": "ok", "ingress": "internal", "source_sha": nil}
+	if h.options.RequireAccess {
+		facts["ingress"] = "public"
+	}
+	if sourceSHA != "" {
+		facts["source_sha"] = sourceSHA
+	}
+	return func() (map[string]any, error) {
+		dirty, flushed, err := h.engine.SeqPair()
+		if err != nil {
+			return nil, err
+		}
+		answer := map[string]any{
+			"release_request_id": os.Getenv("KV_STORE_RELEASE_REQUEST_ID"),
+			"dirty_seq":          dirty,
+			"flushed_seq":        flushed,
+		}
+		for name, value := range facts {
+			answer[name] = value
+		}
+		return answer, nil
+	}
+}
+
+func itemsToProto(records []engine.EntryRecord) []*kvstorev1.KvItem {
+	items := make([]*kvstorev1.KvItem, len(records))
+	for i, record := range records {
+		items[i] = &kvstorev1.KvItem{
+			Key:         record.Key,
+			ValueBase64: base64.StdEncoding.EncodeToString(record.Value),
+			Sha256:      record.SHA256,
+			SizeBytes:   int32(record.SizeBytes),
+			IsBlob:      record.IsBlob(),
+			UpdatedMs:   float64(record.UpdatedMs),
+		}
+	}
+	return items
+}
+
+// decodeStrictBase64 refuses the line breaks base64.StdEncoding would skip.
+func decodeStrictBase64(value string) ([]byte, error) {
+	decoded, err := base64.StdEncoding.DecodeString(value)
+	if err != nil || strings.ContainsAny(value, "\r\n") {
 		return nil, engine.NewKvError("INVALID_ARGUMENT", "KV_INVALID_BASE64", "Invalid base64 payload")
 	}
 	return decoded, nil
 }
 
-func (h *handler) handleHealthz(w http.ResponseWriter, _ *http.Request) {
-	dirty, flushed, err := h.engine.SeqPair()
+func (h *handler) BatchGet(ctx context.Context, request *kvstorev1.BatchGetRequest) (*kvstorev1.BatchGetResponse, error) {
+	items, missing, err := h.engine.BatchGet(namespaceOf(ctx), request.GetKeys())
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, err
 	}
-	writeJSON(w, map[string]any{
-		"service":            "kv-store",
-		"status":             "ok",
-		"ingress":            h.ingressKind,
-		"source_sha":         h.sourceSHA,
-		"release_request_id": os.Getenv("KV_STORE_RELEASE_REQUEST_ID"),
-		"dirty_seq":          dirty,
-		"flushed_seq":        flushed,
-	})
+	return &kvstorev1.BatchGetResponse{Items: itemsToProto(items), MissingKeys: missing}, nil
 }
 
-func (h *handler) handleBatchGet(w http.ResponseWriter, r *http.Request) {
-	ns, kvErr := h.authorize(r)
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	raw, kvErr := readBoundedBody(r, MaxJSONBodyBytes, "application/json")
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	var req kvstorev1.BatchGetRequest
-	if kvErr := decodeProto(raw, &req); kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	items, missing, err := h.engine.BatchGet(ns, req.GetKeys())
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	pbItems := make([]*kvstorev1.KvItem, len(items))
-	for i, rec := range items {
-		pbItems[i] = itemToProto(rec)
-	}
-	writeWireJSON(w, &kvstorev1.BatchGetResponse{Items: pbItems, MissingKeys: missing})
-}
-
-func (h *handler) handleBatchPut(w http.ResponseWriter, r *http.Request) {
-	ns, kvErr := h.authorize(r)
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	raw, kvErr := readBoundedBody(r, MaxJSONBodyBytes, "application/json")
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	var req kvstorev1.BatchPutRequest
-	if kvErr := decodeProto(raw, &req); kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	specs := make([]engine.PutSpec, 0, len(req.GetEntries()))
-	for _, entry := range req.GetEntries() {
+func (h *handler) BatchPut(ctx context.Context, request *kvstorev1.BatchPutRequest) (*kvstorev1.BatchPutResponse, error) {
+	specs := make([]engine.PutSpec, len(request.GetEntries()))
+	for i, entry := range request.GetEntries() {
+		specs[i] = engine.PutSpec{Key: entry.GetKey(), BlobSHA256: entry.GetBlobSha256(), FTSText: entry.GetFtsText()}
 		if entry.GetBlobSha256() != "" {
-			specs = append(specs, engine.PutSpec{
-				Key:        entry.GetKey(),
-				BlobSHA256: entry.GetBlobSha256(),
-				FTSText:    entry.GetFtsText(),
-			})
 			continue
 		}
-		decoded, decErr := decodeStrictBase64(entry.GetValueBase64())
-		if decErr != nil {
-			writeRPCError(w, decErr)
-			return
+		value, err := decodeStrictBase64(entry.GetValueBase64())
+		if err != nil {
+			return nil, err
 		}
-		specs = append(specs, engine.PutSpec{
-			Key:     entry.GetKey(),
-			Value:   decoded,
-			FTSText: entry.GetFtsText(),
-		})
+		specs[i].Value = value
 	}
-	written, dirtySeq, err := h.engine.BatchPut(ns, specs)
+	written, dirtySeq, err := h.engine.BatchPut(namespaceOf(ctx), specs)
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, err
 	}
-	writeWireJSON(w, &kvstorev1.BatchPutResponse{Written: int32(written), DirtySeq: float64(dirtySeq)})
+	return &kvstorev1.BatchPutResponse{Written: int32(written), DirtySeq: float64(dirtySeq)}, nil
 }
 
-func (h *handler) handleBatchDelete(w http.ResponseWriter, r *http.Request) {
-	ns, kvErr := h.authorize(r)
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	raw, kvErr := readBoundedBody(r, MaxJSONBodyBytes, "application/json")
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	var req kvstorev1.BatchDeleteRequest
-	if kvErr := decodeProto(raw, &req); kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	deleted, dirtySeq, err := h.engine.BatchDelete(ns, req.GetKeys())
+func (h *handler) BatchDelete(ctx context.Context, request *kvstorev1.BatchDeleteRequest) (*kvstorev1.BatchDeleteResponse, error) {
+	deleted, dirtySeq, err := h.engine.BatchDelete(namespaceOf(ctx), request.GetKeys())
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, err
 	}
-	writeWireJSON(w, &kvstorev1.BatchDeleteResponse{Deleted: int32(deleted), DirtySeq: float64(dirtySeq)})
+	return &kvstorev1.BatchDeleteResponse{Deleted: int32(deleted), DirtySeq: float64(dirtySeq)}, nil
 }
 
-func (h *handler) handleScan(w http.ResponseWriter, r *http.Request) {
-	ns, kvErr := h.authorize(r)
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	raw, kvErr := readBoundedBody(r, MaxJSONBodyBytes, "application/json")
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	var req kvstorev1.ScanRequest
-	if kvErr := decodeProto(raw, &req); kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	items, nextCursor, err := h.engine.Scan(ns, engine.ScanOptions{
-		Prefix:        req.GetPrefix(),
-		Cursor:        req.GetCursor(),
-		Limit:         int(req.GetLimit()),
-		IncludeValues: req.GetIncludeValues(),
+func (h *handler) Scan(ctx context.Context, request *kvstorev1.ScanRequest) (*kvstorev1.ScanResponse, error) {
+	items, nextCursor, err := h.engine.Scan(namespaceOf(ctx), engine.ScanOptions{
+		Prefix:        request.GetPrefix(),
+		Cursor:        request.GetCursor(),
+		Limit:         int(request.GetLimit()),
+		IncludeValues: request.GetIncludeValues(),
 	})
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, err
 	}
-	pbItems := make([]*kvstorev1.KvItem, len(items))
-	for i, rec := range items {
-		pbItems[i] = itemToProto(rec)
-	}
-	writeWireJSON(w, &kvstorev1.ScanResponse{Items: pbItems, NextCursor: nextCursor})
+	return &kvstorev1.ScanResponse{Items: itemsToProto(items), NextCursor: nextCursor}, nil
 }
 
-func (h *handler) handleStatBlobs(w http.ResponseWriter, r *http.Request) {
-	ns, kvErr := h.authorize(r)
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	raw, kvErr := readBoundedBody(r, MaxJSONBodyBytes, "application/json")
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	var req kvstorev1.StatBlobsRequest
-	if kvErr := decodeProto(raw, &req); kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	statuses, err := h.engine.StatBlobs(req.GetSha256S(), ns)
+func (h *handler) StatBlobs(ctx context.Context, request *kvstorev1.StatBlobsRequest) (*kvstorev1.StatBlobsResponse, error) {
+	statuses, err := h.engine.StatBlobs(request.GetSha256S(), namespaceOf(ctx))
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, err
 	}
-	pbStats := make([]*kvstorev1.BlobStat, len(statuses))
-	for i, st := range statuses {
-		pbStats[i] = &kvstorev1.BlobStat{
-			Sha256:       st.SHA256,
-			PresentLocal: st.PresentLocal,
-			Known:        st.Known,
-			SizeBytes:    int32(st.SizeBytes),
+	stats := make([]*kvstorev1.BlobStat, len(statuses))
+	for i, status := range statuses {
+		stats[i] = &kvstorev1.BlobStat{
+			Sha256:       status.SHA256,
+			PresentLocal: status.PresentLocal,
+			Known:        status.Known,
+			SizeBytes:    int32(status.SizeBytes),
 		}
 	}
-	writeWireJSON(w, &kvstorev1.StatBlobsResponse{Stats: pbStats})
+	return &kvstorev1.StatBlobsResponse{Stats: stats}, nil
 }
 
-func (h *handler) handleSearch(w http.ResponseWriter, r *http.Request) {
-	ns, kvErr := h.authorize(r)
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	raw, kvErr := readBoundedBody(r, MaxJSONBodyBytes, "application/json")
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	var req kvstorev1.SearchTextRequest
-	if kvErr := decodeProto(raw, &req); kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	results, err := h.engine.SearchText(ns, req.GetQuery(), req.GetPrefix(), int(req.GetLimit()))
+func (h *handler) SearchText(ctx context.Context, request *kvstorev1.SearchTextRequest) (*kvstorev1.SearchTextResponse, error) {
+	results, err := h.engine.SearchText(namespaceOf(ctx), request.GetQuery(), request.GetPrefix(), int(request.GetLimit()))
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, err
 	}
 	hits := make([]*kvstorev1.SearchHit, len(results))
 	for i, hit := range results {
 		hits[i] = &kvstorev1.SearchHit{Key: hit.Key, Snippet: hit.Snippet, Rank: hit.Rank}
 	}
-	writeWireJSON(w, &kvstorev1.SearchTextResponse{Hits: hits})
+	return &kvstorev1.SearchTextResponse{Hits: hits}, nil
 }
 
-func (h *handler) handlePutBlob(w http.ResponseWriter, r *http.Request) {
-	ns, kvErr := h.authorize(r)
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	sha := r.PathValue("sha256")
-	if err := engine.ValidateSHA256(sha); err != nil {
-		writeError(w, err)
-		return
-	}
-	data, kvErr := readBoundedBody(r, engine.MaxBlobBytes, "application/octet-stream")
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	sizeBytes, err := h.engine.PutBlob(sha, data, ns, false)
+func validDigest(r *http.Request) error { return engine.ValidateSHA256(r.PathValue("sha256")) }
+
+func (h *handler) putBlob(ctx context.Context, r *http.Request, data []byte) (*goservice.Raw, error) {
+	digest := r.PathValue("sha256")
+	size, err := h.engine.PutBlob(digest, data, namespaceOf(ctx), false)
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, err
 	}
-	writeJSON(w, map[string]any{"sha256": sha, "size_bytes": sizeBytes})
+	return goservice.RawJSON(map[string]any{"sha256": digest, "size_bytes": size})
 }
 
-func (h *handler) handleGetBlob(w http.ResponseWriter, r *http.Request) {
-	ns, kvErr := h.authorize(r)
-	if kvErr != nil {
-		writeRPCError(w, kvErr)
-		return
-	}
-	sha := r.PathValue("sha256")
-	if err := engine.ValidateSHA256(sha); err != nil {
-		writeError(w, err)
-		return
-	}
-	data, err := h.engine.GetBlob(sha, ns, h.blobFetcher)
+func (h *handler) getBlob(ctx context.Context, r *http.Request, _ []byte) (*goservice.Raw, error) {
+	digest := r.PathValue("sha256")
+	data, err := h.engine.GetBlob(digest, namespaceOf(ctx), h.options.BlobFetcher)
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, err
 	}
 	if data == nil {
-		writeRPCError(w, engine.NewKvError("NOT_FOUND", "KV_BLOB_NOT_FOUND", "Blob not found"))
-		return
+		return nil, engine.NewKvError("NOT_FOUND", "KV_BLOB_NOT_FOUND", "Blob not found")
 	}
-	setPrivateHeaders(w.Header())
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("X-Content-Sha256", sha)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+	return &goservice.Raw{Headers: map[string]string{"X-Content-Sha256": digest}, Body: data}, nil
 }

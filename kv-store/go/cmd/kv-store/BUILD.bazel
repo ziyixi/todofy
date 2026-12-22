@@ -17,6 +17,7 @@ go_library(
         "//kv-store/go/sync",
         "//packages/go-access",
         "//packages/go-jobkit",
+        "//packages/go-service",
     ],
 )
 

@@ -372,6 +372,7 @@ ts_proto_library(
     sources = ["kvstore/v1/kvstore.proto"],
     deps = [
         ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
         ":wire-json",
@@ -743,6 +744,7 @@ ts_proto_library(
     sources = ["storage/objects/v1/objects.proto"],
     deps = [
         ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
     ],

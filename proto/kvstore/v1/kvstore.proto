@@ -8,6 +8,7 @@ syntax = "proto3";
 package kvstore.v1;
 
 import "common/wire/v1/wire.proto";
+import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 
 option java_multiple_files = true;
@@ -43,6 +44,64 @@ option (common.wire.v1.formats) = {
   max_length: 256
   description: "Plain full-text search phrase; server strictly quotes before passing to FTS5."
 };
+
+// The structured half of the store. The blob routes carry raw bytes, which wire JSON has no form for, so they stay
+// outside the service: PUT and GET /api/kv/v1/blobs/{sha256}.
+service KvStoreService {
+  // Reads records by key.
+  rpc BatchGet(BatchGetRequest) returns (BatchGetResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {
+      post: "/api/kv/v1/batch-get"
+      body: "*"
+    };
+  }
+
+  // Writes records in one transaction.
+  rpc BatchPut(BatchPutRequest) returns (BatchPutResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {
+      post: "/api/kv/v1/batch-put"
+      body: "*"
+    };
+  }
+
+  // Deletes records in one transaction.
+  rpc BatchDelete(BatchDeleteRequest) returns (BatchDeleteResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {
+      post: "/api/kv/v1/batch-delete"
+      body: "*"
+    };
+  }
+
+  // Reads one page of records in key order.
+  rpc Scan(ScanRequest) returns (ScanResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {
+      post: "/api/kv/v1/scan"
+      body: "*"
+    };
+  }
+
+  // Says which blobs the store knows and holds.
+  rpc StatBlobs(StatBlobsRequest) returns (StatBlobsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {
+      post: "/api/kv/v1/blobs/stat"
+      body: "*"
+    };
+  }
+
+  // Finds records by their indexed text.
+  rpc SearchText(SearchTextRequest) returns (SearchTextResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {
+      post: "/api/kv/v1/search"
+      body: "*"
+    };
+  }
+}
 
 // A stored key-value record inside the authenticated namespace.
 message KvItem {

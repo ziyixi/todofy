@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/go-service:__subpackages__"])
+
+go_library(
+    name = "go-service",
+    srcs = [
+        "dependency.go",
+        "errors.go",
+        "server.go",
+        "trace.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/packages/go-service",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//packages/go-jobkit",
+        "//proto/go/wirejson",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+source_audit_files()
