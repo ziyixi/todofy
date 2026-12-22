@@ -633,6 +633,7 @@ describe('HomeState while a restore is unfinished', () => {
         () => home.startCanary(SLOT),
         () => home.setGuardOverride('mail-hero', 'shed', SLOT),
         () => home.switchQuotaPlan('free', SLOT),
+        () => home.releasesView(SLOT),
         () => home.requestWebsiteSync(request, SLOT),
         () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
         () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT),
@@ -689,6 +690,39 @@ describe('HomeState while a restore is unfinished', () => {
       expect(await started).toMatchObject({ ok: true });
       await expect(refresh).rejects.toThrow(RESTORE_RUNNING);
       expect(fetches).not.toHaveBeenCalled();
+      expect(storeIsEmpty(target.storage.sql)).toBe(true);
+      await restoreAll(target, bucket);
+      expect(restoreState(target.storage)?.phase).toBe('done');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('HomeState reading the production ledger', () => {
+  it('writes nothing of a read a restore overtook, so the restore finds its store empty', async () => {
+    const { bucket } = await backedUp(5);
+    const target = homeStore();
+    const { home } = homeOn(target, bucket);
+    Object.assign((home as unknown as { env: Record<string, unknown> }).env, {
+      GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
+      GITHUB_REPOSITORY: 'example-owner/example-repo',
+    });
+    let answer: (response: Response) => void = () => undefined;
+    const asked = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => asked),
+    );
+    vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
+    try {
+      // 发布 waits on GitHub while the owner starts the restore; the answer comes back first.
+      const read = home.releasesView(SLOT);
+      expect(await home.restoreBackup('')).toMatchObject({ ok: true });
+      answer(new Response('', { status: 503 }));
+      await expect(read).rejects.toThrow(RESTORE_RUNNING);
       expect(storeIsEmpty(target.storage.sql)).toBe(true);
       await restoreAll(target, bucket);
       expect(restoreState(target.storage)?.phase).toBe('done');

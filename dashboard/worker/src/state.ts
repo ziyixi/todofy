@@ -798,7 +798,8 @@ export class HomeState extends HomeTick {
   /**
    * GetReleasesView (releases-view.ts): the production ledger, read first when its tree's last read is over
    * LEDGER_VIEW_FRESH_MS old (pollLedger with VIEW_BUDGET: the tree and each changed file, at most
-   * RELEASES_CALLS_PER_VIEW requests), so the page shows what the branch says now and not the tick's slower read.
+   * RELEASES_CALLS_PER_VIEW requests), so the page shows what the branch says now and not the tick's slower read. Refused
+   * while a restore is unfinished, one that started during the read too: its write would take a restored row's place.
    */
   async releasesView(at: number | null = null): Promise<ReleasesView> {
     const now = at ?? Date.now();
@@ -806,9 +807,11 @@ export class HomeState extends HomeTick {
     const result = await pollLedger(this.env, storedLedger(raw), now, undefined, VIEW_BUDGET);
     if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('release_ledger', result.doc, now);
     const config = actionsConfig(this.env);
+    this.refuseWhileRestoring();
     return releasesView(result.doc, config?.repository ?? null, now, {
       releaseUnits: this.releaseUnits,
       privateWorkflows: this.privateWorkflows,
+    this.refuseWhileRestoring();
     });
   }
 
