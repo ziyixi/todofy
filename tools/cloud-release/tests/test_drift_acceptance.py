@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -542,40 +542,27 @@ class DriftAcceptance(unittest.TestCase):
             json.loads((ROOT / "tools/cloud-config/secrets/watch.json").read_text()),
         )
 
-    def test_keyless_release_accepts_only_the_exact_retained_csrf_secret(self):
-        for app in ("dashboard", "links", "watch", "mailsort", "recall", "tasks", "todofy", "model-router"):
-            with self.subTest(app=app):
-                _, _, _, desired = release_inputs(ROOT, app)
-                worker = "home" if app == "dashboard" else app
-                binding = next(item for item in desired[worker]["bindings"] if item["name"] == "CSRF_SIGNING_KEY")
-                self.assertEqual(binding, {"name": "CSRF_SIGNING_KEY", "type": "secret_text", "optional": True})
-        fixture = self.fixture("dashboard")
-        retained = {"name": "CSRF_SIGNING_KEY", "type": "secret_text"}
-        fixture.bindings().append(retained)
-        self.assertEqual(self.check(fixture, repair=False), (True, {"state": "clean", "changes": []}))
-        fixture.bindings().remove(retained)
-        fixture.bindings().append({"name": "CSRF_SIGNING_KEY_EXTRA", "type": "secret_text"})
-        self.refused(fixture, repair=False)
+    def test_a_retired_secret_may_stay_live_by_its_exact_name_and_is_never_required(self):
+        """Its own retired names: control.RETIRED_SECRETS loses a name once no Worker holds it."""
+        with patch.dict(control.RETIRED_SECRETS, {"todofy-core": ("OLD_KEY", "OLDER_KEY")}, clear=True):
+            fixture = self.fixture("todofy")
+            binding = next(item for item in fixture.desired["todofy-core"]["bindings"] if item["name"] == "OLD_KEY")
+            self.assertEqual(binding, {"name": "OLD_KEY", "type": "secret_text", "optional": True})
+            for live, gone in (([], "OLDER_KEY OLD_KEY"), (["OLD_KEY"], "OLDER_KEY"), (["OLDER_KEY"], "")):
+                fixture.bindings("todofy-core").extend({"name": name, "type": "secret_text"} for name in live)
+                with redirect_stderr(io.StringIO()) as said:
+                    self.assertEqual(self.check(fixture, repair=False)[1], {"state": "clean", "changes": []})
+                self.assertEqual(said.getvalue(), f"RETIRED_SECRETS_GONE todofy-core {gone}\n" if gone else "")
+            fixture.bindings("todofy-core").append({"name": "OLD_KEY_EXTRA", "type": "secret_text"})
+            self.refused(fixture, repair=False)
 
-    def test_retired_model_connections_are_optional_live_bindings_only(self):
-        for app, worker, names in (
-            ("todofy", "todofy-core", ["GEMINI_API_KEY"]),
-            (
-                "mailsort",
-                "mailsort",
-                ["ANTHROPIC_API_KEY", "CODEX_ENDPOINT_TOKEN", "CODEX_ACCESS_CLIENT_ID", "CODEX_ACCESS_CLIENT_SECRET"],
-            ),
-        ):
-            _, _, _, desired = release_inputs(ROOT, app)
-            for name in names:
-                with self.subTest(worker=worker, name=name):
-                    binding = next(item for item in desired[worker]["bindings"] if item["name"] == name)
-                    self.assertEqual(binding, {"name": name, "type": "secret_text", "optional": True})
-        fixture = self.fixture("todofy")
-        fixture.bindings("todofy-core").append({"name": "GEMINI_API_KEY", "type": "secret_text"})
-        self.assertEqual(self.check(fixture, repair=False)[1], {"state": "clean", "changes": []})
-        fixture.bindings("todofy-core").append({"name": "GEMINI_API_KEY_EXTRA", "type": "secret_text"})
-        self.refused(fixture, repair=False)
+    def test_no_manifest_or_configuration_still_names_a_retired_secret(self):
+        workers = {config["name"]: config for app in control.WORKERS for config in release_inputs(ROOT, app)[2]}
+        for worker, names in control.RETIRED_SECRETS.items():
+            with self.subTest(worker=worker):
+                manifest = control.secret_manifest(ROOT, worker)
+                self.assertFalse(set(names) & {*manifest["required"], *manifest["optional"]})
+                self.assertFalse(set(names) & set(workers[worker].get("vars", {})))
 
     def test_cron_service_and_domain_drift_are_detected_before_publishing(self):
         fixture = self.fixture()

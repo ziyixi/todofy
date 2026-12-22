@@ -73,6 +73,7 @@ jobs:
       has_checks: ${{ steps.plan.outputs.has_work }}
       checks_slots: ${{ steps.slots.outputs.checks_slots }}
       artifacts_slots: ${{ steps.slots.outputs.artifacts_slots }}
+      drill_slots: ${{ steps.slots.outputs.drill_slots }}
       has_artifacts: ${{ steps.releases.outputs.has_artifacts }}
       artifact_matrix: ${{ steps.releases.outputs.artifact_matrix }}
       # Worker archives' producing run. Images and the Recall extension embed the commit, so their run IDs are separate
@@ -86,6 +87,8 @@ jobs:
       # A changed shared Worker recipe: its other users run the recipe's check-only preflight (releases.py).
       recipe_check: ${{ steps.releases.outputs.recipe_check }}
       recipe_check_matrix: ${{ steps.releases.outputs.recipe_check_matrix }}
+      # A branch push that changes a VPS service's image or the install path: the clean VPS drill must pass.
+      vps_drill: ${{ steps.drill.outputs.vps_drill }}
       base: ${{ steps.baseline.outputs.base }}
       # Tree reuse: none, full, partial or merged, and the green branch run that scope relies on (merged: the newest
       # merged pull request's).
@@ -292,6 +295,14 @@ jobs:
           REUSE_RUN: ${{ steps.baseline.outputs.reuse_run_id }}
         run: |
           python3 tools/bazel/ci/releases.py select --plan bazel-plan.json --app "$RELEASE_APP" --reuse-run "$REUSE_RUN"
+      - name: Decide whether the clean VPS drill must pass
+        id: drill
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main' && steps.settings.outputs.targets == ''
+        env:
+          VERIFIED_ANCESTOR: ${{ steps.baseline.outputs.verified_ancestor }}
+        run: >-
+          python3 .github/scripts/vps_drill_needed.py --plan bazel-plan.json --ancestor "$VERIFIED_ANCESTOR"
+          --github-output "$GITHUB_OUTPUT"
       # In full scope the reused branch run compared this same tree against this same base (its Changes job, which
       # its CI gate required, ran this step), so main does not repeat it. Partial and none compare here.
       - name: Compare proto compatibility against the actual Git base
@@ -323,7 +334,7 @@ jobs:
         id: slots
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/bazel/ci/branch_slots.py checks artifacts --github-output "$GITHUB_OUTPUT"
+        run: python3 tools/bazel/ci/branch_slots.py checks artifacts drill --github-output "$GITHUB_OUTPUT"
       # Main also saves the compiled Go repository tools (about 10 MB) under their own key, before the step below drops
       # every copy: the repository entry that release jobs restore stays archives only, each checked against its hash.
       - name: Keep the compiled Go repository tools
@@ -730,9 +741,35 @@ jobs:
     permissions:
       contents: read
 
+  # A VPS service must start in a real cluster before it merges: a container that runs here is no proof, since only a
+  # cluster sets its variables, volumes and Secrets. A run that breaks off without judging the commit (the runner, a
+  # download) is tried once more on fresh machines; a commit the drill refused is not (docs/ci-cd.md).
+  vps-drill:
+    name: Clean VPS drill
+    needs: changes
+    if: needs.changes.outputs.vps_drill == 'true'
+    uses: ./.github/workflows/vps-drill.yml
+    with:
+      another_try: true
+      slots: ${{ needs.changes.outputs.drill_slots }}
+    permissions:
+      contents: read
+
+  vps-drill-again:
+    name: Clean VPS drill, second try
+    needs: [changes, vps-drill]
+    if: >-
+      !cancelled() && needs.changes.outputs.vps_drill == 'true'
+      && needs.vps-drill.outputs.passed != 'true' && needs.vps-drill.outputs.refused != 'true'
+    uses: ./.github/workflows/vps-drill.yml
+    with:
+      slots: ${{ needs.changes.outputs.drill_slots }}
+    permissions:
+      contents: read
+
   gate:
     name: CI gate
-    needs: [changes, checks, artifacts, private-prep, private, private-order]
+    needs: [changes, checks, artifacts, private-prep, private, private-order, vps-drill, vps-drill-again]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -749,6 +786,9 @@ jobs:
           HAS_PRIVATE: ${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.private_sha != '' }}
           PRIVATE_ORDER: ${{ needs.private-order.result }}
           HAS_PRIVATE_ORDER: ${{ github.repository == 'ziyixi/todofy' && needs.private-prep.outputs.order == 'true' }}
+          HAS_DRILL: ${{ needs.changes.outputs.vps_drill }}
+          DRILL_PASSED: ${{ needs.vps-drill.outputs.passed }}
+          DRILL_AGAIN: ${{ needs.vps-drill-again.result }}
           REUSE_SCOPE: ${{ needs.changes.outputs.reuse_scope }}
           REUSE_RUN: ${{ needs.changes.outputs.reuse_run_id }}
         run: |
@@ -758,6 +798,7 @@ jobs:
           if [ "$HAS_ARTIFACTS" = true ]; then test "$ARTIFACTS" = success; fi
           if [ "$HAS_PRIVATE" = true ]; then test "$PRIVATE" = success; fi
           if [ "$HAS_PRIVATE_ORDER" = true ]; then test "$PRIVATE_ORDER" = success; fi
+          if [ "$HAS_DRILL" = true ] && [ "$DRILL_PASSED" != true ]; then test "$DRILL_AGAIN" = success; fi
           # Checks and archives another run proved are not selected here; full, partial or merged reuse names that
           # green run.
           case "$REUSE_SCOPE" in
