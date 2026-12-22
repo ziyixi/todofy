@@ -34,7 +34,7 @@ const FILE = {
 } as const;
 
 /** A Dropbox answer whose body sends its first bytes and then stalls until the request is aborted. */
-function stalled(init: RequestInit, first: string): Response {
+function stalled(init: RequestInit, first: string, status = 200): Response {
   return new Response(
     new ReadableStream<Uint8Array>({
       start: (controller) => {
@@ -44,6 +44,7 @@ function stalled(init: RequestInit, first: string): Response {
         });
       },
     }),
+    { status },
   );
 }
 
@@ -338,6 +339,48 @@ describe('a file that waits in the line', () => {
     await expect(upload()).rejects.toMatchObject({ httpStatus: 429, headers: { 'retry-after': '300' } });
     await expect(upload()).rejects.toMatchObject({ httpStatus: 429 });
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('an answer whose body stalls', () => {
+  it.each([
+    ['a write', '/2/files/delete_v2', 200, 'PROVIDER_RESPONSE_INVALID'],
+    ['a refusal', '/2/files/delete_v2', 409, 'UNAVAILABLE'],
+    ['the token', '/oauth2/token', 200, 'PROVIDER_RESPONSE_INVALID'],
+  ])('ends %s after 30 seconds, retryable, and the line goes on', async (_name, path, status, reason) => {
+    vi.useFakeTimers();
+    let stalls = true;
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (stalls && url.endsWith(path)) {
+        stalls = false;
+        return Promise.resolve(stalled(init, '{"metadata":', status));
+      }
+      return Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }));
+    });
+    const store = new Memory();
+    store.set('connection', connection);
+    const provider = new Dropbox(store, {});
+    const remove = () => provider.json('files/delete_v2', { path: FILE.path });
+    const first = expect(remove()).rejects.toMatchObject({ code: Code.UNAVAILABLE, reason });
+    const next = expect(remove()).resolves.toBeDefined();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await first;
+    await next;
+  });
+
+  it('ends the bytes of a file, sent at once or in a session', async () => {
+    vi.useFakeTimers();
+    const store = new Memory();
+    store.set('connection', connection);
+    stallBodies('{"session_id":');
+    const provider = new Dropbox(store, {});
+    const uploads = (['queue', 'direct'] as const).map((lane) =>
+      expect(provider.upload(FILE, 3, new Blob(['abc']).stream(), lane)).rejects.toMatchObject({
+        reason: 'PROVIDER_RESPONSE_INVALID',
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+    await Promise.all(uploads);
   });
 });
 

@@ -243,6 +243,23 @@ export class Dropbox {
     }
   }
 
+  /**
+   * A request's JSON answer, or its refusal, read within the timeout. An answer that breaks off, stalls or does not
+   * parse is Dropbox's, retried like an outage, never the caller's bad request.
+   */
+  private async answer(
+    url: string,
+    init: RequestInit,
+    limit = JSON_ANSWER_BYTES,
+    refuse = (response: Response): Promise<never> => this.refused(response),
+  ): Promise<Record<string, unknown>> {
+    const value = await this.exchange(url, init, PROVIDER_TIMEOUT, async (response) => {
+      if (!response.ok) return refuse(response);
+      return readJson(response, limit).catch(() => null);
+    });
+    return record(value);
+  }
+
   /** Maps a refused provider response; expected absent objects and create conflicts are not provider errors. */
   private async refused(response: Response, upload = false): Promise<never> {
     throw this.noted(await providerFailure(response, upload));
@@ -275,12 +292,12 @@ export class Dropbox {
   }
 
   private async oauth(fields: Record<string, string>): Promise<Record<string, unknown>> {
-    const response = await this.fetch(this.origins.api + '/oauth2/token', {
+    const init = {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(fields).toString(),
-    });
-    if (!response.ok) {
+    };
+    return this.answer(this.origins.api + '/oauth2/token', init, JSON_ANSWER_BYTES, async (response) => {
       if (response.status === 429) return this.refused(response);
       await response.body?.cancel();
       throw this.recordFailure(
@@ -289,8 +306,7 @@ export class Dropbox {
           response.status >= 500 ? 'UNAVAILABLE' : 'CONNECTION_INVALID',
         ),
       );
-    }
-    return record(await readJson(response));
+    });
   }
 
   async connect(appKey: string, redirectUri: string): Promise<string> {
@@ -504,32 +520,19 @@ export class Dropbox {
     return unavailable;
   }
 
-  /**
-   * One listing page of the owner's object scan. Its refusals are the scan's own, not provider errors. A page that
-   * breaks off or cannot be read is Dropbox's answer, retried like an outage, never the owner's bad request.
-   */
+  /** One listing page of the owner's object scan. Its refusals are the scan's own, not provider errors. */
   async scanPage(
     method: 'files/list_folder' | 'files/list_folder/continue',
     args: unknown,
   ): Promise<Record<string, unknown>> {
-    const page = await this.exchange(
-      this.origins.api + '/2/' + method,
-      {
-        method: 'POST',
-        headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
-        body: JSON.stringify(args),
-      },
-      PROVIDER_TIMEOUT,
-      async (response) => {
-        if (!response.ok) throw await providerFailure(response);
-        try {
-          return await readJson(response, SCAN_PAGE_BYTES);
-        } catch {
-          throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
-        }
-      },
-    );
-    return record(page);
+    const init = {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
+      body: JSON.stringify(args),
+    };
+    return this.answer(this.origins.api + '/2/' + method, init, SCAN_PAGE_BYTES, async (response) => {
+      throw await providerFailure(response);
+    });
   }
 
   /** One JSON call; a move or a delete waits its turn in the line (write-queue.ts). */
@@ -548,18 +551,21 @@ export class Dropbox {
   }
 
   private async call(method: string, args: unknown): Promise<Record<string, unknown>> {
-    const response = await this.fetch(this.origins.api + '/2/' + method, {
+    return this.answer(this.origins.api + '/2/' + method, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
       body: JSON.stringify(args),
     });
-    if (!response.ok) return this.refused(response);
-    return record(await readJson(response, JSON_ANSWER_BYTES));
   }
 
-  /** Sends bytes to Dropbox's content host; the answer, or its refusal. */
-  private async send(method: string, args: unknown, body: ReadableStream): Promise<Response> {
-    return this.fetch(this.origins.content + '/2/' + method, {
+  /** Sends bytes to Dropbox's content host; the answer, or its refusal (an `upload` may meet a file that exists). */
+  private async send(
+    method: string,
+    args: unknown,
+    body: ReadableStream,
+    upload = false,
+  ): Promise<Record<string, unknown>> {
+    const init = {
       method: 'POST',
       headers: {
         authorization: 'Bearer ' + (await this.token()),
@@ -567,13 +573,14 @@ export class Dropbox {
         'dropbox-api-arg': apiArg(args),
       },
       body,
-    });
+    };
+    return this.answer(this.origins.content + '/2/' + method, init, JSON_ANSWER_BYTES, (response) =>
+      this.refused(response, upload),
+    );
   }
 
-  async appendBatch(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
-    const response = await this.send('files/upload_session/append_batch', args, body);
-    if (!response.ok) return this.refused(response);
-    return record(await readJson(response, JSON_ANSWER_BYTES));
+  appendBatch(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
+    return this.send('files/upload_session/append_batch', args, body);
   }
 
   /**
@@ -623,7 +630,7 @@ export class Dropbox {
     body: ReadableStream,
     lane: Lane = 'queue',
   ): Promise<Record<string, unknown>> {
-    if (lane === 'direct') return this.writes.observe(() => this.uploadAtOnce(file, body));
+    if (lane === 'direct') return this.writes.observe(() => this.send('files/upload', file, body, true));
     this.writes.admit();
     const { content_hash, ...commit } = file;
     const session_id = await this.writes.observe(() => this.session(content_hash, body));
@@ -633,18 +640,10 @@ export class Dropbox {
     return this.writes.observe(() => Promise.reject(refused));
   }
 
-  private async uploadAtOnce(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
-    const response = await this.send('files/upload', args, body);
-    if (!response.ok) return this.refused(response, true);
-    return record(await readJson(response));
-  }
-
   /** One file's bytes in a closed upload session, which becomes a file only with its commit; its ID. */
   private async session(content_hash: string | undefined, body: ReadableStream): Promise<string> {
     const args = { close: true, ...(content_hash === undefined ? {} : { content_hash }) };
-    const response = await this.send('files/upload_session/start', args, body);
-    if (!response.ok) return this.refused(response);
-    const { session_id } = record(await readJson(response));
+    const { session_id } = await this.send('files/upload_session/start', args, body);
     if (typeof session_id !== 'string' || session_id.length === 0 || session_id.length > 1024)
       throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
     return session_id;
