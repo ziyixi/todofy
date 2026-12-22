@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { blackhole, delay, reply, type Action } from '../src/actions.ts';
+import { blackhole, delay, reply, trickle, type Action } from '../src/actions.ts';
 import { BindingMocks } from '../src/binding-mock.ts';
 import { HttpFake, type RawReply } from '../src/http-fake.ts';
 import { expectCall, Mocks } from '../src/mock.ts';
@@ -12,7 +12,7 @@ import { SelfHostedWorker } from '../src/self-hosted.ts';
 import { WorkerService, type WorkerProgram } from '../src/worker.ts';
 
 const FILES = 'https://files.example.com';
-/** Waits for R2 or for a host on the internet, with a limit of `?limit=` milliseconds. */
+/** Waits for R2, for a host on the internet or for another Worker, with a limit of `?limit=` milliseconds. */
 const WORKER = `
 async function within(limit, call) {
   let timer;
@@ -25,7 +25,10 @@ var worker_default = {
     const limit = Number(searchParams.get('limit'));
     try {
       if (pathname === '/binding') await within(limit, env.FILES.head('a'));
-      else await fetch('${FILES}/a', { signal: AbortSignal.timeout(limit) });
+      else {
+        const asked = pathname === '/worker' ? env.NEXT : globalThis;
+        await (await asked.fetch('${FILES}/a', { signal: AbortSignal.timeout(limit) })).text();
+      }
       return new Response('answered');
     } catch (error) {
       return new Response(error.name === 'TimeoutError' ? 'late' : error.message);
@@ -45,7 +48,7 @@ const OPTIONS = {
   kvNamespaces: {},
   ratelimits: {},
   durableObjects: {},
-  serviceBindings: {},
+  serviceBindings: { NEXT: { name: 'next' } },
   selfHosted: {
     name: 'clock',
     compatibility_date: '2026-06-01',
@@ -75,7 +78,7 @@ describe.each([
     const parts = { mocks, crash: () => Promise.resolve() };
     host = new HttpFake('files', parts);
     await host.listen();
-    bindings = new BindingMocks({ FILES: 'r2' }, new Map(), parts);
+    bindings = new BindingMocks({ FILES: 'r2', NEXT: 'service' }, new Map(), parts);
     service = new Runner({
       launch: { name: 'clock', options: join(home, 'options.json'), bundle: home, migrations: {}, vars: {} },
       mocks: bindings,
@@ -93,9 +96,9 @@ describe.each([
   });
 
   /** What the Worker says after a call that ends as `action` says, and how long it took. */
-  async function asks(where: 'binding' | 'host', action: Action<unknown, never>, limit = LIMIT_MS) {
-    if (where === 'binding') expectCall(bindings.get('FILES')).willOnce(action);
-    else expectCall(host.route('GET', '/a')).willOnce(action as Action<unknown, RawReply>);
+  async function asks(where: 'binding' | 'worker' | 'host', action: Action<unknown, never>, limit = LIMIT_MS) {
+    if (where === 'host') expectCall(host.route('GET', '/a')).willOnce(action as Action<unknown, RawReply>);
+    else expectCall(bindings.get(where === 'binding' ? 'FILES' : 'NEXT')).willOnce(action);
     const at = performance.now();
     const said = await (await service.fetch(`/${where}?limit=${String(limit)}`, {})).text();
     mocks.verify();
@@ -129,6 +132,15 @@ describe.each([
       expect(ms).toBeLessThan(5900);
     });
   }
+
+  for (const where of ['worker', 'host'] as const)
+    it(`gives up on a ${where} whose answer trickles in, and the test hears of it`, async () => {
+      const { said, ms } = await asks(where, trickle());
+      expect(said).toBe('late');
+      expect(ms).toBeLessThan(LIMIT_MS / 5);
+      const asked = where === 'host' ? host.route('GET', '/a') : bindings.get('NEXT');
+      expect(await asked.abandoned()).toBeGreaterThan(900);
+    });
 
   it('gives up on a silent call while another one is answered', async () => {
     expectCall(host.route('GET', '/a')).willOnce(slowly(2500) as Action<unknown, RawReply>);
