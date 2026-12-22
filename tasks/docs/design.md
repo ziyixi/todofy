@@ -105,7 +105,8 @@ busy until the view has read the new etags. A copy goes in right after its sourc
 it, so each copy in a batch starts from a fresh read. Dragging a selected row onto the sidebar while several are
 selected carries the whole selection (its preview shows the count): Today dates them, a label adds it, a project
 or Inbox moves them; dragging within the list still moves one row. Done or Escape leaves selection mode; a new view
-starts without it.
+starts without it. A task completed or deleted by itself leaves the selection. A batch leaves out a selected task that
+is gone, and Complete one that is already completed, and does the rest.
 
 Add task fills in what its page shows: a project page's project, a label page's label, today on Today, and on Upcoming
 the first day shown (today, once that day is over). A project's page lists every section with its heading, empty ones

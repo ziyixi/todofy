@@ -130,6 +130,20 @@ interface ActionContext {
   catalog: Catalog;
   taskChanged: () => void;
   setBusyIds: Setter<ReadonlySet<string>>;
+  /** Takes a task that was completed or deleted by itself out of the selection, which no longer shows it. */
+  deselect: (id: string) => void;
+}
+
+/**
+ * How long a write whose answer was lost is retried under its first request ID, so it is not done twice. Later the
+ * same action on the task is the owner's next one, such as a daily task's tick on the next day.
+ */
+const RETRY_MS = 5 * 60_000;
+/** A write whose answer has not come yet, or was lost. */
+interface KeptRequest {
+  requestId: string;
+  etag: string;
+  at: number;
 }
 
 /** Whether a write on `page` re-reads the task list: Plan, Focus and the catalog have no list. */
@@ -268,6 +282,7 @@ function useTaskWrites(context: ActionContext) {
     });
     taskChanged();
     list.remove(task.id);
+    context.deselect(task.id);
     offerUndo('Task deleted', () =>
       api.undeleteTask({ name: task.name, requestId: crypto.randomUUID() }).then(() => undefined),
     );
@@ -322,9 +337,9 @@ function useTaskWrites(context: ActionContext) {
 
 /** Completing and reopening tasks, from the list and from Plan and Focus. */
 function useCompletion(context: ActionContext, setMutationRevision: Setter<number>) {
-  const { page, setNotice, offerUndo, taskChanged, setBusyIds } = context;
+  const { page, setNotice, offerUndo, taskChanged, setBusyIds, deselect } = context;
   const { replace, remove, refresh } = context.list;
-  const completionRequests = useRef(new Map<string, { requestId: string; etag: string }>());
+  const completionRequests = useRef(new Map<string, KeptRequest>());
   /**
    * Completes or reopens the task. A completion from Plan or Focus brings its request ID and Focus day, whose
    * queue Tasks settles in the same write; the task list sends no day, which Tasks reads as its today.
@@ -334,10 +349,16 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
       const action = reopen ? 'reopen' : 'complete';
       const key = `${requestId ? 'queued' : action}:${task.id}`;
       let completion = completionRequests.current.get(key);
-      if (!completion || (requestId && completion.requestId !== requestId)) {
+      const retried =
+        completion &&
+        (requestId
+          ? completion.requestId === requestId
+          : completion.etag === task.etag || Date.now() - completion.at < RETRY_MS);
+      if (!completion || !retried) {
         completion = {
           requestId: requestId || crypto.randomUUID(),
           etag: task.etag,
+          at: Date.now(),
         };
         completionRequests.current.set(key, completion);
       }
@@ -374,6 +395,7 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
         else taskChanged();
         if (result.completed === (page.current === 'completed')) replace(result);
         else remove(task.id);
+        if (!reopen) deselect(task.id);
         const confirmedMessage = reopen
           ? 'Task reopened'
           : result.recurrence
@@ -407,6 +429,7 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
       taskChanged,
       writeCompletion,
       offerUndo,
+      deselect,
     ],
   );
   function complete(task: Task) {
@@ -423,7 +446,7 @@ function useCompletion(context: ActionContext, setMutationRevision: Setter<numbe
 /** The narrow edits of one task from its row and menu: each notice offers Undo. */
 function useTaskEdits(context: ActionContext) {
   const { list, setNotice, offerUndo, taskChanged, setBusyIds } = context;
-  const duplicateRequests = useRef(new Map<string, { requestId: string; etag: string }>());
+  const duplicateRequests = useRef(new Map<string, KeptRequest>());
   /** One narrow write from the list; its notice (`message`) offers Undo. */
   async function patchTask(task: Task, values: TaskValues, fields: string[], message = 'Task updated') {
     markBusy(setBusyIds, task.id);
@@ -487,8 +510,8 @@ function useTaskEdits(context: ActionContext) {
     setNotice('');
     try {
       let request = duplicateRequests.current.get(task.id);
-      if (!request) {
-        request = { requestId: crypto.randomUUID(), etag: task.etag };
+      if (!request || Date.now() - request.at >= RETRY_MS) {
+        request = { requestId: crypto.randomUUID(), etag: task.etag, at: Date.now() };
         duplicateRequests.current.set(task.id, request);
       }
       await api.duplicateTask({
@@ -562,6 +585,25 @@ async function coveringTasks(
     (id) => byId.get(id)?.parentId || undefined,
     options.subtree,
   ).covered;
+}
+
+/**
+ * The tasks of `ids` that a batch still has something to do for: the list's row, or one read of a subtask selected in
+ * an expanded branch, which is not one of the rows. A task that is gone, or that `action` completes and is complete
+ * already, is left out, so it does not stop the rest.
+ */
+async function batchTasks(ids: readonly string[], rows: readonly Task[], action: BatchAction): Promise<Task[]> {
+  const found = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        return rows.find((task) => task.id === id) ?? (await api.getTask({ name: `tasks/${id}` }));
+      } catch (reason) {
+        if (reason instanceof RpcStatusError && reason.status.httpStatus === 404) return undefined;
+        throw reason;
+      }
+    }),
+  );
+  return found.filter((task) => task !== undefined).filter((task) => !(action === 'complete' && task.completed));
 }
 
 /** A batch's write of one task's fields; answers the write that reverses it. */
@@ -678,12 +720,9 @@ function useBatch(
       for (const reverse of reversals.toReversed()) await reverse();
     };
     try {
-      // A subtask selected in an expanded branch is not one of the list's rows, so it is read once.
-      const chosen = await Promise.all(
-        ids.map((id) =>
-          Promise.resolve(list.tasks.find((task) => task.id === id) ?? api.getTask({ name: `tasks/${id}` })),
-        ),
-      );
+      const chosen = await batchTasks(ids, list.tasks, action);
+      const over = ids.filter((id) => !chosen.some((task) => task.id === id));
+      if (over.length) setSelected((current) => new Set([...current].filter((id) => !over.includes(id))));
       const covered = await coveringTasks(chosen, list.tasks, { subtree });
       for (const task of chosen.filter((item) => covered.has(item.id))) {
         const reverse = await writeBatch(task, { action, value, timeZone }, writeCompletion);
@@ -920,7 +959,21 @@ export function useTaskActions(
     setMutationRevision((revision) => revision + 1);
     setPlanRevision((revision) => revision + 1);
   }, []);
-  const context: ActionContext = { list, catalog, routePage: route.page, page, ...notices, taskChanged, setBusyIds };
+  const deselect = useCallback(
+    (id: string) =>
+      setSelected((current) => (current.has(id) ? new Set([...current].filter((item) => item !== id)) : current)),
+    [],
+  );
+  const context: ActionContext = {
+    list,
+    catalog,
+    routePage: route.page,
+    page,
+    ...notices,
+    taskChanged,
+    setBusyIds,
+    deselect,
+  };
   const writes = useTaskWrites(context);
   const { writeCompletion, ...completion } = useCompletion(context, setMutationRevision);
   const edits = useTaskEdits(context);
