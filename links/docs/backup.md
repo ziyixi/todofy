@@ -2,7 +2,8 @@
 
 The links app's D1 database `links` holds the only copy of every short link, its kept revisions and the request IDs
 of the last day. Two copies protect it: D1 Time Travel (7 days on Workers Free) for a recent mistake, and the app's
-own daily backup in its private R2 bucket `links-backups` for older points and a lost database.
+own daily backup in its private R2 bucket `links-backups`, with a second copy in Dropbox, for older points and a lost
+database. An empty database [restores itself](#a-lost-database-comes-back-by-itself) from the newest one.
 
 ## What the daily backup holds
 
@@ -15,7 +16,7 @@ Every table of `migrations/`, every row and every column (`worker/src/backup.ts`
 | `request_log` | the first answer of each mutation sent with a request ID, kept for a day (a repeat gets the same answer) |
 
 Nothing is left out. wrangler's own `d1_migrations` is not copied: the manifest names the newest applied migration,
-and a restore applies the migrations itself. The app keeps no click or visit data (a redirect writes nothing,
+and the release applies the migrations before the Worker runs. The app keeps no click or visit data (a redirect writes nothing,
 [design](design.md) §1), so there is none to copy. `test/runtime/backup.test.ts` fails when a migration adds a table
 or a column that `BACKUP_TABLES` does not name.
 
@@ -55,7 +56,7 @@ latest.json                                 {"key": "backups/<job start>/"}, aft
 `links-backup-v1`) has a `links` section: `schema_version` (the newest applied migration), `change_mark` (`start`
 and `end`) and each table with its `columns`, `key`, `rows`, `bytes` and every part's key, row count, size and
 SHA-256. Each part also carries its SHA-256 as R2 custom metadata, and a manual backup's manifest the custom metadata
-`trigger: manual`; the restore tool reads both kinds alike.
+`trigger: manual`; a restore reads both kinds alike.
 
 ### Retention
 
@@ -79,8 +80,8 @@ and `backup_stale`, a failure raises `backup_failed`), and the step that stores 
 It starts at most once per UTC day (a failed run counts) and is refused without the bucket (`backup_unconfigured`),
 after a run this UTC day (`daily_cap`), while a job runs (`busy`) and when a complete backup finished less than 20 hours
 ago (`recent_backup`: under the day between two scheduled jobs, so a day whose job failed can always be backed up by
-hand). The app has no maintenance mode and no switch that keeps automatic backups off: the bucket's binding is the only
-one.
+hand). A database without a row is never backed up, by the clock or by hand (`store_empty`): its backup would become the
+newest one. The app has no switch that keeps automatic backups off: the bucket's binding is the only one.
 
 ### What Home shows
 
@@ -92,7 +93,7 @@ Its `capabilities` name `op_catalog`: the same entrypoint runs `backup_now` (abo
 `/robots.txt` anonymously, so a broken Custom Domain or route shows on the same tile.
 
 Owner edits continue while a job runs, so the copy is a fuzzy snapshot: an edit made meanwhile may or may not be in
-it. The restore tool warns when the manifest's two change marks differ. The bucket holds every link, private ones
+it, and the manifest's two change marks then differ. The bucket holds every link, private ones
 too: keep it private.
 
 ### Second copy
@@ -112,13 +113,8 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
   `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
   Without the binding nothing is copied or reported. Its state is the object's key `second_copy`, beside the backup's:
   never in D1 or the bucket.
-- **New account.** Before its first copy the object checks the namespace (the package's
-  [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
-  like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
-  that copy back under the same keys, the manifest last, and points `latest.json` at it when the bucket has
-  none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
-  and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
-  `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days; for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
+- Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and
+  the newest one a drill proved, and retires older ones into the namespace's trash for 14 days.
 
 ## Recent mistake: Time Travel (within 7 days)
 
@@ -130,99 +126,82 @@ npx wrangler d1 time-travel info DB --config ../wrangler.toml
 npx wrangler d1 time-travel restore DB --timestamp <RFC 3339 time> --config ../wrangler.toml
 ```
 
-## Full restore into a new database
+## A lost database comes back by itself
 
-`PRIV` is a private directory outside the repository, for example
-an owner-controlled isolated recovery location. The files written there hold every link; delete them
-afterwards.
+`LinksBackup` notices a database without a row and fills it from the newest backup; nobody starts it
+([`d1StoreHost`](../../packages/backup-kit/README.md#a-d1-database-that-restores-itself)). In a new account the bucket is
+empty too, so the object first fetches the newest second copy from Dropbox, under its own keys. It asks Storage at the
+owner's first request or Home's first tick and then hourly until Storage is connected to Dropbox and has restored
+itself, and the restore follows within seconds of the copy.
 
-1. Do not edit in the launcher until step 6. Redirects keep working from the old database meanwhile; nothing else
-   writes to it.
-2. From `links/worker`, create the new database: `npx wrangler d1 create links-restore`. It prints the new id.
-3. From `links/`, download the newest backup. `download` reads `latest.json`, fetches the manifest and every part
-   with `wrangler r2 object get` and checks each part's SHA-256, row count and columns against the manifest;
-   `--backup backups/<job start>` picks an older one (the R2 dashboard lists the prefixes):
+- **Until then** the owner API answers `RESTORE_RUNNING` (UNAVAILABLE; the launcher shows 正在从备份恢复短链接，完成后再打开),
+  so nothing is written to the empty database that would keep the backup out, and Home shows the tile with
+  `maintenance`. Redirects are never held: a key that is not back yet is a 404.
+- **No backup anywhere.** Once Storage answers that it holds no copy, the app serves its empty database. With no answer
+  from Storage at all it serves after an hour, and a copy found later still fills the database while it is empty.
+- **Never over data.** One D1 transaction checks that no table has a row and closes the database (the table
+  `restore_running`); a database with a single row is never written to.
+- **Checked.** Each part is checked against its SHA-256 and row count, and each row is compared with its line, value for
+  value, in the transaction that loads it. The restore ends when every table has the manifest's count. A step that fails
+  is tried again a minute later, and an hour later after three in a row; the Alarm goes on from the part it stopped at.
+- **Its last step** deletes revisions newer than their link's row, or without one (`LINKS_RESTORE` in
+  `worker/src/backup.ts`): an edit made after the job read that row, which the next edit of the key would collide with.
+
+### Into another database of the same account
+
+For a database that is broken but not gone, or to go back to an older backup than Time Travel reaches:
+
+1. Do not edit in the launcher until step 5. Redirects keep working from the old database meanwhile.
+2. From `links/worker`, create the database: `npx wrangler d1 create links-restore`. It prints the new id. Set the `links`
+   entry of `[d1_databases]` in `config/resources.toml` to it, run `python3.12 tools/cloud-config/generate.py` (it
+   rewrites `links/wrangler.toml`) and commit without pushing. The committed `database_name` stays `links`, because
+   wrangler binds the database by its id. Apply the migrations: `npx wrangler d1 migrations apply DB --remote --config
+   ../wrangler.toml`.
+3. The restore takes the backup `latest.json` names. For an older one (the R2 dashboard lists the prefixes) name it
+   there:
    ```sh
-   node tools/backup-restore.ts download --out "$PRIV/restore" --remote
+   printf '{"key":"backups/<job start>/"}' | npx wrangler r2 object put links-backups/latest.json --pipe --remote
    ```
-4. From `links/`, write the restore config, apply the migrations, load the rows and verify them:
+4. Deploy the app once by hand: the release's preflight finds the live `DB` binding on the old id and stops
+   (`STATEFUL_BINDING_CHANGED` needs a manual change). This step is not rehearsed. From a clean checkout of that commit,
+   as `tools/cloud-release/release.py` does it but without `--secrets-file`, so the Worker keeps its secrets (`PRIV` is a
+   private directory outside the repository):
    ```sh
-   node tools/backup-restore.ts config --database-name links-restore --database-id <the new id> \
-     --out "$PRIV/links-restore.toml"
-   (cd worker && npx wrangler d1 migrations apply DB --remote --config "$PRIV/links-restore.toml")
-   node tools/backup-restore.ts sql --in "$PRIV/restore" --out "$PRIV/links-restore.sql"
-   (cd worker && npx wrangler d1 execute DB --remote --config "$PRIV/links-restore.toml" --file "$PRIV/links-restore.sql")
-   node tools/backup-restore.ts verify --in "$PRIV/restore" --config "$PRIV/links-restore.toml" --remote
+   pnpm install --frozen-lockfile --ignore-scripts
+   source_sha=$(git rev-parse HEAD)
+   source_tree=$(git rev-parse 'HEAD^{tree}')
+   bazel build //links --stamp --embed_label="$source_tree"
+   archive=$(bazel cquery //links --stamp --embed_label="$source_tree" --output=files)
+   mkdir "$PRIV/compiled-links"
+   tar -xzf "$archive" -C "$PRIV/compiled-links"
+   node tools/cf-guard/cf-guard.mjs --config links/wrangler.toml
+   (cd links/worker && GITHUB_SHA="$source_sha" node ../deploy/deploy-vars.mjs exec -- \
+     npx --no-install wrangler deploy "$PRIV/compiled-links/worker/index.js" --no-bundle \
+     --config ../wrangler.toml --assets "$PRIV/compiled-links/web/dist")
    ```
-   `config` writes a config with only the new database's `DB` binding, the committed account and `links/migrations`
-   by absolute path; it has no Worker. It refuses the production database's id or name, a path inside the repository
-   and an existing file. Never copy `links/wrangler.toml` for this: its `database_id` is the live database. `sql`
-   checks every part again and writes one `INSERT ... ON CONFLICT DO NOTHING` per row, so a re-run after a partial
-   load is safe; it starts with a `WARN` line when the links changed while the backup ran. It leaves out, with a
-   second `WARN` line, a revision newer than its link's row: an edit or a create made after the job read that row
-   (the links table is read first), which the next edit or create of that key would otherwise collide with.
-   `verify` checks that the backup's migration is applied and reads every table back in key order, 500 rows per
-   query, comparing each row value for value with what `sql` loads; it prints `PASS` or `FAIL` per table
-   (`differing=` counts rows that differ) and ends with `verify PASS`.
-5. Switch the Worker to the new database. This step is not rehearsed, and a push alone does not do it: the
-   release's preflight finds the live `DB` binding on the old id and stops (`STATEFUL_BINDING_CHANGED` needs a
-   manual change).
-   - Set the `links` entry of `[d1_databases]` in `config/resources.toml` to the new id, run
-     `python3.12 tools/cloud-config/generate.py` (it rewrites `links/wrangler.toml`) and commit without pushing. The
-     committed `database_name` stays `links`, because wrangler binds the database by its id.
-   - From a clean checkout of that commit, deploy the links app once by hand as `tools/cloud-release/release.py`
-     does, but without `--secrets-file`, so the Worker keeps its secrets:
-     ```sh
-     pnpm install --frozen-lockfile --ignore-scripts
-     source_sha=$(git rev-parse HEAD)
-     source_tree=$(git rev-parse 'HEAD^{tree}')
-     bazel build //links --stamp --embed_label="$source_tree"
-     archive=$(bazel cquery //links --stamp --embed_label="$source_tree" --output=files)
-     mkdir "$PRIV/compiled-links"
-     tar -xzf "$archive" -C "$PRIV/compiled-links"
-     node tools/cf-guard/cf-guard.mjs --config links/wrangler.toml
-     (cd links/worker && GITHUB_SHA="$source_sha" node ../deploy/deploy-vars.mjs exec -- \
-       npx --no-install wrangler deploy "$PRIV/compiled-links/worker/index.js" --no-bundle \
-       --config ../wrangler.toml --assets "$PRIV/compiled-links/web/dist")
-     ```
-     From `links/worker`, `npx wrangler deployments status --config ../wrangler.toml` names the version, and
-     `npx wrangler versions view <that version> --config ../wrangler.toml` lists `DB` with the new id.
-   - Push the commit to `main`. Its preflight now finds the binding it expects and releases the same code.
-   - `infra/` still holds the old database as `cloudflare_d1_database.app["links"]`, so the reconcile
-     reports the id difference, and the new database as unregistered, until the infra state is moved to
-     it ([import notes](../../infra/README.md#scope)). Keep the old database until then.
-6. Open the launcher (`https://s.ziyixi.science/_/`): it lists the restored links, 显示已删除 the deleted ones, and a
-   link's history its kept revisions. A public link redirects anonymously.
-
-Keep the old database until the restored one has run for a while, then delete it on purpose
-(`npx wrangler d1 delete <old name>`); it holds every link too.
+   Push the commit to `main`: its preflight now finds the binding it expects and releases the same code.
+5. Open the launcher (`https://s.ziyixi.science/_/`): the first request starts the restore, which takes a few minutes at
+   most, and then it lists the links, 显示已删除 the deleted ones, and a link's history its kept revisions.
+6. `infra/` still holds the old database as `cloudflare_d1_database.app["links"]`, so the reconcile reports the id
+   difference, and the new database as unregistered, until the infra state is moved to it
+   ([import notes](../../infra/README.md#scope)). Keep the old database until then and until the restored one has run for
+   a while, then delete it on purpose (`npx wrangler d1 delete <old name>`); it holds every link too.
 
 ## What a restore does not bring back
 
-- An edit made while the job ran whose link row the job had already read: its revision is left out (`sql` says how
-  many), the link stays as the backup read it.
 - Edits made after the backup (at most a day of them): Time Travel covers the last 7 days of the old database while
   it exists, and the launcher's 导出 file is another copy of the live links.
 - `request_log` holds a day of request IDs at most: a restored one is answered again only within a day of its
   first request, and the next write purges the older ones. A request repeated after that applies anew.
-- The backup job's own state is in no backup: without it (a new account) a new job starts at Home's next status call, or
-  the owner's next visit, that arms the Alarm. Until 2026-12 it was the bucket's `state.json`, which nothing reads now.
-- The run ledger of manual backups lives in `LinksBackup`'s SQLite, not in D1, so it is in no backup: a restore into a
-  new database keeps it as it is, and in another account it starts empty (`getOpRun` answers `not_found` for an older
-  run). The app has no restore mode: a `backup_now` while the steps above run backs up the database the Worker still
-  binds, moves `latest.json` to that copy and, being manual, deletes the older manual backup ([Retention](#retention)).
-  Download the backup you restore from first, with `--backup backups/<job start>` when it is not the newest.
+- `LinksBackup`'s own state and its run ledger are in no backup. In a new account the object starts its daily backup
+  once the restore is done, and `getOpRun` answers `not_found` for an older run.
 - The Worker, its secrets, the Custom Domain and the Access application are not data: `infra/` and `Links deploy`
-  recreate them ([publication](../../docs/ci-cd.md#production-ordering-and-recovery)). In another account, pass that account's bucket with
-  `download --bucket <name>` and restore into its own new database the same way.
+  recreate them ([publication](../../docs/ci-cd.md#production-ordering-and-recovery)).
 
-## Rehearse locally
+## Rehearsal
 
-The same commands work on a local copy: pass `--local --persist-to "$PRIV/d1"` in place of `--remote` to
-`migrations apply`, `execute` and `verify`, and any new UUID as the database id; `download --local --persist-to <dir>`
-reads a local bucket. `worker/test/runtime/backup.test.ts` runs the backup from the object's Alarm on real D1 and R2,
-restores it into an empty database with the tool's own SQL and compares every table with the original row for row;
-`bazel test //links/tools:check` covers the tool on synthetic data, and `bazel test //links/faults:check` the job while
-R2, Storage or the machine fails.
-
-The committed synthetic build/test path is `bazel test //links:check`. Runtime backup/restore tests and tool checks are selected as leaves from that facade; remote recovery commands above are separate authorized operator work.
+`worker/test/runtime/backup.test.ts` backs the app up on real D1 and R2, starts it once more with an empty database and
+compares every table with the original row for row. The [rebuild drill](../../tools/rebuild-drill/README.md) does it for
+the whole account, with Dropbox the only thing left (`tools/rebuild-drill/apps/links.ts`), and `bazel test
+//links/faults:check` covers the job while R2, Storage or the machine fails. The committed path is
+`bazel test //links:check`.

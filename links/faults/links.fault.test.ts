@@ -21,7 +21,12 @@ const makeLink = (service: RunningService, key: string) =>
     .client(LinksUiService)
     .createLink({ linkId: key, link: { target: `https://example.com/${key}`, visibility: Link_Visibility.PUBLIC } });
 
-/** The first backup runs a second after the start, and its second copy goes to Storage. */
+/** The first link of an empty database, which waits an hour for a Storage that does not answer: it could hold a copy. */
+const firstLink = async (service: RunningService): Promise<void> => {
+  while ((await makeLink(service, 'docs').catch(() => null)) === null) await service.advanceClock(10 * 60_000);
+};
+
+/** The backup's second copy goes to Storage. */
 const storage = ({ binding }: ServiceTestContext): void => {
   fakeBackupCopies(binding('BACKUP_COPIES'));
 };
@@ -74,4 +79,4 @@ programsFaults(
   storage,
 );
 statusFaults('links', ['DB'], storage);
-backupFaults();
+backupFaults({ fill: firstLink });

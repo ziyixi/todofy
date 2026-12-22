@@ -5,7 +5,7 @@
  * answer passes the generated schema. All facts are synthetic.
  */
 import { readFileSync } from 'node:fs';
-import type { BackupReport } from '@ziyixi/backup-kit/host';
+import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { expect, test } from 'vitest';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import { login } from '../src/auth.ts';
@@ -40,7 +40,7 @@ const NOW = Date.parse('2026-10-28T06:00:00Z');
 const HOUR = 3_600_000;
 const host = 's.example.org';
 /** The object's report with these facts of the backup: no check, no second copy. */
-const said = (backup: BackupReport['backup']): BackupReport => ({ backup, verify: null, copy: null });
+const said = (backup: StoreReport['backup']): StoreReport => ({ backup, verify: null, copy: null, restoring: false });
 
 test('a backup half an hour old: healthy, with its age and time', () => {
   const answer = linksStatus({
@@ -81,6 +81,16 @@ test('before the first backup, without the bucket, and without the database', ()
   });
   expect(down.ui_url).toBeNull();
   for (const answer of [never, down]) expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
+});
+
+test('a database that waits for its backup: down for the owner, and critical', () => {
+  const report = { ...said({ status: 'never', last_backup_at: null, last_key: '', since: null }), restoring: true };
+  const answer = linksStatus({ now: NOW, host, database: true, report });
+  expect(answer).toMatchObject({
+    modes: { maintenance: true },
+    signals: [{ code: 'maintenance_mode', severity: 'critical' }],
+  });
+  expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
 });
 
 test('auth: missing Access config answers 503 ACCESS_NOT_CONFIGURED and non-bypass CSRF enforces the public origin', async () => {

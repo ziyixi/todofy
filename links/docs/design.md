@@ -113,7 +113,7 @@ Every table is backed up daily into the private R2 bucket `links-backups` by the
 `@ziyixi/backup-kit` (`src/backup.ts`): one bounded step per Alarm of the `LinksBackup` object (`src/backup-object.ts`),
 gzip NDJSON parts with their SHA-256 in a manifest, the newest 30 backups kept. Home reads the backup's age and failures through the `Ops` entrypoint (`src/ops.ts`), and can
 start a manual backup there (the ops.catalog.v1 operation `backup_now`, `src/ops-catalog.ts`), kept beside the 30. What
-is copied, the restore into a new database and its rehearsal: [backup](backup.md).
+is copied, and how an empty database restores itself: [backup](backup.md).
 
 D1 has no interactive transactions, so each write is one batch built from what the request read: every `UPDATE` is
 conditional on the etag it read, every derived row (the revision, the request log entry) is inserted only where the

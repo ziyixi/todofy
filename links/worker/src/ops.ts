@@ -6,12 +6,12 @@
  * With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1): runOp and getOpRun,
  * answered by the object's run ledger, which runs backup_now (ops-catalog.ts).
  */
-import type { BackupReport } from '@ziyixi/backup-kit/host';
+import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { within } from '@ziyixi/worker-kit/dependency';
-import { backupObject, type LinksBackup } from './backup-object.ts';
-import { type Env, publicHost } from './env.ts';
+import type { LinksBackup } from './backup-object.ts';
+import { backupObject, type Env, publicHost } from './env.ts';
 import { STATUS_READ_MS } from './limits.ts';
 import { linksStatus } from './ops-status.ts';
 
@@ -20,10 +20,11 @@ const read = <T, F>(what: string, call: Promise<T>, failed: F): Promise<T | F> =
   within(what, STATUS_READ_MS, call).catch(() => failed);
 
 /** An object that does not answer is a failed backup: no step can run either. */
-const SILENT: BackupReport = {
+const SILENT: StoreReport = {
   backup: { status: 'failed', last_backup_at: null, last_key: '', since: null },
   verify: null,
   copy: null,
+  restoring: false,
 };
 
 async function status(env: Env): Promise<wire.OpsStatus> {

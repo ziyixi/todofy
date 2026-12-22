@@ -1,10 +1,10 @@
 /**
  * The daily backup of the links app (../../docs/backup.md): every table of the D1 database with every column, into the
- * private bucket `links-backups` (binding BACKUPS). The job is the apps' shared one (@ziyixi/backup-kit `d1Backup`); this
- * module holds what is Links': the format, the tables and the declared job. ../../tools/backup-restore.ts turns the rows
- * back into SQL.
+ * private bucket `links-backups` (binding BACKUPS), and the way back into an empty database. Both are the apps' shared
+ * ones (@ziyixi/backup-kit `d1StoreHost`); this module holds what is Links': the format, the tables, the declared job and
+ * the restore's last step.
  */
-import { type BackupJob, d1Backup, type D1Table } from '@ziyixi/backup-kit';
+import type { D1BackupConfig, D1RestoreConfig, D1Table } from '@ziyixi/backup-kit';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
 import { JOBS } from './jobs.ts';
@@ -13,7 +13,7 @@ export const BACKUP_FORMAT = 'links-backup-v1';
 /**
  * Every table and column of migrations/, in restore order (test/runtime/backup.test.ts compares it with the migrated
  * schema): the links, their kept revisions and the request IDs of the last day. A job reads them in this order, so
- * a revision is never older than its link's row; the restore leaves out the ones newer than it (restoredRows).
+ * a revision is never older than its link's row; the restore leaves out the ones newer than it (LINKS_RESTORE).
  * wrangler's d1_migrations is not a table of the app: the manifest names the newest migration, which a restore applies.
  */
 // prettier-ignore
@@ -48,12 +48,22 @@ async function changeMark(db: D1Database) {
   return { update_time: newest?.results[0]?.n ?? 0, rows: Object.fromEntries(rows) as Record<string, number> };
 }
 
-export const linksBackup = (db: D1Database): BackupJob =>
-  d1Backup(db, {
-    format: BACKUP_FORMAT,
-    section: 'links',
-    clock: (kv) => new ScheduledJob(JOBS['links-backup'], kv),
-    tables: BACKUP_TABLES,
-    changes: { field: 'change_mark', read: changeMark },
-    around: (name, job, run) => step(`backup.${name}`, [`links-${job}`], run),
-  });
+export const LINKS_BACKUP: D1BackupConfig = {
+  format: BACKUP_FORMAT,
+  section: 'links',
+  clock: (kv) => new ScheduledJob(JOBS['links-backup'], kv),
+  tables: BACKUP_TABLES,
+  changes: { field: 'change_mark', read: changeMark },
+  around: (name, job, run) => step(`backup.${name}`, [`links-${job}`], run),
+};
+
+/**
+ * A link edited or created while the job ran, after its row was read, can have a revision newer than that row, or no row
+ * at all. Left in, the next edit of that key would collide with it: key and number are a revision's primary key.
+ */
+export const LINKS_RESTORE: D1RestoreConfig = {
+  finish: () => [
+    `DELETE FROM link_revisions
+     WHERE revision > coalesce((SELECT revision FROM links WHERE links.key = link_revisions.key), 0)`,
+  ],
+};

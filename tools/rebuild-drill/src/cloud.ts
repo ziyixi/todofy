@@ -148,7 +148,8 @@ export class Cloud {
             'x-csrf-token': '1',
             origin: ORIGIN,
             ...headers,
-            ...(call.body === undefined ? {} : { 'content-type': 'application/json' }),
+            // As the pages do, for a mutation without a body too: the CSRF check asks for it.
+            ...(call.httpMethod === 'GET' ? {} : { 'content-type': 'application/json' }),
           },
           ...(call.body === undefined ? {} : { body: call.body }),
         }) as never,

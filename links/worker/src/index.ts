@@ -6,8 +6,7 @@
  * programs call (tools/programs). No queue.
  */
 import '@ziyixi/tracing/worker';
-import { backupObject } from './backup-object.ts';
-import type { Env } from './env.ts';
+import { backupObject, type Env } from './env.ts';
 import { handleRequest } from './http.ts';
 import { destination } from './targets.ts';
 

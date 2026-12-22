@@ -31,15 +31,14 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
   `LinksBackup`, whose Alarm runs the daily backup and whose SQLite holds the run ledger of Home's `backup_now`
   (ops.catalog.v1). A redirect never reaches it: only Ops.status(), Ops.runOp()/getOpRun() and the owner's half do.
 - **Backups** ([`docs/backup.md`](docs/backup.md)): every table and column of `migrations/` goes into the daily backup
-  (`worker/src/backup.ts` `BACKUP_TABLES`; `test/runtime/backup.test.ts` fails on a table or column it lacks) and
-  back through `tools/backup-restore.ts` (`RESTORE_ORDER`). The job itself (steps, retries, manifest, retention, manual
-  backups) is `@ziyixi/backup-kit`'s, run by the Alarm of `LinksBackup` (`worker/src/backup-object.ts`): change it
-  there for every app, never here. Retention stays in the code (the newest 30 scheduled backups, and
-  the newest manual one, `trigger: manual`, beside them), never an R2 lifecycle rule on `links-backups`. Home reads
-  the backup's facts and starts a manual backup only through the `Ops` entrypoint (its `LINKS` binding).
-  The newest complete backup also goes to Dropbox through Storage's `BackupObjects` (`BACKUP_COPIES`),
-  a step of the same Alarm after the backup's and never while a job runs: under the
-  bucket's keys, the manifest last, never overwriting or deleting a copy; its state stays in `LinksBackup`.
+  (`worker/src/backup.ts` `BACKUP_TABLES`; `test/runtime/backup.test.ts` fails on a table or column it lacks), and an
+  empty database restores itself from the newest one. Until then `checkRestored` (`worker/src/gate.ts`) refuses the
+  owner API: code that writes D1 on another way asks it first, or its row keeps the backup out for good. The job itself
+  (steps, retries, manifest, retention, manual backups, the second copy in Dropbox and the restore) is
+  `@ziyixi/backup-kit`'s `d1StoreHost`, run by the Alarm of `LinksBackup` (`worker/src/backup-object.ts`): change it
+  there for every app, never here. Retention stays in the code (the newest 30 scheduled backups, and the newest manual
+  one, `trigger: manual`, beside them), never an R2 lifecycle rule on `links-backups`. Home reads the backup's facts and
+  starts a manual backup only through the `Ops` entrypoint (its `LINKS` binding).
 - **The API is `links.ui.v1`** (`proto/links/ui/v1`, AIP-style, through the shared transcoder and client of
   `proto/ts`). Change the IDL there first (`npm run lint && npm run api-lint` in `proto/`), never hand-write a route
   under `/_/api/`.

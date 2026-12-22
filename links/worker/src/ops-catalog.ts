@@ -2,7 +2,7 @@
  * ops.catalog.v1 for the links app (proto/ops/catalog/v1/op_catalog.proto): the operations Home starts and reads on the
  * `Ops` entrypoint (ops.ts), capability `op_catalog`. `backup_now` (no target, no until) runs the daily backup's job at
  * once, marked manual (../../docs/backup.md); redirects and owner edits go on meanwhile. The LinksBackup object's
- * `backupHost` runs it and keeps the ledger of its runs.
+ * `d1StoreHost` runs it and keeps the ledger of its runs.
  */
 import type { OperationFacts } from '@ziyixi/ops-kit';
 
