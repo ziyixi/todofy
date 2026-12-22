@@ -690,6 +690,31 @@ class DriftAcceptance(unittest.TestCase):
         self.assert_readonly(fixture)
         self.assertEqual(len(fixture.deployments), 1)
 
+    def test_a_stand_in_is_replaced_by_the_first_release_which_brings_the_secrets(self):
+        """The release of a Worker that calls a new one uploads a stand-in without bindings (12-22: the first
+        release of Money stopped at its missing owner secret, and Home waited behind it)."""
+        fixture = self.fixture("mail-hero")
+        kept = deepcopy(fixture.binding("DB"))
+        fixture.bindings().clear()
+        required, result = self.check(fixture, repair=False)
+        self.assertTrue(required)
+        self.assertEqual(result["state"], "repairable")
+        self.assertIn(
+            {"script": "mail-hero", "field": "CREDENTIAL_KEY", "reason": "FIRST_DEPLOYMENT"}, result["changes"]
+        )
+        self.assertNotIn("SECRET_MISSING", [change["reason"] for change in result["changes"]])
+        self.assert_readonly(fixture)
+        # A Worker that holds any of its bindings was released: a secret it lost is a person's to restore.
+        fixture.bindings().append(kept)
+        missing = {"script": "mail-hero", "field": "CREDENTIAL_KEY", "reason": "SECRET_MISSING"}
+        self.assertIn(missing, self.refused(fixture, repair=False))
+        # A repair restores an accepted release, so it never takes the Worker for a new one.
+        fixture.bindings().clear()
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"):
+            preflight(ROOT, fixture.app, SHA, True, fixture.cloud, fixture.github)
+        self.assertIn(missing, json.loads(output.getvalue())["changes"])
+
     def test_same_bucket_name_recreated_later_is_not_the_accepted_store(self):
         fixture = self.fixture("mail-hero")
         bucket = fixture.configs[0]["r2_buckets"][0]["bucket_name"]
