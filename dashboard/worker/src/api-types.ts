@@ -315,7 +315,7 @@ export const VIEW_BODY_PER_SOURCE: Readonly<Record<keyof typeof VIEW_BODY_BUDGET
  * not need another's room. What a tick makes is computed from the registry (outboundPerTick() in registry.ts, tested
  * against this bound); MAX_WORKER_CALLS bounds the calls into other Workers.
  */
-export const MAX_OUTBOUND_PER_TICK = 60;
+export const MAX_OUTBOUND_PER_TICK = 64;
 /**
  * Outbound calls one owner refresh may make (tested). The public registry's own refresh is pinned in its test; the rest
  * is room for a private catalog's probes, which join every refresh, and new apps.
