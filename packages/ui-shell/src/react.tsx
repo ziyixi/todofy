@@ -1,7 +1,7 @@
 /** suite-bar.ts for the React apps: the same markup, drawn from the same data. */
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ICONS, type IconName } from './icon-paths.ts';
-import { plainClick } from './suite-bar.ts';
+import { plainClick, showCurrent } from './suite-bar.ts';
 import { suiteNav, type SuiteLink } from './suite.ts';
 import { mountAppSwitcher } from './switcher.ts';
 
@@ -71,6 +71,10 @@ export function SuiteBar({ app, route, go, children }: SuiteBarProps) {
   useEffect(() => {
     document.title = nav.title;
   }, [nav.title]);
+  const pages = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (pages.current !== null) showCurrent(pages.current);
+  }, [nav.title]);
   const follow = go === undefined ? {} : { go };
   return (
     <div className="pc-suite">
@@ -87,7 +91,7 @@ export function SuiteBar({ app, route, go, children }: SuiteBarProps) {
       </header>
       {nav.pages.length === 0 ? null : (
         <nav className="pc-subtabs" aria-label={`${nav.tab ?? ''}的页面`}>
-          <div className="pc-subtabs-inner">
+          <div ref={pages} className="pc-subtabs-inner">
             {nav.pages.map((link) => (
               <BarLink key={link.label} link={link} className="pc-subtab" {...follow} />
             ))}

@@ -47,6 +47,7 @@ import {
   sqlBackup,
 } from '@ziyixi/backup-kit';
 import { backupHost, type BackupHost, backupParts, type BackupReport } from '@ziyixi/backup-kit/host';
+import { step } from '@ziyixi/tracing';
 import type { OpsSeverity } from './api-types.ts';
 import { GUARD_EXCLUDED_TABLES } from './guardrails/schema.ts';
 import { PLATFORM_OPS_KEY_TABLES } from './platform-ops-key.ts';
@@ -91,6 +92,7 @@ export const backupJob = sqlBackup({
   excludedTables: EXCLUDED_TABLES,
   excluded: { tables: EXCLUDED_TABLES },
   order: 'rowid',
+  around: (name, job, run) => step(`backup.${name}`, [`home-${job}`], run),
 });
 /** The whole backup, for HomeState's Alarm and its views: nothing without the bucket, no copy without BACKUP_COPIES. */
 export const homeBackup = (

@@ -1,7 +1,8 @@
 /**
  * TracesState's tables. `chunks`, `joins`, `requests` and `live` are the days that answer at once: the last LIVE_DAYS,
  * and an older day for a while after somebody asked for it. `days` and `archive` are the index of the archive in R2
- * (archive.ts), the only tables a backup holds; everything else is made again from the archive.
+ * (archive.ts), and `totals` counts the requests of its days: the only tables a backup holds. Everything else is made
+ * again from the archive.
  *
  * A row belongs to the UTC day its export arrived on, so a day is closed the moment the next one begins, and is
  * archived, forgotten and brought back as a whole.
@@ -10,7 +11,6 @@ import type { BackupPart } from '@ziyixi/backup-kit';
 import { joinKeys, requestsOf, type Chunk, type RequestRow } from './rows.ts';
 import type { Span } from './otlp.ts';
 
-export const SCHEMA_VERSION = 1;
 const SCHEMA_KEY = 'schema_version';
 export const DAY_MS = 86_400_000;
 /** How long a day answers at once after it ended. */
@@ -18,11 +18,22 @@ export const LIVE_DAYS = 14;
 /** A piece of work joins at most this many traces, so one shared ID can never pull the whole store in. */
 const MAX_TRACES = 60;
 const MAX_KEYS = 50;
-const HOUR_MS = 3_600_000;
+export const HOUR_MS = 3_600_000;
 /** An export arrives at most this long after what it tells of ran, so a row may stand under the next day. */
 const ARRIVAL_MS = 60_000;
 
-const SCHEMA: readonly string[] = [
+/** Requests whose durations are about as long (traces.query.v2 DurationBand): where each band but the first begins. */
+export const BANDS_MS = [10, 100, 1000, 10_000, 60_000] as const;
+const BAND = BANDS_MS.map((from) => `(ms >= ${from})`).join(' + ');
+
+/** A day's rows of `totals`, counted from its requests. A cell is [hour since 1970, band, requests, failed, longest]. */
+const COUNTED = `SELECT day, service, name, step, json_group_array(json_array(hour, band, n, failed, longest)) AS cells
+  FROM (SELECT day, service, name, step, CAST(start_ms / ${HOUR_MS} AS INTEGER) AS hour, ${BAND} AS band,
+          count(*) AS n, sum(failed) AS failed, round(max(ms), 1) AS longest
+        FROM requests WHERE day = ? GROUP BY 1, 2, 3, 4, 5, 6)
+  GROUP BY 1, 2, 3, 4`;
+
+const FIRST_SCHEMA: readonly string[] = [
   // A trace's spans of one export as a JSON array: a row for each would cost ten times the writes, and none is ever
   // read alone.
   `CREATE TABLE chunks (
@@ -79,18 +90,32 @@ const SCHEMA: readonly string[] = [
     PRIMARY KEY (day, part)
   ) WITHOUT ROWID`,
 ];
+
+/** Every version of the tables, each made from the one before it. */
+const SCHEMAS: readonly (readonly string[])[] = [
+  FIRST_SCHEMA,
+  [
+    `CREATE TABLE totals (
+      day TEXT NOT NULL,
+      service TEXT NOT NULL,
+      name TEXT NOT NULL,
+      step INTEGER NOT NULL,
+      cells TEXT NOT NULL,
+      PRIMARY KEY (day, service, name, step)
+    ) WITHOUT ROWID`,
+    // Every day archived so far still has its requests here.
+    `INSERT INTO totals ${COUNTED.replace('day = ?', 'day IN (SELECT day FROM days)')}`,
+    'ALTER TABLE days DROP COLUMN requests',
+    'ALTER TABLE days DROP COLUMN failed',
+  ],
+];
+export const SCHEMA_VERSION = SCHEMAS.length;
+
 /** What a backup leaves out: the archive holds it. */
 export const LIVE_TABLES: readonly string[] = ['chunks', 'joins', 'requests', 'live'];
 
 type Storage = Pick<DurableObjectStorage, 'sql' | 'kv' | 'transactionSync'>;
 type Row = Record<string, SqlStorageValue>;
-
-/** An archived day's totals. */
-export interface ArchivedDay {
-  readonly day: string;
-  readonly requests: number;
-  readonly failed: number;
-}
 
 /** A stretch of time (ms), its end left out. */
 export interface Stretch {
@@ -98,44 +123,64 @@ export interface Stretch {
   readonly to: number;
 }
 
-/** What to list. */
+/** Which requests are meant. */
 export interface RequestFilter extends Stretch {
-  readonly slowest: boolean;
-  readonly failedOnly: boolean;
-  readonly stepsOnly: boolean;
   /** Empty for every service. */
   readonly service: string;
-  readonly limit: number;
+  /** Empty for every name. */
+  readonly name: string;
+  readonly failedOnly: boolean;
+  /** The place of a band, 0 to BANDS_MS.length; null for any duration. */
+  readonly band: number | null;
 }
 
-/** One service's requests in one hour. */
-export interface HourRow {
+/** The requests of one service, name, hour and band. */
+export interface Cell {
   readonly service: string;
+  readonly name: string;
+  readonly step: boolean;
+  /** Hours since 1970. */
   readonly hour: number;
+  readonly band: number;
   readonly requests: number;
-  readonly steps: number;
   readonly failed: number;
   readonly longest: number;
 }
 
-export interface DurationRow {
-  readonly service: string;
-  readonly median: number;
-  readonly p95: number;
+/** Where a page of requests goes on: after this row of `day`, or with all of the day. */
+export interface Place {
+  readonly day: string;
+  readonly after: Pick<RequestRow, 'start' | 'trace' | 'span'> | null;
+}
+
+type TotalsRow = { service: string; name: string; step: number; cells: string };
+function cellsOf({ service, name, step, cells }: TotalsRow): Cell[] {
+  const rows = JSON.parse(cells) as [hour: number, band: number, requests: number, failed: number, longest: number][];
+  return rows.map(([hour, band, requests, failed, longest]) => ({
+    service,
+    name,
+    step: step === 1,
+    hour,
+    band,
+    requests,
+    failed,
+    longest,
+  }));
 }
 
 export const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10);
 export const dayStart = (day: string): number => Date.parse(`${day}T00:00:00Z`);
-/** The days that hold what started in a stretch of time. */
-export function daysOf({ from, to }: Stretch): string[] {
-  const days = [dayOf(from)];
-  for (let at = dayStart(dayOf(from)) + DAY_MS; at <= to + ARRIVAL_MS; at += DAY_MS) days.push(dayOf(at));
-  return days;
-}
+/** The newest day that holds what started before `to`. */
+export const lastDay = (to: number): string => dayOf(to + ARRIVAL_MS);
 
-/** The rows of a stretch of time, and what the condition binds. */
-const WITHIN = 'day BETWEEN ? AND ? AND start_ms >= ? AND start_ms < ?';
-const within = ({ from, to }: Stretch): SqlStorageValue[] => [dayOf(from), dayOf(to + ARRIVAL_MS), from, to];
+/** Whether some requests, given by their hour and band, are of those a filter means. */
+export const matches = (filter: RequestFilter, cell: Pick<Cell, 'service' | 'name' | 'band' | 'failed'>): boolean =>
+  (filter.service === '' || cell.service === filter.service) &&
+  (filter.name === '' || cell.name === filter.name) &&
+  (filter.band === null || cell.band === filter.band) &&
+  (!filter.failedOnly || cell.failed > 0);
+export const inside = ({ from, to }: Stretch, hour: number): boolean =>
+  (hour + 1) * HOUR_MS > from && hour * HOUR_MS < to;
 
 /** Text for the archive: a chunk as one line, its spans' JSON as it is stored. */
 export const chunkLine = (trace: string, id: string, spans: string): string =>
@@ -153,9 +198,10 @@ export class Store {
   }
 
   migrate(): void {
-    if (this.storage.kv.get<number>(SCHEMA_KEY) === SCHEMA_VERSION) return;
+    const version = this.storage.kv.get<number>(SCHEMA_KEY) ?? 0;
+    if (version === SCHEMA_VERSION) return;
     this.storage.transactionSync(() => {
-      for (const statement of SCHEMA) this.run(statement);
+      for (const statement of SCHEMAS.slice(version).flat()) this.run(statement);
       this.storage.kv.put(SCHEMA_KEY, SCHEMA_VERSION);
     });
   }
@@ -283,14 +329,8 @@ export class Store {
 
   /** Every part of `day` is in the archive. */
   archiveDay(day: string, spans: number, now: number): void {
-    this.run(
-      `INSERT INTO days (day, spans, requests, failed, archived_ms)
-       SELECT ?, ?, count(*), coalesce(sum(failed), 0), ? FROM requests WHERE day = ?`,
-      day,
-      spans,
-      now,
-      day,
-    );
+    this.run('INSERT INTO days (day, spans, archived_ms) VALUES (?,?,?)', day, spans, now);
+    this.run(`INSERT INTO totals ${COUNTED}`, day);
   }
 
   /** The parts of `day`, or of every day, in order. */
@@ -306,8 +346,13 @@ export class Store {
     return this.all('SELECT 1 AS n FROM days WHERE day = ?', day).length > 0;
   }
 
-  archivedDays(): ArchivedDay[] {
-    return this.all('SELECT day, requests, failed FROM days ORDER BY day DESC') as unknown as ArchivedDay[];
+  archivedDays(): string[] {
+    return this.column('SELECT day AS value FROM days ORDER BY day DESC');
+  }
+
+  /** The days whose requests are not in `totals`: today, and a closed day until it is archived. */
+  private uncounted(): string[] {
+    return this.column('SELECT day AS value FROM live WHERE day NOT IN (SELECT day FROM days) ORDER BY day DESC');
   }
 
   /** The oldest day before `today` that is not in the archive yet. */
@@ -340,25 +385,59 @@ export class Store {
     this.storage.transactionSync(() => {
       this.run('DELETE FROM archive WHERE day < ?', before);
       this.run('DELETE FROM days WHERE day < ?', before);
+      this.run('DELETE FROM totals WHERE day < ?', before);
     });
   }
 
   // ---- reading ------------------------------------------------------------------------------------------------------------
 
-  requests({ from, to, ...filter }: RequestFilter): RequestRow[] {
-    const conditions = [
-      WITHIN,
-      ...(filter.failedOnly ? ['failed = 1'] : []),
-      ...(filter.stepsOnly ? ['step = 1'] : []),
-      ...(filter.service === '' ? [] : ['service = ?']),
+  /** The oldest day there is anything of. */
+  oldestDay(): string | undefined {
+    return this.column('SELECT day AS value FROM days UNION SELECT day FROM live ORDER BY 1 LIMIT 1')[0];
+  }
+
+  /** Every request there is, counted. */
+  *cells(): Generator<Cell> {
+    for (const row of this.storage.sql.exec<TotalsRow>('SELECT * FROM totals')) yield* cellsOf(row);
+    for (const day of this.uncounted())
+      for (const row of this.storage.sql.exec<TotalsRow>(COUNTED, day)) yield* cellsOf(row);
+  }
+
+  /** The newest days, at most `most`, from `last` back, that hold a request the filter means. */
+  daysWith(filter: RequestFilter, last: string, most: number): string[] {
+    const days = this.uncounted().filter((day) => day <= last && day >= dayOf(filter.from));
+    const rows = this.storage.sql.exec<TotalsRow & { day: string }>(
+      'SELECT * FROM totals WHERE day BETWEEN ? AND ? ORDER BY day DESC',
+      dayOf(filter.from),
+      last,
+    );
+    for (const row of rows) {
+      if (days.includes(row.day)) continue;
+      if (days.length === most) break;
+      if (cellsOf(row).some((cell) => inside(filter, cell.hour) && matches(filter, cell))) days.push(row.day);
+    }
+    return days.sort().reverse();
+  }
+
+  /** The requests of one day the filter means, newest first, from `place` on. */
+  requests(filter: RequestFilter, { day, after }: Place, limit: number): RequestRow[] {
+    const { from, to, service, name, failedOnly, band } = filter;
+    const conditions: readonly (readonly [sql: string, ...values: SqlStorageValue[]])[] = [
+      ['day = ? AND start_ms >= ? AND start_ms < ?', day, from, to],
+      ...(after === null
+        ? []
+        : [['(start_ms, trace_id, span_id) < (?, ?, ?)', after.start, after.trace, after.span] as const]),
+      ...(service === '' ? [] : [['service = ?', service] as const]),
+      ...(name === '' ? [] : [['name = ?', name] as const]),
+      ...(failedOnly ? [['failed = 1'] as const] : []),
+      ...(band === null ? [] : [[`${BAND} = ?`, band] as const]),
     ];
     const rows = this.all<{ step: number; failed: number; keys: string }>(
       `SELECT trace_id AS trace, span_id AS span, start_ms AS start, ms, service, entry, name, step, failed, errors, keys
-       FROM requests WHERE ${conditions.join(' AND ')}
-       ORDER BY ${filter.slowest ? 'ms DESC, start_ms DESC' : 'start_ms DESC'} LIMIT ?`,
-      ...within({ from, to }),
-      ...(filter.service === '' ? [] : [filter.service]),
-      filter.limit,
+       FROM requests WHERE ${conditions.map(([sql]) => sql).join(' AND ')}
+       ORDER BY start_ms DESC, trace_id DESC, span_id DESC LIMIT ?`,
+      ...conditions.flatMap(([, ...values]) => values),
+      limit,
     );
     return rows.map((row) => ({
       ...row,
@@ -368,35 +447,12 @@ export class Store {
     })) as unknown as RequestRow[];
   }
 
-  /** The requests of each service in each hour from `from` on, counted. */
-  hours(stretch: Stretch): HourRow[] {
-    return this.all(
-      `SELECT service, CAST((start_ms - ?) / ${HOUR_MS} AS INTEGER) AS hour, count(*) AS requests, sum(step) AS steps,
-         sum(failed) AS failed, max(ms) AS longest
-       FROM requests WHERE ${WITHIN} GROUP BY 1, 2`,
-      stretch.from,
-      ...within(stretch),
-    ) as unknown as HourRow[];
-  }
-
-  /** How long each service's requests take: the one in the middle, and the one 95 of 100 stay under. */
-  durations(stretch: Stretch): DurationRow[] {
-    return this.all(
-      `SELECT service, max(CASE WHEN place = (n + 1) / 2 THEN ms END) AS median,
-         max(CASE WHEN place = (n * 95 + 99) / 100 THEN ms END) AS p95
-       FROM (SELECT service, ms, row_number() OVER (PARTITION BY service ORDER BY ms) AS place,
-               count(*) OVER (PARTITION BY service) AS n
-             FROM requests WHERE ${WITHIN})
-       GROUP BY service`,
-      ...within(stretch),
-    ) as unknown as DurationRow[];
-  }
-
   /** How many requests the last 24 hours had, and how many failed. */
   recent(now: number): { readonly requests: number; readonly failed: number } {
     const [row] = this.all<{ requests: number; failed: number }>(
-      `SELECT count(*) AS requests, coalesce(sum(failed), 0) AS failed FROM requests WHERE ${WITHIN}`,
-      ...within({ from: now - DAY_MS, to: now }),
+      `SELECT count(*) AS requests, coalesce(sum(failed), 0) AS failed FROM requests WHERE day >= ? AND start_ms >= ?`,
+      dayOf(now - DAY_MS),
+      now - DAY_MS,
     );
     return row ?? { requests: 0, failed: 0 };
   }

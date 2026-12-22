@@ -3,4 +3,7 @@ load("//tools/service-kit:worker.bzl", "worker_tests")
 
 package(default_visibility = ["//traces:__subpackages__"])
 
-worker_tests(vitest = vitest.vitest_test)
+worker_tests(
+    data = {"otlp.test.ts": ["//packages/go-tracing:export-data"]},
+    vitest = vitest.vitest_test,
+)

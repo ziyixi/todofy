@@ -33,6 +33,17 @@ attempt_ms = 20000
 deadline_ms = 25000
 attempts = 3
 
+# Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
+[[dependencies]]
+id = "traces"
+app = "traces"
+service = "opentelemetry.proto.collector.trace.v1.TraceService"
+via = "http"
+name = "TRACES_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
 # How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests and its Flux release are made from
 # this. `data` is where the volume of `[[platform.data]]` is mounted.
 [deployment]
@@ -55,6 +66,8 @@ KV_DERIVED_NAMESPACES = "private-archive,default"
 FLEET_REPORT_HMAC_KEY = "fleet-observer-settings"
 FLEET_REPORT_HMAC_KEY_PREVIOUS = "fleet-observer-settings?"
 KV_TOKEN_POLICY_JSON = "kv-store-settings?"
+
+[plugins.tracing]
 
 # What runs on a schedule (docs/service-catalog.md "Jobs"), on the job framework (docs/jobs.md).
 [plugins.jobs]

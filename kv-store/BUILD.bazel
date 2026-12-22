@@ -44,6 +44,7 @@ test_suite(
     name = "tests",
     tests = [
         "//kv-store/faults:check",
+        "//kv-store/faults/tracing:check",
         "//kv-store/go:tests",
     ],
 )

@@ -146,7 +146,8 @@ serviceTest('says in time that the assistant’s records and the requests are aw
   for (const page of [
     home.getSchedulesView({ name: 'schedulesView' }),
     home.getAgreementsView({ name: 'agreementsView' }),
-    home.getRequestsView({ name: 'requestsView' }),
+    home.getRequestCounts({ name: 'requestCounts' }),
+    home.listRequests({}),
   ])
     await expect(page).rejects.toMatchObject({ status: { reason: 'UNAVAILABLE' } });
   expect((await home.getHomeView({ name: 'homeView' })).name).toBe('homeView');

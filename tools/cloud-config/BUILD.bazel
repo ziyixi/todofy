@@ -23,6 +23,7 @@ js_library(
     name = "trace-export",
     srcs = ["trace-export.mjs"],
     visibility = [
+        "//tools/cloud-bootstrap:__pkg__",
         "//tools/cloud-config/tests:__pkg__",
         "//traces/deploy:__pkg__",
     ],

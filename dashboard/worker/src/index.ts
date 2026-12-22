@@ -3,6 +3,7 @@
  * the HomeState object over RPC (Workers Free: 10 ms CPU per invocation); HomeState does the work
  * (30 s CPU per invocation).
  */
+import '@ziyixi/tracing/worker';
 import type { Env } from './env.ts';
 import { handleRequest } from './http.ts';
 import { HOME_OBJECT } from './state.ts';

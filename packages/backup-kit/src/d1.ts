@@ -15,6 +15,7 @@
  * name each other were all there at that moment.
  */
 import {
+  type AroundStep,
   BACKUP_STEP_BYTES,
   type BackupJob,
   backupJob,
@@ -53,6 +54,7 @@ export interface D1BackupConfig {
   readonly keep?: number;
   /** The section's member with the change marks, and how one is read. */
   readonly changes: { readonly field: string; readonly read: (db: D1Database) => Promise<unknown> };
+  readonly around?: AroundStep;
 }
 
 interface Cursor {
@@ -209,5 +211,6 @@ export function d1Backup(db: D1Database, config: D1BackupConfig): BackupJob {
     },
     manifest: (job, now) => manifestOf(db, config, job, now),
     parts: (job) => (job.tables ?? []).flatMap((table) => table.parts),
+    around: config.around,
   });
 }

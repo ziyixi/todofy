@@ -11,6 +11,7 @@ packages:
   - "packages/query-kit"
   - "packages/settings-kit"
   - "packages/task-dates"
+  - "packages/tracing"
   - "packages/ui-charts"
   - "packages/ui-dom"
   - "packages/ui-kit"

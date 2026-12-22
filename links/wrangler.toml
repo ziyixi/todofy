@@ -29,8 +29,7 @@ preview_urls = false
 routes = [{ pattern = "s.ziyixi.science", custom_domain = true }]
 
 # The Worker's own log lines (an owner API refusal: request ID, status, reason) are kept; the invocation logs, which
-# record every request's URL and so every key and path, are off, and so are traces. The Worker never logs a key, a
-# path or a target itself.
+# record every request's URL and so every key and path, are off. The Worker never logs a key, a path or a target itself.
 [observability]
 enabled = true
 
@@ -38,8 +37,12 @@ enabled = true
 enabled = true
 invocation_logs = false
 
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
 [observability.traces]
-enabled = false
+enabled = true
+destinations = ["traces"]
+persist = false
 
 # The launcher (web/, `npm run build`: web/dist/_/index.html and web/dist/_/assets/*). Every request reaches the
 # Worker first, except the launcher's hashed files under /_/assets/, which Access still guards at the edge (they carry

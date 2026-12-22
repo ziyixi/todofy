@@ -4,6 +4,7 @@
  * request). The LinksBackup object's Alarm runs the daily backup a bounded step at a time (backup-object.ts); there is
  * no cron trigger. The named entrypoint Ops answers Home through its service binding (ops-v1). No queue.
  */
+import '@ziyixi/tracing/worker';
 import { backupObject } from './backup-object.ts';
 import type { Env } from './env.ts';
 import { handleRequest } from './http.ts';

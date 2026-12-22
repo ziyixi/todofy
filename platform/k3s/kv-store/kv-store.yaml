@@ -45,6 +45,8 @@ spec:
               value: "private-archive,default"
             - name: KV_STORAGE_ORIGIN
               value: https://storage.ziyixi.science
+            - name: TRACES_ORIGIN
+              value: https://traces.ziyixi.science
             - name: FLEET_REPORT_HMAC_KEY
               valueFrom:
                 secretKeyRef:
@@ -97,6 +99,8 @@ spec:
               value: "private-archive,default"
             - name: KV_STORAGE_ORIGIN
               value: https://storage.ziyixi.science
+            - name: TRACES_ORIGIN
+              value: https://traces.ziyixi.science
             - name: KV_STORE_RELEASE_REQUEST_ID
               value: pending
             - name: FLEET_REPORT_HMAC_KEY
@@ -226,6 +230,8 @@ spec:
                   value: "private-archive,default"
                 - name: KV_STORAGE_ORIGIN
                   value: https://storage.ziyixi.science
+                - name: TRACES_ORIGIN
+                  value: https://traces.ziyixi.science
                 - name: FLEET_REPORT_HMAC_KEY
                   valueFrom:
                     secretKeyRef:
@@ -322,6 +328,8 @@ spec:
                   value: "private-archive,default"
                 - name: KV_STORAGE_ORIGIN
                   value: https://storage.ziyixi.science
+                - name: TRACES_ORIGIN
+                  value: https://traces.ziyixi.science
                 - name: FLEET_REPORT_HMAC_KEY
                   valueFrom:
                     secretKeyRef:

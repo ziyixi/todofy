@@ -374,7 +374,7 @@ mocks of their tests. Use these before writing another.
 | A service's scheduled jobs and their last runs | `common.jobs.v1` |
 | Settings pushed apart from a release: the version in use, and why the last one was refused | `common.settings.v1` |
 | Files of an application | `storage.objects.v1` |
-| Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here |
+| Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here ([tracing](../packages/tracing/README.md)); what was traced: `traces.query.v1` |
 
 - A capability gets a package here when a second service needs it; what stays inside one service is not in a proto.
   Nothing is inherited: a package describes its own messages and methods.

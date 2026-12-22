@@ -5,4 +5,5 @@ package(default_visibility = ["//ui:__subpackages__"])
 worker_sources(plugins = [
     "//packages/edge-auth",
     "//packages/ops-kit",
+    "//packages/tracing",
 ])

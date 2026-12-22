@@ -12,7 +12,7 @@ export interface Chunk {
   readonly spans: readonly Span[];
 }
 
-/** A run a service started for a reason of its own, or a named step. */
+/** A named step, or a run a service started for a reason of its own that names none. */
 export interface RequestRow {
   readonly trace: string;
   readonly span: string;
@@ -41,8 +41,11 @@ export function joinKeys({ spans }: Chunk): string[] {
 
 export function requestsOf({ trace, spans }: Chunk): RequestRow[] {
   const failures = spans.filter((span) => span.failed).length;
+  const named = spans.filter((span) => span.step !== '');
+  // A run and the step inside it are one thing to a reader, unless only the run failed.
+  const told = (run: Span) => named.some((step) => step.service === run.service && (step.failed || !run.failed));
   return spans
-    .filter((span) => span.parent === '' || span.step !== '')
+    .filter((span) => span.step !== '' || (span.parent === '' && !told(span)))
     .map((span) => ({
       trace,
       span: span.id,

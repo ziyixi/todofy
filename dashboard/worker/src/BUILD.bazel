@@ -9,6 +9,7 @@ worker_sources(
         "//packages/backup-kit",
         "//packages/edge-auth",
         "//packages/settings-kit",
+        "//packages/tracing",
     ],
     protos = [
         "//proto/assistant/records/v1:ts",
@@ -18,7 +19,7 @@ worker_sources(
         "//proto/dashboard/ops/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/platform/ops/v1:ts",
-        "//proto/traces/query/v1:ts",
+        "//proto/traces/query/v2:ts",
         "//proto/website/sync/v1:ts",
     ],
     web_types = [

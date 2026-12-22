@@ -301,7 +301,7 @@ attempts = 1
 [[dependencies]]
 id = "trace_store"
 app = "traces"
-service = "traces.query.v1.TracesQueryService"
+service = "traces.query.v2.TracesQueryService"
 via = "binding"
 name = "TRACES"
 attempt_ms = 25000
@@ -334,6 +334,7 @@ attempts = 1
 [plugins.login]
 [plugins.second_copy]
 [plugins.settings]
+[plugins.tracing]
 
 # Home's own operations (docs/service-catalog.md "Operations"): its existing code paths, which its operation queue runs
 # from the Alarm (worker/src/op-queue.ts HOME_OPERATIONS, docs/design.md §15). No binding reaches them.

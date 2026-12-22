@@ -7,5 +7,5 @@ worker_sources(
         "//packages/backup-copy",
         "//packages/ops-kit",
     ],
-    protos = ["//proto/traces/query/v1:ts"],
+    protos = ["//proto/traces/query/v2:ts"],
 )

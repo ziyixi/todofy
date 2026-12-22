@@ -10,6 +10,7 @@ import { InvalidInput, parseRunId, parseRunOpInput, type OpRun } from '@ziyixi/o
 import type { JsonObject } from '@ziyixi/proto/protobuf';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { readCapped } from '@ziyixi/proto/read-capped';
+import { step } from '@ziyixi/tracing';
 import { mailSummary } from '../../ai/mail-summary.ts';
 import { ApiError } from '../core/api-errors.ts';
 import {
@@ -732,6 +733,10 @@ export class TodofyCore extends DurableObject<Env> {
   }
 
   async summarizeEvent(row: ledger.EventRow, now: number, attempt: opCatalog.Attempt | null): Promise<void> {
+    await step('mail.summarize', [row.eventId], () => this.summarize(row, now, attempt));
+  }
+
+  private async summarize(row: ledger.EventRow, now: number, attempt: opCatalog.Attempt | null): Promise<void> {
     const db = this.env.DB;
     const event = this.storedEvent(row);
     const canary = row.canary || event?.canaryRunId != null;

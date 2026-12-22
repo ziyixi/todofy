@@ -420,6 +420,9 @@ importers:
       '@ziyixi/settings-kit':
         specifier: workspace:*
         version: link:../../packages/settings-kit
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -524,6 +527,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -604,6 +610,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -711,6 +720,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -812,6 +824,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -937,6 +952,9 @@ importers:
       '@ziyixi/settings-kit':
         specifier: workspace:*
         version: link:../../packages/settings-kit
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1059,6 +1077,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1160,6 +1181,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1463,6 +1487,21 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
 
+  packages/tracing:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261210.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
+
   packages/ui-charts:
     dependencies:
       '@types/d3-array':
@@ -1719,6 +1758,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -1867,6 +1909,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1953,6 +1998,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -2081,6 +2129,9 @@ importers:
       '@ziyixi/task-dates':
         specifier: workspace:*
         version: link:../../packages/task-dates
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -2133,6 +2184,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../../packages/ui-shell
@@ -2246,6 +2300,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -2370,6 +2427,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -2468,6 +2528,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -2560,6 +2623,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell

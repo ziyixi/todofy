@@ -6,7 +6,7 @@
  * to an hour, and nothing is deleted meanwhile.
  */
 import { EVIDENCE_ROOT, partLines, storePart, type BackupStorage } from '@ziyixi/backup-kit';
-import { DAY_MS, dayOf, daysOf, dayStart, lineChunk, LIVE_DAYS, liveUntil, type Store, type Stretch } from './store.ts';
+import { DAY_MS, dayOf, dayStart, lineChunk, LIVE_DAYS, liveUntil, type Store } from './store.ts';
 
 export const DAYS_ROOT = `${EVIDENCE_ROOT}days/`;
 /** How long a day stays in the archive's index. */
@@ -131,10 +131,14 @@ export class Archive {
     this.store.keep(day, until, true);
   }
 
-  /** Makes every day of a stretch of time answer that the archive holds. */
-  async open(stretch: Stretch, now: number): Promise<void> {
-    for (const day of daysOf(stretch))
-      if (!this.store.isLive(day) && this.store.isArchived(day)) await this.recall(day, now + RECALL_MS);
+  /** The archive holds `day`, and its rows are not here. */
+  isAway(day: string): boolean {
+    return !this.store.isLive(day) && this.store.isArchived(day);
+  }
+
+  /** Makes a day answer that the archive holds. */
+  async open(day: string, now: number): Promise<void> {
+    if (this.isAway(day)) await this.recall(day, now + RECALL_MS);
   }
 
   /** Once a day: the index forgets what is older than ARCHIVE_DAYS, the bucket the files older than FILE_DAYS. */

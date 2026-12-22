@@ -21,6 +21,7 @@ import type {
   ViewId,
 } from '../../../worker/src/api-types.ts';
 import type { PasskeyPurpose } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { RequestSelector } from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import { ApiError, api, type ItemsShown } from './client';
 import { applyAttentionResult } from './attention-cache';
 import { proveWithPasskey } from './passkey-proof';
@@ -362,24 +363,39 @@ export function useUsageHistory(quota: QuotaResource, days: number, enabled: boo
 
 // ---- the requests ------------------------------------------------------------------------------------------
 
+const REQUESTS_PAGE = 25;
+
 /**
- * What the services ran in a stretch of time (GetRequestsView). One that is still running is read again every 5
- * minutes; the page keeps the last answer while the next stretch is read.
+ * How many requests there are under some conditions (GetRequestCounts). A time that is still running is read again every
+ * 5 minutes; the page keeps the last answer while the next one is read.
  */
-export function useRequests({ start, end }: { start: string; end?: string }, live: boolean) {
+export function useRequestCounts(selector: RequestSelector, live: boolean) {
   return useQuery({
-    queryKey: ['v2', 'requestsView', start, end ?? 'now'],
-    queryFn: () => api.requestsView(start, end),
+    queryKey: ['v2', 'requestCounts', selector],
+    queryFn: () => api.requestCounts(selector),
     refetchInterval: live ? VIEW_INTERVAL_MS : false,
     refetchIntervalInBackground: false,
-    ...(live ? { placeholderData: keepPreviousData } : {}),
+    placeholderData: keepPreviousData,
   });
 }
 
-/** One piece of work (GetRequestTrace). */
-export function useRequestTrace(trace: string, start: string) {
+/** The requests themselves, page after page (ListRequests). The first page alone is read again while time goes on. */
+export function useRequests(selector: RequestSelector, live: boolean) {
+  return useInfiniteQuery({
+    queryKey: ['v2', 'requests', selector],
+    queryFn: ({ pageParam }) => api.requests(selector, REQUESTS_PAGE, pageParam),
+    initialPageParam: '',
+    getNextPageParam: (last) => (last.next_page_token === '' ? undefined : last.next_page_token),
+    refetchInterval: ({ state }) => (live && (state.data?.pages.length ?? 0) <= 1 ? VIEW_INTERVAL_MS : false),
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** One piece of work (GetRequestWork). */
+export function useRequestWork(trace: string, start: string) {
   return useQuery({
-    queryKey: ['v2', 'requestTrace', trace],
-    queryFn: () => api.requestTrace(trace, start),
+    queryKey: ['v2', 'requestWork', trace],
+    queryFn: () => api.requestWork(trace, start),
   });
 }

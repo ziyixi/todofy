@@ -28,6 +28,13 @@ routes = [{ pattern = "home.ziyixi.science", custom_domain = true }]
 [observability]
 enabled = true
 
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
+[observability.traces]
+enabled = true
+destinations = ["traces"]
+persist = false
+
 # The UI (web/, `npm run build`). Every request reaches the Worker first: it checks Access and adds
 # the private headers before handing a path to ASSETS.
 [assets]
@@ -160,7 +167,7 @@ binding = "ASSISTANT_RECORDS"
 service = "personal-mcp"
 entrypoint = "AssistantRecords"
 
-# What the services ran, how long it took and what failed (traces.query.v1), read for the page 请求 only.
+# What the services ran, how long it took and what failed (traces.query.v2), read for the page 请求 only.
 [[services]]
 binding = "TRACES"
 service = "traces"

@@ -63,6 +63,7 @@ attempts = 1
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.login]
 [plugins.status]
+[plugins.tracing]
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds no data yet: once it binds
 # storage, declare [platform.backup], [platform.second_copy] and [platform.restore_drill] (or why not).

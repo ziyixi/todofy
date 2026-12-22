@@ -20,8 +20,9 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
 - **No open redirect.** Build every destination with the URL API from the stored target; percent-encode the request's
   path segment by segment; refuse dot segments, encoded separators and control characters; the result must keep the
   stored target's origin (`src/targets.ts`). No query passthrough.
-- **Never log keys, paths or targets.** Invocation logs and traces are off in `wrangler.toml`; the Worker logs only
-  `{request_id, status, reason}` for a refused owner request and the backup's step, prefixes, counts and
+- **Never log keys, paths or targets.** Invocation logs are off in `wrangler.toml`, and its spans go to our own trace
+  store alone, which drops every URL (`traces/AGENTS.md`); never give them another destination or `persist`. The Worker
+  logs only `{request_id, status, reason}` for a refused owner request and the backup's step, prefixes, counts and
   error names. Tests and fixtures use synthetic links only; never commit
   the owner's real links, an export file or a screenshot of real data.
 - **Small and bounded.** Little CPU per request (the owner API is bounded by `src/limits.ts`: LINKS_MAX, a page of 100 or

@@ -4,6 +4,7 @@
  * hands the work to RecallState, the one SQLite Durable Object that holds everything, with the texts in the private R2
  * bucket recall-store. No cron trigger, no D1, no KV, no queue. The named entrypoint Ops answers the dashboard (ops-v1).
  */
+import '@ziyixi/tracing/worker';
 import type { Env } from './env.ts';
 import { handleRequest } from './http.ts';
 

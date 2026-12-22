@@ -1,6 +1,6 @@
 /**
  * Hash routes of the pages (docs/design.md "Home's pages"; DESIGN 4.10): 总览、事项、应用 (and one page per app)、
- * 发布、用量、备份、流程、请求、定时任务、约定. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
+ * 发布、用量、备份、流程、请求追踪、定时任务、约定. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
@@ -9,6 +9,21 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { ViewId } from '../../worker/src/api-types.ts';
 
+/** What 请求追踪 can be narrowed to, each in the address as its name and its value: `#/requests/time/7d/service/todofy`. */
+const REQUEST_PARTS = {
+  /** The time, as ui-charts' range.ts writes it; the last 24 hours without one. */
+  time: /^(?:all|\d{1,4}[hd]|\d{4}-\d\d-\d\d(?:T\d\d)?_\d{4}-\d\d-\d\d(?:T\d\d)?)$/,
+  service: /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/,
+  /** What the service ran: a step's name, or the handler's. */
+  doing: /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/,
+  state: /^failed$/,
+  /** How long it took (traces.query.v2 DurationBand). */
+  took: /^(?:under_10_ms|under_100_ms|under_1_s|under_10_s|under_1_min|from_1_min)$/,
+} as const;
+type RequestPart = keyof typeof REQUEST_PARTS;
+const PART_NAMES = Object.keys(REQUEST_PARTS) as RequestPart[];
+export type RequestsRoute = { readonly view: 'requests' } & { readonly [Part in RequestPart]?: string | undefined };
+
 export type Route =
   | { readonly view: 'home' }
   | { readonly view: 'items'; readonly item?: string; readonly state?: string; readonly domain?: string }
@@ -16,7 +31,7 @@ export type Route =
   | { readonly view: 'releases' }
   | { readonly view: 'usage'; readonly script?: string }
   | { readonly view: 'backups' }
-  | { readonly view: 'requests' }
+  | RequestsRoute
   | { readonly view: 'schedules' }
   | { readonly view: 'agreements' }
   | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string };
@@ -26,7 +41,7 @@ export type TabId = Route['view'];
 
 /**
  * The view (GetXView) whose shell a tab shows (the attention strip, the data age): 应用's
- * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 请求, 定时任务 and 约定 show the home view's,
+ * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 请求追踪, 定时任务 and 约定 show the home view's,
  * 备份 the ops view's.
  */
 export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
@@ -96,6 +111,18 @@ function itemsRoute(rest: string[]): Route {
   };
 }
 
+/** #/requests/<part>/<value>/…, in any order; a part that cannot be read is left out. */
+function requestsRoute(rest: string[]): Route {
+  const asked: Partial<Record<RequestPart, string>> = {};
+  for (let index = 0; index + 1 < rest.length; index += 2) {
+    const [part, value] = [rest[index] as RequestPart, rest[index + 1] as string];
+    if (Object.hasOwn(REQUEST_PARTS, part) && REQUEST_PARTS[part].test(value)) asked[part] = value;
+  }
+  // A name belongs to a service.
+  if (asked.service === undefined) delete asked.doing;
+  return { view: 'requests', ...asked };
+}
+
 /** A location hash → its route; anything unknown is 总览. */
 export function parseHash(hash: string): Route {
   const legacy = Object.hasOwn(LEGACY_ANCHORS, hash) ? (LEGACY_ANCHORS[hash] as string) : hash;
@@ -116,7 +143,7 @@ export function parseHash(hash: string): Route {
   }
   if (view === 'backups') return { view: 'backups' };
   if (view === 'releases') return { view: 'releases' };
-  if (view === 'requests') return { view: 'requests' };
+  if (view === 'requests') return requestsRoute(rest);
   if (view === 'schedules') return { view: 'schedules' };
   if (view === 'agreements') return { view: 'agreements' };
   if (view === 'items') return itemsRoute(rest);
@@ -144,7 +171,13 @@ export function routeHash(route: Route): string {
     case 'releases':
       return '#/releases';
     case 'requests':
-      return '#/requests';
+      return [
+        '#/requests',
+        ...PART_NAMES.flatMap((part) => {
+          const value = route[part];
+          return value === undefined ? [] : [part, value];
+        }),
+      ].join('/');
     case 'schedules':
       return '#/schedules';
     case 'agreements':

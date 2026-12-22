@@ -6,6 +6,7 @@ worker_sources(
     plugins = [
         "//packages/edge-auth",
         "//packages/ops-kit",
+        "//packages/tracing",
     ],
     protos = [
         "//proto/todofy/mail/v1:ts",

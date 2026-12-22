@@ -209,12 +209,13 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
 }
 
 /**
- * 定时任务 and 约定 read the assistant's records by themselves, 请求 the trace store's, and start at their facts line; the
+ * 定时任务 and 约定 read the assistant's records by themselves, 请求追踪 the trace store's, and start at their facts line; the
  * others are Home's views.
  */
 function Page(props: TabContentProps) {
-  const tab = props.route.view;
-  if (tab === 'requests') return <RequestsView registry={props.registry} now={props.now} />;
+  const { route } = props;
+  const tab = route.view;
+  if (route.view === 'requests') return <RequestsView registry={props.registry} route={route} now={props.now} />;
   if (tab !== 'schedules' && tab !== 'agreements') return <TabContent {...props} />;
   return <div>{tab === 'schedules' ? <SchedulesView /> : <AgreementsView />}</div>;
 }

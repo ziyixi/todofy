@@ -23,6 +23,7 @@ worker_sources(
     plugins = [
         "//packages/edge-auth",
         "//packages/ops-kit",
+        "//packages/tracing",
     ],
     protos = [
         "//proto/storage/objects/v1:ts",

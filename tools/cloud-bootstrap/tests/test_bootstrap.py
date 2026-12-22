@@ -247,8 +247,12 @@ class GitHub(unittest.TestCase):
                 ("first", "first", {"CF_DEPLOY_TOKEN"}),
                 ("narrow", "narrow", set()),
             ):
-                configured = {"CF_API_TOKEN": "first", **({"CF_DEPLOY_TOKEN": given} if given else {})}
-                private = {"services_connector_token": "synthetic"}
+                configured = {
+                    "CF_API_TOKEN": "first",
+                    "FLEET_REPORT_HMAC_KEY": "ab" * 32,
+                    **({"CF_DEPLOY_TOKEN": given} if given else {}),
+                }
+                private = {"services_connector_token": "synthetic", "cloudflare_api_token": "first"}
                 with (
                     self.subTest(mode=mode, given=given),
                     tempfile.TemporaryDirectory() as directory,
@@ -259,6 +263,7 @@ class GitHub(unittest.TestCase):
                     mock.patch.object(bootstrap, "initialize_github", return_value={}),
                     mock.patch.object(bootstrap, "update_private") as saved,
                     mock.patch.object(bootstrap, "write_private"),
+                    mock.patch.object(bootstrap, "register_trace_destination") as traces,
                     mock.patch.object(bootstrap, "store_production", return_value=[]) as store,
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
@@ -266,9 +271,35 @@ class GitHub(unittest.TestCase):
                     self.assertEqual(bootstrap.main([*arguments, "--output", directory + "/vps.json"]), 0)
                     self.assertEqual(store.call_args.args[1]["CF_DEPLOY_TOKEN"], stored_value)
                     self.assertEqual(store.call_args.kwargs, {"keep": frozenset(keep)})
+                    # Only a new account lacks the destination its Workers will name.
+                    self.assertEqual(traces.called, mode == "fresh")
                     # The copy never enters the private file, where a later first token would make it look narrowed.
                     saved_token = saved.call_args.args[1]["github_secrets"].get("CF_DEPLOY_TOKEN")
                     self.assertEqual(saved_token, "narrow" if given == "narrow" else None)
+
+    def test_the_trace_destination_is_registered_or_named_as_missing(self):
+        import trace_destination
+
+        key = "ab" * 32
+        for printed, code, error in (
+            (b"TRACE_DESTINATION_CREATED\n", 0, None),
+            (b"::warning::TRACE_DESTINATION_REFUSED: ...\n", 0, "TRACE_DESTINATION_REFUSED"),
+            (b"TRACE_DESTINATION_FAILED: GET: HTTP 500\n", 1, "TRACE_DESTINATION_FAILED"),
+        ):
+            answer = subprocess.CompletedProcess([], code, stdout=printed, stderr=b"")
+            with (
+                self.subTest(printed),
+                mock.patch.object(trace_destination.subprocess, "run", return_value=answer) as run,
+            ):
+                if error is None:
+                    trace_destination.register("synthetic-token", "0" * 32, "example.test", key)
+                else:
+                    with self.assertRaisesRegex(BootstrapError, error):
+                        trace_destination.register("synthetic-token", "0" * 32, "example.test", key)
+                command, environment = run.call_args.args[0], run.call_args.kwargs["env"]
+                self.assertEqual(command[2:], ["register", "--account", "0" * 32, "--host", "traces.example.test"])
+                self.assertEqual(environment["FLEET_REPORT_HMAC_KEY"], key)
+                self.assertNotIn("synthetic-token", " ".join(command))
 
     def test_worker_maps_require_names_and_preserve_existing_keys(self):
         specs = {"app": {"github_secret": "APP_WORKER_SECRETS", "required": ["KEY"], "optional": []}}

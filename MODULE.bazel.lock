@@ -735,6 +735,31 @@
           "version": "v1.64.0"
         },
         {
+          "importpath": "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
+          "sha256": "8c5c62be0effb74f6b6a0ee6b13fc95c426fbdda05bdedf0ea8ef309cdc22665",
+          "version": "v0.73.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel",
+          "sha256": "c5af9f7aea16e9482cd9a50e297367e059e30d7bd26061a219df3881c64c7eb9",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/metric",
+          "sha256": "034b73ddce62ae2321126cb4ae089a294fd5f05ba5f7f1b2c2565b7fe01eaae1",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/sdk",
+          "sha256": "0a471963f0aa73934302c3690e4bb41c12418a7e87adb114104f661cecf7f1bb",
+          "version": "v1.48.0"
+        },
+        {
+          "importpath": "go.opentelemetry.io/otel/trace",
+          "sha256": "5bad064c7fdac2e0d7d72c4e0d90f56ea83f67a09750dce4f1eebf91fc95f33a",
+          "version": "v1.48.0"
+        },
+        {
           "importpath": "github.com/dlclark/regexp2/v2",
           "sha256": "369b6fa60dfc57254cc1baee2becffe594ec1b4ec4f63f46a3c714fb1e2eb107",
           "version": "v2.15.1"
@@ -905,28 +930,8 @@
           "version": "v0.72.0"
         },
         {
-          "importpath": "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
-          "sha256": "a2406bfc02fee29894dd0187bdfe0cfc47c8320eb02afecc3d1ca32d61afe7c3",
-          "version": "v0.72.0"
-        },
-        {
-          "importpath": "go.opentelemetry.io/otel",
-          "sha256": "c5af9f7aea16e9482cd9a50e297367e059e30d7bd26061a219df3881c64c7eb9",
-          "version": "v1.48.0"
-        },
-        {
           "importpath": "go.opentelemetry.io/otel/log",
           "sha256": "390fa50c532261cb314ad91e990d1abe2486a4fb17586a316314d0b78fc9cad7",
-          "version": "v1.48.0"
-        },
-        {
-          "importpath": "go.opentelemetry.io/otel/metric",
-          "sha256": "034b73ddce62ae2321126cb4ae089a294fd5f05ba5f7f1b2c2565b7fe01eaae1",
-          "version": "v1.48.0"
-        },
-        {
-          "importpath": "go.opentelemetry.io/otel/trace",
-          "sha256": "5bad064c7fdac2e0d7d72c4e0d90f56ea83f67a09750dce4f1eebf91fc95f33a",
           "version": "v1.48.0"
         },
         {

@@ -404,7 +404,7 @@ const ENTRIES: readonly EntryDef[] = [
     description: '钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图',
     domain: 'money',
     group: 'apps',
-    icon: 'gauge',
+    icon: 'wallet',
     accent: 'teal',
     url: 'https://money.ziyixi.science/',
     access: true,
@@ -425,7 +425,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'ops_v1', binding: 'TRACES_OPS', guard: false },
     tile_metric: null,
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    app_only_signals: ['ingest_not_configured', 'ingest_silent', 'archive_late', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 6,
   },
   // END service-catalog entries

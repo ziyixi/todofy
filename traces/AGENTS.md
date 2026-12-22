@@ -16,7 +16,7 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`README.md`](REA
   index only and names the day files (`evidence/`); never put the live tables into it.
 - **Deleting** happens in one place, `clean` in `worker/src/archive.ts`: files older than any backup that names them. No
   R2 lifecycle rule.
-- **The API is `traces.query.v1`**: change `proto/traces/` first and run its lint, API lint and breaking checks.
+- **The API is `traces.query.v2`**: change `proto/traces/` first and run its lint, API lint and breaking checks.
 - **Log lines** carry error names, days and counts, never an ID or a service's name.
 - **Deployed by Deploy only**, through `deploy/deploy-vars.mjs`; no `--remote` commands and no paid product.
 - Run `bazel test //traces:check`. A change of a table raises `SCHEMA_VERSION` and changes

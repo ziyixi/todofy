@@ -9,6 +9,7 @@ worker_sources(
         "//packages/edge-auth",
         "//packages/notify-kit",
         "//packages/ops-kit",
+        "//packages/tracing",
         "//watch/assistant",
     ],
     protos = [
