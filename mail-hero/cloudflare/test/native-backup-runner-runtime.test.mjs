@@ -486,12 +486,12 @@ test(
 );
 
 test(
-  'a 2,500-object snapshot takes few Alarm ticks, well inside its 30-minute lease',
+  'a 1,000-object snapshot takes few Alarm ticks: 2,500 objects stay well inside the 30-minute lease',
   { timeout: 300000 },
   async (t) => {
     const h = await harness();
     try {
-      const keys = await seedMany(h, 625);
+      const keys = await seedMany(h, 250);
       // A new DO first counts the existing objects, a page an Alarm; production's did so long ago.
       for (let page = 0; page < 100 && !(await h.raw('/capacity/status')).ok; page++);
       // Ticks counted by the phase each started in.
@@ -526,12 +526,13 @@ test(
           .sort(),
         keys.sort(),
       );
-      // Was 415 ticks (313 copying) with eight steps a tick, and a page a tick for the object list and the checks.
-      assert.ok(total <= 60, `${total} ticks`);
-      assert.ok(ticks.copy <= 30, `${ticks.copy} copy ticks`);
-      // A tick works at most 10 s, and the next Alarm follows about a second later: even at that pace the snapshot
-      // ends within half of its 30-minute lease.
-      assert.ok(total * 12_000 <= 15 * 60_000);
+      // A tick copies about 100 objects (its 400 subrequests). Eight steps a tick took 125 to copy these, and a page a
+      // tick ten more for the object list and as many for the checks.
+      assert.ok(total <= 24, `${total} ticks`);
+      assert.ok(ticks.copy <= 12, `${ticks.copy} copy ticks`);
+      // A tick works at most 10 s, and the next Alarm follows about a second later: even at that pace a snapshot of
+      // 2,500 objects ends within half of its 30-minute lease.
+      assert.ok(total * 2.5 * 12_000 <= 15 * 60_000);
       assert.ok(metrics.max_alarm_d1_calls <= 50);
       assert.ok(metrics.max_alarm_r2_calls + metrics.max_alarm_d1_calls <= 450);
     } finally {

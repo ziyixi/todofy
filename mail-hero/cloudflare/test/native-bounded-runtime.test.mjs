@@ -1,16 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { buildWorker, startRuntime } from './runtime-harness.mjs';
+import {
+  FORGET,
+  buildWorker,
+  emptyBucket,
+  forget,
+  resetD1,
+  runtimePool,
+  snapshotD1,
+  startRuntime,
+} from './runtime-harness.mjs';
 import { canonicalJSON } from '../src/native/backup.ts';
 import { lifecycleDueSQL, terminalAnchorSQL } from '../src/native/lifecycle.ts';
 
 // Production runs on Workers Free: D1 and DO SQLite each allow 5M rows read
 // per day. These tests measure real workerd rows_read, not a JS model.
 const uuid = `lower(hex(randomblob(4)))||'-'||lower(hex(randomblob(2)))||'-4'||substr(lower(hex(randomblob(2))),2)||'-8'||substr(lower(hex(randomblob(2))),2)||'-'||lower(hex(randomblob(6)))`;
-let bundled;
 async function script() {
-  bundled ??= await buildWorker({
+  return buildWorker({
     sourcefile: 'native-bounded-entry.ts',
     contents: `
     import app from './src/native/index';
@@ -42,7 +50,7 @@ async function script() {
         const cursors = [], stats = { rows_read: 0, queries: 0 }
         const exec = (...args) => { const cursor = state.storage.sql.exec(...args); cursors.push(cursor); return cursor }
         super(override(state, { storage: override(state.storage, { sql: override(state.storage.sql, { exec }) }) }), { ...env, DB: meter(env.DB, stats) })
-        this.cursors = cursors; this.stats = stats; this.sql = state.storage.sql
+        this.cursors = cursors; this.stats = stats; this.sql = state.storage.sql; this.real = state
       }
       take() {
         const value = { do_rows_read: this.cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0), d1_rows_read: this.stats.rows_read, d1_queries: this.stats.queries }
@@ -50,6 +58,8 @@ async function script() {
       }
       async fetch(request) {
         const path = new URL(request.url).pathname
+        const state = this.real
+        ${FORGET}
         if (!path.startsWith('/__probe/')) return super.fetch(request)
         const input = request.method === 'POST' ? await request.json() : {}
         if (path === '/__probe/stats') return Response.json(this.take())
@@ -86,9 +96,8 @@ async function script() {
       return app.fetch(request, env, ctx)
     }};`,
   });
-  return bundled;
 }
-async function runtime(t, bindings = {}) {
+const pool = runtimePool(async () => {
   const { mf, db, close } = await startRuntime({
     prefix: 'mail-hero-bounded-',
     name: 'mail-hero-bounded-test',
@@ -106,14 +115,24 @@ async function runtime(t, bindings = {}) {
       WEBHOOK_ALLOWED_HOSTS: 'consumer.example.org',
       FORCE_SEND_PAUSED: 'true',
       MAINTENANCE_MODE: 'false',
-      ...bindings,
     },
     serviceBindings: { ASSETS: () => new Response('synthetic') },
     outboundService: () => {
       throw new Error('no outbound request is expected');
     },
   });
-  t.after(close);
+  const store = await mf.getR2Bucket('MAIL_STORE'),
+    migrated = await snapshotD1(db);
+  async function reset() {
+    await forget((path) => mf.dispatchFetch('http://localhost/__test/coordinator' + path, { method: 'POST' }));
+    await Promise.all([resetD1(db, migrated), emptyBucket(store)]);
+  }
+  return { mf, db, close, reset };
+});
+async function runtime(t) {
+  const started = await pool.take('bounded');
+  t.after(() => pool.give('bounded', started));
+  const { mf, db } = started;
   const call = async (path, input, headers = {}) => {
     const response = await mf.dispatchFetch('http://localhost' + path, {
       method: input === undefined ? 'GET' : 'POST',
