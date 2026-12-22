@@ -1,7 +1,8 @@
 # The assistant's records
 
-Two sets of records in the `SubscriptionStore` object that the owner's assistant works from, on the main connection: the registry of its scheduled tasks and the owner's agreements. The assistant's own memory is a copy of the
-second, and the scheduler's own "succeeded" is not evidence for the first.
+Two sets of records in the `SubscriptionStore` object that the owner's assistant works from, on the main connection:
+the registry of its scheduled tasks and the owner's agreements. The assistant's own memory is a copy of the second, and
+the scheduler's own "succeeded" is not evidence for the first.
 
 ## Why a registry
 
