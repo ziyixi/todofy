@@ -3,7 +3,7 @@
 # production configuration and its single source of truth: top level = production, never [env.*] or
 # keep_vars. Every static value is committed here (the repository is public: nothing personal, no secret).
 #
-# Released only by GitHub Actions (.github/actions/release-todofy) through deploy/deploy-vars.mjs, which
+# Released only by GitHub Actions (tools/cloud-release/release.py) through deploy/deploy-vars.mjs, which
 # validates and adds the values that are never committed: with --var, MAINTENANCE_MODE and PROCESSING_PAUSED
 # (GitHub environment variables) and BUILD_SHA (the commit); with --secrets-file, the Worker secrets of the
 # TODOFY_CORE_WORKER_SECRETS map when a release has one. A plain `wrangler deploy` of this file DELETES those

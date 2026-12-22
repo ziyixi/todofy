@@ -64,7 +64,7 @@ that answers two proto services gives a list ([`dashboard/worker/src/http.ts`](.
 | [`links/worker/BUILD.bazel`](../links/worker/BUILD.bazel) | `worker_code`: types, lint, the workspace packages of `package.json` |
 | [`links/worker/src/BUILD.bazel`](../links/worker/src/BUILD.bazel) | `worker_sources`: its plugins and protos |
 | [`links/worker/test/BUILD.bazel`](../links/worker/test/BUILD.bazel) | `worker_tests`: unit tests and tests in workerd |
-| [`links/deploy/BUILD.bazel`](../links/deploy/BUILD.bazel) | `worker_deploy`: the release wrapper and its tests |
+| [`links/deploy/BUILD.bazel`](../links/deploy/BUILD.bazel) | `worker_deploy`: the release wrapper, the app's own check after a release (`check.sh`) and its tests |
 | [`links/faults/BUILD.bazel`](../links/faults/BUILD.bazel) | `worker_faults`: the tests below |
 | [`dashboard/web/src/BUILD.bazel`](../dashboard/web/src/BUILD.bazel) | `web_sources` ([`web.bzl`](../tools/service-kit/web.bzl)): the web UI's sources as one library, its tests as one target, which no release reads |
 
@@ -229,9 +229,18 @@ What the second run does not show: the test answers for the other Workers and ca
 and KV in workerd are marked experimental by their authors. workerd lets a Worker it reads from a `wrangler.json` call
 public addresses only, so a service on the VPS would reach a neighbour by its public name.
 
+## Releasing a Worker
+
+No Worker has release steps of its own. Deploy runs one program for all of them
+([release.py](../tools/cloud-release/README.md#what-a-release-runs)): secrets first, every bundle and hostname checked
+before anything changes, D1 migrations, deploy, read production back, Access and the app's own check, and the version
+before put back when one of these fails. It reads the app's `wrangler.toml`, the inputs its deploy wrapper names and,
+for what no other file says, a `[workers.release]` table in `app.toml` (paths Access must guard, hostnames that may
+move). An app with a public page Access does not guard checks it in `deploy/check.sh` or `deploy/check.mjs`.
+
 ## Releasing to the VPS
 
-A Worker's release is made from its `wrangler.toml` and `worker_app`. A program on the VPS says in `app.toml` how it runs
+A program on the VPS says in `app.toml` how it runs
 ([the KV store's](../kv-store/app.toml), [the Codex gateway's](../codex-gateway/app.toml)):
 
 ```toml

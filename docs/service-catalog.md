@@ -569,15 +569,15 @@ release jobs are generated the same way ([`vps_jobs.py`](../tools/service-catalo
 `vps-image-outputs` and `vps-images`, `deploy.yml` regions `vps-outputs` and `vps-deploys`). The reconcile's Worker
 list (its comparison matrix and the `record_app` choices,
 [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
-`reconcile-record-options`) is every unit the shared release recipe publishes. That recipe's call of each unit's own
-action `.github/actions/release-<unit>` is generated too ([`worker-release.yml`](../.github/workflows/worker-release.yml)
-regions `release-steps` and `release-url`): each input the action declares gets the GitHub secret of the same name in
-upper snake case, `cf-api-token` the deploy token, `required` the preflight's answer and an input `<name>-file` the file
-`<name>.json` the recipe writes. A unit with no action of its own gets the standard one
-(`ci_jobs.standard_action`, first line `GENERATED_ACTION`): one Worker at `<app>/wrangler.toml` with `worker/` and
-`deploy/deploy-vars.mjs`, the owner's identity from Home's secrets, the Worker's secrets map, and worker-deploy's
-literal inputs from the app's files (D1, assets, `/` when a whole-host Access application gates it).
-Regenerating rewrites an action that starts with that line; remove the line to keep the action by hand.
+`reconcile-record-options`) is every unit the shared release recipe publishes. The recipe
+([`worker-release.yml`](../.github/workflows/worker-release.yml)) has no step for one ordinary app: it runs
+[`release.py`](../tools/cloud-release/release.py), which reads what differs from the app's files
+([`release_unit.py`](../tools/cloud-release/release_unit.py)). `catalog.py` checks the one part of it that is written
+by hand, a row's optional `[workers.release]`, and generates the secrets: each job passes, and the recipe declares and
+hands on (regions `release-secrets` and `release-secret-env`), exactly the GitHub secrets the units' deploy wrappers
+name on their `// deploy-vars-inputs secrets:` lines, plus each Worker's secrets map. An input `<APP>_ACCESS_OWNER`
+without a GitHub secret of its own takes Home's owner; any other name `config/github-secrets.toml` does not hold stops
+the generator.
 
 Six lists outside the apps' directories name the apps, each with its other members kept by hand: the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every
 directory under an app's own that holds a `package.json`), the repository audits' roots

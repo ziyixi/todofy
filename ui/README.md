@@ -4,7 +4,7 @@
 
 Made by `python3 tools/new_app.py ui`: one Worker (`worker/`) on `ui.<zone>` that answers the owner's page
 behind Access and an `Ops` entrypoint Home reads. Its catalog entry, Home tile and status binding, app switcher row,
-CI release job, release action and registrations all follow [app.toml](app.toml) (`python3
+Deploy release job and registrations all follow [app.toml](app.toml) (`python3
 tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs/service-catalog.md)).
 
 ## What it serves

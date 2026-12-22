@@ -14,13 +14,13 @@ results depend on the runner as well as the source, with `main_always_groups`, t
 so Bazel never answers it from a cache; planning fails otherwise. The tree and the list let main reuse a green branch
 run across a squash merge, whose new SHA keeps the branch's tree ([Tree reuse](#tree-reuse)).
 
-Each public release filegroup includes its real archive and its own publication wrapper and action. A Worker release
+Each public release filegroup includes its real archive and its own publication wrapper. A Worker release
 names the shared Worker release recipe by tag instead of depending on it:
 
 ```starlark
 filegroup(
     name = "release",
-    srcs = [":tasks", "//.github/actions:release-tasks/action.yml", "//tasks/deploy:deploy_vars"],
+    srcs = [":tasks", "//tasks/deploy:deploy_vars"],
     tags = ["artifact://tasks:tasks", "recipe-user:worker", "release:worker:tasks"],
     visibility = ["//visibility:public"],
 )
