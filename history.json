@@ -1,7 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
-{"checked_at": "2026-12-22T05:53:28Z", "merged_at": "2026-12-22T05:45:42Z", "source": "5fb89f5b32894754fd9717ff4dd0837c4ad61ce7", "units": {"codex-gateway": "2026-12-22T06:08:09Z", "kv-store": "2026-12-22T06:07:36Z"}},
+{"checked_at": "2026-12-22T05:53:28Z", "merged_at": "2026-12-22T05:45:42Z", "source": "5fb89f5b32894754fd9717ff4dd0837c4ad61ce7", "units": {"codex-gateway": "2026-12-22T06:08:09Z", "kv-store": "2026-12-22T06:07:36Z", "platform": "2026-12-22T06:12:36Z"}},
 {"checked_at": "2026-12-22T05:30:04Z", "merged_at": "2026-12-22T04:58:51Z", "source": "26273c76899198d4aa6d974a28d35a881c02b32b", "units": {"platform": "2026-12-22T05:55:05Z", "storage": "2026-12-22T05:35:13Z"}},
 {"checked_at": "2026-12-22T05:14:39Z", "merged_at": "2026-12-22T04:53:04Z", "source": "bb9471a60ed279ec20578faf7392b8f134c6d92d", "units": {"fleet": "2026-12-22T05:18:27Z", "links": "2026-12-22T05:19:38Z", "mail-hero": "2026-12-22T05:19:28Z", "mailsort": "2026-12-22T05:22:09Z", "model-router": "2026-12-22T05:21:17Z", "newsletter-console": "2026-12-22T05:23:30Z", "personal-mcp": "2026-12-22T05:26:12Z", "recall": "2026-12-22T05:18:27Z", "tasks": "2026-12-22T05:23:31Z", "todofy": "2026-12-22T05:22:29Z", "ui": "2026-12-22T05:17:40Z", "watch": "2026-12-22T05:24:24Z", "website-relay": "2026-12-22T05:18:26Z"}},
 {"checked_at": "2026-12-22T04:32:41Z", "merged_at": "2026-12-22T03:46:37Z", "source": "0109990b1dcca1a91830d0d3e4c90e57d5e3d71f", "units": {"website": "2026-12-22T04:42:30Z"}},
