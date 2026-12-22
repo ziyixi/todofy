@@ -84,7 +84,8 @@ the KV store is the example. How it runs is [below](#releasing-to-the-vps).
   answers and method checks are the kit's.
 - `go_service_declaration` turns app.toml's dependencies into Go values, so a program asks for `declared.Storage` and not
   for an address, a timeout and a retry loop.
-- `goservice.Mux` answers `/healthz` with the program's own facts, and `goservice.Serve` listens and, when told to stop,
+- `goservice.Mux` answers `/healthz` with the release that is running, which Deploy waits for, and the program's own
+  facts; `goservice.Serve` listens and, when told to stop,
   finishes the requests under way.
 
 Python services keep their own code. They declare how they run and what they call the same way, and the same tests run

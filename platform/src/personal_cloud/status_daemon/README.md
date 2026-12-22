@@ -13,7 +13,7 @@ Status. Unknown workload aliases and invalid queries fail before provider reads.
   time budget stops further dependency calls; individual calls receive the remaining timeout.
 - `adapters.py`: separate business capabilities. Newsletter uses its existing private monitor-only
   JSON interface; the local daemon uses baked image metadata and its actual startup request ID.
-  The Codex gateway's bounded internal `/healthz` read supplies its baked source SHA and startup
+  Every other service's bounded internal `/healthz` read supplies its baked source SHA and startup
   request ID. Process health does not establish Codex login, subscription quota or successful inference.
 - `evidence.py`: combines physical container digest, generation and process provenance. Desired
   specs and annotations cannot supply actual identity. Missing generation remains absent.
@@ -55,10 +55,13 @@ its body stream. Bodies are bounded to 16 KiB and five seconds; the shared JSON 
 }
 ```
 
-The current profile registers the four VPS services. It is generated from public configuration; the fixed application resource names and private service URLs
-remain part of the supported deployment boundary.
+The current profile is [`runtime.json`](../../../k3s/platform/runtime.json). `tools/service-catalog/catalog.py` writes a
+row for each service made from a `[deployment]`; the rows of the platform and the Newsletter are kept by hand.
 
-Adapters are `newsletter`, `personal-cloud`, `codex-gateway` or `deployment`. The generic deployment adapter reports
+Adapters are `newsletter`, `personal-cloud`, `service` or `deployment`. `service` asks
+`http://<deployment>:8080/healthz`, which answers `service` (the deployment's name), `status`, `source_sha` and
+`release_request_id` ([go-service](../../../../packages/go-service/README.md) writes them); the Codex gateway's
+`login_state` `invalid` reads as degraded. The generic deployment adapter reports
 unsupported business capabilities and cannot invent image provenance. Newsletter's URL is the fixed
 private `http://newsletter:8080/internal/monitoring/status`; its only credential is
 `NEWSLETTER_MONITOR_TOKEN`. The local adapter uses `PLATFORM_RELEASE_REQUEST_ID` and the immutable
