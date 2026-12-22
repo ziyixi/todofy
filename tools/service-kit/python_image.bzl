@@ -37,7 +37,6 @@ def python_service_image(
         directories = [],
         env = {},
         executables = [],
-        layers = [],
         plugins = [],
         ports = ["8080"],
         probe_sources = [],
@@ -60,7 +59,6 @@ def python_service_image(
       directories: directories the program may write to, besides its home.
       env: variables besides those every Python image sets.
       executables: prefixes in site-packages whose files are programs.
-      layers: further layers, such as fonts.
       plugins: the plugins the program uses (docs/service-plugins.md); its release does not build while app.toml leaves
         out what one of them needs. The code that calls one lists its `:<name>` in deps.
       ports: what it listens on.
@@ -190,7 +188,7 @@ def python_service_image(
         labels = ":image_labels",
         tags = _MANUAL,
         target_compatible_with = _LINUX,
-        tars = [":image_runtime_layer"] + layers + [":image_dependencies_layer"] +
+        tars = [":image_runtime_layer", ":image_dependencies_layer"] +
                [":image_{}_wheel_layer".format(wheel) for wheel in wheels] +
                ([":image_source_layer"] if unpacked else []) +
                [":image_identity_layer"],

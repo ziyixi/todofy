@@ -1,0 +1,10 @@
+load("//tools/ai:defs.bzl", "ai_feature")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+ai_feature(
+    name = "read-page",
+    unexamined = "the exams cannot send a picture yet; the feature was tried on public scans, and a page it cannot read stays a picture",
+    visibility = ["//books:__subpackages__"],
+)
+
+source_audit_files()

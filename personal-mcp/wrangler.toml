@@ -116,6 +116,12 @@ props = { access = "read-write" }
 # Generated from `[plugins.assistant]` of each app.toml by tools/service-catalog/catalog.py: run it after a change.
 # BEGIN service-catalog assistant-bindings
 [[services]]
+binding = "ASSISTANT_BOOKS"
+service = "books"
+entrypoint = "BooksApi"
+props = { access = "read" }
+
+[[services]]
 binding = "ASSISTANT_WATCH"
 service = "watch"
 entrypoint = "WatchApi"

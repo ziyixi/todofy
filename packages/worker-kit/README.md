@@ -18,6 +18,10 @@ Content-Security-Policy. `ownerApi`'s `ready` runs before every handler and thro
 (maintenance); its `refusal` turns the errors of the app's own modules into its reasons.
 [Mail Hero](../../mail-hero/worker/src/owner.ts) uses all of them.
 
+`@ziyixi/worker-kit/entrypoint` (`src/entrypoint.ts`): `apiEntrypoint({ ...API, object })` is the class such an app exports
+to let another Worker of the account, such as the owner's assistant's ([tools/assistant](../../tools/assistant/README.md)),
+call its API over a binding: "read" in the binding's `props.access` opens every GET, "read-write" every method.
+
 `@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
 declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `ownerApi`
 answers their `DependencyTimeout` as UNAVAILABLE.
@@ -26,11 +30,16 @@ answers their `DependencyTimeout` as UNAVAILABLE.
 and a private bucket keeps a part an object. `putPart` checks a part and puts it into the bucket between two calls to the
 app's object (what the part must be, and that it is here now); `pouredParts` answers the parts one right after the other;
 `deleteUnder` deletes what lies under a prefix a page of objects at a time. The app keeps its paths, its keys' prefix, its
-part size and which file may be written or read. [Piano](../../piano/worker/src/files.ts) uses all of it.
+part size and which file may be written or read. [Books](../../books/worker/src/files.ts) and
+[Piano](../../piano/worker/src/files.ts) use it.
 
 `@ziyixi/worker-kit/request` (`src/request.ts`): what every handler asks of a request alike, with the common refusals: the
 IDs in a resource name (`namedIds`), the fields an `update_mask` names (`namedFields`) and a day of the calendar
 (`dayStart`).
+
+`@ziyixi/worker-kit/public-url` (`src/public-url.ts`): `publicUrl` and `publicRedirect` say which address an app may ask
+for a stranger's page or file, and where its redirects may lead: a public host name over `https:` (or `http:` where the
+caller allows it), never one of the owner's own.
 
 `createFrontDoor(options)` returns the Worker's fetch handler (`src/front-door.ts`, module comment for the full order):
 

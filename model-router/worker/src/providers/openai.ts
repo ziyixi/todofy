@@ -87,6 +87,18 @@ const CALL_FAILURES: CallFailureMessages = {
 // No retention override: Responses uses the documented 30-minute cache write default.
 const REQUESTED_BILLING = { serviceTier: 'default', cacheWriteTtl: '30m' } as const;
 
+/** The input: the text alone, or one message of the text and the pictures. */
+function openaiInput({ input, pictures }: GenerateRequest): unknown {
+  if (pictures.length === 0) return input;
+  const images = pictures.map(({ mimeType, dataBase64 }) => ({
+    type: 'input_image',
+    image_url: `data:${mimeType};base64,${dataBase64}`,
+    // The most a picture may count for is pictures.ts PICTURE_TOKENS_MAX, which holds for this detail only.
+    detail: 'high',
+  }));
+  return [{ role: 'user', content: [{ type: 'input_text', text: input }, ...images] }];
+}
+
 function openaiPayload(
   request: GenerateRequest,
   model: string,
@@ -95,7 +107,7 @@ function openaiPayload(
 ): Record<string, unknown> {
   return {
     model,
-    input: request.input,
+    input: openaiInput(request),
     store: false,
     ...(batch ? {} : { stream: false, service_tier: REQUESTED_BILLING.serviceTier }),
     ...(request.instructions.length

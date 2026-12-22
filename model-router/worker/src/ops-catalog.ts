@@ -43,7 +43,7 @@ export const MODEL_ROUTER_CAPABILITIES = ['op_catalog'] as const;
  * private callers' stateless route is held too: each isolate reads the pause from the object at most once a minute
  * (engine.ts handlePrivateInference), so a pause reaches it within that minute.
  */
-export const BACKGROUND_CALLERS: readonly string[] = ['mailsort', 'todofy', 'newsletter'];
+export const BACKGROUND_CALLERS: readonly string[] = ['mailsort', 'todofy', 'books', 'newsletter'];
 
 /** pause_background_callers' pause while it is in force: its end and when it began (epoch ms). */
 export interface CallerPause {

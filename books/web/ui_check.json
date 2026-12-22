@@ -118,6 +118,8 @@
             "language_code": "en",
             "state": "ready",
             "size_bytes": 900000,
+            "read_page_count": 96,
+            "read_cost_microusd": 91000,
             "converted_bytes": 120000,
             "page_count": 40,
             "letter_count": 52000,

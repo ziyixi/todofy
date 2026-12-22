@@ -70,7 +70,7 @@ message Book {
   enum State {
     // Never sent.
     STATE_UNSPECIFIED = 0;
-    // Its file is still on its way here.
+    // Its file is still on its way here: the page sends it, or the shelf fetches it from `source_uri`.
     STATE_UPLOADING = 1;
     // The file is here and waits for the converter.
     STATE_WAITING = 2;
@@ -90,12 +90,16 @@ message Book {
     FAILURE_NOT_A_PDF = 1;
     // The file opens only with a password.
     FAILURE_LOCKED = 2;
-    // The pages are pictures: they have no text to take out.
+    // The pages are pictures without words.
     FAILURE_PICTURES_ONLY = 3;
     // The file has too many pages, or more than the converter can hold.
     FAILURE_TOO_LARGE = 4;
     // The converter gave up on it three times.
     FAILURE_CONVERTER = 5;
+    // `source_uri` led to no file: nobody answered, or with a refusal.
+    FAILURE_NOT_FETCHED = 6;
+    // The month's money for reading scanned pages is spent. The pages read so far are kept.
+    FAILURE_READING_LIMIT = 7;
   }
 
   // `books/{book}`: 8 to 40 characters of a-z, 0-9 and `-`.
@@ -112,7 +116,8 @@ message Book {
   int32 progress_percent = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Why it failed, in state FAILED.
   Failure failure = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The size of the owner's file in bytes, at most 536870912 (512 MiB).
+  // The size of the owner's file in bytes, at most 536870912 (512 MiB). A book with a `source_uri` is made with 0, and
+  // gets its size when the file is there.
   int32 size_bytes = 8 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.field_behavior) = IMMUTABLE
@@ -145,6 +150,16 @@ message Book {
   google.protobuf.Timestamp delete_time = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When a deleted book is gone for good.
   google.protobuf.Timestamp purge_time = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The web address the shelf fetches the file from, at most 2000 UTF-16 code units: http or https, a public host. Empty
+  // for a file the page sends.
+  string source_uri = 23 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+  // How many of its pages a model read off their pictures, in all its conversions; 0 for a file that holds its text.
+  int32 read_page_count = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What that cost, in millionths of a US dollar.
+  int32 read_cost_microusd = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A place in a book: the first letter of the page that was open.

@@ -50,6 +50,7 @@ EXTRA = {
     "configure-webhook": ["//mail-hero/deploy:configure-webhook"],
     "contract-fixtures": MAIL_CONTRACT,
     "contract-schema-dialect": MAIL_CONTRACT,
+    "native-backup-content-runtime": RESTORE,
     "native-backup-runner-runtime": RESTORE + ["//mail-hero/deploy:vars"],
     "native-runtime": MAIL_CONTRACT,
     "native-second-copy-runtime": RESTORE,

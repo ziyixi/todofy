@@ -40,6 +40,8 @@ HASH = re.compile(r"^[0-9a-f]{64}$")
 MANIFEST_KEY = re.compile(r"^snapshots-v2/(\d{4}-\d{2}-\d{2})/([0-9a-f-]{36})/manifest\.json$")
 DATABASE_PATH = re.compile(r"^database/[a-zA-Z_][a-zA-Z0-9_]*/(?:0|[1-9][0-9]*)\.json$")
 OBJECT_PATH = re.compile(r"^objects/[0-9a-f]{64}\.bin$")
+# The bytes of mail files that several snapshots share, by their SHA-256.
+CONTENT_KEY = re.compile(r"^content/([0-9a-f]{64})\.bin$")
 FIXED_PATHS = {
     "control": "control.json",
     "schema": "database-schema.json",
@@ -107,6 +109,20 @@ def safe_path(path: object) -> str:
         )
     ):
         raise legacy.BackupError("native_invalid_logical_path")
+    return path
+
+
+def snapshot_path(key: object, prefix: str, shared: object, checksum: object) -> str:
+    """The path in the snapshot of a listed key: the rest of a key under the snapshot's prefix; for the bytes of a mail
+    file that snapshots share, whose key names only their checksum, the path the list gives it (`shared`)."""
+    if not isinstance(key, str):
+        raise legacy.BackupError("native_key_outside_snapshot")
+    if key.startswith(prefix):
+        return safe_path(key[len(prefix) :])
+    content = CONTENT_KEY.fullmatch(key)
+    require(content is not None and content[1] == checksum, "native_key_outside_snapshot")
+    path = safe_path(shared)
+    require(OBJECT_PATH.fullmatch(path) is not None, "native_invalid_logical_path")
     return path
 
 
@@ -185,18 +201,14 @@ def download(client: Api, backup_id: str, destination: str | os.PathLike[str]) -
         stage = Path(temporary)
         for item in pages(client, "/artifacts/list-v2-objects", {"backup_id": backup_id}, "objects"):
             key, size, meta = item.get("key"), item.get("size"), item.get("customMetadata", {})
-            require(isinstance(key, str) and key.startswith(prefix), "native_key_outside_snapshot")
-            relative = safe_path(key[len(prefix) :])
-            limit = MANIFEST_BYTES if relative == "manifest.json" else legacy.MAX_OBJECT
             require(
-                key not in seen
-                and valid_int(size, 0, limit)
-                and isinstance(meta, dict)
-                and meta.get("backup_id") == backup_id
-                and valid_hash(meta.get("sha256")),
+                isinstance(meta, dict) and meta.get("backup_id") == backup_id and valid_hash(meta.get("sha256")),
                 "native_invalid_inventory",
             )
-            seen.add(key)
+            relative = snapshot_path(key, prefix, item.get("path"), meta["sha256"])
+            limit = MANIFEST_BYTES if relative == "manifest.json" else legacy.MAX_OBJECT
+            require(relative not in seen and valid_int(size, 0, limit), "native_invalid_inventory")
+            seen.add(relative)
             total += size
             require(
                 len(seen) <= marker["object_count"] and total <= marker["size_bytes"],
@@ -220,7 +232,7 @@ def download(client: Api, backup_id: str, destination: str | os.PathLike[str]) -
             "version": 2,
             "format": DOWNLOAD_FORMAT,
             "marker": marker,
-            "objects": sorted(entries, key=lambda item: item["key"]),
+            "objects": sorted(entries, key=lambda item: item["path"]),
             "latest_deletions": {"bytes": len(journal), "sha256": legacy.digest(journal)},
         }
         legacy.write_private(stage / "receipt.json", legacy.canonical(receipt))
@@ -266,11 +278,11 @@ def validate_bundle(bundle: Path, checksum: str) -> tuple[dict[str, Any], dict[s
     total = 0
     by_path: dict[str, Any] = {}
     for item in entries:
-        key = item.get("key")
-        require(isinstance(key, str) and key.startswith(prefix), "native_key_outside_snapshot")
-        relative = safe_path(key[len(prefix) :])
+        local = item.get("path")
+        require(isinstance(local, str), "native_invalid_inventory")
+        relative = snapshot_path(item.get("key"), prefix, local.removeprefix("snapshot/"), item.get("sha256"))
         logical = "snapshot/" + relative
-        require(item.get("path") == logical and logical not in expected, "native_invalid_inventory")
+        require(local == logical and logical not in expected, "native_invalid_inventory")
         expected.add(logical)
         checked_file(
             bundle / logical,

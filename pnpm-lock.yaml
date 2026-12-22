@@ -336,6 +336,9 @@ importers:
 
   books/web:
     dependencies:
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/owner-client':
         specifier: workspace:*
         version: link:../../packages/owner-client
@@ -400,6 +403,9 @@ importers:
 
   books/worker:
     dependencies:
+      '@ziyixi/ai-kit':
+        specifier: workspace:*
+        version: link:../../packages/ai-kit
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
@@ -409,6 +415,9 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/model-router-client':
+        specifier: workspace:*
+        version: link:../../packages/model-router-client
       '@ziyixi/ops-kit':
         specifier: workspace:*
         version: link:../../packages/ops-kit

@@ -48,21 +48,6 @@ copy_to_directory(
     visibility = ["//visibility:public"],
 )
 
-py_binary(
-    name = "extract_test_font",
-    srcs = ["extract_test_font.py"],
-    legacy_create_init = False,
-)
-
-genrule(
-    name = "noto_cjk_font",
-    srcs = ["@newsletter_fonts//:data.tar.xz"],
-    outs = ["NotoSansCJK-Regular.ttc"],
-    cmd = "$(location :extract_test_font) $(location @newsletter_fonts//:data.tar.xz) $@",
-    tools = [":extract_test_font"],
-    visibility = ["//visibility:public"],
-)
-
 source_audit_files()
 
 exports_files(

@@ -14,16 +14,18 @@ import {
   BookMatchesSchema,
   MarkSchema,
   PassageMatchSchema,
+  PassageSchema,
   ReadingSchema,
   type BookMatches,
   type Mark,
+  type Passage as PassageMessage,
   type Reading,
 } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { arranged, type Item } from './arrangement.ts';
 import { MATCH_AROUND, MATCHES_SHOWN, PART_BYTES, PURGE_MS } from './limits.ts';
-import type { BookRow, JobRow, MarkRow, Passage, PlaceRow, Store } from './store.ts';
+import type { BookRow, JobRow, MarkRow, Passage, PlaceRow, ReadingRow, Store } from './store.ts';
 
 export const bookName = (id: string): string => `books/${id}`;
 
@@ -45,13 +47,17 @@ interface Around {
   readonly place?: PlaceRow | undefined;
   readonly marks: number;
   readonly parts: readonly number[];
+  readonly address?: string | undefined;
   readonly job?: JobRow | undefined;
+  readonly reading?: ReadingRow | undefined;
 }
 
 function progress(row: BookRow, { parts, job }: Around): number {
   if (row.state === State.READY) return 100;
   if (row.state === State.CONVERTING) return job?.progress ?? 0;
-  return row.state === State.UPLOADING ? Math.floor((parts.length * PART_BYTES * 100) / row.size_bytes) : 0;
+  // The size of a file from a web address is not known before the site says it.
+  if (row.state !== State.UPLOADING || row.size_bytes === 0) return 0;
+  return Math.floor((parts.length * PART_BYTES * 100) / row.size_bytes);
 }
 
 function bookMessage(row: BookRow, around: Around): Book {
@@ -75,6 +81,9 @@ function bookMessage(row: BookRow, around: Around): Book {
     coverHeight: row.cover_height,
     ...(around.place === undefined ? {} : { place: placeMessage(around.place) }),
     markCount: around.marks,
+    sourceUri: around.address ?? '',
+    readPageCount: around.reading?.pages ?? 0,
+    readCostMicrousd: around.reading?.cost_microusd ?? 0,
     createTime: timestampFromMs(row.created_at),
     updateTime: timestampFromMs(row.updated_at),
     ...(row.deleted_at === null
@@ -88,6 +97,8 @@ export function oneBook(store: Store, row: BookRow): Book {
   return bookMessage(row, {
     place: store.places(row.id)[0],
     marks: store.marks(row.id).length,
+    address: store.source(row.id)?.uri,
+    reading: store.readings().get(row.id),
     parts: row.state === State.UPLOADING ? store.parts(row.id).map(({ part }) => part) : [],
     job: store.jobs().find(({ book }) => book === row.id),
   });
@@ -115,10 +126,14 @@ export function shelfMessage(store: Store): Shelf {
   const parts = Map.groupBy(store.partsOnTheWay(), ({ book }) => book);
   const jobs = new Map(store.jobs().map((job) => [job.book, job]));
   const marks = store.markCounts();
+  const addresses = store.addresses();
+  const readings = store.readings();
   const message = (row: BookRow): Book =>
     bookMessage(row, {
       place: newest.get(row.id),
       marks: marks.get(row.id) ?? 0,
+      address: addresses.get(row.id),
+      reading: readings.get(row.id),
       parts: parts.get(row.id)?.map(({ part }) => part) ?? [],
       job: jobs.get(row.id),
     });
@@ -156,6 +171,9 @@ export function readingMessage(store: Store, book: string): Reading {
     stretches: store.spans(book).map(([startLetter, endLetter]) => ({ startLetter, endLetter })),
   });
 }
+
+export const passageMessage = (book: string, { block, chapter, page, letter, text }: Passage): PassageMessage =>
+  create(PassageSchema, { name: `${bookName(book)}/passages/${block}`, chapter, page, letter, text });
 
 /** Where the words start in a paragraph the search found: SQLite folds ASCII only, so either spelling may match. */
 function foundAt(text: string, words: string): number {

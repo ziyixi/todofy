@@ -5,6 +5,7 @@ load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_aud
 py_library(
     name = "planner",
     srcs = [
+        "browser_host.py",
         "plan.py",
         "releases.py",
         "repository_cache.py",
@@ -25,10 +26,19 @@ py_test(
     deps = [":planner"],
 )
 
+py_test(
+    name = "browser_host_test",
+    srcs = ["test_browser_host.py"],
+    legacy_create_init = False,
+    main = "test_browser_host.py",
+    deps = [":planner"],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":branch_slots_test",
+        ":browser_host_test",
         ":drill_shards_test",
         ":merge_ready_test",
         ":metrics_test",

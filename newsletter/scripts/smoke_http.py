@@ -34,7 +34,6 @@ def main() -> None:
                 "HOME",
                 "TMPDIR",
                 "LANG",
-                "NEWSLETTER_CHART_FONT",
             )
             if key in os.environ
         }

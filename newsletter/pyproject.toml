@@ -9,7 +9,7 @@ description = "One private service for research intake, editorial work, and revi
 requires-python = ">=3.14"
 dependencies = [
   "fastapi", "uvicorn", "httpx",
-  "protobuf", "jinja2", "pillow", "pyyaml",
+  "protobuf", "jinja2", "pyyaml",
   # The console listener's Access check (ziyixi-access, packages/py-access)
   # and its tests sign RS256: PyJWT with cryptography.
   "PyJWT", "cryptography",

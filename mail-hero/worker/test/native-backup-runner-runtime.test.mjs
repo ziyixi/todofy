@@ -1,16 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { ROOT } from './runtime-harness.mjs';
-import { advance, harness, hash, seed } from './native-backup-runner-harness.mjs';
+import { download, restore, restoredFiles, restoredRows } from './native-backup-restore.mjs';
+import { advance, harness, hash, seed, snapshotOf } from './native-backup-runner-harness.mjs';
 import { canonicalJSON } from '../src/backup.ts';
+import { contentKey } from '../src/native-backup-format.ts';
 import { injectedVars } from '../../deploy/deploy-vars.mjs';
 
-const root = ROOT;
-const python = process.env.MAILHERO_TEST_PYTHON ? resolve(root, '../..', process.env.MAILHERO_TEST_PYTHON) : 'python3';
 /** Ticks until the running snapshot has failed, and answers the state then. */
 async function untilFailed(h) {
   for (let index = 0; index < 20; index++) {
@@ -145,7 +143,7 @@ test(
         (await h.db.prepare('SELECT last_backup_at FROM app_settings').first()).last_backup_at,
         marker.verified_at,
       );
-      const prefix = marker.key.slice(0, marker.key.lastIndexOf('/'));
+      const { keyOf } = await snapshotOf(h, id);
       const manifestBytes = new Uint8Array(await (await backup.get(marker.key)).arrayBuffer());
       assert.equal(hash(manifestBytes), marker.sha256);
       assert.equal(marker.sha256, marker.manifest_sha256);
@@ -156,7 +154,7 @@ test(
       assert.ok(!manifest.files.some((file) => file.object_key === postKey));
       const copies = new Map();
       for (const file of manifest.files) {
-        const bytes = Buffer.from(await (await backup.get(`${prefix}/${file.path}`)).arrayBuffer());
+        const bytes = Buffer.from(await (await backup.get(keyOf(file))).arrayBuffer());
         assert.equal(bytes.length, file.bytes);
         assert.equal(hash(bytes), file.sha256);
         assert.equal(file.chunks, undefined);
@@ -192,103 +190,31 @@ test(
         .bind(new Date(Date.now() + 60_000).toISOString(), source.eventID)
         .run();
       const state = await advance(h, (value) => value.native.phase === 'complete');
-      const bucket = await h.bucket('BACKUP_STORE');
-      const marker = await (await bucket.get(`verified-v2/${state.backup_id}.json`)).json();
-      const prefix = marker.key.slice(0, -'manifest.json'.length),
-        bundle = join(temporary, 'download'),
-        entries = [];
-      await mkdir(bundle, { mode: 0o700 });
-      let cursor;
-      do {
-        const page = await bucket.list({ prefix, cursor, include: ['customMetadata'] });
-        for (const object of page.objects) {
-          const bytes = Buffer.from(await (await bucket.get(object.key)).arrayBuffer());
-          const path = 'snapshot/' + object.key.slice(prefix.length),
-            destination = join(bundle, path);
-          assert.equal(hash(bytes), object.customMetadata.sha256);
-          await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
-          await writeFile(destination, bytes, { mode: 0o600 });
-          entries.push({ key: object.key, path, bytes: bytes.length, sha256: hash(bytes) });
-        }
-        cursor = page.truncated ? page.cursor : undefined;
-      } while (cursor);
-      const journal = Buffer.from(canonicalJSON({ version: 1, fetched_at: new Date().toISOString(), items: [] }));
-      const journalPath = join(bundle, 'latest-deletions.json');
-      await writeFile(journalPath, journal, { mode: 0o600 });
-      const receipt = Buffer.from(
-        canonicalJSON({
-          version: 2,
-          format: 'mailhero.native-download.v2',
-          marker,
-          objects: entries.sort((a, b) => a.key.localeCompare(b.key)),
-          latest_deletions: { bytes: journal.length, sha256: hash(journal) },
-        }),
-      );
-      await writeFile(join(bundle, 'receipt.json'), receipt, { mode: 0o600 });
-      const destination = join(temporary, 'restored');
-      const recovered = JSON.parse(
-        execFileSync(
-          python,
-          [
-            join(root, '../deploy/backup/native_backup.py'),
-            'restore',
-            '--bundle',
-            bundle,
-            '--receipt-sha256',
-            hash(receipt),
-            '--latest-deletions',
-            journalPath,
-            '--destination',
-            destination,
-          ],
-          { encoding: 'utf8' },
-        ),
-      );
+      const bundle = join(temporary, 'download'),
+        destination = join(temporary, 'restored');
+      const downloaded = await download(h, state.backup_id, bundle);
+      const recovered = await restore(bundle, downloaded.receipt_sha256, destination);
       assert.equal(recovered.state, 'isolated_requires_reconciliation');
       assert.equal(recovered.native_format_version, 2);
       assert.equal(recovered.force_send_paused, true);
       assert.equal(recovered.maintenance_mode, true);
       assert.equal(recovered.activation_allowed, false);
       assert.equal(recovered.do_alarm_restored, false);
-      const inventory = JSON.parse(await readFile(join(destination, 'r2-objects.json'), 'utf8')).objects;
-      const raw = inventory.find((item) => item.key === source.rawKey),
-        payload = inventory.find((item) => item.key === source.payloadKey);
-      assert.deepEqual(await readFile(join(destination, raw.path)), source.raw);
-      assert.deepEqual(await readFile(join(destination, payload.path)), source.payload);
+      const files = await restoredFiles(destination),
+        raw = files.get(source.rawKey);
+      assert.deepEqual(raw.body, source.raw);
+      assert.deepEqual(files.get(source.payloadKey).body, source.payload);
       assert.equal(raw.customMetadata.mode, 'archive');
       assert.equal(raw.httpMetadata.contentType, 'message/rfc822');
-      const restoredDB = JSON.parse(
-        execFileSync(
-          python,
-          [
-            '-c',
-            `
-import json, sqlite3, sys
-with sqlite3.connect(sys.argv[1]) as db:
-    print(json.dumps({
-        'send_paused': db.execute('SELECT send_paused FROM app_settings').fetchone()[0],
-        'endpoint_paused': db.execute('SELECT paused FROM webhook_endpoints').fetchone()[0],
-        'delivery': db.execute('SELECT event_id,message_id,payload_sha256,state,last_error,claim_token,lease_until FROM deliveries').fetchone()
-    }))
-`,
-            join(destination, 'database.sqlite'),
-          ],
-          { encoding: 'utf8' },
+      const rows = (sql) => restoredRows(destination, sql);
+      assert.deepEqual(await rows('SELECT send_paused FROM app_settings'), [[1]]);
+      assert.deepEqual(await rows('SELECT paused FROM webhook_endpoints'), [[1]]);
+      assert.deepEqual(
+        await rows(
+          'SELECT event_id,message_id,payload_sha256,state,last_error,claim_token,lease_until FROM deliveries',
         ),
+        [[source.eventID, source.id, hash(source.payload), 'failed', 'restore_reconciliation_required', null, null]],
       );
-      assert.deepEqual(restoredDB, {
-        send_paused: 1,
-        endpoint_paused: 1,
-        delivery: [
-          source.eventID,
-          source.id,
-          hash(source.payload),
-          'failed',
-          'restore_reconciliation_required',
-          null,
-          null,
-        ],
-      });
     } finally {
       await h.close();
       await rm(temporary, { recursive: true, force: true });
@@ -385,12 +311,13 @@ async function seedMany(h, messages) {
           parsedKey = `parsed/${id}/fixture/message.json`;
         const attachmentKey = `parsed/${id}/fixture/attachment-1`,
           payloadKey = `payload/${eventID}.json`;
-        const raw = Buffer.alloc(20_000, 0x61),
-          attachment = Buffer.alloc(2_000, 0x62);
+        // Each file's own bytes: a file with bytes the bucket holds already would cost the snapshot fewer calls.
+        const raw = Buffer.alloc(20_000, `raw ${id}`),
+          attachment = Buffer.alloc(2_000, `attachment ${id}`);
         const parsed = Buffer.from(
           JSON.stringify({
             subject: 'synthetic fixture',
-            text: 'never production mail',
+            text: `never production mail ${id}`,
             html: '',
             headers: [],
             attachments: [
@@ -479,10 +406,7 @@ test(
       const failed = await advance(h, (value) => value.native.error === 'native_backup_stage_retry');
       assert.equal(failed.native.phase, 'copy');
       let backup = await h.bucket('BACKUP_STORE');
-      const copied = async (key) =>
-        (await backup.list({ prefix: `snapshots-v2/` })).objects.some((object) =>
-          object.key.endsWith(`/objects/${hash(Buffer.from(key))}.bin`),
-        );
+      const copied = async (key) => (await backup.head(contentKey(hash(`synthetic-${key}`)))) !== null;
       assert.equal(await copied('group/05'), true);
       assert.equal(await copied('group/03'), false);
       await h.restart();
@@ -642,10 +566,11 @@ test(
           .sort(),
         keys.sort(),
       );
-      // A tick copies about 100 objects (its 400 subrequests). Eight steps a tick took 125 to copy these, and a page a
-      // tick ten more for the object list and as many for the checks.
+      // A tick copies about 80 objects (its 400 subrequests) when all of their bytes are new, as here and as in the first
+      // snapshot. Eight steps a tick took 125 to copy these, and a page a tick ten more for the object list and as many
+      // for the checks.
       assert.ok(total <= 24, `${total} ticks`);
-      assert.ok(ticks.copy <= 12, `${ticks.copy} copy ticks`);
+      assert.ok(ticks.copy <= 14, `${ticks.copy} copy ticks`);
       // A tick works at most 10 s, and the next Alarm follows about a second later: even at that pace a snapshot of
       // 2,500 objects ends within half of its 30-minute lease.
       assert.ok(total * 2.5 * 12_000 <= 15 * 60_000);
@@ -703,8 +628,7 @@ test('25 MiB source is hashed completely and copied as one streamed ordinary obj
     assert.equal(source.bytes, seeded.raw.length);
     assert.equal(source.sha256, hash(seeded.raw));
     assert.equal(source.chunks, undefined);
-    const prefix = marker.key.slice(0, marker.key.lastIndexOf('/'));
-    const copied = Buffer.from(await (await bucket.get(`${prefix}/${source.path}`)).arrayBuffer());
+    const copied = Buffer.from(await (await bucket.get(contentKey(source.sha256))).arrayBuffer());
     assert.deepEqual(copied, seeded.raw);
   } finally {
     await h.close();

@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "书架",
+  "short_name": "书架",
+  "description": "把 PDF 变成好读的书：翻页、批注、每台设备同一个位置。",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
+  "background_color": "#fcfbf8",
+  "theme_color": "#f3f1ec",
+  "categories": ["books", "productivity"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

@@ -456,7 +456,10 @@ def edition(**changes: object) -> types.Payload:
         "delivery_state": "not_requested",
         "packet_ids": ["sample-packet"],
         "is_fixture": False,
-        "draft": copy.deepcopy(rendering.SAMPLE_DRAFT),
+        "draft": {
+            **copy.deepcopy(rendering.SAMPLE_DRAFT),
+            "chart": copy.deepcopy(rendering.SAMPLE_CHART),
+        },
         "rendered": {
             "html": "<p>PRIVATE RENDERED BODY SHOULD NEVER BE COPIED</p>",
             "text": "PRIVATE RENDERED BODY SHOULD NEVER BE COPIED",

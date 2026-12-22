@@ -45,7 +45,7 @@ describe('adding a file', () => {
     expect(parts.map(({ what }) => what.at(-1))).toEqual(['0', '2']);
     expect(parts[0]?.headers.get('x-part-sha256')).toMatch(/^[0-9a-f]{64}$/);
     expect(parts[0]?.headers.get('x-csrf-token')).toBe('1');
-    expect(shares).toEqual([33, 67, 67, 100]);
+    expect(shares).toEqual([33, 67, 100]);
     expect(asked.at(-1)?.what).toContain(':finishUpload');
   });
 

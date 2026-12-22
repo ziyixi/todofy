@@ -193,3 +193,36 @@ def test_plain_text_says_what_the_figure_shows():
         chart("line", ("一月", "1"), ("二月", "2"), ("三月", "3"))
     )
     assert figures.text_lines(columns)[-1] == "  每天开出的班次。（单位：班）"
+
+
+@pytest.mark.parametrize(
+    "metric,unit,expected",
+    [
+        ("Cohen's d", "Cohen's d", "指标：Cohen's d · 范围：离线时点"),
+        (
+            "标准化差异（Cohen's d）",
+            "Cohen's d",
+            "指标：标准化差异（Cohen's d） · 范围：离线时点",
+        ),
+        (
+            "Difference (Cohen's d)",
+            "Cohen's d",
+            "指标：Difference (Cohen's d) · 范围：离线时点",
+        ),
+        (
+            "Cohen's d sensitivity",
+            "Cohen's d",
+            "指标：Cohen's d sensitivity（Cohen's d） · 范围：离线时点",
+        ),
+        ("响应占比", "%", "指标：响应占比（%） · 范围：离线时点"),
+    ],
+)
+def test_metadata_deduplicates_only_identical_or_parenthesized_unit(
+    metric, unit, expected
+):
+    assert (
+        figures.chart_metadata(
+            {"metric": metric, "unit": unit, "period": "离线时点"}
+        )
+        == expected
+    )

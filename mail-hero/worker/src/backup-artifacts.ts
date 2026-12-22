@@ -4,7 +4,8 @@ import { backupStatus } from './backup.ts';
 import { HttpError } from './security.ts';
 import { isNativeBackupKey, retainedBackupKeys } from './backup-retention.ts';
 export { retainedBackupKeys } from './backup-retention.ts';
-import { validNativeMarker } from './native-backup-artifacts.ts';
+import { snapshotFiles, validNativeMarker } from './native-backup-artifacts.ts';
+import { contentKey, isContentKey, type NativeBackupMarker } from './native-backup-format.ts';
 import { assertBackupArtifactCapacity } from './backup-artifact-capacity.ts';
 import { archivePage, hasArchive } from './deletion-journal.ts';
 import { startAt } from './r2.ts';
@@ -221,7 +222,7 @@ async function abort({ request, env, store }: Call): Promise<Response> {
 }
 async function object({ request, url, store }: Call): Promise<Response> {
   const requested = url.searchParams.get('key'),
-    key = isNativeBackupKey(requested) ? requested : validKey(requested);
+    key = isNativeBackupKey(requested) || isContentKey(requested) ? requested : validKey(requested);
   const found = request.method === 'HEAD' ? await store.head(key) : await store.get(key);
   if (!found) return fail(404, 'backup_artifact_missing');
   return new Response('body' in found ? (found as R2ObjectBody).body : null, {
@@ -279,6 +280,25 @@ async function listNative({ url, store }: Call): Promise<Response> {
     .filter(validNativeMarker);
   return respond({ version: 2, items, cursor: page.truncated ? page.cursor : null, complete: !page.truncated });
 }
+/** A cursor of the list-v2-objects route that goes on in the snapshot's manifest, after the last page of its own files. */
+const SHARED_CURSOR = 'shared:';
+const SHARED_PAGE = 1000;
+/** The mail files whose bytes the snapshot shares with others (`content/`): each with the path its manifest gives it,
+ * since files with the same bytes have the same key. */
+async function sharedPage(store: R2Bucket, marker: NativeBackupMarker, offset: number): Promise<Response> {
+  if (!Number.isSafeInteger(offset) || offset < 0) return fail(400, 'invalid_backup_request');
+  const files = await snapshotFiles(store, marker).catch(() => fail(409, 'native_backup_inventory_invalid'));
+  const shared = files.filter((file) => file.shared === true);
+  const objects = shared.slice(offset, offset + SHARED_PAGE).map(({ path, bytes, sha256 }) => ({
+    key: contentKey(sha256),
+    path,
+    size: bytes,
+    customMetadata: { backup_id: marker.backup_id, sha256 },
+  }));
+  const next = offset + SHARED_PAGE < shared.length ? SHARED_CURSOR + String(offset + SHARED_PAGE) : null;
+  return respond({ version: 2, objects, cursor: next, complete: next === null });
+}
+/** A verified snapshot's files: its own under its prefix, then the mail files its manifest shares with others. */
 async function listNativeObjects({ url, store }: Call): Promise<Response> {
   const id = url.searchParams.get('backup_id') ?? '';
   if (!UUID.test(id)) fail(400, 'invalid_native_backup_identity');
@@ -286,11 +306,14 @@ async function listNativeObjects({ url, store }: Call): Promise<Response> {
   if (!receipt || receipt.size > 4096) return fail(404, 'verified_native_backup_missing');
   const marker: unknown = await receipt.json();
   if (!validNativeMarker(marker) || marker.backup_id !== id) return fail(409, 'native_backup_marker_invalid');
+  const cursor = url.searchParams.get('cursor');
+  if (cursor?.startsWith(SHARED_CURSOR))
+    return sharedPage(store, marker, Number(cursor.slice(SHARED_CURSOR.length) || NaN));
   const prefix = marker.key.slice(0, -'manifest.json'.length);
   const page = await store.list({
     prefix,
     limit: 100,
-    ...startAt(url.searchParams.get('cursor')),
+    ...startAt(cursor),
     include: ['customMetadata'],
   });
   const objects = [];
@@ -305,7 +328,7 @@ async function listNativeObjects({ url, store }: Call): Promise<Response> {
       return fail(409, 'native_backup_inventory_invalid');
     objects.push({ key: o.key, size: o.size, customMetadata: { backup_id: id, sha256 } });
   }
-  return respond({ version: 2, objects, cursor: page.truncated ? page.cursor : null, complete: !page.truncated });
+  return respond({ version: 2, objects, cursor: page.truncated ? page.cursor : `${SHARED_CURSOR}0`, complete: false });
 }
 /** A cursor of the deletions route that goes on in the archive, after the journal's last page. */
 const ARCHIVE_CURSOR = 'archive:';

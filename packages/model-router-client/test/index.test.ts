@@ -149,6 +149,7 @@ describe('flat model transport', () => {
   });
   it('exports the shared caller model allowlist under generic caller names', () => {
     expect(Object.keys(CALLER_MODELS).sort()).toEqual([
+      'books',
       'mailsort',
       'newsletter',
       'private-app',
