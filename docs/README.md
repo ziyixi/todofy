@@ -54,6 +54,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Recall | [Design](../recall/docs/design.md), [AGENTS](../recall/AGENTS.md) | [Mobile](../recall/docs/mobile.md), [verification](../recall/docs/verification.md) |
 | Books | [Design](../books/docs/design.md), [AGENTS](../books/AGENTS.md) | [README](../books/README.md), [backup](../books/docs/backup.md) |
 | 程序入口 | [Design](../api/docs/design.md), [AGENTS](../api/AGENTS.md) | [README](../api/README.md), [backup](../api/docs/backup.md) |
+| Memory | [Design](../memory/docs/design.md), [how an assistant finds it](../memory/docs/experiment.md), [AGENTS](../memory/AGENTS.md) | [README](../memory/README.md), [backup](../memory/docs/backup.md) |
 | Piano | [Design](../piano/docs/design.md), [AGENTS](../piano/AGENTS.md) | [README](../piano/README.md), [backup](../piano/docs/backup.md) |
 | Money | [Design](../money/docs/design.md), [AGENTS](../money/AGENTS.md) | [README](../money/README.md) |
 | Model Router | [Design](../model-router/docs/design.md), [AGENTS](../model-router/AGENTS.md) | [Deployment](../model-router/docs/deployment.md), [backup](../model-router/docs/backup.md), [verification](../model-router/docs/verification.md) |

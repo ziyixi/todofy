@@ -43,6 +43,18 @@ How many of the 18 looked, small model / middle model:
 - All six messages with something to save went right with the notice. The correction sometimes became a second memory: hence
   the likeness check, which answers with the existing one and saves nothing.
 
+## What it costs an assistant
+
+Counted with `o200k_base` on the text that is served, on the day of the first release:
+
+| | Tokens | Read |
+| --- | --- | --- |
+| The two tools: descriptions 150, input schemas 378 | 528 | In every conversation, or once found where a client loads tools on demand |
+| The notice in the server's instructions | 73 | In every conversation |
+| `memory/assistant/guide.md`, a part of the skill | 284 | When the skill is opened |
+
+The skill's section on scheduled tasks lost 219 tokens in the same change, so the skill as a whole grew by 65.
+
 ## The search exam
 
 The 153 queries that the assistants wrote in these runs, with the memories each was after, are kept in

@@ -38,7 +38,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | links | [AGENTS](links/AGENTS.md) | 短链接与启动器 |
 | mail-hero | [AGENTS](mail-hero/AGENTS.md) | 固定地址收件、归档与 webhook 投递 |
 | mailsort | [AGENTS](mailsort/AGENTS.md) | Gmail 按阅读时效分级与归档 |
-| memory | [README](memory/README.md) | 个人助理的长期记忆：事实、偏好、决定与约定，可查可改 |
+| memory | [AGENTS](memory/AGENTS.md) | 个人助理的长期记忆：事实、偏好、决定与约定，可查可改 |
 | model-router | [AGENTS](model-router/AGENTS.md) | 模型调用、请求记录与月度预算 |
 | money | [AGENTS](money/AGENTS.md) | 钱的流向：收账、对账与流向图 |
 | newsletter | [AGENTS](newsletter/AGENTS.md) | 每日简报引擎，VPS 容器 |

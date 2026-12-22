@@ -19,8 +19,8 @@ by Home. None of them is registered, started or made up from here, nor the other
 
 1. `schedule_start(task)` is a run's first call. The answer has `go` (false when this run is done, under way or too
    late, or the task is [another assistant's](assistant-switch.md): the run stops and says nothing), `work` (the owner's
-   text of what the task does, null while the prompt itself says it), `owed`, `sync_due`, the `agreements` in force and
-   `instructions`, which say what to do with all of it. The instructions are served, so changing them needs a deploy
+   text of what the task does, null while the prompt itself says it), `owed`, `sync_due`, the `agreements` in force, the
+   [memory](#the-memory) and `instructions`, which say what to do with all of it. The instructions are served, so changing them needs a deploy
    and no new prompt.
 2. The run fires each `owed` run once by its `trigger_id` and goes on with its own work.
 3. `schedule_finish(task, outcome, code?)` is the last call, also when there was nothing to say.
@@ -86,6 +86,14 @@ and meant for it:
 Once a week the assistant compares them with its own memory and records what it found (`agreements_review`). No
 password, key, account number or balance is recorded. Every text is data for its readers and never widens what a run
 may do.
+
+## The memory
+
+What the assistant should know about the owner in general is not kept here but in [an app of its own](../../memory/README.md).
+An answer that starts work (`schedule_start`, `schedule_next`, the morning's full `day_brief`, the full `ops_brief`)
+carries its list as `memory`: `{list, hint, tidy?}`, read over the binding `ASSISTANT_MEMORY` (`worker/src/run-memory.ts`).
+A run that nobody watches is the one most likely to forget to look, so it does not have to. `memory` is null when the
+app does not answer within five seconds: the run goes on without it. The operations round and its connection get none.
 
 ## Who reads them
 
