@@ -67,6 +67,8 @@ class MemoryDropbox {
   private revision = 0;
   failures = 0;
   failMoveAfter = Infinity;
+  /** The next moves that happen without their answer coming back. */
+  lostMoves = 0;
   /** Runs before a move takes its source, as another write landing just before it. */
   beforeMove: ((from: string) => void) | null = null;
 
@@ -116,7 +118,12 @@ class MemoryDropbox {
         return Promise.reject(new RpcError(Code.ABORTED, 'REVISION_CONFLICT', 'Synthetic conflict.'));
       const to = (args.to_path as string) + (taken ? ' (1)' : '');
       this.files.delete(args.from_path as string);
-      return Promise.resolve({ metadata: this.metadata(to, this.put(to, file.text)) });
+      const moved = this.put(to, file.text);
+      if (this.lostMoves > 0) {
+        this.lostMoves--;
+        return Promise.reject(new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Synthetic lost answer.'));
+      }
+      return Promise.resolve({ metadata: this.metadata(to, moved) });
     }
     if (method === 'files/delete_v2') {
       const file = this.files.get(args.path as string);
@@ -647,6 +654,37 @@ describe('a cleanup run', () => {
     expect(state.dropbox.calls).not.toContain('files/delete_v2');
   });
 
+  it('takes back an object whose move answer was lost before the run failed', async () => {
+    for (const [code, fail] of [
+      // A root moves on before the step repeats.
+      [
+        'root_changed',
+        (state: ReturnType<typeof world>) => {
+          state.dropbox.put(path('sample', 'control/head.json'), '{"packs":["kept","old-0"]}');
+        },
+      ],
+      // Every repeat meets an outage, until the run gives up.
+      [
+        'unavailable',
+        (state: ReturnType<typeof world>) => {
+          state.dropbox.failures = MAX_ERRORS - 1;
+        },
+      ],
+    ] as const) {
+      const state = world(2);
+      state.cleanup.start('sample', ID, 'retention', NOW);
+      await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW);
+      await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW + STEP_MS);
+      state.dropbox.lostMoves = 1;
+      await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW + 2 * STEP_MS);
+      expect(state.dropbox.files.has(path('sample', 'packs/old-0.bin')), code).toBe(false);
+      fail(state);
+      await run(state, NOW + 2 * STEP_MS + RETRY_MS, NOW + 60 * 60_000);
+      expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'failed', code, moved: 1, restored: 1 });
+      for (const entry of state.entries) expect(state.dropbox.files.has(path('sample', entry.key)), code).toBe(true);
+    }
+  });
+
   it('takes an entry already in the trash after a lost answer as moved, retries an outage and undoes after too many', async () => {
     const state = world(2);
     state.cleanup.start('sample', ID, 'op-2026-11-28-00000005', NOW);
@@ -721,6 +759,21 @@ describe('restore_trash', () => {
     expect(trashRestoreProgress(restored, 'op-2026-11-29-00000009')).toMatchObject({ state: 'succeeded' });
     for (const entry of state.entries)
       expect(hash(state.dropbox.files.get(path('sample', entry.key))?.text ?? '')).toBe(entry.content_hash);
+  });
+
+  it('knows an object whose move back happened without its answer, from one that stays in the trash', async () => {
+    const state = world(3);
+    state.cleanup.start('sample', ID, 'retention', NOW);
+    await run(state, NOW);
+    const batch = state.cleanup.batch('sample', ID);
+    if (batch === null) throw new Error('no batch');
+    // The first answer is lost. The app wrote the same bytes at the second key: its object cannot leave the trash.
+    state.dropbox.lostMoves = 1;
+    state.dropbox.put(path('sample', 'packs/old-1.bin'), 'pack-1');
+    state.cleanup.startRestore(batch, 'op-2026-11-29-00000017', NOW + 60_000);
+    await run(state, NOW + 60_000);
+    expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'held', restored: 2, conflicts: 1 });
+    expect(state.cleanup.entries(batch).map((entry) => entry.state)).toEqual(['restored', 'held', 'restored']);
   });
 
   it('says so when an object is gone from the trash, and moves back more than one step takes', async () => {
