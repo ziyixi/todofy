@@ -75,10 +75,11 @@ manifest names it (as Watch's own retention does in R2). Every copy but the priv
 (below); BackupObjects itself has no delete;
 `latest.json`, `state.json` and Mail Hero's `verified-v2/` markers are not copied (BackupObjects is create-only, and
 the newest manifest is the newest key under its prefix; a marker's facts are its manifest's hash, size and file
-count). To restore Mail Hero from the copy, put a snapshot's directory and the object files its manifest names (from
-`objects/` into its own `objects/`) back together: that is the whole snapshot, as the restore tool downloads it. A
-receipt rebuilt from the copied manifest checks the files only against that manifest, so a restore from the copy alone
-has no independent checksum, unless a download of the same backup was kept with its receipt before.
+count). A new account's Mail Hero restores the newest snapshot from its namespace by itself
+([its manual](../mail-hero/docs/native-backup.md#自动恢复)). To look at one offline, put its directory and the object files
+its manifest names (from `objects/` into its own `objects/`) back together: that is the whole snapshot, as the restore
+tool downloads it. A receipt rebuilt from the copied manifest checks the files only against that manifest, unless a
+download of the same backup was kept with its receipt before.
 
 ## What one copied object costs
 
@@ -147,8 +148,12 @@ The apps are released before Storage has a Dropbox connection (its own restore c
 [step by step](../storage/docs/backup.md#step-by-step)), so the check waits for it: one `list` an hour (24 Durable
 Objects requests a day and app) until it is answered, no copy before that, and `second_copy_failed` on Home names what
 it waits for (`storage_not_connected`, `storage_restoring`, `list_failed`). Within an hour of the connection the copies
-are back. Mail Hero (its snapshots keep their object files under `objects/`) has no pull-back yet; download its
-copy by hand.
+are back.
+
+Mail Hero, whose snapshots keep their object files under `objects/`, pulls nothing back: before a new coordinator takes
+its first mail it lists its namespace and restores the newest snapshot straight into its empty database and mail
+bucket, in steps ([its manual](../mail-hero/docs/native-backup.md#自动恢复)). It asks a Storage without a connection every
+five minutes.
 
 ## Objects per daily backup, by app
 
@@ -286,9 +291,10 @@ the entire cutoff day and the last snapshot verified by Storage (`mail-hero/work
   and those of the retired days once more.
   Object scans take `⌈N_ns / 100⌉` list calls, ten pages per step, and at most one pinned manifest readback per
   step. A cleanup adds one `create` and one `retire`.
-- Another lineage's snapshots are held for 60 days. After a move to a new account (or a coordinator that lost its
-  state) the namespace still holds the old account's snapshots, perhaps the only copy left of that mail, and the new
-  account's first seven would retire them within a week. So a plan reads the intake sequence (`cut_seq`, which only
+- Another lineage's snapshots are held for 60 days. A restore goes on with the old account's intake sequence; an
+  account that opened without one (or a coordinator that lost its state) counts from the start, while the namespace
+  still holds the old snapshots, perhaps the only copy left of that mail, and its first seven would retire them within
+  a week. So a plan reads the intake sequence (`cut_seq`, which only
   grows) of the copied manifest (from `BACKUP_STORE`) and of the newest manifest it would retire (through BackupObjects
   `get`); when the retired one's is higher, or either cannot be read, it retires nothing that day, and Mail Hero
   reports `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, `hold_days_left`) until 60 days after
@@ -302,7 +308,8 @@ the entire cutoff day and the last snapshot verified by Storage (`mail-hero/work
 Storage's monthly drill takes the newest complete snapshot in `mail-hero-copies` and checks every file its manifest
 names, the object files at their shared path, against its size and SHA-256
 ([restore drills](../storage/docs/restore-drill.md#native-snapshots)). The drill verifies the copy at file level.
-Storage keeps the successful prefix across failed drills. Mail Hero's restore code has separate tests.
+Storage keeps the successful prefix across failed drills. The
+[rebuild drill](../tools/rebuild-drill/README.md) runs Mail Hero's own restore.
 
 The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/go/sync/retention.go`) plans its own too: immediately
 after committing a daily base manifest, in the same [job](jobs.md)

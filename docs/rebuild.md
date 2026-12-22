@@ -309,7 +309,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 
 | 应用 | 恢复来源和边界 |
 | --- | --- |
-| Mail Hero | [每日 R2 副本](../mail-hero/docs/native-backup.md)；保留事件、对象和投递身份 |
+| Mail Hero | [每日快照](../mail-hero/docs/native-backup.md)；新账户连好 Dropbox 后自己从第二副本[恢复](../mail-hero/docs/native-backup.md#自动恢复)，保留邮件、事件和投递身份，已投递的不再发；`CREDENTIAL_KEY` 用原来那把，最后一份快照之后的邮件只在来源邮箱 |
 | Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最新 7 份和最近 6 个 ISO 周各最新 1 份，另有最新 1 份手动备份；核对任务 ID、完成次数和邮件引用。重新导入旧 Todoist 不是当前恢复路径 |
 | Mailsort | [每日完整 DO 备份](../mailsort/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；只恢复空对象，在途写入转为历史，不重放 Gmail 副作用 |
 | Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复 Work、订阅和游标，业务来源从当前状态继续，不重放缺失历史 |
@@ -335,11 +335,10 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 3. owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
 
 旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
-`backups/<job start>/` 下载进新桶再恢复。Mail Hero 保留最新 7 份完整快照、第 7 份所在日的全部快照和最近一次演练通过的快照。
-对象文件在命名空间根目录的 `objects/` 下只存一次。把 `snapshots-v2/<日期>/<ID>/`
-和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是完整快照，再按
-[Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。新账户的快照收件序号从头开始，滚动保留认出
-旧账户的快照后暂缓退役 60 天，Home 报 `second_copy_retention_held` 并显示剩余天数：在此之前下载恢复。
+`backups/<job start>/` 下载进新桶再恢复。
+Mail Hero 不拉回快照，也没有要启动的恢复：它在收第一封信之前查自己的命名空间，把最新一份快照直接恢复进空的库和桶。Storage
+连好 Dropbox 之前它不收信（发件服务器会再试），每 5 分钟再问一次；恢复完自己开始收信。不要先跑
+`mail-hero/deploy/configure-webhook.mjs`：投递目标和设置随快照回来。
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
 拉回并恢复的整条路径有 Mailsort 的 workerd 测试（真实服务绑定，拉回后恢复进新对象、行数一致），跨账户的生产演练仍未进行。Storage 每月把每个第二副本

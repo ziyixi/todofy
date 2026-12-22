@@ -42,8 +42,8 @@ export const NEWEST_KEY = 'second_copy_newest';
 export const OBJECTS_ROOT = 'objects/';
 /** The second copy is stale once the snapshot it holds completed this long ago: backup_stale's own bound (alerts.ts). */
 export const SECOND_COPY_STALE_MS = 36 * 3_600_000;
-const FORMAT = 'mailhero.native-backup.v2';
-const MANIFEST_KEY = /^snapshots-v2\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\/manifest\.json$/;
+export const FORMAT = 'mailhero.native-backup.v2';
+export const MANIFEST_KEY = /^snapshots-v2\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\/manifest\.json$/;
 const OBJECT_PATH = /^objects\/[0-9a-f]{64}\.bin$/;
 const HASH = /^[0-9a-f]{64}$/;
 
@@ -181,7 +181,7 @@ export const OBJECT_PAGES_PER_STEP = 10;
 export const LINEAGE_HOLD_MS = 60 * 86_400_000;
 /** The largest manifest the lineage check reads back from the namespace. */
 export const MAX_LINEAGE_MANIFEST_BYTES = 64 * 1024 * 1024;
-const SNAPSHOTS_ROOT = 'snapshots-v2/';
+export const SNAPSHOTS_ROOT = 'snapshots-v2/';
 const CLEANUP_PREFIX = '.storage-cleanup/';
 const NAMESPACE = 'mail-hero-copies';
 const SNAPSHOT_PREFIX = /^snapshots-v2\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\//;
@@ -256,7 +256,7 @@ function listed(value: unknown): Listed | null {
 }
 
 /** One listing page: its objects and the continuation, or null when the answer is not one. */
-async function page(
+export async function listPage(
   copies: BackupObjects,
   prefix: string,
   cursor: string,
@@ -487,7 +487,7 @@ async function listSnapshots({ copies, copied, state, record }: Step): Promise<L
   const found = new Map((begun?.found ?? []).map((file) => [snapshotOf(file.key), file]));
   let cursor = begun?.cursor ?? '';
   for (let pages = 0; pages < SNAPSHOT_PAGES; pages += 1) {
-    const answer = await page(copies, SNAPSHOTS_ROOT, cursor);
+    const answer = await listPage(copies, SNAPSHOTS_ROOT, cursor);
     if (answer === null) return 'list_invalid';
     for (const file of answer.objects) {
       const snapshot = snapshotOf(file.key);
@@ -552,7 +552,7 @@ async function collectSnapshots({ copies, record }: Step, job: RetentionJob, day
   for (let pages = 0; pages < SNAPSHOT_PAGES; pages += 1) {
     const [day] = days;
     if (day === undefined) break;
-    const answer = await page(copies, day, job.cursor);
+    const answer = await listPage(copies, day, job.cursor);
     if (answer === null) {
       record.end('list_invalid', null, RETENTION_RETRY_MS);
       return;
@@ -597,7 +597,7 @@ async function collectObjects(step: Step, job: RetentionJob): Promise<boolean> {
     job.unchecked = true;
   }
   for (let pages = 0; names !== null && job.objects && pages < OBJECT_PAGES_PER_STEP; pages += 1) {
-    const answer = await page(copies, OBJECTS_ROOT, job.cursor);
+    const answer = await listPage(copies, OBJECTS_ROOT, job.cursor);
     if (answer === null) {
       record.end('list_invalid', null, RETENTION_RETRY_MS);
       return true;

@@ -78,8 +78,10 @@ UI 在固定 Custom Domain，Worker 另行校验 Access JWT。owner/alias 是同
 
 每日快照复用 DO Alarm，最长30分钟租约暂停解析/交付/清理/API写入，新邮件进入下一份。新副本是普通 v2 文件，不增加加密或恢复密钥；全量读回/引用校验及 durable commit 通过后才登记成功与轮转。具体[格式与接口](native-backup.md)、[下载/恢复](../deploy/backup/README.md)分别维护。
 
-## 9. 隔离恢复
+## 9. 恢复
 
-使用新空 D1/R2，不绑定真实入站，强制维护和停发。核对同一版本的 schema、对象字节/hash/metadata、最新删除清单和独立恢复凭据，再重建 DO 调度与容量状态。保留 event_id 和冻结 bytes，对不确定交付与消费者账本对账后才安排切换。
+账户没了时不用在这里做什么：新账户的 Mail Hero 在收第一封信之前自己从 Dropbox 的第二副本恢复（[自动恢复](native-backup.md#自动恢复)）。
+要准备的是原来的 `CREDENTIAL_KEY`、连好 Dropbox 的存储应用，以及最后才设置的源邮箱转发。只在本机查看一份快照用
+[下载/恢复工具](../deploy/backup/README.md)，结果保持停发。
 
 stateful binding 切换需独立审核；生产发布只提升同一编译归档，不临时从源码重打包。D1 Time Travel 仅覆盖 D1，同账户桶也不等于账户外恢复。实际恢复、路由切换和 RPO/RTO 单独取证，历史范围见[验收记录](verification-native.md)。

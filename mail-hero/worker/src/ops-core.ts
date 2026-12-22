@@ -44,6 +44,7 @@ import { isCode, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
 import type { IntakeFacts } from './intake.ts';
+import type { RestoreFacts } from './native-restore.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import {
   jobRecords,
@@ -122,6 +123,8 @@ export interface CoordinatorOpsStatus {
   second_copy_retention?: { code: string; until: number } | null;
   /** Today's intake by sender class, its refusals and the newest saved mail (intake.ts). */
   intake?: IntakeFacts;
+  /** A new account's restore from the second copy (native-restore.ts); null where there never was one. */
+  restore?: RestoreFacts | null;
 }
 
 export interface StatusInput {
@@ -214,6 +217,12 @@ function pauseSignal({ coordinator, time }: StatusFacts): Signal | null {
 }
 
 /** The signals in force, most severe first, then by code. */
+/** Maintenance is the owner's decision or a restore; one that goes on is no fault, one that stands still says why. */
+function maintenanceOf(restore: CoordinatorOpsStatus['restore']): [SeverityName, Record<string, number>] {
+  if (!restore?.holds) return ['critical', {}];
+  return restore.code === null ? ['warning', { restoring: 1 }] : ['critical', { restoring: 1, [restore.code]: 1 }];
+}
+
 function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['active']>): Signal[] {
   const { time, coordinator, snapshot } = facts;
   const view: AlertSnapshot = { ...snapshot };
@@ -235,7 +244,7 @@ function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['acti
     );
   };
   for (const signal of alertSignals(view, time)) if (signal.active) add(signal.code, signal.severity, signal.metrics);
-  if (facts.maintenance) add('maintenance_mode', 'critical');
+  if (facts.maintenance) add('maintenance_mode', ...maintenanceOf(coordinator.restore));
   if (facts.forced) add('force_send_paused', 'warning');
   if (snapshot.send_paused) add('send_paused', 'warning');
   const quota = ingestQuota(facts);
@@ -288,6 +297,7 @@ function statusCounters({ time, coordinator, snapshot, messageLimit, byteLimit, 
       ...intakeCounters(coordinator.intake, time),
       ...(messageLimit ? { ingest_limit_messages: messageLimit } : {}),
       ...(byteLimit ? { ingest_limit_bytes: byteLimit } : {}),
+      ...(coordinator.restore?.missing ? { restore_files_missing: coordinator.restore.missing } : {}),
       ...copies.counters,
     },
     MAX_COUNTERS,
@@ -296,7 +306,8 @@ function statusCounters({ time, coordinator, snapshot, messageLimit, byteLimit, 
 
 /** Pure: health, modes, signals and counters from the bounded reads (IMPLEMENTATION.md 2.4). */
 export function buildStatus({ time, env, coordinator, snapshot, active }: StatusInput): wire.OpsStatus {
-  const maintenance = env.MAINTENANCE_MODE === 'true',
+  // While it restores itself Mail Hero takes no mail and no change, as in maintenance.
+  const maintenance = env.MAINTENANCE_MODE === 'true' || coordinator?.restore?.holds === true,
     forced = forceSendPaused(env);
   const base = {
     version: 'ops-v1',
@@ -329,7 +340,8 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     copies: secondCopyOps(coordinator.second_copy, time),
   };
   const signals = statusSignals(facts, active);
-  const health = maintenance
+  const stopped = ({ code, severity }: Signal) => code === 'maintenance_mode' && severity === Severity.CRITICAL;
+  const health = signals.some(stopped)
     ? Health.DOWN
     : signals.some((signal) => signal.severity !== Severity.INFO)
       ? Health.DEGRADED

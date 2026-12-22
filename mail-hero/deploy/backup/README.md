@@ -12,7 +12,7 @@ Mail Hero 每天由自己的 Cloudflare Durable Object Alarm 备份到私有 `BA
 
 v2 路径为 `snapshots-v2/<日期>/<ID>/`；邮件文件的字节在 `content/<SHA-256>.bin`，由各份快照共用，相同的只存一份（[布局](../../docs/native-backup.md#备份桶里的布局)）。下载工具把两处合成一份完整快照，恢复时不再需要桶里的任何东西。`manifest.json` 保存文件长度、SHA 和快照版本；`source-manifest.json` 保存原 R2 key、ETag、custom/HTTP metadata 及数据库块信息。`proof=native_readback_verified` 表示存储读回校验通过，独立恢复验收另行记录。
 
-主数据和备份位于同一 Cloudflare 账户；需要账户外副本时可下载到本机。R2 免费量由账户共享，容量保护不是账单硬上限。配置与发布规则见 [Cloudflare 设置](../../docs/cloudflare-setup.md)。
+主数据和备份位于同一 Cloudflare 账户；账户外的一份在 Dropbox，新账户的 Mail Hero [自己从那里恢复](../../docs/native-backup.md#自动恢复)，用不到本目录的工具。这里的工具用来把一份快照取到本机查看和核对。R2 免费量由账户共享，容量保护不是账单硬上限。配置与发布规则见 [Cloudflare 设置](../../docs/cloudflare-setup.md)。
 
 ## 下载到本机
 
@@ -51,7 +51,7 @@ python3 mailhero_backup.py deletions --origin "$MAIL_HERO_ORIGIN" \
 
 恢复输出有 `database.sqlite`、`database.sql`、`r2/`、保留原 key/metadata 的 `r2-objects.json`、`coordinator-control.json`、`restore-state.json` 和 `native-backup-proof.json`。`build_sha` 用于定位仓库版本；包内不包含源码或 Worker secrets。
 
-真正上线恢复仍需单独核对：导入新空 D1/R2、使用匹配的 Worker 配置、重建 DO 调度与容量状态、按原 event ID 对账未知交付，再明确解除暂停。离线检查通过不能当作已完成生产灾难恢复或已建立 RPO/RTO。
+离线检查通过只说明这份快照完整可用，不改动任何生产资源；没有把本机结果导入生产的工具，生产恢复走[自动恢复](../../docs/native-backup.md#自动恢复)。
 
 ## 旧 v1 加密包
 
