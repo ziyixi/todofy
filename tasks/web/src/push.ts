@@ -112,9 +112,12 @@ async function save(current: PushSubscription): Promise<string> {
   return device.name;
 }
 
-/** Asks for permission, subscribes and saves this device: its name, or a refusal message. */
+/** The browser refused notifications; the message says so on the page. */
+export class PushRefused extends Error {}
+
+/** Asks for permission, subscribes and saves this device: its name, or PushRefused. */
 export async function turnOn(): Promise<string> {
-  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are not allowed');
+  if ((await Notification.requestPermission()) !== 'granted') throw new PushRefused('Notifications are not allowed');
   const { webPushKey } = await api.getReminderSettings({ name: 'reminderSettings' });
   const name = await save(await subscription(webPushKey));
   remember(true);
