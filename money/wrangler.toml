@@ -1,11 +1,9 @@
 # The money Worker, made by tools/new_app.py. Top-level is the sole production source; tools/cloud-config/generate.py
-# writes the account, host and issuer literals. ACCESS_AUDIENCE stays absent until "Infra apply" creates the app's
-# Access application (infra/README.md "Adding an app"): until then every owner request is UNAVAILABLE and the Ops
-# status reports access_not_configured. Owner identities are Worker secrets; never put them here.
+# writes the account, host, issuer and Access AUD literals. Owner identities are Worker secrets; never put them here.
 name = "money"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-12-16"
+compatibility_date = "2026-09-29"
 workers_dev = false
 preview_urls = false
 routes = [{ pattern = "money.ziyixi.science", custom_domain = true }]
@@ -60,3 +58,4 @@ entrypoint = "ShellApps"
 [vars]
 PUBLIC_HOST = "money.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
+ACCESS_AUDIENCE = "09e6b96766ca85c812bc7b73392d1ae2d9cbbbda0c3eb2dc29d20772b56e70e4"

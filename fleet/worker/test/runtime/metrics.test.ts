@@ -233,7 +233,7 @@ describe('metric store rollups, pruning and budgets in workerd SQLite', () => {
       convertV4MiniflareOptions({
         modules: true,
         script,
-        compatibilityDate: '2026-12-16',
+        compatibilityDate: '2026-09-29',
         durableObjects: { PROBE: { className: 'Probe', useSQLite: true } },
       }),
     );
@@ -349,7 +349,7 @@ describe('a failed sample in workerd SQLite', () => {
       convertV4MiniflareOptions({
         modules: true,
         script,
-        compatibilityDate: '2026-12-16',
+        compatibilityDate: '2026-09-29',
         durableObjects: { BROKEN: { className: 'Broken', useSQLite: true } },
         bindings: { HOST_KEY: 'vps', HOST_EPOCH: '1' },
       }),

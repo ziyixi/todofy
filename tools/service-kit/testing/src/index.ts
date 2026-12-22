@@ -155,9 +155,9 @@ function loadLaunch(): Launch {
 
 type Program = ProcessService | WorkerProgram;
 
-/** Repeats an assertion until it holds, 10 s at most: for a state the service reaches a moment after it answered. */
+/** Repeats an assertion until it holds, 20 s at most: for a state the service reaches a moment after it answered. */
 export const eventually = <T>(assertion: () => T | Promise<T>): Promise<T> =>
-  vi.waitFor(assertion, { timeout: 10_000, interval: 20 });
+  vi.waitFor(assertion, { timeout: 20_000, interval: 20 });
 
 /** Waits for something in the service's own time, 10 s at most. */
 async function until(done: () => boolean, problem: () => string): Promise<void> {

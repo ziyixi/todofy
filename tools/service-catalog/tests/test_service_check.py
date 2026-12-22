@@ -87,6 +87,10 @@ class Platform(unittest.TestCase):
     def test_a_call_to_another_service_is_a_dependency(self):
         config = tomllib.loads(CONFIG + '[[services]]\nbinding = "TASKS"\nservice = "tasks"\n')
         self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])[0])
+        config["services"] = [{"binding": "ASSISTANT_WATCH", "service": "watch"}]
+        self.assertFalse(
+            any("ASSISTANT_WATCH" in problem for problem in check(tomllib.loads(MANIFEST), config, BUNDLE, [AI]))
+        )
 
 
 class Needs(unittest.TestCase):

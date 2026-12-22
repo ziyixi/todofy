@@ -35,13 +35,15 @@ WORKERD_SHARDS = ("workerd-1", "workerd-2", "workerd-3", "workerd-4")
 # The serial browser checks (every web UI at three widths) took 7 to 9 minutes on one runner; two runners split them
 # and share one cache.
 BROWSER_SHARDS = ("browser-1", "browser-2")
-SHARDED = {"workerd": WORKERD_SHARDS, "browser": BROWSER_SHARDS}
-# Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it). Browser leaves
-# are not recorded, so they weigh the same and deal round-robin.
+# The Node tests, every ESLint run among them, took 15 to 20 minutes on one runner in full runs (2026-12-22).
+NODE_SHARDS = ("node-1", "node-2", "node-3")
+SHARDED = {"workerd": WORKERD_SHARDS, "browser": BROWSER_SHARDS, "node": NODE_SHARDS}
+# Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it). A leaf
+# without a record, such as every Node one, weighs the median, so those deal round-robin.
 DURATIONS = Path(__file__).with_name("test_durations.json")
 # Longest first by their job times in full runs. The matrix keeps this order, so when `max-parallel` holds some back it
 # is the short ones that wait.
-GROUPS = (*WORKERD_SHARDS, "node", *BROWSER_SHARDS, "python", "cpu", "container", "check")
+GROUPS = (*WORKERD_SHARDS, *NODE_SHARDS, *BROWSER_SHARDS, "python", "cpu", "container", "check")
 # Leaves whose result depends on the runner as well as the source: CPU bounds and container probes. A run on main
 # repeats them even after a green branch run of the same code tree, so Bazel must never serve them from a cache.
 MAIN_ALWAYS_TAGS = frozenset({"main_always", "cpu", "container"})
