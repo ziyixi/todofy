@@ -419,6 +419,43 @@ resource "cloudflare_zero_trust_access_application" "storage_machine" {
   }
 }
 
+# The addresses programs call (api/README.md): each one answers to a program's own key, which the Worker checks before
+# anything else, and to no login. The page that makes the keys, and its API, stay under the owner application.
+resource "cloudflare_zero_trust_access_policy" "api_programs" {
+  account_id = var.account_id
+  name       = "programs with a key only"
+  decision   = "bypass"
+  include    = [{ everyone = {} }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_application" "api_programs" {
+  account_id = var.account_id
+  name       = "programs"
+  type       = "self_hosted"
+  domain     = "api.${local.platform_zone}/call"
+  destinations = [
+    { type = "public", uri = "api.${local.platform_zone}/call" },
+    { type = "public", uri = "api.${local.platform_zone}/openapi" },
+    { type = "public", uri = "api.${local.platform_zone}/directory" },
+  ]
+  allow_authenticate_via_warp = false
+  app_launcher_visible        = false
+  auto_redirect_to_identity   = false
+  enable_binding_cookie       = false
+  http_only_cookie_attribute  = true
+  options_preflight_bypass    = false
+  session_duration            = "24h"
+  policies                    = [{ id = cloudflare_zero_trust_access_policy.api_programs.id, precedence = 1 }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 # The reading app's converter on the VPS: its API carries a token of its own on every request, which the Worker checks
 # before anything else. The page, the books and the owner's API stay under the owner application.
 resource "cloudflare_zero_trust_access_policy" "books_convert" {

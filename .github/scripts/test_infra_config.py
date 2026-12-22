@@ -470,6 +470,24 @@ class MatchesTheApps(unittest.TestCase):
         self.assertEqual(code.count("cloudflare_zero_trust_access_policy.storage_machine.id"), 1)
         self.assertIn('domain = "storage.ziyixi.science", more = []', hcl_map(code, "owner_apps")["storage"])
 
+    def test_the_entry_bypasses_only_the_addresses_that_need_a_programs_key(self):
+        code = (INFRA / "access.tf").read_text()
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "api_programs" \{(.*?)^\}',
+            code,
+            re.DOTALL | re.MULTILINE,
+        ).group(1)
+        routes = [f"api.${{local.platform_zone}}/{name}" for name in ("call", "openapi", "directory")]
+        self.assertEqual(re.findall(r'uri = "([^"]+)"', application), routes)
+        self.assertNotIn("*", application)
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.api_programs.id"), 1)
+        self.assertIn('domain = "api.ziyixi.science", more = []', hcl_map(code, "owner_apps")["api"])
+        # The Worker's own routes for programs (api/worker/src/programs.ts), and none of the owner's API.
+        worker = (REPO / "api" / "worker" / "src" / "programs.ts").read_text()
+        for name in ("/call/<app>/", "/openapi/<app>.json", "/directory "):
+            self.assertIn(f" *   {name}", worker)
+        self.assertNotIn("/api", "".join(routes))
+
     def test_fleet_receipt_bypasses_only_the_exact_signed_machine_path(self):
         code = (INFRA / "access.tf").read_text()
         application = re.search(

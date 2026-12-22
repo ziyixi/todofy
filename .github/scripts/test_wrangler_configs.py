@@ -421,6 +421,7 @@ class Files(unittest.TestCase):
                     self.assertEqual(flags, expected_flags)
         self.assertLessEqual(
             {
+                "api",
                 "books",
                 "fleet",
                 "home",
