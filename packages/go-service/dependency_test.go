@@ -104,7 +104,7 @@ func TestOpenReadsTheOriginAndTheTimeScale(t *testing.T) {
 	t.Setenv("STORAGE_ORIGIN", "http://127.0.0.1:8080")
 	t.Setenv("SERVICE_TIME_SCALE", "0.01")
 	dependency, err := spec.Open("")
-	if err != nil || dependency.spec.Attempt != 10*time.Millisecond || dependency.spec.Deadline != 600*time.Millisecond {
+	if err != nil || dependency.spec.Attempt != time.Second || dependency.spec.Deadline != 1590*time.Millisecond {
 		t.Errorf("scaled: %+v, %v", dependency, err)
 	}
 	for _, scale := range []string{"0", "2", "-1", "x", "NaN"} {
@@ -127,12 +127,12 @@ func TestTheStorageClientKeepsTheDeclaredLimits(t *testing.T) {
 	storage, err := spec.OpenObjects("sto_key", func(_ DependencySpec, send gojobkit.Transport) gojobkit.Transport {
 		return func(request gojobkit.RequestSpec) gojobkit.Response { calls++; return send(request) }
 	})
-	if err != nil || storage.Timeout != 60*time.Millisecond || storage.Attempts != 4 {
+	if err != nil || storage.Timeout != 1059*time.Millisecond || storage.Attempts != 4 {
 		t.Fatalf("%+v, %v", storage, err)
 	}
 	// The deadline ends the wait before the second attempt, which would come a second later.
 	started := time.Now()
-	if _, err := storage.Keys("backups/"); err == nil || err.Error() != "storage_unreachable" || calls != 1 || time.Since(started) > 900*time.Millisecond {
+	if _, err := storage.Keys("backups/"); err == nil || err.Error() != "storage_unreachable" || calls != 1 || time.Since(started) > 1900*time.Millisecond {
 		t.Errorf("%v after %d calls and %s", err, calls, time.Since(started))
 	}
 	t.Setenv("STORAGE_ORIGIN", "")

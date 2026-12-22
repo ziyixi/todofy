@@ -15,13 +15,38 @@ const { scheduler } = globalThis;
 
 const RealDate = Date;
 const realSetTimeout = globalThis.setTimeout;
-const realAbortTimeout = AbortSignal.timeout.bind(AbortSignal);
+const realClearTimeout = globalThis.clearTimeout;
 const realWait = scheduler.wait.bind(scheduler);
 let offset = setup.clockOffsetMs;
 const now = () => RealDate.now() + offset;
 /** Of a wait only what is above this gets shorter: a busy machine misses 0.3 s for an answer that did come. */
 const KEPT_MS = 1000;
+/** How soon a limit that had to wait for a call looks again. */
+const AGAIN_MS = 50;
 const scaled = (ms = 0) => (ms <= KEPT_MS ? ms : KEPT_MS + (ms - KEPT_MS) * setup.timeScale);
+/** The shortened timers that still run: the service's id of each, and the timer behind it now. */
+const timers = new Map();
+
+/**
+ * A timer that ends early, but not while a call is under way that the test means to answer: a busy machine is slow, and
+ * only a dependency that is silent on purpose may use up a shortened limit. It never waits longer than it was set for.
+ */
+function shortened(callback, ms, args) {
+  const end = RealDate.now() + ms;
+  const due = async () => {
+    const early = RealDate.now() < end && (await answering());
+    if (!timers.has(id)) return; // Cleared while it asked.
+    if (early) {
+      timers.set(id, realSetTimeout(due, Math.min(AGAIN_MS, Math.max(end - RealDate.now(), 0))));
+      return;
+    }
+    timers.delete(id);
+    callback(...args);
+  };
+  const id = realSetTimeout(due, scaled(ms));
+  timers.set(id, id);
+  return id;
+}
 
 globalThis.Date = class Date extends RealDate {
   constructor(...args) {
@@ -32,8 +57,18 @@ globalThis.Date = class Date extends RealDate {
     return now();
   }
 };
-globalThis.setTimeout = (callback, ms, ...args) => realSetTimeout(callback, scaled(ms), ...args);
-AbortSignal.timeout = (ms) => realAbortTimeout(scaled(ms));
+globalThis.setTimeout = (callback, ms, ...args) =>
+  scaled(ms) === (ms ?? 0) ? realSetTimeout(callback, ms, ...args) : shortened(callback, ms, args);
+globalThis.clearTimeout = (id) => {
+  realClearTimeout(timers.get(id) ?? id);
+  timers.delete(id);
+};
+AbortSignal.timeout = (ms) => {
+  const controller = new AbortController();
+  const late = () => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  globalThis.setTimeout(late, ms);
+  return controller.signal;
+};
 scheduler.wait = (ms, options) => realWait(scaled(ms), options);
 
 /** The Durable Objects now in memory, `class/id`: their Alarms follow the test's clock. */
@@ -73,9 +108,40 @@ async function ask(call, signal) {
   return answer.json();
 }
 
+/** The calls the service waits for, by the id the test knows them by. */
+const underWay = new Set();
+/** Carries the id of a call over HTTP to the fake that answers it (../src/http-fake.ts). */
+export const CALL_ID = 'service-test-call';
+
+export async function calling(id, call) {
+  underWay.add(id);
+  try {
+    return await call();
+  } finally {
+    underWay.delete(id);
+  }
+}
+
+/** Whether one of them will be answered: the test does not hold it on purpose. */
+async function answering() {
+  if (underWay.size === 0) return false;
+  return !(await ask({ waiting: [...underWay] })).value;
+}
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const id = crypto.randomUUID();
+  const request = new Request(input, init);
+  return calling(id, () => realFetch(new Request(request, { headers: [...request.headers, [CALL_ID, id]] })));
+};
+
 /** Lets the test decide about one call: carry it out (`real`), or answer or fail in its place. */
-async function gate(about, real, signal) {
+function gate(about, real, signal) {
   const call = { ...about, id: crypto.randomUUID() };
+  return calling(call.id, () => decided(call, real, signal));
+}
+
+async function decided(call, real, signal) {
   const decision = await ask(call, signal).catch(async (error) => {
     // The service gave up on the call: the test hears after how long.
     if (signal?.aborted) await ask({ ...call, abandoned: true });

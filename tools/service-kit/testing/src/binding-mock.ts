@@ -39,6 +39,8 @@ interface WireCall extends BindingCall {
   /** Names the call when the service gives up on it, which the shim tells with `abandoned`. */
   readonly id: string;
   readonly abandoned?: boolean;
+  /** No call: a shortened limit is due, and the shim asks whether the test holds each of these calls. */
+  readonly waiting?: readonly string[];
   /** The call was carried out, as a `real` decision with this `then` asked for. */
   readonly then?: Unheard;
   readonly http?: {
@@ -94,7 +96,9 @@ export class BindingMocks {
 
   /** Answers the shim's question about one call; a black hole's answer comes when the test is over. */
   async decide(call: WireCall): Promise<Decision> {
-    if (call.then !== undefined) return this.#end(call.then);
+    const { held } = this.#host.mocks;
+    if (call.waiting !== undefined) return { do: 'reply', value: call.waiting.every((id) => held.has(id)) };
+    if (call.then !== undefined) return this.#end(call.then, call.id);
     const { binding, http, id, abandoned, ...input } = call;
     if (abandoned === true) {
       const open = this.#open.get(id);
@@ -117,25 +121,27 @@ export class BindingMocks {
         at,
       });
       if (received !== undefined) this.#open.set(id, received);
-      return this.#carryOut(action, input, answer && httpDecision(answer));
+      return this.#carryOut(action, call, answer && httpDecision(answer));
     }
     const rpc = await this.#http.get(binding)?.decideRpc(input.method, call.args ?? []);
     if (rpc)
-      return this.#carryOut(rpc.action, input, rpc.wire === undefined ? undefined : { do: 'reply', value: rpc.wire });
+      return this.#carryOut(rpc.action, call, rpc.wire === undefined ? undefined : { do: 'reply', value: rpc.wire });
     const received = { input, at, headers: new Headers(), abandonedAfterMs: undefined };
     this.#open.set(id, received);
-    return this.#carryOut(this.get(binding).receive(received), input);
+    return this.#carryOut(this.get(binding).receive(received), call);
   }
 
   /** No answer comes any more. */
-  async #end(how: Unheard): Promise<Decision> {
+  async #end(how: Unheard, id: string): Promise<Decision> {
+    this.#host.mocks.held.add(id);
     if (how === 'crash') await this.#host.crash();
     await this.#closed.promise;
     return { do: 'fail', message: 'the test is over' };
   }
 
   /** `ready` is the answer of a proto service, made already when its fake decided. */
-  async #carryOut(action: AnyAction, input: BindingCall, ready?: Decision): Promise<Decision> {
+  async #carryOut(action: AnyAction, input: WireCall, ready?: Decision): Promise<Decision> {
+    const { held } = this.#host.mocks;
     switch (action.do) {
       case 'real':
         return { do: 'real' };
@@ -146,7 +152,9 @@ export class BindingMocks {
       case 'reset':
         return { do: 'fail', message: 'Network connection lost.' };
       case 'delay':
+        held.add(input.id);
         await Promise.race([sleep(action.ms, undefined, { ref: false }), this.#closed.promise]);
+        held.delete(input.id);
         return this.#carryOut(action.then, input, ready);
       case 'error':
         return httpDecision(errorAnswer(action));
@@ -156,7 +164,7 @@ export class BindingMocks {
       case 'crash':
         if (action.then?.do === 'real') return { do: 'real', then: action.do };
         if (action.then !== undefined && ready === undefined) await valueOf(action.then, input);
-        return this.#end(action.do);
+        return this.#end(action.do, input.id);
       case 'act':
       case 'cut':
         throw new Error('cutAfter is for HTTP, not for a binding');
