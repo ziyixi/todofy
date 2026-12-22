@@ -1,8 +1,9 @@
 /**
  * TaskInbox, Tasks' create-only machine entry (proto/tasks/inbox/v1/task_inbox.proto): a Workers entrypoint with one
- * RPC method, bound by Watch (props.source "watch", its notifications) and a private application ("private-app"). Any
- * other source, one no binding names, is refused. It creates one task with its subtasks and nothing else: no read,
- * update or delete, and no HTTP route.
+ * RPC method, for every app whose config binds it (the outbox of @ziyixi/notify-kit is its caller). The binding's
+ * props.source names the caller, by its own Worker name (.github/scripts/ops_bindings.py holds every config to it;
+ * "private-app" for the private ones): this Worker keeps no list of them. It creates one task with its subtasks and
+ * nothing else: no read, update or delete, and no HTTP route.
  *
  * One D1 batch holds the receipt (the request_id's answer), the source's count for the UTC day, whose named CHECK
  * stops the 21st, the task and its subtasks. The task goes to the project task_inbox_routes names for the source
@@ -22,8 +23,8 @@ import { commit, fingerprint, replay } from './receipts.ts';
 /** In UTF-16 code units, as Tasks validates a task. */
 const MAX_TITLE = 500;
 const MAX_DESCRIPTION = 16000;
-const SOURCES = ['watch', 'private-app'] as const;
-type Source = (typeof SOURCES)[number];
+/** A Worker's name, as task_inbox_days and task_inbox_routes take it (migrations/0014_task_inbox_any_app.sql). */
+const SOURCE = /^[a-z][a-z0-9-]{0,47}$/u;
 // Reads the request's descriptors at global scope, outside every call's CPU time, as TasksApi's transcoder does.
 prepareWire(CreateInboxTaskRequestSchema);
 
@@ -36,7 +37,7 @@ function text(title: string, description: string): { title: string; description:
 /** One task with its subtasks, in one batch; a replay answers the first answer. */
 export async function createInboxTask(
   db: D1Database,
-  source: Source,
+  source: string,
   request: CreateInboxTaskRequest,
   now: number,
 ): Promise<wire.CreateInboxTaskResponse> {
@@ -104,7 +105,7 @@ interface InboxProps {
 export class TaskInbox extends WorkerEntrypoint<Env, InboxProps> implements wire.TaskInboxService {
   async createInboxTask(input: wire.CreateInboxTaskRequest): Promise<wire.CreateInboxTaskResponse> {
     const source = this.ctx.props.source;
-    if (!SOURCES.includes(source as Source)) throw new Error('invalid_input' satisfies wire.ErrorCode);
+    if (typeof source !== 'string' || !SOURCE.test(source)) throw new Error('invalid_input' satisfies wire.ErrorCode);
     let request: CreateInboxTaskRequest;
     try {
       request = fromWire(CreateInboxTaskRequestSchema, input, { strict: true }).message;
@@ -112,7 +113,7 @@ export class TaskInbox extends WorkerEntrypoint<Env, InboxProps> implements wire
       throw new Error('invalid_input' satisfies wire.ErrorCode);
     }
     try {
-      return await createInboxTask(this.env.DB, source as Source, request, Date.now());
+      return await createInboxTask(this.env.DB, source, request, Date.now());
     } catch (error) {
       throw refusal(error);
     }

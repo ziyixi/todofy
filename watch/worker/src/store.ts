@@ -9,7 +9,7 @@
  * the previous check's), SUPPRESSED_KEPT suppressed and CHANGES_KEPT changes in all (the oldest acknowledged, then
  * suppressed, then confirmed ones go first; never a pending one or the CONFIRMED_KEPT newest confirmed ones); one row
  * per host and per day; request IDs for a day; URL fetch times for URL_MIN_SPACING_MS; notifications for
- * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the Tasks sink's rows (at most 10 a day) for INTENTS_KEPT_MS;
+ * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the Tasks sink's rows (at most 10 a day) for 30 days;
  * operation runs for op-runs.ts's retention, at most MAX_RUNS started and MAX_REFUSED refused ones.
  *
  * Rows read are a budget too (Workers Free: 5,000,000 rows read and 100,000 written a day for the whole account's
@@ -21,13 +21,13 @@
  * Nothing here logs. Rows hold the owner's personal data (URLs, page text); they leave the object only through the
  * owner API behind Access.
  */
+import { pruneOutbox } from '@ziyixi/notify-kit';
 import { MeteredStore, type SqlValue as Value } from '@ziyixi/worker-kit/store';
 import {
   CHANGES_KEPT,
   CONFIRMED_KEPT,
   DAY,
   HOUR,
-  INTENTS_KEPT_MS,
   NOTIFICATIONS_KEPT_MS,
   NOTIFICATIONS_MAX,
   PREVIEW_CACHE_MS,
@@ -157,7 +157,7 @@ const SCHEMA_V3 = [
   // (the owner's watch names, never page text or a watched URL) and `event_ids` the outbox rows it took (IDs only),
   // both kept while open and cleared at the end; `known_unrecorded` is 1 while every answer said nothing was created (0
   // after a lost answer); `recorded_at` is when it was created (the daily budget counts by that day). The row (ID,
-  // kind, day, state, code) is kept INTENTS_KEPT_MS.
+  // kind, day, state, code) is kept 30 days (@ziyixi/notify-kit, whose OUTBOX_SCHEMA is this table for new apps).
   `CREATE TABLE IF NOT EXISTS intents (
     intent_id TEXT PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('digest', 'urgent')),
@@ -745,7 +745,7 @@ export class Store extends MeteredStore {
       this.setMeta('watch_events_floor', String(Math.max(floor, this.eventFloor())));
       deleted += this.run(`DELETE FROM notifications WHERE id <= ? AND delivered_at IS NOT NULL`, floor);
     }
-    deleted += this.run(`DELETE FROM intents WHERE created_at <= ? AND state <> 'open'`, now - INTENTS_KEPT_MS);
+    deleted += pruneOutbox(this, now);
     deleted += this.run(
       `DELETE FROM hosts WHERE host NOT IN (SELECT host FROM watches) AND next_at <= ? AND coalesce(backoff_until, 0) <= ?`,
       now,

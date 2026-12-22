@@ -286,13 +286,9 @@ for source `watch` only; `proto/tasks/inbox/v1`):
   200 code points. A name that holds the watched URL, its origin, its host or a parent domain of it is replaced by
   `监视 <id>` (`tasks.ts` `taskName`), and the UI never derives a name from the URL: the owner types it before saving
   (a shared `/new#u=` link's host is not the owner's text).
-- **Delivery**: the `CreateInboxTaskRequest`, with a random `request_id`, is frozen in `intents` with the events it
-  took, and sent with exactly those bytes until Tasks answers: TaskInbox answers a repeated `request_id` with its first
-  answer (`replayed`), so a lost answer never makes a second task. `unavailable` or a lost answer is retried (5
-  minutes doubling to 6 hours), `daily_limit` at the next UTC day; `invalid_input` is final (`refused`). A task still
-  not created 7 days after it was frozen is given up. At most 3 calls an alarm, the digest first. A row open a day, or
-  one refused or given up this week, raises `notify_unsettled`. The row (ID, kind, state, code) is kept 30 days. Logs
-  carry row IDs, kinds, counts and codes only.
+- **Delivery**: the shared outbox ([packages/notify-kit](../../packages/notify-kit/README.md)). Each request is frozen
+  in `intents` with the events it took and sent with exactly those bytes until Tasks answers, so a lost answer never
+  makes a second task; its retries, limits, retention, status facts and logs are the package's. The digest goes first.
 
 Without the binding (local development, most workerd tests) there is no sink and the outbox only fills; the change
 inbox is always how the owner sees what changed.
