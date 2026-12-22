@@ -3,6 +3,7 @@
  * configuration. An API is a proto service and `api: ownerApi(<its service>, { <one handler for each rpc> })`
  * (docs/service-kit.md "A new service").
  */
+import '@ziyixi/tracing/worker';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { statelessStatus } from '@ziyixi/ops-kit/stateless';
 import { ownerService, type OwnerServiceEnv } from '@ziyixi/worker-kit/owner-service';

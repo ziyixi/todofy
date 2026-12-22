@@ -26,7 +26,7 @@ PROGRAM_FIELDS = PROGRAM_REQUIRED | {"command", "args", "before", "data", "env",
 REQUIRED = PROGRAM_REQUIRED | {"ports", "stop_seconds"}
 FIELDS = PROGRAM_FIELDS | REQUIRED | {"stop", "start_seconds", "tmp", "writable_root", "programs"}
 FIELDS |= {"prepare", "after"}  # `after`, the releases that go first, is read by vps_jobs.py
-PREPARE_FIELDS = {"command", "secrets", "files"}
+PREPARE_FIELDS = ({"command", "secrets", "files"}, {"args", "secrets", "files"})
 # Where the service reads what `[deployment.prepare]` wrote: in memory, and gone with the Pod.
 PREPARED: dict = {"name": "prepared", "mountPath": "/run/prepared"}
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
@@ -125,15 +125,15 @@ def _prepare(raw: object, where: str) -> dict | None:
     """What runs before the service with secrets of its own, and the files it leaves, each by its variable's name."""
     if raw is None:
         return None
-    if not isinstance(raw, dict) or set(raw) != PREPARE_FIELDS:
+    if not isinstance(raw, dict) or set(raw) not in PREPARE_FIELDS:
         raise DeploymentError(f"{where} fields")
     secrets, files = (_table(raw[name], VARIABLE, f"{where}.{name}") for name in ("secrets", "files"))
     _texts(list(secrets.values()), SECRET, f"{where}.secrets")
     _texts(list(files.values()), NAME, f"{where}.files")
     _require(bool(files), f"{where}.files")
-    command = _texts(raw["command"], ARGUMENT, f"{where}.command")
+    run = {name: _texts(raw[name], ARGUMENT, f"{where}.{name}") for name in ("command", "args") if name in raw}
     paths = {name: f"{PREPARED['mountPath']}/{file}" for name, file in files.items()}
-    return {"command": command, "secrets": secrets, "files": paths}
+    return {"run": run, "secrets": secrets, "files": paths}
 
 
 def _programs(raw: object, where: str) -> dict[str, dict]:
@@ -286,7 +286,7 @@ def _prepare_container(release: Release, prepare: dict) -> dict:
         "name": "prepare",
         "image": f"{release.app}-release",
         "imagePullPolicy": "IfNotPresent",
-        "command": prepare["command"],
+        **prepare["run"],
         "env": _variables(prepare["files"], prepare["secrets"]),
         "securityContext": _security(release.declared),
         "resources": JOB_RESOURCES,

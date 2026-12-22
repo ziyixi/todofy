@@ -2906,6 +2906,7 @@ dependencies = [
     { name = "pillow" },
     { name = "pymupdf" },
     { name = "ziyixi-proto" },
+    { name = "ziyixi-tracing" },
 ]
 
 [package.dev-dependencies]
@@ -2920,6 +2921,7 @@ requires-dist = [
     { name = "pillow" },
     { name = "pymupdf" },
     { name = "ziyixi-proto", directory = "proto/python" },
+    { name = "ziyixi-tracing", directory = "packages/py-tracing" },
 ]
 
 [package.metadata.requires-dev]

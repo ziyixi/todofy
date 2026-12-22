@@ -9,6 +9,7 @@ py_library(
         "__init__.py",
         "export.py",
         "exporter_token.py",
+        "report_key.py",
     ],
     data = ["py.typed"],
     imports = [".."],

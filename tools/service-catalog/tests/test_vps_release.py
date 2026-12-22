@@ -107,6 +107,7 @@ class VpsReleaseTests(unittest.TestCase):
         self.refused("programs.sync fields", programs={"sync": {"args": ["run"]}})
         self.refused("programs.sync fields", programs={"sync": {**WIDER["programs"]["sync"], "ports": {"http": 8080}}})
         self.refused("prepare fields", prepare={"command": ["demo"]})
+        self.refused("prepare fields", prepare={**PREPARE, "args": ["token"]})
         self.refused("prepare.files", prepare={**PREPARE, "files": {}})
         self.refused("prepare.files", prepare={**PREPARE, "files": {"DEMO_TOKEN_FILE": "../etc"}})
         self.refused("prepare.secrets", prepare={**PREPARE, "secrets": {"DEMO_ROOT_KEY": "Demo Root"}})

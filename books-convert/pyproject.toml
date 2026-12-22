@@ -13,6 +13,7 @@ dependencies = [
   "pillow",
   "pymupdf",
   "ziyixi-proto",
+  "ziyixi-tracing",
 ]
 
 [dependency-groups]

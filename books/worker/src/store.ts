@@ -6,6 +6,7 @@
  */
 import { Book_State as State, type Book_Failure as Failure } from '@ziyixi/proto/books/ui/v1/library_pb';
 import type { Mark_Color as Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
+import { step } from '@ziyixi/tracing';
 import { MeteredStore } from '@ziyixi/worker-kit/store';
 import type { Item } from './arrangement.ts';
 import { DAY_MS, DEVICES_MAX, MATCHES_COUNTED } from './limits.ts';
@@ -347,8 +348,11 @@ export class Store extends MeteredStore {
 
   /** Puts a book in the converter's queue: its text, if it has one, stays readable. */
   enqueue(book: BookRow, now: number): void {
-    this.putBook({ ...book, state: State.WAITING, failure: 0, updated_at: now });
-    this.putJob({ book: book.id, queued_at: now, tries: 0, revision: 0, lease: '', lease_until: 0, progress: 0 });
+    // The converter's own steps name the book too, so its trace shows the wait and the work as one.
+    step('book.queue', [book.id], () => {
+      this.putBook({ ...book, state: State.WAITING, failure: 0, updated_at: now });
+      this.putJob({ book: book.id, queued_at: now, tries: 0, revision: 0, lease: '', lease_until: 0, progress: 0 });
+    });
   }
 
   // ---- the search ----------------------------------------------------------------------------------------------------

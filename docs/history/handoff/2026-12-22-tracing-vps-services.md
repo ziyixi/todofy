@@ -1,10 +1,10 @@
-# Request tracing for the services on the VPS
+# Request tracing for the services on the VPS and the last Workers
 
 Branch: claude/project-thread-7spo8q
 Status: merged
 Updated: 2026-12-22
 Archived: 2026-12-22
-Area: traces, newsletter, codex-gateway, platform, kv-store, service-kit, model-router, storage, todofy, fleet, dashboard
+Area: traces, newsletter, codex-gateway, platform, kv-store, service-kit, model-router, storage, todofy, fleet, dashboard, books, books-convert, website-relay
 
 ## Done
 
@@ -21,15 +21,20 @@ Area: traces, newsletter, codex-gateway, platform, kv-store, service-kit, model-
 - `packages/go-tracing/tracedjob` is what the KV store's jobs did themselves: one try of a job with its calls to
   Storage.
 - A Python service sends its last spans when it is asked to stop, for at most three seconds.
+- The shelf, its converter and the website's sync have the plugin too: a book from its upload to its converted files is
+  one piece of work, by the book's ID. The converter asks for work every 30 seconds; a call that found none leaves no
+  span (`call(…, alone=False)`).
+- `tools/new_app.py` makes every new application with the plugin, a Worker and a VPS service alike.
 
 ## Evidence
 
-- Fault tests of the four real programs, 20 runs each: a trace store that is silent or down changes no answer, no
+- Fault tests of the real programs, those on the VPS 20 runs each: a trace store that is silent or down changes no answer, no
   report, no edition and no backup; no export holds a prompt, an address, a title or a file's name.
 
 ## Left
 
-- The website and its relay have no tracing. The private application is not connected (owner, 2026-12-22).
+- The private application is not connected (owner, 2026-12-22). The website is files alone: no Worker runs, so there is
+  nothing to record.
 
 ## After release
 

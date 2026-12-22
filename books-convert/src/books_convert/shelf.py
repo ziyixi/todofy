@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
 from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
+from ziyixi_tracing import call
 
 from books_convert.limits import limit, wait
 
@@ -85,9 +86,10 @@ class Shelf:
 
     def _once(self, method: str, path: str, headers: dict[str, str], body: bytes | None) -> httpx.Response:
         for token in list(self._tokens):
-            answer = self._http.request(
-                method, PREFIX + path, content=body, headers={**headers, "authorization": f"Bearer {token}"}
-            )
+            with call("books", alone=False) as attempt:
+                sent = {**headers, **attempt.headers, "authorization": f"Bearer {token}"}
+                answer = self._http.request(method, PREFIX + path, content=body, headers=sent)
+                attempt.answered(answer.status_code)
             if answer.status_code != 401:
                 # The one that opened it goes first from now on.
                 self._tokens.sort(key=lambda other: other != token)

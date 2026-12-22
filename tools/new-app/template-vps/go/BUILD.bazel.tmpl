@@ -1,5 +1,6 @@
 load("@rules_go//go:def.bzl", "go_binary", "go_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:go.bzl", "go_service_declaration")
 
 package(default_visibility = ["//{{app}}:__subpackages__"])
 
@@ -7,7 +8,18 @@ go_library(
     name = "go_lib",
     srcs = ["main.go"],
     importpath = "github.com/{{repository}}/{{app}}/go",
-    deps = ["//packages/go-service"],
+    deps = [
+        ":declared",
+        "//packages/go-service",
+        "//packages/go-tracing",
+    ],
+)
+
+go_service_declaration(
+    name = "declared",
+    app = "//{{app}}:app.toml",
+    importpath = "github.com/{{repository}}/{{app}}/go/declared",
+    plugins = ["//packages/go-tracing"],
 )
 
 go_binary(

@@ -30,6 +30,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from ziyixi_tracing.export import HTTP_STATUS, STEP, WORK, JsonExporter
+from ziyixi_tracing.report_key import derive
 
 __all__ = ["App", "Attempt", "Traced", "call", "start", "step"]
 
@@ -70,10 +71,12 @@ def start(
     """Record the process's spans under the service's name; the returned function sends the last of them.
 
     The deployment names the store in TRACES_ORIGIN and the exporters' token in TRACES_TOKEN, or the file
-    TRACES_TOKEN_FILE names (exporter_token.py). Without both nothing is recorded. `exporter` is a test's.
+    TRACES_TOKEN_FILE names (exporter_token.py); a service that holds the Fleet report key anyway makes the token
+    itself. Without both nothing is recorded. `exporter` is a test's.
     """
     global _provider
-    origin, token = environ.get("TRACES_ORIGIN"), _secret("TRACES_TOKEN", environ)
+    origin = environ.get("TRACES_ORIGIN")
+    token = _secret("TRACES_TOKEN", environ) or derive(environ.get("FLEET_REPORT_HMAC_KEY", ""))
     if exporter is None:
         if not origin or not token:
             return lambda: None
@@ -173,8 +176,15 @@ class Attempt:
 
 
 @contextmanager
-def call(name: str) -> Iterator[Attempt]:
-    """Record one attempt of a call to the named service and give it the trace to go on with."""
+def call(name: str, *, alone: bool = True) -> Iterator[Attempt]:
+    """Record one attempt of a call to the named service and give it the trace to go on with.
+
+    Without `alone` only as part of a request or a step: a service that asks again and again whether there is work would
+    fill the store with calls that found none.
+    """
+    if not alone and not trace.get_current_span().get_span_context().is_valid:
+        yield Attempt(trace.INVALID_SPAN)
+        return
     with _span(f"call.{name}", trace.SpanKind.CLIENT) as span:
         attempt = Attempt(span)
         _propagator.inject(attempt.headers)
