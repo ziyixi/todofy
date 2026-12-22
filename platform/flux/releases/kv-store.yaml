@@ -21,8 +21,8 @@ metadata:
   name: kv-store
   namespace: flux-system
   labels:
-    app.kubernetes.io/part-of: kv-store
     fleet.ziyixi.science/workload: kv-store-delivery
+    app.kubernetes.io/part-of: kv-store
 spec:
   serviceAccountName: personal-cloud
   sourceRef:

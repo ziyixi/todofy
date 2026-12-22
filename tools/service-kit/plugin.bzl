@@ -86,7 +86,7 @@ def _service_check_impl(ctx):
     # No file of its own, so whatever depends on it stays the same; Bazel still runs the check for each of them.
     return [DefaultInfo(files = depset()), OutputGroupInfo(_validation = depset([out]))]
 
-service_check = rule(
+_service_check = rule(
     implementation = _service_check_impl,
     attrs = {
         "app": attr.label(allow_single_file = [".toml"], mandatory = True),
@@ -97,3 +97,21 @@ service_check = rule(
     },
     doc = "Fails the build of whatever depends on it when app.toml leaves out what the app or one of its plugins needs.",
 )
+
+def service_check(name, bundle = None, config = None, bundles = [], configs = [], **kwargs):
+    """Fails the build of whatever depends on it when app.toml leaves out what the app or one of its plugins needs.
+
+    Args:
+      name: the target's name.
+      bundle: the :worker_bundle of an app with one Worker.
+      config: the wrangler.toml of an app with one Worker.
+      bundles: the :worker_bundle of each of the app's Workers.
+      configs: the wrangler.toml of each of the app's Workers.
+      **kwargs: `app`, `needs` and the common attributes.
+    """
+    _service_check(
+        name = name,
+        bundles = bundles + ([bundle] if bundle else []),
+        configs = configs + ([config] if config else []),
+        **kwargs
+    )

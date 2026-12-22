@@ -21,8 +21,8 @@ metadata:
   name: codex-gateway
   namespace: flux-system
   labels:
-    app.kubernetes.io/part-of: codex-gateway
     fleet.ziyixi.science/workload: codex-gateway-delivery
+    app.kubernetes.io/part-of: codex-gateway
 spec:
   serviceAccountName: personal-cloud
   sourceRef:
