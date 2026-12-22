@@ -537,7 +537,7 @@ the page's action on the right.
   selectors (a landmark block says it does not count unless picked), sees the lines that will be compared, adjusts the
   settings and saves.
 - A watch of a picked block shows its last picture in the list, on its page and in its window, and its own short settings
-  (name, condition, interval, whether to make a task) instead of the form of whole pages, which could not show its source.
+  (name, condition, interval, whether to make a task, the ignored lines) instead of the form of whole pages, which could not show its source.
   A changed picture is shown as the two pictures, before and after (`views/block.ts`).
 - Screen readers: the preview is not a live region (it is rebuilt on every tap); a status line says how many lines
   will be compared and how many blocks are picked. Diff lines say 新增/删除 in words with the glyph hidden, and each

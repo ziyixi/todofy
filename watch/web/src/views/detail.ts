@@ -13,7 +13,7 @@ import { CheckNow } from '../check-now.ts';
 import { el, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
-import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
+import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf, type FormOptions } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
 import { blockNow, blockOf, blockSettings, blockText, pickAgain } from './block.ts';
 import { changeCard, listPages, setIgnored } from './changes.ts';
@@ -140,23 +140,14 @@ interface SettingsSection {
 function renderSettings(
   settings: HTMLElement,
   watch: Watch,
-  { name, reload }: { readonly name: string; readonly reload: (saved: boolean) => Promise<void> },
+  { reload, onUnignore }: FormOptions & { readonly reload: (saved: boolean) => Promise<void> },
 ): SettingsSection {
   const draft = draftOf(watch);
   let edited = false;
   const edit = () => {
     edited = true;
   };
-  const unignore = async (line: string) => {
-    try {
-      await setIgnored(name, line, false);
-      toast('已取消忽略这一行');
-      await reload(false);
-    } catch (error) {
-      toast(errorMessage(error), { tone: 'danger' });
-    }
-  };
-  const form = settingsForm(draft, edit, { onUnignore: unignore });
+  const form = settingsForm(draft, edit, { onUnignore });
   const uri = el('input', { type: 'url', 'aria-label': '网址', autocapitalize: 'none', spellcheck: 'false' });
   uri.value = draft.uri;
   uri.addEventListener('input', () => {
@@ -256,6 +247,15 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
     );
   };
 
+  const onUnignore = async (line: string) => {
+    try {
+      await setIgnored(name, line, false);
+      toast('已取消忽略这一行');
+      await load();
+    } catch (error) {
+      toast(errorMessage(error), { tone: 'danger' });
+    }
+  };
   let section: SettingsSection | null = null;
   let opened = false;
   /** Reads the watch again; `saved` draws its settings afresh, any other action keeps what is typed there. */
@@ -268,8 +268,8 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
         const block = blockOf(watch);
         section =
           block === null
-            ? renderSettings(settings, watch, { name, reload: load })
-            : blockSettings(settings, [watch, block], load);
+            ? renderSettings(settings, watch, { reload: load, onUnignore })
+            : blockSettings(settings, [watch, block], { reload: load, onUnignore });
       }
       evidence.replaceChildren(currentEvidence(watch.latestSnapshot));
       await loadChanges();

@@ -461,6 +461,23 @@ describe('a watch of a picked block', () => {
     }
   });
 
+  it('lists the lines it ignores, and takes one back without losing what is typed', async () => {
+    const normalize = { ignoredLines: ['Visitors 121', 'Visitors 122'] };
+    const server = new FakeServer([watch('flat', { ...FLAT, normalize })]);
+    const root = await mount(server, '/watches/flat');
+    const settings = root.querySelector('.more-settings') ?? root;
+    const input = settings.querySelector<HTMLInputElement>('input[maxlength="80"]');
+    if (input === null) throw new Error('no name');
+    input.value = 'typed here';
+    input.dispatchEvent(new Event('input'));
+    const lines = () => [...settings.querySelectorAll('ul.ignored .text')].map((line) => line.textContent);
+    expect(lines()).toEqual(normalize.ignoredLines);
+    button(settings, '取消忽略').click();
+    await until(() => lines().length === 1);
+    expect(server.watches.get('watches/flat')?.normalize?.ignoredLines).toEqual(['Visitors 122']);
+    expect(input.isConnected && input.value).toBe('typed here');
+  });
+
   it('says what it reads now in words, and what it was picked as when there is no reading', async () => {
     const server = new FakeServer([watch('flat', FLAT)]);
     const name = FLAT.latestSnapshot;

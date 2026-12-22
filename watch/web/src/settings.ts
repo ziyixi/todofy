@@ -525,25 +525,20 @@ function sourceFields({ draft, input, box, changed }: Controls): HTMLElement[] {
   return fields;
 }
 
-/** The ignored lines, each with 取消忽略 where the page can take one back. */
-function ignoredLines(draft: Draft, options: FormOptions): HTMLElement[] {
-  return draft.ignoredLines.map((line) =>
+/** The ignored lines under their title, each with 取消忽略 where the page can take one back; nothing without any. */
+export function ignoredList(lines: readonly string[], onUnignore: FormOptions['onUnignore']): HTMLElement[] {
+  if (lines.length === 0) return [];
+  const rows = lines.map((line) =>
     el(
       'li',
       {},
       el('span', { class: 'text' }, line),
-      options.onUnignore === undefined
+      onUnignore === undefined
         ? null
-        : kitLink(
-            '取消忽略',
-            () => {
-              const take = options.onUnignore;
-              if (take !== undefined) void take(line);
-            },
-            { 'aria-label': `取消忽略：${line.slice(0, 40)}` },
-          ),
+        : kitLink('取消忽略', () => void onUnignore(line), { 'aria-label': `取消忽略：${line.slice(0, 40)}` }),
     ),
   );
+  return [el('h3', {}, `已忽略的行（${String(lines.length)}）`), el('ul', { class: 'ignored' }, ...rows)];
 }
 
 /** The interval, confirmation, notify, shadow, mask and fetch rule controls. */
@@ -601,7 +596,6 @@ export function settingsForm(draft: Draft, onInput: () => void, options: FormOpt
       },
     };
     const selects = kindSelects(controls);
-    const ignored = ignoredLines(draft, options);
     fill(
       form,
       labelled(
@@ -621,8 +615,7 @@ export function settingsForm(draft: Draft, onInput: () => void, options: FormOpt
       labelled('提醒条件', selects.trigger),
       ...triggerFields(controls),
       ...policyFields(controls),
-      ignored.length > 0 ? el('h3', {}, `已忽略的行（${String(ignored.length)}）`) : null,
-      ignored.length > 0 ? el('ul', { class: 'ignored' }, ...ignored) : null,
+      ...ignoredList(draft.ignoredLines, options.onUnignore),
     );
   };
   render();
