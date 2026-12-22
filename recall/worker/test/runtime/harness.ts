@@ -137,7 +137,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     script,
     compatibilityDate: COMPATIBILITY_DATE,
     durableObjects: {
-      RECALL: { className: 'RecallState', useSQLite: true, ...(split ? { scriptName: OBJECT_WORKER } : {}) },
+      RECALL: {
+        className: 'RecallState',
+        useSQLite: true,
+        // The test's clock lives in the object's memory, which workerd drops after ten idle seconds.
+        unsafePreventEviction: true,
+        ...(split ? { scriptName: OBJECT_WORKER } : {}),
+      },
     },
     r2Buckets: { STORE: 'recall-store' },
     serviceBindings: {
