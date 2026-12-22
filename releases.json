@@ -3,11 +3,11 @@
   "units": {
     "books": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51142807737",
-      "source": "3284880e3c6ec5af603f4c63b7726a4f358a07f5",
-      "verified_at": "2026-12-22T19:01:26Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51149898054",
+      "source": "9e45981fb47ec9346dd6ebddb385e122f8ac76a8",
+      "verified_at": "2026-12-22T19:34:39Z",
       "versions": {
-        "books": "d34a3ce7-6d74-45dc-b6d6-6f4088f29a31"
+        "books": "ec3e0094-5109-444e-b884-fbeb4bb653ce"
       }
     },
     "books-convert": {
@@ -153,13 +153,13 @@
     "private": {
       "kind": "private",
       "private_units": {
-        "c034e5e1c379cbd6": {
+        "b1d258fae267e79d": {
           "action": "released",
-          "desired": "01ad97c47c19f01503a960e6abd42af9f93a7895",
+          "desired": "62b3bb64f59d0ba8705dc13c2591183a44309b99",
           "reason": "changed",
-          "run_id": "51145663385",
-          "source": "01ad97c47c19f01503a960e6abd42af9f93a7895",
-          "verified_at": "2026-12-22T19:19:42Z"
+          "run_id": "51148048724",
+          "source": "62b3bb64f59d0ba8705dc13c2591183a44309b99",
+          "verified_at": "2026-12-22T19:30:45Z"
         }
       },
       "private_workflows": {
@@ -168,7 +168,7 @@
           "conclusion": "success"
         }
       },
-      "released_source": "953c68a45f4f67b7b8b1ae71b5e382464ea5f27b",
+      "released_source": "8c4c11ffdf4b1e98423e3772340bd953a428581f",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51145663385",
       "source": "953c68a45f4f67b7b8b1ae71b5e382464ea5f27b",
       "unverified": {
