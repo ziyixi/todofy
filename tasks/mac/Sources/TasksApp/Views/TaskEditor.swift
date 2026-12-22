@@ -844,6 +844,7 @@ private struct ChildRow: View {
                 }
                 .buttonStyle(.kitIcon(size: 24))
                 .opacity(hover ? 1 : 0)
+                .auditShown(hover)
                 .help("Plan for today")
                 .accessibilityLabel("Plan \(child.title) for today")
                 .disabled(busy)

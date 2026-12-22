@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "17d6b7b7f1161091", "mac": "1bd4e263c0c8a7c9", "one_sided": "web: Web-only modern platform polish (IME Enter guard, CSS :user-invalid, progressive View Transitions, ES2023 toSorted); no Mac parity change"},
+  "kit": {"web": "17d6b7b7f1161091", "mac": "5df07356896db7f6", "one_sided": "mac: The Mac's dialog audit passes over a control hidden until hover, as the web's audit does; nothing visible changes"},
 
   "lists": {"web": "590acaefc7f858cb", "mac": "a7ad16242659d81f"},
 
@@ -21,7 +21,7 @@
 
   "shell": {"web": "0f8562d65051424d", "mac": "2313a549b902a9c0", "one_sided": "web: App.tsx only wires the new task actions and Quick add's planning; the shell looks the same"},
 
-  "task.details": {"web": "97ee7e4a6edadbec", "mac": "c795c42e10d989a0"},
+  "task.details": {"web": "97ee7e4a6edadbec", "mac": "9f7b7c648583a204"},
 
   "task.menu": {"web": "bb13de46432bd32a", "mac": "b69ab16011a4b3bb"}
 }

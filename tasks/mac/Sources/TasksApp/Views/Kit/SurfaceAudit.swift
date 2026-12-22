@@ -186,6 +186,12 @@ extension View {
         modifier(AuditControl(kind: kind, label: label))
     }
 
+    /// A control that shows only under the pointer reports only while it shows, as the web's check passes over one at
+    /// opacity 0.
+    func auditShown(_ shown: Bool) -> some View {
+        transformEnvironment(\.auditClaimed) { claimed in if !shown { claimed = true } }
+    }
+
     /// Opens surface `id` when a snapshot scene asks for it (SurfaceRequest); nothing outside a snapshot run.
     func opensSurface(_ id: String, _ open: @escaping () -> Void) -> some View {
         modifier(SurfaceOpener(id: id, open: open))
