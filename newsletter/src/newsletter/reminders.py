@@ -1,15 +1,18 @@
 """What today's edition reminds the owner of, chosen by date with plain rules.
 
 Two private sources: the items Todofy read out of the owner's mail, and the
-open tasks that have a time or a real deadline (the assistant's context, read
-through Todofy's hooks host). Code alone picks, orders and words the block; no
-model sees these titles, and nothing here is logged.
+open tasks that have a time or a real deadline, or that the owner put on today
+(the assistant's context, read through Todofy's hooks host). Code alone picks,
+orders and words the block; no model sees these titles, and nothing here is
+logged.
 
 The rules, in the order they decide:
 
 - An appointment shows on its own day, never before in the block above.
 - A deadline shows the day before and on the day; once it has passed, only if
   its mail arrived in the last 24 hours.
+- A task the owner only put on a day shows that day, at most three of them:
+  the whole list is in Tasks.
 - Something to do without a date shows on the day its mail arrives and the day
   after. A week-old bill is most likely paid already.
 - Account notices show on the day they arrive, all of them on one line.
@@ -35,6 +38,7 @@ Kind = Literal["todo", "account", "event"]
 
 # The block stays readable at a glance, also on a day with a lot of mail.
 MAX_ACCOUNTS = 6
+MAX_PLANNED = 3
 MAX_COMING = 5
 COMING_DAYS = 7
 MAX_KEYS = 60
@@ -70,6 +74,8 @@ class Reminder:
     age_days: int = 0
     # The owner's own task, as opposed to something read out of a mail.
     owned: bool = False
+    # A task that is only planned for its day, not due by it.
+    planned: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -184,16 +190,18 @@ def from_context(value: object, issue_date: datetime.date) -> Context:
             or day is None
         ):
             continue
+        planned = entry.get("kind") == "planned"
         tasks.append(
             Reminder(
                 keys=(key,),
                 kind="todo",
                 title=title,
                 label=_line(title, _LABEL_CHARS),
-                detail="任务清单" if time else "任务清单，当天截止",
+                detail="任务清单" if time or planned else "任务清单，当天截止",
                 day=day,
                 time=time,
                 owned=True,
+                planned=planned,
             )
         )
     mutes = tuple(
@@ -249,7 +257,7 @@ def _shows_today(item: Reminder, today: datetime.date) -> bool:
     if item.day is None:
         return item.age_days <= (1 if item.kind == "todo" else 0)
     days = (item.day - today).days
-    if item.kind == "event":
+    if item.kind == "event" or item.planned:
         return days == 0
     return 0 <= days <= 1 or (days < 0 and item.age_days == 0)
 
@@ -319,7 +327,9 @@ def select(
         (item for item in others if _shows_today(item, today)),
         key=lambda item: _place(item, today)[:2],
     )
-    shown = due[:maximum]
+    planned = [item for item in due if item.planned][:MAX_PLANNED]
+    shown = [item for item in due if not item.planned or item in planned]
+    shown = shown[:maximum]
     rows = [
         (f"{_place(item, today)[2]}｜{item.title}", item.detail or item.title)
         for item in shown

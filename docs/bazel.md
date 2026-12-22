@@ -140,7 +140,8 @@ A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call
 npm packages from the UI's `package.json` and the proto libraries from its sources (`web_sources`), so nothing is listed
 twice, and reads `<app>/web/src`'s `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and
 `unit_tests`. Every build ends with the same check (`tools/bundle-size/finish-dist.mjs`): the size guard, no inline or
-foreign script, and no address of another site unless the UI says `links_elsewhere`. Tasks' web root keeps its own shape
+foreign script, and no address of another site unless the UI says `links_elsewhere`; an installed app names its service
+worker, manifest and icons for it in `<app>/web/dist-rules.js`. Tasks' web root keeps its own shape
 (browser tests, planning UI links). A UI's `tsconfig.json` may extend `tools/config/tsconfig.web.json` (plain Vite) or
 `tsconfig.web-react.json` (React); `web_package` gives both to the type check (`:web_config`) and the lint.
 

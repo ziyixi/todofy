@@ -1,0 +1,38 @@
+// The errors of PianoUiService (AIP-193).
+//
+// Every error is a google.rpc.Status in Google's HTTP JSON form, written by the shared transcoder
+// (proto/ts/http-transcoder.ts), with an ErrorInfo whose domain is "piano.ziyixi.science", a zh-CN LocalizedMessage and
+// a RequestInfo.
+//
+// The UI branches on ErrorInfo.reason only: a value name without its prefix, of ErrorReason below (the piano app's own
+// reasons) or of common.errors.v1.CommonReason (the reasons every API shares). A reason the UI does not know is shown
+// with the LocalizedMessage, never read as success.
+
+syntax = "proto3";
+
+package piano.ui.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ErrorsProto";
+option java_package = "science.ziyixi.piano.ui.v1";
+
+// The piano app's own reasons: ErrorInfo.reason is the value's name without `ERROR_REASON_`. The HTTP status follows the
+// google.rpc.Code listed for each value (the AIP-193 mapping).
+enum ErrorReason {
+  // Never sent.
+  ERROR_REASON_UNSPECIFIED = 0;
+  // INVALID_ARGUMENT (400): the files are empty, too many, or larger than the app takes (Piece.file_sizes).
+  ERROR_REASON_FILE_TOO_LARGE = 1;
+  // FAILED_PRECONDITION (400): the shelf holds as many pieces as it can (Shelf.pieces). The deleted ones count until they
+  // are gone for good (Piece.purge_time).
+  ERROR_REASON_SHELF_FULL = 2;
+  // FAILED_PRECONDITION (400): parts of the files are missing (Piece.uploaded_parts).
+  ERROR_REASON_PARTS_MISSING = 3;
+  // FAILED_PRECONDITION (400): the piece is not in a state the call works on.
+  ERROR_REASON_WRONG_STATE = 4;
+  // FAILED_PRECONDITION (400): the piece holds as many passages, lines or points as it can (Notes).
+  ERROR_REASON_NOTES_FULL = 5;
+  // FAILED_PRECONDITION (400): the piece holds the counts of as many devices as it can, or this device's of as many days
+  // (Notes.practice_counts). The same ChangeNotes without its `practice_count` is taken.
+  ERROR_REASON_COUNTS_FULL = 6;
+}

@@ -1,0 +1,12 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//piano:__subpackages__"])
+
+worker_faults(
+    protos = [
+        "//proto/common/backup/v1:ts",
+        "//proto/piano/ui/v1:ts",
+    ],
+    vps = True,
+    web = "//piano/web:bundle",
+)

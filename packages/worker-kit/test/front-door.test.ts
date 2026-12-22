@@ -320,6 +320,20 @@ describe('createFrontDoor', () => {
     const down = await handle(new Request('https://app.example.com/settings'), env({ assetsFail: true }));
     expect([down.status, await reason(down)]).toEqual([503, 'UNAVAILABLE']);
   });
+
+  it('lets an app route name the cache-control of a file that is no owner data', async () => {
+    const kept = frontDoor({
+      owner: ({ url }) =>
+        Promise.resolve(
+          url.pathname === '/sw.js' ? { response: new Response('worker'), cacheControl: 'no-cache' } : undefined,
+        ),
+    });
+    const worker = await kept(new Request('https://app.example.com/sw.js'), env());
+    expect(worker.headers.get('cache-control')).toBe('no-cache');
+    expect(worker.headers.get('x-content-type-options')).toBe('nosniff');
+    const page = await kept(new Request('https://app.example.com/'), env());
+    expect(page.headers.get('cache-control')).toBe('no-store');
+  });
 });
 
 describe('newRequestId', () => {

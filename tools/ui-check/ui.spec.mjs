@@ -16,7 +16,8 @@
 //   pages    [{ "name", "path", "heading" }]: each view to check; `heading` is the text of its level-1 heading, which
 //            the check waits for (without it, the check waits for the network to settle). `"fullscreen": true` is a
 //            view that fills the window and has no app bar (a book's page in 书架).
-//   api      { "<METHOD> <path with query>": { "status", "body" } }: the answers, in the API's wire JSON.
+//   api      { "<METHOD> <path with query>": { "status", "body" } }: the answers, in the API's wire JSON. A file the
+//            page fetches is { "type", "text" }: its content type and its content.
 //   switcher "own" for an app whose switcher is not in the shared app bar (任务 has it in its side column).
 //   known    findings older than the check, as the check prints them ("<page> <view>: <what>"). They pass while they
 //            last (only a new finding fails), a known one that no longer occurs is reported to be removed.
@@ -85,7 +86,8 @@ async function serve(page) {
     const key = `${request.method()} ${url.pathname}${url.search}`;
     const answer = config.api[key];
     if (answer !== undefined) {
-      return route.fulfill({ status: answer.status ?? 200, json: answer.body ?? {} });
+      const { status = 200, type, text, body = {} } = answer;
+      return route.fulfill(text === undefined ? { status, json: body } : { status, contentType: type, body: text });
     }
     const file = request.method() === 'GET' ? bundleFile(url.pathname, request.isNavigationRequest()) : null;
     if (file !== null) {

@@ -23,7 +23,7 @@
  * - everything else (GET and HEAD): the UI's static files, through the single-page fallback.
  *
  * Every response carries the private headers (no-store, nosniff, no referrer, never framed, the strict CSP); hashed
- * files under /assets/ are cacheable. A refusal is the app's google.rpc.Status body and one log line with the request
+ * files under /assets/ are cacheable, and an app's own route may name another cache-control. A refusal is the app's google.rpc.Status body and one log line with the request
  * ID, status and reason only (and which check refused a login, a fixed code), never a path, query, token or body.
  */
 import {
@@ -58,6 +58,8 @@ export interface Routed {
   readonly response: Response;
   /** A hashed static file (cacheable). */
   readonly asset?: boolean;
+  /** Replaces `no-store` for a file that is no owner data, such as an installed page's service worker (`no-cache`). */
+  readonly cacheControl?: string;
   /** The refusal's reason, for the log line. */
   readonly reason?: string | undefined;
   /** Which check refused the login, for the log line. */
@@ -265,10 +267,11 @@ async function api<E>(options: FrontDoorOptions<E>, context: RouteContext<E>, by
   }
 }
 
-function finalize(response: Response, asset: boolean, csp: string): Response {
+function finalize({ response, asset = false, cacheControl }: Routed, csp: string): Response {
   const mediaType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
   const cacheable = asset && response.status === 200 && mediaType !== 'text/html';
-  return withPrivateHeaders(response, cacheable ? { csp, cacheControl: IMMUTABLE } : { csp });
+  const kept = cacheable ? IMMUTABLE : cacheControl;
+  return withPrivateHeaders(response, kept === undefined ? { csp } : { csp, cacheControl: kept });
 }
 
 /** The Worker's fetch handler for these options. */
@@ -297,6 +300,6 @@ export function createFrontDoor<E>(options: FrontDoorOptions<E>): (request: Requ
       console.log(JSON.stringify({ request_id: requestId, status: response.status, reason, detail }));
     }
     if (request.body !== null && !request.body.locked) await request.body.cancel();
-    return finalize(routed.response, routed.asset === true, options.csp ?? STRICT_CSP);
+    return finalize(routed, options.csp ?? STRICT_CSP);
   };
 }

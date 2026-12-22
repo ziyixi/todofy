@@ -268,6 +268,12 @@ class DrillTests(unittest.TestCase):
         with self.assertRaises(clean_host.DrillError):
             clean_host.Phases().enter("elsewhere")
 
+    def test_the_host_hands_the_storage_port_of_the_node_address_alone_to_the_stand_in(self):
+        rules = [" ".join(rule) for rule in clean_host.storage_redirect("10.0.0.7")]
+        sent = "-d 10.0.0.7/32 -p tcp --dport 443 -j REDIRECT --to-ports 9443"
+        nat = "/usr/sbin/iptables -w 5 -t nat -I "
+        self.assertEqual(rules, [nat + "PREROUTING " + sent, nat + "OUTPUT " + sent])
+
     def test_a_port_already_taken_names_the_programs_that_listen(self):
         lines = (
             'LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:(("some-server",pid=7,fd=6))\n'
