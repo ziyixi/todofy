@@ -1,11 +1,13 @@
 """The client: the token both sides derive, and what it does with each answer."""
 
 import hashlib
+import itertools
 import json
 import tempfile
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from unittest import mock
 
 import httpx
 from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
@@ -33,8 +35,10 @@ class ShelfTest(unittest.TestCase):
                 raise following
             return following(request) if callable(following) else following
 
+        self.beat = mock.Mock()
+        transport = httpx.MockTransport(answer)
         shelf = Shelf(
-            "https://shelf.test", ["old", "new"], transport=httpx.MockTransport(answer), sleep=self.waited.append
+            "https://shelf.test", ["old", "new"], transport=transport, sleep=self.waited.append, beat=self.beat
         )
         self.addCleanup(shelf.close)
         return shelf
@@ -78,6 +82,23 @@ class ShelfTest(unittest.TestCase):
         shelf.report("lease-1", 140)
         self.assertEqual(json.loads(self.asked[-1].content), {"lease": "lease-1", "progress_percent": 100})
         self.assertEqual(self.waited, [1.0, 3.0])
+
+    def test_a_part_that_drips_in_is_asked_for_again(self) -> None:
+        """Each piece comes in time, but the answer would take hours: the read timeout alone never ends that."""
+        clock = itertools.count(step=40)
+        dripped: list[bytes] = []
+
+        def drip() -> Iterator[bytes]:
+            for _ in range(1_000):
+                dripped.append(b"x")
+                yield b"x"
+
+        shelf = self.shelf(lambda _: httpx.Response(200, content=drip()), httpx.Response(200, content=b"whole"))
+        with mock.patch("books_convert.shelf.time.monotonic", lambda: next(clock)):
+            part = next(shelf.parts(BOOK))
+        self.assertEqual((part, self.waited), (b"whole", [1.0]))
+        self.assertEqual(len(dripped), 4, "it was left after 150 seconds")
+        self.assertEqual(self.beat.call_count, 2, "each try is a sign of life")
 
     def test_it_gives_up_with_the_reason(self) -> None:
         shelf = self.shelf(*[refusal(503, "RESTORE_RUNNING")] * 5)

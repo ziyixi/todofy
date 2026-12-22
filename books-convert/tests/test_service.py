@@ -27,10 +27,17 @@ class ServiceTest(unittest.TestCase):
             said = json.load(answer)
         self.assertEqual((said["service"], said["status"]), ("books-convert", "ok"))
         self.assertEqual(said["release_request_id"], "request-1")
-        with mock.patch.object(subject, "SILENT_SECONDS", -1), self.assertRaises(urllib.error.HTTPError) as caught:
-            urllib.request.urlopen(address)
-        self.assertEqual(caught.exception.code, 503)
-        caught.exception.close()
+        with mock.patch.object(subject, "SILENT_SECONDS", -1), mock.patch.object(subject, "log") as log:
+            for _ in range(2):
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(address)
+                self.assertEqual(caught.exception.code, 503)
+                caught.exception.close()
+        # Said once, and with the place: this test waits for the answer, somewhere in the library it asked with.
+        log.assert_called_once()
+        said = log.call_args.args[0]
+        self.assertEqual(said["event"], "hangs")
+        self.assertIn("test_service.test_health_follows_the_loop", said["at"])
 
     def test_the_loop_outlives_a_shelf_that_is_away(self) -> None:
         stop = threading.Event()

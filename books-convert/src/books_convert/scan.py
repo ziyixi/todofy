@@ -9,7 +9,8 @@ import re
 import statistics
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
 
 import pymupdf
 from PIL import Image
@@ -38,6 +39,8 @@ _BODY = 10.0
 _ACROSS = 45
 # Lines longer than this were cut by the page's edge, shorter ones by the writer.
 _CUT_AT = {False: 45, True: 20}
+# A page's opening is looked for on the page before by its first letters, and no chance when this many are there.
+_OPENING, _NO_CHANCE = 8, 12
 
 _TAG = re.compile(r"(</?(?:b|i|sup|sub)>)")
 _NOTE = re.compile(r"^(?:<sup>)?([\d*∗†‡§¶①-⑳]{1,3}|\[\d{1,3}\]|[a-z](?=</sup>))(?:</sup>)?[.)]?\s*(?=\S)")
@@ -273,6 +276,31 @@ def _ranked(blocks: list[Block], outline: Outline) -> bool:
     return True
 
 
+def _seen_only(said: pb.PageReading, after: pb.PageReading | None) -> pb.PageReading:
+    """The page without what the model wrote on from memory, for it knows many a book by heart: the opening of the next
+    page, where this one stops in the middle of a sentence."""
+    opening = strip("".join(b.text for b in after.blocks if b.kind == Kind.TEXT)) if after else ""
+    if len(opening) < _NO_CHANCE:
+        return said
+    again = ""
+    for n, block in reversed([*enumerate(said.blocks)]):
+        if block.kind != Kind.TEXT:
+            continue
+        at = block.text.rfind(opening[:_OPENING])
+        before = block.text[: max(at, 0)].rstrip()
+        if before and (before[-1].isalnum() or before[-1] in ",，、"):
+            again = strip(block.text[at:] + again)
+            alike = SequenceMatcher(None, again, opening[: len(again)], autojunk=False).ratio()
+            if len(again) < _NO_CHANCE or alike < 0.8:
+                return said
+            # A word the page's end cut in two keeps its hyphen.
+            cut = before[-1].isascii() and before[-1].isalpha() and len(before) == at
+            kept = replace(block, text=before + "-" * cut)
+            return replace(said, blocks=[*said.blocks[:n], kept, *(b for b in said.blocks[n:] if b.kind != Kind.TEXT)])
+        again = block.text + again
+    return said
+
+
 def convert_scan(
     doc: pymupdf.Document,
     reading: Callable[[int], pb.PageReading | None],
@@ -283,11 +311,13 @@ def convert_scan(
     pages = _Pages(doc, joiner, [])
     blocks: list[Block] = []
     votes: Counter[int] = Counter()
+    after = reading(1)
     for number in range(1, len(doc) + 1):
-        said = reading(number)
+        said, after = after, reading(number + 1) if number < len(doc) else None
         if said is None:
             blocks.append(pages.whole(number))
         else:
+            said = _seen_only(said, after)
             joiner.learn("\n".join(strip(b.text) for b in said.blocks))
             blocks += pages.blocks(number, said)
             running = [plain(strip(b.text)).strip() for b in said.blocks if b.kind == Kind.RUNNING]
