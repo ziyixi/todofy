@@ -19,6 +19,8 @@ import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
+import { AgreementsViewSchema, SchedulesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_pb';
+import type { AgreementsView, SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { CloudflareViewSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb';
 import {
@@ -381,6 +383,12 @@ export const api = {
     wire(ReleaseHistorySchema, () => client.getReleaseHistory({ name: 'releaseHistory' })),
   systemOverview: (): Promise<SystemOverview> =>
     wire(SystemOverviewSchema, () => client.getSystemOverview({ name: 'systemOverview' })),
+
+  // What the assistant keeps in Personal MCP (docs/design.md §6.1): its scheduled tasks, and the owner's agreements.
+  schedulesView: (): Promise<SchedulesView> =>
+    wire(SchedulesViewSchema, () => client.getSchedulesView({ name: 'schedulesView' })),
+  agreementsView: (): Promise<AgreementsView> =>
+    wire(AgreementsViewSchema, () => client.getAgreementsView({ name: 'agreementsView' })),
 
   // The usage history (docs/design.md §20).
   usageHistory: (quota: QuotaResource, days: number): Promise<UsageHistory> =>

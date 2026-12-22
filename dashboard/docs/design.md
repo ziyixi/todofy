@@ -399,10 +399,10 @@ Worker without another codec pass. Tests strictly decode and re-encode real Work
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
 
-The UI has seven hash-routed tabs: 总览 (§22), 应用 (one page per app), 流程, 事项 and 备份 (§19), 用量 (the Cloudflare
-observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
+The UI has nine hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 定时任务 and 约定 (§6.1), 事项 and 备份 (§19),
+用量 (the Cloudflare observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
 ([`packages/ui-shell`](../../packages/ui-shell/README.md)), whose other apps (服务器, 模型, 存储) each stay an app of
-their own: 总览, with 应用, 流程 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
+their own: 总览, with 应用, 流程, 定时任务, 约定 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
 The name in the bar is the shared app switcher, which opens every owner app. Home also answers that
 switcher's private rows for every owner page: its `ShellApps` entrypoint (`src/shell-apps.ts`, read-only, no props)
 makes them from the private catalogue's `switcher` places and their page entries (`src/shell-rows.ts`, checked as the
@@ -418,14 +418,14 @@ for every word colour on the grounds it is written on and 3:1 for every status s
 `styles/base.css`, with their React wrappers in `components/ui.tsx` and `components/status.tsx`: card, status mark
 (shape plus word, never colour alone), number, table (label and value rows on a phone, never a sideways scroll),
 button, tabs, list, notice, section and layout (two columns from 960 px, one on a phone in the same order), and the
-dialog and form field. 事项, 应用 and 备份 use only these. 总览, 用量 and 发布 are drawn with the shared charts
+dialog and form field. 事项, 应用 and 备份 use only these. 总览, 定时任务, 约定, 用量 and 发布 are drawn with the shared charts
 ([`packages/ui-charts`](../../packages/ui-charts/README.md)): facts, steps, a board of panels and figures, each chart with
 a readout on hover and a window on click. Their few rules and the older pages' (the strip, 流程, 用量's tables, 金丝雀)
 are in `styles/app.css`. External fonts, gradients and status-only colour meanings are avoided. Text is never scaled with a chart: a chart is laid out for its
 width, and its labels stay at the page's size. A key or code without a Chinese name is never shown inline, only under a
 folded 原始计数. `styles/layout.test.ts` pins these rules.
 
-**No list of trouble above the charts.** 总览, 用量 and 发布 show trouble as the colour and the shape of the part it is in
+**No list of trouble above the charts.** 总览, 定时任务, 约定, 用量 and 发布 show trouble as the colour and the shape of the part it is in
 and carry no strip; 事项, 应用, 流程 and 备份 keep it. What waits for the owner is a task in Tasks and an item on 事项.
 
 | Observation | Level rule |
@@ -458,6 +458,16 @@ or alert comes from a missed run: the registry makes those up by itself. Without
 
 Only the assistant's own scheduled tasks are in that registry. Workflows, jobs and crons stay with this Worker's own
 sources (§4), and neither starts, checks or makes up the other's.
+
+- **定时任务** (`#/schedules`): today's times or the last seven days on one axis, fourteen days by task, how often it ran,
+  how long each task has gone without being done against the longest it may, and why runs were late. A task opens its last
+  28 runs (minutes waited, minutes run) and its rule; a day opens every time of that day.
+- **约定** (`#/agreements`): from which day each wording counts, what the agreements are about, what changed, how often
+  they were read (each start of a task reads them), the weekly comparison and which run out. An agreement opens its
+  earlier wordings, the owner's words and who reads it. Nothing is edited here: the owner tells the assistant.
+
+Both judge by the time of the read, not the browser's clock. A task that never reported, and a day before its first
+report, is unknown: a gap, never a miss and never fine.
 
 ## 7. Configuration drift
 
@@ -1336,9 +1346,9 @@ reads and rewrites that one row. The Alarm deletes days older than 90 days. `tes
 ## 22. The overview
 
 **总览** (`#/`, [`OverviewView.tsx`](../web/src/views/OverviewView.tsx)) is the whole system on one screen: the system map
-over the apps every other stands on, every app's last fourteen days, one cell a day, and four small cards, what the models
-cost this month and where the month will end, the Cloudflare allowances that lead, the releases of the last days and how
-old every backup is. Dots travel the map's lines, closer together where more went along in the period shown; a stop that
+over the apps every other stands on, every app's last fourteen days, one cell a day, and five small cards, what the models
+cost this month and where the month will end, the Cloudflare allowances that lead, the releases of the last days, how
+old every backup is and how many of the assistant's runs are done today (§6.1). Dots travel the map's lines, closer together where more went along in the period shown; a stop that
 is broken turns red, and its lines with it, and nothing moves on them. It lists nothing to do. A click on a stop or a day
 opens one window: how much went through the stop by the hour or the day, how it stood, a picked day by the half hour,
 what was wrong with it, and the way to the app and its page here.
