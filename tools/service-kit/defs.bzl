@@ -122,7 +122,7 @@ def _worker_service_impl(ctx):
         } | ({"web": ctx.attr.web.label.package + "/dist"} if ctx.attr.web else {}) |
           ({"beside": [service[ServiceInfo].launch.short_path for service in ctx.attr.beside]} if ctx.attr.beside else {}),
     }
-    return _service(ctx, launch, [options] + bundle + ctx.files.web + ctx.files.migrations, ctx.attr.beside)
+    return _service(ctx, launch, [options] + bundle + ctx.files.web + ctx.files.migrations, beside = ctx.attr.beside)
 
 _worker_service = rule(
     implementation = _worker_service_impl,
