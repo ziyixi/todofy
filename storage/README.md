@@ -111,6 +111,23 @@ the provider's 206, Content-Range and 416 semantics. An upstream 200 remains 200
 ETag carries the quoted Dropbox revision. Content hashes follow Dropbox's 4 MiB block-hash algorithm;
 they are not plain SHA256. An optional `X-Storage-Content-Hash` upload header asks Dropbox to verify that hash.
 
+### Write queue
+
+Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from
+different apps can refuse each other. Every write waits in one line (`worker/src/write-queue.ts`) and commits alone, in
+the order it came: `BackupObjects` creates, the three derived keys' batches, and Storage's own cleanup moves, deletes
+and plans. Only the commit waits (an upload, `finish_batch_v2`, a move, a delete); reads and a batch's upload
+sessions take no lock and do not.
+
+When Dropbox answers 429, that write gets the answer and the whole line waits its Retry-After, at most five minutes. A
+write that cannot start within 45 seconds is refused with the same retryable 429 (`UNAVAILABLE` to `BackupObjects`)
+before Dropbox sees its commit, so nothing of it is stored and the caller sends it again as after any rate limit. The
+line is in memory only: a release or an eviction ends the requests that wait in it, like any request in progress.
+
+An application key's writes do not wait: each goes to Dropbox at once, with the requests and answers it had before the
+queue, also while the line waits. A rate limit one of them meets makes the line wait. The log events
+`storage_writes_paused` and `storage_write_refused` carry seconds and the number of waiting writes only.
+
 Owner HTTP is `storage.ui.v1` under `/api/v1/`, behind edge-auth. Mutations require the exact Origin,
 `X-CSRF-Token: 1` and JSON. Newly created application keys are returned once; listings and replays return metadata.
 Settings include the Storage reason and time of the newest error Dropbox answered, never provider content.

@@ -6,6 +6,8 @@ Follow the parent repository rules. Read README.md before changes.
 - Owner routes use edge-auth; machine routes require their independent namespace credential before reading any body.
 - Dropbox is a separate App-folder connection. Do not import Recall code, use Recall's connection, or alter its files.
 - Every object write is create-only or revision-matched. Keep provider streams bounded; never buffer file contents.
+- Every commit goes through the write queue (README "Write queue"), one at a time; only an application key's writes go
+  straight to Dropbox. Keep that path's requests and answers unchanged unless the task is to change it.
 - Objects leave only through the manifest cleanup (README "Manifest cleanup"), and only in a namespace
   `BACKUP_ROLLING_RETENTION` lists, by rule with no approval per run (owner 2026-12-14: every second copy but the
   private one, `kv-copies`, `vps-copies` and `code-copies`; README "Rolling retention"): moved into that namespace's

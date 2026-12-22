@@ -83,6 +83,14 @@ export class FakeDropbox {
     | 'finish_metadata'
     | null = null;
   uploadFault: 'insufficient_space' | null = null;
+  /** Dropbox's folder lock: a commit takes `commitMs`, and one that finds `commitLimit` others running is refused. */
+  commitMs = 0;
+  commitLimit = Infinity;
+  commitRetryAfter = 1;
+  /** Every commit in the order it was answered: its namespace, how many ran beside it, and whether it was refused. */
+  readonly commits: { readonly namespace: string; readonly beside: readonly string[]; readonly refused: boolean }[] =
+    [];
+  private readonly committing: string[] = [];
   /** The account's space, or a token without account_info.read. */
   space: { readonly used: number; readonly allocated: number } | 'missing_scope' = {
     used: 600 * 2 ** 30,
@@ -107,6 +115,29 @@ export class FakeDropbox {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (!/\/(?:upload|finish_batch_v2|move_v2|delete_v2)$/.test(url.pathname)) return this.answer(request, url);
+    const argument = request.headers.get('dropbox-api-arg') ?? (await request.clone().text());
+    const namespace = /\/namespaces\/([^/"]+)/.exec(argument)?.[1] ?? '';
+    const beside = [...this.committing];
+    const refused = beside.length >= this.commitLimit;
+    this.commits.push({ namespace, beside, refused });
+    if (refused) {
+      await request.body?.cancel();
+      return Response.json(
+        { error_summary: 'too_many_write_operations/', error: { '.tag': 'too_many_write_operations' } },
+        { status: 429, headers: { 'retry-after': String(this.commitRetryAfter) } },
+      );
+    }
+    this.committing.push(namespace);
+    try {
+      if (this.commitMs > 0) await new Promise((done) => setTimeout(done, this.commitMs));
+      return await this.answer(request, url);
+    } finally {
+      this.committing.splice(this.committing.indexOf(namespace), 1);
+    }
+  }
+
+  private async answer(request: Request, url: URL): Promise<Response> {
     if (!['api.dropboxapi.com', 'content.dropboxapi.com'].includes(url.hostname))
       throw new Error('unexpected external host in synthetic test');
     if (url.pathname === '/oauth2/token') return this.token(request);
