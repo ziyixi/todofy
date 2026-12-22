@@ -268,6 +268,9 @@ after = ["fleet"]                            # releases that go out first
 secrets = { NOTES_KEY = "notes-settings" }   # the Kubernetes Secret with it; "notes-settings?" where it may be missing
 ```
 
+`stop_seconds` is what the service promises about its end: Kubernetes waits that long for the old Pod, and Flux and Fleet
+call a release failed only after it and the start are over. Choose the longest work the service must not lose.
+
 A service of more than one program says more ([the Newsletter's](../newsletter/app.toml) uses all of it):
 
 ```toml
