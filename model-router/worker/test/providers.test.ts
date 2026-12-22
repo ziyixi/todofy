@@ -1,4 +1,5 @@
-import type { GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
+import { create } from '@ziyixi/proto/protobuf';
+import { PictureSchema, type GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderContext } from '../src/types.ts';
 import { modelCatalog, routeFor } from '../src/catalog.ts';
@@ -227,6 +228,25 @@ describe('Claude adapter', () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(claudeMessage()));
     await generateClaude(config(), 'synthetic user turn', context('anthropic', fetcher));
     expect(requestBody(fetcher)['messages']).toEqual([{ role: 'user', content: 'synthetic user turn' }]);
+  });
+
+  it('sends pictures as data and the text after them', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(claudeMessage()));
+    const pictures = [
+      create(PictureSchema, { mimeType: 'image/jpeg', dataBase64: '/9j/AAAA' }),
+      create(PictureSchema, { mimeType: 'image/png', dataBase64: 'iVBORw0KGgoAAAA=' }),
+    ];
+    await generateClaude(config({ pictures }), 'Read it.', context('anthropic', fetcher));
+    expect(requestBody(fetcher)['messages']).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/AAAA' } },
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoAAAA=' } },
+          { type: 'text', text: 'Read it.' },
+        ],
+      },
+    ]);
   });
 
   it('normalizes a confirmed API spend refusal separately from a rate limit', async () => {

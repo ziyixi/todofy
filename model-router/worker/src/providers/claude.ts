@@ -11,6 +11,8 @@ import Anthropic, {
 } from '@anthropic-ai/sdk';
 import type { BetaMessageBatchIndividualResponse } from '@anthropic-ai/sdk/resources/beta/messages/batches';
 import type {
+  BetaBase64ImageSource,
+  BetaContentBlockParam,
   BetaMessage,
   MessageCreateParamsBase,
   MessageCreateParamsNonStreaming,
@@ -422,10 +424,20 @@ function isSetup(value: Setup | ClaudeResult): value is Setup {
   return 'key' in value;
 }
 
+/** What the user says: the text alone, or the pictures and then the text, the order Claude reads best. */
+function userContent({ input, pictures }: GenerateRequest): string | BetaContentBlockParam[] {
+  if (pictures.length === 0) return input;
+  const images = pictures.map(({ mimeType, dataBase64 }) => ({
+    type: 'image' as const,
+    source: { type: 'base64' as const, media_type: mimeType as BetaBase64ImageSource['media_type'], data: dataBase64 },
+  }));
+  return [...images, { type: 'text', text: input }];
+}
+
 function newTurn(s: Setup): ClaudeTurn {
   const history = s.conversation?.history ?? { messages: [] };
   return {
-    messages: [...history.messages, { role: 'user', content: s.request.input }],
+    messages: [...history.messages, { role: 'user', content: userContent(s.request) }],
     firstTurn: history.messages.length === 0,
     unconstrained: history.unconstrained ?? false,
     resumes: 0,
