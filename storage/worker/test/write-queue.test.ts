@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rateLimited, WriteRefused } from '../src/errors.ts';
-import { MAX_PAUSE_MS, WRITE_WAIT_MS, WriteQueue } from '../src/write-queue.ts';
+import { GroupedCommits, MAX_PAUSE_MS, WRITE_WAIT_MS, WriteQueue } from '../src/write-queue.ts';
 
 beforeEach(() => {
   vi.useFakeTimers({ now: 1_000_000 });
@@ -95,6 +95,44 @@ it('never holds a direct write, but waits for the time Dropbox asked of one', as
   expect(started).toEqual(['slow']);
   await vi.advanceTimersByTimeAsync(1);
   await expect(next).resolves.toBe('next');
+});
+
+it('commits what waits at the same time together, and answers each its own', async () => {
+  const committed: string[][] = [];
+  const queue = new WriteQueue();
+  const files = new GroupedCommits(queue, 4, async (entries: readonly string[]) => {
+    committed.push([...entries]);
+    await new Promise((done) => setTimeout(done, 10));
+    return entries.map((entry) => 'stored ' + entry);
+  });
+  const first = files.add(['a']);
+  await vi.advanceTimersByTimeAsync(0);
+  // `a` is committing: b, c and d wait for the next turn, and e and f no longer fit beside them.
+  const rest = Promise.all([files.add(['b']), files.add(['c', 'd']), files.add(['e', 'f'])]);
+  const move = queue.run(() => Promise.resolve('moved'));
+  await vi.advanceTimersByTimeAsync(30);
+  expect(committed).toEqual([['a'], ['b', 'c', 'd'], ['e', 'f']]);
+  expect(await first).toEqual(['stored a']);
+  expect(await rest).toEqual([['stored b'], ['stored c', 'stored d'], ['stored e', 'stored f']]);
+  await expect(move).resolves.toBe('moved');
+});
+
+it('gives every write of a refused group the retryable answer, and starts afresh after it', async () => {
+  let answer: () => Promise<string[]> = () => Promise.reject(rateLimited('300'));
+  const queue = new WriteQueue();
+  const files = new GroupedCommits<string, string>(queue, 4, () => answer());
+  const both = Promise.allSettled([files.add(['a']), files.add(['b'])]);
+  await vi.advanceTimersByTimeAsync(0);
+  for (const result of await both) expect(result).toMatchObject({ status: 'rejected', reason: refusedAfter(300) });
+  // The line waits five minutes: no turn comes in time, so nothing is sent.
+  answer = () => Promise.resolve(['stored']);
+  expect(() => {
+    queue.admit();
+  }).toThrow(WriteRefused);
+  await expect(files.add(['a'])).rejects.toBeInstanceOf(WriteRefused);
+  await vi.advanceTimersByTimeAsync(300_000);
+  queue.admit();
+  await expect(files.add(['a'])).resolves.toEqual(['stored']);
 });
 
 it('holds the line at most five minutes, whatever Dropbox answered', async () => {

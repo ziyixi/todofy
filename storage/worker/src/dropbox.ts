@@ -4,7 +4,7 @@ import type { Env } from './env.ts';
 import { failure, rateLimited, readJson } from './errors.ts';
 import { randomText } from './keys.ts';
 import type { Connection, PendingConnection, Store } from './store.ts';
-import { WriteQueue, type Lane } from './write-queue.ts';
+import { GroupedCommits, WriteQueue, type Lane } from './write-queue.ts';
 
 const DROPBOX = {
   authorize: 'https://www.dropbox.com',
@@ -21,12 +21,12 @@ const SPACE_TIMEOUT = 5_000;
 const SPACE_RETRY = 60_000;
 /** An object scan page; Dropbox's page limit is approximate, so it is bounded well above 1,000 entries. */
 const SCAN_PAGE_BYTES = 4 * 1024 * 1024;
-/** The JSON calls that commit, each under Dropbox's lock of the whole folder; an upload's sessions take no lock. */
-const COMMITS: ReadonlySet<string> = new Set([
-  'files/upload_session/finish_batch_v2',
-  'files/move_v2',
-  'files/delete_v2',
-]);
+/** The JSON calls that wait their turn: each commits under Dropbox's lock of the whole folder. */
+const COMMITS: ReadonlySet<string> = new Set(['files/move_v2', 'files/delete_v2']);
+/** The files one commit of the line stores at most: well under the 1,000 Dropbox takes, so that one commit stays short. */
+const MAX_GROUP_FILES = 100;
+/** The longest JSON answer read: a listing page, or the metadata of a commit's files. */
+const JSON_ANSWER_BYTES = 512 * 1024;
 
 export function endpoints(env: Pick<Env, 'DEV_AUTH_BYPASS' | 'DEV_DROPBOX_ORIGIN'>): {
   readonly authorize: string;
@@ -76,10 +76,8 @@ export function insufficientSpace(): RpcError {
 
 type Tagged = Record<string, unknown>;
 
-/** A provider failure's error summary, its error and the path reason under it; empty when the body is unreadable. */
-async function providerError(
-  response: Response,
-): Promise<{ summary: string; error: Tagged | null; reason: Tagged | null }> {
+/** A provider failure's error summary and its error; empty when the body is unreadable. */
+async function providerError(response: Response): Promise<{ summary: string; error: Tagged | null }> {
   let summary = '';
   let body: Tagged = {};
   try {
@@ -88,9 +86,7 @@ async function providerError(
   } catch {
     /* A provider failure never exposes its response body. */
   }
-  const error = recordOf(body.error);
-  const path = error?.['.tag'] === 'path' ? recordOf(error.path) : null;
-  return { summary, error, reason: recordOf(path?.reason) ?? path };
+  return { summary, error: recordOf(body.error) };
 }
 
 /** The answer to a 409 whose meaning is known; null for any other conflict. */
@@ -114,21 +110,42 @@ function conflictFailure(
   return null;
 }
 
-async function providerFailure(response: Response, upload = false): Promise<never> {
-  const { summary, error, reason } = await providerError(response);
+/** What a refused response means to the caller. */
+async function providerFailure(response: Response, upload = false): Promise<RpcError> {
+  const { summary, error } = await providerError(response);
+  return failureOf(response.status, summary, error, upload, retryAfter(response, error));
+}
+
+/** A refusal's meaning, from its status, its summary and its error; a commit's entry has only the error. */
+function failureOf(status: number, summary: string, error: Tagged | null, upload: boolean, retry: string): RpcError {
+  const path = error?.['.tag'] === 'path' ? recordOf(error.path) : null;
+  const reason = recordOf(path?.reason) ?? path;
   const locked =
     error?.['.tag'] === 'too_many_write_operations' ||
     reason?.['.tag'] === 'too_many_write_operations' ||
     /^path\/(?:reason\/)?too_many_write_operations(?:\/|$)/.test(summary);
-  if (response.status === 429 || (response.status === 409 && locked)) {
-    throw rateLimited(retryAfter(response, error));
-  }
-  const known = response.status === 409 ? conflictFailure(summary, error, reason, upload) : null;
-  if (known !== null) throw known;
-  if (response.status === 400 || error?.['.tag'] === 'content_hash_mismatch')
-    throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
-  if (response.status === 401 || response.status === 403) throw failure(Code.FAILED_PRECONDITION, 'CONNECTION_INVALID');
-  throw failure(Code.UNAVAILABLE, 'UNAVAILABLE');
+  if (status === 429 || (status === 409 && locked)) return rateLimited(retry);
+  const known = status === 409 ? conflictFailure(summary, error, reason, upload) : null;
+  if (known !== null) return known;
+  if (status === 400 || error?.['.tag'] === 'content_hash_mismatch')
+    return failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+  if (status === 401 || status === 403) return failure(Code.FAILED_PRECONDITION, 'CONNECTION_INVALID');
+  return failure(Code.UNAVAILABLE, 'UNAVAILABLE');
+}
+
+/** Where one file goes and what it may replace, as `files/upload` and a commit's entry both say it. */
+interface FileCommit {
+  readonly path: string;
+  readonly mode: { readonly '.tag': 'add' } | { readonly '.tag': 'update'; readonly update: string };
+  readonly autorename: false;
+  readonly strict_conflict: true;
+  readonly mute: true;
+}
+
+/** One closed upload session and the file it becomes: an entry of `finish_batch_v2`. */
+export interface FinishEntry {
+  readonly cursor: { readonly session_id: string; readonly offset: number };
+  readonly commit: FileCommit;
 }
 
 /** The whole account's space as Dropbox last answered it, or that the connection lacks account_info.read. */
@@ -184,6 +201,10 @@ export class Dropbox {
   /** A repeat of the recorded reason within the write interval, written with the next counter flush. */
   private repeated: ProviderError | null = null;
   private readonly writes = new WriteQueue();
+  /** The files that wait in the line, committed together when its turn comes. */
+  private readonly files = new GroupedCommits(this.writes, MAX_GROUP_FILES, (entries: readonly FinishEntry[]) =>
+    this.finishTogether(entries),
+  );
 
   constructor(
     store: Pick<Store, 'get' | 'set' | 'delete' | 'connection'>,
@@ -224,13 +245,11 @@ export class Dropbox {
 
   /** Maps a refused provider response; expected absent objects and create conflicts are not provider errors. */
   private async refused(response: Response, upload = false): Promise<never> {
-    try {
-      return await providerFailure(response, upload);
-    } catch (error) {
-      if (error instanceof RpcError && error.reason !== 'NOT_FOUND' && error.reason !== 'REVISION_CONFLICT')
-        this.recordFailure(error);
-      throw error;
-    }
+    throw this.noted(await providerFailure(response, upload));
+  }
+
+  private noted(error: RpcError): RpcError {
+    return error.reason === 'NOT_FOUND' || error.reason === 'REVISION_CONFLICT' ? error : this.recordFailure(error);
   }
 
   /** Keeps the newest error Dropbox answered for the owner console; a network failure may be the caller's own stream. */
@@ -502,7 +521,7 @@ export class Dropbox {
       },
       PROVIDER_TIMEOUT,
       async (response) => {
-        if (!response.ok) return providerFailure(response);
+        if (!response.ok) throw await providerFailure(response);
         try {
           return await readJson(response, SCAN_PAGE_BYTES);
         } catch {
@@ -513,37 +532,34 @@ export class Dropbox {
     return record(page);
   }
 
-  async json(
+  /** One JSON call; a move or a delete waits its turn in the line (write-queue.ts). */
+  json(
     method:
       | 'files/get_metadata'
       | 'files/list_folder'
       | 'files/list_folder/continue'
       | 'files/upload_session/start_batch'
-      | 'files/upload_session/finish_batch_v2'
       | 'files/move_v2'
       | 'files/delete_v2',
     args: unknown,
-    lane: Lane = 'queue',
   ): Promise<Record<string, unknown>> {
-    const call = async (): Promise<Record<string, unknown>> => {
-      const response = await this.fetch(this.origins.api + '/2/' + method, {
-        method: 'POST',
-        headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
-        body: JSON.stringify(args),
-      });
-      if (!response.ok) return this.refused(response);
-      return record(await readJson(response, 512 * 1024));
-    };
-    return COMMITS.has(method) ? this.commit(lane, call) : call();
+    const call = () => this.call(method, args);
+    return COMMITS.has(method) ? this.writes.run(call) : call();
   }
 
-  /** One commit: in its turn (write-queue.ts), or at once for an application key's. */
-  private commit<T>(lane: Lane, write: () => Promise<T>): Promise<T> {
-    return lane === 'direct' ? this.writes.observe(write) : this.writes.run(write);
+  private async call(method: string, args: unknown): Promise<Record<string, unknown>> {
+    const response = await this.fetch(this.origins.api + '/2/' + method, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
+      body: JSON.stringify(args),
+    });
+    if (!response.ok) return this.refused(response);
+    return record(await readJson(response, JSON_ANSWER_BYTES));
   }
 
-  async appendBatch(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
-    const response = await this.fetch(this.origins.content + '/2/files/upload_session/append_batch', {
+  /** Sends bytes to Dropbox's content host; the answer, or its refusal. */
+  private async send(method: string, args: unknown, body: ReadableStream): Promise<Response> {
+    return this.fetch(this.origins.content + '/2/' + method, {
       method: 'POST',
       headers: {
         authorization: 'Bearer ' + (await this.token()),
@@ -552,8 +568,28 @@ export class Dropbox {
       },
       body,
     });
+  }
+
+  async appendBatch(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
+    const response = await this.send('files/upload_session/append_batch', args, body);
     if (!response.ok) return this.refused(response);
-    return record(await readJson(response, 512 * 1024));
+    return record(await readJson(response, JSON_ANSWER_BYTES));
+  }
+
+  /**
+   * Commits closed upload sessions and answers Dropbox's entries in their order: an application key's own call at once,
+   * every other's in the line, in one commit with the files that wait there.
+   */
+  async finish(entries: readonly FinishEntry[], lane: Lane): Promise<unknown> {
+    if (lane === 'queue') return this.files.add(entries);
+    return (await this.writes.observe(() => this.call('files/upload_session/finish_batch_v2', { entries }))).entries;
+  }
+
+  private async finishTogether(entries: readonly FinishEntry[]): Promise<Record<string, unknown>[]> {
+    const { entries: answers } = await this.call('files/upload_session/finish_batch_v2', { entries });
+    if (!Array.isArray(answers) || answers.length !== entries.length)
+      throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+    return answers.map(record);
   }
 
   async download(path: string, range: string | null): Promise<Download> {
@@ -577,19 +613,40 @@ export class Dropbox {
     return { response, metadata };
   }
 
-  upload(args: unknown, body: ReadableStream, lane: Lane = 'queue'): Promise<Record<string, unknown>> {
-    return this.commit(lane, async () => {
-      const response = await this.fetch(this.origins.content + '/2/files/upload', {
-        method: 'POST',
-        headers: {
-          authorization: 'Bearer ' + (await this.token()),
-          'content-type': 'application/octet-stream',
-          'dropbox-api-arg': apiArg(args),
-        },
-        body,
-      });
-      if (!response.ok) return this.refused(response, true);
-      return record(await readJson(response));
-    });
+  /**
+   * Stores one file of `length` bytes. An application key's is one `files/upload`, at once. Every other sends its bytes in
+   * an upload session, which takes no lock, and then waits in the line for the commit only.
+   */
+  async upload(
+    file: FileCommit & { readonly content_hash?: string },
+    length: number,
+    body: ReadableStream,
+    lane: Lane = 'queue',
+  ): Promise<Record<string, unknown>> {
+    if (lane === 'direct') return this.writes.observe(() => this.uploadAtOnce(file, body));
+    this.writes.admit();
+    const { content_hash, ...commit } = file;
+    const session_id = await this.writes.observe(() => this.session(content_hash, body));
+    const [entry] = await this.files.add([{ cursor: { session_id, offset: length }, commit }]);
+    if (entry?.['.tag'] === 'success') return { ...entry, '.tag': 'file' };
+    const refused = this.noted(failureOf(409, '', recordOf(entry?.failure), true, '1'));
+    return this.writes.observe(() => Promise.reject(refused));
+  }
+
+  private async uploadAtOnce(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
+    const response = await this.send('files/upload', args, body);
+    if (!response.ok) return this.refused(response, true);
+    return record(await readJson(response));
+  }
+
+  /** One file's bytes in a closed upload session, which becomes a file only with its commit; its ID. */
+  private async session(content_hash: string | undefined, body: ReadableStream): Promise<string> {
+    const args = { close: true, ...(content_hash === undefined ? {} : { content_hash }) };
+    const response = await this.send('files/upload_session/start', args, body);
+    if (!response.ok) return this.refused(response);
+    const { session_id } = record(await readJson(response));
+    if (typeof session_id !== 'string' || session_id.length === 0 || session_id.length > 1024)
+      throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+    return session_id;
   }
 }

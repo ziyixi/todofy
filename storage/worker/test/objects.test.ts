@@ -264,6 +264,7 @@ describe('streamed conditional writes', () => {
       // An append key's replacement of a key one of its patterns matches is the same revision-matched upload.
       { ...client, access: Client_Access.APPEND, update_keys: '["*.bin"]' },
       provider,
+      'direct',
     );
     expect(written.response.headers.get('etag')).toBe('"def456"');
     expect(await written.response.json()).toMatchObject({ revision: 'def456', size_bytes: 3 });
@@ -288,7 +289,7 @@ describe('streamed conditional writes', () => {
         return answer();
       });
       fakeFetch(upstream);
-      await expect(writeContent(request(), client, provider)).rejects.toMatchObject({
+      await expect(writeContent(request(), client, provider, 'direct')).rejects.toMatchObject({
         reason: 'REVISION_CONFLICT',
         httpStatus: 409,
       });
@@ -318,6 +319,7 @@ describe('streamed conditional writes', () => {
       }),
       client,
       provider,
+      'direct',
     );
     expect(written.addedBytes).toBe(3);
   });
@@ -349,7 +351,7 @@ describe('streamed conditional writes', () => {
         { status: 409 },
       ),
     );
-    await expect(writeContent(request(), client, provider)).rejects.toMatchObject({
+    await expect(writeContent(request(), client, provider, 'direct')).rejects.toMatchObject({
       code: 14,
       httpStatus: 429,
       headers: { 'retry-after': '1' },
@@ -360,14 +362,14 @@ describe('streamed conditional writes', () => {
         { status: 409, headers: { 'retry-after': '0' } },
       ),
     );
-    await expect(writeContent(request(), client, provider)).rejects.toMatchObject({
+    await expect(writeContent(request(), client, provider, 'direct')).rejects.toMatchObject({
       httpStatus: 429,
       headers: { 'retry-after': '0' },
     });
     fakeFetch(() =>
       Response.json({ error: { '.tag': 'path', path: { reason: { '.tag': 'conflict' } } } }, { status: 409 }),
     );
-    await expect(writeContent(request(), client, provider)).rejects.toMatchObject({
+    await expect(writeContent(request(), client, provider, 'direct')).rejects.toMatchObject({
       reason: 'REVISION_CONFLICT',
       httpStatus: 409,
     });
@@ -401,14 +403,14 @@ describe('streamed conditional writes', () => {
         { status: 409 },
       ),
     );
-    await expect(writeContent(request(), client, provider)).rejects.toMatchObject({
+    await expect(writeContent(request(), client, provider, 'direct')).rejects.toMatchObject({
       code: 8,
       reason: 'INSUFFICIENT_SPACE',
       httpStatus: 507,
       headers: {},
     });
     fakeFetch(() => Response.json({ error_summary: 'path/insufficient_space/' }, { status: 409 }));
-    await expect(writeContent(request(), client, provider)).rejects.toMatchObject({
+    await expect(writeContent(request(), client, provider, 'direct')).rejects.toMatchObject({
       reason: 'INSUFFICIENT_SPACE',
       httpStatus: 507,
     });
@@ -428,7 +430,12 @@ describe('streamed conditional writes', () => {
       await new Response(init.body).arrayBuffer();
       return Response.json(object);
     });
-    for (const body of ['ab', 'abcd']) {
+    for (const [body, lane] of [
+      ['ab', 'direct'],
+      ['abcd', 'direct'],
+      ['ab', 'queue'],
+      ['abcd', 'queue'],
+    ] as const) {
       await expect(
         writeContent(
           new Request('https://storage.example.test/api/storage/v1/content?key=file.bin', {
@@ -438,6 +445,7 @@ describe('streamed conditional writes', () => {
           }),
           client,
           provider,
+          lane,
         ),
       ).rejects.toMatchObject({ reason: 'UPLOAD_LENGTH_MISMATCH' });
     }

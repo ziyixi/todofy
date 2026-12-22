@@ -25,6 +25,14 @@ const connection: Connection = {
   generation: 'synthetic-generation',
 };
 
+const FILE = {
+  path: '/namespaces/synthetic/file.bin',
+  mode: { '.tag': 'add' },
+  strict_conflict: true,
+  autorename: false,
+  mute: true,
+} as const;
+
 /** A Dropbox answer whose body sends its first bytes and then stalls until the request is aborted. */
 function stalled(init: RequestInit, first: string): Response {
   return new Response(
@@ -242,6 +250,97 @@ describe('connections Dropbox already revoked', () => {
   });
 });
 
+describe('a file that waits in the line', () => {
+  /** Dropbox with one answer a call: the session's, then the commit's. */
+  function line(session: Response, commit?: unknown) {
+    const store = new Memory();
+    store.set('connection', connection);
+    const calls: { readonly path: string; readonly argument: unknown }[] = [];
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const { pathname } = new URL(url);
+      if (pathname === '/oauth2/token')
+        return Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 });
+      const sent = new Headers(init.headers).get('dropbox-api-arg');
+      calls.push({
+        path: pathname.replace('/2/files/', ''),
+        argument: JSON.parse(sent ?? (init.body as string)) as unknown,
+      });
+      if (init.body instanceof ReadableStream) expect(await new Response(init.body).text()).toBe('abc');
+      return calls.length === 1 ? session : Response.json(commit);
+    });
+    const provider = new Dropbox(store, {});
+    const upload = (hash?: string) =>
+      provider.upload(
+        { ...FILE, ...(hash === undefined ? {} : { content_hash: hash }) },
+        3,
+        new Blob(['abc']).stream(),
+        'queue',
+      );
+    return { calls, store, upload };
+  }
+  const session = () => Response.json({ session_id: 'synthetic-session' });
+  const refusal = (failure: Record<string, unknown>) => ({ entries: [{ '.tag': 'failure', failure }] });
+
+  it('sends its bytes in a closed session and answers the metadata of its commit', async () => {
+    const { calls, store, upload } = line(session(), {
+      entries: [{ '.tag': 'success', path_display: FILE.path, rev: 'abc123', size: 3 }],
+    });
+    expect(await upload('b'.repeat(64))).toEqual({ '.tag': 'file', path_display: FILE.path, rev: 'abc123', size: 3 });
+    expect(calls).toEqual([
+      { path: 'upload_session/start', argument: { close: true, content_hash: 'b'.repeat(64) } },
+      {
+        path: 'upload_session/finish_batch_v2',
+        argument: { entries: [{ cursor: { session_id: 'synthetic-session', offset: 3 }, commit: FILE }] },
+      },
+    ]);
+    expect(store.get('provider_error')).toBeNull();
+  });
+
+  it.each([
+    [
+      'a taken path',
+      { '.tag': 'path', path: { '.tag': 'conflict' } },
+      { reason: 'REVISION_CONFLICT', httpStatus: 409 },
+    ],
+    [
+      'a full Dropbox',
+      { '.tag': 'path', path: { '.tag': 'insufficient_space' } },
+      { reason: 'INSUFFICIENT_SPACE', httpStatus: 507 },
+    ],
+    ['a lock', { '.tag': 'too_many_write_operations' }, { httpStatus: 429, headers: { 'retry-after': '1' } }],
+    [
+      'a lock on the path',
+      { '.tag': 'path', path: { '.tag': 'too_many_write_operations' } },
+      { httpStatus: 429, headers: { 'retry-after': '1' } },
+    ],
+    ['other bytes', { '.tag': 'content_hash_mismatch' }, { reason: 'BAD_REQUEST', httpStatus: 400 }],
+    ['a lost session', { '.tag': 'lookup_failed' }, { reason: 'UNAVAILABLE', httpStatus: 503 }],
+  ])('answers %s as files/upload does', async (_name, failure, answer) => {
+    const { store, upload } = line(session(), refusal(failure));
+    await expect(upload()).rejects.toMatchObject(answer);
+    const conflict = 'reason' in answer && answer.reason === 'REVISION_CONFLICT';
+    expect(store.get('provider_error') === null).toBe(conflict);
+  });
+
+  it('commits nothing without a session, and refuses an answer that is not one a file', async () => {
+    const wrong = line(Response.json({ error: { '.tag': 'content_hash_mismatch' } }, { status: 409 }));
+    await expect(wrong.upload()).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    const unnamed = line(Response.json({}));
+    await expect(unnamed.upload()).rejects.toMatchObject({ reason: 'PROVIDER_RESPONSE_INVALID' });
+    expect([wrong.calls.length, unnamed.calls.length]).toEqual([1, 1]);
+    const short = line(session(), { entries: [] });
+    await expect(short.upload()).rejects.toMatchObject({ reason: 'PROVIDER_RESPONSE_INVALID' });
+  });
+
+  it('sends no bytes while Dropbox asks every write to wait longer than one may', async () => {
+    const { calls, upload } = line(new Response(null, { status: 429, headers: { 'retry-after': '300' } }));
+    await expect(upload()).rejects.toMatchObject({ httpStatus: 429, headers: { 'retry-after': '300' } });
+    await expect(upload()).rejects.toMatchObject({ httpStatus: 429 });
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe('provider errors for the owner console', () => {
   it('records only errors Dropbox answered, as a Storage reason and time', async () => {
     const store = new Memory();
@@ -253,7 +352,7 @@ describe('provider errors for the owner console', () => {
         ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
         : Promise.resolve(answer()),
     );
-    const upload = () => provider.upload({ path: '/namespaces/synthetic/file.bin' }, new Blob(['abc']).stream());
+    const upload = () => provider.upload(FILE, 3, new Blob(['abc']).stream(), 'direct');
     await expect(provider.json('files/get_metadata', {})).rejects.toMatchObject({ reason: 'NOT_FOUND' });
     answer = () => Response.json({ error_summary: 'path/conflict/file/..' }, { status: 409 });
     await expect(upload()).rejects.toMatchObject({ reason: 'REVISION_CONFLICT' });
