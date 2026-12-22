@@ -1003,9 +1003,23 @@ def access_app_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
     return notices
 
 
+def database_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
+    """What to record in config/resources.toml for a D1 database "Infra apply" created: its id (public, as every
+    wrangler.toml names its own), once the state holds it, where the file lacks it or holds another."""
+    if tomllib is None:
+        return []
+    recorded = load_resources(repo).get("d1_databases", {})
+    planned = planned_outputs(plan_json).get("d1_database_ids")
+    return [
+        f'record in config/resources.toml [d1_databases]: "{name}" = "{identifier}"'
+        for name, identifier in sorted((planned if isinstance(planned, dict) else {}).items())
+        if isinstance(identifier, str) and APPLICATION_ID.fullmatch(identifier) and recorded.get(name) != identifier
+    ]
+
+
 def record_notices(plan_json: Any, env: dict[str, str]) -> None:
-    """Prints client_digest_notices() and access_app_notices(), also into the job summary."""
-    for notice in client_digest_notices(plan_json) + access_app_notices(plan_json):
+    """Prints client_digest_notices(), access_app_notices() and database_notices(), also into the job summary."""
+    for notice in client_digest_notices(plan_json) + access_app_notices(plan_json) + database_notices(plan_json):
         report(f"infra_state: {notice}\n", env)
 
 

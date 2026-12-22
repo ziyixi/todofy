@@ -3,6 +3,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { ModelSchema, type Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import type { Env } from './types.ts';
 import { invalid } from './errors.ts';
+import { BACKGROUND_CALLERS } from './ops-catalog.ts';
 import { reservationRates } from './providers/pricing.ts';
 
 export interface CatalogRoute {
@@ -99,7 +100,7 @@ export const ROUTES: readonly CatalogRoute[] = [
  * as private batches (private-batch.ts createBatch). `private-app` keeps its allowlist; `private-jobs`, the second
  * private caller, serves unattended batch jobs: OpenAI Luna/Terra or Claude Haiku and the embedding model only. Where
  * each stops spending (its monthly cap, and for `private-jobs` the account Anthropic estimate at which it yields to the
- * other apps) is budget.json's, like every caller's.
+ * other apps) is the budget's, like every caller's.
  */
 export interface PrivateCaller {
   generateModels: ReadonlySet<string>;
@@ -124,6 +125,8 @@ export function privateCaller(app: string): PrivateCaller | null {
 }
 /** The owner's console: the one caller that may use every model, effort and output cap. */
 export const CONSOLE_APP = 'console';
+/** Every caller the Router admits: the console, the engine's background callers and the private callers. */
+export const ROUTER_CALLERS: readonly string[] = [CONSOLE_APP, ...BACKGROUND_CALLERS, ...PRIVATE_CALLER_APPS];
 /**
  * The models each other caller may name, beside the private callers' own lists, sourced from
  * `packages/model-router-client/src/caller-models.json`. None lists the embedding model, which none of them uses.

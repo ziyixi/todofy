@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { CalendarDays, CalendarRange, Check, CheckCheck, Copy, Flag, Trash2, X } from 'lucide-react';
 import { Select } from '@ziyixi/ui-kit';
-import { api, type Catalog } from '../api';
+import type { Catalog } from '../api';
 import type { BatchAction } from '../useTaskActions';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { ConfirmCard } from './ConfirmCard';
+import { GroupDatePicker } from './GroupDatePicker';
 import { SchedulePicker } from './SchedulePicker';
 import './task-selection.css';
 
@@ -27,7 +28,6 @@ function DateButtons({
     anchor: HTMLElement;
     kind: 'date' | 'deadline';
   }>();
-  const [dateText, setDateText] = useState('');
   return (
     <>
       <button
@@ -36,10 +36,7 @@ function DateButtons({
         aria-haspopup="dialog"
         aria-expanded={picker?.kind === 'date'}
         disabled={disabled}
-        onClick={(event) => {
-          setDateText('');
-          setPicker({ anchor: event.currentTarget, kind: 'date' });
-        }}
+        onClick={(event) => setPicker({ anchor: event.currentTarget, kind: 'date' })}
       >
         <CalendarDays size={15} />
         Date
@@ -56,28 +53,12 @@ function DateButtons({
         Deadline
       </button>
       {picker?.kind === 'date' && (
-        <SchedulePicker
+        <GroupDatePicker
           anchor={picker.anchor}
-          label="Date"
-          open
-          onOpenChange={(open) => {
-            if (!open) setPicker(undefined);
-          }}
-          value=""
-          disabled={busy}
           timeZone={catalog.timeZone}
-          onChange={(date) => onBatch('date', date)}
-          text={dateText}
-          onTextChange={setDateText}
-          onParse={async () => {
-            // A typed date applies its day to every selected task; a repeat or clock stays in task details.
-            const result = await api.previewDate({
-              text: dateText,
-              timeZone: catalog.timeZone,
-            });
-            await onBatch('date', result.dueDate);
-            setPicker(undefined);
-          }}
+          busy={busy}
+          onChoose={(date) => onBatch('date', date)}
+          onClose={() => setPicker(undefined)}
         />
       )}
       {picker?.kind === 'deadline' && (

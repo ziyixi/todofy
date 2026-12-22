@@ -89,7 +89,18 @@
 .child-delete {
   opacity: 0.6;
 }
+/* Only on the row under the pointer, so the list looks as it did; without a pointer it stays, quieter. */
+.child-today {
+  opacity: 0;
+}
+@media (hover: none) {
+  .child-today {
+    opacity: 0.6;
+  }
+}
+.child-today:focus-visible,
 .child-delete:focus-visible,
+.task-child-row:hover .child-today,
 .task-child-row:hover .child-delete {
   opacity: 1;
 }
