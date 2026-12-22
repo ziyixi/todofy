@@ -75,6 +75,7 @@ js_library(
 copied_source_files(
     name = "types_srcs",
     srcs = [
+        "activity.test.ts",
         "archive.test.ts",
         "denylist.test.ts",
         "dropbox.test.ts",
@@ -331,6 +332,35 @@ proto_vitest_test(
         "//contracts:ops-v1/validate",
         "//recall/worker/src:limits",
         "//recall/worker/src:ops-status",
+        "//recall/worker/src:store",
+    ],
+)
+
+workspace_link(
+    name = "activity_test_edge_auth_link",
+    src = "//packages/edge-auth:pkg",
+    project = "recall/worker",
+)
+
+proto_vitest_test(
+    name = "activity_test",
+    config = "//recall/worker:test_config",
+    data = [
+        ":activity_test_edge_auth_link",
+        ":ops_kit_link",
+        ":sqlite.ts",
+        ":worker_kit_link",
+        "//recall/worker:node_modules/vitest",
+        "//recall/worker:package_json",
+    ],
+    project = "recall/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":activity.test.ts"],
+    deps = [
+        "//proto/ts:protobuf-wkt",
+        "//recall/worker/src:activity",
+        "//recall/worker/src:limits",
         "//recall/worker/src:store",
     ],
 )

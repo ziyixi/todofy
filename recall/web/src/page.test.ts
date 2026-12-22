@@ -326,7 +326,10 @@ describe('访问', () => {
     const rows = () => [...root.querySelectorAll('.visits li')];
     expect(rows().length).toBe(20);
     expect(rows()[0]?.textContent).toBe('10月9日 10:00–10:2020 分 · MacBook · 工作');
-    buttonNamed(root, '更多').click();
+    const more = buttonNamed(root, '更多');
+    more.click();
+    // A second click before the answer asks for nothing more.
+    more.click();
     await settled();
     expect(rows().length).toBe(25);
     expect(() => buttonNamed(root, '更多')).toThrow();
@@ -402,5 +405,8 @@ describe('the ⋯ actions', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     await settled();
     expect(`${window.location.pathname}${window.location.search}`).toBe('/search?q=alarm');
+    // The search is asked again: what it kept still held the deleted page.
+    expect(root.querySelector('a.result-link')).toBeNull();
+    expect(root.querySelector('.pc-empty-title')?.textContent).toBe('没有找到');
   });
 });

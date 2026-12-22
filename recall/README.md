@@ -16,7 +16,7 @@ NAS. Every owner step is a click. Chinese UI, mobile first. Design:
 | `extension/` | The Chrome extension (Manifest V3, no runtime dependency): visits and focus, captures, scrub, the outbox and uploads, self-update; built by CI, each new version a GitHub Release `recall-extension-v<version>` ([README](extension/README.md)) |
 | `shared/` | The code the extension and the Worker both run: URL normalization and the page ID, the scrubber, the denylist, the bigram segmenter |
 | `worker/` | The Worker `recall`: the fetch handler (the three machine routes with their own tokens, then Access and CSRF, the Dropbox callback) and `RecallState` (ingest, storage, search, the change feed, the machine tokens, the archive's writer to Dropbox, the owner API, ops-v1, the alarm) |
-| `web/` | The UI (时间线 · 搜索 · 设置), built by `//recall/web:bundle` and served by the Worker |
+| `web/` | The UI (浏览记录 · 查找 · 设置), built by `//recall/web:bundle` and served by the Worker |
 | `deploy/` | The deploy wrapper `deploy-vars.mjs` and the bundle-size check |
 | `wrangler.toml` | The production config (top level = production); `wrangler.test.toml` is for local development and the smoke run |
 | `../proto/recall/` | The owner API `recall.ui.v1`, the upload `recall.ingest.v1` and the feed `recall.archive.v1` |
@@ -27,10 +27,13 @@ iPhone/Orion installation and the short owner check: [mobile and multiple device
 Each install has its own identity and queue; named upload tokens can be stopped independently. All devices use
 the same Recall storage and Dropbox archive. The existing shared token remains valid.
 
-- **时间线**: a day at a time (‹ ›, the date, 今天; ← → t): the summary, 24 hour cells shaded by focus (a tap jumps to
-  the hour), and the day's sessions by site, each opening to its pages.
-- **搜索**: words and phrases over titles, URLs and the first 32 KiB of each page's latest text, with the chips 时间,
-  网站, 类型 (读过) and 停留, or the operators `site:`, `after:` (`after:昨天` too), `before:`, `type:read` and `dwell:`
+- **浏览记录** (`/`): when the owner read, as charts: the hours of this week, the sites read longest, two weeks of days
+  by device and the latest pages, then today's timeline. Hovering names a number; a tap opens one window with that
+  hour's, day's or site's own chart and the pages in it. The box on top searches.
+- **时间线** (`/day/<date>`): a day at a time (‹ ›, the date, 今天; ← → t): the summary, 24 hour cells shaded by focus
+  (a tap jumps to the hour), and the day's sessions by site, each opening to its pages.
+- **查找** (`/search`): words and phrases over titles, URLs and the first 32 KiB of each page's latest text, beside the
+  sites read longest (a tap keeps one of them), with the chips 时间, 网站, 类型 (读过) and 停留, or the operators `site:`, `after:` (`after:昨天` too), `before:`, `type:read` and `dwell:`
   typed in the box; 相关 · 最新. A single Chinese character is not searchable (the index is of character pairs). Each
   search reads a bounded number of rows, and searches stop for the rest of the UTC day once the day's read budget is
   spent (design §6.3). Archiving files does not clear the search index; its existing size budget still determines

@@ -239,6 +239,7 @@ Workers Free limits are shared across the account. Recall's own source-enforced 
 | --- | --- |
 | Uploaded SQLite writes | 20,000 rows/UTC day, then 429 until next UTC midnight plus bounded jitter |
 | Maintenance writes | Stop at 10,000 daily rows, preserving upload allowance |
+| Activity reads | At most 15 days back and the newest 20,000 visits an answer |
 | Feed reads | Stop at 1,000,000 daily rows with Retry-After |
 | Search reads | Stop at 1,500,000 daily rows with SEARCH_OVER_BUDGET |
 | Indexed text | At most first 32 KiB/page; demote oldest text beyond 500 MiB or 850 MiB database |
@@ -361,6 +362,14 @@ The generated owner API uses typed resources, etags/update masks and request-id 
 detail and settings provide explicit loading/error/empty states. UI-only labels never become persistent device or
 credential identity. Settings owns token creation/rename/revocation, protected connection cleanup, private site lists,
 Dropbox authorization, retention and bounded usage/status. Delete confirmations explain archive copies.
+
+The first page draws one read, `GetActivity`: seconds of focus for each hour since a local midnight the UI names (two
+weeks back), for all devices together, for each device and for the sites read longest, and the latest visits. It is
+computed from the visits on the timeline's index, not stored: two devices at the same moment count once in the totals,
+deleted pages are not in it, and the read stops at its bound (§5.3). `record_start_time` says from when the counts are
+complete; the charts leave what is before it, and the hours to come, empty instead of drawing 0. The buckets are whole
+hours after the start, so the browser adds them up to the owner's own days. A tap opens one window, its chart first,
+which reads that hour's visits or one site's pages; `/?site=<host>` opens the page with a site's window.
 
 The UI's responsive layout and focus/keyboard behavior are checked with synthetic content. Search chips preserve
 editable invalid input, highlight text safely and report coverage/budget caps. Snapshot details retain metadata when

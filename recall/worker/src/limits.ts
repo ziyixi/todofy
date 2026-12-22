@@ -182,6 +182,16 @@ export const SNIPPET_CHARS = 160;
 /** ListVisits: the default and the most per page. */
 export const VISIT_PAGE_DEFAULT = 200;
 export const VISIT_PAGE_MAX = 500;
+/**
+ * GetActivity: how far back it starts by itself and may start (the UI asks for 14 of its days), the visits one answer
+ * reads (two weeks are about 4,000 of them; more and it counts the newest), the sites it names and the latest visits
+ * it carries.
+ */
+export const ACTIVITY_DEFAULT_MS = 14 * DAY;
+export const ACTIVITY_MAX_MS = 15 * DAY;
+export const ACTIVITY_MAX_VISITS = 20_000;
+export const ACTIVITY_SITES = 40;
+export const ACTIVITY_RECENT = 12;
 /** ListSites: the default and the most per page. */
 export const SITE_PAGE_DEFAULT = 100;
 export const SITE_PAGE_MAX = 200;

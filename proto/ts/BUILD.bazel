@@ -717,6 +717,7 @@ ts_proto_library(
 ts_proto_library(
     name = "recall_ui_v1_ts",
     outs = [
+        "recall/ui/v1/activity_pb.ts",
         "recall/ui/v1/errors_pb.ts",
         "recall/ui/v1/page_pb.ts",
         "recall/ui/v1/recall_ui_service_pb.ts",
@@ -725,6 +726,7 @@ ts_proto_library(
     proto_package = "recall.ui.v1",
     protos = ["//proto/recall/ui/v1:proto"],
     sources = [
+        "recall/ui/v1/activity.proto",
         "recall/ui/v1/errors.proto",
         "recall/ui/v1/page.proto",
         "recall/ui/v1/recall_ui_service.proto",

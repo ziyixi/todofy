@@ -17,6 +17,7 @@ import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/prot
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { ActivitySchema, type Activity } from '@ziyixi/proto/recall/ui/v1/activity_pb';
 import {
   DocumentSchema,
   FocusSpanSchema,
@@ -52,6 +53,7 @@ import {
 } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { searchable } from '../../../shared/segment.ts';
 import { splitTerms } from '../marks.ts';
+import { daySpans, unionSeconds, type Span } from '../sessions.ts';
 
 /** 14:30 on Friday 9 October 2026 in the tests' zone (Asia/Shanghai, test/setup.ts). */
 export const NOW = Date.parse('2026-10-09T06:30:00Z');
@@ -160,6 +162,43 @@ const LOCALIZED: Readonly<Record<string, string>> = {
   SEARCH_OVER_BUDGET: '今天的搜索额度用完了，明天（UTC 零点后）再搜；时间线和页面照常能看',
 };
 
+/** GetActivity's answer over `visits` from `start` to NOW, as the Worker computes it. */
+function activityOf(visits: readonly Visit[], start: number): Activity {
+  const spans = daySpans(visits, start, NOW);
+  const hours = Array.from({ length: Math.ceil((NOW - start) / HOUR) }, (_, hour) => {
+    const [from, to] = [start + hour * HOUR, start + (hour + 1) * HOUR];
+    return spans
+      .filter((span) => span.start < to && span.end > from)
+      .map((span) => ({ ...span, start: Math.max(from, span.start), end: Math.min(to, span.end) }));
+  });
+  const focus = (keep: (span: Span) => boolean) => hours.map((own) => Math.round(unionSeconds(own.filter(keep))));
+  const ranked = (keyOf: (span: Span) => string) =>
+    [...new Set(spans.map(keyOf))]
+      .map((key) => ({ key, seconds: focus((span) => keyOf(span) === key) }))
+      .map((each) => ({ ...each, total: each.seconds.reduce((sum, value) => sum + value, 0) }))
+      .sort((a, b) => b.total - a.total);
+  const first = Math.min(...visits.map((item) => timestampMs(item.startTime!)));
+  return create(ActivitySchema, {
+    name: 'activity',
+    startTime: timestampFromMs(start),
+    ...(visits.length === 0 ? {} : { recordStartTime: timestampFromMs(Math.max(start, first)) }),
+    focusSeconds: focus(() => true),
+    devices: ranked((span) => span.deviceId).map(({ key, seconds }) => ({
+      deviceId: key,
+      deviceLabel: spans.find((span) => span.deviceId === key)?.deviceLabel ?? '',
+      focusSeconds: seconds,
+    })),
+    sites: ranked((span) => span.site).map(({ key, seconds }) => ({
+      site: key,
+      hours: seconds.flatMap((value, hourOffset) => (value > 0 ? [{ hourOffset, focusSeconds: value }] : [])),
+    })),
+    recentVisits: visits
+      .filter((item) => timestampMs(item.startTime!) >= start)
+      .toSorted((a, b) => timestampMs(b.startTime!) - timestampMs(a.startTime!))
+      .slice(0, 12),
+  });
+}
+
 export class FakeServer {
   readonly calls: Call[] = [];
   pages: Page[] = [];
@@ -171,6 +210,8 @@ export class FakeServer {
   capped = false;
   /** SearchPages answers SEARCH_OVER_BUDGET (today's read budget is spent). */
   overBudget = false;
+  /** GetActivity answers UNAVAILABLE. */
+  activityFails = false;
   /** Fields of GetServiceStatus that a test sets (the rest as below). */
   status: Partial<ServiceStatus> = {};
   /** GetServiceStatus answers UNAVAILABLE this many more times. */
@@ -386,6 +427,10 @@ export class FakeServer {
         }
         this.status = { ...this.status, devices: this.status.devices?.filter((item) => item.deviceId !== id) ?? [] };
         return Promise.resolve(create(EmptySchema));
+      },
+      getActivity: (request) => {
+        if (this.activityFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'try later');
+        return Promise.resolve(activityOf(this.visits, timestampMs(request.startTime!)));
       },
       getServiceStatus: () => {
         if (this.statusFailures > 0) {

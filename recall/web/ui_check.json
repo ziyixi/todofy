@@ -7,8 +7,20 @@
       "path": "/"
     },
     {
+      "name": "site-window",
+      "path": "/?site=docs.example.org"
+    },
+    {
+      "name": "day",
+      "path": "/day/2026-10-08"
+    },
+    {
       "name": "search",
-      "path": "/search?q=notes"
+      "path": "/search?q=%E7%B4%A2%E5%BC%95"
+    },
+    {
+      "name": "recent",
+      "path": "/search"
     },
     {
       "name": "settings",
@@ -16,23 +28,1820 @@
     }
   ],
   "api": {
+    "GET /api/v1/activity?start_time=2026-09-25T07%3A00%3A00Z": {
+      "status": 200,
+      "body": {
+        "name": "activity",
+        "start_time": "2026-09-25T07:00:00Z",
+        "record_start_time": "2026-09-27T17:12:00Z",
+        "focus_seconds": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,546,353,188,1424,1470,1500,1993,1048,137,0,854,1860,737,0,0,0,0,0,0,0,0,987,0,2460,2349,2368,639,2040,1583,1800,945,1291,3001,345,840,2141,1439,0,0,0,0,0,0,0,0,1091,660,921,2556,1958,315,1559,2400,3060,2542,1796,1899,1581,226,922,1860,1755,0,0,0,0,0,0,0,738,376,2923,2880,2880,538,0,2580,2280,2612,3060,1020,0,1620,2302,3180,689,0,0,0,0,0,0,0,0,0,2220,2569,1184,164,480,1672,2340,2760,1620,1143,1736,2460,1260,660,178,0,0,0,0,0,0,0,840,1720,2340,2375,2340,640,1061,1620,2580,2040,1260,1800,1320,782,2422,1098,359,0,0,0,0,0,0,0,0,0,0,459,1800,527,571,308,366,1963,587,360,1200,608,335,2040,197,0,0,0,0,0,0,0,1340,745,2040,830,1560,1157,0,489,989,420,1480,1411,651,720,1254,2160,0,0,0,0,0,0,0,0,719,300,2899,558,1963,1080,86,1980,2295,2460,1844,1449,0,800,285,2400,774,0,0,0,0,0,0,0,1440,300,2377,1680,2319,0,300,2942,2160,2984,2430,1560,1536,529,3055,2124,0,0,0,0,0,0,0,0,0,742,1920,1860,1850,0,1380,1773,2100,1741,2295,988,789,960,700,1659,1179,0,0,0,0,0,0,0,1194,646,1440,2085,2040,900,1285,2247,1320,1920,1794,2757,862,1840,60,2187,480],
+        "devices": [
+          {
+            "device_id": "00000000-0000-4000-8000-0000000000aa",
+            "device_label": "MacBook · 工作",
+            "focus_seconds": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,356,151,0,1024,1335,1500,1993,1048,137,0,854,1154,0,0,0,0,0,0,0,0,0,987,0,2460,2105,2308,639,2040,1583,640,544,1291,2625,345,31,591,0,0,0,0,0,0,0,0,0,579,0,816,1831,1958,315,498,1944,2442,1970,1796,1899,1291,0,661,159,300,0,0,0,0,0,0,0,0,0,2768,2880,2621,300,0,2580,2280,2293,2187,595,0,856,300,0,0,0,0,0,0,0,0,0,0,0,2220,2569,1184,164,480,1672,1612,2760,1620,1143,1736,1474,1260,328,178,0,0,0,0,0,0,0,666,1600,2172,2160,2340,640,1061,1620,1414,156,1260,1800,300,780,1220,459,359,0,0,0,0,0,0,0,0,0,0,459,1800,85,571,308,366,1963,0,360,300,0,335,322,0,0,0,0,0,0,0,0,0,0,2040,300,1560,1157,0,489,989,137,1444,850,651,193,960,1140,0,0,0,0,0,0,0,0,0,300,2899,558,1963,1080,86,1980,1960,2029,1560,1131,0,0,0,593,0,0,0,0,0,0,0,0,908,183,2377,1563,1894,0,300,2560,2160,2984,1889,1117,276,0,894,2124,0,0,0,0,0,0,0,0,0,0,1920,1690,1850,0,822,1773,2100,1741,2295,988,789,0,430,1456,0,0,0,0,0,0,0,0,0,646,1440,2085,1851,867,985,1517,1320,1920,1084,2457,0,1696,60,1891,0]
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-0000000000bb",
+            "device_label": "iPhone",
+            "focus_seconds": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,190,202,188,400,135,0,0,0,0,0,0,706,737,0,0,0,0,0,0,0,0,0,0,0,244,300,0,0,0,1160,401,0,376,0,809,1550,1439,0,0,0,0,0,0,0,0,512,660,105,725,0,0,1061,456,618,572,0,0,290,226,261,1701,1455,0,0,0,0,0,0,0,738,376,155,0,259,238,0,0,0,319,873,425,0,764,2002,3180,689,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,728,0,0,0,0,986,0,332,0,0,0,0,0,0,0,0,174,300,168,215,0,0,0,0,1166,1884,0,0,1020,2,1202,639,0,0,0,0,0,0,0,0,0,0,0,0,0,442,0,0,0,0,587,0,900,608,0,1718,197,0,0,0,0,0,0,0,1340,745,0,530,0,0,0,0,0,283,36,561,0,527,294,1020,0,0,0,0,0,0,0,0,719,0,0,0,0,0,0,0,335,431,284,318,0,800,285,1807,774,0,0,0,0,0,0,0,532,300,0,117,425,0,0,382,0,0,541,443,1260,529,2161,0,0,0,0,0,0,0,0,0,0,742,0,170,0,0,558,0,0,0,0,0,0,960,270,203,1179,0,0,0,0,0,0,0,1194,0,0,0,189,33,300,730,0,0,710,300,862,144,0,296,480]
+          }
+        ],
+        "sites": [
+          {
+            "site": "code.example.com",
+            "hours": [
+              {"hour_offset":62,"focus_seconds":525},
+              {"hour_offset":63,"focus_seconds":359},
+              {"hour_offset":64,"focus_seconds":890},
+              {"hour_offset":65,"focus_seconds":529},
+              {"hour_offset":69,"focus_seconds":586},
+              {"hour_offset":81,"focus_seconds":666},
+              {"hour_offset":82,"focus_seconds":745},
+              {"hour_offset":83,"focus_seconds":1218},
+              {"hour_offset":85,"focus_seconds":344},
+              {"hour_offset":88,"focus_seconds":155},
+              {"hour_offset":89,"focus_seconds":52},
+              {"hour_offset":90,"focus_seconds":376},
+              {"hour_offset":92,"focus_seconds":554},
+              {"hour_offset":93,"focus_seconds":1137},
+              {"hour_offset":94,"focus_seconds":552},
+              {"hour_offset":106,"focus_seconds":1831},
+              {"hour_offset":107,"focus_seconds":430},
+              {"hour_offset":109,"focus_seconds":577},
+              {"hour_offset":111,"focus_seconds":1304},
+              {"hour_offset":112,"focus_seconds":807},
+              {"hour_offset":113,"focus_seconds":1094},
+              {"hour_offset":115,"focus_seconds":673},
+              {"hour_offset":116,"focus_seconds":226},
+              {"hour_offset":129,"focus_seconds":1460},
+              {"hour_offset":132,"focus_seconds":238},
+              {"hour_offset":134,"focus_seconds":1508},
+              {"hour_offset":135,"focus_seconds":344},
+              {"hour_offset":136,"focus_seconds":1664},
+              {"hour_offset":137,"focus_seconds":1448},
+              {"hour_offset":138,"focus_seconds":960},
+              {"hour_offset":142,"focus_seconds":1549},
+              {"hour_offset":157,"focus_seconds":214},
+              {"hour_offset":160,"focus_seconds":362},
+              {"hour_offset":163,"focus_seconds":872},
+              {"hour_offset":164,"focus_seconds":986},
+              {"hour_offset":166,"focus_seconds":332},
+              {"hour_offset":177,"focus_seconds":749},
+              {"hour_offset":178,"focus_seconds":622},
+              {"hour_offset":179,"focus_seconds":343},
+              {"hour_offset":180,"focus_seconds":214},
+              {"hour_offset":181,"focus_seconds":1061},
+              {"hour_offset":183,"focus_seconds":1978},
+              {"hour_offset":184,"focus_seconds":300},
+              {"hour_offset":186,"focus_seconds":1215},
+              {"hour_offset":187,"focus_seconds":300},
+              {"hour_offset":190,"focus_seconds":798},
+              {"hour_offset":203,"focus_seconds":1196},
+              {"hour_offset":207,"focus_seconds":366},
+              {"hour_offset":208,"focus_seconds":737},
+              {"hour_offset":213,"focus_seconds":335},
+              {"hour_offset":225,"focus_seconds":455},
+              {"hour_offset":230,"focus_seconds":489},
+              {"hour_offset":231,"focus_seconds":218},
+              {"hour_offset":232,"focus_seconds":137},
+              {"hour_offset":235,"focus_seconds":238},
+              {"hour_offset":237,"focus_seconds":436},
+              {"hour_offset":238,"focus_seconds":1262},
+              {"hour_offset":249,"focus_seconds":1385},
+              {"hour_offset":250,"focus_seconds":140},
+              {"hour_offset":252,"focus_seconds":297},
+              {"hour_offset":254,"focus_seconds":304},
+              {"hour_offset":255,"focus_seconds":808},
+              {"hour_offset":256,"focus_seconds":616},
+              {"hour_offset":257,"focus_seconds":523},
+              {"hour_offset":258,"focus_seconds":1131},
+              {"hour_offset":272,"focus_seconds":183},
+              {"hour_offset":273,"focus_seconds":744},
+              {"hour_offset":274,"focus_seconds":871},
+              {"hour_offset":278,"focus_seconds":382},
+              {"hour_offset":280,"focus_seconds":1361},
+              {"hour_offset":281,"focus_seconds":790},
+              {"hour_offset":285,"focus_seconds":879},
+              {"hour_offset":298,"focus_seconds":587},
+              {"hour_offset":299,"focus_seconds":1588},
+              {"hour_offset":301,"focus_seconds":558},
+              {"hour_offset":303,"focus_seconds":797},
+              {"hour_offset":304,"focus_seconds":696},
+              {"hour_offset":309,"focus_seconds":430},
+              {"hour_offset":320,"focus_seconds":646},
+              {"hour_offset":322,"focus_seconds":130},
+              {"hour_offset":323,"focus_seconds":385},
+              {"hour_offset":326,"focus_seconds":1162},
+              {"hour_offset":327,"focus_seconds":639},
+              {"hour_offset":328,"focus_seconds":1114},
+              {"hour_offset":329,"focus_seconds":96},
+              {"hour_offset":330,"focus_seconds":936},
+              {"hour_offset":332,"focus_seconds":1241},
+              {"hour_offset":334,"focus_seconds":844}
+            ]
+          },
+          {
+            "site": "docs.example.org",
+            "hours": [
+              {"hour_offset":58,"focus_seconds":190},
+              {"hour_offset":59,"focus_seconds":353},
+              {"hour_offset":61,"focus_seconds":397},
+              {"hour_offset":63,"focus_seconds":299},
+              {"hour_offset":66,"focus_seconds":137},
+              {"hour_offset":79,"focus_seconds":402},
+              {"hour_offset":81,"focus_seconds":874},
+              {"hour_offset":83,"focus_seconds":193},
+              {"hour_offset":89,"focus_seconds":182},
+              {"hour_offset":90,"focus_seconds":1099},
+              {"hour_offset":93,"focus_seconds":1004},
+              {"hour_offset":108,"focus_seconds":315},
+              {"hour_offset":110,"focus_seconds":458},
+              {"hour_offset":112,"focus_seconds":1192},
+              {"hour_offset":130,"focus_seconds":512},
+              {"hour_offset":131,"focus_seconds":2169},
+              {"hour_offset":135,"focus_seconds":380},
+              {"hour_offset":140,"focus_seconds":153},
+              {"hour_offset":141,"focus_seconds":962},
+              {"hour_offset":153,"focus_seconds":861},
+              {"hour_offset":154,"focus_seconds":671},
+              {"hour_offset":156,"focus_seconds":164},
+              {"hour_offset":157,"focus_seconds":266},
+              {"hour_offset":158,"focus_seconds":1378},
+              {"hour_offset":159,"focus_seconds":406},
+              {"hour_offset":160,"focus_seconds":1676},
+              {"hour_offset":164,"focus_seconds":622},
+              {"hour_offset":165,"focus_seconds":300},
+              {"hour_offset":166,"focus_seconds":28},
+              {"hour_offset":167,"focus_seconds":178},
+              {"hour_offset":177,"focus_seconds":496},
+              {"hour_offset":179,"focus_seconds":1231},
+              {"hour_offset":183,"focus_seconds":302},
+              {"hour_offset":185,"focus_seconds":438},
+              {"hour_offset":186,"focus_seconds":180},
+              {"hour_offset":187,"focus_seconds":248},
+              {"hour_offset":189,"focus_seconds":1574},
+              {"hour_offset":191,"focus_seconds":359},
+              {"hour_offset":204,"focus_seconds":442},
+              {"hour_offset":209,"focus_seconds":587},
+              {"hour_offset":211,"focus_seconds":666},
+              {"hour_offset":214,"focus_seconds":322},
+              {"hour_offset":223,"focus_seconds":628},
+              {"hour_offset":224,"focus_seconds":745},
+              {"hour_offset":225,"focus_seconds":396},
+              {"hour_offset":226,"focus_seconds":300},
+              {"hour_offset":228,"focus_seconds":997},
+              {"hour_offset":231,"focus_seconds":211},
+              {"hour_offset":234,"focus_seconds":850},
+              {"hour_offset":236,"focus_seconds":527},
+              {"hour_offset":237,"focus_seconds":818},
+              {"hour_offset":247,"focus_seconds":719},
+              {"hour_offset":252,"focus_seconds":783},
+              {"hour_offset":253,"focus_seconds":86},
+              {"hour_offset":254,"focus_seconds":618},
+              {"hour_offset":255,"focus_seconds":300},
+              {"hour_offset":256,"focus_seconds":1074},
+              {"hour_offset":257,"focus_seconds":1119},
+              {"hour_offset":260,"focus_seconds":800},
+              {"hour_offset":263,"focus_seconds":474},
+              {"hour_offset":271,"focus_seconds":589},
+              {"hour_offset":273,"focus_seconds":778},
+              {"hour_offset":274,"focus_seconds":809},
+              {"hour_offset":275,"focus_seconds":1811},
+              {"hour_offset":279,"focus_seconds":1090},
+              {"hour_offset":280,"focus_seconds":300},
+              {"hour_offset":281,"focus_seconds":511},
+              {"hour_offset":282,"focus_seconds":1117},
+              {"hour_offset":283,"focus_seconds":764},
+              {"hour_offset":284,"focus_seconds":215},
+              {"hour_offset":285,"focus_seconds":572},
+              {"hour_offset":286,"focus_seconds":1480},
+              {"hour_offset":296,"focus_seconds":742},
+              {"hour_offset":298,"focus_seconds":471},
+              {"hour_offset":299,"focus_seconds":137},
+              {"hour_offset":301,"focus_seconds":822},
+              {"hour_offset":302,"focus_seconds":805},
+              {"hour_offset":304,"focus_seconds":674},
+              {"hour_offset":305,"focus_seconds":759},
+              {"hour_offset":307,"focus_seconds":395},
+              {"hour_offset":308,"focus_seconds":657},
+              {"hour_offset":311,"focus_seconds":619},
+              {"hour_offset":319,"focus_seconds":367},
+              {"hour_offset":322,"focus_seconds":496},
+              {"hour_offset":323,"focus_seconds":1041},
+              {"hour_offset":324,"focus_seconds":600},
+              {"hour_offset":325,"focus_seconds":300},
+              {"hour_offset":326,"focus_seconds":628},
+              {"hour_offset":328,"focus_seconds":110},
+              {"hour_offset":329,"focus_seconds":1007},
+              {"hour_offset":330,"focus_seconds":631},
+              {"hour_offset":332,"focus_seconds":455}
+            ]
+          },
+          {
+            "site": "news.example.com",
+            "hours": [
+              {"hour_offset":58,"focus_seconds":356},
+              {"hour_offset":69,"focus_seconds":706},
+              {"hour_offset":70,"focus_seconds":101},
+              {"hour_offset":81,"focus_seconds":170},
+              {"hour_offset":82,"focus_seconds":69},
+              {"hour_offset":84,"focus_seconds":639},
+              {"hour_offset":85,"focus_seconds":826},
+              {"hour_offset":86,"focus_seconds":148},
+              {"hour_offset":87,"focus_seconds":640},
+              {"hour_offset":90,"focus_seconds":870},
+              {"hour_offset":110,"focus_seconds":7},
+              {"hour_offset":111,"focus_seconds":300},
+              {"hour_offset":112,"focus_seconds":524},
+              {"hour_offset":114,"focus_seconds":360},
+              {"hour_offset":117,"focus_seconds":261},
+              {"hour_offset":119,"focus_seconds":863},
+              {"hour_offset":129,"focus_seconds":283},
+              {"hour_offset":130,"focus_seconds":842},
+              {"hour_offset":131,"focus_seconds":754},
+              {"hour_offset":132,"focus_seconds":162},
+              {"hour_offset":134,"focus_seconds":528},
+              {"hour_offset":136,"focus_seconds":319},
+              {"hour_offset":137,"focus_seconds":1326},
+              {"hour_offset":140,"focus_seconds":563},
+              {"hour_offset":141,"focus_seconds":1340},
+              {"hour_offset":153,"focus_seconds":519},
+              {"hour_offset":159,"focus_seconds":799},
+              {"hour_offset":160,"focus_seconds":6},
+              {"hour_offset":161,"focus_seconds":630},
+              {"hour_offset":162,"focus_seconds":843},
+              {"hour_offset":163,"focus_seconds":864},
+              {"hour_offset":165,"focus_seconds":355},
+              {"hour_offset":166,"focus_seconds":300},
+              {"hour_offset":175,"focus_seconds":174},
+              {"hour_offset":176,"focus_seconds":834},
+              {"hour_offset":177,"focus_seconds":168},
+              {"hour_offset":178,"focus_seconds":638},
+              {"hour_offset":179,"focus_seconds":212},
+              {"hour_offset":182,"focus_seconds":601},
+              {"hour_offset":183,"focus_seconds":300},
+              {"hour_offset":184,"focus_seconds":448},
+              {"hour_offset":185,"focus_seconds":300},
+              {"hour_offset":188,"focus_seconds":359},
+              {"hour_offset":189,"focus_seconds":545},
+              {"hour_offset":202,"focus_seconds":459},
+              {"hour_offset":206,"focus_seconds":308},
+              {"hour_offset":208,"focus_seconds":138},
+              {"hour_offset":210,"focus_seconds":269},
+              {"hour_offset":212,"focus_seconds":308},
+              {"hour_offset":225,"focus_seconds":563},
+              {"hour_offset":233,"focus_seconds":243},
+              {"hour_offset":235,"focus_seconds":413},
+              {"hour_offset":249,"focus_seconds":649},
+              {"hour_offset":257,"focus_seconds":202},
+              {"hour_offset":258,"focus_seconds":318},
+              {"hour_offset":262,"focus_seconds":583},
+              {"hour_offset":271,"focus_seconds":851},
+              {"hour_offset":272,"focus_seconds":300},
+              {"hour_offset":275,"focus_seconds":508},
+              {"hour_offset":279,"focus_seconds":643},
+              {"hour_offset":280,"focus_seconds":892},
+              {"hour_offset":286,"focus_seconds":644},
+              {"hour_offset":297,"focus_seconds":535},
+              {"hour_offset":298,"focus_seconds":332},
+              {"hour_offset":299,"focus_seconds":125},
+              {"hour_offset":310,"focus_seconds":775},
+              {"hour_offset":311,"focus_seconds":560},
+              {"hour_offset":322,"focus_seconds":227},
+              {"hour_offset":326,"focus_seconds":237},
+              {"hour_offset":327,"focus_seconds":681},
+              {"hour_offset":330,"focus_seconds":741},
+              {"hour_offset":331,"focus_seconds":862},
+              {"hour_offset":332,"focus_seconds":144}
+            ]
+          },
+          {
+            "site": "video.example.net",
+            "hours": [
+              {"hour_offset":60,"focus_seconds":188},
+              {"hour_offset":61,"focus_seconds":400},
+              {"hour_offset":64,"focus_seconds":256},
+              {"hour_offset":68,"focus_seconds":854},
+              {"hour_offset":81,"focus_seconds":750},
+              {"hour_offset":82,"focus_seconds":222},
+              {"hour_offset":83,"focus_seconds":385},
+              {"hour_offset":89,"focus_seconds":1057},
+              {"hour_offset":91,"focus_seconds":345},
+              {"hour_offset":92,"focus_seconds":286},
+              {"hour_offset":94,"focus_seconds":887},
+              {"hour_offset":104,"focus_seconds":660},
+              {"hour_offset":105,"focus_seconds":798},
+              {"hour_offset":107,"focus_seconds":1262},
+              {"hour_offset":111,"focus_seconds":899},
+              {"hour_offset":113,"focus_seconds":173},
+              {"hour_offset":115,"focus_seconds":618},
+              {"hour_offset":117,"focus_seconds":661},
+              {"hour_offset":118,"focus_seconds":1381},
+              {"hour_offset":119,"focus_seconds":300},
+              {"hour_offset":134,"focus_seconds":544},
+              {"hour_offset":135,"focus_seconds":583},
+              {"hour_offset":136,"focus_seconds":629},
+              {"hour_offset":140,"focus_seconds":293},
+              {"hour_offset":142,"focus_seconds":809},
+              {"hour_offset":143,"focus_seconds":104},
+              {"hour_offset":154,"focus_seconds":524},
+              {"hour_offset":161,"focus_seconds":150},
+              {"hour_offset":162,"focus_seconds":300},
+              {"hour_offset":177,"focus_seconds":927},
+              {"hour_offset":182,"focus_seconds":563},
+              {"hour_offset":184,"focus_seconds":145},
+              {"hour_offset":186,"focus_seconds":405},
+              {"hour_offset":203,"focus_seconds":61},
+              {"hour_offset":204,"focus_seconds":85},
+              {"hour_offset":214,"focus_seconds":836},
+              {"hour_offset":225,"focus_seconds":626},
+              {"hour_offset":226,"focus_seconds":530},
+              {"hour_offset":231,"focus_seconds":560},
+              {"hour_offset":234,"focus_seconds":561},
+              {"hour_offset":236,"focus_seconds":193},
+              {"hour_offset":238,"focus_seconds":898},
+              {"hour_offset":249,"focus_seconds":411},
+              {"hour_offset":251,"focus_seconds":292},
+              {"hour_offset":255,"focus_seconds":147},
+              {"hour_offset":278,"focus_seconds":966},
+              {"hour_offset":279,"focus_seconds":145},
+              {"hour_offset":280,"focus_seconds":342},
+              {"hour_offset":281,"focus_seconds":541},
+              {"hour_offset":282,"focus_seconds":443},
+              {"hour_offset":283,"focus_seconds":772},
+              {"hour_offset":285,"focus_seconds":426},
+              {"hour_offset":297,"focus_seconds":251},
+              {"hour_offset":298,"focus_seconds":300},
+              {"hour_offset":303,"focus_seconds":51},
+              {"hour_offset":304,"focus_seconds":300},
+              {"hour_offset":306,"focus_seconds":364},
+              {"hour_offset":308,"focus_seconds":303},
+              {"hour_offset":309,"focus_seconds":270},
+              {"hour_offset":321,"focus_seconds":258},
+              {"hour_offset":322,"focus_seconds":300},
+              {"hour_offset":323,"focus_seconds":112},
+              {"hour_offset":324,"focus_seconds":300},
+              {"hour_offset":334,"focus_seconds":283},
+              {"hour_offset":335,"focus_seconds":480}
+            ]
+          },
+          {
+            "site": "papers.example.org",
+            "hours": [
+              {"hour_offset":62,"focus_seconds":945},
+              {"hour_offset":63,"focus_seconds":842},
+              {"hour_offset":64,"focus_seconds":847},
+              {"hour_offset":82,"focus_seconds":254},
+              {"hour_offset":83,"focus_seconds":512},
+              {"hour_offset":86,"focus_seconds":865},
+              {"hour_offset":90,"focus_seconds":656},
+              {"hour_offset":103,"focus_seconds":579},
+              {"hour_offset":109,"focus_seconds":484},
+              {"hour_offset":110,"focus_seconds":1137},
+              {"hour_offset":114,"focus_seconds":208},
+              {"hour_offset":129,"focus_seconds":552},
+              {"hour_offset":135,"focus_seconds":524},
+              {"hour_offset":137,"focus_seconds":17},
+              {"hour_offset":138,"focus_seconds":300},
+              {"hour_offset":142,"focus_seconds":822},
+              {"hour_offset":160,"focus_seconds":312},
+              {"hour_offset":161,"focus_seconds":500},
+              {"hour_offset":175,"focus_seconds":666},
+              {"hour_offset":178,"focus_seconds":418},
+              {"hour_offset":179,"focus_seconds":646},
+              {"hour_offset":182,"focus_seconds":456},
+              {"hour_offset":184,"focus_seconds":1147},
+              {"hour_offset":185,"focus_seconds":157},
+              {"hour_offset":187,"focus_seconds":772},
+              {"hour_offset":188,"focus_seconds":2},
+              {"hour_offset":189,"focus_seconds":303},
+              {"hour_offset":190,"focus_seconds":300},
+              {"hour_offset":205,"focus_seconds":283},
+              {"hour_offset":208,"focus_seconds":473},
+              {"hour_offset":210,"focus_seconds":91},
+              {"hour_offset":211,"focus_seconds":300},
+              {"hour_offset":227,"focus_seconds":465},
+              {"hour_offset":233,"focus_seconds":627},
+              {"hour_offset":249,"focus_seconds":334},
+              {"hour_offset":254,"focus_seconds":862},
+              {"hour_offset":255,"focus_seconds":892},
+              {"hour_offset":256,"focus_seconds":770},
+              {"hour_offset":262,"focus_seconds":493},
+              {"hour_offset":263,"focus_seconds":300},
+              {"hour_offset":273,"focus_seconds":431},
+              {"hour_offset":277,"focus_seconds":120},
+              {"hour_offset":278,"focus_seconds":422},
+              {"hour_offset":285,"focus_seconds":468},
+              {"hour_offset":297,"focus_seconds":248},
+              {"hour_offset":298,"focus_seconds":470},
+              {"hour_offset":303,"focus_seconds":428},
+              {"hour_offset":305,"focus_seconds":705},
+              {"hour_offset":306,"focus_seconds":431},
+              {"hour_offset":307,"focus_seconds":394},
+              {"hour_offset":319,"focus_seconds":827},
+              {"hour_offset":321,"focus_seconds":974},
+              {"hour_offset":323,"focus_seconds":502},
+              {"hour_offset":325,"focus_seconds":985},
+              {"hour_offset":328,"focus_seconds":696},
+              {"hour_offset":329,"focus_seconds":345},
+              {"hour_offset":330,"focus_seconds":449},
+              {"hour_offset":333,"focus_seconds":60},
+              {"hour_offset":334,"focus_seconds":179}
+            ]
+          },
+          {
+            "site": "forum.example.net",
+            "hours": [
+              {"hour_offset":65,"focus_seconds":519},
+              {"hour_offset":69,"focus_seconds":568},
+              {"hour_offset":82,"focus_seconds":549},
+              {"hour_offset":83,"focus_seconds":300},
+              {"hour_offset":87,"focus_seconds":1160},
+              {"hour_offset":88,"focus_seconds":105},
+              {"hour_offset":103,"focus_seconds":512},
+              {"hour_offset":109,"focus_seconds":248},
+              {"hour_offset":110,"focus_seconds":798},
+              {"hour_offset":113,"focus_seconds":529},
+              {"hour_offset":114,"focus_seconds":482},
+              {"hour_offset":118,"focus_seconds":479},
+              {"hour_offset":119,"focus_seconds":592},
+              {"hour_offset":131,"focus_seconds":3},
+              {"hour_offset":132,"focus_seconds":300},
+              {"hour_offset":143,"focus_seconds":585},
+              {"hour_offset":154,"focus_seconds":1289},
+              {"hour_offset":159,"focus_seconds":1135},
+              {"hour_offset":160,"focus_seconds":271},
+              {"hour_offset":178,"focus_seconds":697},
+              {"hour_offset":180,"focus_seconds":426},
+              {"hour_offset":185,"focus_seconds":365},
+              {"hour_offset":188,"focus_seconds":121},
+              {"hour_offset":203,"focus_seconds":543},
+              {"hour_offset":214,"focus_seconds":274},
+              {"hour_offset":215,"focus_seconds":197},
+              {"hour_offset":223,"focus_seconds":712},
+              {"hour_offset":227,"focus_seconds":517},
+              {"hour_offset":232,"focus_seconds":283},
+              {"hour_offset":233,"focus_seconds":610},
+              {"hour_offset":248,"focus_seconds":300},
+              {"hour_offset":249,"focus_seconds":221},
+              {"hour_offset":250,"focus_seconds":418},
+              {"hour_offset":251,"focus_seconds":581},
+              {"hour_offset":254,"focus_seconds":196},
+              {"hour_offset":255,"focus_seconds":148},
+              {"hour_offset":261,"focus_seconds":285},
+              {"hour_offset":279,"focus_seconds":282},
+              {"hour_offset":280,"focus_seconds":285},
+              {"hour_offset":281,"focus_seconds":798},
+              {"hour_offset":305,"focus_seconds":831},
+              {"hour_offset":306,"focus_seconds":193},
+              {"hour_offset":310,"focus_seconds":681},
+              {"hour_offset":321,"focus_seconds":208},
+              {"hour_offset":322,"focus_seconds":333}
+            ]
+          },
+          {
+            "site": "recipes.example.org",
+            "hours": [
+              {"hour_offset":82,"focus_seconds":510},
+              {"hour_offset":85,"focus_seconds":870},
+              {"hour_offset":86,"focus_seconds":3},
+              {"hour_offset":88,"focus_seconds":389},
+              {"hour_offset":109,"focus_seconds":250},
+              {"hour_offset":115,"focus_seconds":290},
+              {"hour_offset":129,"focus_seconds":628},
+              {"hour_offset":130,"focus_seconds":854},
+              {"hour_offset":137,"focus_seconds":269},
+              {"hour_offset":140,"focus_seconds":611},
+              {"hour_offset":153,"focus_seconds":840},
+              {"hour_offset":154,"focus_seconds":85},
+              {"hour_offset":155,"focus_seconds":1005},
+              {"hour_offset":158,"focus_seconds":294},
+              {"hour_offset":164,"focus_seconds":852},
+              {"hour_offset":165,"focus_seconds":605},
+              {"hour_offset":176,"focus_seconds":886},
+              {"hour_offset":208,"focus_seconds":615},
+              {"hour_offset":211,"focus_seconds":234},
+              {"hour_offset":212,"focus_seconds":300},
+              {"hour_offset":251,"focus_seconds":703},
+              {"hour_offset":262,"focus_seconds":593},
+              {"hour_offset":273,"focus_seconds":424},
+              {"hour_offset":277,"focus_seconds":180},
+              {"hour_offset":278,"focus_seconds":350},
+              {"hour_offset":284,"focus_seconds":314},
+              {"hour_offset":285,"focus_seconds":710},
+              {"hour_offset":297,"focus_seconds":886},
+              {"hour_offset":302,"focus_seconds":968},
+              {"hour_offset":303,"focus_seconds":824},
+              {"hour_offset":304,"focus_seconds":311}
+            ]
+          },
+          {
+            "site": "maps.example.com",
+            "hours": [
+              {"hour_offset":61,"focus_seconds":627},
+              {"hour_offset":70,"focus_seconds":636},
+              {"hour_offset":79,"focus_seconds":585},
+              {"hour_offset":86,"focus_seconds":567},
+              {"hour_offset":88,"focus_seconds":296},
+              {"hour_offset":105,"focus_seconds":123},
+              {"hour_offset":106,"focus_seconds":725},
+              {"hour_offset":107,"focus_seconds":266},
+              {"hour_offset":111,"focus_seconds":557},
+              {"hour_offset":112,"focus_seconds":19},
+              {"hour_offset":114,"focus_seconds":849},
+              {"hour_offset":127,"focus_seconds":738},
+              {"hour_offset":128,"focus_seconds":376},
+              {"hour_offset":130,"focus_seconds":672},
+              {"hour_offset":135,"focus_seconds":622},
+              {"hour_offset":155,"focus_seconds":179},
+              {"hour_offset":160,"focus_seconds":253},
+              {"hour_offset":161,"focus_seconds":476},
+              {"hour_offset":188,"focus_seconds":300},
+              {"hour_offset":205,"focus_seconds":288},
+              {"hour_offset":214,"focus_seconds":608},
+              {"hour_offset":227,"focus_seconds":578},
+              {"hour_offset":228,"focus_seconds":160},
+              {"hour_offset":251,"focus_seconds":387},
+              {"hour_offset":262,"focus_seconds":731},
+              {"hour_offset":278,"focus_seconds":822},
+              {"hour_offset":310,"focus_seconds":203},
+              {"hour_offset":322,"focus_seconds":599},
+              {"hour_offset":326,"focus_seconds":220},
+              {"hour_offset":329,"focus_seconds":346},
+              {"hour_offset":334,"focus_seconds":881}
+            ]
+          }
+        ],
+        "recent_visits": [
+          {
+            "name": "pages/706c652e6e6574e8aeb2e5baa7efbc9a/visits/00000000-0000-4000-8000-000000000553",
+            "url": "https://video.example.net/e8aeb2e5",
+            "title": "讲座：柱状图的历史",
+            "site": "video.example.net",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T06:19:00Z",
+            "end_time": "2026-10-09T06:27:00Z",
+            "focus_seconds": 480,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T06:19:00Z",
+                "end_time": "2026-10-09T06:27:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/78616d706c652e6e6574e59296e595a1/visits/00000000-0000-4000-8000-000000000552",
+            "url": "https://video.example.net/e59296e5",
+            "title": "咖啡拉花入门",
+            "site": "video.example.net",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T05:53:45Z",
+            "end_time": "2026-10-09T05:58:28Z",
+            "focus_seconds": 283,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T05:53:45Z",
+                "end_time": "2026-10-09T05:58:28Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000551",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T05:46:49Z",
+            "end_time": "2026-10-09T05:51:45Z",
+            "focus_seconds": 296,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T05:46:49Z",
+                "end_time": "2026-10-09T05:51:45Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/616d706c652e636f6de69e84e5bbbae5/visits/00000000-0000-4000-8000-000000000550",
+            "url": "https://code.example.com/e69e84e5",
+            "title": "构建失败的日志",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T05:34:41Z",
+            "end_time": "2026-10-09T05:43:49Z",
+            "focus_seconds": 548,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T05:34:41Z",
+                "end_time": "2026-10-09T05:43:49Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de6b5b7e8beb9e6/visits/00000000-0000-4000-8000-000000000549",
+            "url": "https://maps.example.com/e6b5b7e8",
+            "title": "海边步道的路线",
+            "site": "maps.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T05:18:00Z",
+            "end_time": "2026-10-09T05:32:41Z",
+            "focus_seconds": 881,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T05:18:00Z",
+                "end_time": "2026-10-09T05:32:41Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000548",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T04:59:00Z",
+            "end_time": "2026-10-09T05:02:59Z",
+            "focus_seconds": 239,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T04:59:00Z",
+                "end_time": "2026-10-09T05:02:59Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e636f6de59088e5b9b6e8af/visits/00000000-0000-4000-8000-000000000547",
+            "url": "https://code.example.com/e59088e5",
+            "title": "合并请求：缓存键",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T03:24:24Z",
+            "end_time": "2026-10-09T03:35:40Z",
+            "focus_seconds": 676,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T03:24:24Z",
+                "end_time": "2026-10-09T03:35:40Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e636f6de59f8ee5b882e585ac/visits/00000000-0000-4000-8000-000000000546",
+            "url": "https://news.example.com/e59f8ee5",
+            "title": "城市公园新开了步道",
+            "site": "news.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T03:22:00Z",
+            "end_time": "2026-10-09T03:24:24Z",
+            "focus_seconds": 144,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T03:22:00Z",
+                "end_time": "2026-10-09T03:24:24Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/6d706c652e636f6de59088e5b9b6e8af/visits/00000000-0000-4000-8000-000000000545",
+            "url": "https://code.example.com/e59088e5",
+            "title": "合并请求：缓存键",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T03:11:35Z",
+            "end_time": "2026-10-09T03:21:00Z",
+            "focus_seconds": 565,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T03:11:35Z",
+                "end_time": "2026-10-09T03:21:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000544",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T03:00:00Z",
+            "end_time": "2026-10-09T03:07:35Z",
+            "focus_seconds": 455,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T03:00:00Z",
+                "end_time": "2026-10-09T03:07:35Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e636f6de59f8ee5b882e585ac/visits/00000000-0000-4000-8000-000000000543",
+            "url": "https://news.example.com/e59f8ee5",
+            "title": "城市公园新开了步道",
+            "site": "news.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T02:08:00Z",
+            "end_time": "2026-10-09T02:22:22Z",
+            "focus_seconds": 862,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T02:08:00Z",
+                "end_time": "2026-10-09T02:22:22Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000542",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T01:48:21Z",
+            "end_time": "2026-10-09T01:58:57Z",
+            "focus_seconds": 636,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T01:48:21Z",
+                "end_time": "2026-10-09T01:58:57Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          }
+        ]
+      }
+    },
     "GET /api/v1/pages/-/visits?page_size=500&order_by=start_time&start_time=2026-10-08T07%3A00%3A00Z&end_time=2026-10-09T07%3A00%3A00Z": {
       "status": 200,
       "body": {
         "visits": [
           {
-            "name": "pages/74726176656c00000000000000000000/visits/00000000-0000-4000-8000-000000000003",
-            "url": "https://travel.example/travel",
-            "title": "页面 travel",
-            "site": "travel.example",
-            "device_label": "MacBook · 工作",
-            "start_time": "2026-10-08T12:00:00Z",
-            "end_time": "2026-10-08T12:20:00Z",
-            "focus_seconds": 1200,
+            "name": "pages/616d706c652e6f7267e68c81e4b985e5/visits/00000000-0000-4000-8000-000000000498",
+            "url": "https://docs.example.org/e68c81e4",
+            "title": "持久对象的限制",
+            "site": "docs.example.org",
+            "device_label": "iPhone",
+            "start_time": "2026-10-08T14:03:00Z",
+            "end_time": "2026-10-08T14:09:07Z",
+            "focus_seconds": 367,
             "focus_spans": [
               {
-                "start_time": "2026-10-08T12:00:00Z",
-                "end_time": "2026-10-08T12:20:00Z"
+                "start_time": "2026-10-08T14:03:00Z",
+                "end_time": "2026-10-08T14:09:07Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000499",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "iPhone",
+            "start_time": "2026-10-08T14:09:07Z",
+            "end_time": "2026-10-08T14:22:54Z",
+            "focus_seconds": 827,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T14:09:07Z",
+                "end_time": "2026-10-08T14:22:54Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000500",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T15:29:00Z",
+            "end_time": "2026-10-08T15:39:46Z",
+            "focus_seconds": 646,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T15:29:00Z",
+                "end_time": "2026-10-08T15:39:46Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000501",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T16:08:00Z",
+            "end_time": "2026-10-08T16:13:37Z",
+            "focus_seconds": 337,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T16:08:00Z",
+                "end_time": "2026-10-08T16:13:37Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6e6574e69cbae6a2b0e994/visits/00000000-0000-4000-8000-000000000502",
+            "url": "https://forum.example.net/e69cbae6",
+            "title": "机械键盘选哪种轴",
+            "site": "forum.example.net",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T16:24:37Z",
+            "end_time": "2026-10-08T16:28:05Z",
+            "focus_seconds": 208,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T16:24:37Z",
+                "end_time": "2026-10-08T16:28:05Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000503",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T16:42:05Z",
+            "end_time": "2026-10-08T16:52:42Z",
+            "focus_seconds": 637,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T16:42:05Z",
+                "end_time": "2026-10-08T16:52:42Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/78616d706c652e6e6574e59296e595a1/visits/00000000-0000-4000-8000-000000000504",
+            "url": "https://video.example.net/e59296e5",
+            "title": "咖啡拉花入门",
+            "site": "video.example.net",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T16:55:42Z",
+            "end_time": "2026-10-08T17:05:00Z",
+            "focus_seconds": 558,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T16:55:42Z",
+                "end_time": "2026-10-08T17:05:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de6b5b7e8beb9e6/visits/00000000-0000-4000-8000-000000000505",
+            "url": "https://maps.example.com/e6b5b7e8",
+            "title": "海边步道的路线",
+            "site": "maps.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:08:00Z",
+            "end_time": "2026-10-08T17:17:59Z",
+            "focus_seconds": 599,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:08:00Z",
+                "end_time": "2026-10-08T17:17:59Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6578616d706c652e6e6574e998b3e58f/visits/00000000-0000-4000-8000-000000000506",
+            "url": "https://forum.example.net/e998b3e5",
+            "title": "阳台种番茄",
+            "site": "forum.example.net",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:21:59Z",
+            "end_time": "2026-10-08T17:27:32Z",
+            "focus_seconds": 333,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:21:59Z",
+                "end_time": "2026-10-08T17:27:32Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000507",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:31:32Z",
+            "end_time": "2026-10-08T17:39:48Z",
+            "focus_seconds": 496,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:31:32Z",
+                "end_time": "2026-10-08T17:39:48Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e636f6de59f8ee5b882e585ac/visits/00000000-0000-4000-8000-000000000508",
+            "url": "https://news.example.com/e59f8ee5",
+            "title": "城市公园新开了步道",
+            "site": "news.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:44:48Z",
+            "end_time": "2026-10-08T17:48:35Z",
+            "focus_seconds": 227,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:44:48Z",
+                "end_time": "2026-10-08T17:48:35Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000509",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:48:35Z",
+            "end_time": "2026-10-08T17:50:45Z",
+            "focus_seconds": 130,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:48:35Z",
+                "end_time": "2026-10-08T17:50:45Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000510",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T18:00:00Z",
+            "end_time": "2026-10-08T18:03:21Z",
+            "focus_seconds": 201,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T18:00:00Z",
+                "end_time": "2026-10-08T18:03:21Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c81e4b985e5/visits/00000000-0000-4000-8000-000000000511",
+            "url": "https://docs.example.org/e68c81e4",
+            "title": "持久对象的限制",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T18:21:21Z",
+            "end_time": "2026-10-08T18:31:26Z",
+            "focus_seconds": 605,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T18:21:21Z",
+                "end_time": "2026-10-08T18:31:26Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000512",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T18:33:26Z",
+            "end_time": "2026-10-08T18:37:33Z",
+            "focus_seconds": 247,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T18:33:26Z",
+                "end_time": "2026-10-08T18:37:33Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de69e84e5bbbae5/visits/00000000-0000-4000-8000-000000000513",
+            "url": "https://code.example.com/e69e84e5",
+            "title": "构建失败的日志",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T18:38:33Z",
+            "end_time": "2026-10-08T18:44:58Z",
+            "focus_seconds": 385,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T18:38:33Z",
+                "end_time": "2026-10-08T18:44:58Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000514",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T18:45:58Z",
+            "end_time": "2026-10-08T18:50:59Z",
+            "focus_seconds": 301,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T18:45:58Z",
+                "end_time": "2026-10-08T18:50:59Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000515",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "iPhone",
+            "start_time": "2026-10-08T18:52:59Z",
+            "end_time": "2026-10-08T18:56:08Z",
+            "focus_seconds": 189,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T18:52:59Z",
+                "end_time": "2026-10-08T18:56:08Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/706c652e6e6574e8aeb2e5baa7efbc9a/visits/00000000-0000-4000-8000-000000000516",
+            "url": "https://video.example.net/e8aeb2e5",
+            "title": "讲座：柱状图的历史",
+            "site": "video.example.net",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T18:58:08Z",
+            "end_time": "2026-10-08T19:05:00Z",
+            "focus_seconds": 412,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T18:58:08Z",
+                "end_time": "2026-10-08T19:05:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e6f726741504920e58f82e880/visits/00000000-0000-4000-8000-000000000517",
+            "url": "https://docs.example.org/41504920",
+            "title": "API 参考：分页",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T19:15:00Z",
+            "end_time": "2026-10-08T19:24:27Z",
+            "focus_seconds": 567,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T19:15:00Z",
+                "end_time": "2026-10-08T19:24:27Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000518",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "iPhone",
+            "start_time": "2026-10-08T19:59:27Z",
+            "end_time": "2026-10-08T20:05:00Z",
+            "focus_seconds": 333,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T19:59:27Z",
+                "end_time": "2026-10-08T20:05:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/706c652e6f7267e995bfe4b88ae4b88b/visits/00000000-0000-4000-8000-000000000519",
+            "url": "https://papers.example.org/e995bfe4",
+            "title": "长上下文的检索方法",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T20:23:00Z",
+            "end_time": "2026-10-08T20:36:04Z",
+            "focus_seconds": 784,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T20:23:00Z",
+                "end_time": "2026-10-08T20:36:04Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000520",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T20:40:04Z",
+            "end_time": "2026-10-08T20:43:25Z",
+            "focus_seconds": 201,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T20:40:04Z",
+                "end_time": "2026-10-08T20:43:25Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e636f6de59f8ee5b882e585ac/visits/00000000-0000-4000-8000-000000000521",
+            "url": "https://news.example.com/e59f8ee5",
+            "title": "城市公园新开了步道",
+            "site": "news.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-08T21:02:00Z",
+            "end_time": "2026-10-08T21:05:57Z",
+            "focus_seconds": 237,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T21:02:00Z",
+                "end_time": "2026-10-08T21:05:57Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/6d706c652e636f6de59088e5b9b6e8af/visits/00000000-0000-4000-8000-000000000522",
+            "url": "https://code.example.com/e59088e5",
+            "title": "合并请求：缓存键",
+            "site": "code.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-08T21:08:57Z",
+            "end_time": "2026-10-08T21:17:10Z",
+            "focus_seconds": 493,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T21:08:57Z",
+                "end_time": "2026-10-08T21:17:10Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/616d706c652e636f6de6b5b7e8beb9e6/visits/00000000-0000-4000-8000-000000000523",
+            "url": "https://maps.example.com/e6b5b7e8",
+            "title": "海边步道的路线",
+            "site": "maps.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T21:18:10Z",
+            "end_time": "2026-10-08T21:21:50Z",
+            "focus_seconds": 220,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T21:18:10Z",
+                "end_time": "2026-10-08T21:21:50Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000524",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T21:26:50Z",
+            "end_time": "2026-10-08T21:37:59Z",
+            "focus_seconds": 669,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T21:26:50Z",
+                "end_time": "2026-10-08T21:37:59Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c81e4b985e5/visits/00000000-0000-4000-8000-000000000525",
+            "url": "https://docs.example.org/e68c81e4",
+            "title": "持久对象的限制",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T21:40:59Z",
+            "end_time": "2026-10-08T21:51:27Z",
+            "focus_seconds": 628,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T21:40:59Z",
+                "end_time": "2026-10-08T21:51:27Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de4bfaee6ada3e6/visits/00000000-0000-4000-8000-000000000526",
+            "url": "https://code.example.com/e4bfaee6",
+            "title": "修正提醒的时区",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T22:08:00Z",
+            "end_time": "2026-10-08T22:11:01Z",
+            "focus_seconds": 181,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T22:08:00Z",
+                "end_time": "2026-10-08T22:11:01Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/78616d706c652e636f6de6b8afe58fa3/visits/00000000-0000-4000-8000-000000000527",
+            "url": "https://news.example.com/e6b8afe5",
+            "title": "港口恢复通航",
+            "site": "news.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T22:15:01Z",
+            "end_time": "2026-10-08T22:26:22Z",
+            "focus_seconds": 681,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T22:15:01Z",
+                "end_time": "2026-10-08T22:26:22Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000528",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T22:46:22Z",
+            "end_time": "2026-10-08T22:54:00Z",
+            "focus_seconds": 458,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T22:46:22Z",
+                "end_time": "2026-10-08T22:54:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e636f6de59088e5b9b6e8af/visits/00000000-0000-4000-8000-000000000529",
+            "url": "https://code.example.com/e59088e5",
+            "title": "合并请求：缓存键",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T23:01:00Z",
+            "end_time": "2026-10-08T23:08:21Z",
+            "focus_seconds": 441,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T23:01:00Z",
+                "end_time": "2026-10-08T23:08:21Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e6f7267e995bfe4b88ae4b88b/visits/00000000-0000-4000-8000-000000000530",
+            "url": "https://papers.example.org/e995bfe4",
+            "title": "长上下文的检索方法",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T23:21:21Z",
+            "end_time": "2026-10-08T23:32:57Z",
+            "focus_seconds": 696,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T23:21:21Z",
+                "end_time": "2026-10-08T23:32:57Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de69e84e5bbbae5/visits/00000000-0000-4000-8000-000000000531",
+            "url": "https://code.example.com/e69e84e5",
+            "title": "构建失败的日志",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T23:46:57Z",
+            "end_time": "2026-10-08T23:58:10Z",
+            "focus_seconds": 673,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T23:46:57Z",
+                "end_time": "2026-10-08T23:58:10Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000532",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T23:58:10Z",
+            "end_time": "2026-10-09T00:00:54Z",
+            "focus_seconds": 164,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T23:58:10Z",
+                "end_time": "2026-10-09T00:00:54Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c81e4b985e5/visits/00000000-0000-4000-8000-000000000533",
+            "url": "https://docs.example.org/e68c81e4",
+            "title": "持久对象的限制",
+            "site": "docs.example.org",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T00:06:00Z",
+            "end_time": "2026-10-09T00:16:14Z",
+            "focus_seconds": 614,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T00:06:00Z",
+                "end_time": "2026-10-09T00:16:14Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000534",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T00:20:14Z",
+            "end_time": "2026-10-09T00:22:51Z",
+            "focus_seconds": 157,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T00:20:14Z",
+                "end_time": "2026-10-09T00:22:51Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e6f7267e995bfe4b88ae4b88b/visits/00000000-0000-4000-8000-000000000535",
+            "url": "https://papers.example.org/e995bfe4",
+            "title": "长上下文的检索方法",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T00:26:51Z",
+            "end_time": "2026-10-09T00:32:36Z",
+            "focus_seconds": 345,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T00:26:51Z",
+                "end_time": "2026-10-09T00:32:36Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000536",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T00:35:36Z",
+            "end_time": "2026-10-09T00:38:38Z",
+            "focus_seconds": 182,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T00:35:36Z",
+                "end_time": "2026-10-09T00:38:38Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de6b5b7e8beb9e6/visits/00000000-0000-4000-8000-000000000537",
+            "url": "https://maps.example.com/e6b5b7e8",
+            "title": "海边步道的路线",
+            "site": "maps.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T00:39:38Z",
+            "end_time": "2026-10-09T00:45:24Z",
+            "focus_seconds": 346,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T00:39:38Z",
+                "end_time": "2026-10-09T00:45:24Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000538",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T00:58:24Z",
+            "end_time": "2026-10-09T01:05:00Z",
+            "focus_seconds": 396,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T00:58:24Z",
+                "end_time": "2026-10-09T01:05:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/78616d706c652e636f6de6b8afe58fa3/visits/00000000-0000-4000-8000-000000000539",
+            "url": "https://news.example.com/e6b8afe5",
+            "title": "港口恢复通航",
+            "site": "news.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T01:07:00Z",
+            "end_time": "2026-10-09T01:19:21Z",
+            "focus_seconds": 741,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T01:07:00Z",
+                "end_time": "2026-10-09T01:19:21Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000540",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T01:24:21Z",
+            "end_time": "2026-10-09T01:31:50Z",
+            "focus_seconds": 449,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T01:24:21Z",
+                "end_time": "2026-10-09T01:31:50Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000541",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T01:34:50Z",
+            "end_time": "2026-10-09T01:45:21Z",
+            "focus_seconds": 631,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T01:34:50Z",
+                "end_time": "2026-10-09T01:45:21Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000542",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T01:48:21Z",
+            "end_time": "2026-10-09T01:58:57Z",
+            "focus_seconds": 636,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T01:48:21Z",
+                "end_time": "2026-10-09T01:58:57Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e636f6de59f8ee5b882e585ac/visits/00000000-0000-4000-8000-000000000543",
+            "url": "https://news.example.com/e59f8ee5",
+            "title": "城市公园新开了步道",
+            "site": "news.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T02:08:00Z",
+            "end_time": "2026-10-09T02:22:22Z",
+            "focus_seconds": 862,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T02:08:00Z",
+                "end_time": "2026-10-09T02:22:22Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000544",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T03:00:00Z",
+            "end_time": "2026-10-09T03:07:35Z",
+            "focus_seconds": 455,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T03:00:00Z",
+                "end_time": "2026-10-09T03:07:35Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e636f6de59088e5b9b6e8af/visits/00000000-0000-4000-8000-000000000545",
+            "url": "https://code.example.com/e59088e5",
+            "title": "合并请求：缓存键",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T03:11:35Z",
+            "end_time": "2026-10-09T03:21:00Z",
+            "focus_seconds": 565,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T03:11:35Z",
+                "end_time": "2026-10-09T03:21:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e636f6de59f8ee5b882e585ac/visits/00000000-0000-4000-8000-000000000546",
+            "url": "https://news.example.com/e59f8ee5",
+            "title": "城市公园新开了步道",
+            "site": "news.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T03:22:00Z",
+            "end_time": "2026-10-09T03:24:24Z",
+            "focus_seconds": 144,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T03:22:00Z",
+                "end_time": "2026-10-09T03:24:24Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/6d706c652e636f6de59088e5b9b6e8af/visits/00000000-0000-4000-8000-000000000547",
+            "url": "https://code.example.com/e59088e5",
+            "title": "合并请求：缓存键",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T03:24:24Z",
+            "end_time": "2026-10-09T03:35:40Z",
+            "focus_seconds": 676,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T03:24:24Z",
+                "end_time": "2026-10-09T03:35:40Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6d706c652e6f7267e79da1e79ca0e4b8/visits/00000000-0000-4000-8000-000000000548",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T04:59:00Z",
+            "end_time": "2026-10-09T05:02:59Z",
+            "focus_seconds": 239,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T04:59:00Z",
+                "end_time": "2026-10-09T05:02:59Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de6b5b7e8beb9e6/visits/00000000-0000-4000-8000-000000000549",
+            "url": "https://maps.example.com/e6b5b7e8",
+            "title": "海边步道的路线",
+            "site": "maps.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T05:18:00Z",
+            "end_time": "2026-10-09T05:32:41Z",
+            "focus_seconds": 881,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T05:18:00Z",
+                "end_time": "2026-10-09T05:32:41Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de69e84e5bbbae5/visits/00000000-0000-4000-8000-000000000550",
+            "url": "https://code.example.com/e69e84e5",
+            "title": "构建失败的日志",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T05:34:41Z",
+            "end_time": "2026-10-09T05:43:49Z",
+            "focus_seconds": 548,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T05:34:41Z",
+                "end_time": "2026-10-09T05:43:49Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000551",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T05:46:49Z",
+            "end_time": "2026-10-09T05:51:45Z",
+            "focus_seconds": 296,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T05:46:49Z",
+                "end_time": "2026-10-09T05:51:45Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          },
+          {
+            "name": "pages/78616d706c652e6e6574e59296e595a1/visits/00000000-0000-4000-8000-000000000552",
+            "url": "https://video.example.net/e59296e5",
+            "title": "咖啡拉花入门",
+            "site": "video.example.net",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-09T05:53:45Z",
+            "end_time": "2026-10-09T05:58:28Z",
+            "focus_seconds": 283,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T05:53:45Z",
+                "end_time": "2026-10-09T05:58:28Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e6e6574e8aeb2e5baa7efbc9a/visits/00000000-0000-4000-8000-000000000553",
+            "url": "https://video.example.net/e8aeb2e5",
+            "title": "讲座：柱状图的历史",
+            "site": "video.example.net",
+            "device_label": "iPhone",
+            "start_time": "2026-10-09T06:19:00Z",
+            "end_time": "2026-10-09T06:27:00Z",
+            "focus_seconds": 480,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-09T06:19:00Z",
+                "end_time": "2026-10-09T06:27:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000bb"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/pages/-/visits?page_size=500&order_by=start_time&start_time=2026-10-08T17%3A00%3A00Z&end_time=2026-10-08T18%3A00%3A00Z": {
+      "status": 200,
+      "body": {
+        "visits": [
+          {
+            "name": "pages/78616d706c652e6e6574e59296e595a1/visits/00000000-0000-4000-8000-000000000504",
+            "url": "https://video.example.net/e59296e5",
+            "title": "咖啡拉花入门",
+            "site": "video.example.net",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T16:55:42Z",
+            "end_time": "2026-10-08T17:05:00Z",
+            "focus_seconds": 558,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T16:55:42Z",
+                "end_time": "2026-10-08T17:05:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e636f6de6b5b7e8beb9e6/visits/00000000-0000-4000-8000-000000000505",
+            "url": "https://maps.example.com/e6b5b7e8",
+            "title": "海边步道的路线",
+            "site": "maps.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:08:00Z",
+            "end_time": "2026-10-08T17:17:59Z",
+            "focus_seconds": 599,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:08:00Z",
+                "end_time": "2026-10-08T17:17:59Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/6578616d706c652e6e6574e998b3e58f/visits/00000000-0000-4000-8000-000000000506",
+            "url": "https://forum.example.net/e998b3e5",
+            "title": "阳台种番茄",
+            "site": "forum.example.net",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:21:59Z",
+            "end_time": "2026-10-08T17:27:32Z",
+            "focus_seconds": 333,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:21:59Z",
+                "end_time": "2026-10-08T17:27:32Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/616d706c652e6f7267e68c87e58d97ef/visits/00000000-0000-4000-8000-000000000507",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:31:32Z",
+            "end_time": "2026-10-08T17:39:48Z",
+            "focus_seconds": 496,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:31:32Z",
+                "end_time": "2026-10-08T17:39:48Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/706c652e636f6de59f8ee5b882e585ac/visits/00000000-0000-4000-8000-000000000508",
+            "url": "https://news.example.com/e59f8ee5",
+            "title": "城市公园新开了步道",
+            "site": "news.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:44:48Z",
+            "end_time": "2026-10-08T17:48:35Z",
+            "focus_seconds": 227,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:44:48Z",
+                "end_time": "2026-10-08T17:48:35Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          },
+          {
+            "name": "pages/2e6578616d706c652e636f6de58f91e5/visits/00000000-0000-4000-8000-000000000509",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T17:48:35Z",
+            "end_time": "2026-10-08T17:50:45Z",
+            "focus_seconds": 130,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T17:48:35Z",
+                "end_time": "2026-10-08T17:50:45Z"
               }
             ],
             "device_id": "00000000-0000-4000-8000-0000000000aa"
@@ -51,10 +1860,18 @@
             "extension_version": "2026.1009.1200",
             "first_seen_time": "2026-09-01T02:00:00Z",
             "last_heartbeat_time": "2026-10-09T06:27:00Z"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-0000000000bb",
+            "label": "iPhone",
+            "extension_version": "2026.1009.1200",
+            "first_seen_time": "2026-09-27T17:12:00Z",
+            "last_heartbeat_time": "2026-10-09T06:22:00Z",
+            "mobile": true
           }
         ],
         "head_seq": 10432,
-        "first_visit_time": "2026-09-01T02:00:00Z",
+        "first_visit_time": "2026-09-27T17:12:00Z",
         "page_count": 1234,
         "visit_count": 5678,
         "document_count": 345,
@@ -84,78 +1901,336 @@
             "name": "machineTokens/export"
           }
         ],
-        "text_retention_days": 7
+        "text_retention_days": 7,
+        "oldest_indexed_text_time": "2026-09-27T17:12:00Z"
       }
     },
-    "GET /api/v1/pages:search?query=notes": {
+    "GET /api/v1/pages:search?query=%E7%B4%A2%E5%BC%95": {
       "status": 200,
       "body": {
         "results": [
           {
-            "page": "pages/6e6f7465730000000000000000000000",
-            "url": "https://example.com/notes",
-            "title": "页面 notes",
-            "site": "example.com",
-            "last_visit_time": "2026-10-09T05:30:00Z",
-            "visit_count": 3,
-            "focus_seconds": 600,
+            "page": "pages/616d706c652e636f6de69e84e5bbbae5",
+            "url": "https://code.example.com/e69e84e5",
+            "title": "构建失败的日志",
+            "site": "code.example.com",
+            "last_visit_time": "2026-10-09T05:43:49Z",
+            "visit_count": 29,
+            "focus_seconds": 15162,
             "has_text": true,
             "snippet": [
               {
-                "text": "…Weekly "
+                "text": "…每次写入前先读一遍"
               },
               {
-                "text": "notes",
+                "text": "索引",
                 "highlighted": true
               },
               {
-                "text": " about planning and …"
+                "text": "，分页只带一个不透明的标记，所以换了条件就要从头再来…"
               }
             ]
           },
           {
-            "page": "pages/64657369676e00000000000000000000",
-            "url": "https://example.com/design",
-            "title": "页面 design",
-            "site": "example.com",
-            "last_visit_time": "2026-10-09T05:30:00Z",
-            "visit_count": 3,
-            "focus_seconds": 600,
+            "page": "pages/6d706c652e6f7267e79da1e79ca0e4b8",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "last_visit_time": "2026-10-09T05:02:59Z",
+            "visit_count": 35,
+            "focus_seconds": 16865,
             "has_text": true,
             "snippet": [
               {
-                "text": "…Weekly "
+                "text": "…每次写入前先读一遍"
               },
               {
-                "text": "notes",
+                "text": "索引",
                 "highlighted": true
               },
               {
-                "text": " about planning and …"
+                "text": "，分页只带一个不透明的标记，所以换了条件就要从头再来…"
               }
             ]
           },
           {
-            "page": "pages/74726176656c00000000000000000000",
-            "url": "https://example.com/travel",
-            "title": "页面 travel",
-            "site": "example.com",
-            "last_visit_time": "2026-10-09T05:30:00Z",
-            "visit_count": 3,
-            "focus_seconds": 600,
+            "page": "pages/6d706c652e636f6de59088e5b9b6e8af",
+            "url": "https://code.example.com/e59088e5",
+            "title": "合并请求：缓存键",
+            "site": "code.example.com",
+            "last_visit_time": "2026-10-09T03:35:40Z",
+            "visit_count": 28,
+            "focus_seconds": 13765,
             "has_text": true,
             "snippet": [
               {
-                "text": "…Weekly "
+                "text": "…每次写入前先读一遍"
               },
               {
-                "text": "notes",
+                "text": "索引",
                 "highlighted": true
               },
               {
-                "text": " about planning and …"
+                "text": "，分页只带一个不透明的标记，所以换了条件就要从头再来…"
               }
             ]
+          },
+          {
+            "page": "pages/616d706c652e6f7267e68c87e58d97ef",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "last_visit_time": "2026-10-09T03:07:35Z",
+            "visit_count": 47,
+            "focus_seconds": 21982,
+            "has_text": true,
+            "snippet": [
+              {
+                "text": "…每次写入前先读一遍"
+              },
+              {
+                "text": "索引",
+                "highlighted": true
+              },
+              {
+                "text": "，分页只带一个不透明的标记，所以换了条件就要从头再来…"
+              }
+            ]
+          },
+          {
+            "page": "pages/706c652e6f7267e995bfe4b88ae4b88b",
+            "url": "https://papers.example.org/e995bfe4",
+            "title": "长上下文的检索方法",
+            "site": "papers.example.org",
+            "last_visit_time": "2026-10-09T00:32:36Z",
+            "visit_count": 25,
+            "focus_seconds": 13385,
+            "has_text": true,
+            "snippet": [
+              {
+                "text": "…每次写入前先读一遍"
+              },
+              {
+                "text": "索引",
+                "highlighted": true
+              },
+              {
+                "text": "，分页只带一个不透明的标记，所以换了条件就要从头再来…"
+              }
+            ]
+          },
+          {
+            "page": "pages/706c652e6f726741504920e58f82e880",
+            "url": "https://docs.example.org/41504920",
+            "title": "API 参考：分页",
+            "site": "docs.example.org",
+            "last_visit_time": "2026-10-08T19:24:27Z",
+            "visit_count": 35,
+            "focus_seconds": 16738,
+            "has_text": true,
+            "snippet": [
+              {
+                "text": "…每次写入前先读一遍"
+              },
+              {
+                "text": "索引",
+                "highlighted": true
+              },
+              {
+                "text": "，分页只带一个不透明的标记，所以换了条件就要从头再来…"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "GET /api/v1/pages:search?page_type=read": {
+      "status": 200,
+      "body": {
+        "results": [
+          {
+            "page": "pages/706c652e6e6574e8aeb2e5baa7efbc9a",
+            "url": "https://video.example.net/e8aeb2e5",
+            "title": "讲座：柱状图的历史",
+            "site": "video.example.net",
+            "last_visit_time": "2026-10-09T06:27:00Z",
+            "visit_count": 38,
+            "focus_seconds": 18196,
+            "has_text": true
+          },
+          {
+            "page": "pages/78616d706c652e6e6574e59296e595a1",
+            "url": "https://video.example.net/e59296e5",
+            "title": "咖啡拉花入门",
+            "site": "video.example.net",
+            "last_visit_time": "2026-10-09T05:58:28Z",
+            "visit_count": 26,
+            "focus_seconds": 12569,
+            "has_text": true
+          },
+          {
+            "page": "pages/2e6578616d706c652e636f6de58f91e5",
+            "url": "https://code.example.com/e58f91e5",
+            "title": "发布说明",
+            "site": "code.example.com",
+            "last_visit_time": "2026-10-09T05:51:45Z",
+            "visit_count": 37,
+            "focus_seconds": 17423,
+            "has_text": true
+          },
+          {
+            "page": "pages/616d706c652e636f6de69e84e5bbbae5",
+            "url": "https://code.example.com/e69e84e5",
+            "title": "构建失败的日志",
+            "site": "code.example.com",
+            "last_visit_time": "2026-10-09T05:43:49Z",
+            "visit_count": 29,
+            "focus_seconds": 15162,
+            "has_text": true
+          },
+          {
+            "page": "pages/616d706c652e636f6de6b5b7e8beb9e6",
+            "url": "https://maps.example.com/e6b5b7e8",
+            "title": "海边步道的路线",
+            "site": "maps.example.com",
+            "last_visit_time": "2026-10-09T05:32:41Z",
+            "visit_count": 30,
+            "focus_seconds": 14689,
+            "has_text": true
+          },
+          {
+            "page": "pages/6d706c652e6f7267e79da1e79ca0e4b8",
+            "url": "https://papers.example.org/e79da1e7",
+            "title": "睡眠与记忆的综述",
+            "site": "papers.example.org",
+            "last_visit_time": "2026-10-09T05:02:59Z",
+            "visit_count": 35,
+            "focus_seconds": 16865,
+            "has_text": true
+          },
+          {
+            "page": "pages/6d706c652e636f6de59088e5b9b6e8af",
+            "url": "https://code.example.com/e59088e5",
+            "title": "合并请求：缓存键",
+            "site": "code.example.com",
+            "last_visit_time": "2026-10-09T03:35:40Z",
+            "visit_count": 28,
+            "focus_seconds": 13765,
+            "has_text": true
+          },
+          {
+            "page": "pages/706c652e636f6de59f8ee5b882e585ac",
+            "url": "https://news.example.com/e59f8ee5",
+            "title": "城市公园新开了步道",
+            "site": "news.example.com",
+            "last_visit_time": "2026-10-09T03:24:24Z",
+            "visit_count": 38,
+            "focus_seconds": 16349,
+            "has_text": true
+          },
+          {
+            "page": "pages/616d706c652e6f7267e68c87e58d97ef",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "last_visit_time": "2026-10-09T03:07:35Z",
+            "visit_count": 47,
+            "focus_seconds": 21982,
+            "has_text": true
+          },
+          {
+            "page": "pages/78616d706c652e636f6de6b8afe58fa3",
+            "url": "https://news.example.com/e6b8afe5",
+            "title": "港口恢复通航",
+            "site": "news.example.com",
+            "last_visit_time": "2026-10-09T01:19:21Z",
+            "visit_count": 37,
+            "focus_seconds": 19193,
+            "has_text": true
+          }
+        ]
+      }
+    },
+    "GET /api/v1/pages:search?start_time=2026-09-25T07%3A00%3A00Z&end_time=2026-10-09T07%3A00%3A00Z&site=docs.example.org&sort_order=recent": {
+      "status": 200,
+      "body": {
+        "results": [
+          {
+            "page": "pages/616d706c652e6f7267e68c87e58d97ef",
+            "url": "https://docs.example.org/e68c87e5",
+            "title": "指南：全文索引",
+            "site": "docs.example.org",
+            "last_visit_time": "2026-10-09T03:07:35Z",
+            "visit_count": 47,
+            "focus_seconds": 21982,
+            "has_text": true
+          },
+          {
+            "page": "pages/616d706c652e6f7267e68c81e4b985e5",
+            "url": "https://docs.example.org/e68c81e4",
+            "title": "持久对象的限制",
+            "site": "docs.example.org",
+            "last_visit_time": "2026-10-09T00:16:14Z",
+            "visit_count": 38,
+            "focus_seconds": 19323,
+            "has_text": true
+          },
+          {
+            "page": "pages/706c652e6f726741504920e58f82e880",
+            "url": "https://docs.example.org/41504920",
+            "title": "API 参考：分页",
+            "site": "docs.example.org",
+            "last_visit_time": "2026-10-08T19:24:27Z",
+            "visit_count": 35,
+            "focus_seconds": 16738,
+            "has_text": true
+          }
+        ]
+      }
+    },
+    "GET /api/v1/sites?page_size=10": {
+      "status": 200,
+      "body": {
+        "sites": [
+          {
+            "name": "sites/code.example.com",
+            "visit_count": 1161,
+            "focus_seconds": 569511
+          },
+          {
+            "name": "sites/docs.example.org",
+            "visit_count": 1080,
+            "focus_seconds": 520767
+          },
+          {
+            "name": "sites/news.example.com",
+            "visit_count": 675,
+            "focus_seconds": 318258
+          },
+          {
+            "name": "sites/video.example.net",
+            "visit_count": 576,
+            "focus_seconds": 276885
+          },
+          {
+            "name": "sites/papers.example.org",
+            "visit_count": 540,
+            "focus_seconds": 272223
+          },
+          {
+            "name": "sites/forum.example.net",
+            "visit_count": 414,
+            "focus_seconds": 188361
+          },
+          {
+            "name": "sites/recipes.example.org",
+            "visit_count": 270,
+            "focus_seconds": 149877
+          },
+          {
+            "name": "sites/maps.example.com",
+            "visit_count": 270,
+            "focus_seconds": 132201
           }
         ]
       }
@@ -164,11 +2239,22 @@
       "status": 200,
       "body": {
         "name": "settings",
-        "denylist_patterns": ["bank.example"],
-        "builtin_denylist_patterns": ["ziyixi.science"],
+        "denylist_patterns": [
+          "bank.example",
+          "photos.example"
+        ],
+        "builtin_denylist_patterns": [
+          "ziyixi.science"
+        ],
         "etag": "s1",
-        "builtin_site_only_patterns": ["mail.example", "chat.example"],
-        "text_retention_days": 7
+        "builtin_site_only_patterns": [
+          "mail.example",
+          "chat.example"
+        ],
+        "text_retention_days": 7,
+        "site_only_patterns": [
+          "clinic.example"
+        ]
       }
     }
   },

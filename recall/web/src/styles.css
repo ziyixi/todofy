@@ -72,6 +72,11 @@ body {
   padding: var(--space-4) var(--space-3) calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
+/* The pages of charts, lists and cards take the shared full width (app.ts); one page's text stays narrow. */
+#view.wide {
+  max-width: var(--pc-content);
+}
+
 h1,
 h2,
 h3,
@@ -452,6 +457,41 @@ mark {
   scroll-margin-top: 136px;
 }
 
+/* ---- 首屏 (views/overview.ts, views/windows.ts) -------------------------------------------------------------------- */
+
+/* A page in a list is a link that looks like a row of the charts. */
+a.pc-chart-row {
+  color: var(--pc-fg);
+  text-decoration: none;
+}
+
+.pc-chart-row > .pc-chart-row-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview > .search-form {
+  margin: var(--space-2) 0;
+}
+
+/* Today's diary starts apart from the charts over it. */
+.overview:not(:empty) {
+  padding-bottom: var(--space-3);
+}
+
+.window-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.pc-detail .pc-link {
+  justify-self: start;
+  margin-top: var(--space-2);
+}
+
 /* ---- 时间线 (views/timeline.ts) ------------------------------------------------------------------------------------ */
 
 /* The day bar: ‹ · the date (the date picker) · › · 今天. */
@@ -562,6 +602,39 @@ button.hour.l5 {
   grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--space-1);
+}
+
+/* On a wide screen the hour stands at the left of its sessions, and a session says what was read. */
+.session-titles {
+  display: none;
+}
+
+@container (min-width: 860px) {
+  .hour-block {
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+  }
+
+  .hour-block > .hour-head {
+    padding-top: 15px;
+  }
+
+  .hour-block > .fold {
+    grid-column: 2;
+  }
+
+  .session-line > .session-site {
+    flex: 0 0 15rem;
+  }
+
+  .session-line > .session-titles {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .hour-head {
@@ -808,6 +881,25 @@ button.filter {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: var(--space-2);
+}
+
+/* The results, and beside them on a wide screen the sites read longest; the settings' cards in two columns. */
+.search-board,
+.settings-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .settings-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .search-board:has(> .search-sites:not(:empty)) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
 }
 
 .results-line {
@@ -1084,6 +1176,7 @@ h2.page-title {
 }
 
 .patterns .mono {
+  flex: 1;
   min-width: 0;
 }
 

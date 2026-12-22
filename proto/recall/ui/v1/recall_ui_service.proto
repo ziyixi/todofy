@@ -42,6 +42,7 @@ import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
+import "recall/ui/v1/activity.proto";
 import "recall/ui/v1/page.proto";
 import "recall/ui/v1/status.proto";
 
@@ -160,6 +161,14 @@ service RecallUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetServiceStatus(GetServiceStatusRequest) returns (ServiceStatus) {
     option (google.api.http) = {get: "/api/v1/{name=serviceStatus}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // The last weeks' focus by the hour, by device and by site, for the charts of the first page.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetActivity(GetActivityRequest) returns (Activity) {
+    option (google.api.http) = {get: "/api/v1/{name=activity}"};
     option (google.api.method_signature) = "name";
   }
 
@@ -441,6 +450,19 @@ message GetServiceStatusRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "recall.ziyixi.science/ServiceStatus"
   ];
+}
+
+// Input of GetActivity.
+message GetActivityRequest {
+  // Always `activity`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "recall.ziyixi.science/Activity"
+  ];
+  // Where hour 0 begins, at most 15 days ago: the local midnight the UI's first day began at. Unset, 14 days ago.
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: the hours are counted from the reader's own midnight, which only the UI knows. --)
+  google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Input of ConnectDropboxBackup.

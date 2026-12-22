@@ -1,7 +1,8 @@
-/** The UI's entry: the shared tokens and shell, its own styles, then the app (app.ts) mounted on #app. */
+/** The UI's entry: the shared tokens, shell, component kit and charts, its own styles, then the app (app.ts) mounted on #app. */
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
 import '@ziyixi/ui-kit/kit.css';
+import '@ziyixi/ui-charts/charts.css';
 import './styles.css';
 import { mountApp } from './app.ts';
 

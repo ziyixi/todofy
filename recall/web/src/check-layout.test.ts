@@ -98,7 +98,7 @@ describe('nothing is wider than a phone', () => {
       expect([selector, rule(selector).get('overflow-wrap')]).toEqual([selector, 'anywhere']);
   });
 
-  it('renders a session row as one button of badge, host, time and figures, its pages a list under it', async () => {
+  it('renders a session row as one button of badge, host, time, titles and figures, its pages a list under it', async () => {
     const fake = new FakeServer();
     fake.visits = [
       visit('a', [['09:00', '09:10']], {
@@ -112,6 +112,7 @@ describe('nothing is wider than a phone', () => {
     expect([...(row?.querySelector('.session-line')?.children ?? [])].map((child) => child.classList[0])).toEqual([
       'badge',
       'session-site',
+      'meta',
       'meta',
       'meta',
       'session-figures',
