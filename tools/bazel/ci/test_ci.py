@@ -1881,15 +1881,21 @@ class IncrementalPlanTest(unittest.TestCase):
         full, _, _, _ = self.run_plan()
         # Main's merge touched the clock test and the platform image; the branch's own changes touched the rest.
         result, compared, before, _ = self.run_plan(
-            "--verified-ancestor", self.ANCESTOR, since={"//tasks:clock_test", "//platform:image_test"}
+            "--verified-ancestor",
+            self.ANCESTOR,
+            since={"//tasks:clock_test", "//platform:image_test", "//platform:release"},
         )
         self.assertEqual([call.args[0] for call in compared.call_args_list], [self.BASE, self.ANCESTOR])
-        # The ancestor comparison covers the test leaves only (releases keep the full selection) at that commit.
+        # The ancestor comparison covers the test leaves and the affected releases at that commit; the releases keep
+        # the full selection, and the ones changed since then are named apart.
         self.assertEqual(
-            compared.call_args_list[1].kwargs["candidates"], {label for label, _, _ in VerifiedPlanTest.LEAVES}
+            compared.call_args_list[1].kwargs["candidates"],
+            {label for label, _, _ in VerifiedPlanTest.LEAVES} | {"//platform:release", "//tasks:release"},
         )
+        self.assertEqual(full["unproven_releases"], full["releases"])
+        self.assertEqual([item["app"] for item in result["unproven_releases"]], ["platform"])
         self.assertEqual(before.call_args_list[1].args[0], self.ANCESTOR)
-        self.assertIs(before.call_args_list[1].args[3], False)
+        self.assertIs(before.call_args_list[1].args[3], True)
         self.assertEqual(result["groups"], {"container": ["//platform:image_test"], "node-1": ["//tasks:clock_test"]})
         self.assertEqual(
             {key: result[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
@@ -1899,6 +1905,7 @@ class IncrementalPlanTest(unittest.TestCase):
         # Nothing affected since the ancestor: no check group, the releases unchanged.
         empty, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since=set())
         self.assertEqual((empty["groups"], empty["releases"]), ({}, full["releases"]))
+        self.assertEqual(empty["unproven_releases"], [])
 
     def test_main_reuses_an_incremental_plan_in_full_scope_with_every_main_always_leaf(self):
         full, _, _, _ = self.run_plan()
@@ -1924,6 +1931,7 @@ class IncrementalPlanTest(unittest.TestCase):
             "--verified-ancestor", self.ANCESTOR, raised=subprocess.CalledProcessError(1, "target-determinator")
         )
         self.assertEqual(result["groups"], full["groups"])
+        self.assertEqual(result["unproven_releases"], full["releases"])
         self.assertEqual(result["selector"], "native TD")
         self.assertIn(plan.INCREMENTAL_FALLBACK, stdout)
 

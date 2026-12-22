@@ -76,6 +76,8 @@ JOB_RULES = [
         (r"^Private Bazel( / .*)?$", "private-check"),
         # The order run: a pin's private check with the merge base's public files, on branch pushes only.
         (r"^Private order( / .*)?$", "private-check"),
+        # The clean VPS drill of a branch that changes a VPS service, and its second try on fresh machines.
+        (r"^Clean VPS drill(, second try)?( / .*)?$", "vps-drill"),
         (r"^Private deploy( / .*)?$", "private-release"),
         # The private lane's echo-only markers: the run left its private release (until the lane became the only
         # path), or Home's deploy, to the Private lane, or Deploy started the lane. They release nothing themselves.
@@ -103,7 +105,7 @@ JOB_RULES = [
 PRIVATE_CATEGORIES = frozenset({"private-check", "private-release", "private-lane"})
 # Failed step names are reported only for these public categories.
 PUBLIC_STEP_CATEGORIES = frozenset(
-    {"plan", "public-check", "artifact", "recipe-check", "worker-release", "extension", "website", "gate"}
+    {"plan", "public-check", "artifact", "vps-drill", "recipe-check", "worker-release", "extension", "website", "gate"}
 )
 GATE = "CI gate"
 CHANGES = "Changes"

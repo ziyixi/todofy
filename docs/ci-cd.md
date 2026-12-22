@@ -190,6 +190,22 @@ provider verification and live publication checks execute each time; cached unit
 Browser archives, Python/Node interpreters, generators, dependency resolutions and OCI bases are pinned.
 Ubuntu/Docker integration setup remains an explicit CI environment requirement.
 
+### The clean VPS drill
+
+A container that runs on a runner is no proof that it starts on the VPS: only a cluster sets its variables, volumes and
+Secrets. So a branch push that changes a VPS service must pass the [clean VPS drill](../tools/vps-bootstrap/drill/README.md),
+which starts every VPS service in a new cluster, before it merges. Changes decides it
+(`.github/scripts/vps_drill_needed.py`, one line `VPS_DRILL needed …` or `VPS_DRILL none reason=<code>`): it is needed
+when the plan holds a VPS image, which a shared package or a dependency changes too, or when the branch changes one of
+the paths of [vps-drill.yml](../.github/workflows/vps-drill.yml), documents excepted. After a green commit of the branch
+only what changed since then counts. Every other branch skips it, and its gate waits for nothing more.
+
+The drill takes about six minutes beside the other checks. A run whose own check refused the commit fails at once and is
+not repeated, so a program that starts only sometimes does not pass on a second try. A run that broke off without
+judging the commit (the runner, a download, the install) leaves a warning, and `Clean VPS drill, second try` runs it
+once more on fresh machines; that run has to pass. On `main` the drill is a workflow of its own (when those paths
+change, weekly, manual) and holds up neither CI nor Deploy; Home reports it when it fails.
+
 ### Settings
 
 Values an application reads at run time are data, kept apart from its code: one directory a group, one Bazel target
@@ -724,8 +740,8 @@ each. A Release-All run then takes one runner and one repository cache download 
 per Worker against the account's 20 concurrent jobs.
 Git identities enter terminal outputs; libraries and ordinary tests remain unstamped.
 
-The `CI gate` requires Changes and every selected check/artifact group to succeed. Failure, cancellation or a skipped
-required producer does not pass.
+The `CI gate` requires Changes, every selected check/artifact group and, for a branch that changes a VPS service, the
+[clean VPS drill](#the-clean-vps-drill) to succeed. Failure, cancellation or a skipped required producer does not pass.
 
 `main` runs queue in one concurrency group. A branch run's group is its own commit, and the next push's `Cancel
 superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
