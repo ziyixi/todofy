@@ -46,9 +46,8 @@ One Tunnel serves the cluster (`platform_services`, CNAME on `platform_services_
 `platform-services-bootstrap.hpke`): it runs as an in-cluster Deployment (`platform/k3s/platform/services-tunnel.yaml`) and routes
 `/api/codex/v1/*`, `/api/kv/v1/*`, and `/api/newsletter/v1/*` directly to their in-cluster Services with the same
 application audiences, and those applications list only the data-plane host. The runtime host (the Platform daemon's
-status) and the Kubernetes API use the same Tunnel, each rule with its own application's audience. The host's
-older Tunnel (`platform`) still runs, but no hostname points at it; it goes with the host's `cloudflared`. When the
-cluster's connector is down, the owner's separate SSH connector is the way in.
+status) and the Kubernetes API use the same Tunnel, each rule with its own application's audience. When
+the cluster's connector is down, the owner's separate SSH connector is the way in.
 
 The optional legacy Mail Hero backup Access app is frozen for existing accounts; new accounts omit it and use
 Worker-native backups. Its historical machine policy and token are not managed here. Shared owner policies can

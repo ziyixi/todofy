@@ -683,7 +683,7 @@ class ReleasePlan(unittest.TestCase):
         )
         self.assertEqual(events, [])
 
-    def test_a_vps_unit_releases_its_pinned_image_while_its_deploy_variables_allow_it(self):
+    def test_a_vps_unit_releases_its_pinned_image_while_the_deploy_variable_allows_it(self):
         image = f"ghcr.io/owner/cloud-platform@sha256:{'2' * 64}"
         found = {
             "controller": "on",
@@ -698,8 +698,7 @@ class ReleasePlan(unittest.TestCase):
         }
         api = FakeApi(self.answers([]))
         units = {"platform", "kv-store", "website"}
-        switches = {"VPS_DEPLOY_ENABLED": "true", "KV_STORE_DEPLOY_ENABLED": "true"}
-        outputs, events = desired.release_plan(api, REPO, found, units, switches)
+        outputs, events = desired.release_plan(api, REPO, found, units, vps_enabled=True)
         self.assertEqual(
             {key: value for key, value in outputs.items() if value},
             {
@@ -720,7 +719,7 @@ class ReleasePlan(unittest.TestCase):
                 f"DEPLOY_RELEASE website source={S2[:12]}",
             ],
         )
-        outputs, events = desired.release_plan(api, REPO, found, {"platform"}, {"VPS_DEPLOY_ENABLED": "false"})
+        outputs, events = desired.release_plan(api, REPO, found, {"platform"}, vps_enabled=False)
         self.assertEqual((outputs["platform_deploy"], outputs["platform_image"]), ("false", ""))
         self.assertEqual(events, ["DEPLOY_VPS_DISABLED platform"])
 

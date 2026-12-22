@@ -1448,21 +1448,19 @@ class Workflow(unittest.TestCase):
     def test_github_variables_are_only_the_switches(self):
         used = set(re.findall(r"\bvars\.([A-Z0-9_]+)", effective_ci()))
         # CI_REUSE_MODE is CI's own rule for reusing a green branch run, never a Worker var: no deploy reads it.
-        self.assertEqual(used, TOGGLES | {"KV_STORE_DEPLOY_ENABLED", "VPS_DEPLOY_ENABLED", CI_VARIABLE})
+        self.assertEqual(used, TOGGLES | {"VPS_DEPLOY_ENABLED", CI_VARIABLE})
         self.assertNotIn(CI_VARIABLE, TOGGLES)
         for job_name in DEPLOY_JOBS:
             self.assertNotIn(CI_VARIABLE, self.jobs[job_name])
         # A repository gate cannot inject private runtime values into a Worker: the Deploy record reads the VPS
-        # switches by name (desired.py VPS_SWITCHES) and releases no VPS unit while one is not `true`.
+        # switch by name (desired.py VPS_SWITCH) and releases no VPS unit while it is not `true`.
         self.assertIn("VPS_DEPLOY_ENABLED: ${{ vars.VPS_DEPLOY_ENABLED }}", effective_ci())
-        self.assertIn("KV_STORE_DEPLOY_ENABLED: ${{ vars.KV_STORE_DEPLOY_ENABLED }}", effective_ci())
 
     def test_every_workflow_reads_only_reviewed_public_variables(self):
         # Actions prints a step's env, with and run text in the public log with variables substituted and masks only
         # secrets, so a variable read anywhere in a workflow or action is public. Each one here holds a switch or a
         # value that is public by design; anything private (the private release's settings) is a secret.
         reviewed = TOGGLES | {
-            "KV_STORE_DEPLOY_ENABLED",
             "VPS_DEPLOY_ENABLED",
             CI_VARIABLE,
             "PERSONAL_CLOUD_AUTO_REPAIR",

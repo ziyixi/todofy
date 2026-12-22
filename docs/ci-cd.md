@@ -948,7 +948,7 @@ it.
   ([flux-release](../tools/flux-release/README.md)). Nothing outside calls into the cluster to release, and Flux takes
   only what Deploy on `main` attested. The platform release follows Fleet, Model Router, the observer access and the
   tunnel secret; Newsletter's follows Model Router. Each service has its own lock (`<unit>-production`) and holds no
-  other. While `VPS_DEPLOY_ENABLED` (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints
+  other. While `VPS_DEPLOY_ENABLED` is not `true`, the record prints
   `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 - The private application (`private`) should run the newest folded green commit and runs the one the
@@ -1018,8 +1018,8 @@ Every release unit, as generated:
 | `piano` | `piano-deploy`, generated | `storage`, `ui` |
 | `api` | `api-deploy`, generated | `links`, `watch`, `storage`, `ui` |
 <!-- END service-catalog release-table -->
-Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
-`KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.
+Each VPS service releases by itself once its image is published, while the repository variable `VPS_DEPLOY_ENABLED` is
+`true`. Website keeps its own content/publication lock.
 
 The shared [Worker release recipe](../.github/workflows/worker-release.yml) selects source under the lock, compares
 actual configuration, preserves owner pauses, runs hostname guards, applies the existing migrations, publishes and

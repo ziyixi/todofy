@@ -24,8 +24,7 @@ func objectPath(unit string) string {
 	return unitPrefix + path.String()
 }
 
-// A unit without a grant is APPARMOR_DENIED on a real host, which the tests' bus cannot show. The profile is a host file
-// that only an install changes, so it still grants the three units of the tunnel connector the host once ran.
+// A unit without a grant is APPARMOR_DENIED on a real host, which the tests' bus cannot show.
 func TestTheProfileGrantsEveryUnitTheProbeReadsAndNoOther(t *testing.T) {
 	profile, err := os.ReadFile("../../apparmor/personal-cloud-systemd-observer-v1")
 	if err != nil {
@@ -39,9 +38,6 @@ func TestTheProfileGrantsEveryUnitTheProbeReadsAndNoOther(t *testing.T) {
 	expected := []string{}
 	for _, unit := range Units {
 		expected = append(expected, objectPath(unit))
-	}
-	for _, slot := range []string{"", "@a", "@b"} {
-		expected = append(expected, objectPath("cloudflared-platform"+slot+".service"))
 	}
 	slices.Sort(granted)
 	slices.Sort(expected)
