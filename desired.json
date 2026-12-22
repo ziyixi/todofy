@@ -8,8 +8,8 @@
     },
     "books-convert": {
       "desired": "adf8774f1fd66b7c07e6167f6a80768b0852c018",
-      "observed": "9e45981fb47ec9346dd6ebddb385e122f8ac76a8",
-      "state": "due"
+      "observed": "adf8774f1fd66b7c07e6167f6a80768b0852c018",
+      "state": "converged"
     },
     "codex-gateway": {
       "desired": "15cd2097384d924471e748006aae467c974c7ce3",
@@ -147,7 +147,7 @@
     "tree": "ba25dc4c8291eeda20cfeabc279b0e32af5615f8"
   },
   "holds": [],
-  "run": 51159861479,
+  "run": 51160364980,
   "units": {
     "books": {
       "check": {
