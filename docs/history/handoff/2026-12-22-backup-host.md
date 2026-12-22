@@ -1,4 +1,4 @@
-# One shared host for an app's whole backup; Links and Tasks on it
+# One shared host for an app's whole backup; Links, Tasks and Personal MCP on it
 
 Branch: claude/project-thread-zsgia4
 Status: merged
@@ -10,7 +10,7 @@ Archived: 2026-12-22
 - `@ziyixi/backup-kit/host` ([README](../../../packages/backup-kit/README.md#the-whole-backup-backuphost)): the daily job,
   the second copy, the check of the newest backup, the operations `backup_now` and `backup_verify` and what the status
   says of them, behind `due()` and `step(now)`. An app names what it backs up and its bindings.
-- Links and Tasks run on it. Their own runners, second-copy modules, checks and the tests of those copies are deleted.
+- Links, Tasks and Personal MCP run on it. Their own runners, second-copy modules, checks and the tests of those copies are deleted.
 - `d1Backup` also reads by rowid (`order`), and a source may keep more than 30 backups (`keep`).
 
 ## What changed for Tasks
@@ -21,6 +21,11 @@ Archived: 2026-12-22
 - A failed job starts again an hour later instead of six. `backup_now` counts `rows`, `parts` and `bytes`.
 - Each read of the status has a limit of 5 seconds, so a silent database or jobs object is named instead of hanging Home.
 
+## What changed for Personal MCP
+
+- The format, the daily start at 05:23 UTC and the object names stay. No backup starts while a restore is unfinished; one
+  starts at once when it is done.
+
 ## Evidence
 
 - Restore drill with the bundle of the last release and the new one on the same storage, 12,000 synthetic tasks, every
@@ -30,12 +35,18 @@ Archived: 2026-12-22
 - The new code kept the old state: the same last backup and second copy in the status, `backup_verify` passed on the old
   backup, no object was copied twice and no old backup was deleted.
 
+- Personal MCP, the same drill on the real store schema with synthetic rows: a backup the old code began and the new code
+  finished (20,111 rows of 23 tables and 3 keys), the old daily and the old manual backup, and the new code's next daily
+  one were each restored into an empty object and equal row for row. The old code also restores a backup of the new code,
+  so a rollback works. The second copy copied nothing twice and lost nothing.
+
 ## After the release
 
 - Tasks' status on Home: `last_backup_at` stays, the next daily backup comes at 10:00 UTC, its second copy follows.
+- Personal MCP's status on Home: `last_backup_at` stays, the next daily backup comes at 05:23 UTC, its second copy follows.
 - One orphan prefix `manual/<job start>/` stays in `tasks-backups`.
 
 ## Next
 
-- Personal MCP's and Home's check of the newest backup, and the other apps' second-copy modules, move to the host.
+- Home's check of the newest backup and the other apps' second-copy modules move to the host.
 - The clock in `job.ts` is replaced by the jobs plugin.

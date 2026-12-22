@@ -28,7 +28,7 @@ this.backup = backupHost(ctx.storage, {
 
 The job, the check and the copy take turns: the check and the copy wait while a job runs. All state is in the object, so
 no D1 backup holds it, and the keys are the ones the apps stored before, so an app that moves here goes on where its own
-code stopped. Links and Tasks use it.
+code stopped. Links, Personal MCP and Tasks use it.
 
 ## The daily backup
 
@@ -121,7 +121,7 @@ of a day later, so a fix is proved when it ships.
 ## Verification (`backup_verify`)
 
 `src/verify.ts` reads an app's newest complete backup back from its own bucket and checks every part against the
-manifest. Home and Personal MCP run it, and every app on the host. It creates and deletes nothing, and it reports only
+manifest. Every app on the host runs it, and Home. It creates and deletes nothing, and it reports only
 counts and codes, never content.
 
 - `readParts(bucket, prefix, format, families)` reads the manifest and checks its own sums. It reads at most
@@ -146,11 +146,7 @@ counts and codes, never content.
 
 `src/check.ts` is the run around it, for the host: the run fixes the backup it checks when it starts, takes a step
 every `CONTINUE_MS`, tries a failed read again after `VERIFY_RETRY_MS`, ends `storage_error` after `VERIFY_ERRORS`
-failures in a row, and records its end in the ledger in the same transaction. Home and Personal MCP still keep the run
-themselves: - which backup it checks, fixed when the run starts; - where its progress is stored; - when its steps run
-(its Alarm, a step every `CONTINUE_MS`, never while a backup job runs); - what happens after a failed read: try again
-`VERIFY_RETRY_MS` later, and end the run `storage_error` after `VERIFY_ERRORS` failures in a row; - how the run's end
-reaches its run ledger or operation queue.
+failures in a row, and records its end in the ledger in the same transaction. Home still keeps that run itself.
 
 Codes: `manifest_missing`, `manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`.
 The app adds `storage_error` and `backup_unconfigured`.

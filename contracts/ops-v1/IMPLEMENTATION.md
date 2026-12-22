@@ -472,24 +472,15 @@ up the minute again, and a normal or sooner guard re-arms it at once. setGuard r
 and is `unavailable` while a restore is unfinished. While shed, `status()` reports the guard and `guard_shed` (info,
 `seconds_left`); an info signal leaves health `ok`.
 
-With capability `op_catalog` it runs `backup_now` (no target, no until) from `op-runs.ts`. Its ledger, `op_runs`, is
-a SubscriptionStore table the daily backup holds; a refused run is no data there (it never makes a store non-empty,
-and a restore's start deletes it). A started run is kept 30 days and a refused one a day, at most 1,000 of each.
-`personal-mcp/app.toml` declares the operation as `OPERATION_TABLE` holds it (T1, idempotent, no target or until,
-once a UTC day, any caller); `test/ops.test.ts` compares the two. It starts the daily job's own steps at once, marked
-manual (the manifest's `trigger`, also its R2 metadata), and nothing pauses while they run; only the newest manual
-backup is kept beside the 30 scheduled ones, and the daily schedule stays where it was. Refusals, in this order:
-`invalid_argument`, `backup_unconfigured`, `store_empty`, `daily_cap` (a failed run included), `busy`,
-`recent_backup` (a complete backup within 20 hours). A run is `queued` until the job's first step, `running` until
-it ends, then `succeeded` (counters `rows`, `parts`, `bytes`) or `failed` (`storage_error`), recorded in the step that
-stores the job's end. While a restore is unfinished, `runOp` and `getOpRun` reject with `unavailable` and write
-nothing.
-The ledger is the shared one (`packages/ops-kit`).
-
-`backup_verify` is Tasks' (3g) in SubscriptionStore (`backup-verify.ts`): the same refusals, steps, bounds, outcomes
-and status counters and signal, over the manifest's tables and its KV family; `backup_now` is `busy` while it runs.
-Its run's end is recorded in the step that stores it, with its counters also when it failed. Its state is the KV key
-`verify`, one of the backup's excluded state keys: no backup holds it and no restore writes it.
+With capability `op_catalog`, SubscriptionStore's shared backup host (`packages/backup-kit` `backupHost`) runs
+`backup_now` and `backup_verify` as Tasks' does (3g): the same input, refusals, outcomes, counters and signals.
+`personal-mcp/app.toml` declares both as `op-runs.ts`'s `OPERATION_TABLE` holds them (T1, idempotent, no target or until,
+once a UTC day, any caller); `test/ops.test.ts` compares the two. What differs: the ledger, `op_runs`, is in the store the
+daily backup holds, so a backup and a restore hold it too. A refused run is no data there: it never makes a store
+non-empty, and a restore's start deletes it. `backup_now` is refused `store_empty`, after `backup_unconfigured`, while
+the store holds no rows, and a manual backup is kept beside 30 scheduled ones. The verification reads the manifest's
+tables and its KV family; its state is the KV key `verify`, one of the backup's excluded state keys: no backup holds it
+and no restore writes it. While a restore is unfinished, `runOp` and `getOpRun` answer `unavailable` and write nothing.
 
 ## 3i. Links
 

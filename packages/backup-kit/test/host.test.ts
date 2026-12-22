@@ -166,6 +166,21 @@ it('starts a backup at once when Home asks, and leaves the daily one where it wa
   expect(backup.getOpRun('op-2026-11-28-99999999', now)).toEqual({ error: 'not_found' });
 });
 
+it('refuses a backup Home asks for while the first step of the daily one waits for the bucket', async () => {
+  const { bucket, host } = app();
+  const backup = host();
+  const put = bucket.put.bind(bucket);
+  let asked: OpRunOutcome | undefined;
+  bucket.put = (...args) => {
+    asked ??= start(backup, 'backup_now', NOW);
+    return put(...args);
+  };
+  await run(backup, NOW);
+  expect(asked).toMatchObject({ ok: { state: 'refused', code: 'busy' } });
+  expect(backup.report().backup).toMatchObject({ status: 'ok' });
+  expect(bucket.objects.get(PREFIX + MANIFEST)?.meta?.customMetadata).toMatchObject({ trigger: 'scheduled' });
+});
+
 it('without its bucket does nothing, says nothing and ends the runs that waited', async () => {
   const { host, copies } = app();
   const bound = host();
