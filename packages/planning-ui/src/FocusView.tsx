@@ -77,6 +77,9 @@ interface Props {
   onOpenPlan: () => void;
   /** A timer command; Start sends the chosen pomodoro length, none to count up, and the task's area. */
   onTimer: (action: 'start' | 'pause' | 'resume' | 'stop', taskId: string, targetSeconds?: number, area?: Area) => void;
+  /** The timer length to open with, in seconds, 0 to count up, and where a new choice goes. */
+  timerSeconds?: number;
+  onTimerSeconds?: (seconds: number) => void;
   /** Pause when away's toggle, shown after the Timer select; absent without the API or a host setting. */
   idlePause?: IdlePause['toggle'];
   /** The away question while it waits: the session's card answers it in Resume's place, as the timer bar does. */
@@ -316,8 +319,8 @@ function FocusDay(props: DayProps) {
   // The drag instructions every grip names.
   const hintId = useId();
   const { list, setFocusMoved } = useGripFocus();
-  // Counting up is the default: Start, work, then complete the step, which saves its time.
-  const [targetSeconds, setTargetSeconds] = useState(0);
+  // Counting up until another length is chosen: Start, work, then complete the step, which saves its time.
+  const [targetSeconds, setTargetSeconds] = useState(props.timerSeconds ?? 0);
   const facts = dayFacts(props);
   const { queue, isToday, others } = facts;
   // A hint only: something that should have started has nothing planned this week. Only what
@@ -353,7 +356,10 @@ function FocusDay(props: DayProps) {
         {...props}
         facts={facts}
         targetSeconds={targetSeconds}
-        onTargetSeconds={setTargetSeconds}
+        onTargetSeconds={(seconds) => {
+          setTargetSeconds(seconds);
+          props.onTimerSeconds?.(seconds);
+        }}
         openPlan={openPlan}
       />
       {isToday && focus.finishedPomodoro && (
@@ -472,15 +478,15 @@ function DayHero(
 }
 
 /**
- * The step the session card shows today: the session's, running or paused, else the day's first open step, offered
- * with Start. None on another day.
+ * The step the session card shows today: the session's, running or paused, whatever day it began, else the day's
+ * first open step, offered with Start. None on another day.
  */
 type HeroStep = { taskId: string; idle: boolean };
 
 function heroStep(props: DayProps, facts: DayFacts): HeroStep | undefined {
   if (!facts.isToday) return undefined;
   const timer = props.focus.timer;
-  if (timer?.taskId && timer.day === props.day.date) return { taskId: timer.taskId, idle: false };
+  if (timer?.taskId) return { taskId: timer.taskId, idle: false };
   const first = facts.queue[0];
   return first ? { taskId: first, idle: true } : undefined;
 }
@@ -697,7 +703,7 @@ function SortableFocusBlock({
 }) {
   const { taskId, index: position, language, busy, settling = false } = props;
   const title = focusTitle(props.task, props.known, language);
-  const timed = props.focus.timer?.taskId === taskId && props.focus.timer.day === props.date;
+  const timed = props.focus.timer?.taskId === taskId;
   const { ref, handleRef, isDragSource } = useSortable({
     id: `focus:${taskId}`,
     index: position,

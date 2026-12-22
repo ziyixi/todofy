@@ -1,4 +1,5 @@
 import { expect, test, type CDPSession, type Locator } from '@playwright/test';
+import { stubPlanning, tasksToday } from './planning-stub';
 import { createResource, readTask } from './seed';
 
 test.use({
@@ -102,4 +103,49 @@ test('on a phone a swipe right completes, a swipe left opens Date, a short swipe
     type: 'touchCancel',
     touchPoints: [],
   });
+});
+
+test('on a touch screen no button of Plan is out of sight, and a card shows its area with no grip over it', async ({
+  page,
+}) => {
+  const today = await tasksToday();
+  await stubPlanning(page, {
+    tasks: [
+      { id: 'launch', title: 'Synthetic launch', stage: 'committed', area: 'work' },
+      { id: 'intro', title: 'Synthetic introduction', kind: 'step', parent_id: 'launch', sort_order: 1 },
+      { id: 'layout', title: 'Synthetic layout', kind: 'step', parent_id: 'launch', sort_order: 2 },
+    ],
+    queues: { [today]: ['layout'] },
+  });
+  await page.goto('/#/plan');
+  /** The buttons that take a tap although nothing of them is drawn. */
+  const unseen = () =>
+    page
+      .locator('.plus-root button:enabled')
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) => button.checkVisibility())
+          .filter((button) => Number(getComputedStyle(button).opacity) === 0)
+          .filter((button) => getComputedStyle(button).pointerEvents !== 'none')
+          .map((button) => button.getAttribute('aria-label')),
+      );
+  const drawn = (card: Locator) =>
+    card.evaluate((element) => ({
+      grip: getComputedStyle(element.querySelector('.review-drag-handle')!).opacity,
+      area: getComputedStyle(element.querySelector('.planning-outcome-card')!, '::before').opacity,
+    }));
+  const committed = page.getByRole('region', { name: 'Committed', exact: true }).locator('.review-draggable');
+  await expect(committed).toBeVisible();
+  expect(await unseen()).toEqual([]);
+  expect(await drawn(committed)).toEqual({ grip: '0', area: '1' });
+  await page.getByRole('tab', { name: 'Week', exact: true }).click();
+  const scheduled = page.locator('.planning-calendar-step[data-task-id="layout"]');
+  await expect(scheduled).toBeVisible();
+  expect(await unseen()).toEqual([]);
+  expect(await drawn(page.locator('.planning-commitment'))).toEqual({ grip: '0', area: '1' });
+  // The step's own Remove is large enough for a finger, and clear of its check.
+  const remove = (await scheduled.getByRole('button', { name: /^Remove from/u }).boundingBox())!;
+  const check = (await scheduled.getByRole('button', { name: /^Complete task/u }).boundingBox())!;
+  expect(Math.min(remove.width, remove.height)).toBeGreaterThanOrEqual(28);
+  expect(remove.x).toBeGreaterThanOrEqual(check.x + check.width);
 });

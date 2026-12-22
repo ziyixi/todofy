@@ -1,4 +1,5 @@
-import { expect, test, type CDPSession } from '@playwright/test';
+import { expect, test, type CDPSession, type Page } from '@playwright/test';
+import { stubPlanning, tasksToday, type SeedTask } from './planning-stub';
 import { createResource } from './seed';
 
 test.use({
@@ -157,4 +158,56 @@ test('the phone layout stays off on wider windows, and phone fields are large en
   await page.getByRole('button', { name: 'Add task', exact: true }).first().click();
   // Wider windows add tasks in the details dialog.
   await expect(page.getByRole('dialog', { name: 'Add task', exact: true }).locator('.task-edit-body')).toBeVisible();
+});
+
+/** A committed task with a long name and two steps, both on today's Focus queue. */
+async function seedLongOutcome(page: Page) {
+  const step = (id: string, title: string): SeedTask => ({ id, title, kind: 'step', parent_id: 'onsite' });
+  await stubPlanning(page, {
+    tasks: [
+      { id: 'onsite', title: 'Synthetic onsite loop for the infrastructure candidate', stage: 'committed', area: 'work' },
+      step('questions', 'Synthetic questions'),
+      step('panel', 'Synthetic panel'),
+    ],
+    queues: { [await tasksToday()]: ['questions', 'panel'] },
+  });
+}
+
+test("on a phone Focus stays as wide as the screen under a long task's name", async ({ page }) => {
+  await seedLongOutcome(page);
+  await page.goto('/#/focus');
+  const line = page.locator('.plus-focus-hero-lineage');
+  await expect(line).toContainText('Synthetic onsite loop');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  // The line ends in its card, cut with an ellipsis, and the tab bar is on the screen.
+  const card = (await page.locator('.plus-focus-hero').boundingBox())!;
+  const box = (await line.boundingBox())!;
+  expect(box.x + box.width).toBeLessThan(card.x + card.width);
+  expect(
+    await line.locator('span').evaluate((text) => ({
+      cut: text.scrollWidth > text.clientWidth,
+      ends: getComputedStyle(text).textOverflow,
+    })),
+  ).toEqual({ cut: true, ends: 'ellipsis' });
+  const bar = (await page.getByRole('navigation', { name: 'Pages', exact: true }).boundingBox())!;
+  expect(bar.y + bar.height).toBe(844);
+});
+
+test('on a phone Plan and Focus open at their top, whatever was scrolled before', async ({ page }) => {
+  await seedLongOutcome(page);
+  await page.goto('/#/plan');
+  await expect(page.getByRole('region', { name: 'Committed', exact: true })).toBeVisible();
+  const scroll = async () => {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  };
+  await scroll();
+  const tabs = page.getByRole('navigation', { name: 'Pages', exact: true });
+  await tabs.getByRole('link', { name: 'Focus', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Focus', exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await scroll();
+  await page.getByRole('button', { name: 'Adjust plan', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Plan', exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });

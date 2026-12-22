@@ -10,7 +10,7 @@ import {
   type queries,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import { App } from '../src/App';
 import { BetNotSaved } from '../src/bets';
 import { WeeklyGoals } from '../src/WeeklyGoals';
@@ -29,7 +29,7 @@ afterEach(() => {
 
 async function renderPlan(actions: PlusActions = createPrototype(), language: Language = 'en') {
   const view = render(
-    <App actions={actions} view="plan" language={language} onOpenTask={() => {}} onSettings={() => {}} />,
+    <App actions={actions} view="plan" language={language} onOpenTask={() => {}} describeError={describeError} />,
   );
   const region = await screen.findByRole('region', {
     name: language === 'zh' ? '本周目标' : 'Weekly goals',
@@ -365,7 +365,7 @@ it('sets and explicitly clears an annual goal while text edits and Keep preserve
       view="plan"
       language="en"
       onOpenTask={() => {}}
-      onSettings={() => {}}
+      describeError={describeError}
       renderGoalPicker={({ value, label, onChange }) => (
         <button onClick={() => onChange(value ? '' : 'synthetic-result', value ? '' : 'Synthetic annual result')}>
           {label}: {value || 'None'}

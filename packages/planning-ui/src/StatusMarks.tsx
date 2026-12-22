@@ -14,10 +14,13 @@ export function useTick(running: boolean) {
   }, [running]);
 }
 
-/** Share of the target, or of an hour for a count-up (which then starts over), as the Mac's TimerRing. */
-export function ringProgress(seconds: number, target: number): number {
-  if (target > 0) return Math.min(1, seconds / target);
-  return (seconds % 3600) / 3600;
+/**
+ * How full a session's ring is, as the Mac's UiSpec.ringProgress: its share of the pomodoro's `target` seconds, else
+ * of the step's estimate in `minutes`, else of an hour, which then starts over.
+ */
+export function ringProgress(seconds: number, target: number, minutes: number): number {
+  const goal = target || minutes * 60;
+  return goal > 0 ? Math.min(1, seconds / goal) : (seconds % 3600) / 3600;
 }
 
 /** A timer ring's track and arc (the arc never quite empties); its box and stroke width come from the caller. */

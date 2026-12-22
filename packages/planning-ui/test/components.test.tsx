@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PlanView } from '../src/PlanView';
 import { WeeklyGoals } from '../src/WeeklyGoals';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import type { FocusRange, PlusActions, PlusData } from '../src/model';
 import { settle } from './setup';
 // The fixture's day: a date in another year than the clock's is shown with its year.
@@ -18,7 +18,7 @@ it("opens a card's task in the host's task dialog, writing nothing itself", asyn
   const actions = createPrototype();
   const update = vi.spyOn(actions, 'updateTask');
   const open = vi.fn();
-  render(<App actions={actions} view="plan" language="en" onOpenTask={open} onSettings={() => {}} />);
+  render(<App actions={actions} view="plan" language="en" onOpenTask={open} describeError={describeError} />);
   fireEvent.click(
     await screen.findByRole('button', {
       name: /^Clear out the old development branch,/,
@@ -110,7 +110,7 @@ it('stopping a session preserves the task and queue; checkbox completes it', asy
     actions,
     language: 'en' as const,
     onOpenTask: () => {},
-    onSettings: () => {},
+    describeError,
   };
   const mounted = render(<App {...props} view="focus" />);
   fireEvent.click(await screen.findByLabelText('Start: Write the introduction'));
@@ -134,7 +134,7 @@ it('retries uncertain completion with the same request identity and keeps failed
   const original = actions.completeTask;
   const complete = vi.fn(original).mockRejectedValueOnce(new Error('Connection interrupted'));
   actions.completeTask = complete;
-  render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
+  render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} describeError={describeError} />);
   fireEvent.click(await screen.findByLabelText('Complete task: Write the introduction'));
   await screen.findByRole('alert');
   expect(within(screen.getByRole('list', { name: "Today's steps" })).getByText('Write the introduction')).toBeTruthy();
@@ -160,7 +160,7 @@ it("completes on Focus's day and leaves a timer's own day to Tasks after midnigh
   };
   const complete = vi.fn(actions.completeTask);
   actions.completeTask = complete;
-  render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
+  render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} describeError={describeError} />);
   fireEvent.click(await screen.findByLabelText('Complete task: Write the introduction'));
   await waitFor(() => expect(complete).toHaveBeenCalled());
   // Tasks settles the session on its own day in the same write.
@@ -172,7 +172,7 @@ it('keeps a confirmed refresh when older duplicate week reads finish late', asyn
   const staleFuture = await actions.loadDays('2026-10-19');
   const requests: ((range: FocusRange) => void)[] = [];
   actions.loadDays = vi.fn(() => new Promise<FocusRange>((resolve) => requests.push(resolve)));
-  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
+  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} describeError={describeError} />);
   await screen.findByRole('region', { name: 'Committed' });
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
   fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
@@ -210,7 +210,7 @@ it('keeps the latest week after navigating away and back while an older full ref
   );
   const originalLoad = actions.load;
   let finishRefresh!: (value: PlusData) => void;
-  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
+  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} describeError={describeError} />);
   await screen.findByRole('region', { name: 'Committed' });
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
   fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
@@ -247,7 +247,7 @@ it('keeps a ticked calendar step in its day, done and out of the total, and leav
     actions,
     language: 'en' as const,
     onOpenTask: () => {},
-    onSettings: () => {},
+    describeError,
   };
   const { rerender } = render(<App {...props} view="plan" />);
   await screen.findByRole('region', { name: 'Committed' });
@@ -308,7 +308,7 @@ it("names another week's done steps from that week's read", async () => {
     };
     return range;
   });
-  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} onSettings={() => {}} />);
+  render(<App actions={actions} view="plan" language="en" onOpenTask={() => {}} describeError={describeError} />);
   await screen.findByRole('region', { name: 'Committed' });
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
   fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
