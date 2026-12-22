@@ -7,6 +7,7 @@
  * Unset values are left out, as the wire profile writes them: a time before the first backup, an empty error code, a
  * count of 0.
  */
+import type { FilesRestore } from './files.ts';
 import type { RestoreRefusal, RestoreState } from './restore.ts';
 import type { VerifiedBackup } from './verify.ts';
 import type { BackupFacts } from './job.ts';
@@ -109,6 +110,7 @@ export function restoreView(
   parts: { readonly loaded: number; readonly total: number },
 ): RestoreView {
   const backupTime = Date.parse(state.backup_created_at);
+  const objects = state.files ? objectCounts(state.files) : {};
   return {
     backup: state.backup,
     state: RESTORE_STATES[state.phase],
@@ -117,12 +119,20 @@ export function restoreView(
     ...(Number.isFinite(backupTime) ? { backup_time: wireTime(backupTime) } : {}),
     ...(parts.loaded > 0 ? { loaded_part_count: parts.loaded } : {}),
     ...(parts.total > 0 ? { part_count: parts.total } : {}),
+    ...(Object.keys(objects).length === 0 ? {} : { objects }),
     ...(state.error_code === '' ? {} : { error_code: state.error_code }),
     ...(state.verification === null || state.verification.length === 0
       ? {}
       : { tables: state.verification.map(tableCount) }),
   };
 }
+
+const objectCounts = ({ restored, present, missing, mismatched }: FilesRestore): ObjectCountView => ({
+  ...(restored > 0 ? { restored_count: restored } : {}),
+  ...(present > 0 ? { present_count: present } : {}),
+  ...(missing > 0 ? { missing_count: missing } : {}),
+  ...(mismatched > 0 ? { mismatched_count: mismatched } : {}),
+});
 
 /** One table's counts, its zero counts left out. */
 export function tableCount(item: {

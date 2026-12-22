@@ -372,7 +372,8 @@ function d1Store(app: string): { store: string; wrangler: string[]; fetched: () 
 /** What a D1 tool's `read` does, for a manifest whose `app` section holds one-column tables. */
 function readApp(directory: string): { section: D1Section } {
   const { app: section } = readManifestFile(directory) as { app: D1Section };
-  for (const table of section.tables) familyRows(directory, { ...table, width: 1 });
+  for (const table of [...section.tables, ...(section.files ? [section.files] : [])])
+    familyRows(directory, { ...table, width: 1 });
   return { section };
 }
 
@@ -382,12 +383,13 @@ test("a D1 app's download and config commands take its bucket, prefixes and mani
     assert.equal(appDirectory(pathToFileURL(join(app, 'tools', 'backup-restore.ts')).href), app);
     const { store, wrangler, fetched } = d1Store(app);
     const entry = part(store, `${PREFIX}t/00001.ndjson.gz`, [[1], [2]]);
+    const file = part(store, `${PREFIX}f/00001.ndjson.gz`, [['text']]);
     // Another section's parts (an older layout's, say) are not this app's: download never fetches them.
     const other = { key: `${PREFIX}u/00001.ndjson.gz`, rows: 0, sha256: '' };
     const manifest = (parts: unknown[]) => ({
       format: 'app-v1',
       other: { tables: [{ name: 'u', rows: 0, parts: [other] }] },
-      app: { tables: [{ name: 't', rows: 2, parts }] },
+      app: { tables: [{ name: 't', rows: 2, parts }], files: { name: 'f', rows: 1, parts: [file] } },
     });
     writeFileSync(join(store, 'parts', 'latest.json'), JSON.stringify({ key: PREFIX }));
     writeFileSync(join(store, 'parts', `${PREFIX}manifest.json`), JSON.stringify(manifest([entry])));
@@ -396,11 +398,13 @@ test("a D1 app's download and config commands take its bucket, prefixes and mani
     assert.deepEqual(await commands.download(['--out', root, ...wrangler]), [
       `backup ${PREFIX}`,
       'PASS t rows=2 parts=1',
+      'PASS f rows=1 parts=1',
     ]);
     assert.deepEqual(fetched(), [
       'app-backups/latest.json',
       `app-backups/${PREFIX}manifest.json`,
       `app-backups/${PREFIX}t/00001.ndjson.gz`,
+      `app-backups/${PREFIX}f/00001.ndjson.gz`,
     ]);
     assert.equal(statSync(join(root, 'parts', entry.key)).mode & 0o777, 0o600);
     await assert.rejects(

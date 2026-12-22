@@ -1,6 +1,7 @@
 /** The Router's batches, page and daily backup while it, Home or R2 fails. */
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
-import { blackhole, callReal, crash, expect, expectCall, fail, replyHttp, serviceTest } from '@ziyixi/service-test';
+import { blackhole, callReal, crash, expect, expectCall, replyHttp, serviceTest } from '@ziyixi/service-test';
+import { backupFaults } from '@ziyixi/service-test/backup';
 
 const BATCH = {
   batchId: '3f8e4c1a-6f0b-4d52-9a55-0f6f2f0f7b11',
@@ -36,10 +37,4 @@ serviceTest('shows its page in time while Home is silent', async ({ binding, sta
   expect(await page.text()).toContain('</html>');
 });
 
-serviceTest('finishes the daily backup although R2 fails on the way', async ({ binding, start }) => {
-  const service = await start();
-  expectCall(binding('BACKUPS'), { method: 'put' }).willOnce(fail()).willRepeatedly(callReal());
-  await service.cron();
-  await service.advanceClock(60_000);
-  await binding('BACKUPS').called(2);
-});
+backupFaults({ copies: null });

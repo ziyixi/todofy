@@ -10,8 +10,8 @@ itself, its check and its second copy are [`@ziyixi/backup-kit`](../../packages/
 
 ## What the daily backup holds
 
-HomeState's Alarm runs the backup (`worker/src/backup.ts`) daily at 05:47 UTC, and at once when the object has no backup
-state yet: after the release that bound the bucket, and after a restore. The Alarm arms itself for the next step or the
+HomeState's Alarm runs the backup (`worker/src/backup.ts`) daily at 05:47 UTC (its `[[jobs]]` row in
+`app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it and after a restore. The Alarm arms itself for the next step or the
 next day; a cron tick arms a lost one, so the first backup follows the first tick after that release. The Alarm runs
 through the same serialized chain as ticks and owner writes, so a step never interleaves with them. Only the Alarm and
 the owner's RestoreBackup call R2 (RestoreBackup reads `latest.json` and the manifest); a tick never does, so its
@@ -40,8 +40,8 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
 - **Bounded steps.** One step per Alarm, a second apart. The first step fixes every table's max rowid; each step reads
   the tables, fewest rows first, up to 4 MiB of rows, without awaiting in between, and then stores one part per table
   it read. Home's tables fit one step today, so a backup is one consistent snapshot. A cursor moves only after its part
-  is stored, so a failed step repeats from there. Three failed steps in a row fail the job, which starts again an hour
-  later (three times), then at the next 05:47.
+  is stored, so a failed step repeats from there. Three failed steps in a row fail the try; the next one starts over an
+  hour later, until the next day's backup takes its place.
 - **Retention in code.** After each new backup the newest 30 complete backups stay; older ones, and every incomplete
   prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
   waiting for its restore) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.

@@ -369,10 +369,18 @@ export function d1Query(app: string, args: readonly string[], sql: string): Reco
   return rows as Record<string, unknown>[];
 }
 
-/** A D1 app's section of its manifest as `download` reads it: each table's name, rows and parts. */
-export interface D1Section {
-  tables: readonly { name: string; rows: number; parts: readonly PartEntry[] }[];
+/** One table of a manifest's section as `download` reads it. */
+interface D1Entry {
+  name: string;
+  rows: number;
+  parts: readonly PartEntry[];
 }
+/** A D1 app's section of its manifest: its tables, and the files it keeps beside them when it has any. */
+export interface D1Section {
+  tables: readonly D1Entry[];
+  files?: D1Entry;
+}
+const entries = ({ tables, files }: Partial<D1Section> = {}) => [...(tables ?? []), ...(files ? [files] : [])];
 
 /** What a D1 app's tool (the links app, Tasks) gives for the `download` and `config` commands they share. */
 export interface D1Tool {
@@ -399,13 +407,13 @@ function downloadD1(tool: D1Tool, root: string, args: readonly string[]): string
   const backup = chosenBackup(args, root, bucket, tool.pattern, tool.example);
   bucket.get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
   const manifest = readManifestFile(root) as Record<string, Partial<D1Section> | undefined>;
-  const keys = (manifest[tool.section]?.tables ?? []).flatMap((table) => table.parts.map((part) => part.key));
+  const keys = entries(manifest[tool.section]).flatMap(({ parts }) => parts.map((part) => part.key));
   fetchParts(bucket, root, backup, keys);
   const { section } = tool.read(root);
   return [
     `backup ${backup}`,
-    ...section.tables.map(
-      (table) => `PASS ${table.name} rows=${String(table.rows)} parts=${String(table.parts.length)}`,
+    ...entries(section).map(
+      ({ name, rows, parts }) => `PASS ${name} rows=${String(rows)} parts=${String(parts.length)}`,
     ),
   ];
 }

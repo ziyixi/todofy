@@ -537,7 +537,6 @@ describe('snapshots', () => {
 
 // ---- HTML selector helpers, JPEG dimensions, scheduler, pipeline & backup cell helpers ----
 
-import { decodeCell, encodeCell } from '../src/backup.ts';
 import { jpegDimensions } from '../src/browser.ts';
 import { selectorOf, supportedSelector, type Frame } from '../src/extract/html.ts';
 import { storedConfig } from '../src/pipeline.ts';
@@ -722,34 +721,5 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
     });
     expect(calls.enqueue).toEqual(['change_confirmed', 'w1', 'c1', cfg.notify, T]);
     expect(calls.count).toEqual([Math.floor(T / (60 * MINUTE)) - 1, 'w1']);
-  });
-
-  it('encodes and decodes SQLite cells (strings, numbers, nulls, large ArrayBuffers) and rejects malformed cells', () => {
-    expect(encodeCell('text')).toBe('text');
-    expect(encodeCell(42)).toBe(42);
-    expect(encodeCell(null)).toBeNull();
-    expect(decodeCell('text')).toBe('text');
-    expect(decodeCell(42)).toBe(42);
-    expect(decodeCell(null)).toBeNull();
-
-    const raw = new Uint8Array(9000);
-    for (let i = 0; i < raw.length; i++) raw[i] = (i * 17) & 0xff;
-    const encoded = encodeCell(raw.buffer);
-    expect(encoded).toEqual({ base64: expect.any(String) as unknown });
-    const decoded = decodeCell(encoded);
-    expect(decoded).toBeInstanceOf(ArrayBuffer);
-    expect(new Uint8Array(decoded as ArrayBuffer)).toEqual(raw);
-
-    for (const bad of [
-      undefined,
-      Number.NaN,
-      Number.POSITIVE_INFINITY,
-      [1],
-      {},
-      { base64: 123 },
-      { base64: 'AA==', extra: true },
-    ]) {
-      expect(() => decodeCell(bad)).toThrow('part_invalid');
-    }
   });
 });

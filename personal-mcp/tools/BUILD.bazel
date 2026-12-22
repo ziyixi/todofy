@@ -1,6 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
-load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
@@ -36,59 +35,14 @@ js_library(
     ],
 )
 
-tsx.tsx_test(
-    name = "backup-restore_test",
-    args = [
-        "--test",
-        "test/backup-restore.test.mjs",
-    ],
-    chdir = "personal-mcp/tools",
-    data = [
-        "test/backup-restore.test.mjs",
-        ":source_backup_restore_ts",
-        "//personal-mcp:config",
-        "//personal-mcp/worker:package_metadata",
-    ],
-)
-
 test_suite(
     name = "check",
     tests = [
-        ":backup-restore_test",
         ":lint",
         ":restore_types_typecheck_test",
-        ":types_typecheck_test",
     ],
 )
 
-js_library(
-    name = "source_backup_restore_ts",
-    srcs = ["backup-restore.ts"],
-    deps = ["//tools/backup-restore:lib"],
-)
-
-ts_project(
-    name = "types",
-    srcs = ["backup-restore.ts"],
-    extends = "//personal-mcp/worker:worker_config",
-    no_emit = True,
-    tsconfig = {
-        "compilerOptions": {
-            "types": ["node"],
-            "typeRoots": ["../worker/node_modules/@types"],
-        },
-        "include": [],
-        "exclude": [],
-    },
-    deps = [
-        "//personal-mcp/worker:node_modules/@types/node",
-        "//tools/backup-restore:types",
-    ],
-)
-
-source_audit_files(patterns = [
-    "*",
-    "test/**",
-])
+source_audit_files(patterns = ["*"])
 
 scripts_lint()

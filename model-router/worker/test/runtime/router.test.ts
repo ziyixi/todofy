@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import { gunzipSync } from 'node:zlib';
 import { startHarness, machineToken, origin, present, generatePath, sol, api, gemini, bge, schema } from './harness.ts';
-import { newBackup, type BackupStep, type BackupComplete } from '../../src/backup.ts';
 
 describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
@@ -850,91 +848,15 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(detail.generation?.output).toBe('Synthetic old result');
   });
 
-  it('uses actual D1/R2 bindings for complete gzip metadata and retained body copies', async () => {
-    const answer = await harness.models.generate({ model: gemini, input: 'Synthetic backup input' });
-    let cursor = newBackup(Date.now() + 86400000);
-    for (let step = 0; step < 12; step += 1) {
-      const response = await harness.mf.dispatchFetch(origin + '/__test/backup-step', {
-        method: 'POST',
-        body: JSON.stringify(cursor),
-      });
-      expect(response.status).toBe(200);
-      const next = (await response.json()) as BackupStep;
-      if (!next.next) break;
-      cursor = next.next;
-    }
-    const marker = await harness.backups.get(`${cursor.prefix}complete.json`);
-    expect((await marker?.json()) as BackupComplete).toMatchObject({ requests: 1, bodies: 1 });
-    const page = await harness.backups.get(`${cursor.prefix}requests/00000.ndjson.gz`);
-    const rows = new TextDecoder().decode(gunzipSync(new Uint8Array(await present(page).arrayBuffer())));
-    expect(rows).toContain(answer.name.slice(9));
-    const copy = await harness.backups.get(`${cursor.prefix}bodies/requests/console/${answer.name.slice(9)}.json`);
-    expect(await present(copy).text()).toContain('Synthetic backup input');
+  it('forgets an expired context by its Alarm, so a later close calls no executor', async () => {
+    const name = `conversations/${crypto.randomUUID()}`;
+    await harness.models.createConversation({ name, model: sol, timeoutMs: 1000 });
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await harness.models.closeConversation({ name });
+    expect(harness.calls.filter((call) => call.path.endsWith(':close'))).toEqual([]);
   });
 
-  it('forgets expired contexts without calling the executor and continues native backup', async () => {
-    const isolated = await startHarness();
-    try {
-      await isolated.models.generate({ model: gemini, input: 'Synthetic independent backup' });
-      const name = `conversations/${crypto.randomUUID()}`;
-      await isolated.models.createConversation({ name, model: sol, timeoutMs: 1000 });
-      const ops = await isolated.mf.getWorker('router-ops-probe');
-      await ops.fetch(origin);
-      const prefix = newBackup(Date.now()).prefix;
-      await expect
-        .poll(
-          async () => {
-            const marker = await isolated.backups.get(`${prefix}complete.json`);
-            return marker ? await marker.json() : null;
-          },
-          { timeout: 10000, interval: 100 },
-        )
-        .toMatchObject({ requests: 1, bodies: 1 });
-      // The gateway owns the SDK lifetime; a later close finds no record and needs no executor call.
-      await isolated.models.closeConversation({ name });
-      expect(isolated.calls.some((call) => call.path.endsWith(':close'))).toBe(false);
-    } finally {
-      await isolated.dispose();
-    }
-  }, 15000);
-
-  it('keeps the newest seven complete daily copies in code once a daily copy completes, and drops an older manual one', async () => {
-    const isolated = await startHarness();
-    try {
-      const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
-      // Eight earlier complete daily copies, a failed job's parts, and manual copies before and on the oldest day kept.
-      for (const offset of [1, 2, 3, 4, 5, 6, 7, 8]) {
-        await isolated.backups.put(`daily/${day(offset)}/complete.json`, '{}');
-        await isolated.backups.put(`daily/${day(offset)}/requests/00000.ndjson.gz`, '');
-      }
-      await isolated.backups.put(`daily/${day(20)}/requests/00000.ndjson.gz`, '');
-      await isolated.backups.put(`manual/${day(7)}T120000Z/complete.json`, '{}');
-      await isolated.backups.put(`manual/${day(6)}T120000Z/complete.json`, '{}');
-      await isolated.models.generate({ model: gemini, input: 'Synthetic retained backup' });
-      // The first Ops read starts the first daily copy; once it completes, the Alarm prunes the rest in bounded steps.
-      const ops = await isolated.mf.getWorker('router-ops-probe');
-      await ops.fetch(origin);
-      const prefix = newBackup(Date.now()).prefix;
-      const copies = async () =>
-        [
-          ...new Set(
-            (await isolated.backups.list()).objects.map((object) => object.key.split('/').slice(0, 2).join('/')),
-          ),
-        ].sort();
-      await expect
-        .poll(copies, { timeout: 15000, interval: 100 })
-        .toEqual([
-          ...[6, 5, 4, 3, 2, 1].map((offset) => `daily/${day(offset)}`),
-          prefix.slice(0, -1),
-          `manual/${day(6)}T120000Z`,
-        ]);
-      expect(await isolated.backups.get(`${prefix}complete.json`)).not.toBeNull();
-    } finally {
-      await isolated.dispose();
-    }
-  }, 20000);
-
-  it('keeps Ops content-free, reports backup_stale when backup exceeds 26h, and does not offer quota shedding', async () => {
+  it('keeps Ops content-free, reports a broken budget premise, and does not offer quota shedding', async () => {
     await harness.models.generate({ model: sol, input: 'Synthetic private Ops input' });
     const ops = await harness.mf.getWorker('router-ops-probe');
     const status = (await (await ops.fetch(origin)).json()) as { counters: Record<string, number> };
@@ -947,24 +869,6 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(JSON.stringify(status)).not.toContain('Synthetic private Ops input');
     const guard = await ops.fetch(origin + '/guard', { method: 'POST', body: JSON.stringify({ level: 'shed' }) });
     expect(guard.status).toBe(400);
-
-    await harness.mf.dispatchFetch(origin + '/__test/set-backup-time', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ time: Date.now() - 27 * 3600 * 1000 }),
-    });
-    const staleStatus = (await (await ops.fetch(origin)).json()) as {
-      health: string;
-      counters: Record<string, number>;
-      signals: { code: string; severity: string; metrics: Record<string, number> }[];
-    };
-    expect(staleStatus.health).toBe('degraded');
-    expect(staleStatus.counters.backup_age_seconds).toBeGreaterThanOrEqual(27 * 3600);
-    expect(staleStatus.signals).toContainEqual({
-      code: 'backup_stale',
-      severity: 'warning',
-      metrics: { age_hours: 27 },
-    });
 
     // A call this month above mailsort's $0.05 per_call_usd warns until the bound is raised past it.
     await harness.db

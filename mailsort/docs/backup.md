@@ -8,13 +8,14 @@ API. Gmail stays the mailbox: labels on mail are Gmail's, not the backup's.
 
 ## What the daily backup holds
 
-`worker/src/backup.ts` (storing its parts with [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)) reads the
-schema from SQLite itself, so every table is copied, including one a later release adds, with its `CREATE` statement and
-indexes. Nothing in the store is a cache the app could rebuild, so nothing is left out:
+`worker/src/backup.ts` names what the shared job of [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md) copies.
+It reads the schema from SQLite itself, so every table is copied, including one a later release adds, with its `CREATE`
+statement. Nothing in the store is a cache the app could rebuild, so only the schema version stays out: the manifest
+holds it, and a new object's own row says which tables it has.
 
 | Table | Holds |
 | --- | --- |
-| `meta` | Settings and the selected provider, the saved base prompt and personal rules, priority setup, schedule, Gmail sync and auth state, provider errors and holds, the schema version |
+| `meta` | Settings and the selected provider, the saved base prompt and personal rules, priority setup, schedule, Gmail sync and auth state, provider errors and holds |
 | `labels` | P1-P4 and the historical labels with their Gmail identities |
 | `pending` | Mail waiting for a decision, with attempts and deferrals |
 | `decisions` | Every decision and verdict; content columns until their 14-day clearing |
@@ -40,65 +41,54 @@ Not in the backup, by design:
 - code and configuration (git), Access and the bucket (`infra/`), the Access owner identity (GitHub secrets) and Model
   Router's own state and provider consoles.
 
-## Schedule, steps and layout
+## Schedule and layout
 
-The object's own Alarm runs the job daily at 11:41 UTC, and at once when the object has no backup state: right after
-the release that bound the bucket, or right after a restore. No cron, secret or other service is involved. A store with
-none of the owner's records (a new object before its setup or restore) is not backed up.
+`app.toml` declares the job `mailsort-backup`: daily at 11:41 UTC, on the object's own Alarm. A look records the slot it
+owes and backs the store up; one that was missed is made up once, and a job that fails three steps in a row is tried again
+an hour later, for up to 24 hours ([scheduled jobs](../../docs/jobs.md)). An object without a record of a backup, right
+after a restore for example, backs itself up at once. A store with none of the owner's records (a new object before its
+setup or restore) is not backed up.
 
 While a job runs (a minute or so) the pipeline waits, so the copy is one moment of the pipeline; only an owner edit
-made during the job may be partly in it. The job works in steps a second apart, each bounded for Workers Free: the
-plan, then pages stored as parts (at most 32 parts and 8 MiB of rows per step, a part at most 5,000 rows and about
-1 MiB), then the manifest. A cursor moves only after its part is stored; a failed step runs again from the parts
-stored, overwriting the same keys. Three failed steps in a row, or a job running over 30 minutes, fail the job; it
-starts again 6 hours later, and after three failed jobs in a row at the next daily start.
+made during the job may be partly in it. The steps, their bounds and the checks are the kit's.
 
 ```text
-backups/<job start>/<table>/<n>.ndjson.gz   gzip NDJSON, one JSON array per row in the manifest's column order
-backups/<job start>/manifest.json           written after every part: a prefix without it is incomplete
-latest.json                                 {"key": "backups/<job start>/"}, written after the manifest
+backups/<job start>/tables/<table>/<n>.ndjson.gz   gzip NDJSON, one JSON array per row, in primary key order
+backups/<job start>/manifest.json                  written after every part: a prefix without it is incomplete
+latest.json                                        {"key": "backups/<job start>/"}, written after the manifest
 ```
 
-`<job start>` is the UTC second the job started, `2026-10-28T114100Z`. The manifest (`mailsort-backup-v1`) records
-the object's name, the schema version, what started the job (`trigger`: `scheduled` or `manual`; absent in a manifest
-written before `backup_now`) and every table with its statement, indexes, columns, key, rows and each part's row count
-and SHA-256 (also in the part's R2 metadata). The manifest object's own R2 metadata holds the same `trigger`. A rowid table's rows carry their rowid; a `WITHOUT ROWID`
-table's are in key order. A value is JSON: `null`, a number, a string, `{"blob": <base64>}` or `{"real": "Infinity"}`.
+`<job start>` is the UTC second the job started, `2026-10-28T114100Z`. The manifest (`mailsort-backup-v2`) records the
+schema version, what started the job (`trigger`: `scheduled` or `manual`, also in the manifest object's R2 metadata) and
+every table with its statement, columns, rows and each part's row count and SHA-256.
+
+An older backup is `mailsort-backup-v1`, a layout of its own that this release does not read ([how to restore
+one](#a-backup-of-the-former-layout)); the first release with v2 made a new backup at once. Retention counts both alike.
 
 ## Manual backups (`backup_now`)
 
-Home's operation `backup_now` (ops.catalog.v1 on the `Ops` entrypoint, `worker/src/op-runs.ts`) asks for one more
-backup. It is the daily job for one run, marked manual: the run queues it, and the next Alarm step, about a second
-later, starts it before a scheduled job that falls due meanwhile (it is refused while one is due). While it copies (a
-minute or so, at most 30 minutes) the pipeline waits exactly as during the daily job: no Gmail sync, model request or
-label write; the owner's edits go on. It leaves the daily start and a failed job's retries where they were (a
-scheduled job that falls due meanwhile starts once it ends), and ends like any job: a success is the newest backup
-(`latest.json`, `backup_stale` and `backup_failed` clear), a failure is the last job failed (`backup_failed`) and is
-not retried. After a failed job, `backup_failed` stays up while later jobs run, until one succeeds.
+Home's operation `backup_now` (ops.catalog.v1 on the `Ops` entrypoint) asks for one more backup: the daily job for one
+run, marked manual. The next Alarm step, about a second later, starts it, and while it copies the pipeline waits exactly as
+during the daily job: no Gmail sync, model request or label write; the owner's edits go on. It leaves the daily job where
+it was and ends like any job: a success is the newest backup (`latest.json`, `backup_stale` and `backup_failed` clear), a
+failure is the last job failed (`backup_failed`) and is not retried.
 
 It is refused, and starts nothing, without the bucket's binding (`backup_unconfigured`: the deployment's only backup
 switch), on a store without the owner's records (`store_empty`), once a run already started this UTC day, a failed one
-included (`daily_cap`), while a job runs or waits or the scheduled one is due (`busy`), and within 20 hours of the last
-complete backup (`recent_backup`). The object's table `op_runs` keeps each run (a started one 30 days, a refused one a
-day, at most 1,000 of each), codes, times and counts only; the daily backup holds it like every table. A run whose job
-is gone reads `failed`: `run_lost` after a restore of the backup it was making, `backup_unconfigured` when the binding
-went away before its job started. While a restore is unfinished, Home's calls answer `unavailable` and write nothing.
+included (`daily_cap`), while a job runs (`busy`), and within 20 hours of the last complete backup (`recent_backup`). The
+object's table `op_runs` keeps each run, codes, times and counts only; the daily backup holds it like every table. While a
+restore is unfinished, Home's calls answer `unavailable` and write nothing.
 
 ## Retention
 
-Retention is in code, never an R2 lifecycle rule, so a stopped job never ages out the last good copies. After each new
-complete backup, the newest 30 complete scheduled backups are kept, and beside them the newest complete manual one (no
-age limit: it stays until a later `backup_now` completes; a failed or refused one leaves it); a manual backup never
-takes a scheduled one's place. Older complete ones and every incomplete prefix older than the new one are deleted,
-each prefix with all its objects. A manifest object without the `trigger` metadata (written before `backup_now`, or
-put back by `tools/backup-restore.ts upload`) counts as scheduled. A job never rewrites or deletes a kept backup.
-
-Backup size and work are measured from the actual manifest and run state. Account quotas are shared; this is not a billing or restore-time guarantee.
+Retention is in code, never an R2 lifecycle rule, so a stopped job never ages out the last good copies: the newest 30
+complete scheduled backups are kept, and beside them the newest complete manual one, whatever its age. A backup put back by
+`tools/backup-restore.ts upload` counts as scheduled. A job never rewrites or deletes a kept backup.
 
 ## Ops
 
 Home's mailsort tile reports `backup_age_seconds` and `last_backup_at`, and two app-only signals: `backup_stale`
-(critical: no complete backup, scheduled or manual, for 3 days; before the first, 3 days after the first job) and
+(critical: no complete backup, scheduled or manual, for 3 days; before the first, 3 days after the first try) and
 `backup_failed` (warning: the last job failed). The status names the capability `op_catalog`: Home may start
 `backup_now`.
 
@@ -108,7 +98,7 @@ the job's `state`, `last_backup_time` and `last_backup`, the second copy and the
 ## Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`mailsort`, `mailsort-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the
+`mailsort`, `mailsort-copies`; the shared `@ziyixi/backup-copy`), so a loss of the
 account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
 - After a backup completes, scheduled or manual, the object's alarm copies it a second apart when neither a restore nor
@@ -171,8 +161,7 @@ The files written there hold the owner's mail metadata; delete them afterwards.
    node tools/backup-restore.ts upload --in "$PRIV/restore" --bucket mailsort-backups --remote
    ```
    Do it after step 2: from then on no object runs a backup job, so no retention can delete the copy before the restore
-   has read it (the former object's next daily job would delete a copy older than the newest 30; an uploaded copy
-   counts as scheduled).
+   has read it.
 4. Start the restore. On `https://sort.ziyixi.science/`, signed in through Access, open the browser console and run
    ```js
    await (await fetch('/api/v1/backupStatus:restoreBackup', {
@@ -184,23 +173,52 @@ The files written there hold the owner's mail metadata; delete them afterwards.
    This is common.backup.v1's BackupService (proto/common/backup/v1), which the Worker serves beside the v2 API; an
    empty `backup` restores the newest complete one (`latest.json`). It answers the backup status with
    `restore.state: "running"`, or a refusal: `STORE_NOT_EMPTY` (the store holds records: nothing was changed),
-   `BACKUP_NOT_FOUND` (no complete backup by that name, none, or no bucket), `BACKUP_UNSUPPORTED` (unreadable or newer
-   than this release), `RESTORE_RUNNING` (another backup is being restored; the same one answers its progress). It is an
+   `BACKUP_NOT_FOUND` (no complete backup by that name, none, or no bucket), `BACKUP_UNSUPPORTED` (another format, or a
+   table or column this release does not have), `RESTORE_RUNNING` (another backup is being restored; the same one answers
+   its progress). It is an
    ordinary owner mutation: Access, the same-origin check and the CSRF header apply.
-5. Watch it with `await (await fetch('/api/v1/backupStatus')).json()`: its `restore`. The object drops the new store's
-   tables, creates the backup's schema, then loads the parts in steps a second apart, checking each part's SHA-256 and
-   row count before inserting it. It writes at most 50,000 SQLite rows (indexes included) per UTC day, half the
-   account's free allowance, which every Durable Object shares: a larger store continues at `resume_time`. A decision or
-   ledger row costs about five of them (its indexes), so a store with 30,000 decisions and as many ledger rows takes
-   about six days; the manifest's row counts give the estimate before step 4. Until it succeeds every other mutation
-   answers `RESTORE_RUNNING`, and neither the pipeline nor the backup runs.
+5. Watch it with `await (await fetch('/api/v1/backupStatus')).json()`: its `restore`. The object loads the parts in steps
+   a second apart, checking each part's SHA-256 and row count and reading its rows back. Until it succeeds every other
+   mutation answers `RESTORE_RUNNING`, and neither the pipeline nor the backup runs.
 6. When `restore.state` is `succeeded`, `restore.tables` is the verification: every table's rows counted in the store
-   (`restored_row_count`) against the manifest (`expected_row_count`). The store is migrated from the backup's schema
-   version, then a new backup of it runs at once and Home shows its age. Check the UI's queues and settings.
+   (`restored_row_count`) against the manifest (`expected_row_count`). A new backup of the store runs at once and Home
+   shows its age. Check the UI's queues and settings.
 
-A failed restore shows `restore.state: "failed"` and an `error_code` (`part_checksum`, `part_missing`, `part_rows`,
-`manifest_missing`, `manifest_invalid`, `count_mismatch`, `storage_error`); mutations stay refused. Fix the cause (step
-3 puts back a damaged backup) and run step 4 again: it starts over from an empty schema.
+A failed restore shows `restore.state: "failed"` and an `error_code` (`part_missing`, `part_hash_mismatch`,
+`insert_failed`, ...); mutations stay refused. Fix the cause (step 3 puts back a damaged backup) and run step 4 again: it
+goes on from the part it stopped at. After `verification_failed`, start again from step 2 with another name.
+
+### A backup of the former layout
+
+`mailsort-backup-v1` backups end with the release of December 2026, and the last of them leaves the bucket 30 backups
+later. Commit `42146c912f73539b3708b064ab940fa9b0918913` is the one to restore them with: its code for this is the last release's
+that wrote them. On this machine it loads the backup into a local store, this release opens that store and writes a backup
+in today's layout, and that one is restored as above. Nothing reaches Gmail: both Workers run with the synthetic values of
+`.dev.vars.example`.
+
+1. Check the old release out outside the repository and fetch the backup with its own tool:
+   ```sh
+   git worktree add --detach "$PRIV/old" 42146c912f73539b3708b064ab940fa9b0918913
+   cd "$PRIV/old" && pnpm install --frozen-lockfile && cd mailsort
+   node tools/backup-restore.ts download --backup backups/<job start>/ --out "$PRIV/v1" --remote
+   node tools/backup-restore.ts upload --in "$PRIV/v1" --bucket mailsort-backups --local --persist-to "$PRIV/store"
+   ```
+2. In `$PRIV/old/mailsort`, add `&& !row.name.startsWith('__')` to the filter of `storeTables` (`worker/src/backup.ts`):
+   the old code takes the table `wrangler dev` keeps in the object for the owner's records. Copy `.dev.vars.example` to
+   `.dev.vars` without its line `DEV_MANUAL_ALARMS`. Start the old release from `worker/` and restore:
+   ```sh
+   npm run dev -- --persist-to "$PRIV/store"
+   curl -X POST http://127.0.0.1:8795/api/v1/backupStatus:restoreBackup -H 'Origin: http://127.0.0.1:8795' \
+     -H 'Content-Type: application/json' -H 'X-CSRF-Token: 1' \
+     -d '{"name":"backupStatus","backup":"backups/<job start>/"}'
+   ```
+   Stop it once `http://127.0.0.1:8795/api/v1/backupStatus` shows `restore.state` `succeeded`.
+3. In this checkout, with the same `.dev.vars`, start this release on the same store with the same command and open that
+   address once more: it answers a new `last_backup` within a minute. Stop it and fetch that backup:
+   ```sh
+   node tools/backup-restore.ts download --out "$PRIV/restore" --local --persist-to "$PRIV/store"
+   ```
+4. Go on with steps 2 to 6 above: `$PRIV/restore` is the backup to upload. Then `git worktree remove --force "$PRIV/old"`.
 
 ### What the restored state does, and does not
 
@@ -213,38 +231,26 @@ A failed restore shows `restore.state: "failed"` and an `error_code` (`part_chec
 - Writes the former object made after the backup are not in the restored ledger, so the app cannot undo them; the
   labels stay in Gmail. Recorded Claude usage, mode, limits and prompts come back as they were backed up.
 
-### Drill mode
+## Restore drill
 
-`startDrill` (`worker/src/restore.ts`) runs this same restore for the monthly restore drill of `packages/backup-kit`
-(`src/drill.ts`): the newest complete backup (`latest.json`) into a scratch object of the class, with every check, the
-migration and the restored state's safety above on real rows. It skips the daily share of SQLite writes: the account
-is on Workers Paid, and a drill that waited for the next UTC day would only reach the drill's 6-hour deadline. Its end,
-passed or failed, drops every table and keeps only the restore's state, which stays unfinished, so the scratch never
-runs a pass or a backup, and the next drill starts over it. `drillView` gives the shared drill its outcome: `done` with
-every table's rows against the manifest, or `failed` with the step's code.
-
-MailsortState runs it every month (`worker/src/state.ts`): once the store's first complete backup exists, the
-main object's Alarm calls the kit's `drillTick` whenever `drillDue` comes (a drill every 30 days, a day after one that
-failed or was refused, the running one read back every 5 minutes, failing `drill_timeout` after 6 hours). The drill
-runs in the object named `restore-drill-own`, which the Worker never addresses: `drillStart` and `drillState` answer
-only there, and its Alarm runs only the restore's steps and arms nothing once the drill ended. The main object keeps
-the drill's record under the key-value key `own_restore_drill` (not in any backup); its Ops reports
-`restore_drill_age_hours` once one passed and two warnings, `restore_drill_failed` (the newest drill failed, its code
-as a metric) and `restore_drill_stale` (no passed drill for 35 days), as `app.toml` declares
-(`[platform.restore_drill] by = "self"`).
+Once a month the object restores its newest complete backup with this same restore into a scratch object of its class,
+`restore-drill-own`, which the Worker never addresses: every check, and the restored state's safety above on real rows.
+The scratch's own Alarm runs only the restore's steps; its end, passed or failed, empties it and keeps only the outcome, so
+it never runs a pass or a backup. The main object reads that outcome back every 5 minutes and keeps the drill's record under
+the key-value key `own_restore_drill`, which no backup holds. A drill repeats after 30 days, a failed one after a day; one
+still running after 6 hours fails `drill_timeout`. Ops reports `restore_drill_age_hours` once one passed and the warnings
+`restore_drill_failed` (its code as a metric) and `restore_drill_stale` (no passed drill for 35 days), as `app.toml`
+declares (`[platform.restore_drill] by = "self"`).
 
 ## Rehearse locally
 
 `worker/test/runtime/backup.test.ts` runs the whole path in workerd: a populated object backs itself up from its alarm
-into a local R2 bucket, a second, empty one restores it through the owner API, and every table matches row for row
-and value for value (its SQLite type included), with the schema; then the pipeline resumes without a Gmail write. It
-also covers a damaged part and a restart, the daily write allowance, in-flight writes, the Ops view and this tool's
-download with wrangler. `backup.test.ts` covers failed steps, a failed job, an empty store, manual jobs, retention and
-the drill mode (a scratch checked and emptied, started over, refused, failed) against an in-memory R2 bucket,
-`runtime/backup.test.ts` the monthly drill itself (the main object's call, the scratch's steps, the passed record and
-its Ops counter), `ops-golden.test.ts` its two warnings, `runtime/ops.test.ts` runs `backup_now` through the `Ops` entrypoint (and a restore of
-a manual backup), and `cpu.test.ts` measures the heaviest backup and restore steps and Home's calls. `bazel test //mailsort/tools:check`
-covers the tool on synthetic backups. The same commands work on a local bucket with `--local --persist-to <dir>` in
-place of `--remote`.
+into a local R2 bucket, a second, empty one restores it through the owner API, and every table matches row for row and value
+for value (its SQLite type included), with the schema; then the pipeline resumes without a Gmail write. It also covers a
+damaged part, in-flight writes, the Ops view, two monthly drills in a row and this tool's download with wrangler.
+`runtime/ops.test.ts` runs `backup_now` through the `Ops` entrypoint, and `cpu.test.ts` measures the heaviest backup and
+restore steps and Home's calls. The job, the restore and the drill themselves are tested in `packages/backup-kit`, the tool
+in `tools/backup-restore`. The same commands work on a local bucket with `--local --persist-to <dir>` in place of
+`--remote`.
 
 The committed synthetic build/test path is `bazel test //mailsort:check`. Runtime backup/restore tests and tool checks are selected as leaves from that facade; remote recovery commands above are separate authorized operator work.

@@ -5,10 +5,21 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
-import { BACKUP_KEY, type BackupJob, type BackupState, type BackupStorage } from '../src/index.ts';
+import { type Job, ScheduledJob } from '@ziyixi/worker-jobs';
+import { BACKUP_KEY, type BackupClock, type BackupJob, type BackupState, type BackupStorage } from '../src/index.ts';
 
 export const NOW = Date.UTC(2026, 10, 28, 5, 23, 0);
 export const PREFIX = 'backups/2026-11-28T052300Z/';
+/** The apps' declaration, on the clock they use. */
+export const DAILY: Job = {
+  id: 'synthetic-backup',
+  schedule: '23 5 * * *',
+  timeZone: 'Etc/UTC',
+  catchUp: 'latest',
+  timeoutMinutes: 120,
+  giveUpHours: 20,
+};
+export const clock: BackupClock = (kv) => new ScheduledJob(DAILY, kv);
 
 /** A cursor as SqlStorage answers it: toArray, one, raw and iteration; blobs as ArrayBuffer, as workerd gives them. */
 function cursor(names: string[], rows: unknown[][]) {
@@ -71,28 +82,32 @@ export class Bucket {
   readonly objects = new Map<string, { data: Uint8Array; meta: R2PutOptions | undefined }>();
   failPuts = 0;
   readonly lists: R2ListOptions[] = [];
-  put(key: string, value: Uint8Array | string, options?: R2PutOptions) {
+  put(key: string, value: Uint8Array | ArrayBuffer | string, options?: R2PutOptions) {
     if (this.failPuts > 0) {
       this.failPuts -= 1;
       return Promise.reject(new Error('synthetic R2 failure'));
     }
-    this.objects.set(key, { data: typeof value === 'string' ? new TextEncoder().encode(value) : value, meta: options });
+    const data = typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
+    this.objects.set(key, { data, meta: options });
     return Promise.resolve({});
   }
   /** `failGets` rejects that many reads. */
   failGets = 0;
+  readonly gets: string[] = [];
   get(key: string) {
+    this.gets.push(key);
     if (this.failGets > 0) {
       this.failGets -= 1;
       return Promise.reject(new Error('synthetic R2 failure'));
     }
-    const data = this.objects.get(key)?.data;
+    const { data, meta } = this.objects.get(key) ?? {};
     if (!data) return Promise.resolve(null);
     const text = () => new TextDecoder().decode(data);
     return Promise.resolve({
       key,
       size: data.byteLength,
       etag: key,
+      httpMetadata: meta?.httpMetadata,
       body: new Blob([data.slice()]).stream(),
       text: () => Promise.resolve(text()),
       json: () => Promise.resolve(JSON.parse(text()) as unknown),
@@ -105,8 +120,11 @@ export class Bucket {
   }
   list(options: R2ListOptions) {
     this.lists.push(options);
-    const keys = [...this.objects.keys()].filter((key) => key.startsWith(options.prefix ?? '')).sort();
+    const prefix = options.prefix ?? '';
+    const keys = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+    const folders = options.delimiter === undefined ? [] : keys.map((key) => key.slice(prefix.length).split('/')[0]);
     return Promise.resolve({
+      delimitedPrefixes: [...new Set(folders)].map((folder = '') => `${prefix}${folder}/`),
       objects: keys.map((key) => ({
         key,
         customMetadata: options.include?.includes('customMetadata')

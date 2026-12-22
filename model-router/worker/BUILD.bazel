@@ -1,4 +1,3 @@
-load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//model-router/worker:wrangler/package_json.bzl", wrangler = "bin")
 load("//tools/service-kit:worker.bzl", "worker_code")
@@ -8,26 +7,11 @@ package(default_visibility = ["//model-router:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 worker_code(
-    checks = [":backup_types_typecheck_test"],
-    deps = [
-        "//model-router/tools:restore_types",
-        "//tools/backup-contract:types",
-    ],
+    deps = ["//model-router/tools:restore_types"],
     npm = [
         "@anthropic-ai/sdk",
         "@cfworker/json-schema",
     ],
     types_npm = ["smol-toml"],
     wrangler = wrangler.wrangler_binary,
-)
-
-# The backup's format as declarations, for the owner's restore tool (//model-router/tools:restore_types).
-ts_project(
-    name = "backup_types",
-    srcs = ["//model-router/worker/src:backup_types_srcs"],
-    declaration = True,
-    emit_declaration_only = True,
-    extends = ":worker_config",
-    tsconfig = {"compilerOptions": {"noEmit": False}},
-    deps = [":node_modules/@cloudflare/workers-types"],
 )

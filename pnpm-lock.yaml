@@ -426,6 +426,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -616,6 +619,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -830,6 +836,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -937,6 +946,12 @@ importers:
       '@cfworker/json-schema':
         specifier: 'catalog:'
         version: 4.1.9
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -958,6 +973,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1083,6 +1101,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -1259,6 +1280,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20261216.1
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../worker-jobs
       typescript:
         specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
@@ -1716,6 +1740,28 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
 
+  packages/worker-jobs:
+    dependencies:
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
+      croner:
+        specifier: 'catalog:'
+        version: 11.2.0
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261216.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
+
   packages/worker-kit:
     dependencies:
       '@ziyixi/edge-auth':
@@ -1761,6 +1807,9 @@ importers:
       '@ziyixi/tracing':
         specifier: workspace:*
         version: link:../../packages/tracing
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -2004,6 +2053,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -2135,6 +2187,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -2427,6 +2482,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
@@ -2629,6 +2687,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit

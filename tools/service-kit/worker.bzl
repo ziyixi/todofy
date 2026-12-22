@@ -174,7 +174,8 @@ def worker_part(checks = [], web = None):
     """
     app = _app()
     own = _own(app)
-    _worker_root(name = "release_files", files_only = True, visibility = own, web = web)
+    # The new-app test stages every Worker's configuration by name (tools/new-app/BUILD.bazel).
+    _worker_root(name = "release_files", files_only = True, visibility = own + ["//tools/new-app:__pkg__"], web = web)
     native.test_suite(name = "check", tests = _checks(app) + checks, visibility = own)
     source_audit_files(patterns = ["*"], deps = _audited(app, checks))
 

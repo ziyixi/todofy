@@ -1,7 +1,15 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_go//go:def.bzl", "go_library", "go_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//packages/go-jobkit:__subpackages__"])
+
+# The rules both implementations keep.
+js_library(
+    name = "slot_cases",
+    srcs = ["testdata/slots.json"],
+    visibility = ["//packages/worker-jobs/test:__pkg__"],
+)
 
 # Runs an app.toml's [[jobs]] on the VPS: slots, step log, timeout, exclusion and run record. A target of its own, so
 # that only the services using it carry SQLite and the cron parser.
@@ -25,10 +33,17 @@ go_library(
 
 go_test(
     name = "durable_test",
-    srcs = ["durable_test.go"],
+    srcs = [
+        "durable_test.go",
+        "slots_test.go",
+    ],
+    data = ["testdata/slots.json"],
     embed = [":durable"],
     pure = "on",
     deps = ["//packages/go-jobkit"],
 )
 
-source_audit_files()
+source_audit_files(patterns = [
+    "*",
+    "testdata/**",
+])

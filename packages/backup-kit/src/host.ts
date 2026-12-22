@@ -19,6 +19,7 @@ import {
   copyDue,
   copyFacts,
   copySignals,
+  evidenceSource,
   partObjects,
   runCopy,
   type BackupObjects,
@@ -63,6 +64,8 @@ export interface BackupHostConfig {
   readonly copies?: BackupObjects | undefined;
   /** The app's generated operation table: `backup_now` and `backup_verify` run when it names them; without it no ledger. */
   readonly operations?: Readonly<Record<string, OperationFacts>>;
+  /** What runs the table's other operations: their runs are in the same ledger. */
+  readonly hosts?: Readonly<Record<string, OpHost>>;
 }
 
 /** What a status says of the backup; null parts have nothing to say. */
@@ -88,7 +91,7 @@ export function backupHost(storage: BackupStorage, config: BackupHostConfig): Ba
   const { job, bucket, copies, operations = {} } = config;
   const facts = (): BackupFacts | null => job.backupStatus(storage, bucket).facts;
 
-  const hosts: Record<string, OpHost> = {};
+  const hosts: Record<string, OpHost> = { ...config.hosts };
   // Without the bucket a job takes no step: a run that waits for one has ended.
   const lost = () => (bucket ? 'run_lost' : 'backup_unconfigured');
   const now = operations['backup_now'];
@@ -140,7 +143,12 @@ export function backupHost(storage: BackupStorage, config: BackupHostConfig): Ba
       copies,
       source: {
         bucket,
-        objects: (manifest, prefix) => partObjects(manifestParts(manifest, prefix, job.format, job.families)),
+        ...(job.evidence
+          ? evidenceSource(job.format)
+          : {
+              objects: (manifest: string, prefix: string) =>
+                partObjects(manifestParts(manifest, prefix, job.format, job.families)),
+            }),
         pullRoot: BACKUP_ROOT,
         pullLatest: LATEST,
       },

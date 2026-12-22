@@ -11,7 +11,7 @@ Archived: 2026-12-22
   can now have a second Worker: `worker_app(parts = [...])` and `worker_part`; `worker_faults(beside = ...)` runs the two
   together. No Worker is left outside the kit, so `test_service_kit.py` has no list of old apps any more.
 - The gateway's login, its owner API, its status and its answers to errors come from the kit and its plugins; the core's
-  status, its operation runs' answers and its second copy use the plugins too. Every binding call has a time limit.
+  status, its operation runs' answers and its second copy use the plugins too. Every call to another service has a time limit.
 - `todofy/gateway/faults` runs both released Workers: the database, the newsletter or Home is silent or refuses, a login
   key is wrong or unreachable. It found that a silent database held Mail Hero's webhook and Home's status until the
   caller gave up; both now end in time.

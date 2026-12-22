@@ -6,29 +6,25 @@
  */
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
+import { RETRY_MS } from '@ziyixi/worker-jobs';
 import {
   BACKUP_FORMAT,
   BACKUP_STALE_MS,
   CONTINUE_MS,
   ERROR_RETRY_MS,
   EXCLUDED_TABLES,
-  FAILED_RETRY_MS,
   KEEP,
   LATEST,
   MANIFEST,
-  MAX_FAILED_JOBS,
   SCHEMA_VERSION,
   SECRET_METADATA_KEYS,
   STEP_BYTES,
   backupOps,
   backupStatus,
-  encodeValue,
-  nextRun,
   rowLine,
   runBackup,
   storeIsEmpty,
   storeTables,
-  timestamp,
 } from '../src/backup.ts';
 import { OpRunStore } from '../src/op-runs.ts';
 import {
@@ -98,18 +94,9 @@ async function threeSteps(
   return last;
 }
 
-describe('values and clock', () => {
-  it('runs daily at 06:13 UTC, and not again on the day of an early backup', () => {
-    expect(nextRun(SLOT - 1)).toBe(SLOT);
-    expect(nextRun(SLOT)).toBe(SLOT + DAY);
-    expect(nextRun(Date.parse('2026-11-28T00:10:00Z'))).toBe(SLOT);
-    expect(nextRun(Date.parse('2026-11-28T00:10:00Z'), true)).toBe(SLOT + DAY);
-    expect(timestamp(SLOT + 456)).toBe('2026-11-28T06:13:00Z');
-  });
-
+describe('values and signals', () => {
   it('writes rows as JSON arrays with a blob as base64', () => {
-    expect(encodeValue('it’s “text”\n汉字')).toBe('it’s “text”\n汉字');
-    expect(encodeValue(new Uint8Array([0, 1, 255]).buffer)).toEqual({ blob: 'AAH/' });
+    expect(rowLine(['it’s “text”\n汉字'])).toBe('["it’s “text”\\n汉字"]');
     expect(rowLine(['a', null, 1.5, new Uint8Array([104, 105]).buffer])).toBe('["a",null,1.5,{"blob":"aGk="}]');
   });
 
@@ -174,7 +161,7 @@ describe('the daily job', () => {
     expect(backupStatus(store.storage, undefined)).toEqual({ facts: null, due: Infinity });
     expect(store.kv.size).toBe(0);
     const empty = await step(store, bucket, SLOT);
-    expect(empty.state).toMatchObject({ status: 'never', since: null, job: null, next_run: nextRun(SLOT) });
+    expect(empty).toMatchObject({ state: undefined, due: SLOT + DAY });
     expect(bucket.objects.size).toBe(0);
     // A pending Dropbox authorization is no data either; a started operation run is.
     store.store.set('pending', { state: 'synthetic' });
@@ -279,16 +266,9 @@ describe('the daily job', () => {
     seed(other, 10);
     const broken = new MemoryBucket();
     broken.fail('put', 100);
-    let last = await threeSteps(other, broken, SLOT);
+    const last = await threeSteps(other, broken, SLOT);
     expect(last?.state).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 1, job: null });
-    expect(last?.due).toBe(SLOT + 2 * ERROR_RETRY_MS + FAILED_RETRY_MS);
-    let at = last?.due ?? 0;
-    for (let job = 1; job < MAX_FAILED_JOBS; job++) {
-      if (job > 1) at = last?.due ?? 0;
-      last = await threeSteps(other, broken, at);
-    }
-    expect(last?.state).toMatchObject({ status: 'failed', failed_jobs: MAX_FAILED_JOBS });
-    expect(last?.due).toBe(nextRun(at + 2 * ERROR_RETRY_MS));
+    expect(last?.due).toBe(SLOT + 2 * ERROR_RETRY_MS + RETRY_MS);
     expect(broken.objects.size).toBe(0);
     broken.fail('put', 0);
     const recovered = await backupJob(other, broken, last?.due ?? 0);

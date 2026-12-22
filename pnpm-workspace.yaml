@@ -17,6 +17,7 @@ packages:
   - "packages/ui-kit"
   - "packages/ui-shell"
   - "packages/ui-tokens"
+  - "packages/worker-jobs"
   - "packages/worker-kit"
   - "proto"
   - "proto/ts"

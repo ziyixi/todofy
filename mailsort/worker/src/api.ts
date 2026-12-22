@@ -9,8 +9,16 @@
  * Errors are RpcErrors with a reason of mailsort.ui.v2.ErrorReason or common.errors.v1.CommonReason (reasons.ts). A
  * Gmail failure is DEPENDENCY_UNAVAILABLE (repeat it) or GMAIL_NOT_AUTHORIZED; anything else unexpected is INTERNAL.
  */
-import { backupStatusView, secondCopyView } from '@ziyixi/backup-kit';
-import type { CopyFacts } from '@ziyixi/backup-copy';
+import { copyStale } from '@ziyixi/backup-copy';
+import {
+  BACKUP_STALE_MS,
+  backupStatusView,
+  RESTORE_REFUSALS,
+  restoreView,
+  secondCopyView,
+  type BackupStorage,
+} from '@ziyixi/backup-kit';
+import type { BackupReport } from '@ziyixi/backup-kit/host';
 import { BackupStatusSchema, type BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
@@ -32,7 +40,6 @@ import { create, type DescMessage, type JsonValue, type MessageShape } from '@zi
 import { EmptySchema, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { backupFacts, type Kv } from './backup.ts';
 import type { ModeName } from './env.ts';
 import { ClassificationPromptSchema } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
 import {
@@ -62,8 +69,7 @@ import { exampleMessage, flowMessage, labelMessage, ledgerMessage, replayMessage
 import { labelIdFor, ownerPath, treeConflict } from './paths.ts';
 import { bad, maskPaths, notFound, sortError } from './reasons.ts';
 import { replaySummary } from './replay.ts';
-import { restoreState, restoreUnfinished, restoreView, startRestore } from './restore.ts';
-import { secondCopyStale } from './second-copy.ts';
+import { restoreProgress, restoreState, restoreUnfinished, startRestore } from './restore.ts';
 import { initializePriorities } from './priority-setup.ts';
 import { classificationModels, settingsMessage, updateSettings } from './api-settings.ts';
 import { labelReport, serviceStatus, summarizeMail } from './api-status.ts';
@@ -109,12 +115,12 @@ export interface ApiContext {
   readonly budget: Budget;
   /** An alarm pass or another owner mutation is running (an unread batch or the priority setup waits for it). */
   readonly busy: () => boolean;
-  /** The object's key-value storage: the restore's state (restore.ts). */
-  readonly kv: Kv;
+  /** The object's storage: what a restore fills (restore.ts), and its state. */
+  readonly storage: BackupStorage;
   /** The private bucket of the daily backups (BACKUPS), when bound. */
   readonly backups: R2Bucket | undefined;
-  /** The second copy's facts (second-copy.ts): not_configured without its binding. */
-  readonly secondCopy: () => CopyFacts;
+  /** What the daily backup and its second copy say of themselves. */
+  readonly backup: () => BackupReport;
 }
 
 /** The ID of `<collection>/{id}` (a Worker-made ID), or BAD_REQUEST / INVALID_LABEL. */
@@ -205,7 +211,7 @@ async function onceAsync<Desc extends DescMessage>(
  * (BackupService's RestoreBackup) checks its own target (restore.ts).
  */
 function checkMutation(ctx: ApiContext, rpc: string): void {
-  if (restoreUnfinished(ctx.kv)) throw sortError('RESTORE_RUNNING');
+  if (restoreUnfinished(ctx.storage)) throw sortError('RESTORE_RUNNING');
   if (rpc === 'UpdateSettings') return;
   // The label consolidation code is retired (2026-10-11); a state restored from its run must not be written over.
   if (ctx.store.one(`SELECT 1 AS x FROM label_merge_jobs WHERE state != 'succeeded' LIMIT 1`) !== undefined)
@@ -1010,11 +1016,8 @@ export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiC
 
   async restoreBackup(request, ctx) {
     if (request.name !== 'backupStatus') notFound();
-    await startRestore(
-      { store: ctx.store, kv: ctx.kv, bucket: ctx.backups, transact: ctx.transact },
-      request.backup,
-      ctx.now,
-    );
+    const started = await startRestore(ctx.storage, ctx.backups, request.backup, ctx.now);
+    if (!started.ok) throw sortError(RESTORE_REFUSALS[started.code].reason);
     await ctx.wake();
     return backupStatusMessage(ctx);
   },
@@ -1022,11 +1025,11 @@ export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiC
 
 /** MailsortState's backup status (GetBackupStatus, and RestoreBackup's answer). */
 function backupStatusMessage(ctx: ApiContext): BackupStatus {
-  const restore = restoreState(ctx.kv);
-  const copy = ctx.secondCopy();
-  const view = backupStatusView(backupFacts(ctx.backups, ctx.kv), {
-    restore: restore === null ? null : restoreView(restore, ctx.now),
-    second_copy: secondCopyView(copy, secondCopyStale(copy, ctx.now)),
+  const restore = restoreState(ctx.storage);
+  const { backup, copy } = ctx.backup();
+  const view = backupStatusView(backup, {
+    restore: restore === undefined ? null : restoreView(restore, restoreProgress(restore)),
+    ...(copy === null ? {} : { second_copy: secondCopyView(copy, copyStale(copy, ctx.now, BACKUP_STALE_MS)) }),
   });
   return fromWire(BackupStatusSchema, view).message;
 }

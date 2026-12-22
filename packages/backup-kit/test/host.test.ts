@@ -17,7 +17,7 @@ import {
   type BackupHost,
 } from '../src/host.ts';
 import { d1Backup, MANIFEST, VERIFY_ERRORS, VERIFY_RETRY_MS } from '../src/index.ts';
-import { Bucket, database, NOW, objectStorage, PREFIX } from './helpers.ts';
+import { Bucket, clock, database, NOW, objectStorage, PREFIX } from './helpers.ts';
 
 vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
@@ -39,7 +39,7 @@ function app({ bucket = new Bucket(), copies = new FakeBackupObjects() } = {}) {
   const job = d1Backup(d1, {
     format: 'sample-backup-v1',
     section: 'sample',
-    runMinute: 5 * 60 + 23,
+    clock,
     tables: [table('notes', ['id', 'note']), table('tags', ['id'])],
     changes: { field: 'changes', read: () => Promise.resolve(0) },
   });

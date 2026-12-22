@@ -7,36 +7,34 @@
       "fleet": 31,
       "links": 22,
       "mail-hero": 54,
-      "mailsort": 109,
+      "mailsort": 91,
       "model-router": 8,
       "newsletter-console": 31,
-      "packages/backup-kit": 9,
       "packages/owner-client": 6,
       "personal-mcp": 5,
       "proto": 20,
-      "recall": 33,
+      "recall": 30,
       "storage": 47,
       "tasks": 19,
       "todofy": 74,
-      "watch": 122
+      "watch": 76
     },
     "test": {
-      "dashboard": 234,
+      "dashboard": 228,
       "fleet": 30,
       "links": 116,
       "mail-hero": 5,
-      "mailsort": 276,
-      "model-router": 66,
+      "mailsort": 226,
+      "model-router": 40,
       "newsletter-console": 34,
-      "packages/ops-kit": 13,
       "packages/owner-client": 13,
-      "personal-mcp": 45,
+      "personal-mcp": 36,
       "proto": 7,
-      "recall": 225,
-      "storage": 208,
+      "recall": 209,
+      "storage": 195,
       "tasks": 45,
       "todofy": 9,
-      "watch": 249
+      "watch": 203
     }
   }
 }

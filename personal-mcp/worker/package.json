@@ -19,6 +19,7 @@
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/tracing": "workspace:*",
+    "@ziyixi/worker-jobs": "workspace:*",
     "@ziyixi/worker-kit": "workspace:*",
     "croner": "catalog:",
     "standardwebhooks": "catalog:",

@@ -35,10 +35,12 @@ locals {
   }
 }
 
-# Model Router keeps its newest daily backups in code, so this bucket has no expiry rule: only the abort of unfinished
-# multipart uploads that every new bucket starts with. The resource stays declared on purpose. Pinned provider 5.25.0
-# never deletes a lifecycle in Cloudflare (its delete only forgets the state), so removing this block would leave the
-# last applied rules in force, unmanaged; an in-place update to this rule set is what removes the expiry.
+# Model Router keeps its newest daily backups (backups/) in code, so they have no expiry rule: only the abort of
+# unfinished multipart uploads that every new bucket starts with. The copies in the layout it wrote until 2026-12
+# (daily/, manual/) hold request texts, and no code deletes them any more: they expire at the age the code gave them. Both
+# rules go once those copies are gone (handoff/jobs-rollout.md). The resource stays declared on purpose. Pinned provider
+# 5.25.0 never deletes a lifecycle in Cloudflare (its delete only forgets the state), so removing this block would leave
+# the last applied rules in force, unmanaged; an in-place update to this rule set is what removes the expiry.
 resource "cloudflare_r2_bucket_lifecycle" "model_router_backups" {
   account_id  = var.account_id
   bucket_name = cloudflare_r2_bucket.app["model-router-backups"].name
@@ -48,6 +50,18 @@ resource "cloudflare_r2_bucket_lifecycle" "model_router_backups" {
       enabled                            = true
       conditions                         = { prefix = "" }
       abort_multipart_uploads_transition = { condition = { type = "Age", max_age = 604800 } }
+    },
+    {
+      id                        = "Expire the former daily copies after seven days"
+      enabled                   = true
+      conditions                = { prefix = "daily/" }
+      delete_objects_transition = { condition = { type = "Age", max_age = 604800 } }
+    },
+    {
+      id                        = "Expire the former manual copies after seven days"
+      enabled                   = true
+      conditions                = { prefix = "manual/" }
+      delete_objects_transition = { condition = { type = "Age", max_age = 604800 } }
     },
   ]
   lifecycle {

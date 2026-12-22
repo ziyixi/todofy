@@ -1,6 +1,9 @@
 """The `[[jobs]]` declarations: what is refused, and that the real ones hold."""
 
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
 import catalog
 import scheduled_jobs as jobs
@@ -68,6 +71,21 @@ class JobsTests(unittest.TestCase):
             self.assertIn(line, source)
         with self.assertRaisesRegex(ValueError, "demo.job ids"):
             jobs.go_source([{**GOOD, "id": "a-1b"}, {**GOOD, "id": "a1b"}], "demo", "jobs")
+
+    def test_a_worker_s_jobs_are_written_into_its_source(self):
+        app = catalog.load_catalog().apps["links"]
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "links/worker/src/jobs.ts"
+            source.parent.mkdir(parents=True)
+            begin, end = (f"  // {word} service-catalog jobs\n" for word in ("BEGIN", "END"))
+            source.write_text(f"export const JOBS = {{\n{begin}{end}}};\n")
+            demo = SimpleNamespace(root=Path(directory), apps={"links": {**app, "jobs": [GOOD]}})
+            written = catalog.job_files(demo)["links/worker/src/jobs.ts"]
+            row = "{ id: 'demo-backup', schedule: '35 11 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', "
+            self.assertIn(f"{begin}  'demo-backup': {row}timeoutMinutes: 30, giveUpHours: 12 }},\n{end}", written)
+            source.write_text("export const JOBS = {};\n")
+            with self.assertRaisesRegex(catalog.CatalogError, "links.jobs"):
+                catalog.job_files(demo)
 
     def test_the_catalog_reads_every_app_s_jobs_and_no_two_share_an_id(self):
         loaded = catalog.load_catalog()

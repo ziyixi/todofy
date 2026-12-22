@@ -1,8 +1,8 @@
 """The `[[jobs]]` of an app.toml (docs/service-catalog.md "Jobs"): what runs on a schedule, checked and made code.
 
-One declaration for both platforms: packages/go-jobkit/durable runs it on the VPS, and a Worker's Workflow will read the
-same fields. The steps stay in code; when a slot is due, how long a run may take and what it must have to itself are
-here. Standard library only, so a build rule can compile an app.toml without the rest of the catalog.
+One declaration for both platforms: packages/go-jobkit/durable runs it on the VPS and packages/worker-jobs in a Worker.
+The steps stay in code; when a slot is due, how long a run may take and what it must have to itself are here. Standard
+library only, so a build rule can compile an app.toml without the rest of the catalog.
 """
 
 from __future__ import annotations
@@ -130,6 +130,22 @@ GO_FIELDS = {
     "give_up_hours": "GiveUpHours",
     "exclusive": "Exclusive",
 }
+
+# And as packages/worker-jobs's Job has them; a Durable Object already runs one thing at a time.
+TS_FIELDS = {
+    "id": "id",
+    "schedule": "schedule",
+    "time_zone": "timeZone",
+    "catch_up": "catchUp",
+    "timeout_minutes": "timeoutMinutes",
+    "give_up_hours": "giveUpHours",
+}
+
+
+def ts_job(row: dict) -> dict:
+    """A job as catalog.py writes it into a Worker's source."""
+    return {field: row[name] for name, field in TS_FIELDS.items()}
+
 
 GO_FILE = Template("""\
 // Code generated from $source by tools/service-catalog/scheduled_jobs.py. DO NOT EDIT.

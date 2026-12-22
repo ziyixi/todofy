@@ -25,17 +25,16 @@ import {
   guardInForce,
   setGuardRows,
   statusSignal as signal,
+  statusTime,
   writeStatus,
   type GuardOutcome,
   type ShedRules,
 } from '@ziyixi/ops-kit';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import type { CopyFacts } from '@ziyixi/backup-copy';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
+import { backupReport, type BackupReport } from '@ziyixi/backup-kit/host';
 import { outboxOps, type OutboxOps } from '@ziyixi/notify-kit';
-import { backupFacts, backupOps } from './backup.ts';
 import { activePause, pauseMeta } from './op-runs.ts';
-import { secondCopyOps } from './second-copy.ts';
 import { publicHost, type Env } from './env.ts';
 import { utcDay } from './etiquette.ts';
 import { ALARM_IDLE_MS, DAY, HOUR } from './limits.ts';
@@ -153,10 +152,9 @@ function stateSignals(store: Store, now: number, watches: WatchCounts, tasks: Ou
 
 export function watchStatus(
   store: Store,
-  env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown; readonly BACKUPS?: unknown },
+  env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown },
   now: number,
-  copy: CopyFacts | null = null,
-  drill: DrillRecord | null = null,
+  { backup: backups, drill }: { readonly backup: BackupReport; readonly drill: DrillRecord | null },
 ): wire.OpsStatus {
   return writeStatus(
     {
@@ -180,12 +178,11 @@ export function watchStatus(
       const tasks = outboxOps(store, now);
       const ledger = store.ledger(utcDay(now));
       const signals = stateSignals(store, now, watches, tasks, guard);
-      // The daily backup (backup.ts): backup_stale (critical) and backup_failed (warning), its age as a counter.
-      const backup = backupOps(env.BACKUPS === undefined ? null : backupFacts(store), now);
-      for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics));
-      // Its second copy (second-copy.ts): second_copy_failed and second_copy_stale (warnings), two counters.
-      const copies = secondCopyOps(copy, now);
-      for (const item of copies.signals) signals.push(signal(item.code, item.severity, item.metrics));
+      // The daily backup and its second copy (@ziyixi/backup-kit host.ts): backup_stale (critical), backup_failed,
+      // second_copy_failed and second_copy_stale (warnings), and their counters.
+      const backup = backupReport(backups, now);
+      const lastBackup = backups.backup?.last_backup_at;
+      for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics ?? {}));
       // Its monthly restore drill (restore.ts; @ziyixi/backup-kit drill.ts): restore_drill_failed and
       // restore_drill_stale (warnings), restore_drill_age_hours once one passed.
       const drills = drillOps(drill, now, { warning: Severity.WARNING });
@@ -201,7 +198,6 @@ export function watchStatus(
         notifications_pending: pending,
         ...tasks.counters,
         ...backup.counters,
-        ...copies.counters,
         ...drills.counters,
       };
       return {
@@ -209,7 +205,7 @@ export function watchStatus(
         guard,
         signals,
         counters,
-        lastBackupAt: backup.lastBackupAt,
+        lastBackupAt: lastBackup ? statusTime(lastBackup) : null,
       };
     },
   );

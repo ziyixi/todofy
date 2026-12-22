@@ -69,10 +69,21 @@ attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.backup]
+[plugins.jobs]
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
 [plugins.tracing]
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row.
+[[jobs]]
+id = "money-backup"
+title = "钱的备份"
+schedule = "43 6 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds the ledger the assistant hands
 # over and the years the owner imported once.

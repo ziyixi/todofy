@@ -35,6 +35,7 @@
     "packages/ui-kit": 3,
     "packages/ui-shell": 5,
     "packages/ui-tokens": 5,
+    "packages/worker-jobs": 5,
     "packages/worker-kit": 5,
     "platform": 1,
     "proto": 12,

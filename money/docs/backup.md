@@ -7,8 +7,9 @@ make by hand. So the ledger has the apps' usual three layers, all shared code
 
 ## Daily backup
 
-`MoneyState`'s Alarm writes every table into the private bucket `money-backups` (binding `BACKUPS`) at 06:43 UTC, and at
-once when the object has no backup state yet. The newest 30 complete backups stay
+`MoneyState`'s Alarm writes every table into the private bucket `money-backups` (binding `BACKUPS`) at 06:43 UTC
+(its `[[jobs]]` row in `app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it. The
+newest 30 complete backups stay
 ([retention contract](../../contracts/backup-retention-v1/README.md)).
 
 - Format `money-backup-v1`: `backups/<job start>/tables/<table>/<n>.ndjson.gz`, the manifest last, then `latest.json`.

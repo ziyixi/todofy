@@ -107,16 +107,24 @@ one method for each job, so a declared job without its code does not build. The 
 durable.Main(args, jobs.Declared, jobs.Bind(handlers), durable.Options{Dir: dir})
 ```
 
+In a Worker the plugin is [worker-jobs](../packages/worker-jobs/README.md): the catalog writes the declarations into the
+application's `jobs.ts` (or the file that already says when its jobs run), and its Durable Object asks the plugin at every Alarm what to do and when to wake next.
+
 What a service tells others about its jobs is
 [`common.jobs.v1`](../proto/common/jobs/v1/jobs.proto): the next time, whether it is late, and the last runs, each a
 `common.operations.v1.Operation`.
 
 ## The two implementations
 
-The VPS and Cloudflare share the declaration and the rules, and no code, storage or calls.
+The VPS and Cloudflare share the declaration and the rules, and no code, storage or calls; the same
+[cases](../packages/go-jobkit/durable/testdata/slots.json) test the slots of both.
 A handler sees only the framework (a slot, named steps, `StartOver`, `Wait`), never `step.do`, a Workflow class or the
 `jobs.db` behind it, so that a job can move with its service from one side to the other. A Worker's job does not have to
 be rewritten in Go for that: the open-source runtime runs its Workflow on the VPS (below).
+
+A Worker has two ways to do a job's work, and its declaration and record are the same in both. Work that an Alarm
+already does in small repeatable pieces (the daily backups) keeps them, and only its clock, retries and give-up move to
+the plugin. Work with steps to remember becomes a Workflow, described here:
 
 | | VPS | Worker |
 | --- | --- | --- |

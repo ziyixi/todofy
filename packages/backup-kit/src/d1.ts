@@ -7,7 +7,8 @@
  *
  * The manifest holds the app's format and, in the app's own section, the newest applied migration, what the app reads to
  * tell that rows changed while the job ran (once when it plans, once when it ends) and each table with its columns, key
- * and parts, in the order a restore loads them.
+ * and parts, in the order a restore loads them; then, for an app whose rows name files in a bucket of its own, `files`:
+ * their texts as one more family, read last, so every file of a row that was read is looked for.
  *
  * A D1 database has no snapshot a Worker could hold open, and the owner's edits go on while a job runs: a page reads the
  * rows after the last key stored, so each row is read once, and one written behind the cursor waits for the next day. With
@@ -17,6 +18,7 @@
 import {
   type AroundStep,
   BACKUP_STEP_BYTES,
+  type BackupClock,
   type BackupJob,
   backupJob,
   type BackupPart,
@@ -33,56 +35,13 @@ export interface D1Table {
   readonly columns: readonly string[];
   /** The primary key, among the columns. */
   readonly key: readonly string[];
+  /** SQL a row must match to be in a backup; every row when absent. */
+  readonly where?: string;
 }
 
-/** One app's backup: its format, its tables and when it runs. */
-export interface D1BackupConfig {
-  /** The manifest's `format`, e.g. `links-backup-v1`. */
-  readonly format: string;
-  /** The manifest's member that holds the schema version, the change marks and the tables. */
-  readonly section: string;
-  /** The UTC minute of the day the daily job starts (05:25 → 325). */
-  readonly runMinute: number;
-  /** In restore order: a table is read before the ones that refer to its rows. */
-  readonly tables: readonly D1Table[];
-  /**
-   * How the rows are read: by primary key, or by rowid up to the newest one when the job planned, for tables that have
-   * rowids and never lose a row.
-   */
-  readonly order?: 'key' | 'rowid';
-  /** Complete daily backups kept, when more than the kit's BACKUP_KEEP. */
-  readonly keep?: number;
-  /** The section's member with the change marks, and how one is read. */
-  readonly changes: { readonly field: string; readonly read: (db: D1Database) => Promise<unknown> };
-  readonly around?: AroundStep;
-}
-
-interface Cursor {
-  /** The table as the release that planned the job named it. */
-  readonly name: string;
-  readonly columns: readonly string[];
-  readonly key: readonly string[];
-  /** By rowid: the newest row when the job planned; 0 without one. */
-  readonly max_rowid?: number;
-  /** The key (or the rowid) of the last row stored; null before the first. */
-  last: readonly unknown[] | null;
-  done: boolean;
-  parts: BackupPart[];
-}
-interface Job extends JobBase {
-  schema_version: string;
-  changes: unknown;
-  /** Missing until the first step plans the tables. */
-  tables?: Cursor[];
-}
-
-// Plain literals: job.ts says why.
-/** Rows a page reads, and the bytes of row JSON it may hold: its first row is read whatever its size. */
-const PAGE_ROWS = 1000;
-const PAGE_BYTES = 524_288; // 512 KiB
-
-interface Page {
-  /** Each row as a JSON array in the columns' order. */
+/** What one read of a table or of the files gives: whole lines, and where the next read goes on. */
+export interface D1Page {
+  /** Each row as a JSON array: a table's in its columns' order. */
   readonly rows: readonly string[];
   readonly last: readonly unknown[] | null;
   readonly bytes: number;
@@ -90,18 +49,78 @@ interface Page {
   readonly end: boolean;
 }
 
+/** The files an app's rows name, as lines the app reads itself. */
+export interface D1Files {
+  /** Their folder in a backup, e.g. `bodies`. */
+  readonly name: string;
+  /** The lines after `last` (null at first), about PAGE_BYTES of them, for the job that started at `started` (ms). */
+  readonly read: (last: readonly unknown[] | null, started: number) => Promise<D1Page>;
+}
+
+/** One app's backup: its format, its tables and its declared job. */
+export interface D1BackupConfig {
+  /** The manifest's `format`, e.g. `links-backup-v1`. */
+  readonly format: string;
+  /** The manifest's member that holds the schema version, the change marks and the tables. */
+  readonly section: string;
+  readonly clock: BackupClock;
+  /** In restore order: a table is read before the ones that refer to its rows. */
+  readonly tables: readonly D1Table[];
+  /**
+   * How the rows are read: by primary key, or by rowid up to the newest one when the job planned, for tables that have
+   * rowids and never lose a row.
+   */
+  readonly order?: 'key' | 'rowid';
+  readonly files?: D1Files;
+  /** Complete daily backups kept, when more than the kit's BACKUP_KEEP; with `expires`, exactly as many. */
+  readonly keep?: number;
+  /** The rows or files may not outlive the kept backups (job.ts BackupSource). */
+  readonly expires?: boolean;
+  /** The section's member with the change marks, and how one is read. */
+  readonly changes: { readonly field: string; readonly read: (db: D1Database) => Promise<unknown> };
+  readonly around?: AroundStep;
+}
+
+/** How far the job read a family of rows. */
+interface Read {
+  readonly name: string;
+  /** The key (or the rowid) of the last row stored; null before the first. */
+  last: readonly unknown[] | null;
+  done: boolean;
+  parts: BackupPart[];
+}
+/** A table as the release that planned the job named it. */
+interface Cursor extends D1Table, Read {
+  readonly name: string;
+  /** By rowid: the newest row when the job planned; 0 without one. */
+  readonly max_rowid?: number;
+}
+interface Job extends JobBase {
+  schema_version: string;
+  changes: unknown;
+  /** Missing until the first step plans the tables. */
+  tables?: Cursor[];
+  files?: Read;
+}
+
+// Plain literals: job.ts says why.
+/** Rows a page reads, and the bytes of row JSON it may hold: its first row is read whatever its size. */
+const PAGE_ROWS = 1000;
+const PAGE_BYTES = 524_288; // 512 KiB
+
 /**
  * The rows after the cursor's. SQLite writes each row's JSON, so the Worker only joins the lines. The window runs in key
  * order and stops at the LIMIT; D1 counts each row it reads about three times (the table, the window, the subquery).
  */
-async function readPage(db: D1Database, cursor: Cursor, last: Cursor['last']): Promise<Page> {
-  const { name, columns, key, max_rowid: newestRow } = cursor;
+async function readPage(db: D1Database, cursor: Cursor, last: Cursor['last']): Promise<D1Page> {
+  const { name, columns, key, where, max_rowid: newestRow } = cursor;
   const order = newestRow === undefined ? key : ['rowid'];
   const keys = order.join(',');
   const row = `json_array(${columns.join(',')})`;
   const range = [
     ...(last === null ? [] : [`(${keys})>(${order.map(() => '?').join(',')})`]),
     ...(newestRow === undefined ? [] : ['rowid<=?']),
+    ...(where === undefined ? [] : [`(${where})`]),
   ];
   const { results } = await db
     .prepare(
@@ -148,16 +167,21 @@ async function plan(db: D1Database, config: D1BackupConfig, job: Job): Promise<C
   }));
 }
 
-/** Pages of the tables still open into one part each, until the step's bytes are spent. */
-async function exportStep(tables: Cursor[], db: D1Database, bucket: R2Bucket, job: Job): Promise<void> {
+/** Pages of the tables still open, then of the files, into one part each, until the step's bytes are spent. */
+async function exportStep(db: D1Database, config: D1BackupConfig, job: Job, bucket: R2Bucket): Promise<void> {
   let bytes = BACKUP_STEP_BYTES;
-  for (const cursor of tables) {
+  const read = (family: Read | Cursor, last: Read['last']): Promise<D1Page> => {
+    if ('columns' in family) return readPage(db, family, last);
+    if (!config.files) throw new Error('backup_files_gone');
+    return config.files.read(last, job.started_at);
+  };
+  for (const cursor of open(job)) {
     if (cursor.done || bytes <= 0) continue;
     const lines: string[] = [];
     let last = cursor.last;
     let done = false;
     while (!done && bytes > 0) {
-      const page = await readPage(db, cursor, last);
+      const page = await read(cursor, last);
       lines.push(...page.rows);
       bytes -= page.bytes;
       last = page.last;
@@ -171,6 +195,8 @@ async function exportStep(tables: Cursor[], db: D1Database, bucket: R2Bucket, jo
     cursor.done = done;
   }
 }
+
+const open = (job: Job): (Read | Cursor)[] => [...(job.tables ?? []), ...(job.files ? [job.files] : [])];
 
 async function manifestOf(db: D1Database, config: D1BackupConfig, job: Job, now: number): Promise<object> {
   const end = await config.changes.read(db);
@@ -190,6 +216,14 @@ async function manifestOf(db: D1Database, config: D1BackupConfig, job: Job, now:
         bytes: total(parts, 'bytes'),
         parts,
       })),
+      ...(job.files && {
+        files: {
+          name: job.files.name,
+          rows: total(job.files.parts, 'rows'),
+          bytes: total(job.files.parts, 'bytes'),
+          parts: job.files.parts,
+        },
+      }),
     },
   };
 }
@@ -197,20 +231,28 @@ async function manifestOf(db: D1Database, config: D1BackupConfig, job: Job, now:
 export function d1Backup(db: D1Database, config: D1BackupConfig): BackupJob {
   return backupJob<Job>({
     format: config.format,
-    families: (manifest) => (manifest[config.section] as { tables?: unknown } | null | undefined)?.tables,
-    runMinute: config.runMinute,
+    families: (manifest) => {
+      const section = manifest[config.section] as { tables?: unknown; files?: unknown } | null | undefined;
+      if (section?.files === undefined || !Array.isArray(section.tables)) return section?.tables;
+      return [...(section.tables as unknown[]), section.files];
+    },
+    clock: config.clock,
     keep: config.keep,
+    expires: config.expires,
     manual: true,
     empty: () => false,
     start: () => ({ schema_version: '', changes: null }),
     planned: (job) => job.tables !== undefined,
-    exported: (job) => job.tables?.every((table) => table.done) === true,
+    exported: (job) => open(job).every((family) => family.done),
     async step(job, _storage, bucket) {
-      job.tables ??= await plan(db, config, job);
-      await exportStep(job.tables, db, bucket, job);
+      if (job.tables === undefined) {
+        job.tables = await plan(db, config, job);
+        if (config.files) job.files = { name: config.files.name, last: null, done: false, parts: [] };
+      }
+      await exportStep(db, config, job, bucket);
     },
     manifest: (job, now) => manifestOf(db, config, job, now),
-    parts: (job) => (job.tables ?? []).flatMap((table) => table.parts),
+    parts: (job) => open(job).flatMap((family) => family.parts),
     around: config.around,
   });
 }
