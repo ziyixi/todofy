@@ -9,6 +9,7 @@ import {
   ring,
   spark,
   split,
+  textWidth,
   timeline,
   type Drawing,
 } from '../src/index.ts';
@@ -66,6 +67,14 @@ describe('columns', () => {
     const { host } = paint(columns({ label: '次数', at, series: [{ name: '次', values: [1, 0, 2] }] }));
     const ticks = [...host.querySelectorAll('text[text-anchor="end"]')].map((node) => node.textContent);
     expect(ticks).toEqual(['0', '1', '2']);
+  });
+
+  it('keeps the last date clear of the one before it when it moves in from the edge', () => {
+    const days = Array.from({ length: 60 }, (_, index) => `10/${index + 10}`);
+    const { host } = paint(columns({ label: '次数', at: days, series: [{ name: '次', values: days.map(() => 1) }] }));
+    const feet = [...host.querySelectorAll('text[text-anchor="middle"]')].map((node) => Number(node.getAttribute('x')));
+    const gaps = feet.slice(1).map((at, index) => at - (feet[index] ?? 0));
+    expect(Math.min(...gaps)).toBeGreaterThan(textWidth('10/69', 11) + 5);
   });
 });
 
@@ -228,6 +237,13 @@ describe('the other drawings', () => {
     row?.click();
     slices[0]?.dispatchEvent(new MouseEvent('click'));
     expect(pick).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a row as words with spaces between them', () => {
+    const { host } = paint(
+      bars({ label: '费用', parts: [{ name: '甲', value: 2, text: '$2', sub: '82 次', pick: () => undefined }] }),
+    );
+    expect(host.querySelector('button')?.textContent).toBe('甲 $2 82 次');
   });
 
   it('bars mark where a value will stand, and warn when it comes close to the limit', () => {

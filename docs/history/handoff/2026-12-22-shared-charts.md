@@ -2,7 +2,7 @@
 
 Branch: claude/project-thread-5maa8v
 Status: merged
-Updated: 2026-12-22
+Archived: 2026-12-22
 
 The owner approved the redesign of the owner UIs on 2026-12-22: every app but Tasks opens on one combined chart, and a
 spot on a chart opens its own detail in a window. This branch adds what those pages are drawn with.

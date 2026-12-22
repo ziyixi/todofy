@@ -2,7 +2,7 @@
 
 Branch: claude/project-thread-5maa8v
 Status: merged
-Updated: 2026-12-22
+Archived: 2026-12-22
 
 The third part of the owner UI redesign approved on 2026-12-22. The app switcher listed fifteen apps; it now has one row
 for each suite and each app of its own, and the apps of a suite share one row of tabs.

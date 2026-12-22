@@ -2,7 +2,7 @@
 
 Branch: claude/project-thread-5maa8v
 Status: merged
-Updated: 2026-12-22
+Archived: 2026-12-22
 
 The owner approved a redesign of the owner UIs on 2026-12-22 (Tasks is left out entirely): each app opens on one combined
 chart, details open in a window with their own chart. Some of those charts need history nothing kept. This branch starts

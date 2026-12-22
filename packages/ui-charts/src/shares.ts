@@ -72,9 +72,11 @@ function rowList(options: BarsOptions, frame: Frame, light: Light): HTMLUListEle
       'span',
       { class: 'pc-chart-row-line' },
       dot,
+      // The spaces keep the parts apart where the row is read as one text (its accessible name).
       el('span', { class: 'pc-chart-row-name' }, part.name),
+      ' ',
       el('span', { class: 'pc-chart-row-value' }, part.text),
-      part.sub === undefined ? null : el('span', { class: 'pc-chart-row-sub' }, part.sub),
+      ...(part.sub === undefined ? [] : [' ', el('span', { class: 'pc-chart-row-sub' }, part.sub)]),
     );
     const row =
       part.pick === undefined

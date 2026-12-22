@@ -89,7 +89,9 @@ function stack(group: SVGElement, options: ColumnsOptions, index: number, { x, y
 function footLabels(svg: SVGElement, options: ColumnsOptions, { x }: Plot, baseline: number): void {
   const { at, every = 1 } = options;
   const widest = max(at, (text) => textWidth(text, 11)) ?? 0;
-  const apart = Math.max(every, Math.ceil((widest + 10) / Math.max(1, x.step())));
+  // The last one moves left when half of it would pass the edge (footLabel): the one before it leaves that room too.
+  const moved = Math.max(0, (widest - x.bandwidth()) / 2);
+  const apart = Math.max(every, Math.ceil((widest + 10 + moved) / Math.max(1, x.step())));
   at.forEach((text, index) => {
     const fromLast = at.length - 1 - index;
     if (fromLast % apart !== 0) return;
