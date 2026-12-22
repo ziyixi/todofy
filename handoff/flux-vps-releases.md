@@ -20,21 +20,18 @@ The owner decided on 2026-12-21 that Flux takes over the VPS releases from our o
   throwaway machine in the clean-host drill.
 - The runtime API and the Kubernetes API are reached through the cluster's tunnel. The host's connector serves nothing.
 - A new host is installed with Flux ([installer](../tools/vps-bootstrap/README.md)).
+- The running services were switched on 2026-12-22, one after the other. The first K3s Job found the host at its version
+  and changed nothing; the next version is the first real one.
+- The release and host converge interfaces are removed ([retired messages](../proto/README.md)).
 
 ## Remaining
 
-1. **Switch the running services.** Once Deploy has released the platform (from then on the daemon leaves the service
-   alone), apply `platform/flux/releases` through Private administration (`k3s-apply`; the controllers once before
-   it). A service's first release job waits 20 minutes for that and is retried by the next Deploy run. The KV store
-   moves first, the gateway once that has worked, then Newsletter and Platform while Newsletter is idle: the old daemon
-   may apply its last release again until Flux has replaced it.
-2. **K3s.** The first Job finds the host at its version and changes nothing; the next version is the first real one.
-3. **The host's leftovers.** An older host still runs its former connector and holds the units and files of its former
+1. **The host's leftovers.** An older host still runs its former connector and holds the units and files of its former
    host agent. Stop and remove them there first (Cloudflare refuses to delete a tunnel that is connected), then retire the
    tunnel and its configuration (`infra/platform_host_tunnel.tf`) as
    [Retiring an app](../infra/README.md#retiring-an-app) describes, and drop `connector_token` and `tunnel_id` from the
    `platform_bootstrap` export.
-4. **The admission policy's retiring port.** `18765` leaves `hostPorts` and `RETIRING` once the platform's release without
+2. **The admission policy's retiring port.** `18765` leaves `hostPorts` and `RETIRING` once the platform's release without
    it is live.
 
 ## Rules to keep
