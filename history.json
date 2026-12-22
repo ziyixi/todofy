@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-22T18:45:33Z", "merged_at": "2026-12-22T18:28:11Z", "source": "15cd2097384d924471e748006aae467c974c7ce3", "units": {"ui": "2026-12-22T18:48:12Z"}},
 {"checked_at": "2026-12-22T18:30:54Z", "merged_at": "2026-12-22T18:15:25Z", "source": "cc89da09c9b3199efb40db6b7a16e86dce292a28", "units": {"newsletter": "2026-12-22T18:34:09Z", "personal-mcp": "2026-12-22T18:35:58Z", "todofy": "2026-12-22T18:33:56Z"}},
 {"checked_at": "2026-12-22T18:22:50Z", "merged_at": "2026-12-22T18:11:13Z", "source": "788af599e13176b7a154f31971d9cb15835dc0ef", "units": {"b1d258fae267e79d": "2026-12-22T18:29:28Z"}},
 {"checked_at": "2026-12-22T18:14:29Z", "merged_at": "2026-12-22T18:02:27Z", "source": "482eacd7ec1c2311b0312418bcacf937f372627c", "units": {"books": "2026-12-22T18:21:47Z", "books-convert": "2026-12-22T18:24:00Z", "codex-gateway": "2026-12-22T18:20:27Z", "dashboard": "2026-12-22T18:26:32Z", "kv-store": "2026-12-22T18:18:09Z", "newsletter": "2026-12-22T18:22:57Z", "newsletter-console": "2026-12-22T18:25:22Z", "piano": "2026-12-22T18:18:17Z", "platform": "2026-12-22T18:22:25Z", "private": "2026-12-22T18:24:17Z"}},
