@@ -261,6 +261,17 @@ describe('the other drawings', () => {
     );
   });
 
+  it('a name cut short is read whole, not its first half', () => {
+    const name = 'a-service-with-a-very-long-name-that-no-chart-has-the-room-to-write-out-in-full-anywhere';
+    const { host } = paint(
+      matrix({ label: '运行', at: ['12/21'], rows: [{ name, pickName: vi.fn(), cells: [{ state: 'ok' }] }] }),
+    );
+    const mark = host.querySelector('[role="button"]');
+    expect(mark?.getAttribute('aria-label')).toBe(name);
+    expect(mark?.querySelector('text')?.getAttribute('aria-hidden')).toBe('true');
+    expect(mark?.textContent).toMatch(/…$/);
+  });
+
   it('split and spark read their parts', () => {
     const line = paint(split({ label: '费用', max: 10, parts: [{ name: '甲', value: 2, text: '$2' }] }));
     expect(names(line.host)).toEqual(['甲，$2']);

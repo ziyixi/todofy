@@ -5,7 +5,7 @@
 import { max } from 'd3-array';
 import { count, footLabel, LABEL_ROW } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
-import { draw, fitText, ink, textWidth, type Colour } from './svg.ts';
+import { draw, ink, rowName, textWidth, type Colour } from './svg.ts';
 import type { Tip } from './tip.ts';
 
 export type CellState = 'ok' | 'warn' | 'danger' | 'idle' | 'unknown';
@@ -49,12 +49,7 @@ function paintMatrix(options: MatrixOptions, frame: Frame): void {
   const svg = frame.svg(bottom + LABEL_ROW);
   rows.forEach((row, line) => {
     const top = line * rowHeight;
-    const name = draw(
-      svg,
-      'text',
-      { x: 0, y: top + rowHeight / 2 + 4, class: 'pc-chart-name' },
-      fitText(row.name, left - 8),
-    );
+    const name = rowName(svg, row.name, top + rowHeight / 2 + 4, left - 8);
     if (row.pickName !== undefined) {
       frame.marks.add(name, { tip: { title: row.name }, at: [-1, line], pick: row.pickName });
     }

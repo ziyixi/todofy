@@ -11,6 +11,11 @@
   scrollbar-width: none;
 }
 
+/* Rows reach 8 px past the chart on both sides, so that their text lines up with the title while the hovered row does not. */
+.pc-chart:has(.pc-chart-rows) {
+  overflow: visible;
+}
+
 .pc-chart-paper {
   position: relative;
 }
@@ -26,7 +31,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pc-chart svg .pc-chart-name {
+.pc-chart svg .pc-chart-name,
+.pc-chart svg .pc-chart-name > text {
   fill: var(--pc-fg-2);
   font-size: 12px;
 }
@@ -136,7 +142,7 @@ svg[data-zoomed] {
   opacity: 0.75;
 }
 
-.pc-chart-name.pc-chart-pick:hover {
+.pc-chart svg .pc-chart-name.pc-chart-pick:hover > text {
   fill: var(--pc-accent);
 }
 
@@ -291,6 +297,21 @@ svg[data-zoomed] {
   width: 100%;
   max-width: 236px;
   margin: auto;
+}
+
+/* In a narrow card or on a phone the list goes under the ring. */
+.pc-chart:has(.pc-chart-ring) {
+  container: pc-chart-ring / inline-size;
+}
+
+@container pc-chart-ring (max-width: 439px) {
+  .pc-chart-ring {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pc-chart-circle {
+    max-width: 190px;
+  }
 }
 
 .pc-chart-circle > svg {
@@ -692,14 +713,6 @@ button.pc-step:hover {
 
   .pc-chart-rows[data-columns='2'] {
     --pc-chart-columns: 1;
-  }
-
-  .pc-chart-ring {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .pc-chart-circle {
-    max-width: 190px;
   }
 
   .pc-steps {

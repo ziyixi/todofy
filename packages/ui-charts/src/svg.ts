@@ -68,3 +68,15 @@ export function fitText(text: string, room: number, size = 12): string {
   }
   return `${kept}…`;
 }
+
+/**
+ * A row's name in `room` pixels, as a group a mark can be: a name cut short is not read out, since its first half is not
+ * the name; what the group is called says it whole.
+ */
+export function rowName(svg: SVGElement, text: string, y: number, room: number): SVGGElement {
+  const group = draw(svg, 'g', { class: 'pc-chart-name' });
+  const shown = fitText(text, room);
+  const drawn = draw(group, 'text', { x: 0, y }, shown);
+  if (shown !== text) drawn.setAttribute('aria-hidden', 'true');
+  return group;
+}
