@@ -179,14 +179,14 @@ class DiscoveryTests(unittest.TestCase):
         value = inventory(many, [])
         self.assertEqual(value["state"], "truncated")
         self.assertEqual(len(value["workloads"]), 16)
-        jobs = [cronjob(f"job-{index:02}") for index in range(25)]
+        jobs = [cronjob(f"job-{index:02}") for index in range(discovery.MAX_JOBS + 1)]
         value = inventory([], [], jobs)
         self.assertEqual(value["state"], "truncated")
-        self.assertEqual(len(value["jobs"]), 24)
-        value = inventory(many[:16], [], jobs[:24])
+        self.assertEqual(len(value["jobs"]), 32)
+        value = inventory(many[:16], [], jobs[:32])
         self.assertEqual(
             (value["state"], len(value["workloads"]), len(value["jobs"])),
-            ("observed", 16, 24),
+            ("observed", 16, 32),
         )
         for deployments, pods in (
             (

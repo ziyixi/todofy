@@ -169,9 +169,10 @@ message WorkloadInventory {
   ];
   // Deployments: unique public aliases in ascending order. Missing rows in an incomplete inventory remain unknown.
   repeated WorkloadObservation workloads = 2 [(common.wire.v1.field).max_items = 16];
-  // CronJobs, each row its last scheduled run: unique aliases (none shared with a Deployment) in ascending order;
-  // absent from older observers, which read Deployments only.
-  repeated WorkloadObservation jobs = 3 [(common.wire.v1.field).max_items = 24];
+  // CronJobs, each row its last scheduled run, and what Flux delivers, each row the last version it was given: unique
+  // aliases (none shared with a Deployment) in ascending order; absent from older observers, which read Deployments
+  // only.
+  repeated WorkloadObservation jobs = 3 [(common.wire.v1.field).max_items = 32];
 }
 // Kubernetes process and readiness counts only; no release provenance or endpoint health claim. A CronJob's row
 // (WorkloadInventory.jobs) carries its schedule's last outcome instead of replica counts.

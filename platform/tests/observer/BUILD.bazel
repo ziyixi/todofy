@@ -52,6 +52,27 @@ unittest_test(
 )
 
 unittest_test(
+    name = "observer_test_deliveries",
+    size = "small",
+    srcs = ["test_deliveries.py"],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+    ],
+    modules = ["tests.observer.test_deliveries"],
+    deps = [
+        ":package",
+        "//platform/src/personal_cloud/observer:deliveries",
+        "//platform/src/personal_cloud/observer:discovery",
+        "//platform/src/personal_cloud/observer:metrics",
+        "//platform/src/personal_cloud/observer:package",
+        "//proto:python_runtime",
+        "//proto/fleet/telemetry/v1:python",
+    ],
+)
+
+unittest_test(
     name = "observer_test_discovery",
     size = "small",
     srcs = ["test_discovery.py"],
