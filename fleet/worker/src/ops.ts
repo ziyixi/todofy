@@ -1,35 +1,21 @@
-/** Read-only service binding adapters. Host metadata never crosses as business content. */
-import { WorkerEntrypoint } from 'cloudflare:workers';
-import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
+/** Fleet's status and, one binding each, the status of every app it reports for. Host metadata never crosses as content. */
+import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type { Env } from './env.ts';
 import { OBJECT_NAME } from './state.ts';
 import { STATUS_APPS } from './status-apps.ts';
 
-export class Ops extends WorkerEntrypoint<Env> {
-  async status(): Promise<ops.OpsStatus> {
-    return this.env.FLEET.get(this.env.FLEET.idFromName(OBJECT_NAME)).status('fleet', Date.now());
-  }
-  setGuard(): never {
-    throw new Error('invalid_input');
-  }
-}
+const status = (env: Env, app: string) => env.FLEET.get(env.FLEET.idFromName(OBJECT_NAME)).status(app, Date.now());
+
+export const Ops = opsEntrypoint<Env>({ status: (env) => status(env, 'fleet') });
 
 /**
  * Any VPS app's status, by the binding's props `{ app }` (Home's binding, generated from the app.toml files): an app
  * Fleet does not report for is refused, so a new VPS app needs no class here.
  */
-export class VpsOps extends WorkerEntrypoint<Env> {
-  private app(): string {
-    const props: unknown = this.ctx.props;
-    const app = typeof props === 'object' && props !== null ? (props as { app?: unknown }).app : undefined;
-    if (typeof app !== 'string' || !STATUS_APPS.includes(app)) throw new Error('invalid_input');
-    return app;
-  }
-  async status(): Promise<ops.OpsStatus> {
-    const app = this.app();
-    return this.env.FLEET.get(this.env.FLEET.idFromName(OBJECT_NAME)).status(app, Date.now());
-  }
-  setGuard(): never {
-    throw new Error('invalid_input');
-  }
-}
+export const VpsOps = opsEntrypoint<Env>({
+  status: async (env, props) => {
+    const app = typeof props === 'object' && props !== null && 'app' in props ? props.app : undefined;
+    if (typeof app !== 'string' || !STATUS_APPS.includes(app)) throw new Error('unknown_app');
+    return status(env, app);
+  },
+});

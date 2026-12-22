@@ -144,7 +144,7 @@ def worker_sources(protos = [], plugins = [], deps = [], web_limits = False):
         srcs = native.glob(["**/*.ts"]),
         deps = deps + plugin_part(plugins, "") + protos + WORKER_PROTOS + ["//packages/" + kit + ":lib" for kit in _kits(app) if kit not in _STYLES],
     )
-    js_library(name = "entry_metadata", srcs = ["index.ts"])
+    js_library(name = "entry_metadata", srcs = ["index.ts"] + native.glob(["env.ts"], allow_empty = True))
     if web_limits:
         copied_source_files(name = "web_limits_types_srcs", srcs = ["limits.ts"])
         js_library(name = "limits_web", srcs = ["limits.ts"], deps = [_worker(app) + ":web_limits_types"])
@@ -265,6 +265,7 @@ def worker_deploy(data = {}):
                 worker + ":package_metadata",
                 worker + "/src:entry_metadata",
                 worker + "/test:runtime_metadata",
+                "//:cloud_profile_inputs",
                 "//tools/cloud-config:worker-deploy",
                 "//tools/cloud-config/tests:app_cases",
             ] + data.get(test, []),
@@ -274,7 +275,7 @@ def worker_deploy(data = {}):
     source_audit_files(patterns = ["*", "test/**"])
     scripts_lint()
 
-def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = []):
+def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], data = []):
     """`<app>/faults/`: the running Worker with its dependencies mocked, tested by `*.fault.test.ts`.
 
     Args:
@@ -283,6 +284,7 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = []):
       vars: synthetic secrets and variables beyond the common ones.
       web: the web UI's bundle.
       fakes: the app's own fakes of what no plugin knows (a third party's API).
+      data: further files the tests read (a contract's fixtures).
     """
     app = _app()
     worker_service(
@@ -305,6 +307,7 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = []):
         name = "fault_test",
         srcs = native.glob(["*.fault.test.ts"]),
         fakes = [":support", _worker(app) + "/src:plugin_fakes"] + fakes,
+        data = data,
         service = ":service",
     )
     source_audit_files()

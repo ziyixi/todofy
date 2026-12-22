@@ -94,6 +94,8 @@ export interface StatusRead {
   readonly guard?: GuardState;
   /** Its signals in any order: the status writes them in the contract's order, at most as many as it allows. */
   readonly signals: readonly SignalFacts[];
+  /** Which warnings and critical signals say the app itself is not well; every one of them without this. */
+  readonly degrades?: (signal: SignalFacts) => boolean;
   readonly counters: Readonly<Record<string, number>>;
   /** When the last complete backup finished, an ops-v1 timestamp; none or null before one. */
   readonly lastBackupAt?: string | null | undefined;
@@ -132,7 +134,9 @@ export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.Op
       OpsStatusSchema,
       create(OpsStatusSchema, {
         ...base,
-        health: signals.some((s) => s.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
+        health: signals.some((s) => s.severity !== Severity.INFO && (found.degrades?.(s) ?? true))
+          ? Health.DEGRADED
+          : Health.OK,
         modes: { ...found.modes },
         guard: found.guard ?? { level: GuardLevel.NORMAL },
         signals: signals

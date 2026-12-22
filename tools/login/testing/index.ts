@@ -60,7 +60,7 @@ export async function fakeAccess(mockHost: ServiceTestContext['mockHost']): Prom
 
 /**
  * The tests every app with the owner's login passes. `path` is an owner's read that answers 200; without a login it is
- * 401, and 503 while Access gives no keys.
+ * 401, and 503 while Access gives no keys. An app that answers only at its own host gives the full address.
  */
 export function loginFaults(path: string): void {
   const ask = async (service: RunningService, headers: HeaderMap = {}): Promise<number> =>
