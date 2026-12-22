@@ -70,7 +70,7 @@ function start(script) {
       name: 'mail-hero',
       modules: true,
       script,
-      compatibilityDate: '2026-12-16',
+      compatibilityDate: '2026-09-07',
       d1Databases: { DB: 'ops-cpu' },
       r2Buckets: ['MAIL_STORE'],
       durableObjects: { COORDINATOR: { className: 'MailCoordinator', useSQLite: true } },

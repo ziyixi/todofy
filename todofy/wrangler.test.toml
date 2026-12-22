@@ -2,7 +2,7 @@
 # the gateway's test configs; the harness adds per-test core vars. Never deploy this file.
 name = "todofy-core"
 main = "worker/src/index.ts"
-compatibility_date = "2026-12-16"
+compatibility_date = "2026-09-08"
 workers_dev = false
 preview_urls = false
 

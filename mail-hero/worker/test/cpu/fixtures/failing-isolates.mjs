@@ -9,7 +9,7 @@ import { startIsolate } from '../isolate.mjs';
 const WORKER = {
   name: 'teardown',
   modules: true,
-  compatibilityDate: '2026-12-16',
+  compatibilityDate: '2026-09-07',
   script: 'export default { fetch() { return new Response("ok") } }',
 };
 

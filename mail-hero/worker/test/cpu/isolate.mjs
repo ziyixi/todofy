@@ -40,7 +40,7 @@ export const ENV = {
 export const DASHBOARD_WORKER = {
   name: 'dashboard',
   modules: true,
-  compatibilityDate: '2026-12-16',
+  compatibilityDate: '2026-09-07',
   script: `export default { async fetch(request, env) {
     const { method, args } = await request.json()
     try { return Response.json({ ok: await env.MAIL_HERO[method](...args) }) }
