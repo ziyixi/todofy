@@ -1,0 +1,337 @@
+/* The text of a book, set in columns of one page each. */
+.text {
+  position: absolute;
+  column-fill: auto;
+  overflow-wrap: break-word;
+  hanging-punctuation: allow-end;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.text.serif {
+  font-family:
+    'Iowan Old Style', 'Palatino Linotype', Palatino, 'Source Serif 4', Georgia, 'Songti SC', 'Noto Serif CJK SC',
+    'Source Han Serif SC', STSong, SimSun, serif;
+}
+
+.text.sans {
+  font-family:
+    Seravek, 'Avenir Next', 'Segoe UI', Roboto, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif;
+}
+
+.text.even {
+  text-align: justify;
+}
+
+.text:lang(en) {
+  hyphens: auto;
+  hyphenate-limit-chars: 7 3 3;
+}
+
+.text > * {
+  margin: 0;
+}
+
+.text ::selection {
+  background: var(--pc-read-select);
+}
+
+/* ---- paragraphs ---- */
+.text p {
+  margin: 0;
+  orphans: 2;
+  widows: 2;
+}
+
+.text p + p {
+  text-indent: 1.4em;
+}
+
+.text :is(h1, h2, h3, h4) + p,
+.text li > p {
+  text-indent: 0;
+}
+
+.text:lang(zh) p,
+.text.upright p {
+  text-indent: 2em;
+}
+
+.text p + p:has(> img:only-child) {
+  text-indent: 0;
+}
+
+.text blockquote {
+  margin: 0.9em 0;
+  padding-inline-start: 1.1em;
+  border-inline-start: 2px solid var(--pc-read-rule);
+}
+
+.text hr {
+  width: 5em;
+  margin: 1.5em auto;
+  border: 0;
+  border-top: 1px solid currentcolor;
+  opacity: 0.4;
+}
+
+/* ---- headings ---- */
+.text :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: start;
+  hyphens: manual;
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+.text h1 {
+  margin: 0 0 1em;
+  font-size: 1.55em;
+}
+
+.text h2 {
+  margin: 1.3em 0 0.6em;
+  font-size: 1.32em;
+}
+
+.text h3 {
+  margin: 1.2em 0 0.5em;
+  font-size: 1.14em;
+}
+
+.text :is(h4, h5, h6) {
+  margin: 1.1em 0 0.4em;
+}
+
+.text > :is(h2, h3, h4):first-child {
+  margin-top: 0;
+}
+
+.text > h1:first-child {
+  padding-top: 1.2em;
+}
+
+/* ---- lists and links ---- */
+.text :is(ul, ol) {
+  margin: 0.6em 0;
+  padding-inline-start: 1.5em;
+  text-align: start;
+}
+
+.text li {
+  margin: 0.25em 0;
+}
+
+.text a {
+  color: var(--pc-accent-fg);
+  text-decoration-color: var(--pc-read-rule);
+  text-underline-offset: 3px;
+}
+
+.text a.fr {
+  padding: 0.3em 0.2em;
+  font-size: 0.72em;
+  line-height: 0;
+  text-decoration: none;
+  vertical-align: super;
+}
+
+.text a.fr sup {
+  font-size: 1em;
+  line-height: 0;
+  vertical-align: baseline;
+}
+
+/* ---- programs ---- */
+.text code {
+  font-family: var(--pc-font-mono);
+  font-size: 0.82em;
+  hyphens: none;
+}
+
+.text :not(pre) > code {
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+  background: var(--pc-read-tint);
+  overflow-wrap: anywhere;
+}
+
+.text pre {
+  margin: 0.9em 0;
+  padding: 0.7em 0.9em;
+  border-radius: 6px;
+  background: var(--pc-read-tint);
+  font-size: 0.94em;
+  line-height: 1.5;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* A line that is too long goes on under itself, three letters further in. */
+.text pre .l {
+  display: block;
+  padding-left: calc((var(--in) + 3) * 1ch);
+  text-indent: calc((var(--in) + 3) * -1ch);
+  break-inside: avoid;
+}
+
+.text pre i {
+  font-style: normal;
+}
+
+.text pre i.c {
+  color: var(--pc-read-code-comment);
+  font-style: italic;
+}
+
+.text pre .k {
+  color: var(--pc-read-code-keyword);
+}
+
+.text pre .t {
+  color: var(--pc-read-code-type);
+}
+
+.text pre .s {
+  color: var(--pc-read-code-string);
+}
+
+.text pre :is(.n, .m) {
+  color: var(--pc-read-code-number);
+}
+
+.text pre .f {
+  color: var(--pc-accent-fg);
+}
+
+/* ---- pictures, formulas and tables ---- */
+.text figure {
+  margin: 1.1em 0;
+  text-align: center;
+  break-inside: avoid;
+}
+
+/* As large beside the text as in the original, never more than the page holds; its shape is known before it arrives, so
+   that no page moves under the reader. */
+.text :is(figure img, p > img) {
+  width: min(100%, var(--w, 100%), calc(var(--page) * 0.78 * var(--ratio, 1)));
+  height: auto;
+  aspect-ratio: var(--ratio, auto);
+  mix-blend-mode: multiply;
+}
+
+.text figure img {
+  cursor: zoom-in;
+}
+
+.text figure.eqi {
+  margin: 0.8em 0;
+}
+
+.text p > img {
+  vertical-align: middle;
+}
+
+.text :is(figcaption, p.cap) {
+  margin: 0.5em 0;
+  font-size: 0.84em;
+  line-height: 1.5;
+  text-align: start;
+  text-indent: 0;
+  break-before: avoid;
+}
+
+.text .tw {
+  font-size: 0.82em;
+  line-height: 1.45;
+  text-align: start;
+}
+
+.text .slide {
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x;
+}
+
+.text table {
+  width: 100%;
+  border-collapse: collapse;
+  hyphens: none;
+}
+
+.text :is(th, td) {
+  padding: 0.35em 0.55em;
+  border-bottom: 1px solid var(--pc-read-hairline);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  vertical-align: top;
+}
+
+.text th {
+  border-bottom-color: var(--pc-read-rule);
+  font-weight: 600;
+}
+
+.text td pre {
+  margin: 0.2em 0;
+  padding: 0.4em 0.5em;
+}
+
+.text tr {
+  break-inside: avoid;
+}
+
+/* ---- asides and notes ---- */
+.text aside {
+  margin: 1em 0;
+  padding: 0.7em 1em;
+  border-inline-start: 3px solid var(--pc-accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--pc-read-aside);
+}
+
+.text aside h6 {
+  margin: 0 0 0.25em;
+  color: var(--pc-accent-fg);
+  font-size: 0.9em;
+}
+
+.text section.notes {
+  margin-top: 1.6em;
+  padding-top: 0.8em;
+  border-top: 1px solid var(--pc-read-rule);
+  font-size: 0.85em;
+}
+
+.text section.notes .fn {
+  margin: 0.4em 0;
+  text-indent: 0;
+}
+
+.text .end {
+  display: inline-block;
+  width: 1px;
+  height: 1px;
+}
+
+/* ---- set from top to bottom, columns from right to left ---- */
+.text.upright {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  hyphens: manual;
+}
+
+.text.upright h1 {
+  margin: 0 0 0 0.8em;
+  padding: 0 1em 0 0;
+}
+
+.text.upright h2 {
+  margin: 0 1.2em 0 0.5em;
+}

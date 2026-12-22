@@ -1,0 +1,67 @@
+# The books Worker, made by tools/new_app.py. Top-level is the sole production source; tools/cloud-config/generate.py
+# writes the account, host and issuer literals. ACCESS_AUDIENCE stays absent until "Infra apply" creates the app's
+# Access application (infra/README.md "Adding an app"): until then every owner request is UNAVAILABLE and the Ops
+# status reports access_not_configured. Owner identities are Worker secrets; never put them here.
+name = "books"
+account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
+main = "worker/src/index.ts"
+compatibility_date = "2026-12-16"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "books.ziyixi.science", custom_domain = true }]
+
+# Explicit log lines only (request IDs, refusals): no invocation log of each request.
+[observability]
+enabled = true
+[observability.logs]
+enabled = true
+invocation_logs = false
+[observability.traces]
+enabled = false
+
+# The page (web/, built by //books/web:bundle). The Worker answers first, so that no file is served before the headers
+# and the login checks (worker/src/index.ts).
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "single-page-application"
+
+# The one SQLite-backed object ("books-v1"): the shelf, the owner's reading and what waits for the converter. Its Alarm
+# runs the shelf's chores and the backup's steps.
+[[durable_objects.bindings]]
+name = "BOOKS"
+class_name = "BooksState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BooksState"]
+
+# Both created by "Infra apply" (infra/storage.tf). BACKUPS holds the owner's own files and the daily backup of every
+# table but the search's (worker/src/backup.ts, docs/backup.md); FILES the converted books, which the converter makes
+# again from the owner's files. Private: only the Worker reads them.
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "books-backups"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "books-files"
+
+# The second copy of the owner's files and the newest backup (docs/backup.md "Second copy"), into Storage's namespace
+# that these props name (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "books", namespace = "books-copies" }
+
+# Home's app list for the switcher (packages/ui-shell/src/inject.ts): the private rows, which only the owner's page gets.
+[[services]]
+binding = "SHELL"
+service = "home"
+entrypoint = "ShellApps"
+
+[vars]
+PUBLIC_HOST = "books.ziyixi.science"
+ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"

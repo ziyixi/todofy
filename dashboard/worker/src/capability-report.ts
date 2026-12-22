@@ -33,6 +33,9 @@ export interface CapabilityReport {
 // prettier-ignore
 export const CAPABILITY_REPORTS: readonly CapabilityReport[] = [
   // BEGIN service-catalog capability-reports
+  { source: 'books', capability: 'backup', from: 'books', counter: null },
+  { source: 'books', capability: 'second_copy', from: 'books', counter: 'second_copy_at_ms' },
+  { source: 'books', capability: 'restore_drill', from: 'storage', counter: 'drill_books_age_hours' },
   { source: 'dashboard', capability: 'restore_drill', from: 'storage', counter: 'drill_home_age_hours' },
   { source: 'kv-store', capability: 'backup', from: 'storage', counter: 'kv_backup_age_hours' },
   { source: 'kv-store', capability: 'second_copy', from: 'storage', counter: 'kv_copy_age_hours' },

@@ -1,0 +1,57 @@
+version = 1
+id = "books-convert"
+domain = "info"
+target = "vps"
+# Its images live in the platform's package, under tags of their own (docs/service-kit.md "Releasing to the VPS").
+image = "ghcr.io/ziyixi/todofy-platform"
+
+[[entries]]
+id = "books-convert"
+name = "书架转换"
+description = "把上传的 PDF 转成可以重新排版的书"
+group = "hidden"
+icon = "notebook-pen"
+accent = "slate"
+access = false
+app_only_signals = []
+order = 7
+position = 41
+# Its workload and health are part of Fleet's node status.
+[entries.status]
+type = "none"
+reason = "via_fleet"
+note = "运行状态由服务器监控上报"
+
+# The one service it calls (docs/service-kit.md): the shelf, for a book to convert and for the files it made.
+[[dependencies]]
+id = "books"
+app = "books"
+service = "books.convert.v1.BooksConvertService"
+via = "http"
+name = "BOOKS_ORIGIN"
+attempt_ms = 60000
+deadline_ms = 345000
+attempts = 5
+
+# How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests, its Flux release and its release
+# jobs are made from this. The largest book measured (3,251 pages) took 0.5 GiB of memory and 0.5 GB of files; the
+# conversion itself runs in a process with a limit of 1.25 GiB (src/books_convert/apart.py).
+[deployment]
+after = ["books"]
+args = ["serve"]
+ports = { http = 8080 }
+stop_seconds = 60
+cpu = ["50m", "1"]
+memory = ["128Mi", "1792Mi"]
+tmp = "3Gi"
+
+# The Kubernetes Secret that holds each; `?` where the service runs without it.
+[deployment.secrets]
+FLEET_REPORT_HMAC_KEY = "fleet-observer-settings"
+FLEET_REPORT_HMAC_KEY_PREVIOUS = "fleet-observer-settings?"
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"). The shelf keeps the books; a book it had
+# not finished when it ended waits there again.
+[platform]
+profile = "vps-service"
+state = "stateless"

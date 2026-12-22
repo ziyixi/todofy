@@ -187,6 +187,23 @@ def image_repository(profile: dict, app: str) -> str:
     return f"ghcr.io/{profile['repository']}-{app}"
 
 
+# A new package of the registry starts private, k3s pulls without a login, and only the owner in a browser can open a
+# package. So a service may keep its images in the platform's, which is open: `image` in its app.toml then names that
+# one, and the tags of its images begin with its own name.
+SHARED_PACKAGE = "platform"
+
+
+def image_package(root: Path, app: str) -> str:
+    """The app in whose package this app's images are: itself, or the platform."""
+    image = tomllib.loads((root / app / "app.toml").read_text()).get("image", "")
+    return SHARED_PACKAGE if image.endswith("-" + SHARED_PACKAGE) else app
+
+
+def image_tag(package: str, app: str) -> str:
+    """The tag of the app's newest image in that package; `<tag>-<commit>` is the one of a commit."""
+    return "service" if package == app else app
+
+
 def deployment_urls(profile: dict) -> dict[str, str]:
     return {
         "website_url": "https://www." + profile["zone"],

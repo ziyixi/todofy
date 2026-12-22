@@ -38,7 +38,7 @@ function contractSignals(): Record<string, string[]> {
     return [...line.replace(/\([^)]*\)/g, '').matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1] as string);
   };
   const every = row('every app');
-  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Money, Traces, Todofy');
+  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Money, Books, Traces, Todofy');
   const drills = row('mailsort, Personal MCP, watch');
   const workloads = row('Newsletter, Codex gateway');
   return {
@@ -61,6 +61,7 @@ function contractSignals(): Record<string, string[]> {
     recall: row('recall'),
     'personal-mcp': [...row('Personal MCP'), ...copies, ...drills],
     money: [...row('Money'), ...copies],
+    books: [...row('Books'), ...copies],
     traces: [...row('Traces'), ...copies],
   };
 }
@@ -137,7 +138,7 @@ describe('the registry', () => {
       ],
       sites: ['website'],
       services: ['notion-publish', 'newsletter', 'personal-mcp', 'codex-gateway'],
-      hidden: ['home', 'self-hosted', 'platform-runtime', 'kv-store'],
+      hidden: ['home', 'self-hosted', 'platform-runtime', 'kv-store', 'books-convert'],
     };
     for (const [group, ids] of Object.entries(groups)) expect(byGroup(group).slice(0, ids.length)).toEqual(ids);
     expect(byGroup('hidden')).toEqual(groups.hidden);
@@ -261,7 +262,9 @@ describe('the registry', () => {
     // a new account before `finalize`, where every namespace does and nothing else.
     const namespaces = REGISTRY.resources.filter((r) => r.kind === 'do').map((r) => r.id);
     const fresh = namespaces.every((id) => !RESOURCE_IDENTITIES[id]);
-    const pending = ['storage-state', 'money-state', 'traces-state'].filter((id) => !RESOURCE_IDENTITIES[id]);
+    const pending = ['storage-state', 'money-state', 'books-state', 'traces-state'].filter(
+      (id) => !RESOURCE_IDENTITIES[id],
+    );
     const unmatched = REGISTRY.resources.filter((r) => r.match === null).map((r) => r.id);
     expect(unmatched).toEqual(fresh ? namespaces : pending);
     expect(entryOfScript('storage')).toBe('storage');
@@ -504,6 +507,7 @@ describe('validateRegistry', () => {
       e.status.type === 'none' ? [[e.id, e.status.reason] as const] : [],
     );
     expect(Object.fromEntries(declared)).toEqual({
+      'books-convert': 'via_fleet',
       'kv-store': 'via_fleet',
       'platform-runtime': 'via_fleet',
       'self-hosted': 'resource_only',

@@ -28,6 +28,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 <!-- BEGIN service-catalog agent-index -->
 | 应用 | 先读 | 是什么 |
 | --- | --- | --- |
+| books | [AGENTS](books/AGENTS.md) | 书架：把 PDF 变成好读的书，翻页阅读与批注 |
+| books-convert | [README](books-convert/README.md) | 把上传的 PDF 转成可以重新排版的书 |
 | codex-gateway | [README](codex-gateway/README.md) | VPS 上的 Codex 结构化推理服务 |
 | dashboard（Home） | [README](dashboard/README.md) | 个人控制台：巡检、用量、运维事项 |
 | fleet | [AGENTS](fleet/AGENTS.md) | VPS、k3s 与后台服务状态，只读 |

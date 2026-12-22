@@ -1,0 +1,163 @@
+// The converter's API: how the program that turns a PDF into a text (books-convert, on the VPS) gets its work from the
+// Worker "books" and brings back the result (books/docs/design.md).
+//
+// Callers. Only the converter, over HTTPS. It asks for work; nothing calls it.
+//
+// Transport. google.api.http bindings under /api/convert/v1, served by the shared transcoder inside BooksState, in the wire
+// JSON profile (proto/README.md). Files are no messages: the converter reads the owner's file in parts at
+// `GET /api/convert/v1/books/{book}/parts/{part}` and sends each converted file with
+// `PUT /api/convert/v1/books/{book}/files/{path}`, both with the lease in `x-lease`.
+//
+// Authentication: a bearer token, which the converter and the Worker's release each derive from a key they hold
+// (books/deploy/deploy-vars.mjs). It opens these paths and nothing of the owner's API.
+//
+// buf lint. ReportProgress and FailBook answer nothing.
+
+syntax = "proto3";
+
+package books.convert.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "BooksConvertServiceProto";
+option java_package = "science.ziyixi.books.convert.v1";
+
+// The books that wait to be converted.
+service BooksConvertService {
+  option (google.api.default_host) = "books.ziyixi.science";
+
+  // Takes the book that waits longest, or none (AIP-136). It is the caller's until the lease ends, 10 minutes after the
+  // last call that names it; then the next caller gets it.
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: a custom method on the collection, `books:claim`, like `watches:preview`; the noun is
+  //     the collection itself. --)
+  rpc ClaimBook(ClaimBookRequest) returns (ClaimBookResponse) {
+    option (google.api.http) = {
+      post: "/api/convert/v1/books:claim"
+      body: "*"
+    };
+  }
+
+  // Says how far the conversion is, and keeps the lease (AIP-136). LEASE_LOST once the book is another caller's or was
+  // deleted: the caller drops it.
+  rpc ReportProgress(ReportProgressRequest) returns (ReportProgressResponse) {
+    option (google.api.http) = {
+      post: "/api/convert/v1/books:reportProgress"
+      body: "*"
+    };
+  }
+
+  // Says that every file is here: the book can be read (AIP-136).
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: a custom method on the collection, `books:finish`, like `watches:preview`; the noun is
+  //     the collection itself. --)
+  rpc FinishBook(FinishBookRequest) returns (FinishBookResponse) {
+    option (google.api.http) = {
+      post: "/api/convert/v1/books:finish"
+      body: "*"
+    };
+  }
+
+  // Says that the book cannot be converted, or not now (AIP-136).
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: a custom method on the collection, `books:fail`, like `watches:preview`; the noun is
+  //     the collection itself. --)
+  rpc FailBook(FailBookRequest) returns (FailBookResponse) {
+    option (google.api.http) = {
+      post: "/api/convert/v1/books:fail"
+      body: "*"
+    };
+  }
+}
+
+// Input of ClaimBook.
+message ClaimBookRequest {}
+
+// Output of ClaimBook.
+message ClaimBookResponse {
+  // The `{book}` to convert; empty when none waits.
+  string book_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Names the caller's hold on it in every call about it.
+  string lease = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many parts its file has.
+  int32 part_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The size of the file in bytes.
+  int32 size_bytes = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of ReportProgress.
+message ReportProgressRequest {
+  // The hold on the book (ClaimBookResponse.lease).
+  string lease = 1 [(google.api.field_behavior) = REQUIRED];
+  // How far it is, 0 to 100.
+  int32 progress_percent = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ReportProgress.
+message ReportProgressResponse {}
+
+// Input of FinishBook.
+message FinishBookRequest {
+  // The hold on the book (ClaimBookResponse.lease).
+  string lease = 1 [(google.api.field_behavior) = REQUIRED];
+  // The title the file gives itself, at most 300 UTF-16 code units; empty when it says none.
+  string title = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Who wrote it, at most 300 UTF-16 code units; empty when the file does not say.
+  string author = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The language most of it is written in, such as `en` or `zh`.
+  string language_code = 4 [(google.api.field_behavior) = REQUIRED];
+  // How many pages the file has.
+  int32 page_count = 5 [(google.api.field_behavior) = REQUIRED];
+  // How many letters the text has.
+  int32 letter_count = 6 [(google.api.field_behavior) = REQUIRED];
+  // The cover's width in pixels.
+  int32 cover_width = 7 [(google.api.field_behavior) = OPTIONAL];
+  // The cover's height in pixels.
+  int32 cover_height = 8 [(google.api.field_behavior) = OPTIONAL];
+  // How many files were sent: FILES_MISSING when fewer are here.
+  int32 file_count = 9 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Output of FinishBook.
+message FinishBookResponse {}
+
+// Input of FailBook.
+message FailBookRequest {
+  // Why.
+  enum Cause {
+    // Never sent.
+    CAUSE_UNSPECIFIED = 0;
+    // The file is no PDF, or too broken to open.
+    CAUSE_NOT_A_PDF = 1;
+    // The file opens only with a password.
+    CAUSE_LOCKED = 2;
+    // The pages are pictures: they have no text to take out.
+    CAUSE_PICTURES_ONLY = 3;
+    // The file has too many pages, or more than the converter can hold.
+    CAUSE_TOO_LARGE = 4;
+    // The converter failed on it. The book waits again, three times at most.
+    CAUSE_CONVERTER = 5;
+  }
+
+  // The hold on the book (ClaimBookResponse.lease).
+  string lease = 1 [(google.api.field_behavior) = REQUIRED];
+  // Why.
+  Cause cause = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Output of FailBook.
+message FailBookResponse {}
+
+// The API's own reasons: ErrorInfo.reason is the value's name without `ERROR_REASON_`; the rest are
+// common.errors.v1.CommonReason. The HTTP status follows the google.rpc.Code listed for each value (AIP-193).
+enum ErrorReason {
+  // Never sent.
+  ERROR_REASON_UNSPECIFIED = 0;
+  // ABORTED (409): the lease ended, another caller has the book, or the owner deleted it.
+  ERROR_REASON_LEASE_LOST = 1;
+  // FAILED_PRECONDITION (400): fewer files are here than the converter says it sent.
+  ERROR_REASON_FILES_MISSING = 2;
+}

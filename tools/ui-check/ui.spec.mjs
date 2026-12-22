@@ -14,7 +14,8 @@
 //   origin   the URL origin the page loads from (a .test name: nothing leaves the page).
 //   now      the fixed clock (ISO time), so dates render the same on every run.
 //   pages    [{ "name", "path", "heading" }]: each view to check; `heading` is the text of its level-1 heading, which
-//            the check waits for (without it, the check waits for the network to settle).
+//            the check waits for (without it, the check waits for the network to settle). `"fullscreen": true` is a
+//            view that fills the window and has no app bar (a book's page in 书架).
 //   api      { "<METHOD> <path with query>": { "status", "body" } }: the answers, in the API's wire JSON.
 //   switcher "own" for an app whose switcher is not in the shared app bar (任务 has it in its side column).
 //   known    findings older than the check, as the check prints them ("<page> <view>: <what>"). They pass while they
@@ -151,8 +152,8 @@ async function inspect(page, label) {
 }
 
 /** Whether going to this app from another moves the switcher: where its mark stands, against where it stands everywhere. */
-async function switcherMoved(page, label, expected) {
-  if (config.switcher === 'own') return [];
+async function switcherMoved(page, label, expected, fullscreen) {
+  if (config.switcher === 'own' || fullscreen) return [];
   const stands = await page.evaluate(() => {
     const mark = globalThis.document.querySelector('.pc-appbar .pc-switcher .pc-chip')?.getBoundingClientRect();
     return mark === undefined ? 'nowhere' : `${String(mark.x)}, ${String(mark.y)}`;
@@ -170,12 +171,13 @@ for (const view of VIEWS) {
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     const problems = await serve(page);
     const findings = [];
-    for (const { name, path, heading } of config.pages) {
+    for (const { name, path, heading, fullscreen } of config.pages) {
       await page.goto(`${config.origin}${path}`);
       if (heading !== undefined) await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       await page.waitForLoadState('networkidle');
       const label = `${name} ${view.name}`;
-      findings.push(...(await inspect(page, label)), ...(await switcherMoved(page, label, view.switcher)));
+      findings.push(...(await inspect(page, label)));
+      findings.push(...(await switcherMoved(page, label, view.switcher, fullscreen === true)));
       findings.push(...problems.splice(0).map((problem) => ({ key: `${label}: ${problem}`, detail: '' })));
       await page.screenshot({ path: join(SHOTS, `${name}-${view.name}.png`) });
     }

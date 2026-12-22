@@ -1,0 +1,39 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:defs.bzl", "service_test", "vps_service")
+
+package(default_visibility = ["//books-convert:__subpackages__"])
+
+py_binary(
+    name = "converter",
+    testonly = True,
+    srcs = ["converter.py"],
+    legacy_create_init = False,
+    deps = ["//books-convert/src/books_convert:library"],
+)
+
+vps_service(
+    name = "service",
+    app = "//books-convert:app.toml",
+    args = ["serve"],
+    binary = ":converter",
+    env = {"FLEET_REPORT_HMAC_KEY": "ab" * 32},
+    ports = {"http": "PORT"},
+    protos = [
+        "//proto/books/convert/v1:ts",
+    ],
+)
+
+service_test(
+    name = "fault_test",
+    srcs = ["books-convert.fault.test.ts"],
+    service = ":service",
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(["*.py"]),
+    visibility = ["//books-convert:__pkg__"],
+)
+
+source_audit_files()

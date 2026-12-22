@@ -1,0 +1,79 @@
+/** The page and the converter as the fault tests play them, over an invented book. */
+import { createHash } from 'node:crypto';
+import { BooksConvertService } from '@ziyixi/proto/books/convert/v1/books_convert_service_pb';
+import { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
+import type { Book } from '@ziyixi/proto/books/ui/v1/library_pb';
+import type { HttpClient } from '@ziyixi/proto/http-client';
+import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
+import { expect, waitFor, type RunningService } from '@ziyixi/service-test';
+
+const TOKEN = 'a-synthetic-token-of-the-converter';
+const machine = { authorization: `Bearer ${TOKEN}` };
+const PDF = new TextEncoder().encode('%PDF-1.7 an invented file');
+export const BOOK = 'b-00000000000000000001';
+
+const FILES: Readonly<Record<string, string>> = {
+  'c000.json': '["<p id=\\"b0\\">An invented paragraph.</p>"]',
+  'find.json': '[[0, "b0", 1, "An invented paragraph."]]',
+  'cover.webp': 'a picture',
+  'book.json': '{"v":1}',
+};
+
+const sha256 = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
+
+export const page = (service: RunningService): HttpClient<ShapeOf<typeof BooksUiService>> =>
+  service.client(BooksUiService);
+export const converter = (service: RunningService): HttpClient<ShapeOf<typeof BooksConvertService>> =>
+  service.client(BooksConvertService, { headers: machine });
+
+/** Sends the file's only part; the HTTP status. */
+export async function sendFile(service: RunningService): Promise<number> {
+  const { origin } = new URL((await service.fetch('/api/v1/none')).url);
+  const own = { origin, 'x-csrf-token': '1', 'sec-fetch-site': 'same-origin' };
+  const headers = { ...own, 'content-type': 'application/octet-stream', 'x-part-sha256': sha256(PDF) };
+  return (await service.fetch(`/upload/${BOOK}/0`, { method: 'PUT', headers, body: PDF })).status;
+}
+
+/** Resolves once a new shelf knows that there is no backup of it to restore; with a silent Storage after an hour. */
+async function opened(service: RunningService): Promise<void> {
+  const open = (): Promise<unknown> => waitFor(() => page(service).getShelf({ name: 'shelf' }), { timeout: 3000 });
+  await open().catch(async () => {
+    await service.advanceClock(61 * 60_000);
+    await open();
+  });
+}
+
+/** Puts the book on the shelf. */
+export async function addBook(service: RunningService): Promise<void> {
+  const shelf = page(service);
+  await opened(service);
+  await shelf.createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: PDF.length } });
+  expect(await sendFile(service)).toBe(200);
+  await shelf.finishUpload({ name: `books/${BOOK}` });
+}
+
+export const bookOf = async (service: RunningService): Promise<Book | undefined> =>
+  (await page(service).getShelf({ name: 'shelf' })).books[0];
+
+/** Brings one converted file; the HTTP status. */
+export async function bring(service: RunningService, lease: string, path: string): Promise<number> {
+  const body = FILES[path] ?? '';
+  const headers = { ...machine, 'x-lease': lease, 'x-part-sha256': sha256(body) };
+  return (await service.fetch(`/api/convert/v1/books/${BOOK}/files/${path}`, { method: 'PUT', headers, body })).status;
+}
+
+/** Brings every file of the book and says it is done. */
+export async function finish(service: RunningService, lease: string): Promise<void> {
+  for (const path of Object.keys(FILES)) expect(await bring(service, lease, path)).toBe(200);
+  await converter(service).finishBook({
+    lease,
+    title: 'An Invented Book',
+    author: 'Nobody',
+    languageCode: 'en',
+    pageCount: 1,
+    letterCount: 22,
+    coverWidth: 480,
+    coverHeight: 640,
+    fileCount: Object.keys(FILES).length,
+  });
+}

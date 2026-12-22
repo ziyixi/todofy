@@ -1,0 +1,38 @@
+# Generated from books-convert/app.toml by tools/service-catalog/catalog.py; do not edit.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: books-convert
+  namespace: flux-system
+spec:
+  interval: "1m"
+  url: oci://ghcr.io/ziyixi/todofy-platform
+  ref:
+    tag: release-books-convert
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: "^https://token\\.actions\\.githubusercontent\\.com$"
+        subject: "^https://github\\.com/ziyixi/todofy/\\.github/workflows/deploy\\.yml@refs/heads/main$"
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: books-convert
+  namespace: flux-system
+  labels:
+    fleet.ziyixi.science/workload: books-convert-delivery
+    app.kubernetes.io/part-of: books-convert
+spec:
+  serviceAccountName: personal-cloud
+  sourceRef:
+    kind: OCIRepository
+    name: books-convert
+  path: "./"
+  targetNamespace: personal-cloud
+  interval: "10m"
+  retryInterval: "1m"
+  timeout: "5m"
+  wait: true
+  prune: true
+  deletionPolicy: Orphan

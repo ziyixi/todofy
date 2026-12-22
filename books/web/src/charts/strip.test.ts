@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { lakeText } from '../test/library.ts';
+import { drawStrip } from './strip.ts';
+
+const drawn = (state: Parameters<typeof drawStrip>[2]): SVGSVGElement => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  drawStrip(svg, lakeText, state);
+  return svg;
+};
+const numbers = (svg: SVGSVGElement, what: string, name: string): number[] =>
+  [...svg.querySelectorAll(what)].map((each) => Number(each.getAttribute(name)));
+
+describe('the strip of a book', () => {
+  it('gives each chapter its share of the width', () => {
+    const svg = drawn({});
+    const widths = numbers(svg, '.chapter', 'width');
+    expect(widths).toHaveLength(2);
+    // 320 wide with 6 at each edge: 40 and 60 of 100 letters, less the gap between chapters.
+    expect(widths.map(Math.round)).toEqual([122, 183]);
+    expect(svg.querySelector('.hill, .pin, .hit, .read')).toBeNull();
+  });
+
+  it('puts what was read, found and reached where it lies', () => {
+    const svg = drawn({ spans: [[0, 50]], hits: [0, 100], letter: 50, marks: [10, 11, 90] });
+    expect(numbers(svg, '.read', 'width')).toEqual([154]);
+    expect(numbers(svg, '.hit', 'x1')).toEqual([6, 314]);
+    expect(numbers(svg, '.pin', 'cx')).toEqual([160]);
+    expect(svg.querySelectorAll('.hill')).toHaveLength(1);
+  });
+});

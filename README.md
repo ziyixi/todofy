@@ -120,6 +120,8 @@ flowchart TB
 | 邮件 | [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
 | 邮件 | [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |
 | 邮件 | [todofy](todofy/README.md) | 邮件 › 摘要 | 邮件摘要与每日报告 | Cloudflare |
+| 信息 | [books](books/README.md) | 书架 | 把 PDF 变成好读的书：书架、翻页阅读、批注，各设备接着读 | Cloudflare |
+| 信息 | [books-convert](books-convert/README.md) | 书架转换 | 把上传的 PDF 转成可以重新排版的书 | VPS（k3s） |
 | 信息 | [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；思源笔记里有存档 | VPS（k3s） |
 | 信息 | [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与思源存档 | Cloudflare |
 | 信息 | [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |

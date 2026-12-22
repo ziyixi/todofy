@@ -1,0 +1,24 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "ruff_test")
+
+package(default_visibility = ["//books-convert:__subpackages__"])
+
+[
+    ruff_test(
+        name = "ruff_%s_test" % command,
+        command = command,
+        config = "//books-convert:pyproject.toml",
+        data = ["//books-convert:python_lint_inputs"],
+        paths = [
+            "faults",
+            "src",
+            "tests",
+        ],
+    )
+    for command in [
+        "check",
+        "format",
+    ]
+]
+
+source_audit_files()

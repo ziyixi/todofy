@@ -4,6 +4,85 @@
     "ziyixi.science"
   ],
   "workers": {
+    "books": {
+      "config": "books/wrangler.toml",
+      "workers_dev": false,
+      "preview_urls": false,
+      "custom_domains": [
+        "books.ziyixi.science"
+      ],
+      "routes": [],
+      "crons": [],
+      "bindings": [
+        {
+          "name": "ACCESS_ISSUER",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "ACCESS_OWNER",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "ACCESS_OWNER_ALIASES",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets",
+          "source": "config"
+        },
+        {
+          "name": "BACKUPS",
+          "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "BOOKS",
+          "type": "durable_object_namespace",
+          "source": "config"
+        },
+        {
+          "name": "BUILD_SHA",
+          "type": "plain_text",
+          "source": "deploy"
+        },
+        {
+          "name": "CONVERT_TOKEN_SHA256",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "CONVERT_TOKEN_SHA256_PREVIOUS",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "FILES",
+          "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "PUBLIC_HOST",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
+          "source": "config"
+        }
+      ],
+      "personal": []
+    },
     "fleet": {
       "config": "fleet/wrangler.toml",
       "workers_dev": false,
@@ -149,6 +228,11 @@
         },
         {
           "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "BOOKS",
           "type": "service",
           "source": "config"
         },

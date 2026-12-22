@@ -10,7 +10,7 @@ import prepare_release
 import removals
 import yaml
 from api import ReleaseError
-from release_identity import UNITS, release_id, verified_image, workload_key
+from release_identity import UNITS, image_package, release_id, verified_image, workload_key
 
 ROOT = Path(__file__).absolute().parents[3]
 SOURCE = "1" * 40
@@ -41,7 +41,7 @@ class Prepare(unittest.TestCase):
         return prepare_release.prepare(None, "owner/repo", ci_green=ci_green, forward=on_history, **values)
 
     def rendered(self, unit: str) -> dict[tuple[str, str], dict]:
-        image = f"ghcr.io/ziyixi/todofy-{unit}@sha256:" + "d" * 64
+        image = f"ghcr.io/ziyixi/todofy-{image_package(ROOT, unit)}@sha256:" + "d" * 64
         objects = manifests.render(ROOT, unit, SOURCE, image)
         self.assertEqual({item["metadata"]["namespace"] for item in objects}, {"personal-cloud"})
         found = {(item["kind"], item["metadata"]["name"]): item for item in objects}
@@ -126,6 +126,11 @@ class Prepare(unittest.TestCase):
         ):
             with self.subTest(image=image), self.assertRaises(ValueError):
                 verified_image(ROOT, "kv-store", image)
+        # The converter's images are in the platform's package (its app.toml), and only there.
+        shared = "ghcr.io/ziyixi/todofy-platform@sha256:" + "d" * 64
+        self.assertEqual(verified_image(ROOT, "books-convert", shared)[1], "sha256:" + "d" * 64)
+        with self.assertRaises(ValueError):
+            verified_image(ROOT, "books-convert", shared.replace("todofy-platform", "todofy-books-convert"))
         requests = {release_id(SOURCE, unit) for unit in UNITS}
         self.assertEqual(len(requests), len(UNITS))
         self.assertEqual(release_id(SOURCE, "kv-store"), release_id(SOURCE, "kv-store"))

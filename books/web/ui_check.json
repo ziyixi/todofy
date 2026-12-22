@@ -1,0 +1,490 @@
+{
+  "origin": "https://books.test",
+  "now": "2026-12-22T18:00:00Z",
+  "pages": [
+    {
+      "name": "shelf",
+      "path": "/"
+    },
+    {
+      "name": "search",
+      "path": "/#search/water"
+    },
+    {
+      "name": "settings",
+      "path": "/#settings",
+      "heading": "设置"
+    },
+    {
+      "name": "book",
+      "path": "/#book/b-1a5e1a5e1a5e1a5e1a5e",
+      "fullscreen": true
+    }
+  ],
+  "api": {
+    "GET /api/v1/shelf": {
+      "status": 200,
+      "body": {
+        "name": "shelf",
+        "items": [
+          {
+            "book": "books/b-1a5e1a5e1a5e1a5e1a5e"
+          },
+          {
+            "folder": {
+              "folder_id": "f-rope",
+              "title": "手艺",
+              "books": [
+                "books/b-3c7a3c7a3c7a3c7a3c7a",
+                "books/b-5e9c5e9c5e9c5e9c5e9c"
+              ]
+            }
+          },
+          {
+            "book": "books/b-2b6f2b6f2b6f2b6f2b6f"
+          },
+          {
+            "book": "books/b-4d8b4d8b4d8b4d8b4d8b"
+          }
+        ],
+        "books": [
+          {
+            "name": "books/b-1a5e1a5e1a5e1a5e1a5e",
+            "title": "A Year on the Lake",
+            "author": "A. Writer",
+            "language_code": "en",
+            "state": "ready",
+            "size_bytes": 5200000,
+            "converted_bytes": 410000,
+            "page_count": 8,
+            "letter_count": 1289,
+            "revision": 1,
+            "place": {
+              "block": "b3",
+              "chapter": 0,
+              "page": 1,
+              "letter": 260,
+              "device": "Mac·1a2b",
+              "read_time": "2026-12-22T06:10:00Z"
+            },
+            "mark_count": 2,
+            "create_time": "2026-12-02T18:00:00Z",
+            "update_time": "2026-12-22T06:10:00Z"
+          },
+          {
+            "name": "books/b-2b6f2b6f2b6f2b6f2b6f",
+            "title": "山间笔记",
+            "author": "无名",
+            "language_code": "zh",
+            "state": "ready",
+            "size_bytes": 21000000,
+            "converted_bytes": 2400000,
+            "page_count": 210,
+            "letter_count": 164000,
+            "revision": 3,
+            "place": {
+              "block": "b900",
+              "chapter": 6,
+              "page": 210,
+              "letter": 164000,
+              "finished": true,
+              "device": "iPhone·3c4d",
+              "read_time": "2026-12-15T05:00:00Z"
+            },
+            "create_time": "2026-11-20T18:00:00Z",
+            "update_time": "2026-12-15T05:00:00Z"
+          },
+          {
+            "name": "books/b-3c7a3c7a3c7a3c7a3c7a",
+            "title": "A Handbook of Bridges and Other Long Things That Stand on Few Legs",
+            "state": "converting",
+            "progress_percent": 62,
+            "size_bytes": 48000000,
+            "create_time": "2026-12-22T17:55:00Z",
+            "update_time": "2026-12-22T17:59:00Z"
+          },
+          {
+            "name": "books/b-4d8b4d8b4d8b4d8b4d8b",
+            "title": "扫描的旧书",
+            "state": "failed",
+            "failure": "pictures_only",
+            "size_bytes": 90000000,
+            "create_time": "2026-12-21T18:00:00Z",
+            "update_time": "2026-12-21T18:05:00Z"
+          },
+          {
+            "name": "books/b-5e9c5e9c5e9c5e9c5e9c",
+            "title": "Notes on Rope",
+            "language_code": "en",
+            "state": "ready",
+            "size_bytes": 900000,
+            "converted_bytes": 120000,
+            "page_count": 40,
+            "letter_count": 52000,
+            "revision": 1,
+            "create_time": "2026-12-10T18:00:00Z",
+            "update_time": "2026-12-10T18:03:00Z"
+          },
+          {
+            "name": "books/b-6fad6fad6fad6fad6fad",
+            "title": "不要的书",
+            "language_code": "zh",
+            "state": "ready",
+            "size_bytes": 1200000,
+            "converted_bytes": 90000,
+            "page_count": 30,
+            "letter_count": 31000,
+            "revision": 1,
+            "create_time": "2026-12-01T18:00:00Z",
+            "update_time": "2026-12-20T18:00:00Z",
+            "delete_time": "2026-12-20T18:00:00Z",
+            "purge_time": "2027-01-19T18:00:00Z"
+          }
+        ],
+        "etag": "v7"
+      }
+    },
+    "GET /api/v1/shelf:queryReadingDays?start_day=2026-11-23&end_day=2026-12-22": {
+      "status": 200,
+      "body": {
+        "reading_days": [
+          {
+            "day": "2026-12-04",
+            "book": "books/b-2b6f2b6f2b6f2b6f2b6f",
+            "read_seconds": 1500,
+            "letter_count": 4500
+          },
+          {
+            "day": "2026-12-08",
+            "book": "books/b-2b6f2b6f2b6f2b6f2b6f",
+            "read_seconds": 2400,
+            "letter_count": 7200
+          },
+          {
+            "day": "2026-12-12",
+            "book": "books/b-1a5e1a5e1a5e1a5e1a5e",
+            "read_seconds": 600,
+            "letter_count": 300
+          },
+          {
+            "day": "2026-12-12",
+            "book": "books/b-2b6f2b6f2b6f2b6f2b6f",
+            "read_seconds": 1800,
+            "letter_count": 5400
+          },
+          {
+            "day": "2026-12-15",
+            "book": "books/b-2b6f2b6f2b6f2b6f2b6f",
+            "read_seconds": 3000,
+            "letter_count": 9000
+          },
+          {
+            "day": "2026-12-18",
+            "book": "books/b-1a5e1a5e1a5e1a5e1a5e",
+            "read_seconds": 1500,
+            "letter_count": 750
+          },
+          {
+            "day": "2026-12-20",
+            "book": "books/b-1a5e1a5e1a5e1a5e1a5e",
+            "read_seconds": 2100,
+            "letter_count": 1050
+          },
+          {
+            "day": "2026-12-21",
+            "book": "books/b-1a5e1a5e1a5e1a5e1a5e",
+            "read_seconds": 1200,
+            "letter_count": 600
+          },
+          {
+            "day": "2026-12-22",
+            "book": "books/b-1a5e1a5e1a5e1a5e1a5e",
+            "read_seconds": 900,
+            "letter_count": 450
+          }
+        ]
+      }
+    },
+    "GET /api/v1/books/b-1a5e1a5e1a5e1a5e1a5e/reading": {
+      "status": 200,
+      "body": {
+        "name": "books/b-1a5e1a5e1a5e1a5e1a5e/reading",
+        "places": [
+          {
+            "block": "b3",
+            "chapter": 0,
+            "page": 1,
+            "letter": 260,
+            "device": "Mac·1a2b",
+            "read_time": "2026-12-22T06:10:00Z"
+          }
+        ],
+        "marks": [
+          {
+            "name": "books/b-1a5e1a5e1a5e1a5e1a5e/marks/m-1",
+            "start_block": "b1",
+            "start_offset": 58,
+            "end_block": "b1",
+            "end_offset": 76,
+            "chapter": 0,
+            "page": 1,
+            "letter": 77,
+            "quote": "as flat as a table",
+            "color": "amber"
+          },
+          {
+            "name": "books/b-1a5e1a5e1a5e1a5e1a5e/marks/m-2",
+            "start_block": "b3",
+            "start_offset": 130,
+            "end_block": "b3",
+            "end_offset": 136,
+            "chapter": 0,
+            "page": 1,
+            "letter": 387,
+            "quote": "before",
+            "color": "blue",
+            "note": "先写下来，再收绳子。"
+          }
+        ],
+        "stretches": [
+          {
+            "start_letter": 0,
+            "end_letter": 260
+          }
+        ]
+      }
+    },
+    "POST /api/v1/books/b-1a5e1a5e1a5e1a5e1a5e/reading:record": {
+      "status": 200,
+      "body": {
+        "places": [
+          {
+            "block": "b3",
+            "chapter": 0,
+            "page": 1,
+            "letter": 260,
+            "device": "Mac·1a2b",
+            "read_time": "2026-12-22T06:10:00Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/passages:search?query=water": {
+      "status": 200,
+      "body": {
+        "books": [
+          {
+            "book": "books/b-1a5e1a5e1a5e1a5e1a5e",
+            "match_count": 2,
+            "letters": [
+              67,
+              505
+            ],
+            "matches": [
+              {
+                "block": "b1",
+                "offset": 48,
+                "chapter": 0,
+                "page": 1,
+                "letter": 67,
+                "text_before": " left the pier at first light, when the ",
+                "text": "water",
+                "text_after": " was as flat as a table and the far shore was a line of ink. Nobody spoke. The oars w"
+              },
+              {
+                "block": "b4",
+                "offset": 90,
+                "chapter": 0,
+                "page": 1,
+                "letter": 505,
+                "text_before": "d is straight.Count the knots under the ",
+                "text": "water",
+                "text_after": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "GET /api/v1/backupStatus": {
+      "status": 200,
+      "body": {
+        "name": "backupStatus",
+        "state": "succeeded",
+        "last_backup_time": "2026-12-22T07:29:40Z",
+        "last_success_time": "2026-12-22T07:29:40Z"
+      }
+    },
+    "GET /files/b-1a5e1a5e1a5e1a5e1a5e/1/book.json": {
+      "status": 200,
+      "body": {
+        "v": 1,
+        "title": "A Year on the Lake",
+        "author": "A. Writer",
+        "lang": "en",
+        "offset": 0,
+        "chapters": [
+          {
+            "f": "c000.json",
+            "t": "Morning on the lake",
+            "p": 1,
+            "p1": 4,
+            "n": 770,
+            "s": 0,
+            "b": 0
+          },
+          {
+            "f": "c001.json",
+            "t": "What the numbers say",
+            "p": 5,
+            "p1": 8,
+            "n": 519,
+            "s": 770,
+            "b": 8
+          }
+        ],
+        "toc": [
+          [
+            1,
+            "Morning on the lake",
+            0,
+            "b0",
+            1,
+            0
+          ],
+          [
+            2,
+            "How to read a depth line",
+            0,
+            "b2",
+            1,
+            233
+          ],
+          [
+            1,
+            "What the numbers say",
+            1,
+            "b8",
+            5,
+            770
+          ]
+        ],
+        "n": 1289,
+        "pages": 8
+      }
+    },
+    "GET /files/b-1a5e1a5e1a5e1a5e1a5e/1/c000.json": {
+      "status": 200,
+      "body": [
+        "<h1 id=\"b0\" data-p=\"1\">Morning on the lake</h1>",
+        "<p id=\"b1\" data-p=\"1\">The boat left the pier at first light, when the <b>water</b> was as flat as a table and the far shore was a line of ink. Nobody spoke. The oars went in and came out, and the rings they left behind widened until they met.<a class=\"fr\" href=\"#b8\"><sup>1</sup></a></p>",
+        "<h2 id=\"b2\" data-p=\"1\">How to read a depth line</h2>",
+        "<p id=\"b3\" data-p=\"1\">A depth line is a cord with a weight at its end and a knot at every metre. Let it run, count the knots, and write the number down <em>before</em> you haul it in again.</p>",
+        "<ol id=\"b4\" data-p=\"1\"><li value=\"1\">Let the weight touch the bottom.</li><li value=\"2\">Pull until the cord is straight.</li><li value=\"3\">Count the knots under the <b>water</b>.</li></ol>",
+        "<pre id=\"b5\" data-p=\"1\"><code><i class=\"k\">def</i> depth(knots, metres=<i class=\"m\">1.0</i>):\n    <i class=\"c\"># one knot for every metre</i>\n    <i class=\"k\">return</i> knots * metres</code></pre>",
+        "<p id=\"b6\" data-p=\"1\">The keeper of the boathouse keeps these numbers in a green book. The first pages are older than the road.</p>",
+        "<aside id=\"b7\" data-p=\"1\" class=\"fn\"><p>1. The pier was rebuilt twice; the stones under it are the old ones.</p></aside>"
+      ]
+    },
+    "GET /files/b-1a5e1a5e1a5e1a5e1a5e/1/c001.json": {
+      "status": 200,
+      "body": [
+        "<h1 id=\"b8\" data-p=\"5\">What the numbers say</h1>",
+        "<p id=\"b9\" data-p=\"5\">Over a year the lake rises and falls by less than the height of a chair. The table gives the four seasons, measured at the same stone each time.</p>",
+        "<table id=\"b10\" data-p=\"5\"><thead><tr><th>Season</th><th>Depth</th><th>Change</th></tr></thead><tbody><tr><td>Spring</td><td>8.4 m</td><td>+0.3</td></tr><tr><td>Summer</td><td>8.1 m</td><td>−0.3</td></tr><tr><td>Autumn</td><td>8.0 m</td><td>−0.1</td></tr><tr><td>Winter</td><td>8.1 m</td><td>+0.1</td></tr></tbody></table>",
+        "<p id=\"b11\" data-p=\"5\">More can be read in <a href=\"https://example.test/lakes\">the survey of small lakes</a>, which uses the same stones.</p>",
+        "<blockquote id=\"b12\" data-p=\"5\">A lake is a slow river that has stopped to think.</blockquote>",
+        "<p id=\"b13\" data-p=\"5\">So the numbers say little, and they say it every year. That is the reason to keep them: the day they say something else, the green book will know it first.</p>"
+      ]
+    },
+    "GET /files/b-1a5e1a5e1a5e1a5e1a5e/1/find.json": {
+      "status": 200,
+      "body": [
+        [
+          0,
+          "b0",
+          1,
+          "Morning on the lake"
+        ],
+        [
+          0,
+          "b1",
+          1,
+          "The boat left the pier at first light, when the water was as flat as a table and the far shore was a line of ink. Nobody spoke. The oars went in and came out, and the rings they left behind widened until they met.1"
+        ],
+        [
+          0,
+          "b2",
+          1,
+          "How to read a depth line"
+        ],
+        [
+          0,
+          "b3",
+          1,
+          "A depth line is a cord with a weight at its end and a knot at every metre. Let it run, count the knots, and write the number down before you haul it in again."
+        ],
+        [
+          0,
+          "b4",
+          1,
+          "Let the weight touch the bottom.Pull until the cord is straight.Count the knots under the water."
+        ],
+        [
+          0,
+          "b5",
+          1,
+          "def depth(knots, metres=1.0):\n    # one knot for every metre\n    return knots * metres"
+        ],
+        [
+          0,
+          "b6",
+          1,
+          "The keeper of the boathouse keeps these numbers in a green book. The first pages are older than the road."
+        ],
+        [
+          0,
+          "b7",
+          1,
+          "1. The pier was rebuilt twice; the stones under it are the old ones."
+        ],
+        [
+          1,
+          "b8",
+          5,
+          "What the numbers say"
+        ],
+        [
+          1,
+          "b9",
+          5,
+          "Over a year the lake rises and falls by less than the height of a chair. The table gives the four seasons, measured at the same stone each time."
+        ],
+        [
+          1,
+          "b10",
+          5,
+          "SeasonDepthChangeSpring8.4 m+0.3Summer8.1 m−0.3Autumn8.0 m−0.1Winter8.1 m+0.1"
+        ],
+        [
+          1,
+          "b11",
+          5,
+          "More can be read in the survey of small lakes, which uses the same stones."
+        ],
+        [
+          1,
+          "b12",
+          5,
+          "A lake is a slow river that has stopped to think."
+        ],
+        [
+          1,
+          "b13",
+          5,
+          "So the numbers say little, and they say it every year. That is the reason to keep them: the day they say something else, the green book will know it first."
+        ]
+      ]
+    }
+  }
+}

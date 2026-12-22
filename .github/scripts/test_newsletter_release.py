@@ -20,7 +20,7 @@ class ImageRelease(unittest.TestCase):
         for service in ("newsletter", "platform"):
             with (
                 self.subTest(service=service),
-                patch.object(release.tomllib, "loads", return_value={"repository": "Owner/Cloud"}),
+                patch.object(release, "load_profile", return_value={"repository": "Owner/Cloud"}),
                 patch.object(release, "publish", return_value={"image": "synthetic"}) as publish,
                 patch(
                     "sys.argv",
@@ -28,7 +28,7 @@ class ImageRelease(unittest.TestCase):
                 ),
             ):
                 release.main()
-            publish.assert_called_once_with("a" * 40, Path("/synthetic"), f"ghcr.io/owner/cloud-{service}")
+            publish.assert_called_once_with("a" * 40, Path("/synthetic"), f"ghcr.io/owner/cloud-{service}", "service")
 
     def fixture(self, root):
         root = Path(root)

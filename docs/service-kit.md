@@ -308,8 +308,12 @@ without a network.
 
 `python_service_image` ([python_image.bzl](../tools/service-kit/python_image.bzl)) does the same for a Python program: from
 its library, its entry point and what is special about it, such as fonts or a program inside a package. The same base,
-user, order of layers and `build-info.json` come with it. `container_test` runs what the service gives it as
-`probe_sources`. An image made in another way is handed to `service_image`.
+user, order of layers and `build-info.json` come with it. `container_test` runs the same two commands
+(`books-convert`), or what the service gives it as `probe_sources`. An image made in another way is handed to `service_image`.
+
+`image` in `app.toml` is the package of the registry the image goes to: the service's own, or `ghcr.io/ziyixi/todofy-platform`,
+where its tags begin with its name. **A new service takes the platform's.** The registry makes every new package private,
+k3s pulls without a login, and only the owner can open a package, by hand in a browser; the platform's is open.
 
 A release never deletes by omission: an object that is no longer generated must be named with its reason in
 `platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).
