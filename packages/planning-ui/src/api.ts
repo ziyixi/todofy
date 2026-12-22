@@ -231,6 +231,8 @@ export function siblingPositions(tasks: readonly PlanningTask[], movedId: string
     return sortOrder === (task.sortOrder ?? 0) ? [] : [{ name: `tasks/${task.id}`, etag: task.etag, sortOrder }];
   });
 }
+/** How long the same record or move is taken for a retry of one whose answer was lost. */
+const RETRY_MS = 5 * 60_000;
 /** The Tasks UI service client the actions write through. */
 function tasksClient(send: HttpSend) {
   return createHttpClient(TasksUiService, send);
@@ -242,9 +244,10 @@ interface ActionContext {
   tasks: TasksClient;
   /**
    * One request ID per identical write until it is confirmed, so a retry after a lost answer
-   * replays it instead of writing again.
+   * replays it instead of writing again. `retryMs` ends that for a write whose key names no etag:
+   * the same record or move made much later is the owner's next one.
    */
-  once: <T>(key: string, write: (requestId: string) => Promise<T>) => Promise<T>;
+  once: <T>(key: string, write: (requestId: string) => Promise<T>, retryMs?: number) => Promise<T>;
   /**
    * A write a caller retries under its own request ID is resent as it was first built, so Tasks
    * replays it even when the tasks it was built from have changed since. `forget` drops it.
@@ -263,14 +266,16 @@ interface ActionContext {
 export function createPlanningActions(transports: {
   tasks: HttpSend;
 }): Omit<PlusActions, 'updateEstimate' | 'completeTask' | 'planToday'> {
-  const requests = new Map<string, string>();
+  const requests = new Map<string, { requestId: string; at: number }>();
   const built = new Map<string, unknown>();
   const context: ActionContext = {
     tasks: tasksClient(transports.tasks),
-    async once(key, write) {
-      const requestId = requests.get(key) ?? crypto.randomUUID();
-      requests.set(key, requestId);
-      const result = await write(requestId);
+    async once(key, write, retryMs = Infinity) {
+      const kept = requests.get(key);
+      const request =
+        kept && Date.now() - kept.at < retryMs ? kept : { requestId: crypto.randomUUID(), at: Date.now() };
+      requests.set(key, request);
+      const result = await write(request.requestId);
       requests.delete(key);
       return result;
     },
@@ -564,14 +569,17 @@ function focusActions({
     destinationDay: string,
     beforeTaskId = '',
   ): Promise<DayQueue[]> {
-    const result = await once(`move:${taskId}:${sourceDay}:${destinationDay}:${beforeTaskId}`, (requestId) =>
-      tasks.moveFocusStep({
-        requestId,
-        taskId,
-        sourceDay,
-        destinationDay,
-        beforeTaskId,
-      }),
+    const result = await once(
+      `move:${taskId}:${sourceDay}:${destinationDay}:${beforeTaskId}`,
+      (requestId) =>
+        tasks.moveFocusStep({
+          requestId,
+          taskId,
+          sourceDay,
+          destinationDay,
+          beforeTaskId,
+        }),
+      RETRY_MS,
     );
     return result.days.map(dayQueue);
   }
@@ -620,16 +628,19 @@ function focusActions({
       return readDays(tasks, day, day);
     },
     async addEntry(entry) {
-      const saved = await once(`add:${entry.taskId}:${entry.date}:${entry.seconds}:${entry.area}`, (requestId) =>
-        tasks.createFocusEntry({
-          requestId,
-          focusEntry: {
-            taskId: entry.taskId,
-            day: entry.date,
-            seconds: entry.seconds,
-            area: wireArea(entry.area),
-          },
-        }),
+      const saved = await once(
+        `add:${entry.taskId}:${entry.date}:${entry.seconds}:${entry.area}`,
+        (requestId) =>
+          tasks.createFocusEntry({
+            requestId,
+            focusEntry: {
+              taskId: entry.taskId,
+              day: entry.date,
+              seconds: entry.seconds,
+              area: wireArea(entry.area),
+            },
+          }),
+        RETRY_MS,
       );
       return { savedEntry: focusEntry(saved) };
     },
