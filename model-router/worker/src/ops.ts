@@ -14,11 +14,12 @@ import { answerGetOpRun, answerRunOp, withSecretFingerprints } from '@ziyixi/ops
 import { drillReport } from './backup.ts';
 import {
   BATCH_BREACH_MS,
-  BUDGET_CALLERS,
+  budgetCallers,
   callerBudget,
   premiseReport,
   providerStop,
   SPEND_PROVIDERS,
+  type Budget,
   type SpendProvider,
 } from './budget.ts';
 import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
@@ -120,15 +121,16 @@ async function monthEstimates(store: Store, now: number): Promise<[SpendProvider
   });
 }
 
-/** How many callers' recorded estimates for the month over every limited provider reached their budget.json cap. */
-async function callersAtLimit(store: Store, now: number): Promise<number> {
-  const totals = await Promise.all(BUDGET_CALLERS.map((app) => store.monthlyCallerTotal(app, now).catch(() => 0)));
-  return BUDGET_CALLERS.filter((app, i) => (totals[i] ?? 0) >= callerBudget(app, now).capMicrousd).length;
+/** How many callers' recorded estimates for the month over every limited provider reached their cap. */
+async function callersAtLimit(store: Store, budget: Budget, now: number): Promise<number> {
+  const callers = budgetCallers(budget);
+  const totals = await Promise.all(callers.map((app) => store.monthlyCallerTotal(app, now).catch(() => 0)));
+  return callers.filter((app, i) => (totals[i] ?? 0) >= callerBudget(budget, app, now).capMicrousd).length;
 }
 
 /**
  * The spend and credential signals (model-router/docs/design.md "Ops signals"): anthropic_spend_80 and api_spend_limit
- * against budget.json's provider stops, caller_spend_limit for callers at their budget.json cap, provider_auth_failed for an API
+ * against the budget's provider stops, caller_spend_limit for callers at their monthly cap, provider_auth_failed for an API
  * key refused AUTH_FAILURES times in a row, machine_credential_short for a short Newsletter token; and the estimates'
  * counters.
  */
@@ -138,23 +140,24 @@ async function spendAndKeySignals(
   now: number,
 ): Promise<{ signals: StatusSignal[]; counters: Record<string, number> }> {
   const estimates = await monthEstimates(store, now);
+  const budget = await store.budget();
   const signals: StatusSignal[] = [];
   const anthropic = estimates.find(([provider]) => provider === 'anthropic')?.[1];
-  const anthropicStop = providerStop('anthropic', now);
+  const anthropicStop = providerStop(budget, 'anthropic', now);
   if (anthropic !== undefined && anthropic >= SPEND_WARN_SHARE * anthropicStop && anthropic < anthropicStop)
     signals.push({
       code: 'anthropic_spend_80',
       severity: Severity.WARNING,
       metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
     });
-  const stopped = estimates.filter(([provider, cost]) => cost >= providerStop(provider, now));
+  const stopped = estimates.filter(([provider, cost]) => cost >= providerStop(budget, provider, now));
   if (stopped.length)
     signals.push({
       code: 'api_spend_limit',
       severity: Severity.WARNING,
       metrics: Object.fromEntries(stopped.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)])),
     });
-  const callers = await callersAtLimit(store, now);
+  const callers = await callersAtLimit(store, budget, now);
   if (callers) signals.push({ code: 'caller_spend_limit', severity: Severity.WARNING, metrics: { count: callers } });
   const refused = (await store.authFailures(now - DAY).catch(() => [])).filter((row) => row.failures >= AUTH_FAILURES);
   if (refused.length)
@@ -195,12 +198,13 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     const backup = await engine(this.env).backupStatus();
     const drill = drillReport(await engine(this.env).drillStatus(), now);
     // Router's own estimates for the UTC month (design.md "Anthropic estimate"), and the spend and key signals.
-    const spend = await spendAndKeySignals(this.env, new Store(this.env), now);
+    const store = new Store(this.env);
+    const spend = await spendAndKeySignals(this.env, store, now);
     // contracts/model-budget-v1's premises, checked on the Router's own settles (budget.ts premiseReport); a failed read
     // leaves the counters out and raises nothing.
-    const premises = await new Store(this.env)
+    const premises = await store
       .premiseBreaches(new Date(now).toISOString().slice(0, 7), now - BATCH_BREACH_MS)
-      .then((rows) => premiseReport(rows, now))
+      .then(async (rows) => premiseReport(await store.budget(), rows, now))
       .catch(() => null);
     const pause = await engine(this.env).callerPause();
     const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);

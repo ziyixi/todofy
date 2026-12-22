@@ -632,7 +632,7 @@ describe('retention and the brief read', () => {
     ).toMatchObject({ ok: true, item: { state: 'harmless', harmless_until: NOW + HARMLESS_DAYS * DAY } });
   });
 
-  it("judges a harmless verdict with the codes of the item's source's other open items", () => {
+  it("judges a harmless verdict with the other open items, another source's by its name", () => {
     // Synthetic: harmless only while an open synthetic_explaining item of the same source explains it.
     const { items } = inbox(
       homeStore(),
@@ -652,13 +652,16 @@ describe('retention and the brief read', () => {
       );
     };
     items.update(target, { state: 'in_progress' });
-    // The explaining item no longer open (harmless, shelved or closed), or another source's: refused.
+    // The explaining item no longer open (harmless, shelved or closed): refused.
     for (const state of ['harmless', 'shelved', 'closed'] as const) {
       items.update(explaining, { state });
       expect(verdict(), state).toEqual({ ok: false, code: 'rule_mismatch' });
     }
     items.update(explaining, { state: 'new' });
-    expect(items.openCodes({ number: target.number, app: 'watch' })).toEqual(new Set());
+    // For an item of another source the same open item goes by its source and code, never by its code alone.
+    expect(items.openCodes({ number: target.number, app: 'watch' })).toEqual(
+      new Set(['mail-hero/synthetic_explaining']),
+    );
     expect(items.openCodes(target)).toEqual(new Set(['synthetic_explaining']));
     // An item's own code is never among them.
     expect(items.openCodes(explaining)).toEqual(new Set(['synthetic_target']));

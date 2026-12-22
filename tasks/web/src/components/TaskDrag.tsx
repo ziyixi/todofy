@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useId, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   DragDropProvider,
   DragOverlay,
@@ -13,7 +13,7 @@ import { pointerIntersection } from '@dnd-kit/collision';
 import { spokenDrags } from '@ziyixi/planning-ui/drag-announcements';
 import { Circle, CornerDownRight } from 'lucide-react';
 import { describeError, type Task } from '../api';
-import type { TaskDrop, TaskDropPosition, TaskDropTarget } from '../task-drag';
+import type { CatalogDrag, CatalogDrop, TaskDrop, TaskDropPosition, TaskDropTarget } from '../task-drag';
 import './task-drag.css';
 
 /**
@@ -55,8 +55,9 @@ class StillSidebar extends Plugin<DragDropManager> {
 const plugins = [
   ...spokenDrags('en', (data, as) => {
     if (!data) return;
-    const { task, drop } = data as { task?: Task; drop?: TaskDrop };
-    if (as === 'source') return task?.title;
+    const { task, drop, catalog, place } = dragData(data);
+    if (as === 'source') return task?.title ?? catalog?.item.title;
+    if (place) return `${place.after ? 'after' : 'before'} ${place.target.title}`;
     if (drop?.kind === 'row') return `${drop.position === 'inside' ? 'Under' : drop.position} ${drop.task.title}`;
     if (drop?.kind === 'detach') return 'Independent task';
     if (drop?.kind === 'day') return drop.date;
@@ -86,13 +87,18 @@ const sensors = [
   }),
   KeyboardSensor,
 ];
+/** The id of the instructions for a project's link and a section's heading, which Space picks up. */
+export const CATALOG_DRAG_HINT = 'catalog-drag-hint';
+
 const DragContext = createContext<{
   moving?: Task;
+  /** A project or section being moved among its siblings. */
+  placing?: CatalogDrag;
   lastMove?: { parentId: string };
 }>({});
 
-/** What a Tasks drag carries: the dragged task, or the drop a target names. */
-type TaskDragData = { task?: Task; drop?: TaskDrop };
+/** What a drag carries: the dragged task, project or section, or the drop a target names. */
+type TaskDragData = { task?: Task; drop?: TaskDrop; catalog?: CatalogDrag; place?: CatalogDrop };
 
 /** The end of a drag, as the provider reports it. */
 type DragEnd = Parameters<NonNullable<ComponentProps<typeof DragDropProvider>['onDragEnd']>>[0];
@@ -102,8 +108,18 @@ function dragData(data: unknown): TaskDragData {
   return data ?? {};
 }
 
-/** What a task drag shows under the pointer: the row's priority circle, title and how many tasks it carries. */
-function DragPreview({ task, carried }: { task: Task | undefined; carried: (task: Task) => number }) {
+/**
+ * What a drag shows under the pointer: a task's priority circle, title and how many tasks it carries, or the title of a
+ * project or section.
+ */
+function DragPreview({ data, carried }: { data: TaskDragData; carried: (task: Task) => number }) {
+  const { task, catalog } = data;
+  if (catalog)
+    return (
+      <div className="task-drag-preview is-name" aria-hidden inert>
+        <span>{catalog.item.title}</span>
+      </div>
+    );
   if (!task) return null;
   return (
     <div className="task-drag-preview" aria-hidden inert>
@@ -118,51 +134,63 @@ function DragPreview({ task, carried }: { task: Task | undefined; carried: (task
 export function TaskDragProvider({
   children,
   onDrop,
+  onPlace,
   onError,
   carried = () => 1,
 }: {
   children: ReactNode;
   onDrop: (task: Task, target: TaskDrop) => Promise<boolean | void>;
+  /** A project or section dropped before or after a sibling. */
+  onPlace?: (drag: CatalogDrag, drop: CatalogDrop) => Promise<void>;
   onError: (message: string) => void;
   /** How many tasks a drag of this row carries: the whole selection when the row is one of several selected. */
   carried?: (task: Task) => number;
 }) {
-  const [moving, setMoving] = useState<Task>();
+  const [dragged, setDragged] = useState<TaskDragData>({});
   const [lastMove, setLastMove] = useState<{ parentId: string }>();
+  async function dropTask(task: Task, target: TaskDrop) {
+    const changed = await onDrop(task, target);
+    if (changed !== false && target.kind === 'row')
+      setLastMove({
+        parentId: target.position === 'inside' ? target.task.id : target.task.parentId,
+      });
+  }
   async function finishDrag(event: DragEnd) {
-    const task = dragData(event.operation.source?.data).task;
-    const target = dragData(event.operation.target?.data).drop;
-    if (event.canceled || !task || !target) {
-      setMoving(undefined);
+    const { task, catalog } = dragData(event.operation.source?.data);
+    const { drop, place } = dragData(event.operation.target?.data);
+    let write: (() => Promise<void>) | undefined;
+    if (task && drop) write = () => dropTask(task, drop);
+    else if (catalog && place && onPlace) write = () => onPlace(catalog, place);
+    if (event.canceled || !write) {
+      setDragged({});
       return;
     }
     // Keep the preview until the existing write and bounded view refresh have settled.
     const animation = event.suspend();
     try {
-      const changed = await onDrop(task, target);
-      if (changed !== false && target.kind === 'row')
-        setLastMove({
-          parentId: target.position === 'inside' ? target.task.id : target.task.parentId,
-        });
+      await write();
       animation.resume();
     } catch (reason) {
       onError(describeError(reason));
       animation.abort();
     } finally {
-      setMoving(undefined);
+      setDragged({});
     }
   }
   return (
     <DragDropProvider
       sensors={sensors}
       plugins={plugins}
-      onDragStart={({ operation }) => setMoving(dragData(operation.source?.data).task)}
+      onDragStart={({ operation }) => setDragged(dragData(operation.source?.data))}
       onDragEnd={(event) => void finishDrag(event)}
     >
-      <DragContext value={{ moving, lastMove }}>{children}</DragContext>
+      <DragContext value={{ moving: dragged.task, placing: dragged.catalog, lastMove }}>{children}</DragContext>
+      <span id={CATALOG_DRAG_HINT} hidden>
+        Press Space to pick it up, the arrow keys to move it, Space to drop it, and Escape to cancel.
+      </span>
       {/* Finish preview cleanup immediately, retaining dnd-kit's keyboard focus restoration. */}
       <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
-        {(source) => <DragPreview task={dragData(source.data).task} carried={carried} />}
+        {(source) => <DragPreview data={dragData(source.data)} carried={carried} />}
       </DragOverlay>
     </DragDropProvider>
   );
@@ -245,10 +273,15 @@ export function TaskRowDropZones({
 
 export function TaskCategoryLink({
   target,
+  handleRef,
   children,
   className,
   ...props
-}: Omit<ComponentProps<'a'>, 'target'> & { target?: TaskDropTarget }) {
+}: Omit<ComponentProps<'a'>, 'target' | 'ref'> & {
+  target?: TaskDropTarget;
+  /** Set on a project's link, which also picks the project up. */
+  handleRef?: (element: Element | null) => void;
+}) {
   const id = useId();
   const { moving } = useTaskDragState();
   const { ref, isDropTarget } = useDroppable({
@@ -259,8 +292,15 @@ export function TaskCategoryLink({
     collisionDetector: pointerIntersection,
     disabled: !target || !moving || moving.kind === 'step',
   });
+  const setElement = useCallback(
+    (element: HTMLAnchorElement | null) => {
+      ref(element);
+      handleRef?.(element);
+    },
+    [ref, handleRef],
+  );
   return (
-    <a {...props} ref={ref} className={className} data-task-drop={isDropTarget || undefined}>
+    <a {...props} ref={setElement} className={className} data-task-drop={isDropTarget || undefined}>
       {children}
     </a>
   );

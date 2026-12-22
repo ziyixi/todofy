@@ -103,6 +103,7 @@ export type {
   HomeFacts,
   HomeItemView,
   ItemRef,
+  ItemSignal,
   LeaseRef,
   Outcome,
   OwnerDecision,

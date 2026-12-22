@@ -160,7 +160,7 @@ function ScheduleSearch({
         <input
           ref={input}
           aria-label={isDeadline ? 'Deadline text' : 'Schedule'}
-          placeholder="YYYY-MM-DD or tomorrow"
+          placeholder="tomorrow, fri, jan 5"
           aria-describedby={inputHelpId}
           value={text}
           disabled={busy}
@@ -180,7 +180,7 @@ function ScheduleSearch({
         )}
       </div>
       <p className="schedule-input-help" id={inputHelpId}>
-        YYYY-MM-DD, e.g. 2030-04-15, or tomorrow.
+        {isDeadline ? 'Also in 3 days or 2030-04-15.' : 'Also in 3 days, every day or 2030-04-15.'}
       </p>
       {preview && (
         <p className="schedule-preview" role="status">

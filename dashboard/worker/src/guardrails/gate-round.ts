@@ -14,6 +14,7 @@ import {
   type UpdateInput,
   type FixReportInput,
   type FixAssignment,
+  type ItemSignal,
   type FixHandout,
   type ExplainAssignment,
   type AgentRunView,
@@ -135,6 +136,11 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
 
 export function itemRef(item: Item): ItemRef {
   return { id: item.id, etag: item.etag, state: item.state };
+}
+
+/** The item's signal as Home last looked, which a fix run judges by beside the plan's words. */
+function signalOf({ app, code, opened_at, active, last_seen, evidence }: Item): ItemSignal {
+  return { app, code, opened_at, active, last_seen, evidence };
 }
 
 /** Whether `rule`'s disposition runs or proposes `op`. */
@@ -600,6 +606,7 @@ export abstract class GuardRound extends GuardBase {
         this.audit({ ref: { via, lease_id: secret.lock_id }, item: number, op: 'fix_lock', now }, { until }, 'ok');
         fixes.push({
           item: itemRef(item),
+          signal: signalOf(item),
           approved: {
             plan_id: approved.plan_id,
             version: approved.version,
@@ -706,6 +713,7 @@ export abstract class GuardRound extends GuardBase {
       );
       out.push({
         item: itemRef(item),
+        signal: signalOf(item),
         app: item.app,
         code: item.code,
         opened_at: item.opened_at,

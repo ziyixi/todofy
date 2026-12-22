@@ -124,7 +124,7 @@ struct TaskListPage: View {
     }
 
     private var context: RowContext {
-        RowContext(visibleIds: visibleIds, listedIds: Set(model.tasks.map(\.id)),
+        RowContext(place: model.route, visibleIds: visibleIds, listedIds: Set(model.tasks.map(\.id)),
                    showCompleted: model.includeCompleted || model.route.page == .completed, orderBy: model.orderBy)
     }
 
@@ -260,15 +260,14 @@ struct TaskListPage: View {
         default: "none"
         }
         ForEach(TaskGrouping.groups(model.tasks, by: groupBy, today: model.today, sections: sections), id: \.key) { group in
-            if groupBy != "none", !group.key.isEmpty {
+            if let section = sections.first(where: { $0.id == group.key }) {
+                SectionGroupHeading(section: section, count: group.tasks.count, movable: sections.count > 1)
+            } else if groupBy != "none", !group.key.isEmpty {
                 // ui: lists/group.heading
                 let overdue = TaskGrouping.isOverdue(group.key, by: groupBy, today: model.today)
                 SectionHeading(title: heading(group.key, by: groupBy), count: group.tasks.count,
                                color: overdue ? Palette.tasksOverdue : Palette.fg) {
                     if overdue { RescheduleOverdue(tasks: group.tasks) }
-                    if groupBy == "section", let section = sections.first(where: { $0.id == group.key }) {
-                        SectionTools(section: section)
-                    }
                 }
                 .padding(.bottom, 2)
             }
@@ -292,12 +291,19 @@ struct TaskListPage: View {
     private var empty: some View {
         let search = model.route.page == .search
         let query = !model.search.trimmingCharacters(in: .whitespaces).isEmpty
+        let matches = model.completedMatches
         return VStack(spacing: 6) {
             Image(systemName: "checkmark.circle").font(.system(size: 26)).foregroundStyle(Palette.muted)
-            Text(search ? (query ? "No matching tasks" : "Find a task")
+            Text(search ? (matches > 0 ? "No open task matches" : (query ? "No matching tasks" : "Find a task"))
                 : (model.route.page == .today ? "Nothing scheduled for today" : "No tasks here")).font(.headline)
-            Text(search ? (query ? "Try a different title or description." : "Search by title or description.")
-                : "Add a task when you have something to capture.").foregroundStyle(Palette.muted)
+            if matches > 0 {
+                // ui: lists/empty.completed
+                Button(ListRows.completedMatches(matches)) { model.showCompletedMatches() }.buttonStyle(.kitLink)
+            } else {
+                Text(search ? (query ? "Try other words from the task, its project or its labels."
+                        : "Search the title, description, project and labels.")
+                    : "Add a task when you have something to capture.").foregroundStyle(Palette.muted)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
@@ -333,6 +339,27 @@ private struct RescheduleOverdue: View {
                 Task { await model.rescheduleOverdue(ids, date: choice.date) }
             }
         }
+    }
+}
+
+// ui: lists/group.reorder
+/// A section's heading: it drags among the project's other sections, and a section dropped on it takes its place.
+private struct SectionGroupHeading: View {
+    @Environment(AppModel.self) private var model
+    let section: TaskSection
+    let count: Int
+    let movable: Bool
+
+    var body: some View {
+        SectionHeading(title: section.title, count: count) { SectionTools(section: section) }
+            .contentShape(Rectangle())
+            .kitDraggableRow(CatalogDrag.payload("section", section.id), enabled: movable) {
+                Text(section.title).font(Theme.sectionFont).foregroundStyle(Palette.fg).padding(.horizontal, 10)
+            }
+            .kitPlaceDrop(after: { model.landsAfter(.section, $0, at: section.id) }) { dragged in
+                Task { await model.placeCatalog(.section, dragged, at: section.id) }
+            }
+            .padding(.bottom, 2)
     }
 }
 

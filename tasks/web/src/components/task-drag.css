@@ -29,6 +29,18 @@
   bottom: 0;
   height: 25%;
 }
+/* A project's branch in the sidebar, or a section: its halves put another before or after it. */
+.sidebar-branch,
+.section-group {
+  position: relative;
+}
+.task-drop-zone.is-half {
+  height: 50%;
+}
+.sidebar-context-row.is-dragging,
+.section-group.is-dragging {
+  opacity: 0.3;
+}
 /* Drop highlights must not change layout: TaskDrag re-detects targets whenever one moves. */
 .task-drop-zone.drop-before.is-over::before,
 .task-drop-zone.drop-after.is-over::after {
@@ -79,6 +91,13 @@
   box-shadow: 0 8px 24px var(--pc-shade-22);
   font-size: 14px;
   cursor: grabbing;
+}
+/* A project or section is only as wide as its name: across the narrow sidebar it would hide the drop line. */
+.task-drag-preview.is-name {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
 }
 .task-drag-preview svg {
   flex-shrink: 0;

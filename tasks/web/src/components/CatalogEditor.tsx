@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Catalog, type CatalogItem, type CatalogKind } from '../api';
+import { FILTER_EXAMPLES, filterMatchesLabel } from '../task-rows';
+import { useLatestRead } from '../useLatestRead';
 import { ConfirmCard } from './ConfirmCard';
 import { Dialog } from './Dialog';
 import { ColorPicker } from './ColorPicker';
@@ -178,6 +180,29 @@ function SectionProject({
   );
 }
 
+// feature: catalog.filter-preview
+// ui: catalog/editor.matches
+/** How many open tasks the query has now, or what is wrong with it, a moment after the typing stops. */
+function FilterMatches({ query }: { query: string }) {
+  const [settled, setSettled] = useState(query);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(query), 400);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const [matches, setMatches] = useState('');
+  const { loading, error } = useLatestRead({
+    deps: [settled],
+    enabled: Boolean(settled),
+    read: () => api.listTasks({ view: 'filter', query: settled, pageSize: 100 }),
+    settle: ({ tasks, nextPageToken }) => setMatches(filterMatchesLabel(tasks.length, Boolean(nextPageToken))),
+  });
+  return (
+    <p className="field-hint" role="status">
+      {query && query === settled && !loading ? error || matches : '…'}
+    </p>
+  );
+}
+
 /** A saved filter's query and how to write one. */
 function FilterQuery({ fields, setField }: { fields: CatalogFields; setField: SetField }) {
   return (
@@ -194,7 +219,10 @@ function FilterQuery({ fields, setField }: { fields: CatalogFields; setField: Se
       </label>
       <p className="field-hint">
         Use labels (@), projects (#), priority, dates and &amp;, |, !. Commas separate groups.
+        <br />
+        {FILTER_EXAMPLES}
       </p>
+      {fields.query.trim() && <FilterMatches query={fields.query.trim()} />}
     </>
   );
 }

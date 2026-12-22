@@ -54,7 +54,7 @@ import {
   type RestoreState,
   type StartedRestore,
 } from './restore.ts';
-import { beginScan, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
+import { beginScan, repeatDue, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
 import { dueJob, nextAlarm, type Dues } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
 import { FLUSH_DELAY_MS, Usage, type Amounts, type Operation } from './usage.ts';
@@ -642,11 +642,15 @@ export class StorageState extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
   }
 
-  /** The running scan's next run; a running scan without one (started by an earlier release) continues at once. */
+  /**
+   * The running scan's next run (one started by an earlier release has none and continues at once), or, with none
+   * running, when the next scan starts by itself (scan.ts repeatDue).
+   */
   private scanDue(): number {
     const due = this.ctx.storage.kv.get<number>(SCAN_DUE_KEY);
     if (typeof due === 'number') return due;
-    return storedScan(this.store)?.state === 'running' ? 0 : Infinity;
+    if (storedScan(this.store)?.state === 'running') return 0;
+    return repeatDue(this.store, this.quota.facts().reconciled);
   }
 
   /** Arms the Alarm for the job due first, never before `notBefore`; without one, disarms it. */
@@ -678,7 +682,7 @@ export class StorageState extends DurableObject<Env> {
     } else {
       const job = dueJob(this.dues(), now);
       if (job === 'backup') await runBackup(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
-      else if (job === 'scan') await this.runScanJob();
+      else if (job === 'scan') await this.runScanJob(now);
       else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now, (ns) => this.requiredRoot(ns));
       else if (job === 'retention') await this.runRetention(now);
       else if (job === 'drill') await this.runDrill(now);
@@ -706,8 +710,14 @@ export class StorageState extends DurableObject<Env> {
     await this.arm(now + CONTINUE_MS);
   }
 
-  /** One bounded run of the object scan; a successful scan sets the namespace totals (quota.ts). */
-  private async runScanJob(): Promise<void> {
+  /**
+   * One bounded run of the object scan, started here when it is only due to repeat; a successful scan sets the
+   * namespace totals (quota.ts). A stored next run without its scan is one a reconnect stopped: it only ends.
+   */
+  private async runScanJob(now: number): Promise<void> {
+    const repeats =
+      this.ctx.storage.kv.get<number>(SCAN_DUE_KEY) === undefined && storedScan(this.store)?.state !== 'running';
+    if (repeats) this.startScanJob(now);
     const next = await runScan(this.store, this.dropbox);
     if (next === null) this.ctx.storage.kv.delete(SCAN_DUE_KEY);
     else this.ctx.storage.kv.put(SCAN_DUE_KEY, next);
