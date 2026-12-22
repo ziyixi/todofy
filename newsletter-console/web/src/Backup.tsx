@@ -136,7 +136,7 @@ function Exception({ item }: { item: ReplicaException }) {
 export function BackupPage() {
   const status = useQuery({ queryKey: ['backupStatus'], queryFn: read.backupStatus });
   if (status.isPending) return <p className="muted">正在读取备份状态…</p>;
-  if (status.isError) return <p className="notice">备份状态暂时读不到，稍后刷新。</p>;
+  if (status.data === undefined) return <p className="notice">备份状态暂时读不到，稍后刷新。</p>;
   const data = status.data;
   const exceptions = data.exceptions ?? [];
   const imports = Object.entries(data.import_error_counts ?? {}).filter(([, n]) => n > 0);

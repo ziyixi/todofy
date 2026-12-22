@@ -29,14 +29,15 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 每个回答是一个短的只读快照：独立连接、`mode=ro`、`query_only`、不信任 schema、只允许读取的 authorizer，一个读事务后关闭；
 在工作线程里运行，同时最多两个。它不取 `service.lock`/`store.lock`，不登记部署活动，也不写任何表（连监控快照记录的
 `monitoring_unknowns` 也不写），所以 drain、frozen 期间照常回答；Pod 重建期间不可用。查询都有上限且按键读取：一个月的运行或
-期刊（最多 64）、一次运行的调用（最多 200），冻结输入只取需要的 JSON 标量。
+期刊（最多 64）、最近 14 天每天一次的运行、一次运行的调用（最多 200），冻结输入只取需要的 JSON 标量。
 
 回答由线编解码器写成紧凑 JSON（`console_api.encode`），与 TypeScript 的 `toWire` 字节相同，控制台 Worker 不解析直接转发。
 错误是 `google.rpc.Status`，只带 `common.errors.v1` 原因和固定文字；日志只记异常类和散列引用，从不记录断言、请求或记录内容。
 
 ## 一致性
 
-运行详情另有检索漏斗与必知追踪（`Run.funnel`、`headlines`、`consensus_leads`、`reference`、`must_know_candidates`，只在 GetRun 回答）：
+运行详情另有检索漏斗与必知追踪（`Run.funnel`、`headlines`、`consensus_leads`、`reference`、`must_know_candidates`，只在 GetRun 回答；
+`funnel` 另由首屏图表用的 `SummarizeRecentDays` 回答，范围是 `Overview.days` 的那些运行，另带节点和不含说明的选题）：
 每个搜集方向的线索、尝试打开、交接（分新闻/研究/未定和全文/摘要/仅线索）、入池（其中接续近 30 天已刊线索的
 条数）、丢弃及原因、入选、刊出、用时和该方向搜集调用的用量；头条源的分组计数；被代码记为“头条共识”的候选走到了
 哪一步（选题引用了同组某篇报道地址上的候选也算）和候选池为它的组带上的冻结摘要家数；搜集交接时 change_basis 以“必知：”

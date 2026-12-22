@@ -91,7 +91,7 @@ function NodeRow({ node, frame }: { node: RunNode; frame: Frame }) {
   const over = budget > 0 && used !== undefined && used > budget;
   const limit = budget > 0 ? `${mapped ? '每项预算' : '预算'} ${wholeSeconds(budget)}` : '';
   const items: readonly RunNodeItem[] = node.items ?? [];
-  const done = (node.item_count ?? 0) - (node.failed_item_count ?? 0);
+  const done = items.filter((item) => item.state === 'succeeded').length;
   return (
     <>
       <li className={`gantt-row ${word.tone}`}>

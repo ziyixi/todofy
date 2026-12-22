@@ -68,6 +68,7 @@ const api = new HttpTranscoder<typeof NewsletterUiService.method, OwnerContext>(
     getOverview: read,
     listRuns: read,
     getRun: read,
+    summarizeRecentDays: read,
     listModelCalls: read,
     summarizeModelUsage: read,
     listEditions: read,

@@ -19,6 +19,7 @@ const ROUTES = [
   '/api/v1/overview',
   '/api/v1/runs?month=2026-10',
   '/api/v1/runs/run-1',
+  '/api/v1/runs:summarizeRecentDays',
   '/api/v1/runs/run-1/modelCalls',
   '/api/v1/runs:summarizeModelUsage?day_count=30',
   '/api/v1/editions',
