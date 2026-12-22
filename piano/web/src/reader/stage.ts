@@ -5,7 +5,7 @@
 import { el } from '@ziyixi/ui-dom';
 import { arrange, barAt, barIn, magnify, paneOf, type Layout, type Placed } from '../layout.ts';
 import type { Hands } from '../piece.ts';
-import type { Score, ScoreSystem } from '../score.ts';
+import { movementOf, type Score, type ScoreSystem } from '../score.ts';
 import type { Strips } from './strips.ts';
 
 /** The part of a system that a row shows, in shares of the page's width. */
@@ -102,8 +102,11 @@ export class Stage {
     return this.asked;
   }
 
-  /** Lays the piece out again: for another size of the screen, other rows a system, or only a passage of it. */
-  lay(parts: number, range: readonly [number, number] | null, bar: number): void {
+  /**
+   * Lays the piece out again: for another size of the screen, other rows a system, or only a passage of it. `anew` begins
+   * the piece or movement again whose last half the bar stands on, unless another one begins there too.
+   */
+  lay(parts: number, range: readonly [number, number] | null, bar: number, anew = false): void {
     this.parts = parts;
     this.range = range;
     this.asked = bar;
@@ -118,7 +121,9 @@ export class Stage {
     this.halves.clear();
     this.at = -1;
     this.shown = [];
-    this.show(range === null ? paneOf(this.layout, bar) : 0);
+    const [first, last] = movementOf(this.score, bar);
+    if (anew && this.layout.panes[paneOf(this.layout, bar)]?.at(-1)?.last === last) this.asked = first;
+    this.show(range === null ? paneOf(this.layout, this.asked) : 0);
   }
 
   /** The screen has another size. */

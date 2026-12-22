@@ -103,6 +103,12 @@ export class ShelfPage {
     this.field.addEventListener('compositionend', look);
   }
 
+  /** A piece opens over the shelf: whoever comes back sees all of them, not only what was looked for. */
+  leave(): void {
+    this.field.value = '';
+    this.sought = '';
+  }
+
   draw(now = Date.now()): void {
     // The panel hangs on a button of a card: the cards stay as they are until it is closed.
     if (panelIn(this.root)) return;

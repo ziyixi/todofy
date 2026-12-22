@@ -405,6 +405,47 @@ html:has(.reader) .pc-toast-region {
   outline-offset: 1px;
 }
 
+/* A page as it is in the file, over the score and its buttons. */
+.whole {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  outline: none;
+  background: var(--pc-surface);
+}
+
+.whole-page {
+  position: absolute;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  display: grid;
+  place-content: safe center;
+  overflow-y: auto;
+  padding-bottom: 96px;
+}
+
+.whole-page canvas {
+  display: block;
+  width: 100%;
+}
+
+.whole-foot {
+  position: absolute;
+  right: 0;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 6px 12px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--pc-surface) 92%, transparent);
+  box-shadow: var(--pc-shadow-pop);
+  backdrop-filter: blur(14px);
+  white-space: nowrap;
+}
+
 @media (width <= 760px) {
   .foot {
     gap: 0;

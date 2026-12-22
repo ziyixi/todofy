@@ -1,12 +1,13 @@
 /** What a page's staves make together: systems, their bars and repeat signs, and which ink belongs to which system. */
-import { barsOf, cutsOf, headOf, joins, type Cut } from './bars.ts';
+import { barsOf, cutsOf, joins, openingOf, type Cut } from './bars.ts';
 import { bracketsOf } from './endings.ts';
+import { headsOf, type Clef, type Head, type Lines } from './heads.ts';
 import type { Ink } from './ink.ts';
 import { around, meet, wide, type Box } from './marks.ts';
 import { share, type Core } from './share.ts';
 import { bottomOf, topOf, type Staff } from './staves.ts';
 
-export type { Box, Cut };
+export type { Box, Clef, Cut };
 
 export interface System {
   readonly staves: readonly Staff[];
@@ -14,8 +15,7 @@ export interface System {
   readonly right: number;
   /** The left end, every barline and the right end. */
   readonly cuts: readonly Cut[];
-  /** Where the clefs and the key signature end. */
-  readonly head: number;
+  readonly head: Head;
   /** The brackets over its bars that may be a first or second ending: each begins at a barline, or behind the head. */
   readonly brackets: readonly Box[];
   /** All ink that belongs to it, slurs, fingerings and pedal marks included. */
@@ -23,6 +23,11 @@ export interface System {
   /** Pieces of its neighbours that lie inside its box. */
   readonly strange: readonly Box[];
 }
+
+/** From a box of the page as it is read to the one around the same place on the picture. */
+export type Back = (box: Box) => Box;
+
+const flat: Back = (box) => box;
 
 /** Whether a brace, or a part of one, runs down between two staves where their lines begin. */
 function braced({ on, w }: Ink, upper: Staff, lower: Staff): boolean {
@@ -81,7 +86,7 @@ function groups(ink: Ink, staves: readonly Staff[]): Staff[][] {
 interface Part extends Core {
   readonly staves: readonly Staff[];
   readonly cuts: readonly Cut[];
-  readonly head: number;
+  readonly head: Head;
 }
 
 const sideOf = (line: Staff): Box => ({
@@ -91,50 +96,110 @@ const sideOf = (line: Staff): Box => ({
   bottom: bottomOf(line),
 });
 
-function boxOf({ staves, own, gap, staff }: Part, { w, h }: Ink): Box {
-  const left = Math.min(...staves.map((line) => line.left));
-  const right = Math.max(...staves.map((line) => line.right));
-  const all = own.reduce<Box>(around, staff);
+/** The staves of other systems next over this one and next under it. */
+function nextTo({ staff }: Core, cores: readonly Core[]): { readonly over?: Box; readonly under?: Box } {
+  const facing = cores
+    .map((core) => core.staff)
+    .filter((other) => other.left < staff.right && other.right > staff.left);
+  const over = facing.filter(({ bottom }) => bottom < staff.top).sort((a, b) => b.bottom - a.bottom)[0];
+  const under = facing.filter(({ top }) => top > staff.bottom).sort((a, b) => a.top - b.top)[0];
+  return { ...(over === undefined ? {} : { over }), ...(under === undefined ? {} : { under }) };
+}
+
+/**
+ * The box around a system's ink, on the picture. It ends before the staves of its neighbours: a frame, or the dark edge
+ * of a scan, can hang on a system and reach over them. `back` leads from boxes of the page as it is read to the picture.
+ */
+function boxOf({ own, gap, staff }: Part, { over, under }: ReturnType<typeof nextTo>, back: Back, { w, h }: Ink): Box {
+  const clear = {
+    left: staff.left - 2.2 * gap,
+    right: staff.right + 1.5 * gap,
+    top: (over?.bottom ?? -Infinity) + 0.6 * gap,
+    bottom: (under?.top ?? Infinity) - 0.6 * gap,
+  };
+  const across = (x: number): number => Math.min(Math.max(x, clear.left), clear.right);
+  const down = (y: number): number => Math.min(Math.max(y, clear.top), clear.bottom);
+  const all = own
+    .map(({ left, right, top, bottom }) =>
+      back({ left: across(left), right: across(right), top: down(top), bottom: down(bottom) }),
+    )
+    .reduce(around, back(staff));
   return {
-    left: Math.max(0, Math.max(all.left, left - 2.2 * gap) - gap * 0.3),
-    right: Math.min(w, Math.min(all.right, right + 1.5 * gap) + gap * 0.3),
+    left: Math.max(0, all.left - gap * 0.3),
+    right: Math.min(w, all.right + gap * 0.3),
     top: Math.max(0, all.top - gap * 0.35),
     bottom: Math.min(h, all.bottom + gap * 0.35),
   };
 }
 
-/** A system's staves with what is read from them alone. `ceiling` is where the system above it ends. */
-function coreOf(ink: Ink, staves: readonly Staff[], ceiling: number): Part {
+/** The staves next to a system in short pieces. */
+const pieces = (near: ReturnType<typeof nextTo>, gap: number): Box[] =>
+  Object.values(near).flatMap(({ left, right, top, bottom }) =>
+    Array.from({ length: Math.ceil((right - left) / (2 * gap)) }, (_, k) => ({
+      left: left + 2 * gap * k,
+      right: left + 2 * gap * (k + 1),
+      top: top - 0.3 * gap,
+      bottom: bottom + 0.3 * gap,
+    })),
+  );
+
+/** The staves of a system from end to end. */
+function linesOf(staves: readonly Staff[]): Lines & { readonly staff: Box } {
   const [first, ...others] = staves.map(sideOf);
   const staff = others.reduce(around, first ?? { left: 0, top: 0, right: 0, bottom: 0 });
+  return { staves, staff, left: staff.left, right: staff.right };
+}
+
+/** A head without the repeat sign that begins at `opening` behind it: a line with two dots is easily taken for a flat. */
+function before(head: Head, opening: number, gap: number): Head {
+  const { signs, last, end, key } = head;
+  const taken = key !== 0 && opening < last - 0.5 * gap;
+  const clear = Math.max(taken ? signs : last, opening - 0.4 * gap);
+  return { ...head, end: Math.min(end, clear), key: taken ? key - Math.sign(key) : key };
+}
+
+/** A system's staves with what is read from them alone. `ceiling` is where the system above it ends. */
+function coreOf(ink: Ink, { staves, staff }: ReturnType<typeof linesOf>, read: Head, ceiling: number): Part {
   const [upper] = staves;
   const gap = upper?.gap ?? 1;
-  const found = headOf(ink, staves, staff.left, staff.right);
-  const cuts = cutsOf(ink, staves, staff, found);
-  const head = found ?? staff.left;
+  const opening = openingOf(ink, staves, staff, read);
+  const head = opening === undefined ? read : before(read, opening, gap);
+  const cuts = cutsOf(ink, staves, staff, head.end, opening !== undefined);
   const begins = ({ left }: Box): boolean =>
-    cuts.some(({ x }, index) => Math.abs(left - x) < 1.3 * gap || (index === 0 && left > x && left < head + 2 * gap));
+    cuts.some(
+      ({ x }, index) => Math.abs(left - x) < 1.3 * gap || (index === 0 && left > x && left < head.end + 2 * gap),
+    );
   const brackets = upper === undefined ? [] : bracketsOf(ink, upper, ceiling).filter(begins);
   return { staves, gap, staff, own: [], cuts, head, brackets };
 }
 
-export function systemsOf(ink: Ink, staves: readonly Staff[]): System[] {
+export function systemsOf(ink: Ink, staves: readonly Staff[], back = flat): System[] {
+  const lines = groups(ink, staves).map(linesOf);
+  const heads = headsOf(ink, lines);
   const cores: Part[] = [];
-  for (const members of groups(ink, staves)) {
+  lines.forEach((system, index) => {
     const above = cores.at(-1);
-    cores.push(coreOf(ink, members, above === undefined ? 0 : above.staff.bottom + above.gap));
-  }
+    const head = heads[index] ?? { signs: 0, last: 0, end: system.left, key: 0, clefs: [] };
+    cores.push(coreOf(ink, system, head, above === undefined ? 0 : above.staff.bottom + above.gap));
+  });
   const all = cores.flatMap((core) => core.staves.map(sideOf));
-  const footer = share(ink, cores, all, cores.at(-1)?.staves.length === 1);
+  const loose = share(ink, cores, all, cores.at(-1)?.staves.length === 1);
+  const inks = cores.map(({ own }) => own.map(back));
   return cores.map((core, index) => {
-    const { left, right } = core.staff;
-    const box = boxOf(core, ink);
-    const strange = cores
-      .filter((_, other) => Math.abs(other - index) === 1)
-      .flatMap(({ own }) => own)
-      .concat([...footer])
-      .filter((mark) => meet(mark, box) && wide(mark) < core.gap * 60)
-      .filter((mark) => !core.own.some((own) => wide(own) < core.gap * 60 && meet(own, mark)));
+    const { left, right } = lines[index] ?? core.staff;
+    const near = nextTo(core, cores);
+    const box = boxOf(core, near, back, ink);
+    const others = [...(inks[index - 1] ?? []), ...(inks[index + 1] ?? []), ...loose.print.map(back)];
+    if (back !== flat) {
+      // Where the page bends, what lies over or under a system can come into the corners of its box.
+      const lies = boxOf(core, near, flat, ink);
+      others.push(...[...loose.rest.filter((mark) => !meet(mark, lies)), ...pieces(near, core.gap)].map(back));
+    }
+    const small = (mark: Box): boolean => wide(mark) < core.gap * 60;
+    const own = (inks[index] ?? []).filter(small);
+    const strange = others
+      .filter((mark) => meet(mark, box) && small(mark))
+      .filter((mark) => !own.some((other) => meet(other, mark)));
     const { cuts, head, brackets } = core;
     return { staves: core.staves, left, right, cuts, head, brackets, box, strange };
   });

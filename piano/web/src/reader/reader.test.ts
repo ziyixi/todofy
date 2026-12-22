@@ -10,6 +10,7 @@ import { Reader } from './reader.ts';
 vi.mock('./strips.ts', () => ({
   Strips: class {
     row = (): Promise<HTMLCanvasElement> => Promise.resolve(document.createElement('canvas'));
+    page = (): Promise<HTMLCanvasElement> => Promise.resolve(document.createElement('canvas'));
     forget = (): void => undefined;
     close = (): void => undefined;
   },
@@ -38,8 +39,9 @@ const passage: Passage = {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1160);
-  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(800);
+  screen = [1160, 800];
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => screen[0]);
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => screen[1]);
   // The lower half of the screen begins at 400.
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return new DOMRect(0, this.closest('.half:last-child') === null ? 0 : 400, 1160, 0);
@@ -50,6 +52,9 @@ beforeEach(() => {
     class {
       observe = nothing;
       disconnect = nothing;
+      constructor(callback: () => void) {
+        resized = callback;
+      }
     },
   );
   vi.stubGlobal('AudioContext', Silence);
@@ -57,6 +62,14 @@ beforeEach(() => {
   away = 'visible';
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => away);
 });
+
+let screen: readonly [width: number, height: number] = [1160, 800];
+let resized = nothing;
+/** The iPad is turned. */
+function stand(): void {
+  screen = [800, 1160];
+  resized();
+}
 
 /** Whether the app is looked at. */
 let away: DocumentVisibilityState = 'visible';
@@ -103,6 +116,15 @@ function touch(x: number, y = 100, pointerType = 'touch'): void {
   }
 }
 
+/** A finger that stays on a bar, and the panel it opens. */
+function hold(x: number, y = 100): void {
+  const init = { bubbles: true, isPrimary: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'touch' };
+  document.querySelector('.stage')?.dispatchEvent(new PointerEvent('pointerdown', init));
+  vi.advanceTimersByTime(1000);
+  document.querySelector('.stage')?.dispatchEvent(new PointerEvent('pointerup', init));
+}
+const panel = (): string | null | undefined => document.querySelector('.pc-pop')?.getAttribute('aria-label');
+
 /** A finger in the middle, once the hand that wrote is away. */
 function callButtons(): void {
   vi.advanceTimersByTime(1000);
@@ -113,6 +135,7 @@ const pedal = (key = 'PageDown'): boolean =>
 const tools = (): string[] => [...document.querySelectorAll('.foot .tool')].map(({ textContent }) => textContent);
 const foot = (): string | undefined => document.querySelector<HTMLElement>('.reader')?.dataset['foot'];
 const buttons = (): string | undefined => document.querySelector<HTMLElement>('.foot')?.dataset['kind'];
+const at = (): string | undefined => document.querySelector<HTMLElement>('.foot')?.dataset['at'];
 const line = (): string | undefined => document.querySelector<HTMLElement>('.line span')?.style.width;
 const minutes = ({ mine }: Piece): number => Object.values(mine.days).reduce((sum, seconds) => sum + seconds, 0) / 60;
 
@@ -287,6 +310,38 @@ describe('a walk', () => {
     expect(lit()).toEqual(first);
   });
 
+  it('begins again with its own piece, also where another one ends on the same half', () => {
+    screen = [500, 1160];
+    // Two pieces of two lines each.
+    start({ pages: [{ ...pageOf([0.1, 0.3, 0.5, 0.7]), numbers: [[], [4], [], [4]] }], bpm: 208, beats: 2 });
+    press('停');
+    press('不走了');
+    const row = (): number => [...document.querySelectorAll('.row')].findIndex((one) => one.querySelector('.lit'));
+    press('地图');
+    document.querySelectorAll<HTMLElement>('.map-bar')[6]?.click();
+    press('跟着走');
+    press('从这里开始');
+    expect(row()).toBe(2);
+    vi.advanceTimersByTime(10_000);
+    expect([lit(), tools().includes('跟着走')]).toEqual([[], true]);
+    press('跟着走');
+    press('从这里开始');
+    expect(row()).toBe(2);
+  });
+
+  it('has its buttons on the half that is not played, also when the iPad is turned', () => {
+    open();
+    pedal();
+    callButtons();
+    press('跟着走');
+    press('从这里开始');
+    pedal();
+    expect([tools()[0], at()]).toEqual(['接着走', 'top']);
+    // Laid anew, the half that is played stands at the top.
+    stand();
+    expect([tools()[0], at()]).toEqual(['接着走', 'bottom']);
+  });
+
   it('tints the upbeat while it counts, and gives it no beats of its own', () => {
     start({ pages: [{ ...pageOf([0.2, 0.6]), numbers: [[], [3]] }] });
     const upbeat = lit();
@@ -343,6 +398,29 @@ describe('the pencil', () => {
     expect(document.querySelectorAll('.pen-line')).toHaveLength(1);
   });
 
+  it('keeps a line on its own page where two lie side by side, also one that begins in the margin beyond the fold', () => {
+    const { systems, ...page } = pageOf([0.2, 0.6]);
+    const half = (from: number): typeof systems =>
+      systems.map((system) => ({
+        ...system,
+        left: from + system.left / 2,
+        right: from + system.right / 2,
+        head: from + system.head / 2,
+        cuts: system.cuts.map((cut) => ({ ...cut, x: from + cut.x / 2 })),
+        box: { ...system.box, left: from + system.box.left / 2, right: from + system.box.right / 2 },
+      }));
+    const { kept } = open({ pages: [{ ...page, gutter: 0.5, systems: [...half(0), ...half(0.5)] }] });
+    const drawn = (): number => document.querySelectorAll('.half:first-child .pen-line').length;
+    touch(1159, 100, 'pen');
+    expect(drawn()).toBe(1);
+    expect(kept().strokes[0]?.points[0]).toBe(4920);
+    pedal();
+    pedal();
+    touch(1, 100, 'pen');
+    expect(drawn()).toBe(1);
+    expect(kept().strokes[1]?.points[0]).toBeGreaterThanOrEqual(5000);
+  });
+
   it('chooses a passage as a finger does', () => {
     const { kept } = open();
     press('练一段');
@@ -394,6 +472,15 @@ describe('the pencil', () => {
     expect(document.querySelector('.title b')?.textContent).toMatch(/^第 1–/);
   });
 
+  it('keeps its buttons when the iPad is turned under a passage, which would have none then', () => {
+    open({ passages: [passage] });
+    press('练一段');
+    press('第 2–3 小节');
+    touch(300, 100, 'pen');
+    stand();
+    expect([foot(), buttons()]).toEqual(['shown', 'pen']);
+  });
+
   it('leaves the way to stop the beat', () => {
     open();
     press('跟着走');
@@ -406,7 +493,6 @@ describe('the pencil', () => {
 
   it('has its buttons on the other half of the screen', () => {
     open();
-    const at = (): string | undefined => document.querySelector<HTMLElement>('.foot')?.dataset['at'];
     touch(300, 700, 'pen');
     expect(at()).toBe('top');
     touch(300, 100, 'pen');
@@ -470,6 +556,87 @@ describe('a turn', () => {
     touch(1000);
     expect(line()).not.toBe(before);
   });
+});
+
+it('opens where it was closed, and at its beginning a day after it was played to its end', () => {
+  const place = { page: 2, x: 3000, y: 2000 };
+  open({ place, opened: Date.now() - 1000 });
+  expect(line()).toBe('100%');
+  const { kept } = open({ place, opened: Date.now() - 86_400_000 });
+  expect(line()).toBe('50%');
+  expect(kept()).toMatchObject({ place: { page: 1, y: 2000 }, opened: Date.now() });
+  // Left open at its end, the iPad only locked: the same evening it stays there.
+  pedal();
+  for (const [hours, at] of [
+    [0, '100%'],
+    [24, '50%'],
+  ] as const) {
+    leave('hidden');
+    vi.setSystemTime(Date.now() + hours * 3_600_000);
+    leave('visible');
+    expect(line()).toBe(at);
+  }
+  // Played on over midnight, it was put away only for a moment.
+  pedal();
+  vi.setSystemTime(Date.now() + 86_400_000);
+  leave('hidden');
+  leave('visible');
+  expect(line()).toBe('100%');
+});
+
+it('opens where the owner looked on while a passage was to be chosen', () => {
+  const { kept } = open();
+  press('练一段');
+  press('往后');
+  expect(kept().place).toMatchObject({ page: 1, y: 2000 });
+  press('算了');
+  expect(kept().place).toMatchObject({ page: 2, y: 2000 });
+});
+
+it('shows the pages as they are in the file, and goes back to where the score was', () => {
+  open();
+  const before = line();
+  const whole = (): string | null | undefined => document.querySelector('.whole')?.getAttribute('aria-label');
+  press('地图');
+  press('看原来的整页');
+  expect([panel(), whole()]).toEqual([undefined, '第 1 页，共 2 页']);
+  pedal();
+  expect([whole(), line()]).toEqual(['第 2 页，共 2 页', before]);
+  press('往回');
+  expect(whole()).toBe('第 1 页，共 2 页');
+  press('好了');
+  expect(whole()).toBeUndefined();
+  pedal();
+  expect(line()).not.toBe(before);
+});
+
+it('closes the panel of a bar when the iPad is turned, and leaves one that hangs on a button', () => {
+  open();
+  hold(600);
+  expect(panel()).toBe('第 3 小节');
+  stand();
+  expect([panel(), document.querySelector('.spot'), lit()]).toEqual([undefined, null, []]);
+  press('大小');
+  screen = [1160, 800];
+  resized();
+  expect(panel()).toBe('谱子的大小');
+});
+
+it('moves the numbers of the first movement only: those of the next one are the print’s', () => {
+  // The number at the head of the second line of each page: two pages that both count from 1.
+  const pages = [1, 2].map(() => ({ ...pageOf([0.2, 0.6]), numbers: [[], [4]] }));
+  open({ pages, first: 11 });
+  hold(600);
+  expect(panel()).toBe('第 1 页第 13 小节');
+  expect(document.querySelectorAll('.pc-pop .step')).toHaveLength(2);
+  open({ pages, first: 11, place: { page: 2, x: 3000, y: 2000 }, opened: Date.now() });
+  hold(600, 500);
+  expect(panel()).toBe('第 2 页第 3 小节');
+  expect(document.querySelectorAll('.pc-pop .step')).toHaveLength(0);
+  expect(document.querySelector('.pc-pop .number')?.textContent).toBe('3');
+  press('从这里跟着走');
+  vi.advanceTimersByTime(60_000);
+  expect(buttons()).not.toBe('walk');
 });
 
 it('takes two fingers to the next size that is another', () => {
