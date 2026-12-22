@@ -70,7 +70,7 @@ def test_an_appointment_waits_for_its_own_day():
         "3/14 周五｜12:30 示例餐厅午餐"
     ]
     assert titles([mail("示例餐厅午餐", "event", -1, "12:30")]) == []
-    assert titles([mail("示例展览", "event", 8)]) == []
+    assert titles([mail("示例展览", "event", 15)]) == []
 
 
 def test_a_deadline_shows_the_day_before_and_on_the_day():
@@ -81,6 +81,36 @@ def test_a_deadline_shows_the_day_before_and_on_the_day():
         "明天 09:00｜提交示例表格"
     ]
     assert titles([mail("提交示例表格", days=7)]) == ["3/19 周三｜提交示例表格"]
+
+
+def test_an_old_bill_is_not_repeated_until_the_day_before():
+    bill = "付示例账单"
+    assert titles([mail(bill, days=5, age=1)]) == [f"3/17 周一｜{bill}"]
+    assert titles([mail(bill, days=5, age=2)]) == []
+    assert titles([mail(bill, days=1, age=6)]) == [f"明天｜{bill}"]
+    # An appointment stands however long ago it was booked.
+    assert titles([mail("示例餐厅午餐", "event", 5, age=14)]) == [
+        "3/17 周一｜示例餐厅午餐"
+    ]
+
+
+def test_an_empty_week_names_what_comes_next():
+    mails = [
+        mail("付示例账单", days=9),
+        mail("示例展览", "event", 12),
+        mail("示例聚会", "event", 15),
+    ]
+    tasks = [
+        task("交示例表格", days=9),
+        task("交示例表格", days=9, key="todo.tasks.t2"),
+        task("续示例证件", days=14, key="todo.tasks.t3"),
+    ]
+    assert titles(mails) == ["3/24 周一｜示例展览"]
+    assert titles(mails, tasks) == ["3/21 周五｜交示例表格"] * 2
+    # One thing in the coming week is enough.
+    assert titles([*mails, mail("示例午餐", "event", 7)], tasks) == [
+        "3/19 周三｜示例午餐"
+    ]
 
 
 def test_what_is_over_or_old_goes_away():
