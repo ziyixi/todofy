@@ -156,7 +156,8 @@ Counts accumulate in memory and are written in one transaction about 30 seconds 
 them, and before every overview: one row per changed day, key, operation and outcome rather than one per request, at
 most 2,880 writes a day. The pending timer keeps the object in memory until the write, so a burst can add up to about
 20 seconds of Durable Object duration; an alarm would wake a hibernated instance without the counts and cost a request.
-A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 days. Each key's last use and the
+A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 days. The first such write of a UTC day
+also keeps every namespace's byte total as that day's opening one (`namespace_days`, 365 days). Each key's last use and the
 connection's last success and last successful write are written with the counts; a success counted before a reconnect
 is not carried over to the new connection. `GetOverview` answers the settings, keys, 14 days of counts, recent
 failures, the Dropbox space and the newest object scan in one call.

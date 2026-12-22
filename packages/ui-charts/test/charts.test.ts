@@ -1,0 +1,264 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  bars,
+  columns,
+  flow,
+  heat,
+  matrix,
+  mountChart,
+  ring,
+  spark,
+  split,
+  timeline,
+  type Drawing,
+} from '../src/index.ts';
+
+/** Paints a drawing on the page; without a layout engine it is 720 px wide. */
+function paint(drawing: Drawing) {
+  const host = document.createElement('div');
+  document.body.append(host);
+  return { host, view: mountChart(host, drawing) };
+}
+
+const names = (host: Element, role = 'img') =>
+  [...host.querySelectorAll(`[role="${role}"]`)].map((node) => node.getAttribute('aria-label'));
+
+function press(node: Element | null, key: string): void {
+  node?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+}
+
+describe('columns', () => {
+  const at = ['12/9', '12/10', '12/11'];
+
+  it('names each day with its parts and their sum, and says when nothing was recorded', () => {
+    const { host } = paint(
+      columns({
+        label: '每天多少封',
+        at,
+        series: [
+          { name: '要看的', values: [2, 3, null] },
+          { name: '其他', values: [10, 1, null] },
+        ],
+      }),
+    );
+    expect(names(host)).toEqual([
+      '12/9，要看的 2，其他 10，合计 12',
+      '12/10，要看的 3，其他 1，合计 4',
+      '12/11，没有记录',
+    ]);
+    expect(host.querySelectorAll('.pc-chart-gap')).toHaveLength(1);
+    expect(host.querySelector('.pc-chart-paper')?.getAttribute('aria-label')).toBe('每天多少封');
+  });
+
+  it('opens a day, by a click or by Enter, and dims the days around the open one', () => {
+    const pick = vi.fn();
+    const { host } = paint(
+      columns({ label: '次数', at, series: [{ name: '次', values: [1, 2, 3] }], selected: 1, pick }),
+    );
+    const marks = [...host.querySelectorAll('[role="button"]')];
+    marks[2]?.dispatchEvent(new MouseEvent('click'));
+    press(marks[0] ?? null, 'Enter');
+    expect(pick.mock.calls).toEqual([[2], [0]]);
+    expect(host.querySelectorAll('.pc-chart-column[data-dim]')).toHaveLength(2);
+  });
+
+  it('keeps whole numbers on a scale that counts things', () => {
+    const { host } = paint(columns({ label: '次数', at, series: [{ name: '次', values: [1, 0, 2] }] }));
+    const ticks = [...host.querySelectorAll('text[text-anchor="end"]')].map((node) => node.textContent);
+    expect(ticks).toEqual(['0', '1', '2']);
+  });
+});
+
+describe('the keyboard', () => {
+  it('makes a chart one tab stop whose marks the arrows walk by row and column', () => {
+    const ok = { state: 'ok' } as const;
+    const { host } = paint(
+      matrix({
+        label: '两天',
+        at: ['12/10', '12/11'],
+        rows: [
+          { name: '邮件', cells: [ok, ok] },
+          { name: '存储', cells: [ok, { state: 'warn', text: '重试后成功' }] },
+        ],
+      }),
+    );
+    const cells = [...host.querySelectorAll<SVGElement>('[role="img"]')];
+    expect(cells.map((cell) => cell.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1']);
+    cells[0]?.focus();
+    press(document.activeElement, 'ArrowRight');
+    press(document.activeElement, 'ArrowDown');
+    expect(document.activeElement).toBe(cells[3]);
+    expect(cells.map((cell) => cell.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1', '0']);
+    expect(cells[3]?.getAttribute('aria-label')).toBe('存储 12/11，重试后成功');
+    press(document.activeElement, 'ArrowRight');
+    expect(document.activeElement).toBe(cells[3]);
+  });
+
+  it('keeps the focused mark through a repaint', () => {
+    const drawing = (last: number) =>
+      columns({ label: '次数', at: ['1', '2'], series: [{ name: '次', values: [1, last] }] });
+    const { host, view } = paint(drawing(2));
+    host.querySelectorAll<SVGElement>('[role="img"]')[1]?.focus();
+    view.update(drawing(5));
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('2，5');
+  });
+});
+
+describe('the tip', () => {
+  it('shows what the pointer is on and goes when it leaves', () => {
+    const { host } = paint(columns({ label: '次数', at: ['1'], series: [{ name: '次', values: [4] }] }));
+    const mark = host.querySelector('[role="img"]');
+    mark?.dispatchEvent(new MouseEvent('pointermove', { clientX: 30, clientY: 40 }));
+    const tip = document.querySelector<HTMLElement>('.pc-chart-tip');
+    expect(tip?.hidden).toBe(false);
+    expect(tip?.textContent).toBe('14');
+    mark?.dispatchEvent(new MouseEvent('pointerleave'));
+    expect(tip?.hidden).toBe(true);
+  });
+});
+
+describe('timeline', () => {
+  const run = { from: 20, to: 40, tip: { title: '采集', rows: [{ name: '', value: '20 分' }] } };
+  const options = {
+    label: '一次运行',
+    from: 0,
+    to: 100,
+    axis: 'number',
+    lines: {
+      at: [0, 25, 50, 75, 100],
+      max: 100,
+      format: (value: number) => `${value}%`,
+      series: [{ name: '负载', values: [10, 50, null, 20, 30] }],
+    },
+  } as const;
+
+  it('reads the lines point by point with the arrows, and says who was running', () => {
+    const { host } = paint(timeline({ ...options, lanes: [{ name: '采集', runs: [run] }] }));
+    const reader = host.querySelector<SVGElement>('[role="slider"]');
+    reader?.focus();
+    expect(reader?.getAttribute('aria-valuetext')).toBe('100，负载 30%');
+    press(reader, 'ArrowLeft');
+    press(reader, 'ArrowLeft');
+    expect(reader?.getAttribute('aria-valuetext')).toBe('50，负载 没有记录');
+    press(reader, 'ArrowLeft');
+    expect(reader?.getAttribute('aria-valuetext')).toBe('25，负载 50%，在跑 采集');
+    press(reader, 'ArrowDown');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('采集，20 分');
+  });
+
+  it('zooms with its buttons, keeps the zoom through an update, and leaves out runs outside the window', () => {
+    const lanes = [
+      {
+        name: '采集',
+        runs: [
+          { ...run, from: 0, to: 0 },
+          { ...run, from: 50, to: 55 },
+        ],
+      },
+    ];
+    const { host, view } = paint(timeline({ ...options, zoom: true, lanes }));
+    expect(names(host)).toHaveLength(2);
+    host.querySelector<HTMLButtonElement>('button[aria-label="放大"]')?.click();
+    expect(names(host)).toHaveLength(1);
+    expect(host.querySelector('svg')?.hasAttribute('data-zoomed')).toBe(true);
+    view.update(timeline({ ...options, zoom: true, lanes: [...lanes] }));
+    expect(names(host)).toHaveLength(1);
+    host.querySelector<HTMLButtonElement>('button[aria-label="看更长一段"]')?.click();
+    expect(names(host)).toHaveLength(2);
+  });
+});
+
+describe('flow', () => {
+  const stops = [
+    { id: 'in', name: '到信', column: 0 },
+    { id: 'a', name: '要看', column: 1 },
+    { id: 'b', name: '不看', column: 1 },
+    { id: 'c', name: '没来过', column: 1 },
+  ];
+  const links = [
+    { from: 'in', to: 'a', value: 3 },
+    { from: 'in', to: 'b', value: 7 },
+    { from: 'in', to: 'c', value: 0 },
+  ];
+
+  it('names stops and ribbons, leaves out an empty ribbon, and lights the path through a stop', () => {
+    const pickStop = vi.fn();
+    const { host } = paint(flow({ label: '去向', stops, links, unit: ' 封', pickStop }));
+    expect(names(host, 'img')).toEqual(['到信 到 要看，3 封', '到信 到 不看，7 封']);
+    expect(names(host, 'button')).toEqual(['到信，10 封', '要看，3 封', '不看，7 封', '没来过，0 封']);
+    const seen = host.querySelectorAll<SVGElement>('.pc-chart-stop')[1];
+    seen?.dispatchEvent(new MouseEvent('pointerenter'));
+    expect([...host.querySelectorAll<SVGElement>('.pc-chart-ribbon')].map((each) => each.dataset.light)).toEqual([
+      'on',
+      'off',
+    ]);
+    seen?.dispatchEvent(new MouseEvent('click'));
+    expect(pickStop).toHaveBeenCalledWith('a');
+  });
+});
+
+describe('the other drawings', () => {
+  it('heat leaves an hour that has not come empty and cannot be opened', () => {
+    const pick = vi.fn();
+    const { host } = paint(
+      heat({ label: '几点', rows: ['周一'], columns: ['0', '1'], values: [[3, null]], unit: ' 封', pick }),
+    );
+    expect(names(host, 'button')).toEqual(['周一 0，3 封']);
+    expect(names(host, 'img')).toEqual(['周一 1，没有记录']);
+  });
+
+  it('ring lists every part beside its slice, and both light the slice', () => {
+    const pick = vi.fn();
+    const { host } = paint(
+      ring({
+        label: '费用',
+        centre: { value: '$3', lines: ['上限 $10'] },
+        parts: [
+          { name: '甲', value: 2, text: '$2', sub: '上限 $5', pick },
+          { name: '乙', value: 1, text: '$1' },
+        ],
+      }),
+    );
+    expect(host.querySelector('.pc-chart-centre')?.textContent).toBe('$3上限 $10');
+    const row = host.querySelector('button');
+    expect(row?.getAttribute('aria-label')).toBe('甲，$2，上限 $5');
+    row?.dispatchEvent(new MouseEvent('pointerenter'));
+    const slices = [...host.querySelectorAll<SVGElement>('.pc-chart-slice')];
+    expect(slices.map((slice) => slice.dataset.light)).toEqual(['on', 'off']);
+    row?.click();
+    slices[0]?.dispatchEvent(new MouseEvent('click'));
+    expect(pick).toHaveBeenCalledTimes(2);
+  });
+
+  it('bars mark where a value will stand, and warn when it comes close to the limit', () => {
+    const parts = [
+      { name: '请求', value: 5, text: '50%', fill: 0.5, forecast: 0.7 },
+      { name: '写入', value: 6, text: '60%', fill: 0.6, forecast: 0.95 },
+    ];
+    const { host } = paint(bars({ label: '额度', parts }));
+    const ticks = [...host.querySelectorAll<HTMLElement>('.pc-chart-track > b')];
+    expect(ticks.map((tick) => [tick.style.getPropertyValue('--pc-chart-at'), tick.hasAttribute('data-over')])).toEqual(
+      [
+        ['70%', false],
+        ['95%', true],
+      ],
+    );
+  });
+
+  it('split and spark read their parts', () => {
+    const line = paint(split({ label: '费用', max: 10, parts: [{ name: '甲', value: 2, text: '$2' }] }));
+    expect(names(line.host)).toEqual(['甲，$2']);
+    const small = paint(spark({ label: '走势', at: ['1', '2'], values: [1, null] }));
+    const reader = small.host.querySelector<SVGElement>('[role="slider"]');
+    reader?.focus();
+    expect(reader?.getAttribute('aria-valuetext')).toBe('1，1');
+    press(reader, 'ArrowRight');
+    expect(reader?.getAttribute('aria-valuetext')).toBe('2，没有记录');
+  });
+
+  it('empties its host when it is taken down', () => {
+    const { host, view } = paint(spark({ label: '走势', at: ['1'], values: [1] }));
+    view.destroy();
+    expect(host.childElementCount).toBe(0);
+  });
+});

@@ -206,6 +206,7 @@ copied_source_files(
         "repo-layout.test.ts",
         "restore.test.ts",
         "second-copy.test.ts",
+        "status-days.test.ts",
         "usage.test.ts",
         "usage-history.test.ts",
         "v2-fixtures.ts",
@@ -1465,6 +1466,22 @@ proto_vitest_test(
         "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:usage-history",
+    ],
+)
+
+proto_vitest_test(
+    name = "status-days_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [":backup-fixture.ts"],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":status-days.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:status-days",
     ],
 )
 
