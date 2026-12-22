@@ -423,6 +423,61 @@ it('fails a part with a row the live table refuses or keeps as another value, an
   }
 });
 
+it('counts what the store holds at the end: a row less or more fails the restore, one no backup holds does not', async () => {
+  const cases: [SqlBackupConfig, string, string, string, number | null][] = [
+    // Written by the restored rows themselves, after the table they touch was loaded.
+    [rowidConfig, ROWID, SOURCE, 'AFTER INSERT ON op_runs BEGIN DELETE FROM items WHERE id = 1; END', 1],
+    [rowidConfig, ROWID, SOURCE, "AFTER INSERT ON op_runs BEGIN INSERT INTO items (name) VALUES ('new'); END", 3],
+    [
+      keyConfig,
+      KEYED,
+      `${KEYED} INSERT INTO keys VALUES ('one', 'x');`,
+      "AFTER INSERT ON keys WHEN new.id = 'one' BEGIN INSERT INTO keys VALUES ('cursor', '1'); END",
+      null,
+    ],
+  ];
+  for (const [config, schema, source, trigger, restored] of cases) {
+    const { bucket } = await backedUp(config, source);
+    const restore = sqlRestore(sqlBackup(config));
+    const target = objectStorage(`${schema} CREATE TRIGGER late ${trigger};`);
+    await restore.startRestore(target.storage, bucket.bucket, PREFIX, NOW);
+    await restoreAll(restore, target.storage, bucket);
+    const state = restore.restoreState(target.storage);
+    if (restored === null) expect(state, trigger).toMatchObject({ phase: 'done', error_code: '' });
+    else {
+      expect(state, trigger).toMatchObject({ phase: 'failed', error_code: 'verification_failed' });
+      expect(state?.verification).toContainEqual({ name: 'items', expected: 2, restored, ok: false });
+    }
+  }
+});
+
+it('fails a KV value the store keeps as another one, and a part whose rows have another shape', async () => {
+  const { bucket } = await backedUp(rowidConfig, SOURCE, (storage) => {
+    storage.kv.put('settings', { theme: 'paper' });
+  });
+  const restore = sqlRestore(sqlBackup(rowidConfig));
+  const target = objectStorage(ROWID);
+  await restore.startRestore(target.storage, bucket.bucket, PREFIX, NOW);
+  const { kv } = target.storage;
+  const put = kv.put.bind(kv);
+  kv.put = (key: string, value: unknown) => {
+    put(key, key === 'settings' ? { theme: 'plain' } : value);
+  };
+  await restore.restoreStep(target.storage, bucket.bucket, NOW);
+  expect(restore.restoreState(target.storage)).toMatchObject({ error_code: 'row_mismatch' });
+  expect(restore.restoreState(target.storage)?.loaded).toEqual({ items: 2, op_runs: 1 });
+  expect(kv.get('settings')).toBeUndefined();
+  kv.put = put;
+
+  const manifest = manifestOf(bucket) as ReturnType<typeof manifestOf> & { kv: { parts: { key: string }[] } };
+  const part = await storePart(bucket.bucket, manifest.kv.parts[0]?.key ?? '', ['["settings"]']);
+  await putManifest(bucket, { ...manifest, kv: { rows: 1, parts: [part] } });
+  const other = objectStorage(ROWID);
+  await restore.startRestore(other.storage, bucket.bucket, PREFIX, NOW);
+  await restore.restoreStep(other.storage, bucket.bucket, NOW);
+  expect(restore.restoreState(other.storage)).toMatchObject({ error_code: 'part_unreadable' });
+});
+
 it('ends a drill by emptying the scratch, keeps its outcome and never finishes it for the app', async () => {
   const { bucket } = await backedUp(rowidConfig, SOURCE, (storage) => {
     storage.kv.put('settings', 1);
