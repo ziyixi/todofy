@@ -47,7 +47,6 @@ function DeliveryBody({ view: { delivery, attempts } }: { view: DeliveryView }) 
       }),
     [attempts],
   );
-  const last = attempts.find((attempt) => !answered(attempt) && attempt.responsePreview !== '');
   return (
     <>
       <p className="pc-detail-lead">{lead(delivery)}</p>
@@ -57,9 +56,6 @@ function DeliveryBody({ view: { delivery, attempts } }: { view: DeliveryView }) 
           <h3>{attempts.length > DRAWN ? `最近 ${DRAWN} 次尝试` : '每次尝试'}</h3>
           <Chart drawing={drawing} />
         </>
-      )}
-      {last !== undefined && delivery.state !== Delivery_State.DELIVERED && (
-        <pre className="response-preview">{last.responsePreview}</pre>
       )}
       <dl className="info-grid">
         <InfoRow label="信">{delivery.subject || (delivery.canary ? '检查用的合成信' : '内容已删除')}</InfoRow>

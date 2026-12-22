@@ -947,7 +947,6 @@ a:focus-visible {
   font-size: 11px;
   margin-top: 5px;
 }
-.response-preview,
 .json-preview {
   background: var(--pc-surface-2);
   border: 1px solid var(--pc-border);
@@ -961,8 +960,6 @@ a:focus-visible {
   font-size: 11px;
   max-height: 350px;
   overflow: auto;
-}
-.json-preview {
   margin: 0;
 }
 .endpoint-grid {
