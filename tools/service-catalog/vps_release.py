@@ -43,6 +43,8 @@ RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
 JOB_RESOURCES = {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"cpu": "500m", "memory": "512Mi"}}
 # How often a service that names `start_seconds` is asked whether it has started.
 START_CHECK_SECONDS = 5
+# Kubernetes' own `progressDeadlineSeconds`.
+PROGRESS_SECONDS = 600
 
 
 class DeploymentError(ValueError):
@@ -330,6 +332,19 @@ def _template(name: str, pod: dict) -> dict:
     return {"metadata": {"labels": {"app": name, "fleet.ziyixi.science/workload": name}}, "spec": pod}
 
 
+def _release_minutes(release: Release) -> int:
+    """How long a release may take: the old Pod's stop, then the start and at least four minutes, in steps of five."""
+    minutes = (release.declared["stop_seconds"] + release.declared["start_seconds"]) / 60 + 4
+    return math.ceil(minutes / 5) * 5
+
+
+def _progress(release: Release) -> dict:
+    """Kubernetes calls a Deployment failed, and Flux its release, once nothing has moved for ten minutes. An old Pod
+    that may take longer to stop is no failure."""
+    seconds = _release_minutes(release) * 60
+    return {"progressDeadlineSeconds": seconds} if seconds > PROGRESS_SECONDS else {}
+
+
 def _deployment(release: Release, name: str, program: dict, main: dict, *, first: dict, stop: dict) -> dict:
     """`main` running all the time, once, after the program's one-shot commands; `first` is what `before` may use."""
     before, prepare = program["before"], program.get("prepare")
@@ -343,6 +358,7 @@ def _deployment(release: Release, name: str, program: dict, main: dict, *, first
         "spec": {
             "replicas": 1,
             "strategy": {"type": "Recreate"},
+            **_progress(release),
             "selector": {"matchLabels": {"app": name}},
             "template": _template(name, stop | _pod(release, program, containers)),
         },
@@ -481,10 +497,6 @@ def manifests(release: Release) -> dict[str, str]:
     }
 
 
-def _flux_timeout(release: Release) -> str:
-    """How long a release may take: the old Pod's stop, then the start and at least four minutes, in steps of five."""
-    minutes = (release.declared["stop_seconds"] + release.declared["start_seconds"]) / 60 + 4
-    return f"{math.ceil(minutes / 5) * 5}m"
 
 
 def flux_release(release: Release) -> str:
@@ -520,7 +532,7 @@ def flux_release(release: Release) -> str:
             # A changed artifact applies at once; between changes this is how often drift is put back.
             "interval": "10m",
             "retryInterval": "1m",
-            "timeout": _flux_timeout(release),
+            "timeout": f"{_release_minutes(release)}m",
             "wait": True,
             "prune": True,
             # Removing the Kustomization leaves the running service alone.

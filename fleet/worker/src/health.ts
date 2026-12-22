@@ -284,12 +284,15 @@ function degrades({ code }: SignalFacts): boolean {
   return code !== 'newsletter_side_effect_unknown' && !code.startsWith('newsletter_config_');
 }
 
+/**
+ * The gateway's health page says whether it serves. A release starts the new Pod only once the old one has finished its
+ * open conversations, for up to 45 minutes in which the old one still answers: a pending release, not an outage.
+ */
 function gatewaySignals(report: Report, add: Add): void {
   const runtime = workload(report, 'codex-gateway');
-  const running = runtime?.process_state === 'running';
   // degraded: the gateway serves, but its own calls saw repeated model-auth failures (its /healthz login_state).
-  if (running && runtime.health_state === 'degraded') add('codex_login_invalid');
-  else if (!running || runtime.health_state !== 'healthy') add('codex_gateway_unavailable', Severity.CRITICAL);
+  if (runtime?.health_state === 'degraded') add('codex_login_invalid');
+  else if (runtime?.health_state !== 'healthy') add('codex_gateway_unavailable', Severity.CRITICAL);
   if (!runtime || !releaseReady(runtime)) add('deployment_pending');
 }
 
