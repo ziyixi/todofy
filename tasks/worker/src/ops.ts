@@ -16,6 +16,7 @@ import type { Env } from './env.ts';
 import type { DayRow } from './gtd.ts';
 import { JOBS_OBJECT, type JobsStatus, type TaskJobs } from './jobs.ts';
 import { macAppOps } from './mac-app.ts';
+import { CAPABILITIES } from './op-runs.ts';
 
 const HOUR_MS = 3_600_000;
 /** gtd_stale: no day counted for this long. */
@@ -73,7 +74,7 @@ async function status(env: Env): Promise<wire.OpsStatus> {
     now,
     host: env.PUBLIC_HOST,
     milliseconds: true,
-    capabilities: ['op_catalog'],
+    capabilities: CAPABILITIES,
     knownModes: MODES,
   };
   // A jobs object that does not answer leaves the rest of the status as it is; without D1 Tasks is down.

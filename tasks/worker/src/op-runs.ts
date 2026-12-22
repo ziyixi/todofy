@@ -17,3 +17,6 @@ export const OPERATION_TABLE = {
   backup_verify: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
   // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
+
+/** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
+export const CAPABILITIES = ['op_catalog'] as const;

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
-import { OPERATION_TABLE } from '../src/op-runs.ts';
+import { CAPABILITIES, OPERATION_TABLE } from '../src/op-runs.ts';
 
 describe('the operations app.toml declares', () => {
   interface Declared {
@@ -31,6 +31,7 @@ describe('the operations app.toml declares', () => {
     expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(
       Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
     );
+    expect(CAPABILITIES, 'Home calls only an app whose status has op_catalog').toContain('op_catalog');
     expect(manifest.entries.map((entry) => entry.status)).toMatchObject([{ type: 'ops_v1', guard: false }]);
     for (const op of manifest.operations) {
       expect(
