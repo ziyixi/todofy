@@ -16,8 +16,8 @@ exports_files(
     visibility = ["//packages/backup-copy:__subpackages__"],
 )
 
-[vitest_test(
-    name = test.replace(".test.ts", "_test"),
+vitest_test(
+    name = "unit_test",
     config = "//packages/backup-copy:vitest_config",
     data = [
         ":helpers.ts",
@@ -28,18 +28,14 @@ exports_files(
     project = "packages/backup-copy",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [test],
-) for test in glob(["*.test.ts"])]
+    tests = glob(["*.test.ts"]),
+)
 
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
-        ":content-hash_test",
-        ":copy_test",
-        ":manifest_test",
-        ":pull_test",
-        ":status_test",
+        ":unit_test",
     ],
 )
 
