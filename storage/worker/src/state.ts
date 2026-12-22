@@ -327,6 +327,8 @@ export class StorageState extends DurableObject<Env> {
   }
 
   private flushUsage(): void {
+    // Counted before a restore started: no row of theirs goes into the store being filled; they wait for the next flush.
+    if (restoreUnfinished(this.ctx.storage)) return;
     this.usage.flush(this.store, (write) => {
       this.ctx.storage.transactionSync(write);
     });
