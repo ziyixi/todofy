@@ -299,6 +299,36 @@ def runtime_image(pattern: str = RUNTIME_PATTERN, max_items: int = 10) -> dict:
     }
 
 
+def daemons_image(pattern: str) -> dict:
+    entry = {
+        "name": "DaemonsEntry",
+        "field": [
+            {"name": "key", "number": 1, "label": "LABEL_OPTIONAL", "type": "TYPE_STRING"},
+            {"name": "value", "number": 2, "label": "LABEL_OPTIONAL", "type": "TYPE_STRING"},
+        ],
+        "options": {"mapEntry": True},
+    }
+    daemons = {
+        "name": "daemons",
+        "number": 2,
+        "label": "LABEL_REPEATED",
+        "type": "TYPE_MESSAGE",
+        "typeName": ".fleet.telemetry.v1.SystemDaemonSnapshot.DaemonsEntry",
+        "options": {"[common.wire.v1.field]": {"keyFormat": "DaemonAlias"}},
+    }
+    return {
+        "file": [
+            {
+                "name": "fleet/telemetry/v1/host_report.proto",
+                "package": "fleet.telemetry.v1",
+                "syntax": "proto3",
+                "options": {"[common.wire.v1.formats]": [{"name": "DaemonAlias", "pattern": pattern}]},
+                "messageType": [{"name": "SystemDaemonSnapshot", "field": [daemons], "nestedType": [entry]}],
+            }
+        ]
+    }
+
+
 class ReviewedRulesTest(unittest.TestCase):
     def cli(self, base: dict, head: dict) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as directory:
@@ -314,6 +344,14 @@ class ReviewedRulesTest(unittest.TestCase):
         base, head = runtime_image(), runtime_image(GATEWAY_PATTERN, 13)
         self.assertEqual(len(profile_breaking.violations(base, head)), 2)
         self.assertEqual(self.cli(base, head), (0, ""))
+
+    def test_a_reviewed_change_of_a_map_key_is_exact_too(self) -> None:
+        old, new = "(k3s|cloudflared|ssh|cloudflared_platform)", "(k3s|cloudflared|ssh)"
+        self.assertEqual(len(profile_breaking.violations(daemons_image(old), daemons_image(new))), 1)
+        self.assertEqual(self.cli(daemons_image(old), daemons_image(new)), (0, ""))
+        code, output = self.cli(daemons_image(old), daemons_image("(k3s|ssh)"))
+        self.assertEqual(code, 1)
+        self.assertIn("PROFILE_RULE_SAME fleet.telemetry.v1.SystemDaemonSnapshot.daemons (2)", output)
 
     def test_unlisted_resource_larger_cap_and_different_base_are_rejected(self) -> None:
         for base, head in (

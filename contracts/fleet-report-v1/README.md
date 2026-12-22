@@ -81,9 +81,8 @@ fixtures remain frozen.
 
 Optional `host_components` (at most two) compares the host with the pins the observer image was built with
 (`platform/versions.json`): `k3s` from the node's kubelet version. Each row carries only its `state`: `current` (the pin
-or newer), `outdated` (older than the pin) or `unknown` (unreadable). An older observer also sends `cloudflared`, the
-host's former connector. Fleet warns `host_component_outdated` on its own
-status while any row is `outdated`; an image without pins sends no rows.
+or newer), `outdated` (older than the pin) or `unknown` (unreadable). Fleet warns `host_component_outdated` on its own status
+while any row is `outdated`; an image without pins sends no rows.
 
 Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc/stat`, load averages,
 memory and swap bytes (available memory includes the ZFS ARC above `c_min`), statvfs of fixed filesystem roles

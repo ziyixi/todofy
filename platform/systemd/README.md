@@ -9,9 +9,6 @@ observer both run from the same versioned platform image inside K3s; no host obs
 runtime installation, account, long-lived Kubernetes token or timer is created.
 [K3s's own upgrade Job](../flux/README.md#k3s) is the only workload that changes the host.
 
-A host installed before Flux still has the units and files of its former connector and host agent
-(`cloudflared-platform*`, `host-converge*`, `/usr/local/libexec/personal-cloud`). Nothing uses them.
-
 `platform-observer` is a five-minute CronJob with Forbid concurrency. Its main process keeps UID/GID 10001,
 no Linux capabilities, no privilege escalation, a read-only root filesystem and an
 independent persistent PVC for its sequence and frozen pending report. It has no

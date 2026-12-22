@@ -132,6 +132,96 @@
       "after": 32,
       "since": "2026-12-22",
       "reason": "Flux deliveries join the CronJobs in this list. Fleet reads up to 32 rows before the observer sends more than 24: the rows of today are 23, so an older Fleet accepts every report of the newer observer."
+    },
+    {
+      "message": "fleet.telemetry.v1.HostReport",
+      "field": "daemons",
+      "number": 7,
+      "rule": "key_format",
+      "before": [
+        "(k3s|cloudflared|ssh|cloudflared_platform)",
+        0,
+        ""
+      ],
+      "after": [
+        "(k3s|cloudflared|ssh)",
+        0,
+        ""
+      ],
+      "since": "2026-12-22",
+      "reason": "The host's former connector is gone and no observer reports it since the platform release of 2026-12-22, so its name leaves the allowlist. Fleet is the only reader."
+    },
+    {
+      "message": "fleet.telemetry.v1.HostReport",
+      "field": "configured_daemons",
+      "number": 16,
+      "rule": "key_format",
+      "before": [
+        "(k3s|cloudflared|ssh|cloudflared_platform)",
+        0,
+        ""
+      ],
+      "after": [
+        "(k3s|cloudflared|ssh)",
+        0,
+        ""
+      ],
+      "since": "2026-12-22",
+      "reason": "The host's former connector is gone and no observer reports it since the platform release of 2026-12-22, so its name leaves the allowlist. Fleet is the only reader."
+    },
+    {
+      "message": "fleet.telemetry.v1.HostComponent",
+      "field": "component",
+      "number": 1,
+      "rule": "format",
+      "before": [
+        "(k3s|cloudflared)",
+        0,
+        ""
+      ],
+      "after": [
+        "k3s",
+        0,
+        ""
+      ],
+      "since": "2026-12-22",
+      "reason": "The host's former connector is gone and no observer reports it since the platform release of 2026-12-22, so its name leaves the allowlist. Fleet is the only reader."
+    },
+    {
+      "message": "fleet.telemetry.v1.SystemDaemonSnapshot",
+      "field": "daemons",
+      "number": 2,
+      "rule": "key_format",
+      "before": [
+        "(k3s|cloudflared|ssh|cloudflared_platform)",
+        0,
+        ""
+      ],
+      "after": [
+        "(k3s|cloudflared|ssh)",
+        0,
+        ""
+      ],
+      "since": "2026-12-22",
+      "reason": "The host's former connector is gone and no observer reports it since the platform release of 2026-12-22, so its name leaves the allowlist. Fleet is the only reader."
+    },
+    {
+      "message": "fleet.telemetry.v1.SystemDaemonSnapshot",
+      "field": "configured_daemons",
+      "number": 3,
+      "rule": "key_format",
+      "before": [
+        "(k3s|cloudflared|ssh|cloudflared_platform)",
+        0,
+        ""
+      ],
+      "after": [
+        "(k3s|cloudflared|ssh)",
+        0,
+        ""
+      ],
+      "since": "2026-12-22",
+      "reason": "The host's former connector is gone and no observer reports it since the platform release of 2026-12-22, so its name leaves the allowlist. Fleet is the only reader."
     }
   ]
 }
