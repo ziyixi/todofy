@@ -5,6 +5,7 @@ import logging
 import uuid
 
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
+import ziyixi_tracing
 
 import newsletter.adapters as adapters
 import newsletter.contracts as contracts
@@ -72,7 +73,8 @@ async def send_edition(
                     if verification
                     else "newsletter-"
                 )
-                result = await mail.send(edition, prefix + edition_id)
+                with ziyixi_tracing.step("edition.send", [edition_id]):
+                    result = await mail.send(edition, prefix + edition_id)
             return store.finish(edition_id, **result)
         except adapters.AdapterError as error:
             return store.finish(

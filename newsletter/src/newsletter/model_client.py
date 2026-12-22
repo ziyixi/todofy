@@ -6,6 +6,7 @@ import dataclasses
 
 import httpx
 import model_router_client as models
+import ziyixi_tracing
 
 import newsletter.settings as newsletter_settings
 
@@ -21,28 +22,31 @@ class ModelTransport:
     async def __call__(self, call: models.HttpCall) -> models.HttpResult:
         """Read a bounded final wire JSON response without automatic retries."""
         try:
-            async with (
-                httpx.AsyncClient(
-                    transport=self.http_transport,
-                    timeout=call.timeout_seconds,
-                    follow_redirects=False,
-                ) as client,
-                client.stream(
-                    call.method,
-                    self.base_url.rstrip("/") + call.path,
-                    headers={
-                        "authorization": "Bearer " + self.token,
-                        "content-type": "application/json",
-                        "accept": "application/json",
-                    },
-                    content=call.body,
-                ) as response,
-            ):
-                raw = bytearray()
-                async for chunk in response.aiter_bytes():
-                    if len(raw) + len(chunk) > 16 * 1024 * 1024:
-                        raise models.ModelRouterError("UNAVAILABLE")
-                    raw.extend(chunk)
+            with ziyixi_tracing.call("model-router") as attempt:
+                async with (
+                    httpx.AsyncClient(
+                        transport=self.http_transport,
+                        timeout=call.timeout_seconds,
+                        follow_redirects=False,
+                    ) as client,
+                    client.stream(
+                        call.method,
+                        self.base_url.rstrip("/") + call.path,
+                        headers={
+                            "authorization": "Bearer " + self.token,
+                            "content-type": "application/json",
+                            "accept": "application/json",
+                            **attempt.headers,
+                        },
+                        content=call.body,
+                    ) as response,
+                ):
+                    attempt.answered(response.status_code)
+                    raw = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        if len(raw) + len(chunk) > 16 * 1024 * 1024:
+                            raise models.ModelRouterError("UNAVAILABLE")
+                        raw.extend(chunk)
                 return models.HttpResult(response.status_code, bytes(raw))
         except httpx.TimeoutException:
             raise models.ModelRouterError("DEADLINE_EXCEEDED") from None

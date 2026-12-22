@@ -1,6 +1,7 @@
 /** Private VPS heartbeats stay within Router; every public call returns final JSON. */
 import { createHttpClient, RpcStatusError } from '@ziyixi/proto/http-client';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
+import { inject } from '@ziyixi/tracing';
 import type { Env } from './types.ts';
 import { Code, precondition, RpcError, unavailable } from './errors.ts';
 
@@ -64,17 +65,19 @@ export function executorClient(env: Env, signal?: AbortSignal, fetcher: typeof f
     precondition('MODEL_NOT_CONFIGURED', 'The model executor connection is not configured.');
   return createHttpClient(ModelService, async (call) => {
     const path = call.url.replace(/^\/api\/model\/v1\//, '/api/codex/v1/model/');
+    const headers = new Headers({
+      'user-agent': 'todofy-model-router/1.0',
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+      ...(env.CODEX_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': env.CODEX_ACCESS_CLIENT_ID } : {}),
+      ...(env.CODEX_ACCESS_CLIENT_SECRET ? { 'CF-Access-Client-Secret': env.CODEX_ACCESS_CLIENT_SECRET } : {}),
+    });
+    inject(headers);
     const response = await fetcher(new URL(path, origin), {
       method: call.httpMethod,
       redirect: 'manual',
       signal: signal ?? null,
-      headers: {
-        'user-agent': 'todofy-model-router/1.0',
-        'content-type': 'application/json',
-        accept: 'text/event-stream',
-        ...(env.CODEX_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': env.CODEX_ACCESS_CLIENT_ID } : {}),
-        ...(env.CODEX_ACCESS_CLIENT_SECRET ? { 'CF-Access-Client-Secret': env.CODEX_ACCESS_CLIENT_SECRET } : {}),
-      },
+      headers,
       ...(call.body === undefined ? {} : { body: call.body }),
     }).catch(() => unavailable('MODEL_EXECUTOR_UNAVAILABLE', 'The model executor could not be reached.'));
     return finalResponse(reached(response));

@@ -26,6 +26,7 @@ from typing import Any, cast, Protocol
 
 import google.protobuf.message as google_protobuf_message
 import httpx
+import ziyixi_tracing
 
 import newsletter.contracts as contracts
 import newsletter.types as types
@@ -264,13 +265,15 @@ async def _post(
 ) -> types.Payload:
     """One fixed-endpoint POST; redirects and automatic retries are disabled."""
     try:
-        async with httpx.AsyncClient(
-            transport=transport,
-            timeout=30,
-            follow_redirects=False,
-            trust_env=False,
-        ) as client:
-            response = await client.post(url, headers=headers, json=payload)
+        with ziyixi_tracing.call("resend") as attempt:
+            async with httpx.AsyncClient(
+                transport=transport,
+                timeout=30,
+                follow_redirects=False,
+                trust_env=False,
+            ) as client:
+                response = await client.post(url, headers=headers, json=payload)
+            attempt.answered(response.status_code)
     except httpx.RequestError:
         raise AdapterError(f"{provider}_UNKNOWN", ambiguous=True) from None
     # A 409 may mean the same idempotent request is already being processed.

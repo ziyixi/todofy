@@ -16,6 +16,7 @@ export interface Span {
   readonly spanId: string;
   readonly parentSpanId?: string;
   readonly name: string;
+  readonly attributes?: readonly { readonly key: string; readonly value: { readonly stringValue?: string } }[];
   /** Present when the work failed. */
   readonly status?: { readonly code: number };
 }
@@ -31,6 +32,10 @@ export interface FakeTraces {
   readonly bodies: readonly string[];
   readonly exports: Route;
 }
+
+/** The IDs of the piece of work a step belongs to. */
+export const workOf = (span: Span | undefined): string[] =>
+  span?.attributes?.find(({ key }) => key === 'todofy.work')?.value.stringValue?.split(',') ?? [];
 
 export function fakeTraces(
   mockRoute: (id: string, method: string, path: string) => Route,

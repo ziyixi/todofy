@@ -13,6 +13,7 @@ import google.protobuf.message as google_protobuf_message
 import starlette.middleware.base as base
 import starlette.responses as starlette_responses
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
+import ziyixi_tracing
 
 import newsletter.adapters as adapters
 import newsletter.collection.collector as newsletter_collection_collector
@@ -246,6 +247,13 @@ def create_app(
     app.exception_handler(contracts.ContractError)(_known_error)
     app.exception_handler(store.StoreError)(_known_error)
     return app
+
+
+def traced_app() -> ziyixi_tracing.Traced:
+    """The application `newsletter serve` runs, with its requests traced."""
+    return ziyixi_tracing.Traced(
+        create_app(), ziyixi_tracing.start("newsletter")
+    )
 
 
 def _store(app: fastapi.FastAPI) -> store.Store:

@@ -20,6 +20,7 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
+import { fakeTraces, workOf } from '@ziyixi/service-test/traces';
 
 const MODEL = 'gpt-6.2-sol';
 const STORY = 'https://news.example.com/council-budget';
@@ -170,7 +171,7 @@ function todofy({ mockRoute }: ServiceTestContext) {
 
 /** Everything the engine reaches, all of it well. */
 function world(context: ServiceTestContext) {
-  const { mockHost } = context;
+  const { mockHost, mockRoute } = context;
   const mail = mockHost('https://api.resend.com', 'POST', '/emails');
   const news = mockHost('https://news.example.com', 'GET', '/feed.xml');
   onCall(news).willByDefault(reply<unknown, RawReply>({ body: '<rss version="2.0"><channel></channel></rss>' }));
@@ -178,7 +179,7 @@ function world(context: ServiceTestContext) {
   onCall(keys).willByDefault(
     json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'RS256', use: 'sig' }] }),
   );
-  return { router: router(context), todofy: todofy(context), mail, news, keys };
+  return { router: router(context), todofy: todofy(context), mail, news, keys, traces: fakeTraces(mockRoute) };
 }
 
 /** The mail service takes one mail; a second one fails the test. */
@@ -349,6 +350,36 @@ serviceTest('without the login keys the console says so, and the edition leaves'
   const refused = Array.from({ length: 4 }, () => overview(service));
   succeeded(await look(service));
   for (const response of await Promise.all(refused)) expect(response.status).toBe(503);
+});
+
+serviceTest('the work of an edition is one trace: its steps, the edition and the mail', async (context) => {
+  const { mail, traces } = world(context);
+  oneMail(mail);
+  const service = await context.start();
+  succeeded(await look(service));
+  await service.stop();
+
+  const named = (name: string) => traces.spans.filter((span) => span.name === name);
+  const parents = (name: string) =>
+    new Set(named(name).map(({ parentSpanId }) => traces.spans.find(({ spanId }) => spanId === parentSpanId)?.name));
+  expect(named('workflow.selection')).toHaveLength(1);
+  expect(parents('call.model-router')).toContain('workflow.selection');
+  expect(parents('call.resend')).toEqual(new Set(['edition.send']));
+  expect(parents('edition.send')).toEqual(new Set(['POST.v1.editions.edition_id.send']));
+  // What joins them: the run of the steps and the edition, and the edition of the mail.
+  const work = (name: string) => workOf(named(name)[0]);
+  expect(work('edition.prepare')).toEqual([...work('edition.send'), ...work('workflow.selection')]);
+  expect(work('edition.prepare')).toHaveLength(2);
+  expect(traces.bodies.join('')).not.toMatch(/budget|虚构|example\.com/);
+});
+
+serviceTest('a trace store that never answers costs neither the edition nor the stop', async (context) => {
+  const { mail, traces } = world(context);
+  oneMail(mail);
+  onCall(traces.exports).willByDefault(blackhole());
+  const service = await context.start();
+  succeeded(await look(service));
+  expect((await service.stop()).tookMs).toBeLessThan(10_000);
 });
 
 serviceTest('told to stop, it finishes the running step, and the edition arrives once', async (context) => {

@@ -2,6 +2,7 @@
 import { withShellApps } from '@ziyixi/ui-shell/inject';
 import { accessRelogin, createOwnerAppAuth, withPrivateHeaders, constantTimeEqual } from '@ziyixi/edge-auth';
 import { statusBody } from '@ziyixi/proto/rpc-status';
+import { extract } from '@ziyixi/tracing';
 import { withCallerNames } from './caller-names.ts';
 import { Code, RpcError } from './errors.ts';
 import { handlePrivateInference } from './engine.ts';
@@ -56,6 +57,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (bearer && machinePath.test(url.pathname)) {
     if (!newsletterToken(bearer, env))
       throw new RpcError(Code.UNAUTHENTICATED, 'MODEL_AUTH', 'Invalid model client token.');
+    extract(request.headers);
     return forward(request, env, 'newsletter');
   }
   const auth = await ownerAuth.authenticate(request, env);

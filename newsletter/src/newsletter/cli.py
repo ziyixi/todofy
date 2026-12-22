@@ -116,7 +116,7 @@ def main() -> None:
             # one port for both would take the engine's port from it.
             parser.error("NEWSLETTER_CONSOLE_PORT must differ from --port")
         uvicorn.run(
-            "newsletter.app:create_app",
+            "newsletter.app:traced_app",
             factory=True,
             host=args.host,
             port=args.port,

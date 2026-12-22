@@ -36,7 +36,7 @@ plugin to the apps in this repository whose app.toml names it.
 | `notifications` | [`packages/notify-kit`](../packages/notify-kit/README.md) | Reminders for the owner, each one task in Tasks |
 | `backup` | [`packages/backup-kit`](../packages/backup-kit/README.md) | A daily backup of its rows into its own bucket, restorable |
 | `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
-| `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求追踪 |
+| `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md), Python [`packages/py-tracing`](../packages/py-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求追踪 |
 | `ai` | [`packages/ai-kit`](../packages/ai-kit/README.md) | A model call from one file: prompt, model, output form, test questions |
 | `jobs` | [`packages/go-jobkit`](../packages/go-jobkit/README.md) | Timed and long work of a Go service, which goes on where it stopped |
 | `assistant` | [`tools/assistant`](../tools/assistant/README.md) | Its functions as tools of the owner's assistant |

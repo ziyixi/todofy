@@ -1987,6 +1987,7 @@ dependencies = [
     { name = "ziyixi-model-router-client" },
     { name = "ziyixi-proto" },
     { name = "ziyixi-protos" },
+    { name = "ziyixi-tracing" },
 ]
 
 [package.dev-dependencies]
@@ -2014,6 +2015,7 @@ requires-dist = [
     { name = "ziyixi-model-router-client", directory = "packages/model-router-client/python" },
     { name = "ziyixi-proto", directory = "proto/python" },
     { name = "ziyixi-protos", url = "https://github.com/ziyixi/protos/releases/download/python-v0.1.0.dev7/ziyixi_protos-0.1.0.dev7-py3-none-any.whl" },
+    { name = "ziyixi-tracing", directory = "packages/py-tracing" },
 ]
 
 [package.metadata.requires-dev]

@@ -15,6 +15,7 @@ dependencies = [
   "PyJWT", "cryptography",
   "ziyixi-protos",
   "ziyixi-proto", "ziyixi-model-router-client", "ziyixi-access",
+  "ziyixi-tracing",
 ]
 
 [dependency-groups]

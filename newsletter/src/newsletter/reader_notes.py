@@ -28,6 +28,7 @@ import re
 from typing import Any, Protocol
 
 import httpx
+import ziyixi_tracing
 
 import newsletter.todofy as newsletter_todofy
 import newsletter.types as types
@@ -181,13 +182,17 @@ class TodofyReaderNotes:
     async def feedback(self) -> list[types.Payload]:
         """Return the active feedback, or an empty list with a logged code."""
         try:
-            async with asyncio.timeout(self._timeout):
+            with ziyixi_tracing.call("todofy") as attempt:
                 async with (
+                    asyncio.timeout(self._timeout),
                     self._client() as client,
                     client.stream(
-                        "GET", self._origin + "/api/newsletter/feedback"
+                        "GET",
+                        self._origin + "/api/newsletter/feedback",
+                        headers=attempt.headers,
                     ) as response,
                 ):
+                    attempt.answered(response.status_code)
                     if response.status_code != 200:
                         _LOGGER.warning(
                             "reader_feedback_unavailable status=%s",
@@ -223,13 +228,19 @@ class TodofyReaderNotes:
         if reminders:
             payload["reminders"] = reminders
         try:
-            async with asyncio.timeout(self._timeout), self._client() as client:
-                response = await client.put(
-                    self._origin
-                    + "/api/newsletter/editions/"
-                    + edition["issue_date"],
-                    json=payload,
-                )
+            with ziyixi_tracing.call("todofy") as attempt:
+                async with (
+                    asyncio.timeout(self._timeout),
+                    self._client() as client,
+                ):
+                    response = await client.put(
+                        self._origin
+                        + "/api/newsletter/editions/"
+                        + edition["issue_date"],
+                        json=payload,
+                        headers=attempt.headers,
+                    )
+                attempt.answered(response.status_code)
             if response.status_code != 200:
                 _LOGGER.warning(
                     "reader_headlines_refused status=%s edition=%s",

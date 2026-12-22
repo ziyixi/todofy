@@ -49,6 +49,8 @@ vps_service(
         "RESEND_API_KEY": "synthetic-mail-key",
         "TODO_API_PASSWORD": "synthetic-password",
         "TODO_API_USER": "synthetic",
+        # As `[deployment.prepare]` leaves it, in a variable: the engine sends its spans here too.
+        "TRACES_TOKEN": "trc_synthetic",
     },
     ports = {
         "http": "NEWSLETTER_PORT",
@@ -60,6 +62,7 @@ vps_service(
 service_test(
     name = "fault_test",
     srcs = ["newsletter.fault.test.ts"],
+    fakes = ["//tools/traces/testing"],
     service = ":service",
 )
 
