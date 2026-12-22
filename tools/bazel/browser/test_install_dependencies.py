@@ -117,8 +117,12 @@ class KeptPackagesTest(unittest.TestCase):
 
     def test_the_kept_files_are_installed_and_no_mirror_is_asked(self) -> None:
         self.install()
+        # A source that lists one of the packages would have apt download it although its file is given.
+        offline = "-o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/dev/null"
         files = f"{self.packages}/liba.deb {self.packages}/libb.deb"
-        self.assertEqual(self.install_kept(), (0, [f"sudo apt-get install -y --no-install-recommends {files}"]))
+        self.assertEqual(
+            self.install_kept(), (0, [f"sudo apt-get {offline} install -y --no-install-recommends {files}"])
+        )
 
     def test_nothing_kept_and_a_set_that_does_not_give_every_library_fail(self) -> None:
         self.assertEqual(self.install_kept(), (1, []))
