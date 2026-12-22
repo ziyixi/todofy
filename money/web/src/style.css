@@ -63,8 +63,13 @@ body {
 /* ---- The months ---- */
 
 .strip {
-  touch-action: pan-y;
   user-select: none;
+}
+
+/* The chart's own box scrolls sideways, so it has to say too that a finger's move across is the page's. */
+.strip,
+.strip .pc-chart {
+  touch-action: pan-y;
 }
 
 .strip-chosen {
@@ -148,6 +153,11 @@ body {
 
   .page {
     padding: 10px 12px 40px;
+  }
+
+  /* The charts stand below each other here, so the line may take two. */
+  .note {
+    white-space: normal;
   }
 
   .pc-panel-head:has(.controls) {
