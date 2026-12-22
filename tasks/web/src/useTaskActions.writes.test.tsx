@@ -157,3 +157,17 @@ it('moves a group of overdue tasks to one date, with one Undo for all of them', 
     { name: 'tasks/first', dueDate: '2030-10-20' },
   ]);
 });
+
+it('keeps the actions Plan holds as the page and the day change, so that Plan does not read again', () => {
+  const { result, rerender } = renderHook(
+    ({ page, today }: { page: 'plan' | 'focus'; today: string }) => {
+      const route = { page, id: '' };
+      return useTaskActions(route, 'sort_order', useTaskView(route, '', '', 'sort_order', false), today);
+    },
+    { initialProps: { page: 'plan', today: '2030-04-15' } },
+  );
+  const { finishTask, planFromFocus } = result.current;
+  rerender({ page: 'focus', today: '2030-04-14' });
+  expect(result.current.finishTask).toBe(finishTask);
+  expect(result.current.planFromFocus).toBe(planFromFocus);
+});

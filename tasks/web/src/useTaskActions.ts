@@ -851,7 +851,7 @@ function useTaskDrops(context: ActionContext, options: DropOptions) {
 }
 
 /** "Do today in Focus", from the lists and details, and from Focus' empty day. */
-function useToday(context: ActionContext, today: string, setMutationRevision: Setter<number>) {
+function useToday(context: ActionContext, today: RefObject<string>, setMutationRevision: Setter<number>) {
   const { page, setNotice, offerUndo, taskChanged, setBusyIds } = context;
   const { refresh } = context.list;
   // feature: task.do-today
@@ -861,7 +861,7 @@ function useToday(context: ActionContext, today: string, setMutationRevision: Se
       markBusy(setBusyIds, task.id);
       setNotice('');
       try {
-        const { notice, undo } = await planToday(task, today);
+        const { notice, undo } = await planToday(task, today.current);
         if (!undo) {
           setNotice(notice);
           return undefined;
@@ -907,11 +907,14 @@ export function useTaskActions(
   // The writes Plan and Focus did not issue, after which they read again. They read their own writes back
   // themselves, so a completion from Plan is read once, not again for this revision.
   const [planRevision, setPlanRevision] = useState(0);
-  // Read when a completion is confirmed, so the completion actions keep one identity as the page changes:
-  // a new finishTask would make Plan read again when the owner switches between Plan and Focus.
+  // Read when a write is made or confirmed, so the actions Plan holds keep one identity: a new finishTask or
+  // planFromFocus would make Plan read again when the owner switches between Plan and Focus, and when the catalog
+  // brings the account's time zone, whose day may differ.
   const page = useRef(route.page);
+  const day = useRef(today);
   useLayoutEffect(() => {
     page.current = route.page;
+    day.current = today;
   });
   const taskChanged = useCallback(() => {
     setMutationRevision((revision) => revision + 1);
@@ -921,7 +924,7 @@ export function useTaskActions(
   const writes = useTaskWrites(context);
   const { writeCompletion, ...completion } = useCompletion(context, setMutationRevision);
   const edits = useTaskEdits(context);
-  const todayActions = useToday(context, today, setMutationRevision);
+  const todayActions = useToday(context, day, setMutationRevision);
   const { batch, rescheduleOverdue } = useBatch(context, { selected, setSelected }, writeCompletion);
   const drops = useTaskDrops(context, { selected, today, orderBy, batch, edits });
   async function undo() {
