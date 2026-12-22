@@ -227,15 +227,15 @@ button.tile-open:disabled {
   opacity: 0.72;
 }
 
-/* A book that cannot be opened now. */
-.tile:not(.folder, [data-ready]) .cover {
-  opacity: 0.5;
-}
-
 .tile .cover,
 .ghost .cover,
 .stack .mini {
   aspect-ratio: 3 / 4;
+}
+
+/* A book that cannot be opened now. */
+.tile:not(.folder, [data-ready]) .cover {
+  opacity: 0.5;
 }
 
 .tile .cover img,
