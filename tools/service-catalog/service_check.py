@@ -31,7 +31,7 @@ from completeness import (
     declared,
     undeclared_findings,
 )
-from service_sections import SectionError, service_sections
+from service_sections import PLUGIN_BINDINGS, SectionError, service_sections
 
 NEEDS = {"plugin", "access", "dependencies", "exports", "platform", "resources"}
 DEPENDENCY_NEEDS = {"app", "service", "via", "name", "attempt_ms", "deadline_ms", "attempts"}
@@ -160,10 +160,11 @@ def check(manifest: dict, config: dict, bundle: str, needs: list[dict]) -> list[
     app = read_app(manifest, config, bundle)
     problems = [f"{finding.code} {finding.capability}：{finding.hint}" for finding in platform_findings(app, name)]
     called = {item["name"] for item in app.sections["dependencies"] if item["via"] == "binding"}
+    # The binding of another app's plugin is written by the catalog, and that app declares it.
     problems += [
         f"绑定 {row['binding']} 调用别的服务，却没有 [[dependencies]]：写明接口、时限和次数，测试才能模拟它"
         for row in app.config.get("services", [])
-        if row["binding"] not in called
+        if row["binding"] not in called and not row["binding"].startswith(PLUGIN_BINDINGS)
     ]
     for need in needs:
         problems += plugin_problems(need, app)
