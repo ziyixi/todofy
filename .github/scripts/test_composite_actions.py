@@ -304,7 +304,7 @@ class CompositeActions(unittest.TestCase):
 
     def test_home_checks_the_private_registration_it_deploys_before_the_deploy(self):
         """A registration Home's parser refuses fails the release, not Home's API: the step runs the bundle the archive
-        carries on the secrets file every wrangler command reads, after that file is written and before the first."""
+        carries on the secrets file every deploy command reads, after that file is written and before the first."""
         recipe = yaml.load(
             "steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1], Loader=yaml.BaseLoader
         )["steps"]
@@ -316,8 +316,11 @@ class CompositeActions(unittest.TestCase):
         wrangler = [index for index, run in enumerate(runs) if "wrangler " in run]
         self.assertLess(written, check)
         self.assertLess(check, wrangler[0])
-        for index in wrangler:
+        # The last one names no file: it deletes the retired mail's secrets, which a deploy keeps, from what now runs.
+        *deploys, retired = wrangler
+        for index in deploys:
             self.assertIn('--secrets-file "$RUNNER_TEMP/home-secrets.json"', runs[index])
+        self.assertIn("wrangler secret bulk", runs[retired])
         for index in (written, check):
             self.assertEqual(recipe[index]["working-directory"], ".release-source/dashboard/worker")
         self.assertEqual(recipe[check]["env"], {"PRIVATE_CATALOG_FILE": "${{ runner.temp }}/private-catalog.json"})

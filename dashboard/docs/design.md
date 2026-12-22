@@ -360,9 +360,9 @@ events. Home creates no task in Tasks. The former daily task's fields stay in th
 ### 5.6 Fallback mail
 
 Retired on 2026-12-08 at the owner's request: Home sends no mail. (It mailed the owner when Duet stopped reading the
-brief, the agent missed its rounds or a critical item went unread for two hours, at most three a day.) The optional
-secrets `ALERT_MAIL_API_KEY` and `ALERT_MAIL_FROM` stay declared only so a release accepts the Worker's existing values;
-nothing reads them. Home's stopped ticks, unread briefs and critical items show in the brief and on Home only.
+brief, the agent missed its rounds or a critical item went unread for two hours, at most three a day.) Home's stopped
+ticks, unread briefs and critical items show in the brief and on Home only. Each release deletes the mail's two secrets
+from the Worker; they stay declared in `app.toml` until one has.
 
 ## 6. Owner API and UI
 
