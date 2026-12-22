@@ -17,6 +17,7 @@ const RENT = {
   category: '房租',
   parent_category: '住',
   account: '日常',
+  account_mask: '0011',
 };
 const PAY = { id: 'tx_2', date: '2026-12-02', name: '示例工资', amount: -3000.1, type: 'INCOME', account: '日常' };
 const SAVED = {
@@ -49,7 +50,7 @@ function moneyApp(refusal?: string) {
         transaction_count: input.transactions.length,
         missing_range: { start_day: '2026-11-20', end_day: '2026-11-22' },
       }),
-    replaceNetWorthDays: (input) => take(input, { day_count: input.net_worth_days.length }),
+    replaceNetWorthDays: (input) => take(input, { day_count: input.net_worth_days.length, changed_day_count: 0 }),
   };
   return {
     seen,
@@ -85,7 +86,7 @@ it('hands rows over as the finance app has them, in exact cents', async () => {
       end_day: '2026-12-14',
       totals: { transaction_count: 3, income_cents: 300_010, spending_cents: 120_000 },
       transactions: [
-        expect.objectContaining({ key: 'tx_1', amount_cents: 120_000, kind: 'spending', parent_category: '住' }),
+        expect.objectContaining({ key: 'tx_1', amount_cents: 120_000, kind: 'spending', account_ending: '0011' }),
         expect.objectContaining({ key: 'tx_2', amount_cents: -300_010, kind: 'income', merchant: '示例工资' }),
         expect.objectContaining({
           key: 'tx_3',
@@ -110,12 +111,12 @@ it('hands net worth over by day', async () => {
   const { seen, tool } = moneyApp();
   const days = [{ date: '2026-12-01', assets: 1000.5, debt: 20.05 }];
   const reply = await tool('ledger_replace_net_worth', { start_day: '2026-12-01', end_day: '2026-12-14', days });
-  expect(reply.result?.structuredContent).toEqual({ day_count: 1 });
+  expect(reply.result?.structuredContent).toEqual({ day_count: 1, changed_day_count: 0 });
   expect(seen).toMatchObject([{ net_worth_days: [{ day: '2026-12-01', assets_cents: 100_050, debts_cents: 2005 }] }]);
 });
 
 it.each([
-  ['an account number', { transactions: [{ ...RENT, mask: '0000' }] }],
+  ['an account number', { transactions: [{ ...RENT, account_mask: '000000000011' }] }],
   ['a fraction of a cent', { transactions: [{ ...RENT, amount: 1.005 }] }],
   ['another kind of row', { transactions: [{ ...RENT, type: 'HOLDING' }] }],
   ['no totals', { totals: undefined }],

@@ -65,6 +65,13 @@ const everything = async () => ({
 
 const restore = (backup = '') => h.backupApi.restoreBackup({ name: 'backupStatus', backup });
 
+it('keeps its rows when a store of the first version is upgraded', async () => {
+  await handOver();
+  const before = await everything();
+  await h.upgradeFromFirst();
+  expect(await everything()).toEqual(before);
+});
+
 describe('the backup', () => {
   it('is written, copied and restored into an empty store', async () => {
     await handOver();

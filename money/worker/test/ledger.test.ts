@@ -1,7 +1,7 @@
 /** The checks of a range of transactions (src/ledger.ts). Synthetic amounts only. */
 import { LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { describe, expect, it } from 'vitest';
-import { entryProblem, feedStale, totalsProblem, validRange, type Entry } from '../src/ledger.ts';
+import { entryProblem, feedStale, totalsProblem, validRange, withAccount, type Entry } from '../src/ledger.ts';
 
 const NOW = Date.parse('2026-12-22T03:00:00Z');
 const RANGE = { start: '2026-12-01', end: '2026-12-22' };
@@ -13,6 +13,7 @@ const entry = (change: Partial<Entry> = {}): Entry => ({
   category: 'Groceries',
   parentCategory: '',
   account: 'Example Checking',
+  accountEnding: '',
   pending: false,
   excluded: false,
   ...change,
@@ -41,6 +42,20 @@ describe('a transaction', () => {
     expect(entryProblem(entry({ account: '' }), RANGE)).toBe('invalid');
     expect(entryProblem(entry({ category: 'x'.repeat(81) }), RANGE)).toBe('invalid');
     expect(entryProblem(entry({ kind: Kind.UNSPECIFIED }), RANGE)).toBe('invalid');
+    expect(entryProblem(entry({ accountEnding: '0011' }), RANGE)).toBeNull();
+    expect(entryProblem(entry({ accountEnding: '000000001' }), RANGE)).toBe('invalid');
+  });
+
+  it.each([
+    ['Example Card (…0011)', '', 'Example Card', '0011'],
+    ['Example Card - 0011', '0011', 'Example Card', '0011'],
+    ['Example Card xx0011', '', 'Example Card', '0011'],
+    ['Example Card', '0011', 'Example Card', '0011'],
+    ['Retirement 2060', '0011', 'Retirement 2060', '0011'],
+    ['Fund500', '', 'Fund500', ''],
+    ['0011', '', '0011', ''],
+  ])('of the account %s (%s) is one of %s, %s', (account, accountEnding, name, ending) => {
+    expect(withAccount(entry({ account, accountEnding }))).toMatchObject({ account: name, accountEnding: ending });
   });
 });
 

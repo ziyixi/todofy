@@ -22,7 +22,7 @@ import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import type { LedgerBackup } from './backup.ts';
 import { dayCount, gaps, isDay, type DayRange } from './days.ts';
-import { entryProblem, feedStale, validRange } from './ledger.ts';
+import { entryProblem, feedStale, validRange, withAccount } from './ledger.ts';
 import { IMPORT_MAX_DAYS, IMPORT_MAX_ROWS, MISSING_RANGES_MAX, NET_WORTH_MAX_DAYS, SEARCH_PAGE_MAX } from './limits.ts';
 import { moneyError } from './reasons.ts';
 import type { Store, TransactionRow } from './store.ts';
@@ -76,6 +76,7 @@ function transactionMessage(row: TransactionRow): Transaction {
     category: row.category,
     parentCategory: row.parent_category,
     account: row.account,
+    accountEnding: row.account_ending,
     pending: row.pending === 1,
     excluded: row.excluded === 1,
   });
@@ -161,7 +162,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
       // An export file has no identifiers: a row's place in the call names it within its day.
       call.env.store.replaceDays(
         range,
-        request.transactions.map((entry, index) => ({ id: `import:${entry.day}:${String(index)}`, entry })),
+        request.transactions.map((entry, index) => ({
+          id: `import:${entry.day}:${String(index)}`,
+          entry: withAccount(entry),
+        })),
       );
       call.env.store.pruneRequests(call.now);
       const ledger = ledgerMessage(call);

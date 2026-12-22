@@ -148,6 +148,19 @@ describe('the hand-over', () => {
   });
 });
 
+it('tells accounts of one name apart by their last digits, given apart or in the name', async () => {
+  const twice = [
+    spend('a', ago(2), 100, { account_ending: '0011' }),
+    spend('b', ago(1), 200, { account: 'Example Checking (0022)' }),
+  ];
+  await h.replace(days(ago(2), ago(1), twice));
+  const { transactions } = await h.api.searchTransactions({ startDay: ago(2), endDay: ago(1) });
+  expect(transactions.map((row) => [row.account, row.accountEnding])).toEqual([
+    ['Example Checking', '0011'],
+    ['Example Checking', '0022'],
+  ]);
+});
+
 describe('the net worth', () => {
   const worth = (day: string, assets: number, debts: number) => ({ day, assets_cents: assets, debts_cents: debts });
   const read = async () =>
@@ -161,10 +174,14 @@ describe('the net worth', () => {
     const months = [worth(ago(60), 900_000, 5_000), worth(ago(90), 800_000, 0)];
     expect(await h.replaceNetWorth({ start_day: ago(3660), end_day: ago(31), net_worth_days: months })).toEqual({
       day_count: 2,
+      changed_day_count: 0,
     });
     const days = { start_day: ago(30), end_day: ago(0), net_worth_days: [worth(ago(1), 1_000_000, 4_000)] };
     await h.replaceNetWorth(days);
-    await h.replaceNetWorth({ ...days, net_worth_days: [worth(ago(1), 1_000_100, 4_000), worth(ago(0), -5, 0)] });
+    // Only a day that was held with other values counts as changed: neither a new one nor the same again.
+    expect((await h.replaceNetWorth(days)).changed_day_count).toBe(0);
+    const later = [worth(ago(1), 1_000_100, 4_000), worth(ago(0), -5, 0)];
+    expect(await h.replaceNetWorth({ ...days, net_worth_days: later })).toEqual({ day_count: 2, changed_day_count: 1 });
     expect(await read()).toEqual([
       [ago(90), 800_000, 0],
       [ago(60), 900_000, 5_000],

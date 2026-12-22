@@ -59,6 +59,7 @@ describe('a crowded ledger', () => {
     group: '甲',
     category: '甲',
     account: '一',
+    bank: { name: '一', ending: '' },
     ...more,
   });
   const groups = ['甲', '乙', '丙', '丁', '戊', '己'];

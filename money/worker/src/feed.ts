@@ -20,7 +20,7 @@ import type {
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { dayOf, gaps, isDay, type DayRange } from './days.ts';
-import { entryProblem, totalsProblem, validRange } from './ledger.ts';
+import { entryProblem, totalsProblem, validRange, withAccount } from './ledger.ts';
 import { FEED_MAX_DAYS, FEED_REACH_MS, NET_WORTH_MAX_DAYS, TOO_FEW_FLOOR } from './limits.ts';
 import type { Store } from './store.ts';
 
@@ -65,7 +65,7 @@ export function replaceLedgerDays(store: Store, input: unknown, now: number): Fe
 
   store.replaceDays(
     range,
-    request.transactions.map((entry) => ({ id: `feed:${entry.key}`, entry })),
+    request.transactions.map((entry) => ({ id: `feed:${entry.key}`, entry: withAccount(entry) })),
   );
   store.accepted(now, range.end >= dayOf(now - FEED_REACH_MS));
   const missing = gaps(store.given()).findLast((gap) => gap.end < range.start);
@@ -93,11 +93,18 @@ export function replaceNetWorthDays(
   if (days.some(({ day }) => day < range.start || day > range.end)) return refuse(store, now, 'day_outside_range');
   if (new Set(days.map(({ day }) => day)).size < days.length) return refuse(store, now, 'duplicate_key');
 
+  const held = new Map(store.netWorth(range).map((row) => [row.day, row]));
+  const changed = days.filter(({ day, assetsCents, debtsCents }) => {
+    const before = held.get(day);
+    return before !== undefined && (before.assets_cents !== assetsCents || before.debts_cents !== debtsCents);
+  });
   store.replaceNetWorth(
     range,
     days.map(({ day, assetsCents, debtsCents }) => ({ day, assets_cents: assetsCents, debts_cents: debtsCents })),
   );
-  return {
-    ok: toWire(ReplaceNetWorthDaysResponseSchema, create(ReplaceNetWorthDaysResponseSchema, { dayCount: days.length })),
-  };
+  const answer = create(ReplaceNetWorthDaysResponseSchema, {
+    dayCount: days.length,
+    changedDayCount: changed.length,
+  });
+  return { ok: toWire(ReplaceNetWorthDaysResponseSchema, answer) };
 }
