@@ -26,7 +26,9 @@ and the app needed (in the account's time) and what was gone; `new-account.log` 
 ## Files
 
 - `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only;
-  `REBUILD_WORKERS=storage,money` also leaves the other Workers out of the account, for a quick look on a small machine.
+  `REBUILD_WORKERS=storage,home,money` also leaves the other Workers out of the account, for a quick look on a small
+  machine. Storage is always needed, and so is Home for an app that is a Worker: its round every half hour is what wakes
+  a new app for the first time.
 - `src/cloud.ts`: the account; `src/dropbox.ts`: Dropbox; `src/state.ts`: what an account holds; `src/vps.ts`: a
   program on the VPS.
 - `apps/<app>.ts`: one app (`AppRebuild` in `src/account.ts`): how its data gets in, the owner's step, what shows that it

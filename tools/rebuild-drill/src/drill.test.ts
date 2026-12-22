@@ -1,7 +1,8 @@
 /**
  * The whole rebuild: an account with every app, a day of its life, its end, and a new account that has only the code and
  * what is in Dropbox. docs/rebuild.md is the same order for a person. REBUILD_ONLY=money,links looks at these apps only;
- * REBUILD_WORKERS=storage,money also leaves every other Worker out of the account, for a quick look on a small machine.
+ * REBUILD_WORKERS=storage,home,money also leaves every other Worker out of the account, for a quick look on a small
+ * machine. A Worker's app needs Home there: its round every half hour is what wakes a new app for the first time.
  */
 import { readFileSync } from 'node:fs';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';

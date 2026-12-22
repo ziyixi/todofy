@@ -159,6 +159,8 @@ async function backUp(account: Cloud, reportKey: string): Promise<Record<string,
       GITHUB_TOKEN: 'synthetic-token',
       STORAGE_ORIGIN: account.origin,
     },
+  }).catch(({ stdout: log }: { stdout: string }) => {
+    throw new Error(`the code backup failed: ${log}`);
   });
   return stdout
     .trim()
