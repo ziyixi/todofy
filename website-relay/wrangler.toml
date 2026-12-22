@@ -8,8 +8,9 @@ compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 
+# The hourly look for the day's check, whose time is in app.toml.
 [triggers]
-crons = ["17 10 * * *"]
+crons = ["17 * * * *"]
 
 # Workers Logs keep only the relay's own lines (result codes and counts), no invocation log.
 [observability]
@@ -23,4 +24,3 @@ invocation_logs = false
 GITHUB_REPOSITORY = "ziyixi/todofy"
 RELEASE_WORKFLOW = "website-release.yml"
 CANONICAL_HOST = "www.ziyixi.science"
-DAILY_SYNC_CRON = "17 10 * * *"

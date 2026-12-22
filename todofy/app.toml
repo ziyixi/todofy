@@ -198,6 +198,9 @@ max_gb = 0.1
 [platform.cloudflare_only]
 analytics_engine_datasets = "搬到 VPS 时调用统计改写进自己的数据库"
 
+[platform.polls]
+"*/10 * * * *" = "叫醒邮件处理：没做完的邮件都在队列里，漏一次由十分钟后的下一次接着做"
+
 [platform.backup]
 binding = "BACKUPS"
 

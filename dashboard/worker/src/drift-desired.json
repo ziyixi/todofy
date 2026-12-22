@@ -2103,7 +2103,7 @@
       "custom_domains": [],
       "routes": [],
       "crons": [
-        "17 10 * * *"
+        "17 * * * *"
       ],
       "bindings": [
         {
@@ -2113,11 +2113,6 @@
         },
         {
           "name": "CANONICAL_HOST",
-          "type": "plain_text",
-          "source": "config"
-        },
-        {
-          "name": "DAILY_SYNC_CRON",
           "type": "plain_text",
           "source": "config"
         },

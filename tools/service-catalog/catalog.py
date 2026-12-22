@@ -540,7 +540,7 @@ def platform_block(data: dict, app: str) -> dict | None:
     field = f"{app}.platform"
     raw = fields(
         raw,
-        {"profile", "state", "note", *CAPABILITIES, "data", "vps", "held_credentials", "cloudflare_only"},
+        {"profile", "state", "note", *CAPABILITIES, "data", "vps", "held_credentials", "cloudflare_only", "polls"},
         {"profile", "state"},
         field,
     )
@@ -558,6 +558,8 @@ def platform_block(data: dict, app: str) -> dict | None:
     vps = vps_block(raw.get("vps"), declared, raw["profile"], f"{field}.vps")
     only = raw.get("cloudflare_only", {})
     require((isinstance(only, dict) and data["target"] == "cloudflare") or not only, f"{field}.cloudflare_only")
+    polls = raw.get("polls", {})
+    require(isinstance(polls, dict), f"{field}.polls")
     held = raw.get("held_credentials", [])
     require(isinstance(held, list), f"{field}.held_credentials")
     credentials: list[dict] = []
@@ -597,6 +599,8 @@ def platform_block(data: dict, app: str) -> dict | None:
         "cloudflare_only": {
             name: chinese(reason, OPT_OUT_NOTE_MAX, f"{field}.cloudflare_only {name}") for name, reason in only.items()
         },
+        # A trigger that is no job's look, by its cron line or CronJob, and why a missed one owes nothing.
+        "polls": {name: chinese(why, OPT_OUT_NOTE_MAX, f"{field}.polls {name}") for name, why in polls.items()},
         "held_credentials": credentials,
     }
 

@@ -2937,6 +2937,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

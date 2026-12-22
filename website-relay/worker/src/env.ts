@@ -4,5 +4,4 @@ export interface Env {
   readonly GITHUB_REPOSITORY: string;
   readonly RELEASE_WORKFLOW: string;
   readonly CANONICAL_HOST: string;
-  readonly DAILY_SYNC_CRON: string;
 }

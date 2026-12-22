@@ -447,6 +447,9 @@ where = "r2:BACKUPS"
 loss = "rebuildable"
 max_gb = 0.2
 
+[platform.polls]
+"*/30 * * * *" = "巡检：读各服务当前的状态，漏一次由半小时后的下一次补上"
+
 [platform.backup]
 binding = "BACKUPS"
 
