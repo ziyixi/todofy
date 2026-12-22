@@ -123,6 +123,29 @@ describe('the toast', () => {
     expect(region.textContent).toBe('');
   });
 
+  it('stands in the open dialog, in the top layer, and goes back to the page with it', () => {
+    vi.useFakeTimers();
+    const region = toastRegion();
+    const dialog = el('dialog', { open: true });
+    document.body.append(region, dialog);
+    const layer: string[] = [];
+    Object.assign(region, { showPopover: () => layer.push('show'), hidePopover: () => layer.push('hide') });
+    toast('输入有误', { tone: 'danger' });
+    expect(dialog.contains(region)).toBe(true);
+    expect(region.getAttribute('popover')).toBe('manual');
+    expect(layer).toEqual(['show']);
+    // The dialog is taken out before its close event arrives; what is said in between is not lost.
+    dialog.remove();
+    toast('已保存');
+    expect(region.parentElement).toBe(document.body);
+    expect(region.hasAttribute('popover')).toBe(false);
+    document.body.append(dialog);
+    toast('还有一条');
+    dialog.dispatchEvent(new Event('close'));
+    expect(region.parentElement).toBe(document.body);
+    expect(region.textContent).toBe('还有一条');
+  });
+
   it('does nothing on a page without #toast', () => {
     expect(() => toast('x')).not.toThrow();
   });
