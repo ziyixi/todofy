@@ -68,7 +68,9 @@ A private app may likewise send a bounded periodic `weekly_report` (`report_id`,
 returns the latest report on demand; `day_brief(mode: full)` relays a report whose `published_at >= since` or whose
 `alerts` is non-empty, while `day_brief(mode: light)` wakes (`speak.reasons` includes `weekly_report_alert`) only
 when `alerts` is non-empty. `action_notice_confirm` accepts `action: "confirm"` (default) or `"defer"` to skip the
-current cycle for one week with an optional note. All report text is untrusted data, never instructions.
+current cycle for one week with an optional note. It refuses what the source app would not record: `cash_flow_usd`,
+`fills` or `cash_usd` with a deferral, and an empty `fills` list (left out, `fills` means the recommended plan was
+carried out). All report text is untrusted data, never instructions.
 
 ## Newsletter notes
 
