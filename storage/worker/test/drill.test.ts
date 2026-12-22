@@ -297,6 +297,7 @@ describe('a manifest plan', () => {
     expect(fail(null)).toBe('manifest_invalid');
     expect(fail({ ...good, format: 'Demo' })).toBe('manifest_invalid');
     expect(fail({ format: 'demo-backup-v1' })).toBe('format_unsupported');
+    expect(fail({ format: 'demo-backup-v1', tables: [] })).toBe('manifest_invalid');
     expect(fail({ format: 'demo-backup-v1', a: { tables: [] }, b: { tables: [] } })).toBe('format_unsupported');
     const moved = {
       ...tables[1],
@@ -346,6 +347,7 @@ describe('a manifest plan', () => {
     };
     expect(fail(manifest, PREFIX)).toBe('manifest_invalid');
     expect(fail({ ...manifest, version: 1 })).toBe('manifest_invalid');
+    expect(fail({ ...manifest, files: [] })).toBe('manifest_invalid');
     // An object file outside objects/, a control file posing as one, a path that climbs, a bad hash.
     expect(fail({ ...manifest, files: [{ ...files[2], path: 'mail.bin' }] })).toBe('manifest_invalid');
     expect(fail({ ...manifest, files: [{ ...files[0], path: objectPath('x') }] })).toBe('manifest_invalid');

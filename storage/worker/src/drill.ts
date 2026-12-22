@@ -316,8 +316,15 @@ function validPart(
   );
 }
 
-/** A manifest's plan: a native snapshot's or kv-backup-v1's check-only files, or the shared shape's tables and files. */
+/** A manifest's plan; one that names nothing is refused, since it would pass every check. */
 export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+  const plan = formatPlan(manifest, backup);
+  if (plan.tables.length === 0 && plan.parts.length === 0) throw new DrillFailure('manifest_invalid');
+  return plan;
+}
+
+/** A native snapshot's or kv-backup-v1's check-only files, or the shared shape's tables and files. */
+function formatPlan(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
   if (isRecord(manifest) && manifest.format === SNAPSHOT_FORMAT) return snapshotPlan(manifest, backup);
   if (isRecord(manifest) && manifest.format === KV_MANIFEST_FORMAT) return kvPlan(manifest, backup);
   const plan = tablesPlan(manifest, backup);
