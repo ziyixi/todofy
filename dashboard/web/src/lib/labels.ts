@@ -135,7 +135,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   workload_unready: 'VPS 有服务未就绪',
   workload_job_failed: 'VPS 定时任务上次运行失败',
   workload_image_pull_failed: 'VPS 有服务拉不到镜像',
-  host_component_outdated: 'VPS 的 k3s 或 connector 落后于钉住版本',
+  host_component_outdated: 'VPS 的 k3s 落后于钉住版本',
   host_converge_locked: 'VPS 主机收敛已锁定待复核',
   host_converge_failed: 'VPS 主机收敛失败或已回滚',
   host_converge_blocked: 'VPS 主机收敛连续重试受阻',

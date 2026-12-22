@@ -54,8 +54,8 @@ def checksum(path: str | Path) -> str:
     return digest.hexdigest()
 
 
-# The largest file the installer reads from a bundle; the bundle build refuses a larger host agent.
-BUNDLE_FILE_BYTES = 16777216
+# The largest file the installer reads from a bundle.
+BUNDLE_FILE_BYTES = 1048576
 
 
 def load_bundle(directory: str | Path) -> dict:
@@ -107,8 +107,6 @@ def load_bundle(directory: str | Path) -> dict:
         "BUNDLE_PROFILE_INVALID",
     )
     files = value["files"]
-    # The installer's modules, the units, the pins and, since host-converge-v1, the host agent with its units, trust
-    # policy, sequence and arm baseline: well under the cap, which only bounds what the installer reads.
     require(isinstance(files, dict) and 10 <= len(files) <= 64, "BUNDLE_FILES_INVALID")
     for relative, expected in files.items():
         require(
@@ -131,11 +129,12 @@ def load_bundle(directory: str | Path) -> dict:
     required = {
         "foundation.json",
         "runtime.json",
+        "flux-controllers.json",
+        "flux-releases.json",
         "versions.json",
         "allowedkeys.json",
         "units/k3s.service",
         "units/k3s-config.yaml",
-        "units/cloudflared-platform.service",
         "units/firewall.v4",
         "units/firewall.v6",
     }
@@ -164,22 +163,6 @@ def load_bundle(directory: str | Path) -> dict:
         ),
         "VERSIONS_INVALID",
     )
-    connector = versions.get("cloudflared", {})
-    require(
-        isinstance(connector, dict) and set(connector) == {"version", "linux_amd64_sha256"},
-        "VERSIONS_INVALID",
-    )
-    version = connector["version"]
-    require(
-        isinstance(version, str) and re.fullmatch(r"20[0-9]{2}\.(?:[1-9]|1[0-2])\.[0-9]{1,2}", version),
-        "VERSIONS_INVALID",
-    )
-    require(tuple(map(int, version.split("."))) >= (2025, 4, 0), "VERSIONS_INVALID")
-    require(
-        isinstance(connector["linux_amd64_sha256"], str)
-        and re.fullmatch(r"[0-9a-f]{64}", connector["linux_amd64_sha256"]),
-        "VERSIONS_INVALID",
-    )
     return value
 
 
@@ -204,17 +187,15 @@ def operations_keys(text: str) -> bool:
 
 def credentials(path: str | Path, allowed: dict) -> dict:
     value = read_json(path, private=True)
-    # Older recovery artifacts may carry the retired gateway environment; services_connector_token is optional
-    # while clusters transition to the in-cluster data-plane tunnel.
     require(
-        set(value) - {"codex_gateway_env", "services_connector_token"}
+        set(value)
         == {
             "schema_version",
             "newsletter_env",
             "trigger_env",
             "platform_env",
             "fleet_key",
-            "connector_token",
+            "services_connector_token",
             "old_paths",
         },
         "CREDENTIAL_FIELDS_INVALID",
@@ -244,19 +225,13 @@ def credentials(path: str | Path, allowed: dict) -> dict:
                 and "\x00" not in item,
                 "CREDENTIAL_ENV_INVALID",
             )
-    token = value["platform_env"].get("PLATFORM_DEPLOY_TOKEN", "")
     monitor = value["newsletter_env"].get("NEWSLETTER_MONITOR_TOKEN", "")
-    require(
-        32 <= len(token) <= 512 and not any(c.isspace() for c in token),
-        "PLATFORM_CREDENTIAL_INVALID",
-    )
     require(
         32 <= len(monitor) <= 512 and not any(c.isspace() for c in monitor),
         "MONITOR_CREDENTIAL_INVALID",
     )
     require(
-        monitor != token
-        and monitor
+        monitor
         not in {
             value["newsletter_env"].get("NEWSLETTER_EDITOR_TOKEN"),
             value["newsletter_env"].get("NEWSLETTER_SEND_TOKEN"),
@@ -274,10 +249,9 @@ def credentials(path: str | Path, allowed: dict) -> dict:
         "NEWSLETTER_EDITOR_CREDENTIAL_INVALID",
     )
     require(editor != send, "NEWSLETTER_EDITOR_IDENTITY_NOT_DISTINCT")
-    require(token != send, "PLATFORM_IDENTITY_NOT_DISTINCT")
     # The optional operations channel: Newsletter checks its token whenever it is set, and the daemon
     # (deployment/ops_commands.py) all three settings once PLATFORM_OPS_TOKEN is set; either refuses to start.
-    machine = {token, monitor, send, editor}
+    machine = {monitor, send, editor}
     operations = value["newsletter_env"].get("NEWSLETTER_OPS_TOKEN", "")
     if operations:
         require(
@@ -309,20 +283,13 @@ def credentials(path: str | Path, allowed: dict) -> dict:
         isinstance(value["fleet_key"], str) and re.fullmatch(r"[0-9a-fA-F]{64}", value["fleet_key"]),
         "FLEET_CREDENTIAL_INVALID",
     )
+    services_token = value["services_connector_token"]
     require(
-        isinstance(value["connector_token"], str)
-        and 24 <= len(value["connector_token"]) <= 16384
-        and not any(c.isspace() for c in value["connector_token"]),
-        "CONNECTOR_CREDENTIAL_INVALID",
+        isinstance(services_token, str)
+        and 24 <= len(services_token) <= 16384
+        and not any(c.isspace() for c in services_token),
+        "SERVICES_CONNECTOR_CREDENTIAL_INVALID",
     )
-    if "services_connector_token" in value:
-        services_token = value["services_connector_token"]
-        require(
-            isinstance(services_token, str)
-            and 24 <= len(services_token) <= 16384
-            and not any(c.isspace() for c in services_token),
-            "SERVICES_CONNECTOR_CREDENTIAL_INVALID",
-        )
     require(
         isinstance(value["old_paths"], dict) and set(value["old_paths"]) <= {"data", "auth", "config"},
         "OLD_PATHS_INVALID",

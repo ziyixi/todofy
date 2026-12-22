@@ -75,9 +75,9 @@ def credentials() -> dict:
         "schema_version": 1,
         "newsletter_env": newsletter,
         "trigger_env": {"NEWSLETTER_EDITOR_TOKEN": editor, "NEWSLETTER_SEND_TOKEN": send},
-        "platform_env": {"PLATFORM_DEPLOY_TOKEN": token()},
+        "platform_env": {},
         "fleet_key": secrets.token_hex(32),
-        "connector_token": token(),
+        "services_connector_token": token(),
         "old_paths": {},
     }
 

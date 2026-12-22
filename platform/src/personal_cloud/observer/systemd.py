@@ -23,17 +23,6 @@ UNITS = {
     "k3s": "k3s.service",
     "cloudflared": "cloudflared.service",
     "ssh": "ssh.service",
-    "cloudflared_platform": "cloudflared-platform.service",
-}
-UNIT_CANDIDATES: dict[str, tuple[str, ...]] = {
-    "k3s": ("k3s.service",),
-    "cloudflared": ("cloudflared.service",),
-    "ssh": ("ssh.service",),
-    "cloudflared_platform": (
-        "cloudflared-platform@a.service",
-        "cloudflared-platform@b.service",
-        "cloudflared-platform.service",
-    ),
 }
 BUS_ADDRESS = "unix:path=/host-system-bus/socket"
 BUS_NAME = "org.freedesktop.systemd1"
@@ -182,12 +171,12 @@ def daemon(name: str, *, diagnostic: dict[str, str] | None = None) -> dict[str, 
     """Only GetUnit and Properties.Get. Management is denied by host polkit."""
     stage = "BUS"
 
-    def result(state: str, code: str, *, at_stage: str | None = None) -> dict[str, str]:
+    def result(state: str, code: str) -> dict[str, str]:
         if diagnostic is not None:
-            diagnostic.update(unit=name, state=state, stage=at_stage or stage, code=code)
+            diagnostic.update(unit=name, state=state, stage=stage, code=code)
         return {"state": state}
 
-    if name not in UNIT_CANDIDATES:
+    if name not in UNITS:
         return {"state": "unknown"}
     try:
         with open_dbus_router(BUS_ADDRESS, enable_fds=False) as connection:
@@ -200,19 +189,8 @@ def daemon(name: str, *, diagnostic: dict[str, str] | None = None) -> dict[str, 
                 interface=BUS_NAME + ".Manager",
             )
             stage = "GET_UNIT"
-            best: tuple[str, str, str] | None = None
-            for unit_name in UNIT_CANDIDATES[name]:
-                state, probe_stage, code = _probe_unit(connection, manager, unit_name)
-                if state == "active":
-                    return result(state, code, at_stage=probe_stage)
-                if (
-                    best is None
-                    or (best[0] in {"unknown", "missing"} and state not in {"unknown", "missing"})
-                    or (best[0] == "unknown" and state == "missing")
-                ):
-                    best = (state, probe_stage, code)
-            assert best is not None
-            return result(best[0], best[2], at_stage=best[1])
+            state, stage, code = _probe_unit(connection, manager, UNITS[name])
+            return result(state, code)
     except ObserverError:
         result("unknown", "UNSAFE_AUTHORIZATION")
         raise

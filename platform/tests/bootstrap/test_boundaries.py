@@ -15,7 +15,7 @@ def documents(name):
 
 class BootstrapBoundaries(unittest.TestCase):
     def test_observer_termination_metadata_never_falls_back_to_logs(self):
-        resource = yaml.safe_load((ROOT / "k3s/newsletter/observer.yaml").read_text())
+        resource = yaml.safe_load((ROOT / "k3s/platform/observer.yaml").read_text())
         pod = resource["spec"]["jobTemplate"]["spec"]["template"]["spec"]
         for container in [*pod["initContainers"], *pod["containers"]]:
             self.assertEqual(container["terminationMessagePath"], "/dev/termination-log")
@@ -147,53 +147,17 @@ class BootstrapBoundaries(unittest.TestCase):
         standalone = yaml.safe_load((ROOT / "k3s/kv-store-storage/pvc.yaml").read_text())
         self.assertEqual(standalone, kv_claim)
 
-    def test_release_daemon_mounts_only_the_connector_bridge_and_the_host_converge_directories(self):
-        documents = tuple(yaml.safe_load_all((ROOT / "k3s/newsletter/platform-runtime.yaml").read_text()))
+    def test_the_runtime_daemon_reaches_nothing_on_the_host(self):
+        documents = tuple(yaml.safe_load_all((ROOT / "k3s/platform/platform-runtime.yaml").read_text()))
         deployment = next(item for item in documents if item["kind"] == "Deployment")
         pod = deployment["spec"]["template"]["spec"]
-        # The host's request directories belong to this user (tools/vps-bootstrap/cluster.py DAEMON_UID, the host
-        # converge's layout); fsGroup never changes a hostPath's owner, so the host creates them with their owners.
         self.assertEqual((pod["securityContext"]["runAsUser"], pod["securityContext"]["runAsGroup"]), (10001, 10001))
         self.assertNotIn("hostNetwork", pod)
         self.assertNotIn("hostPID", pod)
-        volumes = {item["name"]: item for item in pod["volumes"]}
-        host_paths = {name: item["hostPath"] for name, item in volumes.items() if "hostPath" in item}
-        control = "/var/lib/personal-cloud/connector-upgrade/"
-        self.assertEqual(
-            host_paths,
-            {
-                "connector-request": {"path": control + "request", "type": "DirectoryOrCreate"},
-                "connector-status": {"path": control + "status", "type": "DirectoryOrCreate"},
-                # The parent alone: kubelet may create it (root's, 0755, as the converge's layout has it), never a
-                # child of the wrong owner that would stop the converge (contracts/host-converge-v1 "Files").
-                "host-converge": {"path": "/var/lib/personal-cloud/host-converge", "type": "DirectoryOrCreate"},
-            },
-        )
-        mounts = [item for item in pod["containers"][0]["volumeMounts"] if item["name"] in host_paths]
-        self.assertEqual(
-            mounts,
-            [
-                {"name": "connector-request", "mountPath": "/run/personal-cloud/connector-upgrade/request"},
-                {
-                    "name": "connector-status",
-                    "mountPath": "/run/personal-cloud/connector-upgrade/status",
-                    "readOnly": True,
-                },
-                {"name": "host-converge", "mountPath": "/run/personal-cloud/host-converge"},
-                {"name": "host-converge", "mountPath": "/run/personal-cloud/host-converge-ro", "readOnly": True},
-            ],
-        )
-        # The daemon's code reads root's status only through the read-only mount, and writes only in request/.
-        source = (ROOT / "src/personal_cloud/deployment/host_converge.py").read_text()
-        self.assertIn('Path("/run/personal-cloud/host-converge/request")', source)
-        self.assertIn('Path("/run/personal-cloud/host-converge-ro/status")', source)
-        # Never root's state (the history and the run), the slots, or the platform volume's own directory.
-        for mount in pod["containers"][0]["volumeMounts"]:
-            self.assertFalse(mount["mountPath"].startswith("/var/lib/personal-cloud/"))
-            self.assertNotIn("subPath", mount)
+        self.assertEqual([item["name"] for item in pod["volumes"] if "hostPath" in item], [])
 
     def test_observer_cronjob_uses_image_and_only_fixed_nonroot_metadata_mounts(self):
-        values = tuple(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))
+        values = tuple(yaml.safe_load_all((ROOT / "k3s/platform/observer.yaml").read_text()))
         self.assertEqual(len(values), 1)
         workload = values[0]
         self.assertEqual(workload["kind"], "CronJob")
@@ -232,14 +196,6 @@ class BootstrapBoundaries(unittest.TestCase):
             volumes["k3s-fs"]["hostPath"],
             {"path": "/var/lib/rancher/k3s", "type": "Directory"},
         )
-        self.assertEqual(
-            volumes["connector"]["hostPath"],
-            {"path": "/usr/local/libexec/personal-cloud", "type": "Directory"},
-        )
-        self.assertEqual(
-            volumes["host-converge"]["hostPath"],
-            {"path": "/var/lib/personal-cloud/host-converge", "type": "DirectoryOrCreate"},
-        )
         host_paths = [item["hostPath"]["path"] for item in volumes.values() if "hostPath" in item]
         self.assertNotIn("/", host_paths)
         self.assertNotIn("/proc", host_paths)
@@ -267,13 +223,13 @@ class BootstrapBoundaries(unittest.TestCase):
     def test_systemd_init_cannot_access_observer_identity_secrets_or_persistent_state(
         self,
     ):
-        workload = next(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))
+        workload = next(yaml.safe_load_all((ROOT / "k3s/platform/observer.yaml").read_text()))
         pod = workload["spec"]["jobTemplate"]["spec"]["template"]["spec"]
         self.assertEqual(len(pod["initContainers"]), 1)
         init = pod["initContainers"][0]
         self.assertEqual(init["image"], pod["containers"][0]["image"])
         self.assertEqual(init["args"], ["observer-systemd"])
-        self.assertNotIn("env", init)
+        self.assertEqual([item["name"] for item in init["env"]], ["FLEET_EXPECTED_DAEMONS"])
         self.assertNotIn("envFrom", init)
         self.assertEqual(
             init["securityContext"],
@@ -304,7 +260,7 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertEqual(mounts["systemd-snapshot"]["mountPath"], "/run/observer-systemd")
 
     def test_rotating_api_identity_is_projected_only_into_main_observer(self):
-        workload = next(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))
+        workload = next(yaml.safe_load_all((ROOT / "k3s/platform/observer.yaml").read_text()))
         pod = workload["spec"]["jobTemplate"]["spec"]["template"]["spec"]
         self.assertFalse(pod["automountServiceAccountToken"])
         volume = next(item for item in pod["volumes"] if item["name"] == "kubernetes-api")
@@ -342,8 +298,6 @@ class BootstrapBoundaries(unittest.TestCase):
                 "host-net-dev",
                 "root-fs",
                 "k3s-fs",
-                "connector",
-                "host-converge",
             },
         )
 

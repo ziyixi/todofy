@@ -801,8 +801,8 @@ def test_a_configuration_the_running_engine_refuses_waits_for_its_release(
 @pytest.mark.parametrize(
     "ledger,expected",
     [
-        ({"units": {"platform": {"images": {"newsletter": IMAGE}}}}, IMAGE),
-        ({"units": {"platform": {"images": {}}}}, ""),
+        ({"units": {"newsletter": {"images": {"newsletter": IMAGE}}}}, IMAGE),
+        ({"units": {"newsletter": {"images": {}}}}, ""),
         ({"units": {}}, ""),
         (None, ""),
     ],
@@ -822,8 +822,8 @@ def test_the_running_image_comes_from_the_release_ledger(
     "ledger",
     [
         [],
-        {"units": {"platform": "synthetic"}},
-        {"units": {"platform": {"images": {"newsletter": "service:latest"}}}},
+        {"units": {"newsletter": "synthetic"}},
+        {"units": {"newsletter": {"images": {"newsletter": "service:latest"}}}},
     ],
 )
 def test_a_ledger_that_names_no_digest_stops_the_publication(release, ledger):
@@ -1133,7 +1133,7 @@ def test_workflow_permissions_and_event_isolation_are_least_privilege():
     probe = (ROOT.parent / "tools/bazel/python/container_test.py").read_text()
     assert '"newsletter/scripts/publish_content_config.py"' in probe
     assert '"validate"' in probe
-    publish_job = service["jobs"]["newsletter-deploy"]
+    publish_job = service["jobs"]["newsletter-image"]
     assert publish_job["name"] == "Newsletter image publish"
     assert "gate" in publish_job["needs"]
     assert "needs.gate.result == 'success'" in publish_job["if"]

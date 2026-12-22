@@ -1,7 +1,6 @@
-"""Synthetic fixed node address and DNS: files, firewall, migration, recovery; no host writes."""
+"""Synthetic fixed node address and DNS: files, firewall, migration; no host writes."""
 
 import contextlib
-import hashlib
 import io
 import ipaddress
 import json
@@ -12,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 
@@ -20,7 +19,6 @@ import firewall
 import host
 import node_address
 import prepare
-import recover
 
 import config
 
@@ -859,182 +857,6 @@ class NodeAddressTests(unittest.TestCase):
         with patch.object(node_address.time, "sleep") as sleep:
             node_address.until(check, "SYNTHETIC_TIMEOUT")
         self.assertEqual(sleep.call_count, 2)
-
-    def installed_before_address(self):
-        """A copy of the bundle as rendered before the address and the observer profile."""
-        installed = self.root / "installed"
-        shutil.copytree(self.bundle, installed)
-        manifest = config.read_json(installed / "manifest.json")
-        for name in ("k3s.service", "k3s-config.yaml", "firewall.v4"):
-            path = installed / "units" / name
-            path.write_bytes(node_address.legacy(name, path.read_bytes()))
-        for name in (
-            UNIT,
-            node_address.NETWORK_MANAGER,
-            node_address.RESOLV_CONF,
-            "personal-cloud-systemd-observer-v1",
-            "observer-apparmor-license.txt",
-        ):
-            (installed / "units" / name).unlink()
-            del manifest["files"]["units/" + name]
-        for relative in manifest["files"]:
-            manifest["files"][relative] = config.checksum(installed / relative)
-        (installed / "manifest.json").write_text(json.dumps(manifest))
-        config.load_bundle(installed)
-        return installed
-
-    @contextlib.contextmanager
-    def recovery_host(self, order, *, slot=None, legacy_unit=True):
-        """A pre-A/B host by default; `slot` makes it an A/B host whose active slot it names."""
-        token = Mock()
-        token.is_file.return_value = True
-        token.stat.return_value = Mock(st_uid=0, st_mode=0o100600)
-        legacy = Mock()
-        legacy.exists.return_value = legacy_unit
-        # A host the owner converge never ran on: no converge record.
-        unconverged = Mock()
-        unconverged.exists.return_value = False
-        versions = config.read_json(self.bundle / "versions.json")
-
-        def real_path(path):
-            if Path(path) == recover.CONVERGE_MARKER:
-                return unconverged
-            return legacy if Path(path) == recover.SYSTEMD / recover.LEGACY_CONNECTOR else token
-
-        def record(name, result=None):
-            def call(*args, **options):
-                order.append((name, args, options))
-                return result
-
-            return call
-
-        with (
-            patch.object(
-                recover,
-                "checksum",
-                return_value=versions["k3s"]["linux_amd64_sha256"],
-            ),
-            patch.object(recover.binaries, "connector_preflight", return_value="/opt/cloudflared"),
-            patch.object(recover, "active_slot", return_value=slot),
-            patch.object(recover.host, "real_path", side_effect=real_path),
-            patch.object(recover.host, "write_file", side_effect=record("write")),
-            patch.object(recover.observer_policy, "install"),
-            patch.object(
-                recover,
-                "command",
-                side_effect=record("command", CompletedProcess([], 0, b"", b"")),
-            ),
-            patch.object(
-                recover.cluster,
-                "kubectl",
-                return_value=CompletedProcess([], 0, b"", b""),
-            ),
-            patch.object(node_address, "preflight", side_effect=record("preflight")),
-            patch.object(node_address, "install", side_effect=record("install")),
-            patch.object(node_address, "wait_cluster", side_effect=record("wait_cluster")),
-            patch.object(node_address, "upstream_dns", side_effect=record("upstream_dns")),
-        ):
-            yield
-
-    def test_recovery_moves_a_host_installed_before_the_fixed_address(self):
-        installed = self.installed_before_address()
-        order = []
-        with self.recovery_host(order):
-            recover.host_services(installed, self.bundle)
-        self.assertEqual(
-            [(name, args, options) for name, args, options in order[:2]],
-            [
-                ("preflight", (self.bundle,), {"restore": True}),
-                ("install", (self.bundle,), {"restore": True}),
-            ],
-        )
-        restart = next(
-            index
-            for index, (name, args, _) in enumerate(order)
-            if name == "command" and args[0] == ["systemctl", "restart", "k3s.service"]
-        )
-        self.assertEqual(order[restart + 1][:2], ("wait_cluster", (self.node,)))
-        # CoreDNS is recreated under the restarted K3s's fixed resolv-conf.
-        self.assertEqual(order[restart + 2][:2], ("upstream_dns", ()))
-        written = {str(args[0]): args[1] for name, args, _ in order if name == "write"}
-        self.assertEqual(written["/etc/rancher/k3s/config.yaml"], self.unit("k3s-config.yaml"))
-        self.assertEqual(written["/etc/rancher/k3s/firewall.v4"], self.unit("firewall.v4"))
-
-    def test_recovery_still_refuses_any_other_host_configuration_change(self):
-        installed = self.installed_before_address()
-        path = installed / "units/k3s-config.yaml"
-        settings = json.loads(path.read_text())
-        settings["node-external-ip"] = LAN
-        path.write_text(json.dumps(settings, indent=2) + "\n")
-        order = []
-        with (
-            self.recovery_host(order),
-            self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_CONFIGURATION_REVIEW_REQUIRED"),
-        ):
-            recover.host_services(installed, self.bundle)
-        self.assertEqual(order, [])
-
-    @staticmethod
-    def connector_steps(order):
-        """Unit files written under /etc/systemd/system, and every systemctl call naming a connector unit."""
-        written = [Path(args[0]).name for name, args, _ in order if name == "write" and "systemd" in str(args[0])]
-        commands = [args[0] for name, args, _ in order if name == "command" and "cloudflared" in " ".join(args[0])]
-        return written, commands
-
-    def test_recovery_on_a_pre_ab_host_restores_its_one_connector_unit(self):
-        order = []
-        with self.recovery_host(order):
-            recover.host_services(self.bundle, self.bundle)
-        written, commands = self.connector_steps(order)
-        self.assertEqual(written, ["k3s.service", "cloudflared-platform.service"])
-        self.assertEqual(
-            commands,
-            [
-                ["systemctl", "enable", "cloudflared-platform.service"],
-                ["systemctl", "restart", "cloudflared-platform.service"],
-            ],
-        )
-
-    def test_recovery_on_an_ab_host_never_runs_the_legacy_connector_beside_its_slot(self):
-        for legacy_unit in (True, False):
-            order = []
-            with self.subTest(legacy_unit=legacy_unit), self.recovery_host(order, slot="b", legacy_unit=legacy_unit):
-                recover.host_services(self.bundle, self.bundle)
-            written, commands = self.connector_steps(order)
-            self.assertEqual(written, ["k3s.service"])
-            self.assertEqual(
-                commands,
-                [
-                    ["systemctl", "enable", "cloudflared-platform@b.service"],
-                    ["systemctl", "restart", "cloudflared-platform@b.service"],
-                    ["systemctl", "enable", "--now", "cloudflared-platform-upgrade.path"],
-                    *([["systemctl", "disable", "--now", "cloudflared-platform.service"]] if legacy_unit else []),
-                ],
-            )
-            # The slot starts only once K3s serves again, as the single unit did.
-            dns = next(index for index, (name, _, _) in enumerate(order) if name == "upstream_dns")
-            first = next(index for index, (name, args, _) in enumerate(order) if args and args[0] == commands[0])
-            self.assertLess(dns, first)
-
-    def test_recovery_accepts_an_installed_superseded_observer_profile_and_no_other(self):
-        installed = self.root / "installed"
-        shutil.copytree(self.bundle, installed)
-        old = b"an earlier release of the observer profile\n"
-        (installed / "units" / recover.observer_policy.PROFILE).write_bytes(old)
-        order = []
-        with (
-            patch.object(recover.observer_policy, "SUPERSEDED_SHA256", {hashlib.sha256(old).hexdigest()}),
-            self.recovery_host(order),
-        ):
-            recover.host_services(installed, self.bundle)
-        self.assertIn(("command", (["systemctl", "daemon-reload"],), {}), order)
-        order = []
-        with (
-            self.recovery_host(order),
-            self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_CONFIGURATION_REVIEW_REQUIRED"),
-        ):
-            recover.host_services(installed, self.bundle)
-        self.assertEqual(order, [])
 
 
 if __name__ == "__main__":

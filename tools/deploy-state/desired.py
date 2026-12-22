@@ -9,10 +9,10 @@ that changed it. A green dispatch run on main (`gh workflow run ci.yml -f app=â€
 for a rebuild) names the Workers it built archives for: each should be released again, from a release verified after
 the dispatch started (the VPS images it built count the same). A unit runs what it should when its receipt's commit
 (state.py) is that commit or a newer one; the private application should run the newest green commit, and runs the
-one the private lane last settled. Each VPS unit also records the images it should run: the ones CI published
-for that commit (`ghcr.io/<repository>-<service>:service-<commit>`), pinned by digest and kept only when their build
-provenance says main's CI built them from that commit, so a release (signed onto rollout.json for the VPS, which pulls
-it there; rollout.py) never runs an image another run pushed under that tag.
+one the private lane last settled. Each VPS unit also records the image it should run: the one CI published for that
+commit (`ghcr.io/<repository>-<unit>:service-<commit>`), pinned by digest and kept only when its build provenance says
+main's CI built it from that commit, so a release (tools/flux-release) never runs an image another run pushed under
+that tag.
 
 The fold starts from what production runs (the first record, or after a gap in the chain the units the gap could have
 changed: all of them), never from a guess. Output is fixed codes, counts, unit names and public commit IDs only:
@@ -48,6 +48,7 @@ from typing import Any
 import releases
 import state
 from api import Api, Reader, ReleaseError
+from deployments import VPS_UNITS
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config" / "deploy.toml"
@@ -65,19 +66,10 @@ RECENT_PAGE = 10
 FOLD_MAX = 20  # green runs folded per record; the rest wait for the next one
 HOLD_HORIZON = timedelta(days=30)
 WHY_MAX = 200
-# The VPS images release as these receipts' units (platform's covers the Newsletter image too).
-IMAGE_UNITS = {
-    "newsletter": "platform",
-    "platform": "platform",
-    "codex-gateway": "codex-gateway",
-    "kv-store": "kv-store",
-}
 EXTENSION_SUFFIX = "-extension"
-# Each VPS unit's images by package (ghcr.io/<repository>-<service>): platform's release pairs the Newsletter engine
-# with the Platform runtime. CI publishes each tested image as `service-<commit>` (tools/container-release/image.py).
-UNIT_IMAGES = {"platform": ("newsletter", "platform"), "codex-gateway": ("codex-gateway",), "kv-store": ("kv-store",)}
 # The deploy variables that let a VPS unit release (config/github-variables.toml); the workflow passes them by name.
 VPS_SWITCHES = {
+    "newsletter": ("VPS_DEPLOY_ENABLED",),
     "platform": ("VPS_DEPLOY_ENABLED",),
     "codex-gateway": ("VPS_DEPLOY_ENABLED",),
     "kv-store": ("VPS_DEPLOY_ENABLED", "KV_STORE_DEPLOY_ENABLED"),
@@ -91,12 +83,6 @@ MANIFESTS = (
 IMAGE = re.compile(r"ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}")
 REGISTRY_SECONDS = 20
 MAX_MANIFEST_BYTES = 1 << 20
-# The bootstrap bundle's image (tools/vps-bootstrap/host-bundle/bundle_image.py) is in the platform package too, and its
-# provenance is main's CI build of the same commit: one image manifest whose only layer is an uncompressed tar. No
-# service image is built that way (each carries its base image's layers), so a tag that resolves to that shape is not
-# the service's image, whatever its provenance says (DEPLOY_IMAGE_UNVERIFIED). bundle_image.LAYER_TYPE; the tests build
-# the manifest bundle_image.py pushes and check this refuses it.
-BUNDLE_LAYER = "application/vnd.oci.image.layer.v1.tar"
 ATTESTATION_SECONDS = 120
 # Home: the private lane also releases it (forward only), so a hold could not keep it in place.
 HOME = "dashboard"
@@ -123,7 +109,7 @@ FAILED_JOBS = frozenset({"failure", "timed_out"})  # a cancelled run is not the 
 OBSERVED_FILES = frozenset({"README.md", "releases.json", "history.json", "checks.json", "variables.json"})
 Download = Callable[[str], bytes]
 Ancestry = Callable[[str, str], bool]
-# A published image of one service for one commit, pinned by digest and provenance-checked (registry_images).
+# A published image of one VPS unit for one commit, pinned by digest and provenance-checked (registry_images).
 Images = Callable[[str, str], str]
 
 
@@ -153,7 +139,7 @@ def kind_of(unit: str) -> str:
     """A release unit's kind: a VPS workload, the static website, the private application or a Worker."""
     if unit == PRIVATE:
         return "private"
-    return "vps" if unit in UNIT_IMAGES else "website" if unit == state.WEBSITE else "worker"
+    return "vps" if unit in VPS_UNITS else "website" if unit == state.WEBSITE else "worker"
 
 
 def _hold(entry: object, known: set[str]) -> Hold:
@@ -200,13 +186,13 @@ def load_config(text: str, known: set[str], now: datetime) -> Config:
 
 
 def unit_of(item: Mapping[str, str]) -> tuple[str, str]:
-    """A plan release's (unit, kind): a Worker's own release unit, a VPS image's receipt unit, the website, or the
-    browser extension (published, never receipted)."""
+    """A plan release's (unit, kind): a Worker's or a VPS service's own release unit, the website, or the browser
+    extension (published, never receipted)."""
     kind, app = item["kind"], item["app"]
     if kind == "image":
-        if app not in IMAGE_UNITS:
+        if app not in VPS_UNITS:
             raise DesiredError("DEPLOY_PLAN_IMAGE_UNKNOWN")
-        return IMAGE_UNITS[app], "vps"
+        return app, "vps"
     if kind == "extension":
         return app + EXTENSION_SUFFIX, "extension"
     if kind not in {"worker", "website"}:
@@ -267,10 +253,10 @@ def green_runs(api: Reader, repository: str, event: str = "push") -> list[dict]:
 
 def dispatched(api: Reader, repository: str, run: Mapping[str, object], known: set[str]) -> list[str]:
     """The known units a green dispatch run built for: a Worker archive (`worker-<unit>-<tree>`) or a VPS image
-    (`<service>-image-<commit>`, its receipt unit). These are the ones it names."""
+    (`<unit>-image-<commit>`). These are the ones it names."""
     path = f"/repos/{repository}/actions/runs/{run['id']}/artifacts?per_page={DISPATCH_ARTIFACTS}"
     prefix, suffix = "worker-", f"-{run['tree']}"
-    images = {f"{service}-image-{run['source']}": unit for service, unit in IMAGE_UNITS.items()}
+    images = {f"{unit}-image-{run['source']}": unit for unit in VPS_UNITS}
     names = [str(item.get("name", "")) for item in state.read_list(api, path, "artifacts")]
     workers = {name[len(prefix) : -len(suffix)] for name in names if name.startswith(prefix) and name.endswith(suffix)}
     return sorted((workers | {images[name] for name in names if name in images}) & known)
@@ -424,10 +410,8 @@ def read_previous(api: Reader, repository: str) -> dict | None:
     return found
 
 
-def registry_manifest(
-    name: str, tag: str, opener: Callable[..., Any] = urllib.request.urlopen
-) -> tuple[str, dict[str, object]]:
-    """The manifest the registry serves for `<name>:<tag>` and its digest (the body's SHA-256, which must be the one the
+def registry_digest(name: str, tag: str, opener: Callable[..., Any] = urllib.request.urlopen) -> str:
+    """The digest of the manifest the registry serves for `<name>:<tag>` (the body's SHA-256, which must be the one the
     registry names), read with an anonymous pull token (the packages are public). DEPLOY_IMAGE_MISSING when the tag
     does not exist, DEPLOY_IMAGE_UNREADABLE for any other failure."""
     try:
@@ -450,18 +434,7 @@ def registry_manifest(
     digest = "sha256:" + hashlib.sha256(body).hexdigest()
     if len(body) > MAX_MANIFEST_BYTES or not isinstance(manifest, dict) or named not in (None, digest):
         raise DesiredError("DEPLOY_IMAGE_UNREADABLE")
-    return digest, manifest
-
-
-def bundle_shaped(manifest: Mapping[str, object]) -> bool:
-    """Whether the manifest is the bootstrap bundle's kind: one image whose only layer is an uncompressed tar."""
-    layers = manifest.get("layers")
-    return (
-        isinstance(layers, list)
-        and len(layers) == 1
-        and isinstance(layers[0], dict)
-        and layers[0].get("mediaType") == BUNDLE_LAYER
-    )
+    return digest
 
 
 def attested(repository: str, image: str, source: str) -> bool:
@@ -488,58 +461,40 @@ def attested(repository: str, image: str, source: str) -> bool:
 
 
 def registry_images(repository: str, verify: Callable[[str, str, str], bool] = attested) -> Images:
-    """The pinned image CI published for one service and commit: `ghcr.io/<repository>-<service>@<digest>` of the tag
-    `service-<commit>`, only when it is not the bootstrap bundle's image and its provenance checks out (else
-    DEPLOY_IMAGE_UNVERIFIED)."""
+    """The pinned image CI published for one VPS unit and commit: `ghcr.io/<repository>-<unit>@<digest>` of the tag
+    `service-<commit>`, only when its provenance checks out (else DEPLOY_IMAGE_UNVERIFIED)."""
 
-    def find(service: str, source: str) -> str:
-        name = f"{repository.lower()}-{service}"
-        digest, manifest = registry_manifest(name, "service-" + source)
-        image = f"{REGISTRY}/{name}@{digest}"
-        if bundle_shaped(manifest) or not verify(repository, image, source):
+    def find(unit: str, source: str) -> str:
+        name = f"{repository.lower()}-{unit}"
+        image = f"{REGISTRY}/{name}@{registry_digest(name, 'service-' + source)}"
+        if not verify(repository, image, source):
             raise DesiredError("DEPLOY_IMAGE_UNVERIFIED")
         return image
 
     return find
 
 
-def pinned(value: object, services: tuple[str, ...]) -> bool:
-    """Whether `value` names one pinned image for each of `services` (a VPS unit's `images`)."""
-    return (
-        isinstance(value, dict)
-        and set(value) == set(services)
-        and all(
-            isinstance(image, str)
-            and IMAGE.fullmatch(image) is not None
-            and image.split("@", 1)[0].endswith("-" + service)
-            for service, image in value.items()
-        )
-    )
+def pinned(value: object, unit: str) -> bool:
+    """Whether `value` names one pinned image of `unit`."""
+    return isinstance(value, str) and IMAGE.fullmatch(value) is not None and value.split("@")[0].endswith("-" + unit)
 
 
 def attach_images(desired: dict, find: Images) -> list[str]:
-    """Give each VPS unit the images its commit should run. An entry keeps the images it has (the fold and a dispatch
-    replace the entry, and its images with it, whenever its commit or `after` changes); otherwise each is looked up. A
+    """Give each VPS unit the image its commit should run. An entry keeps the image it has (the fold and a dispatch
+    replace the entry, and its image with it, whenever its commit or `after` changes); otherwise it is looked up. A
     unit whose image is missing or does not check out gets none, says why, and is looked up again by the next record."""
     events: list[str] = []
-    for unit, services in UNIT_IMAGES.items():
+    for unit in VPS_UNITS:
         entry = desired["units"].get(unit)
-        if (
-            not isinstance(entry, dict)
-            or not isinstance(entry.get("source"), str)
-            or pinned(entry.get("images"), services)
-        ):
+        if not isinstance(entry, dict) or not isinstance(entry.get("source"), str) or pinned(entry.get("image"), unit):
             continue
-        entry.pop("images", None)
-        found: dict[str, str] = {}
-        for service in services:
-            try:
-                found[service] = find(service, entry["source"])
-            except DesiredError as error:
-                events.append(f"{error} {unit} service={service} source={entry['source'][:12]}")
-                break
-        else:
-            entry["images"] = found
+        # `images` is the shape records had while the platform's release paired two images.
+        for key in ("image", "images"):
+            entry.pop(key, None)
+        try:
+            entry["image"] = find(unit, entry["source"])
+        except DesiredError as error:
+            events.append(f"{error} {unit} source={entry['source'][:12]}")
     return events
 
 
@@ -788,14 +743,12 @@ def release_plan(
 
     A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane
-    while that commit is not released). A VPS unit releases its recorded images (`<service>_image`, attach_images) only
+    while that commit is not released). A VPS unit releases its recorded image (`<unit>_image`, attach_images) only
     while every deploy variable of VPS_SWITCHES is `true` in `switches`, and the platform unit also gets
     `platform_gitlink` (the private commit its cluster operations run from). The website has nothing to download, and
     the private application's `_deploy` starts the private lane, which releases from main's newest green commit."""
     switches = switches or {}
-    outputs: dict[str, str] = {
-        f"{output_key(service)}_image": "" for services in UNIT_IMAGES.values() for service in services
-    }
+    outputs: dict[str, str] = {f"{output_key(unit)}_image": "" for unit in VPS_UNITS}
     events: list[str] = []
     for unit in sorted(units):
         key, kind = output_key(unit), kind_of(unit)
@@ -809,14 +762,14 @@ def release_plan(
         )
         run, go = None, False
         if wanted and kind == "vps":
-            images = desired["units"].get(unit, {}).get("images")
-            if desired["units"].get(unit, {}).get("source") != source or not pinned(images, UNIT_IMAGES[unit]):
+            entry = desired["units"].get(unit, {})
+            if entry.get("source") != source or not pinned(entry.get("image"), unit):
                 events.append(f"DEPLOY_IMAGE_UNPINNED {unit} source={source[:12]}")
             elif any(switches.get(name) != "true" for name in VPS_SWITCHES[unit]):
                 events.append(f"DEPLOY_VPS_DISABLED {unit}")
             else:
                 go = True
-                outputs.update({f"{output_key(service)}_image": image for service, image in images.items()})
+                outputs[key + "_image"] = entry["image"]
                 if unit == "platform":
                     outputs["platform_gitlink"] = private_gitlink(api, repository, commit_tree(api, repository, source))
         elif wanted and kind in {"website", "private"}:
@@ -888,8 +841,7 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None, d
         if arguments.publish:
             source = environ.get("GITHUB_SHA", "")
             message = f"Record what production should run (main {source[:12]})\n\nDeploy-State-Source: {source}\n"
-            keep = OBSERVED_FILES | {state.ROLLOUT_FILE}
-            commit = state.publish(api, repository, {FILE: state.render(desired)}, message, keep=keep)
+            commit = state.publish(api, repository, {FILE: state.render(desired)}, message, keep=OBSERVED_FILES)
             print("DEPLOY_DESIRED_PUBLISHED " + commit if commit else "DEPLOY_DESIRED_UNCHANGED", flush=True)
         if arguments.github_output:
             with arguments.github_output.open("a", encoding="utf-8") as handle:

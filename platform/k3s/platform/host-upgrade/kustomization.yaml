@@ -1,0 +1,7 @@
+# The host's K3s version (platform/flux/README.md#k3s). Its namespace, who may write there and what may run there are in
+# ../../flux/controllers/host-upgrade.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: host-upgrade
+resources:
+  - k3s.yaml

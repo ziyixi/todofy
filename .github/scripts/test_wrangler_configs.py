@@ -1832,8 +1832,8 @@ class Workflow(unittest.TestCase):
         self.assertIn('PUBLIC_HOST="$NEWSLETTER_HOST" bash', runs)
         self.assertIn('access.sh" /api/newsletter/v1/overview', runs)
         self.assertNotIn("--remote", runs)
-        # The console reads its engine: it waits for the VPS release (deploy.yml `platform-deploy`).
-        self.assertIn("platform-deploy", needs(job))
+        # The console reads its engine: it waits for the engine's release (deploy.yml `newsletter-deploy`).
+        self.assertIn("newsletter-deploy", needs(job))
         self.assertIn("newsletter-console-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
         self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
 

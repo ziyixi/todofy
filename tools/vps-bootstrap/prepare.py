@@ -7,18 +7,19 @@ import shutil
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/vps-release"))
-import bundle_agent
-import node_address
-from firewall import rules
-from release_identity import verified_images
-from render import render
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloud-config"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "flux-release"))
+import k3s_files
+from cloud_profile import load_profile
+from manifests import objects, render
 
 from config import BootstrapError, checksum, require
 
 ROOT = Path(__file__).resolve().parents[2]
 # Modules that only build the bundle; every other module beside this one is the bundle's installer/.
-BUILD_ONLY = {"prepare.py", "bundle_agent.py"}
+BUILD_ONLY = {"prepare.py", "k3s_files.py"}
+# The services an install starts itself, to restore and check them; Flux releases the others.
+SERVICES = ("newsletter", "platform")
 
 CONTROLLED = {
     "NEWSLETTER_DATA_DIR",
@@ -55,7 +56,6 @@ def allowed_keys(root: Path) -> dict[str, list[str]]:
         ],
         # The operations channel's settings are optional (deployment/ops_commands.py).
         "platform": [
-            "PLATFORM_DEPLOY_TOKEN",
             "PLATFORM_OPS_PUBLIC_KEYS",
             "PLATFORM_OPS_TOKEN",
         ],
@@ -99,36 +99,20 @@ def foundation(root: Path, profile: dict) -> dict:
     return {"apiVersion": "v1", "kind": "List", "items": items}
 
 
-def prepare(
-    root: Path,
-    sha: str,
-    images: dict[str, str],
-    output: Path,
-    *,
-    helper: Path | None = None,
-    agent: Path | None = None,
-    agent_units: Path | None = None,
-    policy: Path | None = None,
-    sequence: int = 0,
-) -> None:
-    """The bundle; `helper` is the host connector's upgrade helper, the static binary Bazel builds
-    (//tools/vps-bootstrap/connector-upgrade), copied to installer/connector-upgrade. `agent`, `agent_units` and
-    `policy` are root's host converge agent (//tools/vps-bootstrap/host-agent), the directory of its three units and
-    the trust policy it installs, and `sequence` the commit's place on main's first-parent chain (0: none); all or
-    none of the agent's inputs, and a sequence only with them (bundle_agent.add_agent). Without them (tests) the
-    bundle carries no agent."""
-    agent_inputs = (agent, agent_units, policy)
-    require(
-        all(value is not None for value in agent_inputs)
-        or (all(value is None for value in agent_inputs) and sequence == 0),
-        "HOST_AGENT_INPUTS_PARTIAL",
-    )
-    profile, _ = verified_images(root, sha, images)
-    require(not output.exists(), "OUTPUT_ALREADY_EXISTS")
-    runtime = render(root, sha, images)
-    for item in runtime["items"]:
+def runtime(root: Path, sha: str, images: dict[str, str]) -> dict:
+    """The services' own manifests at this commit, with the daily send suspended until Flux applies its release."""
+    items = [item for service in SERVICES for item in render(root, service, sha, images[service])]
+    for item in items:
         if item["kind"] == "CronJob" and item["metadata"]["name"] == "newsletter-daily":
             item["spec"]["suspend"] = True
+    return {"apiVersion": "v1", "kind": "List", "items": items}
+
+
+def prepare(root: Path, sha: str, images: dict[str, str], output: Path) -> None:
+    """The bundle of one commit and its two images."""
+    profile = load_profile(root)
+    require(not output.exists(), "OUTPUT_ALREADY_EXISTS")
+    resources = runtime(root, sha, images)
     output.mkdir(parents=True)
     (output / "units").mkdir()
 
@@ -136,138 +120,16 @@ def prepare(
         (output / name).write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
 
     write("foundation.json", foundation(root, profile))
-    write("runtime.json", runtime)
+    write("runtime.json", resources)
+    for name in ("controllers", "releases"):
+        write(
+            f"flux-{name}.json",
+            {"apiVersion": "v1", "kind": "List", "items": objects(root / "platform/flux" / name)},
+        )
     write("allowedkeys.json", allowed_keys(root))
     shutil.copyfile(root / "platform/versions.json", output / "versions.json")
-    templates = {
-        "k3s.service": """[Unit]
-Description=Personal cloud K3s server
-Wants=network-online.target
-After=network-online.target
-"""
-        + node_address.K3S_DEPENDENCY
-        + """[Service]
-Type=notify
-ExecStartPre=-/usr/sbin/iptables -w 5 -D INPUT -j PCLOUD-K3S
-ExecStartPre=/usr/sbin/iptables-restore --noflush --wait 5 /etc/rancher/k3s/firewall.v4
-ExecStartPre=-/usr/sbin/ip6tables -w 5 -D INPUT -j PCLOUD-K3S
-ExecStartPre=/usr/sbin/ip6tables-restore --noflush --wait 5 /etc/rancher/k3s/firewall.v6
-ExecStart=/usr/local/bin/k3s server --config /etc/rancher/k3s/config.yaml
-Restart=always
-RestartSec=5
-Delegate=yes
-KillMode=process
-LimitNOFILE=1048576
-TasksMax=infinity
-[Install]
-WantedBy=multi-user.target
-""",
-        "k3s-config.yaml": json.dumps(
-            {
-                "disable": ["traefik", "servicelb"],
-                "secrets-encryption": True,
-                "write-kubeconfig-mode": "0600",
-                "node-name": profile["vps"]["observer_node_key"],
-                "cluster-cidr": "10.42.0.0/16",
-                "bind-address": "0.0.0.0",
-                # Never DHCP: K3s would freeze the default route's address at startup, and CoreDNS
-                # the DNS servers the host had when its Pod was created.
-                **node_address.SETTINGS,
-            },
-            indent=2,
-        )
-        + "\n",
-        "cloudflared-platform.service": """[Unit]
-Description=Personal cloud runtime Cloudflare Tunnel
-Wants=network-online.target
-After=network-online.target k3s.service
-[Service]
-Type=notify
-TimeoutStartSec=15
-DynamicUser=true
-LoadCredential=connector-token:/etc/cloudflared/platform-token
-ExecStart=@CLOUDFLARED@ --no-autoupdate tunnel run --token-file %d/connector-token
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-[Install]
-WantedBy=multi-user.target
-""",
-        "cloudflared-platform@.service": """[Unit]
-Description=Personal cloud runtime Cloudflare Tunnel (slot %i)
-Wants=network-online.target
-After=network-online.target k3s.service
-[Service]
-Type=notify
-TimeoutStartSec=15
-DynamicUser=true
-LoadCredential=connector-token:/etc/cloudflared/platform-token
-EnvironmentFile=/usr/local/libexec/personal-cloud/slots/%i/slot.env
-ExecStart=/usr/local/libexec/personal-cloud/slots/%i/cloudflared \
-  --no-autoupdate tunnel --metrics ${METRICS_ADDR} run --token-file %d/connector-token
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-[Install]
-WantedBy=multi-user.target
-""",
-        # The upgrade bridge (contracts/connector-upgrade-v1): the release daemon's request starts root's helper,
-        # which may run for its health gates and the daemon's confirmation, never past TimeoutStartSec. A helper
-        # started more than StartLimitBurst times in StartLimitIntervalSec is refused and fails its watch until the
-        # owner's converge or `systemctl reset-failed` on both units (README "Connector upgrade bridge"); one release's
-        # request starts the helper at most three times (contracts/connector-upgrade-v1 rule 7), so two releases in a
-        # row stay within the limit. The helper runs systemctl by its absolute path with this fixed PATH alone, and
-        # holds the shared host lock (/var/lib/personal-cloud/host.lock) for its run: it opens it read-only, which the
-        # read-only view ProtectSystem=strict gives it allows, and flock needs no write access.
-        "cloudflared-platform-upgrade.path": """[Unit]
-Description=Watch the personal cloud connector upgrade request
-[Path]
-PathChanged=/var/lib/personal-cloud/connector-upgrade/request/request.json
-Unit=cloudflared-platform-upgrade.service
-[Install]
-WantedBy=multi-user.target
-""",
-        "cloudflared-platform-upgrade.service": """[Unit]
-Description=Personal cloud connector A/B slot upgrade (connector-upgrade-v1)
-After=network-online.target
-StartLimitIntervalSec=600
-StartLimitBurst=6
-[Service]
-Type=oneshot
-ExecStart=/usr/local/libexec/personal-cloud/connector-upgrade
-Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
-TimeoutStartSec=480
-UMask=0022
-NoNewPrivileges=true
-ProtectSystem=strict
-ReadWritePaths=/usr/local/libexec/personal-cloud
-ReadWritePaths=/var/lib/personal-cloud/connector-upgrade/status /var/lib/personal-cloud/connector-upgrade/state
-ProtectHome=true
-PrivateTmp=true
-PrivateDevices=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-RestrictNamespaces=true
-LockPersonality=true
-RestrictRealtime=true
-SystemCallArchitectures=native
-""",
-        node_address.UNIT: node_address.UNIT_TEXT,
-        node_address.NETWORK_MANAGER: node_address.NETWORK_MANAGER_TEXT,
-        node_address.RESOLV_CONF: node_address.RESOLV_CONF_TEXT,
-    }
-    for name, text in templates.items():
-        (output / "units" / name).write_text(text)
-    for name, ipv6 in (("firewall.v4", False), ("firewall.v6", True)):
-        (output / "units" / name).write_bytes(rules(ipv6, include_jump=True))
+    for name, content in k3s_files.files(profile["vps"]["observer_node_key"]).items():
+        (output / "units" / name).write_bytes(content)
     shutil.copyfile(
         root / "platform/apparmor/personal-cloud-systemd-observer-v1",
         output / "units/personal-cloud-systemd-observer-v1",
@@ -280,20 +142,6 @@ SystemCallArchitectures=native
     for path in Path(__file__).parent.glob("*.py"):
         if path.name not in BUILD_ONLY:
             shutil.copyfile(path, output / "installer" / path.name)
-    if helper is not None:
-        require(helper.is_file() and helper.stat().st_size > 0, "CONNECTOR_UPGRADE_HELPER_MISSING")
-        shutil.copyfile(helper, output / "installer" / "connector-upgrade")
-        (output / "installer" / "connector-upgrade").chmod(0o755)
-    if agent is not None and agent_units is not None and policy is not None:
-        bundle_agent.add_agent(
-            output,
-            agent=agent,
-            units=agent_units,
-            policy=policy,
-            sequence=sequence,
-            sha=sha,
-            repository=profile["repository"],
-        )
     files = {
         path.relative_to(output).as_posix(): checksum(path) for path in sorted(output.rglob("*")) if path.is_file()
     }
@@ -320,13 +168,6 @@ def main() -> int:
     parser.add_argument("--newsletter-image", required=True)
     parser.add_argument("--platform-image", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    # Required here: every bundle the CLI renders ships the upgrade bridge and the host converge agent (prepare()
-    # without them is for tests).
-    parser.add_argument("--connector-upgrade", type=Path, required=True, help="the upgrade helper Bazel builds")
-    parser.add_argument("--host-agent", type=Path, required=True, help="the host converge agent Bazel builds")
-    parser.add_argument("--host-agent-units", type=Path, required=True, help="the directory of the agent's units")
-    parser.add_argument("--trust-policy", type=Path, required=True, help="the trust policy the agent installs")
-    parser.add_argument("--sequence", required=True, help="the commit's place on main's first-parent chain, or ''")
     args = parser.parse_args()
     try:
         prepare(
@@ -337,11 +178,6 @@ def main() -> int:
                 "platform": args.platform_image,
             },
             args.output,
-            helper=args.connector_upgrade,
-            agent=args.host_agent,
-            agent_units=args.host_agent_units,
-            policy=args.trust_policy,
-            sequence=bundle_agent.parse_sequence(args.sequence),
         )
     except (BootstrapError, OSError, ValueError, KeyError):
         print(json.dumps({"event": "bootstrap_prepare", "status": "failed"}))

@@ -187,8 +187,8 @@ successfully deployed revision. Missing verified evidence stops repair; it does 
 
 A GitHub record is evidence from the verification performed during that release. It is not a live
 health check or a data backup. Later drift must be checked against Cloudflare again. For the VPS,
-`vps_record.py` records the daemon's public `ready` receipt with the two verified image digests,
-source SHA, release/request IDs, and ETag. Its receipt does not prove restoration of application data.
+`vps_record.py` records the receipt [flux-release](../flux-release/README.md) writes once the cluster runs a release: its
+image digest, source SHA, release/request IDs, and ETag. The receipt does not prove restoration of application data.
 
 ## Verification
 

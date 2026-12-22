@@ -27,9 +27,7 @@ uncertain，继续阻止 freeze。只有服务取得原有独占目录锁、确�
 启动恢复才把残留活动记为 interrupted（closing 活动在会话确认关闭后直接删除），并由原恢复逻辑保存供应商 unknown。
 这避免取消 `to_thread` 等操作后误称后台工作已结束。异常情况下须停止旧服务及其子进程（容器退出或受管理的进程组），在
 同一数据库重启并保持 gate，再重新核对冻结；不能删活动记录或另启第二进程绕过锁。
-这次重启由部署守护进程按 `platform/intent.toml` 自己做：drain 只剩这种残留活动（没有运行中的 edition、workflow
-attempt、packet、投递、Notion 写入或采集）持续 `drain.stale_seconds` 后，它依次滚动重启 Codex gateway 与 Newsletter
-的 Deployment，排空随后继续（平台部署 README 的 “Convergence”）。
+由 [Flux](../../platform/flux/README.md) 发布时不需要这次手工重启：换 Pod 本身就是一次重启，见下文“Pod 停止时的排空”。
 
 gate 与操作回执没有 TTL，不会因为请求超时、进程重启或一天过去自动恢复。
 `begin` 同键重复返回原操作；已 resumed 的旧键不会创建新一轮 drain。
@@ -115,8 +113,8 @@ K3s 停掉 Newsletter 的 Pod 之前先跑它的 `preStop`：`newsletter admin d
 `stop-<uuid>`），等正在跑的 step、投递和写入结束后才返回，进程随后收到 SIGTERM。新进程取得独占目录锁、完成启动恢复后，
 自己解除前一个进程留下的 `stop-` gate，所以普通重启、换镜像和主机重启都不需要别人来恢复。
 
-- 别的操作（发布、运维暂停、宿主收敛）已经关着的 gate 不换键：只等它名下的在途工作结束，重启后它仍然关着。
-- 只剩残留活动（上文的 `drain.stale_seconds` 所指的那种）时最多再等 120 秒，交给新进程的启动恢复。
+- 别的操作（例如运维暂停）已经关着的 gate 不换键：只等它名下的在途工作结束，重启后它仍然关着。
+- 只剩残留活动（已经没有运行中的 edition、workflow attempt、packet、投递、Notion 写入或采集）时最多再等 120 秒，交给新进程的启动恢复。
 - 等满 1680 秒，或连续三次读不到状态，就直接退出。之后按本页的取消与恢复规则处理，不会重发或重放。Pod 的宽限期是
   1800 秒，留给进程退出的时间与以前相同。
 

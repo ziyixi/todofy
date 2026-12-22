@@ -537,7 +537,7 @@ class CompositeActions(unittest.TestCase):
     def test_image_publication_uses_the_checked_artifact_run(self):
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
         for job_name, service in (
-            ("newsletter-deploy", "newsletter"),
+            ("newsletter-image", "newsletter"),
             ("platform-image", "platform"),
             ("codex-gateway-image", "codex-gateway"),
             ("kv-store-image", "kv-store"),

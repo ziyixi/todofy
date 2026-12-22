@@ -151,7 +151,7 @@ class ObserverPolicyTests(unittest.TestCase):
         self.assertEqual(
             commands.call_args_list,
             [
-                # By its absolute path: a converge reaches these checks too (contracts/connector-upgrade-v1 rule 9).
+                # By its absolute path: the installer's PATH holds nothing under /usr/local.
                 call(["/usr/bin/systemctl", "is-active", "--quiet", "apparmor.service"]),
                 call(["/usr/bin/systemctl", "is-enabled", "--quiet", "apparmor.service"]),
                 call(
@@ -215,28 +215,6 @@ class ObserverPolicyTests(unittest.TestCase):
         ):
             policy.install(self.bundle)
         writer.assert_not_called()
-
-    def test_unload_removes_only_a_loaded_profile(self):
-        self.enter_environment()
-        self.destination.write_bytes(self.content)
-        # A load that failed left nothing in the kernel: the parser, which would refuse, is never asked.
-        with patch.object(policy, "command") as commands:
-            policy.unload()
-        commands.assert_not_called()
-
-        def remove(argv, **kwargs):
-            self.profiles.write_text("containerd-default (enforce)\n")
-
-        self.profiles.write_text(policy.PROFILE + " (complain)\n")
-        with patch.object(policy, "command", side_effect=remove) as commands:
-            policy.unload()
-        commands.assert_called_once_with([str(policy.PARSER), "--remove", "--quiet", str(self.destination)])
-        self.profiles.write_text(policy.PROFILE + " (enforce)\n")
-        with (
-            patch.object(policy, "command"),
-            self.assertRaisesRegex(config.BootstrapError, "OBSERVER_POLICY_STILL_LOADED"),
-        ):
-            policy.unload()
 
     def test_secure_path_rejects_foreign_owner_writable_mode_or_symlink(self):
         for uid, gid, mode in (

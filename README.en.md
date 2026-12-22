@@ -86,7 +86,7 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
 
 - **Strict service isolation**: Apps never import each other or read each other's D1/R2 databases. Shared code lives only in `proto/`, `contracts/`, `packages/` (runtime), and `tools/` (build, test, deploy).
 - **Single model and backup gates**: Provider API keys live solely in `model-router` (monthly spend ceilings proved by a Lean contract); second backup copies and monthly restore drills flow through `storage`.
-- **Zero-trust & SSH-free releases**: Owner UIs sit behind Cloudflare Access + `@ziyixi/edge-auth`. GitHub Actions holds no SSH key or static cluster admin credential — VPS rollouts call the typed `platform` daemon with immutable image digests.
+- **Zero-trust & SSH-free releases**: Owner UIs sit behind Cloudflare Access + `@ziyixi/edge-auth`. GitHub Actions holds no SSH key or static cluster admin credential — Flux on the VPS pulls each release that this repository's `main` signed, with immutable image digests.
 - **Machine-checked invariants**: Cross-system rules are proved in Lean 4 and replayed as test fixtures; repository rules are registered in [tools/rules/rules.toml](tools/rules/rules.toml) and enforced in CI.
 
 ---
@@ -128,7 +128,7 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | [fleet](fleet/README.md) | Read-only VPS, k3s workload, host metrics, and release provenance view | Cloudflare |
 | [model-router](model-router/README.md) | Unified model inference gateway, request logs, playground, and monthly caps | Cloudflare |
 | [storage](storage/README.md) | Application-isolated Dropbox object gateway, second copies, and restore drills | Cloudflare |
-| [platform](platform/README.md) | Typed k3s release daemon, signed ops channel, observer, and VPS backup jobs | VPS (k3s) |
+| [platform](platform/README.md) | Flux manifests, status API, signed ops channel, observer, and VPS backup jobs | VPS (k3s) |
 | [codex-gateway](codex-gateway/README.md) | Sandboxed VPS Codex structured inference service | VPS (k3s) |
 | [ui](ui/README.md) | Design system showcase for `@ziyixi/ui-tokens` and `@ziyixi/ui-kit` | Cloudflare |
 

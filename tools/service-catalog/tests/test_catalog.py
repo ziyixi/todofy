@@ -63,7 +63,7 @@ k3s_api_host = "k3s-api.ziyixi.science"
 namespace = "personal-cloud"
 state_root = "/srv/todofy"
 observer_node_key = "vps"
-expected_daemons = ["k3s", "ssh", "cloudflared_platform"]
+expected_daemons = ["k3s", "ssh"]
 """
 
 
