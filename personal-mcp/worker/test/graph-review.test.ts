@@ -113,7 +113,10 @@ function tools(answers: Partial<Record<keyof GraphReviewService, unknown>> = {})
     if (value === undefined) return Promise.reject(new Error('Unexpected synthetic review call'));
     return Promise.resolve(value as never);
   };
-  const GRAPH_REVIEW: GraphReviewService = {
+  const GRAPH_REVIEW: Pick<
+    GraphReviewService,
+    'listReviewPacks' | 'getReviewPack' | 'submitReviewVerdicts' | 'submitReviewReport'
+  > = {
     listReviewPacks(request) {
       seen.push(['listReviewPacks', request]);
       return answer('listReviewPacks');
@@ -132,7 +135,7 @@ function tools(answers: Partial<Record<keyof GraphReviewService, unknown>> = {})
     },
   };
   const call = createToolCaller('synthetic-review', (server) => {
-    registerGraphReviewTools(server, { GRAPH_REVIEW });
+    registerGraphReviewTools(server, { GRAPH_REVIEW: GRAPH_REVIEW as GraphReviewService });
   });
   return { seen, call };
 }
