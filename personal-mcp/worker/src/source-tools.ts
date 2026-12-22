@@ -15,6 +15,17 @@ export function bindingTransport(binding: Fetcher, origin: string): HttpSend {
     );
 }
 
+/** A call that reads or writes only this Durable Object's own records: a refusal keeps its message. */
+export async function localAnswer(action: () => Record<string, unknown>): Promise<CallToolResult> {
+  try {
+    const result = await Promise.resolve(action());
+    return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
+  } catch (error) {
+    if (error instanceof ProtocolError) throw error;
+    throw new ProtocolError(-32603, 'Could not reach the records. Retry with the same input.');
+  }
+}
+
 const REASON_MESSAGES: Readonly<Record<string, string>> = {
   ETAG_MISMATCH: 'The source changed. Read its current state and review the requested change before retrying.',
   NOT_FOUND: 'The requested record is no longer available.',

@@ -9,6 +9,7 @@ import functools
 import hashlib
 import importlib.resources as resources
 import json
+import re
 from typing import cast
 import urllib.parse as parse
 
@@ -34,7 +35,8 @@ _KIND_LABELS = {
     "feature": "研究与进展",
     "context": "背景与观察",
 }
-_OPEN_LEGEND = "○ 只有这一条通知，不认得再处理"
+_DATED = re.compile(r"\d{1,2}/\d{1,2}(?:\s|$)")
+_OPEN_LEGEND = "○ 不是你自己做的才要处理"
 # Headings above each run of same-subject stories; the first one leads alone.
 _LEAD_GROUP = "头条"
 _GROUP_LABELS = {
@@ -113,33 +115,40 @@ def _source_links(references: list[types.Payload]) -> list[types.Payload]:
     return links
 
 
-def _personal_rows(items: list[types.Payload]) -> list[types.Payload]:
-    """Split "12:30｜lunch" into its margin label and text.
+def _chips(names: list[str]) -> list[types.Payload]:
+    """Names that each start with a mark (● or ○); none when any does not."""
+    marks = {name[:1] for name in names}
+    if not marks <= {"●", "○"}:
+        return []
+    if len(marks) == 1:
+        # One mark on every name tells nothing apart, so it goes.
+        return [{"text": name[1:], "open": False} for name in names]
+    return [{"text": name, "open": name.startswith("○")} for name in names]
 
-    A title whose text is marks (● or ○ before each name) becomes chips, so
-    several notices of one kind stay on one line.
+
+def personal_rows(items: list[types.Payload]) -> types.Payload:
+    """The personal block's rows, and apart from them the coming days'.
+
+    "12:30｜lunch" is a margin label and its text (reminders.py); a date in the
+    margin puts the row on the list of the coming days. A title whose text is
+    marked names becomes chips, so several notices of one kind stay on one
+    line.
     """
-    rows = []
+    result: dict[str, list[types.Payload]] = {"rows": [], "coming": []}
     for item in items:
         lead, split, title = item["title"].partition("｜")
         if not split:
             lead, title = "", item["title"]
-        names = title.split("　")
-        marked = all(name[:1] in {"●", "○"} for name in names)
-        rows.append(
+        chips = _chips(title.split("　"))
+        result["coming" if _DATED.match(lead) else "rows"].append(
             {
                 "lead": lead,
-                "title": "" if marked else title,
-                "chips": [
-                    {"text": name, "open": name.startswith("○")}
-                    for name in names
-                ]
-                if marked
-                else [],
+                "title": "" if chips else title,
+                "chips": chips,
                 "detail": item["detail"],
             }
         )
-    return rows
+    return result
 
 
 def _personal_text(personal: types.Payload) -> list[str]:
@@ -294,7 +303,7 @@ def render_edition(
             provenance.append(at.strftime("%m-%d %H:%M ") + zone + " 获取")
         personal["meta"] = " · ".join(meta)
         personal["provenance"] = " · ".join(provenance)
-        personal["rows"] = _personal_rows(personal["items"])
+        personal.update(personal_rows(personal["items"]))
         personal["legend"] = (
             _OPEN_LEGEND
             if any(
