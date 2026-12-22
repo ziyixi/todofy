@@ -95,14 +95,14 @@
     },
     "platform": {
       "images": {
-        "newsletter": "sha256:bdf85782fc173b0f964a884123fcfa538f2147351838ce06e1bcbab9512c77a4",
-        "platform-runtime": "sha256:f3770f30affd7875b47d2510213b0ebe985ccc9a5a90740bdaf00e2740d2a081"
+        "newsletter": "sha256:9ca2e89892a5185c88303398421ea1ec5770b16a8593369e34d0e9822d033d0f",
+        "platform-runtime": "sha256:c2b2599f9d915f68d7a1db1b87cdf8ead6b3fc6e7cff16bd1d99164178b2a553"
       },
       "kind": "vps",
-      "release": "releases/1ea9978b-1cac-4bed-9928-7021e8dbc6ed",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
-      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
-      "verified_at": "2026-12-22T03:33:12Z"
+      "release": "releases/28888554-523a-4e5d-a1ca-7e5ba95684ab",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50966206928",
+      "source": "265097f07686bb190f4745a24a4c24af44e81d27",
+      "verified_at": "2026-12-22T04:04:54Z"
     },
     "private": {
       "kind": "private",
@@ -138,7 +138,7 @@
         "created_at": "2026-12-22T03:47:27Z",
         "run_id": 50966206824,
         "source": "265097f07686bb190f4745a24a4c24af44e81d27",
-        "state": "in_progress"
+        "state": "deferred"
       },
       "verified_at": "2026-12-22T03:55:09Z"
     },
