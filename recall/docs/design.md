@@ -157,8 +157,9 @@ from the root. Personal banks/sites do not enter the public repository.
 ### 3.8 Outbox and upload
 
 IndexedDB keeps documents and each visit's newest revision. The ordinary tick flushes after five minutes, at 25 items,
-at startup or explicit 立即上传. A batch has at most 50 items and 1 MiB JSON, gzip via `CompressionStream`, no cookies,
-and a 25-second request timeout. Mobile durably queues changed captures/ended visits before immediate upload.
+while the outbox holds more than one batch takes (a few screenshots fill one), at startup or explicit 立即上传. A batch
+has at most 50 items and 1 MiB JSON, gzip via `CompressionStream`, no cookies, and a 25-second request timeout.
+Mobile durably queues changed captures/ended visits before immediate upload.
 
 | Response | Queue behavior |
 | --- | --- |
