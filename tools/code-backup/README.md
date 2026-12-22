@@ -45,14 +45,15 @@ drill-proven one and every file a kept run's manifest names
 
 ## The manifest
 
-`format` is `code-backup-v1`; `created_at` is the run's time. `repositories` maps each name to:
+`format` is `code-backup-v1`; `created` is the run's time. `repositories` lists one entry per repository:
 
-- `refs`: every ref and the object it points at; `head`: the default branch.
-- `bundles`: one or two (the full one, then the incremental one), each `{kind, created_at, sha256, bytes, parts}` with
-  parts of `{key, sha256, bytes}`.
-- `records` (this repository only): `{key, sha256, bytes}` of `github.json.gz`.
-- `assets` (this repository only): `{tag, name, key, sha256, bytes}` for each release asset.
-- `objects`, `bytes`: the size `git count-objects` reports after the drill.
+- `name`: this repository's own name, or `private`; `refs`: every ref and the object it points at; `head`: the default
+  branch.
+- `bundles`: one or two (the full one, then the incremental one), each `{kind, created, bytes, sha256, parts}` with
+  parts of `{key, bytes, sha256}`; a full one also names its `tips`, an incremental one its `prerequisites`.
+- `metadata` (this repository only): `{key, bytes, sha256}` of `github.json.gz`.
+
+`assets` lists each release asset: `{repository, tag, name, key, bytes, sha256}`.
 
 A repository that cannot be read, or whose upload Storage refuses, keeps the entry of the previous run, so the manifest
 always describes both and names only stored objects; the run then fails with that repository's code.
@@ -87,7 +88,18 @@ python3 <download>/backups/<month>/<time>/restore.py <download> backups/<month>/
 It writes `<target>/<repo>.git` (a bare mirror with every ref), `<target>/todofy.github.json.gz` and
 `<target>/releases/todofy/<tag>/<asset>`, checking every part and asset by size and SHA-256, every ref against the
 manifest, and the result with `git fsck`. It never writes into an existing target. To work from a restored mirror:
-`git clone <target>/todofy.git`, or push it to a new remote with `git -C <target>/todofy.git push --mirror <url>`.
+`git clone <target>/todofy.git`. To give both repositories a new home, make two empty ones on GitHub and push the branches
+and tags of each:
+
+```sh
+git -C <target>/todofy.git push <url> 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'
+```
+
+`push --mirror` ends with an error there: GitHub makes the pull request heads (`refs/pull/*`) itself and refuses them.
+They stay in the mirror, and the text of the pull requests in `todofy.github.json.gz`. If the private repository's address
+changed, `.gitmodules` has to name the new one before the next backup. Releases are made again from `releases/`.
+
+The [rebuild drill](../rebuild-drill/README.md) runs the job, this restore and the pushes with two synthetic repositories.
 
 Without the script, the bundles are plain git: join the parts in order (`cat full-*.part > full.bundle`), then
 `git clone --mirror full.bundle repo.git` and `git -C repo.git fetch ../incremental.bundle '+refs/*:refs/*'`.

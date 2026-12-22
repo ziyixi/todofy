@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//tools/code-backup:__subpackages__"])
@@ -14,6 +14,22 @@ py_library(
     ],
     imports = ["."],
     deps = ["//packages/py-jobkit:library"],
+)
+
+py_binary(
+    name = "backup",
+    testonly = True,
+    srcs = ["backup.py"],
+    deps = [":code_backup"],
+)
+
+# The program for the rebuild drill, which backs two synthetic repositories up with it. As `data`: the rules of a
+# JavaScript test would copy its source files elsewhere.
+filegroup(
+    name = "program",
+    testonly = True,
+    data = [":backup"],
+    visibility = ["//tools/rebuild-drill:__pkg__"],
 )
 
 test_suite(

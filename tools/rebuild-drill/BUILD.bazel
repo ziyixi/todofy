@@ -68,9 +68,11 @@ vitest.vitest_test(
         ":lib",
         "//tools/bazel/js-deps:node_modules/miniflare",
         "//tools/bazel/js-deps:node_modules/vitest",
+        "//tools/code-backup:program",
         "//tools/service-kit/testing:vitest_config",
     ] + SERVICES + PROGRAMS,
     env = {
+        "CODE_BACKUP": "tools/code-backup/backup",
         "REBUILD_LAUNCHES": " ".join(["$(rootpath %s)" % service for service in SERVICES]),
         "REBUILD_PROGRAMS": " ".join(["$(rootpath %s)" % program for program in PROGRAMS]),
     },

@@ -28,6 +28,8 @@ MAX_PAGE_BYTES = 16 << 20
 MAX_ASSET_BYTES = 32 << 20
 NEXT = re.compile(r'<([^>]+)>;\s*rel="next"')
 DIGEST = re.compile(r"sha256:([0-9a-f]{64})")
+# A test's GitHub listens on this machine.
+DOWNLOAD = re.compile(r"(?:https://|http://127\.0\.0\.1:\d+/)\S+")
 
 declare_codes(
     {
@@ -269,7 +271,7 @@ class _NoAuthRedirect(urllib.request.HTTPRedirectHandler):
 def download_asset(asset: Mapping[str, Any], *, opener: Callable[..., Any] | None = None) -> tuple[bytes, str]:
     """A public release asset's bytes and SHA-256, checked against the size and digest the API reports."""
     url, size = asset.get("browser_download_url"), asset.get("size")
-    if not isinstance(url, str) or not url.startswith("https://") or not isinstance(size, int) or size <= 0:
+    if not isinstance(url, str) or not DOWNLOAD.fullmatch(url) or not isinstance(size, int) or size <= 0:
         raise JobError("github_invalid")
     if size > MAX_ASSET_BYTES:
         raise JobError("asset_mismatch")
