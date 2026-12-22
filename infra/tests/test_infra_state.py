@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -2041,7 +2042,8 @@ class Bootstrap(InfraTestCase):
                 if key == "production/terraform.tfstate":
                     applied = any(call["args"][:1] == ["apply"] for call in fake.calls())
                     if applied or bucket.get("state"):
-                        return 200, json.dumps({"meta": {}, "encrypted_data": "x", "serial": 1}).encode()
+                        encrypted = {"meta": {}, "encrypted_data": "x", "serial": 1}
+                        return 200, json.dumps(bucket.get("stored", encrypted)).encode()
                     return 404, b""
                 return 404, b""
 
@@ -2129,6 +2131,28 @@ class Bootstrap(InfraTestCase):
                 self.assertEqual(applies(calls), [])
                 self.assertEqual(created, [])
                 self.assert_clean(out + err)
+
+    def test_only_a_clear_answer_says_the_bucket_or_the_state_is_missing(self):
+        """Any other status could hide an existing state, which a bootstrap would then start over."""
+
+        def answer(status):
+            return SimpleNamespace(s3=lambda *_: (status, b""))
+
+        self.assertTrue(bootstrap_state.state_exists(answer(200), "production"))
+        self.assertFalse(bootstrap_state.state_exists(answer(404), "production"))
+        for status in (403, 500):
+            with self.subTest(status=status):
+                with self.assertRaisesRegex(infra_state.Refused, "cannot tell whether the remote state"):
+                    bootstrap_state.state_exists(answer(status), "production")
+                with self.assertRaisesRegex(infra_state.Refused, "cannot reach the state bucket"):
+                    bootstrap_state.ensure_bucket(answer(status), lambda: self.fail("no bucket is created"))
+
+    def test_a_state_object_stored_in_the_clear_fails_the_bootstrap(self):
+        code, _, err, _, _, _ = self.run_bootstrap(
+            plan(*[(["no-op"], True)] * 3), bucket={"stored": {"serial": 1, "resources": []}}
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("missing or not encrypted", err)
 
     def test_final_plan_must_be_no_changes(self):
         code, _out, err, _, _, _ = self.run_bootstrap(
