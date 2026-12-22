@@ -3,7 +3,7 @@ name: Private administration
 # The only workflow whose job maps to the cluster's administration user, which holds cluster-admin through its own
 # binding. Routine releases (private-release.yml) run as the release user and keep only the release scope. This
 # workflow is dispatch-only, so no other workflow can call it, and it runs a fixed set of operations on the
-# administrator directories (the pinned private source's release scope and this repository's platform/flux), plus the
+# administrator directories (the pinned private source's release scope and settings, and platform/flux), plus the
 # break-glass restart of one declared workload and the one-time removal of the host programs Flux replaced.
 on:
   workflow_dispatch:
@@ -27,6 +27,7 @@ on:
         default: private/k3s/release-identity
         options:
           - private/k3s/release-identity
+          - private/k3s/flux
           - platform/flux/controllers
           - platform/flux/releases
       workload:
@@ -91,6 +92,9 @@ jobs:
           # The administration user plans and applies only these directories; the private code refuses any other.
           PRIVATE_K3S_MANIFESTS: ${{ inputs.manifests }}
           PRIVATE_K3S_WORKLOAD: ${{ inputs.workload }}
+          # What Flux in the cluster reads the private repository's settings with: the read-only checkout key, which an
+          # apply of private/k3s/flux writes there (the entry point drops it for every other operation).
+          PRIVATE_SETTINGS_KEY: ${{ inputs.manifests == 'private/k3s/flux' && secrets.TODOFY_PRIVATE_SSH_KEY || '' }}
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}

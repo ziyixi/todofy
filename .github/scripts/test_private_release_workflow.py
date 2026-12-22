@@ -1380,7 +1380,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         # The administrator directories; the private code refuses any other.
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["manifests"]["options"],
-            ["private/k3s/release-identity", "platform/flux/controllers", "platform/flux/releases"],
+            ["private/k3s/release-identity", "private/k3s/flux", "platform/flux/controllers", "platform/flux/releases"],
         )
         # The break-glass restart names a workload from a fixed list; the private code refuses any other.
         self.assertEqual(
@@ -1433,6 +1433,10 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "${{ inputs.manifests }}")
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
         self.assertEqual(entry["env"]["PRIVATE_K3S_WORKLOAD"], "${{ inputs.workload }}")
+        self.assertEqual(
+            entry["env"]["PRIVATE_SETTINGS_KEY"],
+            "${{ inputs.manifests == 'private/k3s/flux' && secrets.TODOFY_PRIVATE_SSH_KEY || '' }}",
+        )
         self.assertEqual(entry["env"]["PRIVATE_PARENT_SHA"], "${{ steps.source.outputs.source }}")
         self.assertEqual(entry["env"]["PRIVATE_REVISION"], "${{ steps.source.outputs.revision }}")
         self.assertIn('GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py', entry["run"])
