@@ -1,4 +1,4 @@
-# Pin the batch caller's default model on OpenAI
+# Pin the batch caller's default model on OpenAI, and list fewer things in the morning
 
 Branch: claude/project-thread-cwpik0
 Status: merged
@@ -14,6 +14,10 @@ what a later run collects stays in batches.
 `model-router/settings/budget.json` therefore gives the caller `private-jobs` eight ordinary calls at once instead of two,
 at most 0.12 USD each instead of 0.50, so its bound (`cap + inflight × per_call`) is a little lower than before. The caps
 stay. Details, exams, tests and the way back are in the private repository's handoff.
+
+The prompt of Todofy's morning list (`todofy/worker/ai/daily-picks.prompt`) changes too. GPT-6.2 Sol, which writes the list
+since that evening, listed things that do not belong there (public lectures, a deposit's receipt), named one event twice
+and left out statements with a due date. The prompt now says so in its rules, for every model.
 
 ## Merge order
 
