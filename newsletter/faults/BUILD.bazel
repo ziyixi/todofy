@@ -1,0 +1,72 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:defs.bzl", "service_test", "vps_service")
+
+package(default_visibility = ["//newsletter:__subpackages__"])
+
+py_binary(
+    name = "engine",
+    testonly = True,
+    srcs = ["engine.py"],
+    data = [
+        "//newsletter/tests:sample_configuration",
+        "//tools/bazel/python:noto_cjk_font",
+    ],
+    legacy_create_init = False,
+    deps = [
+        "//newsletter/src/newsletter:library",
+        "//packages/py-access:library",
+        "@python_deps//httpx",
+        "@python_deps//pyjwt",
+    ],
+)
+
+# Settings as production has them (newsletter/app.toml and the settings Secret), all values synthetic.
+vps_service(
+    name = "service",
+    app = "//newsletter:app.toml",
+    args = ["serve"],
+    binary = ":engine",
+    data_dir = "NEWSLETTER_DATA_DIR",
+    env = {
+        "NEWSLETTER_ALLOW_INTERNAL_HTTP": "1",
+        "NEWSLETTER_ALLOW_SEND": "true",
+        "NEWSLETTER_EDITOR": "codex",
+        "NEWSLETTER_EDITOR_TOKEN": "synthetic-editor-token-0001",
+        "NEWSLETTER_FROM_EMAIL": "newsletter@example.com",
+        "NEWSLETTER_MAIL": "resend",
+        "NEWSLETTER_MODE": "live",
+        "NEWSLETTER_MODEL_ROUTER_TOKEN": "synthetic-router-token-0001",
+        "NEWSLETTER_MONITOR_TOKEN": "synthetic-monitor-token-001",
+        "NEWSLETTER_NOTES_ARCHIVE": "todofy",
+        "NEWSLETTER_NOTION": "journal",
+        "NEWSLETTER_SEND_TOKEN": "synthetic-send-token-000001",
+        "NEWSLETTER_SERVICE_URL": "http://newsletter:8080",
+        "NEWSLETTER_TODOFY": "todofy",
+        "NOTION_EDITIONS_DATA_SOURCE_ID": "00000000-0000-4000-8000-000000000002",
+        "NOTION_MATERIALS_DATA_SOURCE_ID": "00000000-0000-4000-8000-000000000001",
+        "RECIPIENT_EMAIL": "reader@example.com",
+        "RESEND_API_KEY": "synthetic-mail-key",
+        "TODO_API_PASSWORD": "synthetic-password",
+        "TODO_API_USER": "synthetic",
+    },
+    ports = {
+        "http": "NEWSLETTER_PORT",
+        "console": "NEWSLETTER_CONSOLE_PORT",
+    },
+    protos = ["//proto/modelrouter/inference/v1:ts"],
+)
+
+service_test(
+    name = "fault_test",
+    srcs = ["newsletter.fault.test.ts"],
+    service = ":service",
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(["*.py"]),
+    visibility = ["//newsletter:__pkg__"],
+)
+
+source_audit_files()

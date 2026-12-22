@@ -103,6 +103,12 @@ test_suite(
     tests = [":" + name for name in _TESTS],
 )
 
+# The synthetic content configuration, for the engine the fault tests start.
+filegroup(
+    name = "sample_configuration",
+    srcs = glob(["fixtures/content-config/**"]),
+)
+
 filegroup(
     name = "python_sources",
     srcs = glob(["**/*.py"]),

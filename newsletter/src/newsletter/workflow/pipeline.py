@@ -112,6 +112,8 @@ def freeze_workflow(
     }
 
 
+# One streamed model context, its correction turn included.
+CONTEXT_SECONDS = 900
 # The last part of a batch run's budget, when no new batch wait starts and
 # every pending turn reruns streamed (several streamed stages fit in it).
 BATCH_STREAMED_RESERVE_SECONDS = 2400
@@ -307,7 +309,7 @@ class DagPipeline:
                 writing_model=snapshot["inputs"].get("writing_model"),
                 # Runs frozen before efforts existed send none.
                 efforts=snapshot["inputs"].get("efforts"),
-                timeout_seconds=900,
+                timeout_seconds=CONTEXT_SECONDS,
                 batch=batch,
                 **(
                     {

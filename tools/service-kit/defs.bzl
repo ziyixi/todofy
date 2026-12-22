@@ -64,7 +64,8 @@ def _vps_service_impl(ctx):
             "data_dir": ctx.attr.data_dir,
             "env": ctx.attr.env,
             "health": ctx.attr.health,
-            "ports": ctx.attr.ports,
+            # As a list, because json.encode sorts a dict and the first is the main one.
+            "ports": ctx.attr.ports.items(),
         },
     }
     return _service(ctx, launch, [ctx.executable.binary], ctx.attr.binary)

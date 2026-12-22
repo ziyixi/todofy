@@ -300,9 +300,7 @@ async def service_lifespan(
                 )
             app.state.notion_sync = sync
             task = (
-                asyncio.create_task(
-                    _work(worker, store, router)
-                )
+                asyncio.create_task(_work(worker, store, router))
                 if start_worker
                 else None
             )
