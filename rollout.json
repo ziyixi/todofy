@@ -1,35 +1,15 @@
 {
   "format": "vps-rollout-v1",
   "releases": {
-    "codex-gateway": {
-      "issued_at": "2026-12-22T05:16:40Z",
-      "mac": "a144e030129feddd98b9f368f2bb83d748fae361d6a95a93cc5e193b11ac8617",
-      "release_id": "7cd7b430-5343-45ea-873a-38f9fcb0a6cb",
-      "run": "50979143504",
-      "source_sha": "bb9471a60ed279ec20578faf7392b8f134c6d92d",
-      "targets": {
-        "codex-gateway": "sha256:39733571a9c65f848afa1ef5359d00c26e6002c7d7b001d7b24ba632bb608ffb"
-      }
-    },
-    "kv-store": {
-      "issued_at": "2026-12-22T05:16:40Z",
-      "mac": "4af96e3fd1c4818ba1474055576d35e828aeaa4b2496bee1df63daf45095fece",
-      "release_id": "602acf29-6faa-4b4d-a706-d53ef67da63f",
-      "run": "50979143504",
-      "source_sha": "bb9471a60ed279ec20578faf7392b8f134c6d92d",
-      "targets": {
-        "kv-store": "sha256:9eb3ffb354339f54d363ca3a009b054ab98795cc2bc4ebd31ed9ec7270f9b94e"
-      }
-    },
     "runtime": {
-      "issued_at": "2026-12-22T05:34:32Z",
-      "mac": "dee7027374788c89fb12140aac4322b970674c9b82457435ede48f6d83b5dcce",
-      "release_id": "bac80b70-7cb6-4d5c-bb14-13be5782c828",
-      "run": "50981869160",
-      "source_sha": "26273c76899198d4aa6d974a28d35a881c02b32b",
+      "issued_at": "2026-12-22T05:58:23Z",
+      "mac": "75204bb4aab93908e25e9f8520c864a21a4c8c8b13551f9ef366630abea7bd49",
+      "release_id": "9a5b979c-d722-4342-80c7-6b5a86b26b7d",
+      "run": "50985054254",
+      "source_sha": "5fb89f5b32894754fd9717ff4dd0837c4ad61ce7",
       "targets": {
-        "newsletter": "sha256:e0c87a075edf5edc574645f77eee8641bb76ce31929c52dd61e7fd070b3e4415",
-        "platform-runtime": "sha256:b89f569da9881dc593e5ba545554a4b7127fe9a3fc36b19684461a376195ea8c"
+        "newsletter": "sha256:108542a31990b1284ffcec340cb31e84cd38515cafe6452805968025ee37c601",
+        "platform-runtime": "sha256:ed281920d3c0f9aeea2f54db74e8199108bf6e664efc7c15485f49910e3cf621"
       }
     }
   }
