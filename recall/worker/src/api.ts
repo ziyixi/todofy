@@ -362,6 +362,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
       start: start ?? '',
       end: end ?? '',
       site: site ?? '',
+      exact: request.exactSite,
       read: readOnly,
       focus: request.minFocusSeconds,
       sort,
@@ -377,7 +378,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
     let found = offset === 0 ? undefined : ctx.searches.get(key, ctx.now);
     if (found === undefined) {
       if (ctx.store.usage(utcDay(ctx.now)).rows_read >= DAILY_READ_BUDGET) fail('SEARCH_OVER_BUDGET');
-      const input: SearchInput = { query, start, end, site, readOnly, minFocusSeconds: request.minFocusSeconds, sort };
+      const { exactSite, minFocusSeconds } = request;
+      const input: SearchInput = { query, start, end, site, exactSite, readOnly, minFocusSeconds, sort };
       found = search(ctx.store, input);
       ctx.searches.put(key, found, ctx.now);
     }

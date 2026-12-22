@@ -130,14 +130,19 @@ it('moves inside a chart and a window with ← →, and not to another day', asy
 });
 
 it('opens a site from the address, with its pages and the way to all of them', async () => {
-  const root = await open(server(), '/?site=docs.example');
+  const fake = server();
+  // The window's time is that of docs.example itself; a subdomain is another site.
+  fake.pages.push(page('api', { site: 'api.docs.example', title: '接口' }));
+  fake.visits.push(visit('api', [['10:00', '10:20']], { site: 'api.docs.example', title: '接口' }));
+  const root = await open(fake, '/?site=docs.example');
+  expect(text(opened())).not.toContain('接口');
   const link = opened().querySelector('a');
   expect(text(link)).toContain('指南');
   expect(link?.getAttribute('href')).toBe(`/pages/${pageId('guide')}`);
   buttonNamed(opened(), '在查找里看全部').click();
   await settle();
   expect(dialogs()).toHaveLength(0);
-  expect(`${window.location.pathname}${window.location.search}`).toBe('/search?site=docs.example');
+  expect(`${window.location.pathname}${window.location.search}`).toBe('/search?site=docs.example&exact=1');
   expect(root.querySelector('.results')).not.toBeNull();
 });
 

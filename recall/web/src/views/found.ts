@@ -26,7 +26,7 @@ export interface Shown {
 }
 
 /** The searched days a click on a chart sets, or the site. */
-export type Narrow = Partial<Pick<SearchState, 'after' | 'before' | 'site'>>;
+export type Narrow = Partial<Pick<SearchState, 'after' | 'before' | 'site' | 'exactSite'>>;
 
 const OTHERS = '其他网站';
 const UNITS = { hour: '每小时', day: '每天', week: '每周', month: '每月' } as const;
@@ -85,7 +85,7 @@ function sitesPanel({ summary }: Shown, slots: ReadonlyMap<string, number>, narr
     text: `${count(resultCount)} 页`,
     sub: duration(focusSeconds),
     colour: colourOf(slots.get(site)),
-    ...(site === '' ? {} : { pick: () => narrow({ site }) }),
+    ...(site === '' ? {} : { pick: () => narrow({ site, exactSite: true }) }),
   }));
   return panel(
     { title: '在哪些网站', note: '点一个只看它' },

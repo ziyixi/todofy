@@ -3,8 +3,8 @@
  * Worker uses, so every request is routed, decoded strictly and answered in the wire JSON profile as in production. It
  * keeps synthetic pages, visits, captured texts, sites, the settings and the status, and answers as the Worker does
  * where the UI depends on it: SearchPages filters by every field (the words in titles, URLs and texts, ignoring case;
- * the range by overlapping visits; the site with its subdomains) in pages of 10 with a reported cap, and refuses a
- * query of lone CJK characters; ListDocuments returns metadata and GetDocument returns content; ListVisits overlaps its range and
+ * the range by overlapping visits; the site with its subdomains, or alone) in pages of 10 with a reported cap, and
+ * refuses a query of lone CJK characters; ListDocuments returns metadata and GetDocument returns content; ListVisits overlaps its range and
  * pages; UpdateSettings needs an explicit mask, refuses a stale etag and a retention window out of its range;
  * RegenerateMachineToken answers a new token once (a repeated request_id without it);
  * ConnectDropboxBackup answers an authorization URL and DisconnectDropboxBackup forgets the connection. Every request
@@ -301,7 +301,8 @@ export class FakeServer {
           const text = latest?.text ?? '';
           const haystack = fold(`${item.title} ${item.url} ${text}`);
           if (!kept.every((term) => haystack.includes(fold(term)))) return [];
-          if (request.site !== '' && item.site !== request.site && !item.site.endsWith(`.${request.site}`)) return [];
+          const below = !request.exactSite && item.site.endsWith(`.${request.site}`);
+          if (request.site !== '' && item.site !== request.site && !below) return [];
           if (request.pageType === PageType.READ && item.documentCount === 0) return [];
           const own = this.visits.filter(
             (one) =>

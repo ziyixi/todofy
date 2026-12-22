@@ -115,8 +115,9 @@ export interface SearchInput {
   /** The range [start, end): null for no bound. */
   readonly start: number | null;
   readonly end: number | null;
-  /** A host (its subdomains included), or null. */
+  /** A host, or null; its subdomains are included unless `exactSite`. */
   readonly site: string | null;
+  readonly exactSite: boolean;
   readonly readOnly: boolean;
   readonly minFocusSeconds: number;
   readonly sort: 'relevance' | 'recent';
@@ -156,7 +157,7 @@ function pageConditions(input: SearchInput, withFocus: boolean): { sql: string; 
   const parts: string[] = [];
   const params: (string | number)[] = [];
   if (input.site !== null) {
-    const [low, high] = hostKeyRange(input.site);
+    const [low, high] = hostKeyRange(input.site, input.exactSite);
     parts.push('p.host_key >= ? AND p.host_key < ?');
     params.push(low, high);
   }
@@ -301,9 +302,9 @@ function byWords(store: Store, input: SearchInput, matches: Matches): SearchRows
   return { rows: sorted, capped: matches.more && sorted.length < WANTED };
 }
 
-/** The rowids of a site's pages (its subdomains included), or null when it has more than SITE_MAX_PAGES. */
-function sitePages(store: Store, site: string): number[] | null {
-  const [low, high] = hostKeyRange(site);
+/** The rowids of a site's pages, or null when it has more than SITE_MAX_PAGES. */
+function sitePages(store: Store, site: string, exact: boolean): number[] | null {
+  const [low, high] = hostKeyRange(site, exact);
   const pages = store.all<{ rowid: number }>(
     `SELECT rowid FROM pages WHERE host_key >= ? AND host_key < ? LIMIT ?`,
     low,
@@ -346,7 +347,7 @@ export function search(store: Store, input: SearchInput): SearchRows {
   const matches = input.query.match === null ? null : readMatches(store, input.query.match, input.sort === 'relevance');
   if (input.start !== null || input.end !== null) return byRange(store, input, matches);
   // A site small enough to read whole answers every other condition exactly, words included.
-  const site = input.site === null ? null : sitePages(store, input.site);
+  const site = input.site === null ? null : sitePages(store, input.site, input.exactSite);
   if (site !== null)
     return { rows: sortResults(pagesAmong(store, site, input, true, matches), input).slice(0, WANTED), capped: false };
   if (matches !== null) return byWords(store, input, matches);

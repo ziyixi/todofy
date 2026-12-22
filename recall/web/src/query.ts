@@ -1,8 +1,8 @@
 /**
  * The search's state (../../docs/design.md §6.2, §8.5): the words and the four filters, in the URL
- * (`/search?q=…&site=…&after=…&before=…&type=read&dwell=120&sort=recent`, so reload and back work), as the filter
- * chips name them, as typed operators (site:, after:, before:, type:, dwell:) and as the typed SearchPagesRequest. The
- * server never parses an operator: the UI turns each into its field.
+ * (`/search?q=…&site=…&exact=1&after=…&before=…&type=read&dwell=120&sort=recent`, so reload and back work), as the
+ * filter chips name them, as typed operators (site:, after:, before:, type:, dwell:) and as the typed
+ * SearchPagesRequest. The server never parses an operator: the UI turns each into its field.
  *
  * Days are local day keys (day.ts): `after` is the first day of the range and `before` the day after its last, as
  * the operators read them (`before:2026-10-01` ends at the midnight starting 1 October, which is not included); the
@@ -17,8 +17,9 @@ import { dateText, duration } from './format.ts';
 export interface SearchState {
   /** The words, without operators. */
   readonly q: string;
-  /** A host, '' for any. */
+  /** A host, '' for any; its subdomains are included unless `exactSite` (a site picked on a chart, which counts hosts). */
   readonly site: string;
+  readonly exactSite: boolean;
   /** The range's first day, '' for no lower bound. */
   readonly after: string;
   /** The day after the range's last, '' for no upper bound. */
@@ -34,6 +35,7 @@ export interface SearchState {
 export const EMPTY_SEARCH: SearchState = {
   q: '',
   site: '',
+  exactSite: false,
   after: '',
   before: '',
   read: false,
@@ -70,9 +72,11 @@ export function fromUrl(params: URLSearchParams): SearchState {
   const after = parseDay(params.get('after') ?? '') ?? '';
   const before = parseDay(params.get('before') ?? '') ?? '';
   const dwell = Number(params.get('dwell') ?? '0');
+  const site = normalizeSite(params.get('site') ?? '') ?? '';
   return {
     q: params.get('q') ?? '',
-    site: normalizeSite(params.get('site') ?? '') ?? '',
+    site,
+    exactSite: site !== '' && params.get('exact') === '1',
     after,
     before: after !== '' && before !== '' && before <= after ? '' : before,
     read: params.get('type') === 'read',
@@ -86,6 +90,7 @@ export function toUrl(state: SearchState): string {
   const params = new URLSearchParams();
   if (state.q.trim() !== '') params.set('q', state.q.trim());
   if (state.site !== '') params.set('site', state.site);
+  if (state.exactSite) params.set('exact', '1');
   if (state.after !== '') params.set('after', state.after);
   if (state.before !== '') params.set('before', state.before);
   if (state.read) params.set('type', 'read');
@@ -101,6 +106,11 @@ export function hasWords(state: SearchState): boolean {
 
 export function hasRange(state: SearchState): boolean {
   return state.after !== '' || state.before !== '';
+}
+
+/** No words and no filter: 最近读过, whose request asks for the read pages alone. */
+export function isPlain(state: SearchState): boolean {
+  return !hasWords(state) && !hasRange(state) && state.site === '' && !state.read && state.dwell === 0;
 }
 
 export type Filter = 'time' | 'site' | 'type' | 'dwell';
@@ -155,7 +165,7 @@ export function filterValue(state: SearchState, filter: Filter, today: string, n
     case 'time':
       return timeValue(state, today, now);
     case 'site':
-      return state.site === '' ? null : state.site;
+      return state.site === '' ? null : `${state.site}${state.exactSite ? '（不含子域名）' : ''}`;
     case 'type':
       return state.read ? '读过' : null;
     case 'dwell':
@@ -169,7 +179,7 @@ export function clearFilter(state: SearchState, filter: Filter): SearchState {
     case 'time':
       return { ...state, after: '', before: '' };
     case 'site':
-      return { ...state, site: '' };
+      return { ...state, site: '', exactSite: false };
     case 'type':
       return { ...state, read: false };
     case 'dwell':
@@ -190,7 +200,7 @@ export function applyOperator(state: SearchState, name: string, value: string, t
   switch (name) {
     case 'site': {
       const site = normalizeSite(value);
-      return site === null ? 'site: 需要网站，如 site:github.com' : { ...state, site };
+      return site === null ? 'site: 需要网站，如 site:github.com' : { ...state, site, exactSite: false };
     }
     case 'after': {
       const day = operatorDay(value, today);
@@ -270,13 +280,13 @@ export function searchRequest(
   state: SearchState,
   pageToken: string,
 ): MessageInitShape<typeof SearchPagesRequestSchema> {
-  const plain = !hasWords(state) && !hasRange(state) && state.site === '' && !state.read && state.dwell === 0;
   return {
     query: state.q.trim(),
     ...(state.after === '' ? {} : { startTime: timestampFromMs(dayStart(state.after)) }),
     ...(state.before === '' ? {} : { endTime: timestampFromMs(dayStart(state.before)) }),
     site: state.site,
-    pageType: state.read || plain ? PageType.READ : PageType.UNSPECIFIED,
+    exactSite: state.exactSite,
+    pageType: state.read || isPlain(state) ? PageType.READ : PageType.UNSPECIFIED,
     minFocusSeconds: state.dwell,
     sortOrder: state.recent && hasWords(state) ? SortOrder.RECENT : SortOrder.UNSPECIFIED,
     pageToken,

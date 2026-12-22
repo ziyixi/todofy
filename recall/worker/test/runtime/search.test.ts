@@ -130,6 +130,11 @@ describe('search', () => {
       '用 FTS5 做中文搜索',
     ]);
     expect(titles(await h.api.searchPages({ site: 'www.gist.example.com' }))).toEqual(['Alarm snippet']);
+    // The host alone, as the summary and the activity count a site: with a range, words or neither.
+    const exact = { site: 'example.com', exactSite: true };
+    expect(titles(await h.api.searchPages(exact))).toEqual(['用 FTS5 做中文搜索']);
+    expect(titles(await h.api.searchPages({ ...exact, startTime: ts(DAY0 - DAY) }))).toEqual(['用 FTS5 做中文搜索']);
+    expect(titles(await h.api.searchPages({ ...exact, query: '数据库' }))).toEqual([]);
     expect(titles(await h.api.searchPages({ pageType: PageType.READ })).sort()).toEqual([
       'Alarm snippet',
       'Durable Objects 入门',

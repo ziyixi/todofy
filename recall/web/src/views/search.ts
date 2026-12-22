@@ -35,6 +35,7 @@ import {
   fromUrl,
   hasRange,
   hasWords,
+  isPlain,
   normalizeSite,
   parseDwell,
   presetStart,
@@ -350,7 +351,7 @@ class SearchView {
         return [
           picker('网站', '输入网站，如 github.com', {
             options: (typed) => this.siteOptions(typed).catch(() => []),
-            pick: (site) => this.choose({ ...this.state, site }),
+            pick: (site) => this.choose({ ...this.state, site, exactSite: false }),
             cancel: () => this.closePopover(),
             typed: normalizeSite,
           }),
@@ -517,8 +518,7 @@ class SearchView {
 
   private paintCount(current: Shown): void {
     const { asked } = current;
-    const plain =
-      !hasWords(asked) && FILTERS.every((filter) => filterValue(asked, filter, this.today, this.now) === null);
+    const plain = isPlain(asked);
     const total = countText(current, RESULTS_MOST);
     fill(this.count, el('b', {}, plain ? '最近读过' : `${total} 个结果`), plain ? ` ${total} 页` : null);
     this.count.hidden = false;
@@ -530,9 +530,9 @@ class SearchView {
     fill(this.charts, ...foundCharts(current, this.now, (to) => this.narrow(to)));
   }
 
-  /** A column or a site of the charts was picked: its chip shows it, and takes it back. */
+  /** A column or a site of the charts was picked: its chip shows it, and takes it back. 最近读过 counted read pages. */
   private narrow(to: Narrow): void {
-    this.choose({ ...this.state, ...to }, false);
+    this.choose({ ...this.state, read: this.state.read || isPlain(this.state), ...to }, false);
   }
 
   private paintTail(current: Shown): void {

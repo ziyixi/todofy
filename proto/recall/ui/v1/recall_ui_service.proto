@@ -295,8 +295,8 @@ message SearchPagesRequest {
   google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];
   // The range's end, after start_time; unset: no upper bound.
   google.protobuf.Timestamp end_time = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Only pages of this host and its subdomains (`github.com` covers `gist.github.com`), in lower case without a
-  // scheme or path, at most 253 characters; a leading `www.` is ignored.
+  // Only pages of this host and its subdomains (`github.com` covers `gist.github.com`; see `exact_site`), in lower case
+  // without a scheme or path, at most 253 characters; a leading `www.` is ignored.
   string site = 4 [(google.api.field_behavior) = OPTIONAL];
   // Which pages: every page, or only those with a captured text.
   PageType page_type = 5 [(google.api.field_behavior) = OPTIONAL];
@@ -313,6 +313,9 @@ message SearchPagesRequest {
   int32 page_size = 8 [(google.api.field_behavior) = OPTIONAL];
   // The previous page's `next_page_token`, with the same other fields (another search is BAD_REQUEST).
   string page_token = 9 [(google.api.field_behavior) = OPTIONAL];
+  // With `site`: only the pages of that host itself, as `SearchSummary` and `Activity` count a site, and none of its
+  // subdomains.
+  bool exact_site = 10 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of SearchPages.

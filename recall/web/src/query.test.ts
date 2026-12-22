@@ -116,6 +116,7 @@ describe('the URL and the chips', () => {
     const state = {
       q: '冷启动 优化',
       site: 'github.com',
+      exactSite: true,
       after: '2026-09-01',
       before: '2026-10-01',
       read: true,
@@ -124,11 +125,13 @@ describe('the URL and the chips', () => {
     };
     const url = toUrl(state);
     expect(url).toBe(
-      '/search?q=%E5%86%B7%E5%90%AF%E5%8A%A8+%E4%BC%98%E5%8C%96&site=github.com&after=2026-09-01&before=2026-10-01&type=read&dwell=120&sort=recent',
+      '/search?q=%E5%86%B7%E5%90%AF%E5%8A%A8+%E4%BC%98%E5%8C%96&site=github.com&exact=1&after=2026-09-01&before=2026-10-01&type=read&dwell=120&sort=recent',
     );
     expect(fromUrl(new URL(url, 'https://recall.ziyixi.science').searchParams)).toEqual(state);
     expect(toUrl({ ...EMPTY_SEARCH, recent: true })).toBe('/search');
-    expect(fromUrl(new URLSearchParams('after=2026-10-05&before=2026-10-01&dwell=-3&type=all&site=%20'))).toEqual({
+    expect(
+      fromUrl(new URLSearchParams('after=2026-10-05&before=2026-10-01&dwell=-3&type=all&site=%20&exact=1')),
+    ).toEqual({
       ...EMPTY_SEARCH,
       after: '2026-10-05',
     });
@@ -148,6 +151,7 @@ describe('the URL and the chips', () => {
     expect(value({ after: '2026-10-08', before: '2026-10-09' }, 'time')).toBe('10月8日');
     expect(value({ after: '2025-03-01', before: '2025-03-08' }, 'time')).toBe('2025年3月1日 至 2025年3月7日');
     expect(value({ site: 'github.com' }, 'site')).toBe('github.com');
+    expect(value({ site: 'github.com', exactSite: true }, 'site')).toBe('github.com（不含子域名）');
     expect(value({ read: true }, 'type')).toBe('读过');
     expect(value({ dwell: 120 }, 'dwell')).toBe('≥ 2 分');
     expect(value({ dwell: 30 }, 'dwell')).toBe('≥ 30 秒');
@@ -160,6 +164,7 @@ describe('the request', () => {
       {
         q: ' durable ',
         site: 'github.com',
+        exactSite: true,
         after: '2026-09-01',
         before: '2026-10-01',
         read: true,
@@ -171,8 +176,8 @@ describe('the request', () => {
     expect(request.query).toBe('durable');
     expect(timestampMs(request.startTime as never)).toBe(Date.parse('2026-08-31T16:00:00Z'));
     expect(timestampMs(request.endTime as never)).toBe(dayStart('2026-10-01'));
-    expect([request.site, request.pageType, request.minFocusSeconds, request.sortOrder, request.pageToken]).toEqual([
-      'github.com',
+    expect([request.site, request.exactSite]).toEqual(['github.com', true]);
+    expect([request.pageType, request.minFocusSeconds, request.sortOrder, request.pageToken]).toEqual([
       PageType.READ,
       120,
       SortOrder.RECENT,
