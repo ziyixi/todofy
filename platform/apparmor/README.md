@@ -4,11 +4,12 @@ Only the credential-free `systemd-snapshot` init container uses
 `personal-cloud-systemd-observer-v1`. The main observer retains its runtime default
 profile. UID, capabilities, seccomp, read-only root and mounts remain unchanged.
 
-The baseline comes from the exact dependency selected by
+The baseline was taken from the exact dependency selected by
 [K3s v1.37.1+k3s1](https://github.com/k3s-io/k3s/blob/v1.37.1%2Bk3s1/go.mod):
 `github.com/k3s-io/containerd/v2 v2.3.4-k3s1`.
 Its [AppArmor defaultTemplate](https://github.com/k3s-io/containerd/blob/v2.3.4-k3s1/contrib/apparmor/template.go)
 has source SHA256 `f5bef9dd4d785a27aa00b421862c68de973f19bb5b36dd39f4a5d2dd35ac2683`.
+A later K3s bump does not move it: a changed profile is a host policy update of its own (below).
 This file selects its Ubuntu rootful variant: ABI 3.0, `tunables/global`,
 `abstractions/base`, unconfined manager and no RootlessKit. The profile remains
 confined; the `unconfined` signal peer refers to the host process.
