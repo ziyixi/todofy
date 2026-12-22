@@ -1,8 +1,9 @@
 /**
  * The launcher page (../../docs/design.md §10): one screen, mobile first. A search box that filters as you type and
  * opens the best match on Enter (with a typed path passed through), the list with copy, edit, delete and restore, an
- * edit form, a toast with 撤销 after every change, and import and export as JSON Lines. /_/k/<key> (where a short
- * link sends the owner for a key that does not resolve) opens the form for that key.
+ * edit form, a toast with 撤销 after every change (and after a form is closed with something typed in it), and import
+ * and export as JSON Lines. /_/k/<key> (where a short link sends the owner for a key that does not resolve) opens the
+ * form for that key.
  *
  * Plain DOM, no framework: text is only ever set as text (never HTML), and the page talks only to its own API
  * (api.ts). Undo is the API's own: a create is undone by DeleteLink, an edit by RollbackLink to the revision before,
@@ -14,6 +15,7 @@ import {
   dateField,
   el,
   kitButton,
+  kitLink,
   selectField,
   textField,
   toast,
@@ -29,16 +31,21 @@ import {
   exportName,
   formValues,
   importChunks,
+  importSummary,
   isDeleted,
   isExpired,
   isNewKey,
   keyOf,
   linkFields,
+  mergeValues,
   parseQuery,
   rank,
+  sameValues,
   shortPath,
+  targetProblem,
   type FormValues,
   type LinkFields,
+  type SkippedLine,
 } from './launcher.ts';
 
 /** The most rows the list renders at once; the search box narrows the rest. */
@@ -79,8 +86,20 @@ function readText(file: Blob): Promise<string> {
 interface FormState {
   readonly mode: 'create' | 'edit';
   readonly link: Link | null;
+  /** What the form started from: a field that differs from it was typed and is not saved. */
+  readonly opened: FormValues;
   readonly values: FormValues;
-  readonly note: string;
+  /** Why the form opened, right under its title. */
+  readonly note: readonly (Node | string)[];
+}
+
+/** What the form says after someone else changed the link; `both` names the fields changed here and there. */
+function conflictText(both: readonly string[]): string {
+  const next =
+    both.length === 0
+      ? '你改的还在，别的已换成最新内容，再按保存就好。'
+      : `${both.join('、')}两边都改了，这里留着你写的，再按保存就以你的为准。`;
+  return `这个短链接已在别处修改，还没有保存。${next}`;
 }
 
 /**
@@ -174,6 +193,8 @@ function formFields(values: FormValues): HTMLElement[] {
 /** The launcher's state and elements; each section of the page is a method. */
 class Launcher {
   private links: Link[] = [];
+  /** Whether the last read of the list came through: only then does an empty list mean that there are no links. */
+  private loaded = false;
   private showDeleted = false;
   private selected = 0;
   private form: FormState | null = null;
@@ -212,6 +233,8 @@ class Launcher {
     accept: '.jsonl,.json,.txt,application/json',
     class: 'visually-hidden',
   });
+  /** Beside the button that started it: that an import runs, then what it did, until it is closed. */
+  private readonly importResult = el('p', { class: 'import', role: 'status' });
   private readonly host: Host;
 
   constructor(root: HTMLElement, host: Host) {
@@ -234,6 +257,7 @@ class Launcher {
       el(
         'footer',
         { class: 'footer' },
+        this.importResult,
         this.deletedToggle,
         this.exportButton,
         el('label', { class: 'pc-btn' }, '导入', this.importInput),
@@ -252,25 +276,38 @@ class Launcher {
   }
 
   /** The kit's toast; with `undo`, its 撤销 runs it and reports a failure in turn. */
-  private showToast(message: string, undo?: () => Promise<void>, tone: ToastTone = 'ok'): void {
+  private showToast(message: string, undo?: () => Promise<void> | void, tone: ToastTone = 'ok'): void {
     if (undo === undefined) {
       toast(message, { tone });
       return;
     }
     toast(message, {
       tone,
-      action: { label: '撤销', run: () => void undo().catch((error: unknown) => this.showError(error)) },
+      action: {
+        label: '撤销',
+        run: () => void Promise.resolve(undo()).catch((error: unknown) => this.showError(error)),
+      },
     });
   }
 
-  /** Says why an action failed. A stale etag's refusal carries the current link: the list shows it, so a retry works. */
+  /** Says why an action failed. A refusal that carries the current link puts it in the list, so the next try works. */
   private showError(error: unknown): void {
     const current = conflictLink(error);
-    if (error instanceof ApiError && error.reason === 'ETAG_MISMATCH' && current !== null) {
+    if (current !== null) {
       this.upsert(current);
       this.render();
+      if (error instanceof ApiError && error.reason === 'NOT_FOUND' && isDeleted(current))
+        return this.showToast(`s/${keyOf(current)} 已在别处删除`, undefined, 'info');
     }
     this.showToast(errorMessage(error), undefined, 'danger');
+  }
+
+  /** A read that failed, with 重试: an app on the home screen has no reload of its own. */
+  private showFailure(error: unknown, again: () => Promise<void>): void {
+    this.status.replaceChildren(
+      errorMessage(error),
+      kitButton('重试', () => void again(), { size: 's' }),
+    );
   }
 
   // ---- the list ------------------------------------------------------------------------------------------------------
@@ -292,7 +329,7 @@ class Launcher {
     found.slice(0, ROWS_SHOWN).forEach((link, index) => rows.push(this.row(link, index === this.selected, query)));
     this.list.replaceChildren(...rows);
     this.more.textContent = found.length > ROWS_SHOWN ? `还有 ${found.length - ROWS_SHOWN} 个，输入以筛选` : '';
-    if (found.length === 0 && rows.length === 0)
+    if (this.loaded && found.length === 0 && rows.length === 0)
       this.more.textContent = this.links.length === 0 ? '还没有短链接' : '没有匹配的短链接';
   }
 
@@ -317,21 +354,21 @@ class Launcher {
     );
     const actions = el('div', { class: 'actions' });
     const action = (label: string, run: () => Promise<void> | void, kind: KitButtonKind = 'secondary') => {
-      actions.append(
-        kitButton(
-          label,
-          () => {
-            Promise.resolve(run()).catch((error: unknown) => this.showError(error));
-          },
-          { kind, size: 's' },
-        ),
+      const button = kitButton(
+        label,
+        () => {
+          Promise.resolve(run()).catch((error: unknown) => this.showError(error));
+        },
+        { kind, size: 's' },
       );
+      actions.append(button);
+      return button;
     };
     if (isDeleted(link)) {
       action('恢复', () => this.restore(link));
     } else {
       action('复制', () => this.copy(key));
-      action('编辑', () => this.openForm('edit', link));
+      action('编辑', () => this.openForm('edit', link)).classList.add('edit');
       action('删除', () => this.remove(link), 'danger-quiet');
     }
     return el('li', { class: isSelected ? 'row selected' : 'row', 'data-key': key }, open, actions);
@@ -341,11 +378,20 @@ class Launcher {
     this.status.textContent = '载入中…';
     try {
       this.links = await listAll(this.showDeleted);
+      this.loaded = true;
       this.status.textContent = '';
     } catch (error) {
-      this.status.textContent = errorMessage(error);
+      this.loaded = false;
+      this.showFailure(error, () => this.load());
     }
     this.render();
+  }
+
+  /** Brings a row of the list into sight (the test DOM has no layout, and so no scrollIntoView). */
+  private reveal(selector: string, block: ScrollLogicalPosition): HTMLElement | null {
+    const found = this.list.querySelector<HTMLElement>(selector);
+    found?.scrollIntoView?.({ block });
+    return found;
   }
 
   // ---- actions --------------------------------------------------------------------------------------------------------
@@ -365,37 +411,83 @@ class Launcher {
     const deleted = await withRetry(() => api.deleteLink({ name: link.name, etag: link.etag, requestId }));
     this.upsert(deleted);
     this.render();
-    this.showToast(`已删除 s/${keyOf(link)}（30 天内可恢复）`, () => this.restore(deleted, true));
+    this.showToast(`已删除 s/${keyOf(link)}（30 天内可恢复）`, async () => void (await this.undelete(deleted)));
   }
 
-  private async restore(link: Link, quiet = false): Promise<void> {
+  private async undelete(link: Link): Promise<Link> {
     const requestId = newRequestId();
     const restored = await withRetry(() => api.undeleteLink({ name: link.name, etag: link.etag, requestId }));
     this.upsert(restored);
     this.render();
-    if (!quiet) this.showToast(`已恢复 s/${keyOf(link)}`);
+    return restored;
+  }
+
+  private async restore(link: Link): Promise<void> {
+    await this.undelete(link);
+    this.showToast(`已恢复 s/${keyOf(link)}`);
   }
 
   // ---- the form ------------------------------------------------------------------------------------------------------
 
-  private openForm(mode: 'create' | 'edit', link: Link | null, key = '', note = ''): void {
-    this.form = { mode, link, values: formValues(link, key), note };
-    this.renderForm();
-    const first = this.formBox.querySelector<HTMLInputElement>(
-      mode === 'create' && key === '' ? 'input[name="key"]' : 'input[name="target"]',
-    );
-    first?.focus();
+  private openForm(mode: 'create' | 'edit', link: Link | null, key = '', ...note: (Node | string)[]): void {
+    const values = formValues(link, key);
+    this.showForm({ mode, link, opened: values, values, note });
+    // A reason that brings its own button (恢复它) comes before any field.
+    if (note.every((part) => typeof part === 'string')) this.focusForm();
   }
 
+  /** Shows a form, in the place of the one that is open. */
+  private showForm(form: FormState): void {
+    this.keepDraft();
+    this.renderForm(form);
+  }
+
+  private focusForm(): void {
+    const input = (name: string) => this.formBox.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+    const key = input('key');
+    (key?.value === '' ? key : input('target'))?.focus();
+  }
+
+  /** What stands in the open form when it differs from what the form started with; null when nothing would be lost. */
+  private draft(): FormState | null {
+    const node = this.formBox.querySelector('form');
+    if (this.form === null || node === null) return null;
+    const values = readForm(node);
+    return sameValues(values, this.form.opened) ? null : { ...this.form, values };
+  }
+
+  /** Before the open form goes away unsaved: 撤销 brings it back as it was. */
+  private keepDraft(): void {
+    const draft = this.draft();
+    if (draft === null) return;
+    const back = () => {
+      this.showForm(draft);
+      this.focusForm();
+    };
+    this.showToast('已关闭，填的内容没有保存', back, 'info');
+  }
+
+  private dismissForm(): void {
+    this.keepDraft();
+    this.closeForm();
+  }
+
+  /** Closes the form; after an edit the page goes back to the link's row, which the form at the top scrolled away. */
   private closeForm(): void {
+    const link = this.form?.link ?? null;
     this.form = null;
     this.formBox.hidden = true;
     this.formBox.replaceChildren();
+    if (link !== null)
+      this.reveal(`[data-key="${keyOf(link)}"]`, 'center')
+        ?.querySelector<HTMLElement>('.edit')
+        ?.focus({ preventScroll: true });
   }
 
-  private renderForm(): void {
-    if (this.form === null) return this.closeForm();
-    const { mode, values, link, note } = this.form;
+  /** `problem` is why the last save did not go through, above the buttons. */
+  private renderForm(form: FormState, problem = ''): void {
+    this.form = form;
+    const { mode, values, link, note } = form;
     const keyInput = el('input', {
       name: 'key',
       value: values.key,
@@ -404,13 +496,14 @@ class Launcher {
       spellcheck: 'false',
       readonly: mode === 'edit',
     });
-    const error = el('p', { class: 'error', role: 'alert' }, note);
+    const error = el('p', { class: 'error', role: 'alert' }, problem);
     const save = el('button', { type: 'submit', class: 'pc-btn', 'data-kind': 'primary' }, '保存');
-    const cancel = kitButton('取消', () => this.closeForm());
+    const cancel = kitButton('取消', () => this.dismissForm());
     const node = el(
       'form',
       { novalidate: true },
       el('h2', {}, mode === 'create' ? '新建短链接' : `编辑 s/${keyOf(link as Link)}`),
+      note.length === 0 ? null : el('p', { class: 'note', role: 'alert' }, ...note),
       field('短链接名', keyInput, '小写字母、数字和连字符'),
       ...formFields(values),
       error,
@@ -422,6 +515,7 @@ class Launcher {
     });
     this.formBox.replaceChildren(node);
     this.formBox.hidden = false;
+    if (problem !== '') save.focus();
   }
 
   private async submit(node: HTMLFormElement, error: HTMLElement, save: HTMLButtonElement): Promise<void> {
@@ -432,6 +526,8 @@ class Launcher {
     if (fields === null) return void error.append('标签只能用小写字母、数字和连字符，最多 8 个');
     if (this.form.mode === 'create' && !isNewKey(values.key))
       return void error.append('短链接名只能用小写字母、数字和连字符（不能以连字符开头），且不能是保留名');
+    const misplaced = targetProblem(values);
+    if (misplaced !== '') return void error.append(misplaced);
     save.disabled = true;
     try {
       if (this.form.mode === 'create') await this.create(values.key, fields);
@@ -463,8 +559,8 @@ class Launcher {
       api.updateLink({ link: { ...fields, name: link.name, etag: link.etag }, requestId }),
     );
     this.upsert(updated);
-    this.closeForm();
     this.render();
+    this.closeForm();
     if (updated.revisionId === link.revisionId) return this.showToast('没有改动', undefined, 'info');
     this.showToast(`已保存 s/${keyOf(link)}`, () => this.rollback(link, updated));
   }
@@ -480,32 +576,49 @@ class Launcher {
     this.render();
   }
 
-  private handleFormError(thrown: unknown, values: FormValues, error: HTMLElement): void {
-    if (!(thrown instanceof ApiError)) return void error.append(errorMessage(thrown));
+  private handleFormError(thrown: unknown, typed: FormValues, error: HTMLElement): void {
+    const reason = thrown instanceof ApiError ? thrown.reason : '';
     const current = conflictLink(thrown);
-    if (thrown.reason === 'LINK_EXISTS' && current !== null && isDeleted(current)) {
-      const restoreButton = el('button', { type: 'button', class: 'pc-btn', 'data-size': 's' }, '恢复它');
-      restoreButton.addEventListener('click', () => {
-        this.restore(current, true)
-          .then(() =>
-            this.openForm(
-              'edit',
-              this.links.find((item) => keyOf(item) === keyOf(current)) ?? current,
-              '',
-              '已恢复，可以修改后保存',
-            ),
-          )
-          .catch((failure: unknown) => error.replaceChildren(errorMessage(failure)));
-      });
-      return void error.append(`s/${values.key} 已删除，30 天内可以恢复。`, restoreButton);
-    }
-    if (thrown.reason === 'ETAG_MISMATCH' && current !== null) {
+    if (reason === 'LINK_EXISTS' && current !== null && isDeleted(current))
+      return void error.append(...this.deletedReason(current, (restored) => this.openRestored(restored)));
+    if (current !== null && (reason === 'LINK_DELETED' || reason === 'ETAG_MISMATCH')) {
       this.upsert(current);
       this.render();
-      this.openForm('edit', current, '', thrown.message);
-      return;
+      if (reason === 'ETAG_MISMATCH') return this.goOnFrom(current, typed, conflictText);
+      return void error.append(
+        ...this.deletedReason(current, (restored) => {
+          this.goOnFrom(restored, this.draft()?.values ?? typed, (both) =>
+            both.length === 0 ? '已恢复，再按保存就好。' : conflictText(both),
+          );
+        }),
+      );
     }
-    error.append(thrown.message);
+    error.append(errorMessage(thrown));
+  }
+
+  /** The open edit goes on from the link as it is now, with what was typed in it. */
+  private goOnFrom(current: Link, typed: FormValues, problem: (both: readonly string[]) => string): void {
+    const opened = formValues(current);
+    const { values, both } = mergeValues(this.form?.opened ?? opened, typed, opened);
+    this.renderForm({ mode: 'edit', link: current, opened, values, note: [] }, problem(both));
+  }
+
+  /** That a link is deleted, with 恢复它; `then` gets it restored. */
+  private deletedReason(link: Link, then: (restored: Link) => void): (Node | string)[] {
+    const restore = kitButton(
+      '恢复它',
+      () => {
+        this.undelete(link)
+          .then(then)
+          .catch((error: unknown) => this.showError(error));
+      },
+      { size: 's' },
+    );
+    return [`s/${keyOf(link)} 已删除，30 天内可以恢复。`, restore];
+  }
+
+  private openRestored(link: Link): void {
+    this.openForm('edit', link, '', '已恢复，可以修改后保存');
   }
 
   // ---- import and export -------------------------------------------------------------------------------------------------
@@ -525,45 +638,61 @@ class Launcher {
   private async importFile(file: File): Promise<void> {
     const chunks = importChunks(await readText(file));
     let created = 0;
-    let replaced = 0;
-    const skipped: number[] = [];
-    for (const chunk of chunks) {
-      const requestId = newRequestId();
-      const answer = await withRetry(() => api.importLinks({ content: chunk.content, overwrite: false, requestId }));
-      created += answer.createdCount;
-      replaced += answer.replacedCount;
-      for (const problem of answer.problems) skipped.push(chunk.lines[problem.lineNumber - 1] ?? 0);
+    let line = 0;
+    let stopped = '';
+    const skipped: SkippedLine[] = [];
+    this.showImport('正在导入…');
+    this.importInput.disabled = true;
+    try {
+      for (const chunk of chunks) {
+        line = chunk.lines[0] ?? 0;
+        const requestId = newRequestId();
+        const answer = await withRetry(() => api.importLinks({ content: chunk.content, overwrite: false, requestId }));
+        created += answer.createdCount;
+        for (const { lineNumber, reason } of answer.problems)
+          skipped.push({ line: chunk.lines[lineNumber - 1] ?? 0, reason });
+      }
+    } catch (error) {
+      stopped = `导入到第 ${line} 行停下了：${errorMessage(error)}。`;
     }
+    this.importInput.disabled = false;
+    // Also after a failure: the parts before it are in the store.
     await this.load();
-    const lines =
-      skipped.length === 0
-        ? ''
-        : `，跳过 ${skipped.length} 行（第 ${skipped.slice(0, 10).join('、')}${skipped.length > 10 ? ' 等' : ''} 行）`;
-    this.showToast(`已导入 ${created} 个${replaced > 0 ? `，替换 ${replaced} 个` : ''}${lines}`);
+    const done = `${importSummary(created, skipped)}。`;
+    this.showImport(
+      stopped === '' ? done : `${stopped}${done}再导入一次同一个文件就会接着做，已有的会跳过。`,
+      kitLink('关闭', () => this.importResult.replaceChildren()),
+    );
+  }
+
+  private showImport(...parts: (Node | string)[]): void {
+    this.importResult.replaceChildren(...parts);
+    this.importResult.scrollIntoView?.({ block: 'nearest' });
   }
 
   // ---- events --------------------------------------------------------------------------------------------------------------
 
   private openSelected(): void {
     const query = parseQuery(this.search.value);
-    const found = this.results();
-    const target = found[this.selected];
-    if (target !== undefined && !isDeleted(target)) {
-      const key = keyOf(target);
-      this.host.navigate(shortPath(key, key === query.key ? query.rest : ''));
-    } else if (query.key !== '' && isNewKey(query.key)) {
-      this.openForm('create', null, query.key);
-    }
+    const target = this.results()[this.selected];
+    // A name the list does not have may still exist: the list is on its way, failed, or is older than the link. The
+    // server knows, and comes back to this page's form (continuation) for a name that is free or deleted.
+    const key = target === undefined ? query.key : keyOf(target);
+    if (target !== undefined || isNewKey(key)) this.host.navigate(shortPath(key, key === query.key ? query.rest : ''));
   }
 
   private onSearchKey(event: KeyboardEvent): void {
+    // While an input method composes, its keys are its own: Enter takes the word and opens nothing.
+    if (event.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       this.openSelected();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      this.selected = Math.max(0, this.selected + (event.key === 'ArrowDown' ? 1 : -1));
+      const last = Math.min(this.results().length, ROWS_SHOWN) - 1;
+      this.selected = Math.max(0, Math.min(last, this.selected + (event.key === 'ArrowDown' ? 1 : -1)));
       this.render();
+      this.reveal('.selected', 'nearest');
     } else if (event.key === 'Escape') {
       this.search.value = '';
       this.render();
@@ -575,7 +704,7 @@ class Launcher {
       event.preventDefault();
       this.search.focus();
     } else if (event.key === 'Escape' && this.form !== null) {
-      this.closeForm();
+      this.dismissForm();
     }
   }
 
@@ -587,6 +716,7 @@ class Launcher {
     this.search.addEventListener('keydown', (event) => this.onSearchKey(event));
     document.addEventListener('keydown', (event) => this.onPageKey(event));
     this.createButton.addEventListener('click', () => {
+      if (this.draft()?.mode === 'create') return this.focusForm();
       const query = parseQuery(this.search.value);
       this.openForm('create', null, isNewKey(query.key) ? query.key : '');
     });
@@ -610,23 +740,24 @@ class Launcher {
       this.status.textContent = `s/${key} 不是有效的短链接名`;
       return;
     }
+    await this.openKey(key);
+  }
+
+  private async openKey(key: string): Promise<void> {
     try {
       const link = await api.getLink({ name: `links/${key}` });
-      if (isDeleted(link)) {
-        this.openForm('create', null, key);
-        this.handleFormError(
-          new ApiError(409, 'LINK_EXISTS', '', link),
-          formValues(null, key),
-          this.formBox.querySelector<HTMLElement>('.error') ?? this.status,
-        );
-      } else {
-        const note = isExpired(link, this.host.now()) ? `s/${key} 已过期：修改或清空最后有效日期后保存` : '';
-        this.openForm('edit', link, '', note);
-      }
+      if (isDeleted(link))
+        this.openForm('create', null, key, ...this.deletedReason(link, (restored) => this.openRestored(restored)));
+      else if (isExpired(link, this.host.now()))
+        this.openForm('edit', link, '', `s/${key} 已过期：修改或清空最后有效日期后保存`);
+      else this.openForm('edit', link);
     } catch (error) {
       if (error instanceof ApiError && error.reason === 'NOT_FOUND')
-        this.openForm('create', null, key, `s/${key} 还不存在，可以现在创建`);
-      else this.status.textContent = errorMessage(error);
+        return this.openForm('create', null, key, `s/${key} 还不存在，可以现在创建`);
+      this.showFailure(error, async () => {
+        await this.load();
+        await this.openKey(key);
+      });
     }
   }
 }

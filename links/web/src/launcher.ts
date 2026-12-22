@@ -5,11 +5,13 @@
  */
 import { timestampDate, timestampFromDate, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { Link_PathMode, Link_Visibility, type Link, type LinkSchema } from '@ziyixi/proto/links/ui/v1/link_pb';
+import { ImportProblem_Reason } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import {
   IMPORT_CHARS_MAX,
   IMPORT_LINES_MAX,
   KEY_PATTERN,
+  PATH_PLACEHOLDER,
   RESERVED_KEYS,
   TAG_PATTERN,
   TAGS_MAX,
@@ -177,6 +179,46 @@ export function linkFields(values: FormValues): LinkFields | null {
   };
 }
 
+/** Why the target does not fit the chosen 路径, or '': the Worker answers every bad target with one and the same text. */
+export function targetProblem(values: FormValues): string {
+  const places = values.target.split(PATH_PLACEHOLDER).length - 1;
+  if (values.mode !== 'template') return places === 0 ? '' : `${PATH_PLACEHOLDER} 只能用在模板里`;
+  if (places === 0) return `模板的目标网址里要有 ${PATH_PLACEHOLDER}`;
+  return places === 1 ? '' : `模板的目标网址里只能有一个 ${PATH_PLACEHOLDER}`;
+}
+
+/** The fields an edit can change, by the name the form gives them. */
+const EDITED: readonly (readonly [keyof FormValues, string])[] = [
+  ['target', '目标网址'],
+  ['mode', '路径'],
+  ['visibility', '可见性'],
+  ['description', '描述'],
+  ['tags', '标签'],
+  ['expire', '最后有效日期'],
+];
+
+export function sameValues(a: FormValues, b: FormValues): boolean {
+  return a.key === b.key && EDITED.every(([field]) => a[field] === b[field]);
+}
+
+/**
+ * An edit over a link that changed meanwhile: the fields typed in stay, the rest come from the current link. `both`
+ * names the fields that were changed here and there, each to something else.
+ */
+export function mergeValues(
+  opened: FormValues,
+  typed: FormValues,
+  current: FormValues,
+): { readonly values: FormValues; readonly both: readonly string[] } {
+  const mine = EDITED.filter(([field]) => typed[field] !== opened[field]);
+  return {
+    values: { ...current, ...Object.fromEntries(mine.map(([field]) => [field, typed[field]])) },
+    both: mine
+      .filter(([field]) => current[field] !== opened[field] && current[field] !== typed[field])
+      .map(([, name]) => name),
+  };
+}
+
 // ---- import ------------------------------------------------------------------------------------------------------------
 
 /** One ImportLinks request's share of a file: its non-blank lines, and the file line number of each. */
@@ -211,6 +253,39 @@ export function importChunks(text: string): ImportChunk[] {
   });
   flush();
   return chunks;
+}
+
+/** Why a line of the file was not taken in, as it follows `第 3 行`. */
+const SKIPPED: Readonly<Record<ImportProblem_Reason, string>> = {
+  [ImportProblem_Reason.UNSPECIFIED]: '没有导入',
+  [ImportProblem_Reason.INVALID_LINE]: '格式不对',
+  [ImportProblem_Reason.INVALID_KEY]: '短链接名不对',
+  [ImportProblem_Reason.RESERVED_KEY]: '用了保留名',
+  [ImportProblem_Reason.INVALID_VALUE]: '目标网址或别的内容不对',
+  [ImportProblem_Reason.DUPLICATE_KEY]: '和前面的行重名',
+  [ImportProblem_Reason.LINK_EXISTS]: '已存在',
+  [ImportProblem_Reason.LINK_DELETED]: '已删除，要先恢复',
+  [ImportProblem_Reason.LINKS_FULL]: '放不下，短链接数量已达上限',
+};
+/** Up to this many lines are named one by one. */
+const LINES_NAMED = 10;
+
+/** A line of the file that was left out, and why. */
+export interface SkippedLine {
+  readonly line: number;
+  readonly reason: ImportProblem_Reason;
+}
+
+/** What an import did: `已导入 149 个，跳过 2 行：第 6 行已存在；第 121 行格式不对`. */
+export function importSummary(created: number, skipped: readonly SkippedLine[]): string {
+  if (skipped.length === 0) return `已导入 ${String(created)} 个`;
+  const parts = [...new Set(skipped.map(({ reason }) => reason))].map((why) => {
+    const lines = skipped.filter(({ reason }) => reason === why).map(({ line }) => String(line));
+    return lines.length > LINES_NAMED
+      ? `${String(lines.length)} 行${SKIPPED[why]}（从第 ${String(lines[0])} 行起）`
+      : `第 ${lines.join('、')} 行${SKIPPED[why]}`;
+  });
+  return `已导入 ${String(created)} 个，跳过 ${String(skipped.length)} 行：${parts.join('；')}`;
 }
 
 /** The file name of an export taken at `now`: links-YYYY-MM-DD.jsonl (this zone's date). */

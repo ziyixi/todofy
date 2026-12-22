@@ -60,6 +60,9 @@ export class FakeServer {
   readonly revisions = new Map<string, Link[]>();
   pageSize = 100;
   exportPageSize = 250;
+  /** The calls that get no answer (a dropped network), and what every answer waits for (a slow one). */
+  drops: (call: Call) => boolean = () => false;
+  slow: Promise<void> | null = null;
   private readonly replies = new Map<string, Response>();
   private etags = 1;
   private readonly api: HttpTranscoder<ShapeOf<typeof LinksUiService>, undefined>;
@@ -266,6 +269,8 @@ export class FakeServer {
         const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
         const call: Call = { method: init.method ?? 'GET', path: url, headers, body };
         this.calls.push(call);
+        if (this.slow !== null) await this.slow;
+        if (this.drops(call)) throw new TypeError('offline');
         return this.handle(call, {
           method: call.method,
           headers: init.headers ?? {},
