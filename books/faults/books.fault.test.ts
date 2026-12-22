@@ -9,7 +9,7 @@ import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
-import { addBook, BOOK, bookOf, bring, converter, finish, opened, page, sendFile } from './support.ts';
+import { addBook, BOOK, bookOf, bring, converter, finish, opened, page, sendFile, SIZE } from './support.ts';
 
 const MINUTE = 60_000;
 
@@ -53,7 +53,10 @@ serviceTest('takes the same part and the same file again after R2 failed once', 
   expectCall(binding('BACKUPS'), { method: 'put', key: /originals/ }).willOnce(fail());
   expectCall(binding('FILES'), { method: 'put', key: /c000\.json$/ }).willOnce(fail());
   const service = await start();
-  await expect(addBook(service)).rejects.toThrow();
+  await opened(service);
+  await page(service).createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: SIZE } });
+  // Not the page's fault: a 4xx would keep it from sending the part again.
+  expect(await sendFile(service)).toBe(503);
   expect(await sendFile(service)).toBe(200);
   await page(service).finishUpload({ name: `books/${BOOK}` });
   const { lease } = await converter(service).claimBook({});

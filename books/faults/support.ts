@@ -10,6 +10,8 @@ import { expect, waitFor, type RunningService } from '@ziyixi/service-test';
 const TOKEN = 'a-synthetic-token-of-the-converter';
 const machine = { authorization: `Bearer ${TOKEN}` };
 const PDF = new TextEncoder().encode('%PDF-1.7 an invented file');
+/** How many bytes the file has. */
+export const SIZE = PDF.length;
 export const BOOK = 'b-00000000000000000001';
 
 const FILES: Readonly<Record<string, string>> = {
@@ -47,7 +49,7 @@ export async function opened(service: RunningService): Promise<void> {
 export async function addBook(service: RunningService): Promise<void> {
   const shelf = page(service);
   await opened(service);
-  await shelf.createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: PDF.length } });
+  await shelf.createBook({ bookId: BOOK, book: { title: 'An Invented Book', sizeBytes: SIZE } });
   expect(await sendFile(service)).toBe(200);
   await shelf.finishUpload({ name: `books/${BOOK}` });
 }
