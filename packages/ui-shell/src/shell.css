@@ -314,10 +314,13 @@ html:has(.pc-appbar) {
     font-size: var(--pc-text-m);
   }
 
+  /* The first row is measured from the top, so a second one under it (a search box) does not move it. */
   .pc-appbar-inner {
+    box-sizing: border-box;
     flex-wrap: wrap;
+    align-content: flex-start;
     row-gap: 0;
-    padding: 0 var(--pc-space-3);
+    padding: 6px var(--pc-space-3) 0;
   }
 
   /* On a phone the tabs take their own scrolling row under the name and the actions. */
