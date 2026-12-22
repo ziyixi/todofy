@@ -430,6 +430,23 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
       level: 'warning',
       reason: 'website_sync_stale',
     });
+    // The relay is down while it cannot read GitHub: what it watches is unknown, not down.
+    for (const code of ['website_sync_provider_unavailable', 'website_sync_unobserved']) {
+      const unread = status('notion-publish', { health: 'down', signals: [signal(code, 'warning')] });
+      expect(state('notion-publish', { statuses: { ...input().statuses, 'notion-publish': unread } })).toMatchObject({
+        level: 'unknown',
+        reason: code,
+      });
+    }
+    // With GitHub read, only the website was not seen to serve the last release: a warning like any other.
+    const website = status('notion-publish', {
+      health: 'degraded',
+      signals: [signal('website_sync_unobserved', 'warning')],
+    });
+    expect(state('notion-publish', { statuses: { ...input().statuses, 'notion-publish': website } })).toMatchObject({
+      level: 'warning',
+      reason: 'website_sync_unobserved',
+    });
   });
 
   it('judges this dashboard by its own ticks', () => {

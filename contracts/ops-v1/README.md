@@ -125,9 +125,19 @@ assert deployment success. Website request receipts do not expire. A repeated un
 run and never dispatches again.
 
 The website signals are `website_sync_stale`, `website_sync_failed`, `website_sync_blocked`,
-`website_sync_unconfirmed` and `website_sync_provider_unavailable`. Provider read failure leaves the
-last check and publication evidence intact and means observation is unknown; public website HTTP
-availability is monitored separately. Failed-run reminders use the stable attempt start time, so
+`website_sync_unconfirmed`, `website_sync_provider_unavailable` and `website_sync_unobserved`. The last two
+name their cause in a metric `reason_<cause>`, the status's `error_code`:
+
+- `website_sync_provider_unavailable`: the GitHub token is missing (`not_configured`), or GitHub refuses it or what it
+  may do (`github_permission_denied`). It stays until someone repairs the token, so Home's policy holds it as security.
+- `website_sync_unobserved`: a cause that passes by itself or lies with the website. GitHub did not answer
+  (`github_unavailable`), asked to wait (`github_rate_limited`) or answered something else (`github_response_invalid`);
+  or the website did not say what it serves (`website_observation_failed`), or serves another build than the last
+  verified release while no release is on its way (`website_identity_mismatch`).
+
+While GitHub cannot be read the relay is `down`: observation is unknown (Home shows it so, never as an app that is
+down) and the last check and publication evidence stay intact. With the website's two causes GitHub's evidence was
+read, so the other signals come too. Public website HTTP availability is monitored separately. Failed-run reminders use the stable attempt start time, so
 refreshes do not reopen a dismissed incident and a different failed run can alert again.
 
 ## Methods

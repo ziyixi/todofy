@@ -633,15 +633,19 @@ critical or another job joins its failed ones: the owner set aside something els
 item's operation declared as expected is linked to that item while the expectation holds.
 At capacity the oldest recovered item closed more than the policy's attempt window ago makes room, so a recurrence
 keeps its attempts; without one (or without a valid policy) a condition waits. A recovered condition's item records
-when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progress`, `needs_owner` or `fixed_pending_verify`
-whose condition has stayed away six hours since then (`RECOVERED_CLOSE_MS`) is closed with the reason `recovered`,
-once a full brief read came after it opened or turned critical: a problem that went away by itself needs no one to
+when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progress`, `needs_owner`, `approved_pending_fix` or
+`fixed_pending_verify` whose condition has stayed away six hours since then (`RECOVERED_CLOSE_MS`) is closed with the
+reason `recovered`, once a full brief read came after it opened or turned critical: a problem that went away by itself needs no one to
 close it, and its return opens the item again with its own evidence. The brief names no such item (below), so that
 read does not show it to the owner: it keeps even an incident of the night on Home's pages, quietly, until the owner's
 next report has come. A security item closes this way too (since 2026-12-12: nobody need close a problem that went
 away by itself, and the brief listed it in full while it was present), an item the owner returned with a note waits
 for the round, an owner's question has no condition and never closes this way, and nothing closes without a valid
-policy. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
+policy. An approved code change goes unused then: until 2026-12-22 such an item stayed open and kept a place among the
+fixes to do, before problems still there. From the recovery on no fix run is handed it (§14, `fixOutlived`) and the
+brief's count of waiting fixes leaves it out. Home closes none while a fix run holds its lock, whose report is still to
+come, and a security item's approved fix stays with the fix runs: a signal that went quiet does not show that the gap is
+closed. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
 `conditionRecovered`) while Home has a valid policy (`awaitsClose`) asks nothing of the owner, even in `needs_owner`:
 事项 lists it under its day, not among those that wait, the strip's count does not include it (§19), and the brief
 neither lists it nor speaks for it. Without a valid policy such an item counts as waiting on Home's pages, as
@@ -677,7 +681,8 @@ needs_owner ─approve (runtime operation)─▶ in_progress
             ─shelve (until)──────────────▶ shelved ─(ends, turns critical, or another job fails: Home)─▶ needs_owner
             ─close (reason)──────────────▶ closed
 closed, harmless ─reopen (Home: the projection above)─▶ new
-new, in_progress, needs_owner, fixed_pending_verify ─recovered (Home: away 6 h, after a full brief)─▶ closed
+new, in_progress, needs_owner, approved_pending_fix, fixed_pending_verify
+            ─recovered (Home: away 6 h, after a full brief)─▶ closed
 ```
 
 Moving to `needs_owner` takes a complete fix plan: a one-line conclusion (160 characters), the root cause (2,000), one
@@ -722,7 +727,7 @@ counted by code only, so that no stream of refusals, a caller's without a lease 
 refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, the
 window's CI and infrastructure merges (§4.2, at most 20, newest first), the fix runs' work in the window (`fixes`: at
 most 20 approvals by the policy, merges, explanations with their reason and failures, newest first, each with its
-item's state now and, set aside, until when; the count of approved code changes still waiting and when the next fix-run
+item's state now and, set aside, until when; the count of approved code changes still waiting for a fix run and when the next fix-run
 window opens), the items set aside because a scheduled loop takes them (`handed_off`: at most 20, by number, with the
 loop, when each opened and until when; information, never a reason to speak), and `speak`. These are facts for the read to state (what failed, since when, who takes it, its state); a
 plan's advice stays on the item (`ops_item_get`). Each read speaks for the reasons its list in the policy names (a light read `critical`, a full one `report`):
@@ -885,7 +890,7 @@ and opens `agent_missing` at the policy's number, while the agent is not off. Th
 ended one outlive the audit retention, so an agent gone longer than it stays missing.
 
 **Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it hands
-out the approved code changes not locked, with their files and the item's signal as Home last looked (`signal`: whether
+out the approved code changes not locked whose problem is still there (a security item's either way), with their files and the item's signal as Home last looked (`signal`: whether
 it is still there, when Home last saw it, its evidence now, since the plan may describe a cause that is gone; the items
 under `explain` carry it too), at most the day's merges left, each locked for the policy's
 lock maximum with its own id and token: every handout of the day takes one, reported or not (a merge may land without

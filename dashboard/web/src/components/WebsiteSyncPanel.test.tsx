@@ -138,6 +138,17 @@ describe('website content checks and owner request', () => {
     expect(within(region()).getByText(/先在 Actions 里看具体原因；账本被挡时立即同步无效/)).toBeInTheDocument();
   });
 
+  it('keeps the records current when only the website was not seen to serve the last release', async () => {
+    freezeClock();
+    const scenario = healthy();
+    scenario.home = { ...scenario.home, website_sync: { ...DETAILS, error_code: 'website_identity_mismatch' } };
+    serve(scenario);
+    renderApp('#/apps/notion-publish');
+    await screen.findByRole('region', { name: '内容同步' });
+    expect(within(region()).getByText(/网站当前显示的版本与最近一次发布对不上/)).toBeInTheDocument();
+    expect(within(region()).queryByText(/保留上次/)).not.toBeInTheDocument();
+  });
+
   it('does not claim older evidence exists when provider observation has no check or publication', async () => {
     freezeClock();
     const scenario = healthy();

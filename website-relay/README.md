@@ -42,6 +42,13 @@ existing release ledger. An unchanged check advances the check time without adva
 time. Provider failures, cancelled runs and missing receipts remain visible. A full check older than
 26 hours raises a dismissible Home reminder.
 
+What could not be observed keeps its cause (`error_code`), which Home's signals carry as `reason_<cause>` under one of
+two codes: `website_sync_provider_unavailable` when the GitHub token is missing or refused (401, 403 or 404), and
+`website_sync_unobserved` for all that passes by itself or lies with the website
+([ops-v1](../contracts/ops-v1/README.md) lists them). The relay is `down` only while GitHub cannot be read. While a
+release is on its way a website that already serves its build is no mismatch: the release is recorded only after the
+build went live.
+
 Status stays within a fixed subrequest budget: the 10 newest runs, 25 receipts and 10 release records,
 the statuses of at most two receipts (the latest and active runs), release statuses newest-first until
 the first verified one, and the website's build info. Every listed receipt is still validated. A request
