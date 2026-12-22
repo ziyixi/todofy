@@ -4,7 +4,10 @@ package(default_visibility = ["//mailsort:__subpackages__"])
 
 worker_faults(
     fakes = ["//mailsort/worker/test:test_support"],
-    protos = ["//proto/mailsort/ui/v2:ts"],
+    protos = [
+        "//proto/mailsort/ui/v2:ts",
+        "//proto/todofy/mail/v1:ts",
+    ],
     vars = {
         "GMAIL_CLIENT_ID": "synthetic-client.apps.example.com",
         "GMAIL_CLIENT_SECRET": "synthetic-secret",

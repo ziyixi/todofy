@@ -9,9 +9,11 @@ worker_sources(
     ],
     protos = [
         "//proto/common/backup/v1:ts",
+        "//proto/mailhero/intake/v1:ts",
         "//proto/mailsort/tiers/v1:ts",
         "//proto/mailsort/ui/v2:ts",
         "//proto/modelrouter/inference/v1:ts",
+        "//proto/todofy/mail/v1:ts",
         "//proto/ts:http-client",
     ],
 )

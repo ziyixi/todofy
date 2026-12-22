@@ -12,11 +12,11 @@ const away = (host: string, path: string): unknown =>
 const INBOX_HOST = '[a-z]+-[a-z]+';
 
 describe('shell', () => {
-  it("lands on 摘要 › 关注 with the 邮件 suite's tabs and the attention badge", async () => {
+  it("lands on 日报 with the 邮件 suite's tabs", async () => {
     mockApi({ 'GET /api/v1/mailEvents': {} });
     const { router } = renderApp('/');
-    expect(await screen.findByRole('heading', { name: '需要关注' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/attention');
+    await screen.findByRole('navigation', { name: '日报的页面' });
+    expect(router.state.location.pathname).toBe('/digest');
     // This app's pages are router paths; the suite's other apps open at their own address in this page's zone.
     expect(
       within(screen.getByRole('navigation', { name: '邮件' }))
@@ -35,8 +35,8 @@ describe('shell', () => {
         .getAllByRole('link')
         .map((tab) => [tab.textContent, tab.getAttribute('aria-current')]),
     ).toEqual([
-      ['日报', null],
-      ['关注', 'page'],
+      ['日报', 'page'],
+      ['关注', null],
       ['事件', null],
     ]);
   });

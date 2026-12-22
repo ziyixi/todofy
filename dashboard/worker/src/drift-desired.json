@@ -860,6 +860,16 @@
           "optional": true
         },
         {
+          "name": "INTAKE",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "MAIL",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "MAILSORT",
           "type": "durable_object_namespace",
           "source": "config"

@@ -5,13 +5,14 @@ import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { MailsortState } from './state.ts';
 import type { ModelBinding } from '@ziyixi/model-router-client';
+import type { Neighbours } from './neighbours.ts';
 
 /** The name of the single MailsortState instance. */
 export const MAILSORT_OBJECT = 'mailsort-v1';
 /** The header the Worker passes its request ID to MailsortState in. */
 export const REQUEST_ID_HEADER = 'x-mailsort-request-id';
 
-export interface Env {
+export interface Env extends Neighbours {
   /** The single SQLite-backed object "mailsort-v1": every label, decision and example, and the scheduler. */
   readonly MAILSORT: DurableObjectNamespace<MailsortState>;
   /** The UI's static files (web/dist). */

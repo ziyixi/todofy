@@ -77,6 +77,26 @@ attempt_ms = 120000
 deadline_ms = 120000
 attempts = 1
 
+# Today's counts of the apps beside this one, for the overview; what does not answer is left out.
+[[dependencies]]
+id = "mail_hero"
+app = "mail-hero"
+via = "binding"
+name = "INTAKE"
+attempt_ms = 3000
+deadline_ms = 3000
+attempts = 1
+
+[[dependencies]]
+id = "todofy"
+app = "todofy"
+service = "todofy.mail.v1.MailService"
+via = "binding"
+name = "MAIL"
+attempt_ms = 3000
+deadline_ms = 3000
+attempts = 1
+
 [[dependencies]]
 id = "home"
 app = "dashboard"

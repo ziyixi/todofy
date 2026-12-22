@@ -1,7 +1,7 @@
 /**
  * An in-memory stand-in for the Worker's owner API (proto/mailsort/ui/v2), served by the same shared transcoder the
  * Worker uses, so every request is routed, decoded strictly and answered in the wire JSON profile as in production. It
- * keeps a few labels, examples, review items, ledger entries, the flow, the label report, the status and the settings;
+ * keeps a few labels, examples, review items, ledger entries, the mail of the overview, the label report, the status and the settings;
  * a method it does not model answers UNIMPLEMENTED. Every request must be a same-origin /api
  * path, and a mutation must carry the CSRF header.
  */
@@ -13,7 +13,6 @@ import { ModelSchema } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb
 import { EmptySchema, timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { Label_GmailState, LabelSchema, type Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
-import { MailFlow_CountSchema, MailFlowSchema, type MailFlow_Count } from '@ziyixi/proto/mailsort/ui/v2/flow_pb';
 import { ClassificationPromptSchema, type ClassificationPrompt } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
 import {
   ListExamplesResponseSchema,
@@ -22,9 +21,23 @@ import {
   ListReviewItemsResponseSchema,
   MailsortUiService,
   InitializePrioritiesResponseSchema,
+  InspectMailResponseSchema,
+  SummarizeMailResponseSchema,
   type InitializePrioritiesResponse,
+  type InspectMailRequest,
+  type InspectMailResponse,
+  type SummarizeMailResponse,
   UndoLedgerEntriesResponseSchema,
 } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
+import {
+  MailDigestSchema,
+  MailIntakeSchema,
+  MailLetterSchema,
+  MailPlace,
+  MailSenderSchema,
+  MailSeriesSchema,
+  type MailSeries,
+} from '@ziyixi/proto/mailsort/ui/v2/overview_pb';
 import {
   ReplayEvaluation_State,
   ReplayEvaluationSchema,
@@ -126,14 +139,34 @@ export function example(id: string, labelId: string, summary = `例子 ${id} 的
   });
 }
 
-/** One flow counter. */
-export function flowCount(
-  stage: MailFlow_Count['stage'],
-  outcome: MailFlow_Count['outcome'],
-  label: string,
-  mailCount: number,
-): MailFlow_Count {
-  return create(MailFlow_CountSchema, { stage, outcome, label, mailCount });
+const HOUR = 3_600_000;
+/** The first hour SummarizeMail counts. */
+export const COUNTED_FROM = NOW - 29 * 24 * HOUR;
+
+/** Mails of one tier ('' for none) that came `hoursAgo`, one count per hour. */
+export function mailSeries(
+  tier: string,
+  place: MailPlace,
+  counts: Readonly<Record<number, number>>,
+  decider: ClassificationProvider = ClassificationProvider.CLAUDE,
+): MailSeries {
+  const hours = Object.entries(counts).map(([ago, n]) => [29 * 24 - Number(ago), n] as const);
+  return create(MailSeriesSchema, {
+    label: tier === '' ? '' : `labels/${tier}`,
+    decider,
+    place,
+    hourOffsets: hours.map(([offset]) => offset),
+    mailCounts: hours.map(([, n]) => n),
+  });
+}
+
+/** NOW is 16:00 on a Thursday in the tests' zone: 16 hours ago is midnight, 17 hours ago yesterday. */
+function mailOfTheWeeks(): MailSeries[] {
+  return [
+    mailSeries('p1', MailPlace.INBOX, { 1: 2, 30: 1 }),
+    mailSeries('p2', MailPlace.ARCHIVED, { 2: 3, 17: 4 }),
+    mailSeries('p4', MailPlace.ARCHIVED, { 15: 5, 200: 9 }),
+  ];
 }
 
 /** One page of `items` after the item named by `token` (the fake's page token is the last item's index). */
@@ -153,8 +186,41 @@ export class FakeServer {
   reviewItems: ReviewItem[] = [];
   examples: Example[] = [];
   ledgerEntries: LedgerEntry[] = [];
-  /** GetMailFlow's counters, whatever the range. */
-  flow: MailFlow_Count[] = [];
+  /** Entries whose mail is gone from Gmail: an undo of them fails. */
+  readonly refused = new Set<string>();
+  /** SummarizeMail's answer. */
+  summary: SummarizeMailResponse = create(SummarizeMailResponseSchema, {
+    startTime: timestampFromMs(COUNTED_FROM),
+    series: mailOfTheWeeks(),
+    senders: [
+      create(MailSenderSchema, { key: 'a'.repeat(16), displayName: 'Shop <shop.example>', mailCount: 12 }),
+      create(MailSenderSchema, { key: 'b'.repeat(16), mailCount: 2 }),
+    ],
+    waitingCount: 2,
+    decideTime: timestampFromMs(NOW - 120_000),
+    intake: create(MailIntakeSchema, { receivedCount: 11, parsedCount: 11, deliveredCount: 11 }),
+    digest: create(MailDigestSchema, {
+      receivedCount: 11,
+      summarizedCount: 10,
+      taskCount: 1,
+      summaryMedianSeconds: 6,
+      reportTime: timestampFromMs(NOW - 9 * HOUR),
+    }),
+  });
+  /** What InspectMail was asked, and what it answers besides the weeks of `summary`. */
+  readonly inspected: InspectMailRequest[] = [];
+  letters: InspectMailResponse['letters'] = [
+    create(MailLetterSchema, {
+      sender: 'Shop <shop.example>',
+      subject: '合成主题',
+      reason: '合成理由',
+      receiveTime: timestampFromMs(NOW - 2 * HOUR),
+      label: 'labels/p2',
+      place: MailPlace.ARCHIVED,
+    }),
+    create(MailLetterSchema, { receiveTime: timestampFromMs(NOW - 500 * HOUR), label: 'labels/p4' }),
+  ];
+  inspectFails = false;
   /** GetLabelReport's rows; null: every label with 10 automatic labels and 1 uncertain mail. */
   report: LabelCount[] | null = null;
   /** The label report's decided mails of 7 days (the other totals follow the defaults). */
@@ -305,35 +371,49 @@ export class FakeServer {
         Object.assign(found, { state: LedgerEntry_State.UNDONE, undoable: false });
         return Promise.resolve(found);
       },
-      // As the Worker: the range's entries (of the label when set), at most 20 per call, newest first, and how many
-      // undoable entries are left.
+      // As the Worker: the range's entries (of the label when set) older than the resume token (here the entries already
+      // tried), at most 20 per call, newest first; Gmail refuses those of `refused`, which stay applied.
       undoLedgerEntries: (request) => {
         const from = request.startTime === undefined ? 0 : timestampMs(request.startTime);
         const to = request.endTime === undefined ? 0 : timestampMs(request.endTime);
         const inRange = (item: LedgerEntry) =>
           item.createTime !== undefined && timestampMs(item.createTime) >= from && timestampMs(item.createTime) < to;
         const open = this.ledgerEntries.filter(
-          (item) => item.undoable && inRange(item) && (request.label === '' || item.label === request.label),
+          (item) =>
+            item.undoable &&
+            inRange(item) &&
+            (request.label === '' || item.label === request.label) &&
+            !request.resumeToken.split(' ').includes(item.name),
         );
         const batch = open.slice(0, 20);
-        for (const item of batch) Object.assign(item, { state: LedgerEntry_State.UNDONE, undoable: false });
+        const undone = batch.filter((item) => !this.refused.has(item.name));
+        for (const item of undone) Object.assign(item, { state: LedgerEntry_State.UNDONE, undoable: false });
+        const remainingCount = open.length - batch.length;
         return Promise.resolve(
           create(UndoLedgerEntriesResponseSchema, {
-            undoneCount: batch.length,
-            failedCount: 0,
-            remainingCount: open.length - batch.length,
+            undoneCount: undone.length,
+            failedCount: batch.length - undone.length,
+            remainingCount,
+            nextResumeToken:
+              remainingCount === 0 ? '' : [request.resumeToken, ...batch.map(({ name }) => name)].join(' ').trim(),
           }),
         );
       },
-      getMailFlow: (request) =>
-        Promise.resolve(
-          create(MailFlowSchema, {
-            name: request.name,
-            startTime: timestampFromMs(NOW - 3_600_000),
-            endTime: timestampFromMs(NOW),
-            counts: this.flow,
+      summarizeMail: () => Promise.resolve(this.summary),
+      inspectMail: (request) => {
+        this.inspected.push(request);
+        if (this.inspectFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', '邮件读取失败');
+        const { senders, series, startTime } = this.summary;
+        return Promise.resolve(
+          create(InspectMailResponseSchema, {
+            letters: this.letters,
+            totalCount: 40,
+            senders: senders.filter(({ key }) => request.sender === '' || key === request.sender),
+            series,
+            seriesStartTime: startTime,
           }),
-        ),
+        );
+      },
       getLabelReport: () => {
         if (this.reportFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'the store is busy');
         return Promise.resolve(
