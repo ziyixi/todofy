@@ -103,7 +103,7 @@ flowchart TB
    - **阅读与监视**：[Recall](recall/README.md) 通过 Chrome / Orion 扩展记录浏览时间线、全文搜索与截图，确认归档到 Dropbox 后再释放热存储；[Watch](watch/README.md) 确定性监视网页、订阅与 JSON 变化，保留正文与截图证据并按需向 Tasks 发出防注入通知。
    - **对外展示与导航**：[Website](website/README.md) 从 Notion 事务式构建纯静态个人站；[Links](links/README.md) 提供零写入、防枚举短链接与 owner 启动器。
 3. **AI 代理协作（[Personal MCP](personal-mcp/README.md)）**
-   - 通过托管 OAuth MCP 把 Tasks、Mail、Recall、Watch 与工作记忆接入个人助理；助理可随时换（现在是 Claude 的 Duet，见[换一位助理](personal-mcp/docs/assistant-switch.md)）；另设独立 audience 的运维连接，按策略配合 Home 执行受控巡检与提案。
+   - 通过托管 OAuth MCP 把 Tasks、Mail、Recall、Watch 与工作记忆接入个人助理；助理可随时换（见[换一位助理](personal-mcp/docs/assistant-switch.md)）；另设独立 audience 的运维连接，按策略配合 Home 执行受控巡检与提案。
 4. **控制面、预算与数据安全**
    - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态、凭证指纹与合成金丝雀，敏感审批由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
 

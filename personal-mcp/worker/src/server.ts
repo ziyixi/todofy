@@ -16,6 +16,7 @@ import { registerRunReportTools, type RunReportStore } from './run-reports.ts';
 import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
 import { registerDayBrief } from './day-brief.ts';
 import { type AssistantRecordStores, registerAssistantRecordTools } from './schedule-tools.ts';
+import { registerAlarmTools } from './alarm-tools.ts';
 import { registerAssistantTools } from './assistant-tools.ts';
 import { registerDeclaredTools } from './declared-tools.ts';
 import type { ConnectionHosts } from './connections.ts';
@@ -255,6 +256,7 @@ export function createServer(
   registerAgentInboxTools(server, api.inbox, 'owner');
   registerAssistantRecordTools(server, api);
   registerLedgerTools(server, env);
+  registerAlarmTools(server, api);
   registerAssistantTools(server, api, env);
   registerDayBrief(server, env, api.actions, undefined, {
     newsletter: api.newsletter,

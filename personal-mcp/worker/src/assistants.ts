@@ -5,11 +5,13 @@
  * - An assistant is a short code for its vendor (`assistantOf`), read from the name the client gives itself in each
  *   request (`_meta`'s `io.modelcontextprotocol/clientInfo`), never from an argument: a prompt copied from the last
  *   assistant would carry the last one's name along. It is what the client says, so it only divides the work; Access
- *   alone decides who may connect. A client that gives no name is null, and null is never held back.
+ *   alone decides who may connect. A client that gives no name is null, and null is never held back; where a name is
+ *   needed it is UNNAMED.
  * - `seen` keeps which clients reached which connection, so a check can say what a new assistant has not connected yet.
- * - One assistant is in charge at a time (`takeOver`). Another one's scheduled runs are told to stop (`mayRun`), so a
- *   switch leaves nothing running twice even while the old assistant's tasks are still on. Until the first switch no
- *   one is named and nobody is held back.
+ * - A scheduled task is one assistant's (schedules.ts). Another one's run of it is told to stop (`holdsBack`), so a switch
+ *   leaves nothing running twice even while the old assistant's tasks are still on. A task that is nobody's yet holds
+ *   nobody back.
+ * - The assistant in charge is the one that took over last (`takeOver`); only it may report a list of tasks (`mayRun`).
  */
 import type { ServerContext } from '@modelcontextprotocol/server';
 import type { ConnectionRole } from './connections.ts';
@@ -30,6 +32,8 @@ const VENDORS: readonly (readonly [string, RegExp])[] = [
   ['gemini', /gemini|google/],
 ];
 const KNOWN: ReadonlySet<string> = new Set(VENDORS.map(([code]) => code));
+/** The assistant whose client gives no name, where one is needed: it can be told from every one that does. */
+export const UNNAMED = 'unnamed';
 
 export interface Client {
   readonly name: string;
@@ -179,15 +183,18 @@ export class AssistantStore {
   }
 
   /**
-   * Whether the caller's scheduled runs go on: yes while no one is in charge, for the one that is, and for a caller
-   * whose name says nothing to go by. Held back is only an assistant that is certainly another one: a known vendor, or
-   * one that was in charge before.
+   * Whether `assistant` stops because a task is `owner`'s: only one that is certainly another one, a known vendor or one
+   * that was in charge before. A name that says nothing to go by goes on: a client that changed its name must not stop
+   * the owner's tasks.
    */
+  holdsBack(owner: string | null, assistant: string | null): boolean {
+    if (owner === null || assistant === null || owner === assistant) return false;
+    return KNOWN.has(assistant) || this.terms().some((term) => term.assistant === assistant);
+  }
+
+  /** Whether the caller speaks for the scheduled tasks as a whole: the one in charge, or anyone while no one is. */
   mayRun(assistant: string | null): boolean {
-    const terms = this.terms();
-    const current = terms.find((term) => term.until === null);
-    if (current === undefined || assistant === null || current.assistant === assistant) return true;
-    return !KNOWN.has(assistant) && !terms.some((term) => term.assistant === assistant);
+    return !this.holdsBack(this.inCharge()?.assistant ?? null, assistant);
   }
 
   private terms(): TermRow[] {

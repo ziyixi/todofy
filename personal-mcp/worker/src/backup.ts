@@ -32,8 +32,9 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * 11: which assistant runs a scheduled task, `scheduled_tasks.assistant` (schedules.ts).
  * 12: which assistant is in charge, `assistant_terms` (assistants.ts), and what each scheduled task does, `task_texts`
  *     (task-texts.ts).
+ * 13: which scheduled tasks an assistant has tried, `task_trials` (trials.ts).
  */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 /** 05:23 UTC: clear of Mail Hero's 04:17, Model Router's 04:47, Tasks' 10:00 and Home's half-hour ticks. */
 const RUN_MINUTE = 5 * 60 + 23;
 export const RESTORE_KEY = 'restore';
