@@ -57,7 +57,7 @@ export default {
 PROBE_CONFIG = """\
 name = "todofy-copy-probe"
 main = "probe.js"
-compatibility_date = "2026-12-16"
+compatibility_date = "2026-09-08"
 workers_dev = false
 preview_urls = false
 
@@ -137,7 +137,7 @@ export default {
 STORAGE_CONFIG = """\
 name = "storage"
 main = "storage.js"
-compatibility_date = "2026-12-16"
+compatibility_date = "2026-09-08"
 workers_dev = false
 preview_urls = false
 """

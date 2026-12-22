@@ -73,7 +73,7 @@ let script;
 function start() {
   return startIsolate(
     {
-      workers: [{ name: 'mail-hero-payload', modules: true, script, compatibilityDate: '2026-12-16' }],
+      workers: [{ name: 'mail-hero-payload', modules: true, script, compatibilityDate: '2026-09-07' }],
       prefix: 'mail-hero-payload-cpu-',
     },
     ['mail-hero-payload'],

@@ -100,7 +100,7 @@ async function harness({ copies = true } = {}) {
     durableObjectsPersist: join(temporary, 'do'),
     workers: [
       main,
-      ...(copies ? [{ name: 'storage', compatibilityDate: '2026-12-16', script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
+      ...(copies ? [{ name: 'storage', compatibilityDate: '2026-09-07', script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
     ],
   });
   await mf.ready;
