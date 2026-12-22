@@ -84,6 +84,19 @@ serviceTest('goes on and tells Home while Storage refuses the second copy', asyn
   expect(await (await download(service)).text()).toBe(FILE);
 });
 
+serviceTest('has the devices wait for a Storage without a Dropbox, for a week', async ({ binding, start }) => {
+  expectCall(binding('BACKUP_COPIES')).willRepeatedly(fail('NOT_CONFIGURED'));
+  const service = await start();
+  const add = () => addPiece(service);
+  await expect(add()).rejects.toThrow();
+  // What they hold now would keep the shelf's own copy from coming back.
+  await service.advanceClock(DAY);
+  await expect(add()).rejects.toThrow();
+  await service.advanceClock(7 * DAY);
+  await add();
+  expect(await (await download(service)).text()).toBe(FILE);
+});
+
 serviceTest('opens the page while Home does not say which private apps there are', async ({ binding, start }) => {
   expectCall(binding('SHELL')).willRepeatedly(blackhole());
   const answer = await (await start({ timeScale: 0.1 })).fetch('/', { signal: AbortSignal.timeout(5000) });
