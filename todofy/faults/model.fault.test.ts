@@ -79,8 +79,9 @@ serviceTest('makes both reports of the morning although the model fails at first
   const set = neighbours(context);
   onCall(generate).willByDefault(badAnswer());
   const service = await context.start({ env: { REPORT_PRECOMPUTE_UTC: '12:45' } });
-  await summaryOfLastNight(service);
-  await pass(service, set, untilUtc(12, 46));
+  const morning = untilUtc(12, 46);
+  await summaryOfLastNight(service, morning);
+  await pass(service, set, morning);
   await service.logged(/"report":"summary"/u);
   await unharmed(service);
   expectCall(generate, { outputSchemaJson: '' }).willOnce(answer(dailySummary, `Urgent\n一、${SUMMARY}`));
