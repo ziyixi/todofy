@@ -742,6 +742,7 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   attempts: counter('投递尝试'),
   timed_out: counter('超时（1 是）'),
   used: counter('已用'),
+  stores_over_limit: counter('超过登记上限的数据'),
   limit: counter('上限'),
   projected: counter('预计用量'),
   projected_percent: counter('预计比例', 'percent'),

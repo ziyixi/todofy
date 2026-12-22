@@ -63,6 +63,7 @@ import {
 import type { Attention, AttentionItem, Badges } from './api-types.ts';
 import { OPS_APPS } from './ops-client.ts';
 import { PROBE_ERRORS } from './probe.ts';
+import { storesOverLimit } from './store-limits.ts';
 import { HOUR_MS, MINUTE_MS, billingPeriod, iso, isoOrNull, utcDay } from './time.ts';
 import { cloudflareResponse, flowsResponse, homeResponse, opsResponse, shell } from './views.ts';
 
@@ -126,6 +127,7 @@ export abstract class HomeViews extends HomeStore {
         consecutive_failures: usage.consecutive_failures,
         last_http_status: usage.last_http_status,
         plan: this.activePlan(),
+        stores_over_limit: storesOverLimit(usage.resources, this.registry),
       },
       desired: this.summaryDesired(now),
       guardFailures: perApp((app) => this.applied(app).consecutive_failures),

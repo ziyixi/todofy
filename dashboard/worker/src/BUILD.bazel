@@ -101,6 +101,7 @@ copied_source_files(
         "state-store.ts",
         "state-tick.ts",
         "state-views.ts",
+        "store-limits.ts",
         "time.ts",
         "usage.ts",
         "usage-history.ts",
@@ -280,6 +281,16 @@ ts_source_library(
         ":idl",
         ":limits",
         ":time",
+    ],
+)
+
+ts_source_library(
+    name = "store-limits",
+    srcs = [":store-limits.ts"],
+    deps = [
+        ":registry",
+        ":registry-types",
+        ":usage",
     ],
 )
 
@@ -903,6 +914,7 @@ ts_source_library(
         ":verify-due",
         ":restore",
         ":second-copy",
+        ":store-limits",
         ":time",
         ":usage",
         ":usage-history",

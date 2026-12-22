@@ -220,6 +220,8 @@ describe('labels', () => {
     expect(guide('workers_cpu_ms_projected_high', 'cloudflare').explanation).toContain(
       'Workers / Durable Objects 会被消费上限全部拦截到账期结束',
     );
+    expect(guide('r2_storage_high', 'cloudflare').explanation).toContain('app.toml 登记的上限');
+    expect(isKnownCounter('stores_over_limit')).toBe(true);
     expect(signalLabel('do_namespace_duration_high')).toBe('单个 Durable Object 命名空间时长偏高');
     expect(signalLabel('collector_off_track')).toBe('collector off track');
     expect(signalLabel('collector_off_track_low_rate')).toBe('collector off track (low_rate)');

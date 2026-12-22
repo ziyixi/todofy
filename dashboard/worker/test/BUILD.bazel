@@ -208,6 +208,7 @@ copied_source_files(
         "repo-layout.test.ts",
         "restore.test.ts",
         "second-copy.test.ts",
+        "store-limits.test.ts",
         "usage.test.ts",
         "usage-history.test.ts",
         "v2-fixtures.ts",
@@ -1524,6 +1525,20 @@ proto_vitest_test(
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
         "//proto/website/sync/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "store-limits_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":store-limits.test.ts"],
+    deps = [
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:store-limits",
     ],
 )
 

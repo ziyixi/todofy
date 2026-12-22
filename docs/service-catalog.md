@@ -336,9 +336,14 @@ configuration used to say which. `[[platform.data]]` names every one of them exa
 The check compares them with the bindings and migrations of the app's Workers and with the k3s claims. A new database,
 bucket, class or volume without its row fails CI with the `where` to add (`PLATFORM_DATA_MISSING`), as do a row nothing
 is configured for (`PLATFORM_DATA_UNKNOWN`), a store declared twice or by two apps (`PLATFORM_DATA_DUPLICATE`) and an
-irreplaceable store in an app without a backup (`PLATFORM_DATA_UNPROTECTED`). The declaration changes nothing at run
-time. A private application is checked once it declares its first store; until then its `[platform.vps] volumes` lists
-its claims.
+irreplaceable store in an app without a backup (`PLATFORM_DATA_UNPROTECTED`). A private application is checked once it
+declares its first store; until then its `[platform.vps] volumes` lists its claims.
+
+Home compares `max_gb` with what Cloudflare measures: a public app's database or bucket over it raises
+`d1_storage_high` or `r2_storage_high`, the code of the account's own storage allowance, with the store's size among the
+metrics ([`store-limits.ts`](../dashboard/worker/src/store-limits.ts), region `store-limits`). Cloudflare's analytics
+give one total for all Durable Objects, a volume is only seen as the server's disk (Fleet's `disk_high`), and the private
+applications' limits stay in their own declarations, so those are declared but not compared.
 
 What every public app stores (generated from those declarations by `catalog.py`):
 

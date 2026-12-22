@@ -41,22 +41,24 @@ export const GRAPHQL_MAX_BYTES = 1_000_000;
  * variables (`$billingDay`, `$billingStart`), `workersMonth.cpuTimeUs`, `doInv.namespaceId` (limit 100),
  * and `r2opsPaid` were added to measure Workers CPU ms and exclude cross-Worker Service Binding RPCs.
  * Invocation status (`status`) was added to `workers` (limit 200) and `doInv` (limit 250) to split resource
- * limits, client disconnects and script exceptions cleanly and weight `cpu_p50_us` across status buckets.
+ * limits, client disconnects and script exceptions cleanly and weight `cpu_p50_us` across status buckets. On
+ * 2026-12-22 the three size datasets (`d1s`, `doSto`, `r2sto`) began to read from `$sizesFrom`, the day before: a UTC
+ * day has no size sample in its first hours, and the largest of two days is a size, not a sum.
  */
-export const USAGE_QUERY = `query($a: string!, $day: Date!, $start: Time!, $end: Time!, $month: Date!, $billingDay: Date!, $billingStart: Time!) { viewer { accounts(filter: {accountTag: $a}) {
+export const USAGE_QUERY = `query($a: string!, $day: Date!, $sizesFrom: Date!, $start: Time!, $end: Time!, $month: Date!, $billingDay: Date!, $billingStart: Time!) { viewer { accounts(filter: {accountTag: $a}) {
   workers: workersInvocationsAdaptive(limit: 200, filter: {datetime_geq: $start, datetime_leq: $end}) { sum { requests errors subrequests } dimensions { scriptName status } quantiles { cpuTimeP50 cpuTimeP99 } }
   workersMonth: workersInvocationsAdaptive(limit: 200, filter: {datetime_geq: $billingStart, datetime_leq: $end}) { sum { requests cpuTimeUs } dimensions { scriptName } }
   d1: d1AnalyticsAdaptiveGroups(limit: 10, filter: {date: $day}) { sum { rowsRead rowsWritten readQueries writeQueries } dimensions { databaseId } }
   d1Month: d1AnalyticsAdaptiveGroups(limit: 10, filter: {date_geq: $billingDay, date_leq: $day}) { sum { rowsRead rowsWritten } dimensions { databaseId } }
-  d1s: d1StorageAdaptiveGroups(limit: 10, filter: {date: $day}) { max { databaseSizeBytes } dimensions { databaseId } }
+  d1s: d1StorageAdaptiveGroups(limit: 10, filter: {date_geq: $sizesFrom, date_leq: $day}) { max { databaseSizeBytes } dimensions { databaseId } }
   doInv: durableObjectsInvocationsAdaptiveGroups(limit: 250, filter: {date: $day}) { sum { requests errors } dimensions { scriptName namespaceId status } }
   doInvMonth: durableObjectsInvocationsAdaptiveGroups(limit: 100, filter: {date_geq: $billingDay, date_leq: $day}) { sum { requests } dimensions { scriptName namespaceId } }
   doPer: durableObjectsPeriodicGroups(limit: 25, filter: {date: $day}) { sum { activeTime rowsRead rowsWritten cpuTime storageDeletes storageReadUnits storageWriteUnits } dimensions { namespaceId } }
   doPerMonth: durableObjectsPeriodicGroups(limit: 25, filter: {date_geq: $billingDay, date_leq: $day}) { sum { activeTime rowsRead rowsWritten } dimensions { namespaceId } }
-  doSto: durableObjectsStorageGroups(limit: 5, filter: {date: $day}) { max { storedBytes } }
+  doSto: durableObjectsStorageGroups(limit: 5, filter: {date_geq: $sizesFrom, date_leq: $day}) { max { storedBytes } }
   r2ops: r2OperationsAdaptiveGroups(limit: 250, filter: {date_geq: $month, date_leq: $day}) { sum { requests } dimensions { actionType bucketName } }
   r2opsPaid: r2OperationsAdaptiveGroups(limit: 250, filter: {date_geq: $billingDay, date_leq: $day}) { sum { requests } dimensions { actionType bucketName } }
-  r2sto: r2StorageAdaptiveGroups(limit: 25, filter: {date: $day}) { max { payloadSize metadataSize objectCount } dimensions { bucketName } }
+  r2sto: r2StorageAdaptiveGroups(limit: 25, filter: {date_geq: $sizesFrom, date_leq: $day}) { max { payloadSize metadataSize objectCount } dimensions { bucketName } }
   ai: aiInferenceAdaptiveGroups(limit: 20, filter: {datetime_geq: $start, datetime_leq: $end}) { sum { totalNeurons } dimensions { modelId } }
 } } }`;
 
@@ -194,7 +196,7 @@ export type UsageFetchResult =
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-/** GraphQL variables for a query at `now`: the UTC day, calendar month (Free R2), and billing cycle (Paid). */
+/** GraphQL variables for a query at `now`: the UTC day (sizes: from the day before), calendar month (Free R2), and billing cycle (Paid). */
 export function usageVariables(
   accountId: string,
   now: number,
@@ -206,6 +208,7 @@ export function usageVariables(
   return {
     a: accountId,
     day,
+    sizesFrom: utcDay(now - DAY_MS),
     start: `${day}T00:00:00Z`,
     end: isoSeconds(now),
     month,

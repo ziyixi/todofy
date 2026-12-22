@@ -108,7 +108,9 @@ field/filter baseline, the September 30 Workers AI dataset addition and the revi
 original design. On November 2 the Durable Object and R2 storage caps rose from 10 to 25 and the R2 operation cap
 from 50 to 250, above the account's 13 object classes and 14 buckets (R2 operations are one row per bucket and
 action, free actions included). Only `limit` values changed and rows stay unordered; no `orderBy` was added
-because none was checked on the live account. A dataset that fills its cap is still shown as a lower bound.
+because none was checked on the live account. A dataset that fills its cap is still shown as a lower bound. On December
+22 the three storage datasets began to read the previous UTC day as well (`$sizesFrom`), and the newest day of each
+store is used: they have no row for the new day until some time after 00:00 UTC, and every size was blank until then.
 `usage.test.ts` compares the runtime query with it verbatim after whitespace normalization.
 This preserves a reviewed reference, not a new live-account verification; current execution is in `usage.ts`.
 

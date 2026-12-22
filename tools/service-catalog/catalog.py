@@ -1398,8 +1398,7 @@ def data_table_region(catalog: Catalog) -> str:
     for app, block in sorted(catalog.platform.items()):
         if block is None or not block["data"]:
             continue
-        configs = [catalog.configs[worker["script"]] for worker in catalog.workers if worker["app"] == app]
-        resources = configured_stores(configs, (block["vps"] or {}).get("volumes", []))
+        resources = configured_stores(app_worker_configs(catalog, app), (block["vps"] or {}).get("volumes", []))
         for row in block["data"]:
             prefix = row["where"].split(":", 1)[0]
             resource = resources.get(row["where"], row["where"]).split(":", 1)[1].rsplit("/", 1)[-1]
@@ -1410,6 +1409,23 @@ def data_table_region(catalog: Catalog) -> str:
         f"{STORE_TYPES[name].label} {sum(sizes):g} GB in {len(sizes)}" for name, sizes in totals.items() if sizes
     )
     return "\n".join([*rows, "", f"Declared sizes by type of store: {sums}."])
+
+
+def store_limits_region(catalog: Catalog) -> str:
+    """The size each public app's D1 database and R2 bucket may reach (dashboard/worker/src/store-limits.ts), in GB, by
+    the name Home's registry knows it by: a database's row there is `<database name>-db`, a bucket's matches its name."""
+    limits = {}
+    for app, block in catalog.platform.items():
+        resources = configured_stores(app_worker_configs(catalog, app), [])
+        for row in (block or {}).get("data") or []:
+            kind, _, name = resources.get(row["where"], "").partition(":")
+            if kind in {"d1", "r2"}:
+                limits[f"{kind}:{name}-db" if kind == "d1" else f"{kind}:{name}"] = row["max_gb"]
+    return "\n".join(f"  {ts(key)}: {limit:g}," for key, limit in sorted(limits.items()))
+
+
+def app_worker_configs(catalog: Catalog, app: str) -> list[dict]:
+    return [catalog.configs[worker["script"]] for worker in catalog.workers if worker["app"] == app]
 
 
 def cell(value: str) -> str:
@@ -1761,6 +1777,10 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     reports = replace_region(
         (catalog.root / reports_path).read_text(), CAPABILITY_REPORT_REGION, capability_reports_region(catalog), "  //"
     )
+    limits_path = "dashboard/worker/src/store-limits.ts"
+    limits = replace_region(
+        (catalog.root / limits_path).read_text(), "store-limits", store_limits_region(catalog), "  //"
+    )
     import ci_jobs  # here, not at the top: it imports this module
 
     ci_path = ".github/workflows/ci.yml"
@@ -1805,6 +1825,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         home_path: home,
         types_path: types,
         reports_path: reports,
+        limits_path: limits,
         fleet_path: fleet,
         status_apps_path: status_apps,
         ci_path: ci,
