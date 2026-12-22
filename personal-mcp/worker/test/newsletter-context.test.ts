@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { newsletterContext, type Agreement } from '../src/newsletter-context.ts';
+import type { ActiveAgreement } from '../src/agreements.ts';
+import { newsletterContext } from '../src/newsletter-context.ts';
 
 const NOW = new Date('2031-03-12T13:30:00Z');
 
@@ -38,7 +39,7 @@ it('lists the timed tasks and the real deadlines of the week, by day and time', 
       ],
     }),
   );
-  const settled: Agreement = {
+  const settled: ActiveAgreement = {
     key: 'reminder.synthetic',
     kind: 'preference',
     text: 'Synthetic preference',
