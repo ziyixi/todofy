@@ -39,7 +39,7 @@ import { RESTORED } from './events.ts';
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, type RestoreState, type Verification };
 export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
 /**
- * Work entry numbers and etags a restored store skips. A Work notice's event ID holds its entry's number, and a Dot may
+ * Work entry numbers and etags a restored store skips. A Work notice's event ID holds its entry's number, and a client may
  * hold an etag of the lost store, which went on after the backup: new entries start this far past the backup's sequence,
  * and every Work's etag moves this far, more than the store writes in years.
  */

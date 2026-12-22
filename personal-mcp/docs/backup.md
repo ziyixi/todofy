@@ -17,13 +17,14 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
   `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private
   action and newsletter tables, the scheduled runs' reports `run_reports`, the assistant's schedule registry
-  (`scheduled_tasks`, `scheduled_runs`) and the owner's agreements (`agreements`, `agreement_versions`,
-  `agreement_reviews`), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
+  (`scheduled_tasks`, `scheduled_runs`, `task_texts`), which assistant is in charge (`assistant_terms`) and the owner's
+  agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
   `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
   run is a row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each
   callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
   [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not
-  the app's data, `delivery_totals` (counts of deliveries by state),
+  the app's data, `delivery_totals` (counts of deliveries by state), `assistant_clients` (which clients reached which
+  connection: each one's next call writes it again),
   `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
   tables, and the KV keys `backup`, `restore` and `verify` (this job's, a restore's and a verification's own state),
   `second_copy` (below), `own_restore_drill` (the [restore drill](#restore-drill)'s record) and `guard` (Home's shed,

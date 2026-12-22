@@ -15,6 +15,8 @@ import { registerRunReportTools, type RunReportStore } from './run-reports.ts';
 import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
 import { registerDayBrief } from './day-brief.ts';
 import { type AssistantRecordStores, registerAssistantRecordTools } from './schedule-tools.ts';
+import { registerAssistantTools } from './assistant-tools.ts';
+import type { ConnectionHosts } from './connections.ts';
 
 export const TEST_EVENT_NAME = 'personal_cloud.test';
 export const TEST_EVENT_MESSAGE = 'Personal MCP connection test';
@@ -171,7 +173,8 @@ export function createServer(
     NotesToolEnv &
     GraphToolEnv &
     GraphReviewToolEnv &
-    WatchToolEnv & { EVENTS_FROZEN?: string },
+    WatchToolEnv &
+    ConnectionHosts & { EVENTS_FROZEN?: string },
 ): McpServer {
   const capabilities = { tools: {}, events: {} };
   const server = new McpServer(
@@ -247,6 +250,7 @@ export function createServer(
   registerRunReportTools(server, api.runReports);
   registerAgentInboxTools(server, api.inbox, 'owner');
   registerAssistantRecordTools(server, api);
+  registerAssistantTools(server, api, env);
   registerDayBrief(server, env, api.actions, undefined, {
     newsletter: api.newsletter,
     reports: api.runReports,

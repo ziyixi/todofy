@@ -15,7 +15,7 @@
  * table's sequence), and each part's rows, bytes and SHA-256.
  *
  * Every table is included but SQLite's own, Cloudflare's (`_cf_*`), DERIVED_TABLES, which a restore rebuilds, and
- * PUSH_TABLES, which a restore leaves empty; every KV key but STATE_KEYS, which describe the backup, its verification,
+ * PUSH_TABLES and SEEN_TABLES, which a restore leaves empty; every KV key but STATE_KEYS, which describe the backup, its verification,
  * its second copy and the restore themselves, or hold ops-v1's guard (guard.ts), which ops-v1 keeps out of backups. A
  * table added later is backed up without a change here. The operation run ledger (`op_runs`, op-runs.ts) is backed up too, but a refused run is no data
  * (NO_DATA_ROWS): it never makes a store non-empty, and a restore deletes it before it loads.
@@ -90,8 +90,10 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * 10: the assistant's schedule registry `scheduled_tasks`, `scheduled_runs` (schedules.ts), and the owner's agreements
  *     `agreements`, `agreement_versions`, `agreement_reviews` (agreements.ts).
  * 11: which assistant runs a scheduled task, `scheduled_tasks.assistant` (schedules.ts).
+ * 12: which assistant is in charge, `assistant_terms` (assistants.ts), and what each scheduled task does, `task_texts`
+ *     (task-texts.ts).
  */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 /** Complete scheduled backups kept, the new one included; beside them, the newest complete manual one. */
 export const KEEP = BACKUP_KEEP;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */
@@ -131,7 +133,9 @@ export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
  * subscribes again after a restore (docs/backup.md).
  */
 export const PUSH_TABLES: readonly string[] = ['subscriptions', 'deliveries'];
-const EXCLUDED_TABLES: readonly string[] = [...DERIVED_TABLES, ...PUSH_TABLES];
+/** Which clients reached which connection (assistants.ts): each one's next call writes it again. */
+export const SEEN_TABLES: readonly string[] = ['assistant_clients'];
+const EXCLUDED_TABLES: readonly string[] = [...DERIVED_TABLES, ...PUSH_TABLES, ...SEEN_TABLES];
 /**
  * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): an operation run that was refused
  * (op-runs.ts), which Ops answers on a new object too. They do not make a store non-empty, and a restore deletes them
@@ -154,7 +158,7 @@ export const backupJob = sqlBackup({
   kvSkip: STATE_KEYS,
   manual: true,
 });
-/** Every table of the store but SQLite's, Cloudflare's, DERIVED_TABLES and PUSH_TABLES, by name. */
+/** Every table of the store but SQLite's, Cloudflare's, DERIVED_TABLES, PUSH_TABLES and SEEN_TABLES, by name. */
 export const storeTables = backupJob.storeTables;
 /** The first 05:23 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
 export const nextRun = backupJob.nextRun;

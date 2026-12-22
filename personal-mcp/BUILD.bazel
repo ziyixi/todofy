@@ -50,6 +50,7 @@ worker_artifact(
     name = "personal-mcp",
     srcs = [
         ":config",
+        "//personal-mcp/plugin:skill",
         "//personal-mcp/worker:application_sources",
         "//personal-mcp/worker:backup_copy_types_link",
         "//personal-mcp/worker:backup_kit_types_link",
@@ -65,12 +66,11 @@ worker_artifact(
 source_audit_files(
     patterns = [
         "*",
-        "claude/**",
         "docs/**",
-        "plugin/**",
     ],
     deps = [
         "//personal-mcp/deploy:source_audit_files",
+        "//personal-mcp/plugin:source_audit_files",
         "//personal-mcp/tools:source_audit_files",
         "//personal-mcp/worker:source_audit_files",
     ],

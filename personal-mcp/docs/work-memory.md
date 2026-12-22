@@ -26,6 +26,6 @@ What the server guarantees:
 ## Verification boundary
 
 The tool catalog and behavior are defined by the Worker implementation and its synthetic tests. A local check,
-published Worker, callback acknowledgment, visible image and actual Dots continuation are separate observations.
+published Worker, callback acknowledgment, visible image and the assistant's actual continuation are separate observations.
 Production Work resumption, native schedule execution, local Codex delegation, Watch relevance judgment and
 Recall image viewing require their own live acceptance. Do not describe them as verified from a build alone.

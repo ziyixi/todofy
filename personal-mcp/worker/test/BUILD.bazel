@@ -282,7 +282,7 @@ proto_vitest_test(
 proto_vitest_test(
     name = "day-brief_test",
     config = "//personal-mcp/worker:test_config",
-    data = COMMON_TEST_DATA,
+    data = COMMON_TEST_DATA + [":records.ts"],
     project = "personal-mcp/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
@@ -290,9 +290,12 @@ proto_vitest_test(
     deps = [
         "//personal-mcp/worker/src:agent-inbox",
         "//personal-mcp/worker/src:agreements",
+        "//personal-mcp/worker/src:assistants",
         "//personal-mcp/worker/src:day-brief",
         "//personal-mcp/worker/src:run-reports",
+        "//personal-mcp/worker/src:schedule-tools",
         "//personal-mcp/worker/src:schedules",
+        "//personal-mcp/worker/src:task-texts",
     ],
 )
 
@@ -444,17 +447,69 @@ proto_vitest_test(
 proto_vitest_test(
     name = "schedule-tools_test",
     config = "//personal-mcp/worker:test_config",
-    data = COMMON_TEST_DATA + [":ops-answers.ts"],
+    data = COMMON_TEST_DATA + [
+        ":ops-answers.ts",
+        ":records.ts",
+    ],
     project = "personal-mcp/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":schedule-tools.test.ts"],
     deps = [
         "//personal-mcp/worker/src:agreements",
+        "//personal-mcp/worker/src:assistants",
         "//personal-mcp/worker/src:ops-agent-tools",
         "//personal-mcp/worker/src:ops-owner-tools",
         "//personal-mcp/worker/src:schedule-tools",
         "//personal-mcp/worker/src:schedules",
+        "//personal-mcp/worker/src:task-texts",
+    ],
+)
+
+proto_vitest_test(
+    name = "assistants_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":assistants.test.ts"],
+    deps = ["//personal-mcp/worker/src:assistants"],
+)
+
+proto_vitest_test(
+    name = "assistant-tools_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":ops-answers.ts",
+        ":records.ts",
+    ],
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":assistant-tools.test.ts"],
+    deps = [
+        "//personal-mcp/worker/src:agreements",
+        "//personal-mcp/worker/src:assistant-tools",
+        "//personal-mcp/worker/src:assistants",
+        "//personal-mcp/worker/src:ops-agent-tools",
+        "//personal-mcp/worker/src:schedule-tools",
+        "//personal-mcp/worker/src:schedules",
+        "//personal-mcp/worker/src:task-texts",
+    ],
+)
+
+proto_vitest_test(
+    name = "skill_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":skill.test.ts"],
+    deps = [
+        "//personal-mcp/plugin:skill",
+        "//personal-mcp/worker/src:assistant-tools",
     ],
 )
 
@@ -489,6 +544,7 @@ js_library(
     srcs = [
         ":harness.ts",
         ":ops-answers.ts",
+        ":records.ts",
         ":runtime/test-store.ts",
     ],
 )
