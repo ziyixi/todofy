@@ -1,9 +1,9 @@
 """The offline fixture pipeline used by mock mode; no daily scheduling.
 
 Live mode runs the topic DAG (workflow.pipeline.DagPipeline). This pipeline
-collects one direction at a time from the mock collector, waits for fixture
-packet projection and asks the mock editor for a whole-edition draft, so the
-demo and HTTP smoke exercise storage, rendering and send guards offline.
+collects one direction at a time from the mock collector and asks the mock
+editor for a whole-edition draft, so the demo and HTTP smoke exercise storage,
+rendering and send guards offline.
 """
 
 import asyncio
@@ -37,10 +37,6 @@ class CollectionPipeline:
             timeout,
             max_packets,
         )
-
-    def has_priority_work(self) -> bool:
-        """Fixture runs have no deadline that outranks packet projection."""
-        return False
 
     async def collect_next(self) -> bool:
         """Claim one queued run; retain failed work for explicit recovery."""
@@ -116,7 +112,7 @@ class CollectionPipeline:
         return True
 
     def advance(self) -> bool:
-        """Await confirmed material projection; never retry unknown writes."""
+        """Queue each collected run's edition and follow it to its end."""
         changed = False
         for run in self.runs.active():
             if self.runs.workflow_snapshot(run["id"]) is not None:
@@ -137,23 +133,9 @@ class CollectionPipeline:
                     )
                     changed = True
                     continue
-                if edition["state"] != "ready":
-                    continue
-                packet_ids = edition["packet_ids"]
-            states = self.runs.projection_states(packet_ids)
-            if any(state in {"unknown", "failed"} for state in states):
-                self.runs.update(
-                    run["id"],
-                    state="blocked",
-                    error_code="notion_projection_unconfirmed",
-                )
-                changed = True
-                continue
-            if not all(state == "done" for state in states):
-                continue
-            if run["state"] == "editing":
-                self.runs.update(run["id"], state="ready")
-                changed = True
+                if edition["state"] == "ready":
+                    self.runs.update(run["id"], state="ready")
+                    changed = True
                 continue
             try:
                 # The edition's own idempotency key survives a crash between

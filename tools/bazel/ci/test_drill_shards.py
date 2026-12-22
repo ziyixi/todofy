@@ -100,7 +100,8 @@ class ShardsTest(unittest.TestCase):
         return code, json.loads(lines[0]), err.getvalue()
 
     def plan(self):
-        code, event, err = self.main("plan", "--work", str(self.work), "--checkout", str(self.source))
+        with patch.object(plan, "SHARD_SECONDS", 1):
+            code, event, err = self.main("plan", "--work", str(self.work), "--checkout", str(self.source))
         self.assertEqual((code, event["status"]), (0, "ok"), (event, err))
         return dict(line.split("=", 1) for line in self.output.read_text().splitlines())
 
@@ -116,7 +117,8 @@ class ShardsTest(unittest.TestCase):
         self.assertEqual(document["tests"], tests)
         members = [label for group in document["groups"].values() for label in group]
         self.assertEqual(sorted(members), tests)
-        self.assertEqual(document["groups"], plan.target_groups(query(RULES), set(tests)))
+        with patch.object(plan, "SHARD_SECONDS", 1):
+            self.assertEqual(document["groups"], plan.target_groups(query(RULES), set(tests)))
         # Every workerd and browser shard, and the check group (go_test, build_test) the first plan forgot.
         self.assertEqual(
             set(document["groups"]),

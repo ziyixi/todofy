@@ -135,7 +135,7 @@ AI/ML 方向的[信源导航](../content-config/discovery/_sources/ai-ml.md)优�
 服务用已经保存的审校结果完成本地汇编，不为收尾再调用模型。
 因此，部分调查失败和最终准备好一份较短的刊期，可以同时成立。
 节点的模型/来源工作只读：超时记为 `failed/timeout`，取消或重启中断记为 `failed/interrupted`，不自动重放。
-确实无法确认的外部副作用仍保留 `unknown`；邮件、材料和 Notion 账本不受只读 attempt 的恢复处理影响。
+确实无法确认的外部副作用仍保留 `unknown`；邮件、材料和存档账本不受只读 attempt 的恢复处理影响。
 远端会话关闭未获确认时仍会阻止排空，规则见[发布排空](deployment-drain.md#远端模型活动)。
 
 如果没有任何可发布内容，运行停在 `blocked`，原因是 `no_publishable_content`。
@@ -170,10 +170,10 @@ SQLite 保存业务状态。每次新运行冻结日期、模型、工作流、�
 预览与发送使用同一份渲染结果和 hash。`GET /v1/runs/{id}` 可以查看进度、用量和
 `publication` 中各选题的处理结果，刊期也带有同一份处理记录。
 
-Notion 是便于阅读和整理的副本，不是服务的主数据库。候选、研究材料和每日档案分别记录，
-后台同步暂时失败不会阻塞当前工作流发信；不确定是否写入成功时，不自动新建重复页面。
+思源笔记里的[存档](archive.md)是便于阅读的副本，不是服务的主数据库。候选、研究材料和每日档案分别记录，
+后台送副本暂时失败不会阻塞当前工作流发信，重发也不会产生重复文档。
 Todofy 事件放在公共内容之后，不进入公开研究上下文或材料库；只有显式允许时，才写入
-私人简报档案。建库、字段和同步规则见[Notion 说明](notion.md)。
+简报的副本。
 
 ### 当天的提醒
 
@@ -206,11 +206,8 @@ Todofy 再经 service binding 交给个人 MCP 保存：
 
 旧的整期工作流（`legacy-daily`）、其一次性修订续跑和 `NEWSLETTER_WORKFLOW=legacy`
 后端已移除；`NEWSLETTER_WORKFLOW` 只接受 `dag`。旧冻结刊期、回执和修订记录仍可读取、
-预览和计入用量。旧整期刊期仍按所采用材料的逐条投影状态把关：任一投影失败或结果未知时，
-运行以 `notion_projection_unconfirmed` 阻断。现在已没有真正写 Notion 的逐条投影：
-禁用 Notion 时逐条投影直接记为完成；双库部署不做逐条投影，这类运行以
-`legacy_workflow_retired` 结束，不会一直等待。升级后若仍有未完成的旧式运行，服务不再
-续跑，同样以 `legacy_workflow_retired` 结束该运行；尚未起草的旧式刊期以
+预览和计入用量。升级后若仍有未完成的旧式运行，服务不再续跑，以
+`legacy_workflow_retired` 结束该运行；尚未起草的旧式刊期以
 `legacy_editor_retired` 失败。不改写旧回执，也不延长旧任务期限。mock 模式的离线演示
 仍使用独立的 fixture 流程，不调用模型。
 

@@ -62,20 +62,23 @@ archives are named `worker-<app>-<tree>`, so a run of another commit with the sa
 (`<app>-image-<sha>`) and the Recall extension (`recall-extensions-<sha>`) embed the commit and keep their SHA names,
 so only a run of the same commit can.
 
-`run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
-workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
-duration over four shards, the browser leaves over two (`browser-1`, `browser-2`) and the Node leaves, every ESLint
-run among them, over three (`node-1` to `-3`); each family's shards run on separate runners: heaviest first, each leaf goes to the least loaded shard, weighed by its
-median seconds in `test_durations.json` (a leaf without an entry weighs the median of all entries; ties go to the label,
-then the lower shard). `metrics.py durations` records the workerd and browser families; Node leaves deal round-robin. The matrix starts the groups in `GROUPS` order,
-longest first, so the ones a branch run's `max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit CI
-step, `browser_host.py`: Chromium's OS libraries for every browser group (about 15 seconds), WebKit's 222 MB of packages
-only for a group with a test tagged `webkit`; owner browser profiles are never used. `main` keeps the packages it
-downloaded in the Actions cache for one runner image and week, and every later run installs those without asking
-Ubuntu's mirror, which some runners read at 70 KB/s; without them, or when apt refuses them, they are downloaded. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails
-to build does not stop the group's other targets from being built and tested; the new-account drill's groups use it,
-CI's don't. A failing test never stops a group either way: Bazel runs every test of the group (`--test_keep_going` is on
-by default).
+`run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at
+once; workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
+duration over up to four shards, the browser leaves over up to two (`browser-1`, `browser-2`) and the Node leaves,
+every ESLint run among them, over up to three (`node-1` to `-3`); each family's shards run on separate runners:
+heaviest first, each leaf goes to the least loaded shard, weighed by its median seconds in `test_durations.json` (a
+leaf without an entry weighs the median of all entries; ties go to the label, then the lower shard). A family opens
+one shard per `SHARD_SECONDS` (180) of recorded time it selected, up to its number, so a small change does not take
+three or four runners for a minute's work each. `metrics.py durations` records the workerd and browser families; Node
+leaves deal round-robin. The matrix starts the groups in `GROUPS` order, longest first, so the ones a branch run's
+`max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit
+CI step, `browser_host.py`: Chromium's OS libraries for every browser group (about 15 seconds), WebKit's 222 MB of
+packages only for a group with a test tagged `webkit`; owner browser profiles are never used. `main` keeps the
+packages it downloaded in the Actions cache for one runner image and week, and every later run installs those without
+asking Ubuntu's mirror, which some runners read at 70 KB/s; without them, or when apt refuses them, they are
+downloaded. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails to build does not stop the
+group's other targets from being built and tested; the new-account drill's groups use it, CI's don't. A failing test
+never stops a group either way: Bazel runs every test of the group (`--test_keep_going` is on by default).
 
 The [new-account drill](../../../.github/workflows/account-drill.yml) runs the tests a synthetic account's rebuild changes
 in these same groups. Its plan job rebuilds the checkout once (`tools/cloud-bootstrap/account_drill.py`), queries the
@@ -241,11 +244,13 @@ step acts on it:
   them. The plan is the branch plan's `main_always_groups` (each `main_always` leaf in its group, also one an
   incremental plan left out of `groups`), with its base, catalog, releases and recipes, and `release_all` read from
   main's own range (below).
-- `--verified-scope partial` plans as usual, then drops the leaves the branch plan checked, except `main_always` ones.
+- `--verified-scope partial` plans as usual, then drops the leaves the branch plan proves (`checked_leaves`: its groups,
+  and its `proven` list, the leaves it left out because an earlier run of the branch had checked them at the same
+  inputs), except `main_always` ones.
   Releases and recipes come from the full selection, and the selector says so.
 - `--merged-plans <file>` (scope `merged`) refuses anything but one to `MERGED_LIMIT` (4) heads with a push plan
   each, plans as usual, then for each head, newest first, runs Target Determinator from that head over the leaves
-  still selected that its plan checked, `main_always` ones excepted (they exist at the head, so no baseline query),
+  still selected that its plan proves, `main_always` ones excepted (they exist at the head, so no baseline query),
   and drops those whose inputs did not change. Releases and recipes keep the full selection. One `MERGED_REUSE
   head=<sha> run=<id> proven=<n> dropped=<n> comparison=compared|failed` line per head; a failed comparison keeps
   that head's leaves.
@@ -267,17 +272,24 @@ step acts on it:
   passes `plan.py --fast-lane`: the same full-scope document, written without any Bazel command and refused unless
   empty. It does not query the catalog and recipes again (this tree has the BUILD files the branch run queried, and
   an empty plan releases nothing); `releases.py select` then selects nothing and reads nothing from GitHub.
-- Incremental branch plans. On a branch push the same baseline step outputs `verified_ancestor`: the nearest of the
-  push's first `INCREMENTAL_COMMITS` (12) first-parent ancestors that are not on `origin/main` whose code tree has a
-  green branch run (`green_branch_runs`) with a push plan of that tree. It logs one line, `INCREMENTAL ancestor=<sha>
-  run=<id>` or `INCREMENTAL none reason=<code>` (`NOT_BRANCH_PUSH`, `NO_BRANCH_ANCESTOR`, `NO_GREEN_ANCESTOR`,
-  `LOOKUP_FAILED`). The plan step passes it as `plan.py --verified-ancestor <sha>` (scope `none`, no `--app`): Target Determinator compares that commit with this one too, and only the leaves affected since
-  both the base and that commit run; the selector names the commit. A leaf unchanged since that commit was checked
-  green by its run, or by the run that run built on; one unchanged since the base is main's to check, as on any branch
-  run. Releases, recipes and `main_always` leaves keep the full selection, so main's `full` and `partial` reuse of
-  this run stay sound (`partial` drops only the leaves this run checked). A failed comparison prints
-  `INCREMENTAL_FALLBACK` and keeps every affected leaf. A push that only merged `origin/main` or fixed one test so
-  reruns only what that merge or fix touched, which keeps catching up with a moving `main` short.
+- Incremental branch plans. On a branch push the same baseline step looks through the push's first
+  `INCREMENTAL_COMMITS` (12) first-parent ancestors that are not on `origin/main` for two runs of this workflow
+  (`earlier_runs`). `nearest` is the first that proved a leaf, and it may be red, cancelled by this push or still
+  running: a group counts once its `Bazel (<group>)` job passed, which needs each of its leaves to pass. `green` is the
+  first whose `CI gate` passed, often the same one. The step writes both as `{head, run_id, plan}`, each plan with only
+  the groups that passed, to the `--verified-plan` file, outputs the green commit as `verified_ancestor` (the clean VPS
+  drill's question, which a red run does not answer) and logs one line, `INCREMENTAL ancestor=<nearest> run=<id>
+  groups=<passed>/<all> green=<sha|none>` or `INCREMENTAL none reason=<code>` (`NOT_BRANCH_PUSH`, `NO_BRANCH_ANCESTOR`,
+  `NO_PROVEN_ANCESTOR`, `LOOKUP_FAILED`). The plan step passes the file as `plan.py --earlier-runs <file>` (scope
+  `none`, no `--app`). As for a merged head, Target Determinator compares the nearest commit with this one over the
+  leaves its run proved, and those whose inputs did not change drop out; every other affected leaf runs. The releases
+  are compared with the green commit, and those changed since it, or all without one, are `unproven_releases`. The log
+  has one `INCREMENTAL_REUSE head=<sha> known=<n> unchanged=<n> comparison=compared|failed` line per commit. The plan
+  lists what it dropped in `proven`, so the next push needs only this run, and main does not repeat it either.
+  Releases, recipes and `main_always` leaves keep the full selection, so main's `full`, `partial` and `merged` reuse of
+  this run stay sound. A failed comparison keeps everything. A push that only merged `origin/main` or fixed one test so
+  reruns only what that merge or fix touched and what had not passed yet, also after a run that a newer push cancelled
+  halfway (2026-12-22: 41 pushes in 16 hours repeated up to 26 runner hours of passed groups).
 - Incremental private plans. Prepare private verification passes `--private-ancestor`, which outputs
   `private_ancestor`: the nearest of the same twelve commits with a push run of this workflow whose private plan and every
   private shard passed and whose private check ended by itself (`private_tests_passed`). That run may be red, since the

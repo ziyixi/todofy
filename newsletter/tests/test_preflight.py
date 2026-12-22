@@ -11,7 +11,6 @@ import pytest
 import newsletter.content_config as content_config
 import newsletter.errors as errors
 import newsletter.model_client as model_client
-import newsletter.notion_api as notion_api
 import newsletter.preflight as preflight
 import newsletter.schema_compat as schema_compat
 import newsletter.settings as newsletter_settings
@@ -200,10 +199,6 @@ async def test_router_startup_failures_are_safe(live, router, failure):
 def providers(live):
     return dataclasses.replace(
         live,
-        notion_backend="notion",
-        notion_token="synthetic-notion-key-for-offline-tests",
-        notion_materials_data_source_id="12345678-1234-1234-1234-123456789abc",
-        notion_editions_data_source_id="22345678-1234-1234-1234-123456789abc",
         todofy_backend="todofy",
         todofy_base_url="https://todofy.example.org",
         todofy_user="synthetic-user",
@@ -216,220 +211,13 @@ def providers(live):
     )
 
 
-@pytest.fixture
-def dual_notion(providers):
-    return dataclasses.replace(
-        providers,
-        todofy_backend="disabled",
-    )
-
-
-def dual_notion_response(settings, kind):
-    target = (
-        settings.notion_editions_data_source_id
-        if kind == "material"
-        else settings.notion_materials_data_source_id
-    )
-    properties = {}
-    for key, spec in notion_api.SCHEMAS[kind].items():
-        detail = {}
-        if spec.type in {"select", "multi_select"}:
-            detail = {"options": [{"name": name} for name in spec.options]}
-        elif spec.type == "relation":
-            detail = {
-                "data_source_id": target,
-                "type": "single_property",
-                "single_property": {},
-            }
-        properties[spec.name if key != "title" else "My renamed title"] = {
-            "id": "title" if key == "title" else kind + "_" + key,
-            "type": spec.type,
-            spec.type: detail,
-        }
-    return {
-        "object": "data_source",
-        "id": settings.notion_materials_data_source_id
-        if kind == "material"
-        else settings.notion_editions_data_source_id,
-        "properties": properties,
-    }
-
-
-async def test_dual_notion_validates_both_schemas_read_only(
-    dual_notion, router
-):
-    module, _ = router
-    calls = []
-
-    def handler(request):
-        calls.append(request)
-        assert request.method == "GET"
-        assert request.url.host == "api.notion.com"
-        assert (
-            request.headers["authorization"]
-            == "Bearer " + dual_notion.notion_token
-        )
-        assert request.headers["notion-version"] == "2026-03-11"
-        kind = (
-            "material"
-            if request.url.path.endswith(
-                dual_notion.notion_materials_data_source_id
-            )
-            else "edition"
-        )
-        return httpx.Response(200, json=dual_notion_response(dual_notion, kind))
-
-    report = await preflight.preflight(
-        dual_notion,
-        model_router=module,
-        http_transport=httpx.MockTransport(handler),
-    )
-    assert [request.url.path for request in calls] == [
-        "/v1/data_sources/" + dual_notion.notion_materials_data_source_id,
-        "/v1/data_sources/" + dual_notion.notion_editions_data_source_id,
-    ]
-    assert "notion_dual_data_sources_and_managed_schema" in report.checks
-    assert any("Update content" in item for item in report.limitations)
-    assert any(
-        "no page or column was created or changed" in item
-        for item in report.limitations
-    )
-    assert "synthetic" not in repr(report)
-
-
-@pytest.mark.parametrize(
-    "change,code",
-    [
-        ("missing", "NOTION_SCHEMA_MISSING"),
-        ("type", "NOTION_SCHEMA_INVALID"),
-        ("relation", "NOTION_SCHEMA_INVALID"),
-        ("wrong-id", "NOTION_SCHEMA_INVALID"),
-    ],
-)
-async def test_dual_notion_missing_or_wrong_schema_never_auto_migrates(
-    dual_notion, change, code
-):
-    calls = []
-
-    def handler(request):
-        calls.append(request)
-        assert request.method == "GET"
-        kind = (
-            "material"
-            if request.url.path.endswith(
-                dual_notion.notion_materials_data_source_id
-            )
-            else "edition"
-        )
-        value = dual_notion_response(dual_notion, kind)
-        if kind == "edition":
-            props = value["properties"]
-            if change == "missing":
-                del props[notion_api.SCHEMAS[kind]["overview"].name]
-            elif change == "type":
-                props[notion_api.SCHEMAS[kind]["overview"].name]["type"] = (
-                    "number"
-                )
-            elif change == "relation":
-                props[notion_api.SCHEMAS[kind]["material_ids"].name][
-                    "relation"
-                ]["data_source_id"] = dual_notion.notion_editions_data_source_id
-            else:
-                value["id"] = dual_notion.notion_materials_data_source_id
-        return httpx.Response(200, json=value)
-
-    with pytest.raises(preflight.PreflightError, match=code):
-        await preflight._check_notion(dual_notion, httpx.MockTransport(handler))
-    assert len(calls) == 2
-
-
-@pytest.mark.parametrize(
-    "status,code",
-    [
-        (401, "NOTION_AUTH_FAILED"),
-        (403, "NOTION_AUTH_FAILED"),
-        (404, "NOTION_UNAVAILABLE"),
-        (302, "NOTION_UNAVAILABLE"),
-    ],
-)
-async def test_dual_notion_auth_and_target_failures_stop_startup(
-    dual_notion, router, status, code
-):
-    module, _ = router
-    calls = []
-
-    def handler(request):
-        calls.append(request)
-        return httpx.Response(
-            status,
-            json={"message": "upstream-private-secret"},
-            headers={"Location": "https://elsewhere.example.org"},
-        )
-
-    with pytest.raises(preflight.PreflightError, match=code) as error:
-        await preflight.preflight(
-            dual_notion,
-            model_router=module,
-            http_transport=httpx.MockTransport(handler),
-        )
-    assert len(calls) == 1
-    assert "private" not in repr(error.value)
-
-
-@pytest.mark.parametrize(
-    "failure", ["oversize", "invalid-json", "wrong-content-type"]
-)
-async def test_dual_notion_invalid_response_is_a_hard_failure(
-    dual_notion, monkeypatch, failure
-):
-    monkeypatch.setattr(notion_api, "MAX_RESPONSE_BYTES", 64)
-
-    def handler(request):
-        assert request.method == "GET"
-        if failure == "oversize":
-            return httpx.Response(200, json={"private": "x" * 100})
-        if failure == "invalid-json":
-            return httpx.Response(
-                200,
-                content="upstream-private-body",
-                headers={"Content-Type": "application/json"},
-            )
-        return httpx.Response(
-            200, content="{}", headers={"Content-Type": "text/html"}
-        )
-
-    with pytest.raises(
-        preflight.PreflightError, match="NOTION_INVALID_RESPONSE"
-    ) as error:
-        await preflight._check_notion(dual_notion, httpx.MockTransport(handler))
-    assert "private" not in repr(error.value)
-
-
-async def test_provider_probes_only_get_schema_and_public_health(
-    providers, router
-):
+async def test_provider_probes_only_get_public_health(providers, router):
     module, _ = router
     requests = []
 
     def handler(request):
         requests.append(request)
         assert request.method == "GET"
-        if request.url.host == "api.notion.com":
-            assert request.headers["notion-version"] == "2026-03-11"
-            assert (
-                request.headers["authorization"]
-                == "Bearer " + providers.notion_token
-            )
-            kind = (
-                "material"
-                if request.url.path
-                == "/v1/data_sources/"
-                + providers.notion_materials_data_source_id
-                else "edition"
-            )
-            return httpx.Response(
-                200, json=dual_notion_response(providers, kind)
-            )
         assert (
             request.url.host == "todofy.example.org"
             and request.url.path == "/health"
@@ -444,9 +232,8 @@ async def test_provider_probes_only_get_schema_and_public_health(
         model_router=module,
         http_transport=httpx.MockTransport(handler),
     )
-    assert len(requests) == 3
+    assert len(requests) == 1
     assert "resend_configuration_only" in report.checks
-    assert any("Insert content" in item for item in report.limitations)
     assert any("Basic Auth" in item for item in report.limitations)
     assert any("No email was sent" in item for item in report.limitations)
     assert "synthetic" not in repr(report)
@@ -456,7 +243,6 @@ async def test_todofy_health_failure_does_not_try_generating_endpoint(
     providers, router
 ):
     module, _ = router
-    settings = dataclasses.replace(providers, notion_backend="disabled")
     requests = []
 
     def handler(request):
@@ -468,7 +254,7 @@ async def test_todofy_health_failure_does_not_try_generating_endpoint(
 
     with pytest.raises(preflight.PreflightError, match="TODOFY_UNHEALTHY"):
         await preflight.preflight(
-            settings,
+            providers,
             model_router=module,
             http_transport=httpx.MockTransport(handler),
         )
@@ -481,7 +267,6 @@ async def test_mail_header_injection_fails_before_any_email_request(
     module, _ = router
     settings = dataclasses.replace(
         providers,
-        notion_backend="disabled",
         todofy_backend="disabled",
         from_email="sender@example.org\r\nBcc: other@example.org",
     )
@@ -548,12 +333,9 @@ async def test_provider_response_limits_and_timeout_are_safe(
             )
         return httpx.Response(200, text="private-error-html")
 
-    # Dual-database Notion has its own bounded reader (tested above); the
-    # shared preflight reader now serves the Todofy health probe.
-    settings = dataclasses.replace(providers, notion_backend="disabled")
     with pytest.raises(preflight.PreflightError) as error:
         await preflight.preflight(
-            settings,
+            providers,
             model_router=module,
             http_transport=httpx.MockTransport(handler),
         )
@@ -561,20 +343,11 @@ async def test_provider_response_limits_and_timeout_are_safe(
     assert "private" not in str(error.value)
 
 
-@pytest.mark.parametrize("provider", ["notion", "todofy"])
 @pytest.mark.parametrize("failure", [429, 500, 503, "timeout", "network"])
 async def test_optional_provider_transient_failure_does_not_block_startup(
-    providers, router, monkeypatch, provider, failure, caplog
+    providers, router, monkeypatch, failure, caplog
 ):
     module, _ = router
-    settings = dataclasses.replace(
-        providers,
-        **{
-            "todofy_backend"
-            if provider == "notion"
-            else "notion_backend": "disabled"
-        },
-    )
     monkeypatch.setattr(preflight, "HTTP_TIMEOUT", 0.01)
     calls = []
 
@@ -589,15 +362,12 @@ async def test_optional_provider_transient_failure_does_not_block_startup(
         )
 
     report = await preflight.preflight(
-        settings,
+        providers,
         model_router=module,
         http_transport=httpx.MockTransport(handler),
     )
     assert len(calls) == 1
-    assert provider + "_temporarily_unavailable" in report.checks
-    assert (provider == "notion") == any(
-        "without blocking email" in item for item in report.limitations
-    )
+    assert "todofy_temporarily_unavailable" in report.checks
     assert "private" not in repr(report)
     assert "private" not in caplog.text
     assert "startup check degraded" in caplog.text
@@ -609,10 +379,9 @@ async def test_todofy_auth_or_target_errors_remain_hard_failures(
     providers, router, status
 ):
     module, _ = router
-    settings = dataclasses.replace(providers, notion_backend="disabled")
     with pytest.raises(preflight.PreflightError):
         await preflight.preflight(
-            settings,
+            providers,
             model_router=module,
             http_transport=httpx.MockTransport(
                 lambda _: httpx.Response(status)
