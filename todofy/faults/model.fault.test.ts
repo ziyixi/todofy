@@ -79,8 +79,9 @@ serviceTest('makes both reports of the morning although the model fails at first
   const set = neighbours(context);
   onCall(generate).willByDefault(badAnswer());
   const service = await context.start({ env: { REPORT_PRECOMPUTE_UTC: '12:45' } });
+  // At 12:47 the next such morning is almost a day away, and what came in by now would be too old for it.
   const morning = untilUtc(12, 46);
-  await summaryOfLastNight(service, morning);
+  await summaryOfLastNight(service, Date.now() + morning);
   await pass(service, set, morning);
   await service.logged(/"report":"summary"/u);
   await unharmed(service);

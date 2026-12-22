@@ -132,9 +132,9 @@ export async function report(service: RunningService, kind: 'summary' | 'recomme
   return (await service.call(CORE, 'newsletter', kind, kind === 'summary' ? '' : 'top=10')) as CoreResult;
 }
 
-/** A mail that has had its summary for an hour when the report is made, `ahead` milliseconds from now. */
-export async function summaryOfLastNight(service: RunningService, ahead = 0): Promise<void> {
-  const at = Math.floor((Date.now() + ahead) / 1000) - 3600;
+/** A mail of last night that already has its summary. */
+export async function summaryOfLastNight(service: RunningService, morning = Date.now()): Promise<void> {
+  const at = Math.floor(morning / 1000) - 3600;
   await service.sql(
     'DB',
     "INSERT INTO summaries (event_id, created_at, subject, summary, model) VALUES (?, ?, ?, ?, 'synthetic')",
