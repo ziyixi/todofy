@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -59,9 +60,12 @@ class Origin:
     def __init__(self, root: Path, name: str) -> None:
         self.bare = root / f"{name}-origin.git"
         self.work = root / f"{name}-work"
-        git("init", "-q", "--bare", "-b", "main", str(self.bare), cwd=root)
-        git("init", "-q", "-b", "main", str(self.work), cwd=root)
-        git("remote", "add", "origin", str(self.bare), cwd=self.work)
+
+    def create(self) -> None:
+        self.work.mkdir()
+        git("init", "-q", "--bare", "-b", "main", str(self.bare), cwd=self.work)
+        git("init", "-q", "-b", "main", str(self.work), cwd=self.work)
+        git("remote", "add", "origin", f"../{self.bare.name}", cwd=self.work)
         commit(self.work, "a.txt", "one\n")
         feature = commit(self.work, "b.txt", "two\n")
         git("tag", "-a", "v1", "-m", "synthetic tag", cwd=self.work)
@@ -81,9 +85,22 @@ class Origin:
 
 
 class BackupTest(unittest.TestCase):
+    origins: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # Both origins are made once, each case works on its own copy of them.
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.origins = Path(temporary.name)
+        for name in ("public", "private"):
+            Origin(cls.origins, name).create()
+
     def setUp(self) -> None:
-        self.temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self.temporary.name)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        shutil.copytree(self.origins, self.root, dirs_exist_ok=True)
         self.public = Origin(self.root, "public")
         self.private = Origin(self.root, "private")
         self.store = backup.LocalStore(self.root / "store")
@@ -91,9 +108,6 @@ class BackupTest(unittest.TestCase):
             backup.Repository("todofy", str(self.public.bare)),
             backup.Repository("private", str(self.private.bare)),
         ]
-
-    def tearDown(self) -> None:
-        self.temporary.cleanup()
 
     def run_backup(self, now: dt.datetime, environ: dict[str, str] | None = None) -> tuple[dict, str]:
         work = self.root / ("work-" + backup.stamp(now))
@@ -200,13 +214,15 @@ class BackupTest(unittest.TestCase):
         self.public.push("main")
         self.sources[1] = backup.Repository("private", str(self.root / "missing.git"))
         later = NOW + dt.timedelta(days=1)
+        waits: list[float] = []
         with (
             self.assertRaises(JobError) as caught,
             contextlib.redirect_stdout(io.StringIO()),
-            unittest.mock.patch.object(backup.time, "sleep"),
+            # mirror's sleep is a default bound when it was defined, so patching time.sleep would wait for real.
+            unittest.mock.patch.dict(backup.mirror.__kwdefaults__, sleep=waits.append),
         ):
             backup.back_up({}, self.store, self.root / "work", later, sources=self.sources)
-        self.assertEqual(caught.exception.code, "mirror_failed")
+        self.assertEqual((caught.exception.code, waits), ("mirror_failed", [10, 20]))
         manifest = self.manifest(later)
         self.assertEqual(manifest["repositories"][1], self.manifest(NOW)["repositories"][1])
         self.assertNotEqual(manifest["repositories"][0]["refs"], self.manifest(NOW)["repositories"][0]["refs"])
