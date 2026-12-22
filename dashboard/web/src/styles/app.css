@@ -322,7 +322,7 @@
   background: var(--accent);
 }
 
-/* ---- 请求: the time and the list on the left, what narrows them on the right -------------------------------------- */
+/* ---- 请求追踪: the time and the list on the left, what narrows them on the right ---------------------------------- */
 
 .requests {
   display: grid;

@@ -1,5 +1,5 @@
 /**
- * The trace store's TracesApi entrypoint (traces.query.v2), for the page 请求 (docs/design.md "Requests"): what the
+ * The trace store's TracesApi entrypoint (traces.query.v2), for the page 请求追踪 (docs/design.md "Requests"): what the
  * services ran, how long it took and what failed. Every answer is one call, read with the contract's rules; nothing is
  * kept here, so none of it is in HomeState or in its backup, and no tick reads it.
  */

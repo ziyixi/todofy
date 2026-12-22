@@ -1,5 +1,5 @@
 /**
- * The trace store's answers (GetRequestCounts, ListRequests, GetRequestWork) as 请求 shows them: what the address asks
+ * The trace store's answers (GetRequestCounts, ListRequests, GetRequestWork) as 请求追踪 shows them: what the address asks
  * for, the counts by the browser's days, names in the page's words, and where the time of one piece of work went. Plain
  * values, no drawing.
  */

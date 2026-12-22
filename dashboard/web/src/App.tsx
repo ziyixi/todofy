@@ -209,7 +209,7 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
 }
 
 /**
- * 定时任务 and 约定 read the assistant's records by themselves, 请求 the trace store's, and start at their facts line; the
+ * 定时任务 and 约定 read the assistant's records by themselves, 请求追踪 the trace store's, and start at their facts line; the
  * others are Home's views.
  */
 function Page(props: TabContentProps) {

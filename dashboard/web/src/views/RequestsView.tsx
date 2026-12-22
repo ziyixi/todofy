@@ -1,5 +1,5 @@
 /**
- * 请求 `#/requests` (docs/design.md "Requests"): what every service ran, how long it took and what failed. The reader
+ * 请求追踪 `#/requests` (docs/design.md "Requests"): what every service ran, how long it took and what failed. The reader
  * chooses the time first, over everything kept, then a service, how long or the failed ones, and opens one line to see
  * where its time went. The address holds the choice. It is what the trace store keeps: names, times and states, never
  * what a request was about.
@@ -80,7 +80,7 @@ export function RequestsView({ registry, route, now }: { registry: Reg; route: R
   const shown = { reg: registry, route, counts, narrow };
   return (
     <div className="view view-charts">
-      <h1 className="visually-hidden">请求</h1>
+      <h1 className="visually-hidden">请求追踪</h1>
       <Facts
         items={[
           ...facts(registry, route, counts, total),

@@ -1,5 +1,5 @@
 /**
- * A synthetic trace store behind 请求 (GetRequestCounts, ListRequests, GetRequestWork): twenty days of invented requests,
+ * A synthetic trace store behind 请求追踪 (GetRequestCounts, ListRequests, GetRequestWork): twenty days of invented requests,
  * the same on every run, counted and listed as they are asked for, and one mail's whole way.
  */
 import type { ListRequestsResponse } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
@@ -9,7 +9,7 @@ import type { DurationBand, Request, Span, Step } from '@ziyixi/proto/traces/que
 const HOUR = 3_600_000;
 const HOURS = 20 * 24;
 
-/** A scenario's answers of 请求. */
+/** A scenario's answers of 请求追踪. */
 export interface RequestAnswers {
   /** What the store keeps; absent: keptRequests(NOW); null: it does not answer. */
   requests?: readonly Request[] | null;

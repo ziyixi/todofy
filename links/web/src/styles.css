@@ -79,10 +79,19 @@ button {
   text-align: center;
 }
 
+/* The links on one surface; a row's words keep clear of its edge, the selected row's too. */
 .list {
   list-style: none;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--pc-radius-l);
+}
+
+.list:empty {
+  display: none;
 }
 
 .row {
@@ -90,13 +99,15 @@ button {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.5rem;
-  padding: 0.6rem 0.25rem;
-  border-bottom: 1px solid var(--line);
+  padding: 0.55rem var(--pc-space-4);
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
 }
 
 .row.selected {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-radius: 0.5rem;
 }
 
 .open {
@@ -110,8 +121,33 @@ button {
 
 .line {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
   align-items: center;
+}
+
+/* With room the name stands beside what it leads to, so a link takes two lines and the names read down one column. */
+@media (min-width: 720px) {
+  .open {
+    display: grid;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    column-gap: var(--pc-space-4);
+  }
+
+  .line {
+    grid-row: 1 / span 2;
+  }
+
+  .desc,
+  .target {
+    grid-column: 2;
+  }
+
+  /* Without a description the address stands level with the name. */
+  .line + .target {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
 }
 
 .key {
@@ -120,6 +156,7 @@ button {
     SFMono-Regular,
     Menlo,
     monospace;
+  overflow-wrap: anywhere;
 }
 
 .desc {

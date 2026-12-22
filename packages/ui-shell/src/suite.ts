@@ -112,7 +112,7 @@ export const SUITES: readonly Suite[] = [
         ['总览', 'home', '/#/'],
         ['应用', 'home', '/#/apps'],
         ['流程', 'home', '/#/flows'],
-        ['请求', 'home', '/#/requests'],
+        ['请求追踪', 'home', '/#/requests'],
         ['定时任务', 'home', '/#/schedules'],
         ['约定', 'home', '/#/agreements'],
         ['事项', 'home', '/#/items'],

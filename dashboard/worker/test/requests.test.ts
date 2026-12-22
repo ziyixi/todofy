@@ -1,5 +1,5 @@
 /**
- * The page 请求 (src/requests.ts, src/api.ts): what the trace store's TracesApi answers, read with the contract's rules
+ * The page 请求追踪 (src/requests.ts, src/api.ts): what the trace store's TracesApi answers, read with the contract's rules
  * and passed on. The routes, Access and errors around it are http.test.ts's. Invented services and steps.
  */
 import { create } from '@ziyixi/proto/protobuf';

@@ -3,7 +3,7 @@ import type { OpsApp } from './api-types.ts';
  * The owner API (proto/dashboard/ui/v1): one handler per rpc of DashboardUiService, served by the shared transcoder
  * (proto/ts/http-transcoder.ts) from src/http.ts after authentication. No business logic: every call is one RPC to
  * HomeState (or none, for the registry, one to Personal MCP for the assistant's two pages, assistant-records.ts, and
- * the trace store's for 请求, requests.ts),
+ * the trace store's for 请求追踪, requests.ts),
  * and the Worker never decodes a view of HomeState's. HomeState builds and serializes each
  * view once; a handler answers its bytes as PreEncoded with the view's ETag, or 304 when the request's If-None-Match
  * names it (Workers Free gives this handler 10 ms of CPU). The mutations' answers are small messages the transcoder
@@ -387,11 +387,11 @@ function requestIdOf(requestId: string): string | null {
   return requestId === '' ? null : requestId;
 }
 
-/** The requests of one page of 请求 (dashboard_ui_service.proto ListRequestsRequest.page_size). */
+/** The requests of one page of 请求追踪 (dashboard_ui_service.proto ListRequestsRequest.page_size). */
 const REQUESTS_PAGE = 50;
 const MAX_REQUESTS_PAGE = 200;
 
-/** What the page 请求 narrows itself to, as the trace store takes it. */
+/** What the page 请求追踪 narrows itself to, as the trace store takes it. */
 const selectorOf = (selector: RequestSelector | undefined) =>
   selector === undefined ? {} : { selector: toWire(RequestSelectorSchema, selector) };
 

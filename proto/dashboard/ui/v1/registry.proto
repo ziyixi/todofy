@@ -142,7 +142,8 @@ message RegistryEntry {
         "server",
         "database",
         "link",
-        "eye"
+        "eye",
+        "wallet"
       ]
     }
   ];

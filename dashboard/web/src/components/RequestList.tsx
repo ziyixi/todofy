@@ -1,4 +1,4 @@
-/** The requests of 请求 one line each, a page of them at a time: a line is one piece of work and opens it. */
+/** The requests of 请求追踪 one line each, a page of them at a time: a line is one piece of work and opens it. */
 import { clock, dayWords, type RecordGroup, type RecordRow } from '@ziyixi/ui-charts';
 import { Panel, Records } from '@ziyixi/ui-charts/react';
 import { Button, Segmented } from '@ziyixi/ui-kit';
