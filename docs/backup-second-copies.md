@@ -53,7 +53,7 @@ keeps every key it has in the app's bucket:
 
 ```text
 backups/<job start>/...            a daily backup's parts, then its manifest.json (last)
-manual/<job start>/...             a manual one's, for the apps that keep it apart (Tasks)
+manual/<job start>/...             Tasks' manual ones made before 2026-12-22
 evidence/<key>                     Watch's evidence copies, one per key, named by many manifests
 ```
 
@@ -154,9 +154,9 @@ manifest; an empty table writes no part.
 
 | App (A tier) | Layout (code) | Objects per backup | Floor from the code |
 | --- | --- | --- | --- |
-| Tasks | one part per table and step; a step reads at most 15 pages of 100 rows (`tasks/worker/src/backup*.ts`) | `1 + P_tasks` | one part per non-empty table: at most 24 objects while every one of the 23 tables fits one step |
+| Tasks | one part per table and step; a step reads at most 4 MiB of rows (`packages/backup-kit/src/d1.ts`) | `1 + P_tasks` | one part per non-empty table: at most 24 objects while every one of the 23 tables fits one step |
 | Personal MCP | one part per table, and one for the KV keys, per step of 4 MiB of rows | `1 + P_mcp` | at most 12 while each of the 10 tables and the KV keys fit one step |
-| Links | parts per table and step (`links/worker/src/backup*.ts`) | `1 + P_links` | at most 4 while each of the 3 tables fits one step |
+| Links | parts per table and step (`packages/backup-kit/src/d1.ts`) | `1 + P_links` | at most 4 while each of the 3 tables fits one step |
 | Mailsort | parts per table and step (`mailsort/worker/src/backup.ts`) | `1 + P_mailsort` | at most 19 while each of the 18 tables fits one step |
 | Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 15 for the 14 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
 | Todofy | one part per table and Alarm invocation (`todofy/worker/src/runtime/backup.ts`) | `1 + P_todofy` | at most 11 while every one of the 10 tables fits one invocation |

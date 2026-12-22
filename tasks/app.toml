@@ -71,14 +71,16 @@ deadline_ms = 1500
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.backup]
 [plugins.second_copy]
+[plugins.status]
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
-# worker/src/op-runs.ts and backup-runner.ts run them (contracts/ops-v1 IMPLEMENTATION.md 3g).
+# @ziyixi/backup-kit's host runs them (contracts/ops-v1 IMPLEMENTATION.md 3g).
 [[operations]]
 id = "backup_now"
 title = "立即备份"
-description = "立即把 D1 的全部表备份到私有桶，作为唯一一份手动备份另存，不占每日轮转、不改定时计划；约一分钟，期间不暂停任何功能，同时进行的编辑可能不在其中。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。"
+description = "立即把 D1 的全部表备份到私有桶，与每日备份放在一起，手动的只留最新一份，不占每日轮转、不改定时计划；约一分钟，期间不暂停任何功能，同时进行的编辑可能不在其中。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。"
 method = "run_op"
 tier = "T1"
 undo = "idempotent"

@@ -6,9 +6,9 @@ export interface Env {
   DB: D1Database;
   /** The scheduled jobs' object (jobs.ts): the GTD day, the weekly review and the daily backup. */
   JOBS: DurableObjectNamespace<TaskJobs>;
-  /** The daily backup's private bucket (backup-runner.ts); without it there is no backup. */
+  /** The daily backup's private bucket (backup.ts); without it there is no backup. */
   BACKUPS?: R2Bucket;
-  /** Storage's BackupObjects, props {app: tasks, namespace: tasks-copies}: the backup's second copy (second-copy.ts). */
+  /** Storage's BackupObjects, props {app: tasks, namespace: tasks-copies}: the backup's second copy (jobs.ts). */
   BACKUP_COPIES?: BackupObjects;
   ASSETS: Fetcher;
   /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */

@@ -1,14 +1,13 @@
 /**
- * Tasks' ops.catalog.v1 (src/op-runs.ts, jobs.ts, backup-runner.ts) through the real Ops entrypoint in workerd, as
- * Home's binding reaches it, with the backup bucket bound and the real clock: a new object's backup_now runs a manual
- * backup from the jobs object's Alarm before the first daily one, which runs right after it; the manual backup stays
- * beside it under manual/, and the day's second run is refused. Then backup_verify reads the newest backup back from
- * the bucket, part by part, and the status reports its result. Refusals, idempotency, `run_id_reused`, `not_found` and
- * the contract's input rules are checked on the way. The fixed-clock cases are in test/op-runs.test.ts,
- * backup-verify.test.ts and backup-runner.test.ts. Synthetic rows only.
+ * Tasks' ops.catalog.v1 (src/op-runs.ts, jobs.ts) through the real Ops entrypoint in workerd, as Home's binding reaches
+ * it, with the backup bucket bound and the real clock: a new object's backup_now runs a manual backup from the jobs
+ * object's Alarm before the first daily one, which runs right after it, and the day's second run is refused. Then
+ * backup_verify reads the newest backup back from the bucket, part by part, and the status reports its result. Refusals,
+ * idempotency, `run_id_reused`, `not_found` and the contract's input rules are checked on the way. The fixed-clock cases
+ * are packages/backup-kit's and packages/ops-kit's. Synthetic rows only.
  */
+import { LATEST, MANIFEST } from '@ziyixi/backup-kit';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { LATEST, MANIFEST } from '../../src/backup-runner.ts';
 import { startHarness, type Harness } from './harness.ts';
 
 let harness: Harness;
@@ -73,7 +72,16 @@ async function json<T>(key: string): Promise<T> {
   if (!object) throw new Error(`Missing ${key}`);
   return (await object.json()) as T;
 }
-const prefixes = async (root: string) => (await bucket.list({ prefix: root, delimiter: '/' })).delimitedPrefixes;
+/** The complete backups, and what started each. */
+async function backups(): Promise<{ prefix: string; trigger: string | undefined }[]> {
+  const listed = await bucket.list({ prefix: 'backups/', include: ['customMetadata'] });
+  return listed.objects
+    .filter(({ key }) => key.endsWith(`/${MANIFEST}`))
+    .map(({ key, customMetadata }) => ({
+      prefix: key.slice(0, -MANIFEST.length),
+      trigger: customMetadata?.trigger,
+    }));
+}
 
 test('refusals start nothing, the contract refuses bad input, and an unknown run is not_found', async () => {
   expect(await runOp(input('op-2026-11-28-0000b001', { op: 'restore_everything' }))).toMatchObject({
@@ -97,8 +105,7 @@ test('refusals start nothing, the contract refuses bad input, and an unknown run
   expect(await getOpRun('op-2026-11-28-0000b999')).toEqual({ error: 'not_found' });
   expect(await getOpRun('Not a run id')).toEqual({ error: 'invalid_input' });
   // Nothing started: the object has no backup yet.
-  expect(await prefixes('manual/')).toEqual([]);
-  expect(await prefixes('backups/')).toEqual([]);
+  expect(await backups()).toEqual([]);
 });
 
 test("a new object's backup_now runs a manual backup from the Alarm, then the first daily one, once a UTC day", async () => {
@@ -118,28 +125,26 @@ test("a new object's backup_now runs a manual backup from the Alarm, then the fi
   )) as Run;
   expect(done).toMatchObject({ state: 'succeeded', code: null });
   expect(done.finished_at).not.toBeNull();
-  expect(Object.keys(done.counters)).toEqual(['tables', 'rows', 'bytes']);
-  const manual = await prefixes('manual/');
-  expect(manual).toHaveLength(1);
-  const manifest = await json<{ tasks: { tables: { name: string; rows: number }[] } }>(`${manual[0] ?? ''}${MANIFEST}`);
-  // Sunday runs after 10:00 local time also create the weekly review task (121 instead of 120).
-  const taskRows = (await harness.db.prepare('SELECT count(*) AS n FROM tasks').first<{ n: number }>())?.n ?? 0;
-  expect(taskRows).toBeGreaterThanOrEqual(120);
-  expect(manifest.tasks.tables.find((table) => table.name === 'tasks')?.rows).toBe(taskRows);
-  expect(done.counters.tables).toBe(manifest.tasks.tables.length);
-  expect(done.counters.rows).toBe(manifest.tasks.tables.reduce((sum, table) => sum + table.rows, 0));
+  const [manual] = await backups();
+  expect(manual?.trigger).toBe('manual');
+  const manifest = await json<{ tasks: { tables: { name: string; rows: number }[] } }>(
+    `${manual?.prefix ?? ''}${MANIFEST}`,
+  );
+  expect(manifest.tasks.tables.find((table) => table.name === 'tasks')?.rows).toBe(120);
+  expect(done.counters).toEqual({
+    rows: manifest.tasks.tables.reduce((sum, table) => sum + table.rows, 0),
+    parts: expect.any(Number) as number,
+    bytes: expect.any(Number) as number,
+  });
 
   // The daily job was due at once on this new object: it runs right after the manual one and becomes latest.json,
   // and the manual backup stays beside it.
-  const daily = await until(
-    () => prefixes('backups/'),
-    (found) => found.length === 1,
-  );
+  const all = await until(backups, (found) => found.length === 2);
+  expect(all.map(({ trigger }) => trigger)).toEqual(['manual', 'scheduled']);
   await until(
     () => json<{ key: string }>(LATEST),
-    (latest) => latest.key === daily[0],
+    (latest) => latest.key === all[1]?.prefix,
   );
-  expect(await prefixes('manual/')).toEqual(manual);
   const status = (await (await ops.fetch('https://tasks-ops.internal/')).json()) as {
     capabilities: string[];
     signals: { code: string }[];

@@ -1,39 +1,27 @@
 /**
  * TaskJobs, Tasks' scheduled work: a SQLite Durable Object (binding JOBS, one object `jobs-v1`) that arms its own
- * Alarm; there is no cron. Each wake runs the jobs that are due (schedule.ts), then one step of the daily backup
- * (backup-runner.ts), and sleeps until the next one: a second later while a backup runs. The GTD day is
- * decided from D1; the object keeps only what it can lose: the time it first ran, the backup's state and the run ledger.
- * Home's Ops.status() calls status(), which arms the Alarm when none is set or brings it forward to a backup due sooner,
- * so a lost Alarm comes back at the next tick and a newly bound bucket gets its first backup then.
+ * Alarm; there is no cron. Each wake runs the jobs that are due (schedule.ts), then the reminders, then the step of the
+ * backup that is due, and sleeps until the next one: a second later while a backup runs. The GTD day is decided from D1;
+ * the object keeps only what it can lose. Home's Ops.status() calls status(), which arms the Alarm when none is set or
+ * brings it forward to a backup step due sooner, so a lost Alarm comes back at the next tick and a newly bound bucket
+ * gets its first backup then.
  *
- * It also hosts ops.catalog.v1 (op-runs.ts) for Ops.runOp and Ops.getOpRun: the run ledger in its SQLite (`op_runs`)
- * and two operations, each arming the Alarm at once: backup_now starts a manual backup job (backup-runner.ts), and
- * backup_verify reads the newest complete backup back and checks it (backup-verify.ts), a step per wake while no backup
- * job runs. After them, a step of the backup's second copy into Dropbox (second-copy.ts), also never while a backup
- * job runs. The ledger, the backup's state, the last verification and the copy's state are this object's, not D1's:
- * no backup holds them and a restore leaves them alone.
+ * The backup (@ziyixi/backup-kit `backupHost`; ../../docs/backup.md) is the daily job over backup.ts's tables, its second
+ * copy into Dropbox, the check of the newest one, and the operations of ops.catalog.v1 that start them (op-runs.ts). Its
+ * state and the run ledger are this object's, not D1's: no backup holds them and a restore leaves them alone.
  *
  * Reminders (reminders.ts) are this object's too: the push settings, the VAPID key pair, the devices and their progress.
- * Each wake runs them after the jobs; a wake that pushed leaves the backup's steps to the next wake, a second later, so
- * no wake makes more than 50 subrequests. Task mutations call remindersChanged(), which wakes the object at once
- * when a device listens, so an edited time is read again.
+ * Each wake runs them after the jobs; a wake that pushed leaves the backup's step to the next wake, a second later. Task
+ * mutations call remindersChanged(), which wakes the object at once when a device listens, so an edited time is read
+ * again.
  *
  * So is the Mac app's last report of its version (mac-app.ts, key `mac_app`), with the update feed's newest release,
  * which a report reads at most hourly; the status reports an app that keeps running behind it.
  */
 import { DurableObject } from 'cloudflare:workers';
-import type { CopyFacts } from '@ziyixi/backup-copy';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import {
-  backupNowHost,
-  backupStatus,
-  runBackup,
-  STATE_KEY,
-  type BackupFacts,
-  type BackupState,
-} from './backup-runner.ts';
-import { runVerify, verifyHost, verifying, verifyStatus, type VerifyResult } from './backup-verify.ts';
-import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
+import { backupHost, type BackupHost, type BackupReport } from '@ziyixi/backup-kit/host';
+import type { OpRunOutcome } from '@ziyixi/ops-kit';
+import { tasksBackup } from './backup.ts';
 import {
   deleteDevice,
   deviceView,
@@ -52,7 +40,7 @@ import {
 import { withLimits } from './dependencies.ts';
 import type { Env } from './env.ts';
 import { feedDue, readFeed, recordReport, type MacAppReport, type MacAppState } from './mac-app.ts';
-import { OpRunStore, type OperationId, type OpHost } from './op-runs.ts';
+import { OPERATION_TABLE } from './op-runs.ts';
 import { RETRY_MS, runJobs } from './schedule.ts';
 
 export const JOBS_OBJECT = 'jobs-v1';
@@ -60,44 +48,36 @@ const MAC_APP_KEY = 'mac_app';
 export interface JobsStatus {
   /** When the object first ran (ms). */
   since: number;
-  /** The daily backup; null without the BACKUPS binding. */
-  backup: BackupFacts | null;
-  /** The last verification of a backup that ended; null before one, or without the BACKUPS binding. */
-  verify: VerifyResult | null;
-  /** The backup's second copy (second-copy.ts): not_configured without the BACKUP_COPIES binding. */
-  second_copy: CopyFacts;
+  /** The backup, its second copy and its last check. */
+  report: BackupReport;
   /** The Mac app's last report and the update feed's newest release (mac-app.ts); null before a report. */
   mac_app: MacAppState | null;
 }
 export class TaskJobs extends DurableObject<Env> {
-  private readonly runs: OpRunStore;
+  private readonly backup: BackupHost;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, withLimits(env));
-    const kv = ctx.storage.kv;
-    const hosts: Record<OperationId, OpHost> = {
-      backup_now: backupNowHost(this.env, kv, () => verifying(kv)),
-      backup_verify: verifyHost(this.env, kv, STATE_KEY),
-    };
-    this.runs = new OpRunStore(ctx.storage, hosts);
+    this.backup = backupHost(ctx.storage, {
+      job: tasksBackup(this.env.DB),
+      bucket: this.env.BACKUPS,
+      copies: this.env.BACKUP_COPIES,
+      operations: OPERATION_TABLE,
+    });
   }
 
   /** ops.catalog.v1 runOp(input): the ledger records or answers the run; a started one arms the Alarm at once. */
-  async runOp(input: unknown): Promise<catalog.OpRun> {
-    const now = Date.now();
-    const run = this.runs.run(input, now);
-    if (run.state === 'queued' || run.state === 'running') {
-      const alarm = await this.ctx.storage.getAlarm();
-      if (alarm === null || alarm > now) await this.ctx.storage.setAlarm(now);
-    }
+  async runOp(input: unknown): Promise<OpRunOutcome> {
+    const run = this.backup.runOp(input, Date.now());
+    if ('ok' in run && run.ok.finished_at === null) await this.wake();
     return run;
   }
 
-  /** ops.catalog.v1 getOpRun(runId): null when this object has no such run. */
-  getOpRun(runId: string): catalog.OpRun | null {
-    return this.runs.read(runId, Date.now());
+  /** ops.catalog.v1 getOpRun(runId): not_found when this object has no such run. */
+  getOpRun(runId: string): OpRunOutcome {
+    return this.backup.getOpRun(runId, Date.now());
   }
 
-  /** Arms the Alarm when none is set or a backup is due sooner; Home's tick calls it through Ops.status(). */
+  /** Arms the Alarm when none is set or a step of the backup is due sooner; Home's tick calls it through Ops.status(). */
   async status(): Promise<JobsStatus> {
     const now = Date.now();
     let since = await this.ctx.storage.get<number>('since');
@@ -105,16 +85,13 @@ export class TaskJobs extends DurableObject<Env> {
       since = now;
       await this.ctx.storage.put('since', since);
     }
-    const backup = await backupStatus(this.env, this.ctx.storage, now);
-    const due = Math.min(backup.due, secondCopyDue(this.env, this.ctx.storage.kv, backup.facts?.status === 'running'));
+    const due = this.backup.due();
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null) await this.ctx.storage.setAlarm(now);
     else if (due < alarm) await this.ctx.storage.setAlarm(Math.max(due, now));
     return {
       since,
-      backup: backup.facts,
-      verify: await verifyStatus(this.env, this.ctx.storage),
-      second_copy: secondCopyFacts(this.env, this.ctx.storage.kv),
+      report: this.backup.report(),
       mac_app: this.ctx.storage.kv.get<MacAppState>(MAC_APP_KEY) ?? null,
     };
   }
@@ -188,8 +165,6 @@ export class TaskJobs extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     const now = Date.now();
     const settled = (work: Promise<number>) => work.catch(() => now + RETRY_MS);
-    // One after the other: the jobs read at most 9 D1 statements and a backup step 30, under Free's 50 together. A
-    // verification step reads R2 only, and waits while a backup job runs, so a wake never adds its reads to a backup's.
     const jobs = await settled(runJobs(this.env, now));
     // Reminders read one D1 batch and push at most PUSH_BUDGET times; a wake that pushed ends here.
     const reminders = await runReminders(this.env, this.ctx.storage.kv, now).catch(() => ({
@@ -200,11 +175,7 @@ export class TaskJobs extends DurableObject<Env> {
       await this.sleepUntil(Math.min(jobs, reminders.next, now + 1000));
       return;
     }
-    const backup = await settled(runBackup(this.env, this.ctx.storage, now));
-    const running = !!(await this.ctx.storage.get<BackupState>(STATE_KEY))?.job;
-    const verify = await settled(runVerify(this.env, this.ctx.storage, now, running));
-    // The second copy (second-copy.ts) reads R2 and calls Storage, never D1, and waits while a backup job runs too.
-    const copy = await settled(runSecondCopy(this.env, this.ctx.storage.kv, now, running));
-    await this.sleepUntil(Math.min(jobs, reminders.next, backup, verify, copy));
+    const backup = await settled(this.backup.step(now).then(() => this.backup.due()));
+    await this.sleepUntil(Math.min(jobs, reminders.next, backup));
   }
 }
