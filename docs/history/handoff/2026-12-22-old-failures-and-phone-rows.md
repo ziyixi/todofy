@@ -12,6 +12,8 @@ Archived: 2026-12-22
   setup page and the operations report count them all, as before.
 - `@ziyixi/ui-shell` exports `showCurrent`, which the suite bar uses already, for an application that draws its own rows of
   links: on a phone the page shown then stands in its row.
+- The runtime test of the daily snapshot waits until the next day is armed; it read the state between the two and failed
+  once on a slow machine.
 
 ## Checked
 
