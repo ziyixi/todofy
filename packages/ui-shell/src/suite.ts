@@ -11,7 +11,10 @@ export interface SuitePage {
   readonly label: string;
   /** The app that serves it (an APPS id). */
   readonly app: string;
-  /** Where the link opens on its app: a path, with the part after `#` for an app that routes by it (`/#/usage`). */
+  /**
+   * Where the link opens on its app: a path, with the part after `#` for an app that routes by it (`/#/usage`). Never
+   * `/health`: there every service itself answers that it runs, not its page.
+   */
   readonly path: string;
   /** Routes on its app that also count as this page (a message under 来信); `path` always does. */
   readonly also?: readonly string[];
@@ -62,7 +65,7 @@ export const SUITES: readonly Suite[] = [
         ['分拣设置', 'mailsort', '/settings'],
         ['收件设置', 'mail-hero', '/settings', '/setup'],
         ['摘要设置', 'todofy', '/setup'],
-        ['摘要健康', 'todofy', '/health', '/more'],
+        ['摘要健康', 'todofy', '/status', '/more'],
         ['模型预算', 'todofy', '/budget'],
       ),
     ],

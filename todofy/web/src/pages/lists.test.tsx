@@ -46,7 +46,7 @@ describe('shell', () => {
     expect(screen.getByRole('button', { name: '邮件，切换应用' })).toHaveAttribute('aria-expanded', 'false');
     const pages = within(screen.getByRole('navigation', { name: '设置的页面' }));
     expect(pages.getByRole('link', { name: '模型预算' })).toHaveAttribute('aria-current', 'page');
-    expect(pages.getByRole('link', { name: '摘要健康' })).toHaveAttribute('href', '/health');
+    expect(pages.getByRole('link', { name: '摘要健康' })).toHaveAttribute('href', '/status');
     expect(pages.getByRole('link', { name: '收件设置' })).toHaveAttribute('href', away(INBOX_HOST, '/settings'));
     expect(document.title).toBe('模型预算 · 设置 · 邮件');
   });
@@ -55,7 +55,7 @@ describe('shell', () => {
     const paths = SUITES.flatMap((suite) => suite.tabs.flatMap((tab) => [tab, ...tab.pages]))
       .filter((page) => page.app === 'todofy')
       .map((page) => page.path);
-    expect(new Set(paths)).toEqual(new Set(['/events', '/digest', '/health', '/budget', '/setup']));
+    expect(new Set(paths)).toEqual(new Set(['/events', '/digest', '/status', '/budget', '/setup']));
     const known = routes[0]?.children?.map((route) => `/${route.path ?? ''}`) ?? [];
     for (const path of paths) expect(known, path).toContain(path);
   });

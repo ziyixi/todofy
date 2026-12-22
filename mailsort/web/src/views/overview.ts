@@ -142,7 +142,7 @@ function pipeline(page: Page): HTMLElement {
       href: link('mail-hero', '/inbox'),
     },
     { name: '解析', ...parsing(mail), href: link('mail-hero', '/dashboard') },
-    { name: '摘要', ...summarizing(mail), href: link('todofy', '/health') },
+    { name: '摘要', ...summarizing(mail), href: link('todofy', '/status') },
     { name: '分拣', ...sorting(page), pick: page.openClassifier },
     { name: '归档', ...counted(archived), pick: () => page.pick({ place: 'archived', day: today(page) }) },
     { name: '日报', ...reporting(page), href: link('todofy', '/digest') },

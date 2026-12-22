@@ -44,7 +44,7 @@
     },
     {
       "name": "health",
-      "path": "/health"
+      "path": "/status"
     },
     {
       "name": "setup",
