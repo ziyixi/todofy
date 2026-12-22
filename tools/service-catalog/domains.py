@@ -59,6 +59,7 @@ INTERFACES = {
     "GraphQueryApi": "graph.query.v1.GraphQueryService",
     "GraphReviewApi": "graph.review.v1.GraphReviewService",
     "HomeApi": "dashboard.mcp.v1.HomeService",
+    "HomeUiApi": "dashboard.ui.v1.DashboardUiService",
     "Inference": "modelrouter.inference.v1.ModelService",
     "LedgerFeed": "money.feed.v1.LedgerFeedService",
     "LinksApi": "links.ui.v1.LinksUiService",

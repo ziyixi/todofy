@@ -4,8 +4,9 @@
  * (30 s CPU per invocation).
  */
 import '@ziyixi/tracing/worker';
+import { apiEntrypoint } from '@ziyixi/worker-kit/entrypoint';
 import type { Env } from './env.ts';
-import { handleRequest } from './http.ts';
+import { answerApi, API_DOMAIN, handleRequest } from './http.ts';
 import { HOME_OBJECT } from './state.ts';
 
 export { HomeState } from './state.ts';
@@ -15,6 +16,15 @@ export { OpsAgentApi } from './ops-agent.ts';
 export { OpsReportApi } from './ops-report.ts';
 // Bound by every owner Worker's SHELL: the private apps' switcher rows (shell-apps.ts).
 export { ShellApps } from './shell-apps.ts';
+
+/**
+ * The pages' API for another Worker of the account: the entry programs call (tools/programs), which never passes on what
+ * only the owner does in person (EFFECT_PAGE_ONLY: approvals, passkeys, whatever opens more).
+ */
+export const HomeUiApi = apiEntrypoint<Env>({
+  domain: API_DOMAIN,
+  object: (env) => ({ fetch: (request) => answerApi(request, env) }),
+});
 
 export default {
   fetch(request, env): Promise<Response> {

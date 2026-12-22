@@ -72,6 +72,7 @@ API_PACKAGES = {
         imports = [
             "assistant/records/v1",
             "common/backup/v1",
+            "common/effect/v1",
             "common/jobs/v1",
             "common/wire/v1",
             "ops/v1",

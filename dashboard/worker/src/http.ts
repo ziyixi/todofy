@@ -12,7 +12,7 @@ import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { shellAssets } from '@ziyixi/ui-shell/inject';
-import { ownerApi, ownerService, type ApiHooks } from '@ziyixi/worker-kit/owner-service';
+import { objectApi, ownerApi, ownerService, type ApiHooks } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, handlers, REASONS } from './api.ts';
 import type { Env } from './env.ts';
 import { homeCatalog, joinPrivateCatalog, PRIVATE_CATALOG_ERROR } from './private-catalog.ts';
@@ -43,12 +43,20 @@ const HOOKS: ApiHooks<Env> = {
   },
 };
 
-export const { fetch: handleRequest } = ownerService<Env>({
-  app: 'home',
+const API = {
   domain: API_DOMAIN,
   maxBodyBytes: MAX_BODY_BYTES,
   reasons: { ...REASONS, [PRIVATE_CATALOG_ERROR]: CATALOG_INVALID },
-  api: [ownerApi(BackupService, backupHandlers, HOOKS), ownerApi(DashboardUiService, handlers, HOOKS)],
+};
+const SERVICES = [ownerApi(BackupService, backupHandlers, HOOKS), ownerApi(DashboardUiService, handlers, HOOKS)];
+
+/** The pages' API for another Worker of the account, whose binding has said what it opens (index.ts HomeUiApi). */
+export const answerApi = objectApi<Env>(API, ...SERVICES);
+
+export const { fetch: handleRequest } = ownerService<Env>({
+  ...API,
+  app: 'home',
+  api: SERVICES,
   // The page carries the private apps' switcher rows (shell-apps.ts), as every owner app's page does.
   pages: (env) => shellAssets(env.ASSETS, ownShellApps(env)),
 });

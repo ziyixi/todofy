@@ -22,6 +22,7 @@ import {
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTE = 60_000;
@@ -171,5 +172,14 @@ serviceTest('asks the website for one sync when its answer was lost, and learns 
   expect(sent.calls).toBe(1);
 });
 
+programsFaults(
+  'HomeUiApi',
+  DashboardUiService,
+  {
+    read: (api) => api.getHomeView({ name: 'homeView' }),
+    change: (api) => api.refreshHomeView({ name: 'homeView' }),
+  },
+  allHealthy,
+);
 loginFaults('https://home.ziyixi.science/api/v1/homeView', allHealthy);
 backupFaults({ others: allHealthy, asked: (service) => service.cron('*/30 * * * *') });
