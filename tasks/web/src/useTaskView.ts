@@ -11,6 +11,18 @@ interface ViewFilter {
   orderBy: string;
   includeCompleted: boolean;
 }
+/** The last rows of each list this window showed, the newest list last; they stay in memory and never reach disk. */
+type KeptRows = ReadonlyMap<string, Task[]>;
+const KEPT_LISTS = 20;
+/** One page, as a return reads one. */
+const PAGE_SIZE = 100;
+
+function keepList(kept: KeptRows, key: string, rows: Task[]): KeptRows {
+  const next = new Map(kept);
+  next.delete(key);
+  next.set(key, rows.slice(0, PAGE_SIZE));
+  return new Map([...next].slice(-KEPT_LISTS));
+}
 
 /**
  * Pages of the view from `pageToken`: one, or, with `keepRows`, until they hold that many rows (at most five). Answers
@@ -20,12 +32,13 @@ async function readPages(
   filter: ViewFilter,
   { pageToken, keepRows }: { pageToken: string; keepRows: number },
   current: () => boolean,
-): Promise<{ loaded: Task[]; token: string; pages: number } | undefined> {
+): Promise<{ loaded: Task[]; token: string; pages: number; completedMatches: number } | undefined> {
   const { view, id } = filter;
   const loaded: Task[] = [];
   const seen = new Set<string>();
   let token = pageToken;
   let pages = 0;
+  let completedMatches = 0;
   do {
     const response = await api.listTasks({
       view,
@@ -34,7 +47,7 @@ async function readPages(
       filterId: view === 'filter' ? id : '',
       query: filter.search,
       date: filter.date,
-      pageSize: 100,
+      pageSize: PAGE_SIZE,
       pageToken: token,
       orderBy: filter.orderBy,
       includeCompleted: filter.includeCompleted,
@@ -46,9 +59,10 @@ async function readPages(
         loaded.push(task);
       }
     token = response.nextPageToken;
+    completedMatches += response.completedMatchCount;
     pages++;
   } while (token && loaded.length < keepRows && pages < 5);
-  return { loaded, token, pages };
+  return { loaded, token, pages, completedMatches };
 }
 
 // feature: view.lists
@@ -62,11 +76,15 @@ export function useTaskView(route: Route, search: string, date: string, orderBy:
   // A list view with something to read starts loading.
   const reads = listView && !emptySearch;
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [kept, setKept] = useState<KeptRows>(new Map());
   const [nextPage, setNextPage] = useState('');
+  // For a search that found no open task: how many completed ones match.
+  const [completedMatches, setCompletedMatches] = useState(0);
   const [loading, setLoading] = useState(reads);
   const [error, setError] = useState('');
-  // The view the rows belong to: a new one starts empty.
+  // The view the rows belong to.
   const [visibleView, setVisibleView] = useState(reads ? view : '');
+  const trigger = JSON.stringify([listView, route.page, route.id, search, date, orderBy, includeCompleted]);
   const generation = useRef(0);
   const loadedPages = useRef(0);
   const loadedRows = useRef(0);
@@ -94,13 +112,17 @@ export function useTaskView(route: Route, search: string, date: string, orderBy:
           pageToken ? [...current, ...loaded.filter((task) => !current.some((item) => item.id === task.id))] : loaded,
         );
         setNextPage(token);
+        if (!pageToken) {
+          setKept((current) => keepList(current, trigger, loaded));
+          setCompletedMatches(answer.completedMatches);
+        }
       } catch (reason) {
         if (generation.current === request) setError(describeError(reason));
       } finally {
         if (generation.current === request) setLoading(false);
       }
     },
-    [route.page, route.id, search, date, orderBy, includeCompleted, listView],
+    [route.page, route.id, search, date, orderBy, includeCompleted, listView, trigger],
   );
   const latestRead = useRef(read);
   useLayoutEffect(() => {
@@ -112,21 +134,22 @@ export function useTaskView(route: Route, search: string, date: string, orderBy:
   /** After a write: page 1 as before, or, when the owner loaded more pages, as many rows as were shown. */
   const refresh = useCallback(() => latestRead.current('', loadedPages.current > 1 ? loadedRows.current : 0), []);
   // A new view, query, date, order or completed toggle, while rendering: a Search without a query shows nothing, as
-  // `read` answers it; any other list view shows it is loading, and a new view starts empty.
-  const trigger = JSON.stringify([listView, route.page, route.id, search, date, orderBy, includeCompleted]);
+  // `read` answers it; any other list view shows it is loading, with the rows it had when it was last shown, and a view
+  // not seen yet starts empty.
   const [seenTrigger, setSeenTrigger] = useState(trigger);
   if (trigger !== seenTrigger) {
     setSeenTrigger(trigger);
+    setCompletedMatches(0);
     if (listView && emptySearch) {
       setTasks([]);
       setNextPage('');
       setError('');
       setLoading(false);
     } else if (listView) {
-      if (visibleView !== view) {
-        setTasks([]);
-        setVisibleView(view);
-      }
+      const before = kept.get(trigger);
+      if (before) setTasks(before);
+      else if (visibleView !== view) setTasks([]);
+      setVisibleView(view);
       setNextPage('');
       setLoading(true);
       setError('');
@@ -145,15 +168,21 @@ export function useTaskView(route: Route, search: string, date: string, orderBy:
       generation.current += 1;
     };
   }, [read, route.page, listView, emptySearch]);
+  /** A write's change, to the rows shown and to every kept list, which would otherwise show the old task on return. */
+  const change = useCallback((apply: (rows: Task[]) => Task[]) => {
+    setTasks(apply);
+    setKept((current) => new Map([...current].map(([key, rows]) => [key, apply(rows)])));
+  }, []);
   const replace = useCallback(
-    (task: Task) => setTasks((current) => current.map((item) => (item.id === task.id ? task : item))),
-    [],
+    (task: Task) => change((rows) => rows.map((item) => (item.id === task.id ? task : item))),
+    [change],
   );
-  const remove = useCallback((id: string) => setTasks((current) => current.filter((task) => task.id !== id)), []);
+  const remove = useCallback((id: string) => change((rows) => rows.filter((task) => task.id !== id)), [change]);
   return {
     tasks,
     setTasks,
     nextPage,
+    completedMatches,
     loading,
     error,
     setError,

@@ -30,10 +30,10 @@ struct QuickEditCard: View {
                          axis: .vertical, lines: 1...5, font: .system(size: 12.5), bare: true)
             FlowLayout(spacing: 6, lineSpacing: 6) {
                 chip {
-                    DateField(date: $form.draft.dueDate, recurrence: $form.draft.recurrence) { result in
-                        form.draft.dueDate = result.dueDate
-                        form.draft.recurrence = result.recurrence
-                    }
+                    DateField(date: $form.draft.dueDate, clock: form.executable ? form.time : "", recurrence: $form.draft.recurrence,
+                              typedTime: TypedTimeRule(kept: form.executable, keep: { typed in
+                                  form.apply(typed, timeZone: model.timeZone, standalone: PlanningDraft(original))
+                              })) { form.apply($0, timeZone: model.timeZone) }
                 }
                 chip { DateField(date: $form.draft.deadline, deadline: true) }
                 chip { PriorityChips(priority: $form.draft.priority) }
@@ -102,7 +102,9 @@ struct QuickEditCard: View {
         error = ""
         do {
             let value = try await form.resolved(model)
-            _ = try await model.saveTask(value, original: original)
+            // Made Standalone here to keep a typed time, unless that time was taken out again.
+            let planning = form.planning.changes(from: PlanningDraft(original))
+            _ = try await model.saveTask(value, original: original, planning: value.dueDatetime.isEmpty || planning.paths.isEmpty ? nil : planning)
             close()
         } catch {
             self.error = describeError(error)

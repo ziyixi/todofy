@@ -15,7 +15,8 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { RequestRecordSchema, type RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { DAY, CONTENT_DAYS, timestamp, type Store } from './store.ts';
-import { admit, callerBudget, callOverBound, providerStop, type SpendProvider } from './budget.ts';
+import { admit, callerBudget, callOverBound, providerStop, type Budget, type SpendProvider } from './budget.ts';
+import type { Claim } from './private-holds.ts';
 import {
   validateConfig,
   outputProblem,
@@ -57,22 +58,17 @@ export function spendProvider(provider: string): SpendProvider | null {
   return provider === 'openai' || provider === 'anthropic' || provider === 'gemini' ? provider : null;
 }
 
-/** A provider's stop in microusd for the UTC month of `now` (budget.json `providers`, or that month's own). */
-export function spendLimitMicrousd(provider: SpendProvider, now: number): number {
-  return providerStop(provider, now);
-}
-
 export interface SpendHooks {
   readMonthCost(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
-  /** The caller's own recorded estimate for the month over every limited provider (its budget.json cap's spend). */
+  /** The caller's own recorded estimate for the month over every limited provider (its cap's spend). */
   readCallerMonthCost(started: number, monthSuffix: string): Promise<number>;
-  /** The caller's ordinary calls running now (its budget.json in-flight limit's count). */
+  /** The caller's ordinary calls running now (its in-flight limit's count). */
   readInflight(started: number): Promise<number>;
   /**
-   * Runs admission and the registration of the admitted call as one step for the caller, so two of its calls cannot
-   * both pass on the same count; returns a release for an in-flight count kept in memory (the private route's).
+   * Runs the admission and registration of a limited call (`claim`) so that two of the caller's calls cannot both pass
+   * on the same count; returns a release for a count kept in memory (the private route's, private-holds.ts).
    */
-  admitting<T>(work: () => Promise<T>): Promise<{ value: T; release: () => void }>;
+  admitting<T>(claim: Claim, work: () => Promise<T>): Promise<{ value: T; release: () => void }>;
   recordMonthCost(
     provider: SpendProvider,
     monthSuffix: string,
@@ -162,6 +158,7 @@ export function running(request: RunningRequest): Pick<Begun, 'value' | 'trace'>
 
 /** A limited call's caller and spend facts for checkCaller: `reservation` is a reserved call's most cost. */
 export interface CallerCheck {
+  budget: Budget;
   app: string;
   provider: SpendProvider;
   accountMonthCost: number;
@@ -174,15 +171,15 @@ export interface CallerCheck {
 const INFLIGHT_RETRY_SECONDS = 30;
 
 /**
- * The caller's own stops, after the provider limit (contracts/model-budget-v1, budget.json): a caller with a yield level
+ * The caller's own stops, after the provider limit (contracts/model-budget-v1): a caller with a yield level
  * yields once the account's recorded Anthropic estimate for the month reaches it (the other apps keep the rest); every
  * caller stops at its monthly cap, and an ordinary call also waits while the caller's in-flight limit of calls run. A
  * reserved call (`reservation`, a private batch) must fit under the cap whole and takes no in-flight slot. The stops are
  * RESOURCE_EXHAUSTED until the UTC month ends; the in-flight wait is RESOURCE_EXHAUSTED with a short retry-after.
  */
 export async function checkCaller(hooks: SpendHooks, call: CallerCheck): Promise<void> {
-  const { app, provider, accountMonthCost, started, monthSuffix, reservation } = call;
-  const own = callerBudget(app, started);
+  const { budget: limits, app, provider, accountMonthCost, started, monthSuffix, reservation } = call;
+  const own = callerBudget(limits, app, started);
   if (
     own.yieldAnthropicMicrousd !== null &&
     provider === 'anthropic' &&
@@ -213,7 +210,8 @@ export async function checkCaller(hooks: SpendHooks, call: CallerCheck): Promise
 
 /**
  * Runs `work` after every earlier admission of the same key has settled: admission reads counts across awaits, so two
- * of a caller's calls admitted at once would otherwise both pass on the same count.
+ * of a caller's calls admitted at once would otherwise both pass on the same count. Only for a Durable Object's own
+ * `chains`: in a stateless Worker a request whose caller has gone ends, and its promise never settles for the others.
  */
 export async function serialized<T>(
   chains: Map<string, Promise<unknown>>,
@@ -269,7 +267,7 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
   const register = () =>
     admitAndRegister({ app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks });
   let release = (): void => undefined;
-  if (limited) ({ release } = await spendHooks.admitting(register));
+  if (limited) ({ release } = await spendHooks.admitting({ provider: limited, until: started + duration }, register));
   else await register();
   return { effective, app, route, started, duration, limited, spendMonthSuffix, value, trace, release };
 }
@@ -290,14 +288,16 @@ interface Admission {
 async function admitAndRegister(admission: Admission): Promise<void> {
   const { app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks } = admission;
   if (limited && spendMonthSuffix !== null) {
+    const limits = await store.budget();
     const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
-    if (monthCost >= spendLimitMicrousd(limited, started))
+    if (monthCost >= providerStop(limits, limited, started))
       throw new RpcError(
         Code.RESOURCE_EXHAUSTED,
         'MODEL_SPEND_LIMIT',
         `The Router monthly estimated ${PROVIDER_LABELS[limited]} usage limit has been reached.`,
       );
     await checkCaller(spendHooks, {
+      budget: limits,
       app,
       provider: limited,
       accountMonthCost: monthCost,
@@ -389,6 +389,26 @@ function spentMicrousd(begun: Begun): { cost: number; recorded: boolean } {
   return { cost: reservedCostMicrousd(effective.model, estimateTokens(text), cap) ?? 0, recorded: false };
 }
 
+/** Records a settled ordinary call that cost more than its caller's per-call bound (budget.ts callOverBound). */
+async function recordOverBound(
+  store: Store,
+  call: { app: string; cost: number; started: number; month: string },
+): Promise<void> {
+  try {
+    const bound = callOverBound(await store.budget(), call.app, call.cost, call.started);
+    if (bound !== null)
+      await store.recordPremiseBreach({
+        month: call.month,
+        app: call.app,
+        kind: 'call',
+        costMicrousd: call.cost,
+        boundMicrousd: bound,
+      });
+  } catch {
+    // Evidence only: an unreadable budget or a failed write never changes the call's answer.
+  }
+}
+
 /** Records the ended request and its cost, and answers the caller. */
 export async function completeGeneration(begun: Begun, store: Store, spendHooks: SpendHooks): Promise<Generation> {
   const { value, trace, app, limited, spendMonthSuffix } = begun;
@@ -407,13 +427,10 @@ export async function completeGeneration(begun: Begun, store: Store, spendHooks:
   if (limited && spendMonthSuffix !== null) {
     const { cost, recorded } = spentMicrousd(begun);
     if (cost > 0) await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1 && recorded);
-    // contracts/model-budget-v1's per-call premise (budget.ts callOverBound), on a known estimate only (a reserved amount
+    // contracts/model-budget-v1's per-call premise, on a known estimate only (a reserved amount
     // is a most, not a cost): a breach is evidence, never the call's fault.
-    const bound = recorded && cost > 0 ? callOverBound(app, cost, begun.started) : null;
-    if (bound !== null)
-      await store
-        .recordPremiseBreach({ month: spendMonthSuffix, app, kind: 'call', costMicrousd: cost, boundMicrousd: bound })
-        .catch(() => undefined);
+    if (recorded && cost > 0)
+      await recordOverBound(store, { app, cost, started: begun.started, month: spendMonthSuffix });
   }
   return value;
 }

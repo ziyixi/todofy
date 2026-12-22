@@ -206,6 +206,13 @@ js_library(
 )
 
 js_library(
+    name = "today",
+    srcs = [":today.ts"],
+    types = [":today.ts"],
+    deps = [":model"],
+)
+
+js_library(
     name = "review-lanes",
     srcs = [":review-lanes.ts"],
     types = [":review-lanes.ts"],
@@ -458,6 +465,20 @@ js_library(
 )
 
 js_library(
+    name = "FocusDue",
+    srcs = [":FocusDue.tsx"],
+    types = [":FocusDue.tsx"],
+    deps = [
+        ":domain",
+        ":i18n",
+        ":model",
+        ":today",
+        "//packages/planning-ui:node_modules/lucide-react",
+        "//packages/planning-ui:node_modules/react",
+    ],
+)
+
+js_library(
     name = "FocusHero",
     srcs = [":FocusHero.tsx"],
     types = [":FocusHero.tsx"],
@@ -481,6 +502,7 @@ js_library(
     deps = [
         ":FocusBlock",
         ":FocusEntries",
+        ":FocusDue",
         ":FocusHero",
         ":PlanningCalendar",
         ":StatusMarks",
@@ -713,6 +735,7 @@ copied_source_files(
         "CompleteTaskButton.tsx",
         "FocusBlock.tsx",
         "FocusEntries.tsx",
+        "FocusDue.tsx",
         "FocusHero.tsx",
         "FocusView.tsx",
         "FullTitle.tsx",
@@ -748,6 +771,7 @@ copied_source_files(
         "planning-outcomes.ts",
         "review-lanes.ts",
         "row-drag.ts",
+        "today.ts",
         "useIdlePause.ts",
         "weekly-review.ts",
     ],

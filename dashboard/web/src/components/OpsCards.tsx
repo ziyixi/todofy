@@ -48,7 +48,7 @@ export function toneOf(severity: string): CardTone | undefined {
   return severity === 'critical' || severity === 'warning' || severity === 'info' ? severity : undefined;
 }
 
-/** The code of an owner's question relayed by Dot (worker/src/guardrails/rules.ts OWNER_QUESTION). */
+/** The code of an owner's question relayed by the assistant (worker/src/guardrails/rules.ts OWNER_QUESTION). */
 const OWNER_QUESTION = 'owner_question';
 
 /**
@@ -93,13 +93,16 @@ export function timelineAt(iso: string, now: Date): string {
   return today ? formatClock(iso) : formatDayTime(iso, now);
 }
 
-/** The agent's health in one line: Dot's last read, the last round, the agent mode; the policy when it is not active. */
+/**
+ * The agent's health in one line: the assistant's last read, the last round, the agent mode; the policy when it is not
+ * active.
+ */
 export function OpsStatusLine({ inbox, now }: { inbox: OpsInbox; now: Date }) {
   const { health } = inbox;
   const agent = inbox.switches.find((entry) => entry.name === 'opsSwitches/agent_mode');
   return (
     <div className="cluster small muted" aria-label="运维状态">
-      <span>Dot 上次读取：{health.brief_read_at === null ? '还没有' : formatRelative(health.brief_read_at, now)}</span>
+      <span>助理上次读取：{health.brief_read_at === null ? '还没有' : formatRelative(health.brief_read_at, now)}</span>
       <span>
         上一轮运维：
         {health.round_running
@@ -121,10 +124,10 @@ export function OpsStatusLine({ inbox, now }: { inbox: OpsInbox; now: Date }) {
 
 /**
  * 「生效中的改动」 (DESIGN 4.10's 「agent 当前生效的改动」): one slim line, only while there are any, each with its end or
- * 「直到你恢复」, and an undo when Home can, with a passkey (an undo ends a shed early). A switch lowered by Duet or by
- * Home's own triggers is one too, held until the owner raises it in 开关 (with a passkey): Duet's brief lists it the same
- * way (guardrails/gate.ts briefFacts). A window of expected usage has no undo here: it ends on 用量 (EndUsageWindow),
- * which the line links to.
+ * 「直到你恢复」, and an undo when Home can, with a passkey (an undo ends a shed early). A switch lowered by the assistant
+ * or by Home's own triggers is one too, held until the owner raises it in 开关 (with a passkey): the assistant's brief
+ * lists it the same way (guardrails/gate.ts briefFacts). A window of expected usage has no undo here: it ends on 用量
+ * (EndUsageWindow), which the line links to.
  */
 export function ChangesLine({
   reg,
@@ -206,7 +209,8 @@ export function passkeyActivityText(entry: PasskeyActivity): string {
 /**
  * 「通行密钥」: one slim line, only while there is any, of what the owner's passkeys did lately (worker/src/ops-home.ts
  * passkeyActivity): the registrations and removals of the last 7 days and the proofs of the last 24 hours, newest first,
- * each with what it was for, and a link to the passkeys on 应用 › Home. Duet's brief lists the same rows as activity.
+ * each with what it was for, and a link to the passkeys on 应用 › Home. The assistant's brief lists the same rows as
+ * activity.
  */
 export function PasskeyActivityLine({
   reg,
@@ -335,7 +339,7 @@ export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSumm
       ) : null}
       {item.security ? (
         <p className="small text-warn">
-          <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，Dot 也能看到全部详情。
+          <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，助理也能看到全部详情。
         </p>
       ) : null}
       {/* Recovered while Home has no policy it can use (awaitsClose): nothing closes it until one is back. */}

@@ -58,6 +58,9 @@ spec:
               value: ziyixi/todofy
             - name: NEWSLETTER_CONTENT_CONFIG_DIR
               value: /var/lib/newsletter-config
+            # A quiet poll is one small request, so this stays at half of GitHub's 60 anonymous requests an hour.
+            - name: NEWSLETTER_CONFIG_POLL_SECONDS
+              value: '120'
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

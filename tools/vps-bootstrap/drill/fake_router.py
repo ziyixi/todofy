@@ -1,9 +1,9 @@
 """Model Router's catalog route for the clean-host drill: the one call Newsletter makes before it starts.
 
 Newsletter's startup preflight (newsletter/src/newsletter/preflight.py) lists the Router's models and refuses to start
-unless both of its models are configured text models; nothing bypasses it. The drill answers that one route,
-GET /api/model/v1/models (modelrouter.inference.v1.ModelService.ListModels), with the bearer token of the synthetic
-settings, over HTTPS (the settings accept only an https:// Router), and nothing else: no inference.
+unless the models its content configuration names are configured text models; nothing bypasses it. The drill answers
+that one route, GET /api/model/v1/models (modelrouter.inference.v1.ModelService.ListModels), with the bearer token of
+the synthetic settings, over HTTPS (the settings accept only an https:// Router), and nothing else: no inference.
 
 Its certificate comes from a CA made for the run (`certificates`, the host's openssl); Newsletter's pod trusts only
 that CA's file through SSL_CERT_FILE (clean_host.py patches it in). Standard library only, as fake_storage.py. It

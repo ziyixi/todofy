@@ -77,6 +77,7 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   actions_infra_auto_apply_failed: ACTIONS_RUN_FAILED,
   actions_deploy_state_failed: ACTIONS_RUN_FAILED,
   actions_secrets_sync_failed: ACTIONS_RUN_FAILED,
+  actions_settings_failed: ACTIONS_RUN_FAILED,
   actions_deploy_failed: ACTIONS_RUN_FAILED,
   actions_private_ops_failed: ACTIONS_RUN_FAILED,
   actions_dependency_audit_failed: ACTIONS_RUN_FAILED,
@@ -286,7 +287,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     if (code === 'delivery_failed')
       return guide('个人 MCP 有事件回调未被 ChatGPT 接管。', '在 ChatGPT 中检查订阅，核对连接状态后重新订阅。');
     if (code === 'subscription_rejected')
-      return guide('最近一次订阅请求被拒绝。', '先解决回调配置或连接错误，再在 Dots 中重新订阅。');
+      return guide('最近一次订阅请求被拒绝。', '先解决回调配置或连接错误，再在助理中重新订阅。');
     if (code === 'source_unavailable')
       return guide('个人 MCP 无法读取来源服务的当前状态。', '查看来源服务的检查状态，恢复后会继续检查。');
   }

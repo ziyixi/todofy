@@ -281,6 +281,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   actions_infra_auto_apply_failed: 'main 上的基础设施自动应用失败',
   actions_deploy_state_failed: 'main 上的线上状态记账失败',
   actions_secrets_sync_failed: 'main 上的密钥同步失败',
+  actions_settings_failed: 'main 上的设置发布失败',
   actions_deploy_failed: 'main 上的发布控制器失败',
   actions_private_ops_failed: 'main 上的私有应用定时运维失败',
   actions_dependency_audit_failed: 'main 上的依赖漏洞审计失败',
@@ -374,7 +375,7 @@ export const QUOTA_UNIT: Readonly<Record<QuotaResource, QuotaUnit>> = {
 export const WINDOW_VIA: Readonly<Record<'owner_home' | 'agent' | 'owner_mcp', string>> = {
   owner_home: '你在 Home 上登记',
   agent: '运维 agent 登记',
-  owner_mcp: '经 Dot 登记',
+  owner_mcp: '经助理登记',
 };
 
 export function isQuotaId(value: string): value is QuotaResource {
@@ -718,6 +719,7 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   reconcile_hours: counter('每日核对距上次运行（小时）'),
   private_ops_hours: counter('私有应用定时运维距上次运行（小时）'),
   secrets_sync_hours: counter('密钥同步距上次运行（小时）'),
+  settings_hours: counter('设置发布距上次运行（小时）'),
   code_backup_hours: counter('代码备份距上次运行（小时）'),
   dependency_audit_hours: counter('依赖审计距上次运行（小时）'),
   vps_drill_hours: counter('干净 VPS 演练距上次运行（小时）'),

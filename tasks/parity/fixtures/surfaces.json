@@ -95,7 +95,7 @@
         "width": 296,
         "height": 637,
         "fields": [
-          ["text", "YYYY-MM-DD or tomorrow"],
+          ["text", "tomorrow, fri, jan 5"],
           ["item", "Today"],
           ["item", "Tomorrow"],
           ["item", "This weekend"],
@@ -115,7 +115,7 @@
       "scene": {
         "about": "The menu of that task.",
         "width": 256,
-        "height": 474,
+        "height": 504,
         "fields": [
           ["item", "Today"],
           ["item", "Tomorrow"],
@@ -130,6 +130,7 @@
           ["item", "Edit"],
           ["item", "Open details"],
           ["item", "Add deadline…"],
+          ["item", "Do today in Focus"],
           ["item", "Complete"],
           ["item", "Move to"],
           ["item", "Duplicate"],

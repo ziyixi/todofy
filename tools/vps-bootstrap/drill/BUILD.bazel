@@ -18,6 +18,7 @@ py_library(
         "registry.py",
         "rows.py",
     ],
+    data = ["//packages/model-router-client/src:caller-models.json"],
     imports = ["."],
     deps = [
         "//platform/checks:admission",

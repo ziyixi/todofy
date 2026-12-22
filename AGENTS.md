@@ -63,13 +63,15 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   可恢复的已授权工作自主完成，不重复索取已有授权。
 - 范围只限制改什么，不限制说什么。看到值得改、但本次任务、授权或 runbook 不许你改的地方（代码、规则、检查、提示词、
   预算、流程或别的应用），既不静默也不顺手改：最终汇报末尾写「超出范围的建议」一节，每条一句建议，附依据和本次没做的原因，
-  没有就写「无」。无人值守的 Codex 定时运行把不是「无」的条目经 Personal MCP `inbox_add`（`kind: "suggestion"`）记入
-  `agent_inbox`（公开处与 MCP 均只用泛称），由 Dot 晨报转告或后续线程跟进（若在 Claude 项目里运行也可用
-  `message_coordinator`）；这不算问 owner，也不放宽任何写入范围。建议落进公开仓库或日志时同样只用泛称。
+  没有就写「无」。无人值守的定时运行（默认是 Claude 项目的定时任务，Codex 按需或定时运行时同样）把不是「无」的条目经
+  Personal MCP `inbox_add`（`kind: "suggestion"`）记入 `agent_inbox`（公开处与 MCP 均只用泛称），由助理晨报转告或后续线程
+  跟进（在 Claude 项目里运行时也可用 `message_coordinator`）；这不算问 owner，也不放宽任何写入范围。建议落进公开仓库或
+  日志时同样只用泛称。
 - 这一节之后另写一行「规则候选：…」，多数时候是「无」：本次踩到或看到、一个检查本可拦下的坑，写一句规则、依据（哪个 PR、
   哪次 CI 失败或事故）和机器怎么判断。不是「无」时写进 PR 说明末尾（公开仓库只用泛称）；无人值守的定时运行同时经
   `inbox_add`（`kind: "rule_candidate"`）记入 `agent_inbox`。候选只由每周[规则巡检](docs/rules-audit.md)按门槛筛选后
-  经 `inbox_add`（`kind: "rule_proposal"`）交 owner 在 Dot 挑，不直接写进规则登记。
+  交 owner 挑，不直接写进规则登记：Claude 项目的运行交给项目协调者，Codex 的运行经 `inbox_add`
+  （`kind: "rule_proposal"`）由助理转告。
 - 确认需要用户登录或人工处理后，立即说明卡点、最小步骤和继续方式；不要换渠道绕过。
   普通代码问题自行处理，区分已完成与受阻工作；不要要求把 token 或密码发到聊天。
 - 不覆盖其他 agent 或用户的变更；共享文件按内容合并，避免超长段落的 union merge 重复规则。
@@ -183,7 +185,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   不生成代码；实现手写，各自的测试读导出的用例；改规则开新版本 [规则 LEAN-CONTRACT]。删旧备份的代码都登记在
   [backup-retention-v1](contracts/backup-retention-v1/README.md) 的 `implementations.json`，其 `gate_test` 每次由各 app.toml
   生成事实证明前提成立；`exceptions.toml` 只减不增，修好缺口同提交删掉例外，不靠加例外放过新缺口。
-  模型预算只在 Model Router 的 `worker/src/budget.json`，[model-budget-v1](contracts/model-budget-v1/README.md) 的 gate
+  模型预算只在 Model Router 的 `settings/budget.json`，[model-budget-v1](contracts/model-budget-v1/README.md) 的 gate
   证明各调用方的上界之和不超过总额。
 - Mail Hero 拥有 `mail.received.v1`。改 IDL 后运行 `proto` 的 `npm run schema`；改 payload 构建器后运行
   `mail-hero/cloudflare` 的 `npm run contract:update`，同提交更新合同并让消费者检查通过。
