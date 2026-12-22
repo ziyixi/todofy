@@ -28,6 +28,11 @@ SERVICES = ["//%s/faults:service" % app for app in [
     "website-relay",
 ]]
 
+# The programs on the VPS that have data, as their fault tests start them.
+PROGRAMS = ["//%s/faults:service" % app for app in [
+    "kv-store",
+]]
+
 SOURCES = glob([
     "apps/*.ts",
     "src/*.ts",
@@ -39,6 +44,7 @@ ts_source_library(
     srcs = SOURCES,
     deps = [
         "//proto/common/backup/v1:ts",
+        "//proto/kvstore/v1:ts",
         "//proto/money/feed/v1:ts",
         "//proto/money/ui/v1:ts",
         "//proto/storage/ui/v1:ts",
@@ -61,8 +67,11 @@ vitest.vitest_test(
         "//tools/bazel/js-deps:node_modules/miniflare",
         "//tools/bazel/js-deps:node_modules/vitest",
         "//tools/service-kit/testing:vitest_config",
-    ] + SERVICES,
-    env = {"REBUILD_LAUNCHES": " ".join(["$(rootpath %s)" % service for service in SERVICES])},
+    ] + SERVICES + PROGRAMS,
+    env = {
+        "REBUILD_LAUNCHES": " ".join(["$(rootpath %s)" % service for service in SERVICES]),
+        "REBUILD_PROGRAMS": " ".join(["$(rootpath %s)" % program for program in PROGRAMS]),
+    },
     size = "large",
     tags = ["workerd"],
 )

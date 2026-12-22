@@ -275,7 +275,23 @@ func applyOneDeltaOpTx(tx *sql.Tx, item DeltaOp) error {
 	return nil
 }
 
-// RebuildAfterRestore clears stale local blob paths, verifies SQLite integrity, and rebuilds FTS5 from kv_entries.
+// forgetUnbackedBlobsTx drops what a restored store cannot give back: Storage has the bytes of the values the entries
+// name, and not those of an upload no entry named yet. Its caller is told they are unknown and uploads them again.
+func forgetUnbackedBlobsTx(tx *sql.Tx) error {
+	for _, statement := range []string{
+		"DELETE FROM kv_namespace_blobs WHERE NOT EXISTS (SELECT 1 FROM kv_entries e " +
+			"WHERE e.namespace = kv_namespace_blobs.namespace AND e.blob_sha256 = kv_namespace_blobs.sha256)",
+		"DELETE FROM kv_blobs WHERE NOT EXISTS (SELECT 1 FROM kv_entries e WHERE e.blob_sha256 = kv_blobs.sha256)",
+		"UPDATE kv_blobs SET local_path = NULL, uploaded = 1",
+	} {
+		if _, err := tx.Exec(statement); err != nil {
+			return err
+		}
+	}
+	return backfillNamespaceBlobsTx(tx)
+}
+
+// RebuildAfterRestore keeps the blobs Storage has, verifies SQLite integrity, and rebuilds FTS5 from kv_entries.
 func (e *Engine) RebuildAfterRestore() (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -284,10 +300,7 @@ func (e *Engine) RebuildAfterRestore() (string, error) {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec("UPDATE kv_blobs SET local_path = NULL, uploaded = 1"); err != nil {
-		return "", err
-	}
-	if err := backfillNamespaceBlobsTx(tx); err != nil {
+	if err := forgetUnbackedBlobsTx(tx); err != nil {
 		return "", err
 	}
 	var integrity string

@@ -49,6 +49,11 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     and rebuilds `kv_fts` in `<data-dir>/.tmp-restore`; the finished file becomes `kv.db` as the last step, so an
     interrupted restore starts over instead of being served without its deltas. The changelog numbers new writes after
     the restored ones. Until `kv.db` exists `job` fails instead of creating an empty one.
+  - Nobody starts a restore: it is the pod's init container. While Storage has no connection to Dropbox it fails and
+    Kubernetes runs it again, so the store never starts empty for that reason. Large values stay in `Storage` until they
+    are read. An upload that no entry named yet is not in the copy: the restored store does not know it, and its caller
+    uploads it again. The [rebuild drill](../tools/rebuild-drill/README.md) loses the machine and the account and proves
+    all of this (`tools/rebuild-drill/apps/kv-store.ts`).
 
 - **Request tracing ([go-tracing](../packages/go-tracing/README.md))**: requests, calls to `Storage` and backup runs are
   sent to `TRACES_ORIGIN` as names, times and statuses, never a key or a namespace; the trace store being away changes

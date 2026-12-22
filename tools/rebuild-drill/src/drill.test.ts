@@ -1,6 +1,7 @@
 /**
  * The whole rebuild: an account with every app, a day of its life, its end, and a new account that has only the code and
- * what is in Dropbox. docs/rebuild.md is the same order for a person. REBUILD_ONLY=money,links looks at these apps only.
+ * what is in Dropbox. docs/rebuild.md is the same order for a person. REBUILD_ONLY=money,links looks at these apps only;
+ * REBUILD_WORKERS=storage,money also leaves every other Worker out of the account, for a quick look on a small machine.
  */
 import { readFileSync } from 'node:fs';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +14,7 @@ import { newestBackup, type AppRebuild } from './account.ts';
 import { Cloud } from './cloud.ts';
 import { Dropbox } from './dropbox.ts';
 import { missing, objectTables, type Lost, type Tables } from './state.ts';
+import { REPORT_KEYS, storageKeys } from './vps.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -24,16 +26,22 @@ const OWNER_NEEDS = 3 * HOUR;
 /** Once Dropbox is connected everything is back within this much of the account's time. */
 const PATIENCE = 6 * HOUR;
 
-const only = (process.env['REBUILD_ONLY'] ?? '').split(',').filter((name) => name !== '');
+const chosen = (variable: string): ((name: string) => boolean) => {
+  const names = (process.env[variable] ?? '').split(',').filter((name) => name !== '');
+  return (name) => names.length === 0 || names.includes(name);
+};
+const only = chosen('REBUILD_ONLY');
+const workers = chosen('REBUILD_WORKERS');
 const launches = (process.env['REBUILD_LAUNCHES'] ?? '')
   .split(' ')
-  .map((path) => (JSON.parse(readFileSync(path, 'utf8')) as { worker: WorkerLaunch }).worker);
+  .map((path) => (JSON.parse(readFileSync(path, 'utf8')) as { worker: WorkerLaunch }).worker)
+  .filter(({ name }) => workers(name));
 const FOLDER = resolve('tools/rebuild-drill/apps');
 const files = (await readdir(FOLDER)).filter((name) => name.endsWith('.ts')).sort();
 const modules = await Promise.all(
   files.map(async (name) => Object.values((await import(join(FOLDER, name))) as Record<string, AppRebuild>)),
 );
-const apps = modules.flat().filter(({ name }) => only.length === 0 || only.includes(name));
+const apps = modules.flat().filter(({ name }) => only(name));
 
 /** What the report says of one app. Times are the account's. */
 interface Note {
@@ -84,7 +92,8 @@ const copyOf = ({ namespace, newest = newestBackup }: AppRebuild) => newest([...
 
 /** A day of the old account, then its end: only Dropbox is left. */
 async function oldAccount(): Promise<number> {
-  const account = new Cloud({ folder: join(root, 'old'), launches, hosts: dropbox.hosts });
+  const vars = { storage: storageKeys(REPORT_KEYS.old) };
+  const account = new Cloud({ folder: join(root, 'old'), launches, hosts: dropbox.hosts, vars });
   old = account;
   await account.start();
   await connectDropbox(account);
@@ -112,14 +121,16 @@ async function oldAccount(): Promise<number> {
 /** One look at an app that is not back yet: its copy, the owner's step, whether it serves. */
 async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
   const note = noteOf(app);
-  const { name, bucket = 'BACKUPS', restore } = app;
+  const { name, bucket = 'BACKUPS', restore, tables } = app;
   try {
     if (restore !== undefined && note.askedMinutes === undefined && note.copy !== undefined) {
-      const there = await fresh.files(name, bucket);
-      if (!there.some(({ key }) => key === `${note.copy ?? ''}manifest.json`)) return false;
-      note.pulledMinutes = minutes;
+      if (tables === undefined) {
+        const there = await fresh.files(name, bucket);
+        if (!there.some(({ key }) => key === `${note.copy ?? ''}manifest.json`)) return false;
+        note.pulledMinutes = minutes;
+      }
       note.askedMinutes = minutes;
-      await restore(fresh, note.copy);
+      await restore(fresh, note.copy, dropbox.files(app.namespace));
     }
     if (!(await app.restored(fresh))) return false;
     note.backMinutes = minutes;
@@ -132,9 +143,11 @@ async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
 }
 
 async function newAccount(startsAt: number): Promise<void> {
-  fresh = new Cloud({ folder: join(root, 'new'), launches, hosts: dropbox.hosts, startsAt });
+  const vars = { storage: storageKeys(REPORT_KEYS.fresh) };
+  fresh = new Cloud({ folder: join(root, 'new'), launches, hosts: dropbox.hosts, startsAt, vars });
   await fresh.start();
   await fresh.pass(OWNER_NEEDS);
+  for (const { arrive } of apps) await arrive?.(fresh);
   await connectDropbox(fresh);
   const connected = fresh.now;
   say('the new account runs, with Dropbox');
