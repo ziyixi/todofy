@@ -1,6 +1,6 @@
 // Todofy's owner API: the HTTP/JSON interface between Todofy's UI (todofy/web) and its Workers.
 //
-// Callers. Only Todofy's own UI calls it (same origin, the owner host TODOFY_PUBLIC_HOST). The dashboard links to
+// Callers. Only Todofy's own UI calls it (same origin, the owner host PUBLIC_HOST). The dashboard links to
 // Todofy's pages and reads Todofy only through the ops-v1 service binding; no other app calls these routes.
 //
 // Transport. google.api.http bindings under the prefix /api/v1, served by the shared transcoder

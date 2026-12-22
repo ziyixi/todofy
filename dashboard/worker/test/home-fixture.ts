@@ -31,7 +31,7 @@ export function home(
     CANARY_ENABLED: 'false',
     HOME: { idFromName: () => ({}) },
     MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
-    ...(bucket === undefined ? {} : { HOME_BACKUPS: bucket.bucket }),
+    ...(bucket === undefined ? {} : { BACKUPS: bucket.bucket }),
     ...(policy === undefined ? {} : splitOpsPolicy(policy)),
     ...bindings,
   } as unknown as Env;

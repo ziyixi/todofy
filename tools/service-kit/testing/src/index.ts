@@ -27,6 +27,7 @@ import { ProcessService, type Finished, type ProcessLaunch, type StartOptions } 
 import { SelfHostedWorker } from './self-hosted.ts';
 import {
   bindingKinds,
+  launchesOf,
   readWranglerOptions,
   WorkerService,
   type ServiceBinding,
@@ -46,7 +47,8 @@ export { expect } from 'vitest';
 /** Repeats an assertion until it holds. `expect.poll` fails here: the tests of a file run side by side. */
 export const { waitFor } = vi;
 
-interface Dependency {
+/** A `[[dependencies]]` entry of app.toml. */
+export interface Dependency {
   readonly id: string;
   readonly service: string | null;
   readonly via: 'http' | 'binding';
@@ -125,6 +127,8 @@ export interface ClientOptions extends Way {
 
 /** What a test body gets. */
 export interface ServiceTestContext {
+  /** Everything app.toml declares, for a test that holds for each of them. */
+  readonly dependencies: readonly Dependency[];
   /** The declared dependency `id` as this proto service, every rpc mocked. */
   mock<D extends DescService>(id: string, service: D): MockService<D>;
   /** A route of the declared dependency `id` that no proto describes (binary bodies, third parties). */
@@ -271,7 +275,10 @@ class Bench {
       const byBinding = launch.dependencies.flatMap(({ id, via, name }) =>
         via === 'binding' ? [[name, this.#fake(id)] as const] : [],
       );
-      this.#bindings = new BindingMocks(bindingKinds(readWranglerOptions(launch.worker)), new Map(byBinding), host);
+      const kinds = launchesOf(launch.worker).flatMap((worker) =>
+        Object.entries(bindingKinds(readWranglerOptions(worker))),
+      );
+      this.#bindings = new BindingMocks(Object.fromEntries(kinds), new Map(byBinding), host);
     }
   }
 
@@ -281,6 +288,7 @@ class Bench {
 
   context(): ServiceTestContext {
     return {
+      dependencies: this.#launch.dependencies,
       mock: (id, service) => {
         const declared = this.#dependency(id).service;
         if (declared !== service.typeName)

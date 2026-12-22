@@ -63,7 +63,7 @@ async function start(copies = true): Promise<{ flows: FlowHarness; home: QueuePr
   h = flows;
   answerProbes(flows);
   await flows.tick(T);
-  return { flows, home: await flows.queue(), bucket: await flows.mf.getR2Bucket('HOME_BACKUPS', 'home') };
+  return { flows, home: await flows.queue(), bucket: await flows.mf.getR2Bucket('BACKUPS', 'home') };
 }
 
 async function fake(flows: FlowHarness): Promise<FakeState> {

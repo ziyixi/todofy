@@ -780,8 +780,9 @@ describe('DashboardUiService', () => {
     await expect(
       handlers.requestWebsiteSync({ name: 'other', requestId: REQUEST_ID } as never, {
         request: incoming(`https://${HOST}${PATHS.websiteSync}`),
+        requestId: '0123456789abcdef',
         env,
-        at: null,
+        now: 0,
       }),
     ).rejects.toMatchObject({ reason: 'NOT_FOUND' });
 

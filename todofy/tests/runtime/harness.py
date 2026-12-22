@@ -45,7 +45,6 @@ PROTO_ENSURE = ROOT.parent / "proto" / "tools" / "ensure.mjs"
 STARTUP_TIMEOUT_S = 120
 GATEWAY_CONFIG = "gateway/wrangler.test.toml"
 GATEWAY_NAME = "todofy-test"  # the name in GATEWAY_CONFIG
-GATEWAY_AUTH_CONFIG = "gateway/wrangler.test-auth.toml"
 CORE_CONFIG = ROOT / "wrangler.test.toml"
 TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_*' AND name NOT GLOB 'sqlite_*'"
 # Vars only the gateway reads; SHARED_VARS go to both Workers, everything else to the core.
@@ -53,8 +52,8 @@ GATEWAY_VARS = re.compile(
     r"TODOFY_HOOKS_HOSTS|ACCESS_\w+|MAIL_WEBHOOK_TOKEN_SHA256\w*|REPORT_BASIC_AUTH_SHA256"
     r"|DEV_\w+|JWKS_REFRESH_COOLDOWN_MS"
 )
-SHARED_VARS = {"MAINTENANCE_MODE", "BUILD_SHA", "TODOFY_PUBLIC_HOST"}
-PUBLIC_HOST = "todofy.localhost"
+SHARED_VARS = {"MAINTENANCE_MODE", "BUILD_SHA"}
+PUBLIC_HOST = "localhost"
 HOOKS_HOST = "todofy-hooks.localhost"
 ORIGIN = f"http://{PUBLIC_HOST}"
 OWNER = "owner@example.com"
@@ -125,7 +124,7 @@ def _b64url(data: bytes) -> str:
 def _ensure_assets() -> None:
     """wrangler needs the assets directory: a placeholder with one hashed-style asset (the cache-header cases need a
     file under /assets/), so that a change of web/ runs none of these tests (its bundle has its own ui_check)."""
-    dist = ROOT / "uiassets" / "dist"
+    dist = ROOT / "web" / "dist"
     if not (dist / "index.html").exists():
         (dist / "assets").mkdir(parents=True, exist_ok=True)
         (dist / "assets" / "placeholder-0000test.js").write_text("export {};\n")

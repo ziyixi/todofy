@@ -14,7 +14,7 @@ Worker hosts `TodofyCore`, the single D1 writer and scheduler. Daily backups go 
 
 ## Use
 
-- Owner UI: the configured `TODOFY_PUBLIC_HOST`, protected by Access. It is the 日报 tab of the 邮件 suite: `/digest` is one
+- Owner UI: the configured `PUBLIC_HOST`, protected by Access. It is the 日报 tab of the 邮件 suite: `/digest` is one
   board of 30 days' summaries, their delay and tokens beside today's report; a click on a day opens that day's own
   charts and report.
 - Mail Hero: `POST /hooks/mail` on a configured hooks host, with its existing Bearer credential.

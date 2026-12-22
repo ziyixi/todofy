@@ -234,7 +234,7 @@ message Integration {
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
   // The deployed commit of the gateway.
   string build = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // TODOFY_PUBLIC_HOST, lower case: the owner UI's host.
+  // PUBLIC_HOST, lower case: the owner UI's host.
   string public_host = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // TODOFY_HOOKS_HOSTS, lower case: the machine hosts (webhook, newsletter, health).
   repeated string hooks_hosts = 4 [(google.api.field_behavior) = OUTPUT_ONLY];

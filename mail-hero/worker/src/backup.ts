@@ -76,7 +76,7 @@ async function handleBackupAPI(request: Request, env: Env): Promise<Response> {
   if (!/^\/(writers|reconcile-writer|native\/run|native\/status)$/.test(action))
     return new Response(null, { status: 404, headers });
   if (!['GET', 'POST'].includes(request.method)) return new Response(null, { status: 405, headers });
-  let body: string | undefined;
+  let body: string | null = null;
   if (request.method === 'POST') {
     const raw = await readCappedMessage(request, 16 * 1024);
     if (raw === null) return new Response(null, { status: 413, headers });
@@ -87,7 +87,7 @@ async function handleBackupAPI(request: Request, env: Env): Promise<Response> {
     {
       method: request.method,
       headers: { 'Content-Type': 'application/json' },
-      body: request.method === 'POST' ? body : null,
+      body,
     },
   );
   const result = new Response(response.body, response);

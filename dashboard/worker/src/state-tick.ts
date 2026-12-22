@@ -164,7 +164,7 @@ export abstract class HomeTick extends HomeOverview {
         // It only records the run; the Alarm's verification steps read the bucket (alarmStep).
         return startBackupVerify(
           this.ctx.storage,
-          this.env.HOME_BACKUPS,
+          this.env.BACKUPS,
           run.run_id,
           now,
           restoreUnfinished(this.ctx.storage),
@@ -729,7 +729,7 @@ export abstract class HomeTick extends HomeOverview {
       const overview = backupOverview(
         this.registry,
         this.statusDocs(),
-        backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, null, now, { restore: false }),
+        backupStatusView(this.ctx.storage, this.env.BACKUPS, null, now, { restore: false }),
       );
       return verifyDueConditions(this.registry, overview, now);
     } catch {

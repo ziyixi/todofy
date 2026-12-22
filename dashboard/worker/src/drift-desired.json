@@ -211,7 +211,7 @@
           "source": "config"
         },
         {
-          "name": "HOME_BACKUPS",
+          "name": "BACKUPS",
           "type": "r2_bucket",
           "source": "config"
         },
@@ -1046,6 +1046,11 @@
       "routes": [],
       "crons": [],
       "bindings": [
+        {
+          "name": "ACCESS_AUDIENCE",
+          "type": "plain_text",
+          "source": "config"
+        },
         {
           "name": "ACCESS_ISSUER",
           "type": "plain_text",

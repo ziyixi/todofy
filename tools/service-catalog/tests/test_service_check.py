@@ -47,18 +47,19 @@ binding = "ROUTER"
 service = "model-router"
 entrypoint = "Models"
 """
+WITH_TASKS = tomllib.loads(CONFIG + '[[services]]\nbinding = "TASKS"\nservice = "tasks"\n')
 BUNDLE = "export {\n  Notes as Ops,\n  handler as default\n};\n"
 AI = {"plugin": "ai", "dependencies": [{"app": "model-router", "attempt_ms": 130000, "attempts": 1}]}
 
 
 def problems(*needs: dict, manifest: str = MANIFEST) -> list[str]:
-    return check(tomllib.loads(manifest), tomllib.loads(CONFIG), BUNDLE, list(needs))
+    return check(tomllib.loads(manifest), [tomllib.loads(CONFIG)], [BUNDLE], list(needs))
 
 
 class Platform(unittest.TestCase):
     def test_a_store_the_worker_binds_is_declared(self):
         config = tomllib.loads(CONFIG + '[[d1_databases]]\nbinding = "DB"\ndatabase_name = "notes"\n')
-        refused = check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])
+        refused = check(tomllib.loads(MANIFEST), [config], [BUNDLE], [AI])
         self.assertEqual(
             [problem.split()[0] for problem in refused], ["PLATFORM_STATE_NOTE_MISSING", "PLATFORM_DATA_MISSING"]
         )
@@ -66,13 +67,23 @@ class Platform(unittest.TestCase):
     def test_a_feature_only_cloudflare_has_is_named_with_what_replaces_it(self):
         config = tomllib.loads(CONFIG + '[browser]\nbinding = "BROWSER"\n')
         named = MANIFEST + '[platform.cloudflare_only]\nbrowser = "VPS 上另跑一个浏览器服务"\n'
-        self.assertIn("browser 只有 Cloudflare 有", check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])[0])
-        self.assertEqual(check(tomllib.loads(named), config, BUNDLE, [AI]), [])
+        self.assertIn("browser 只有 Cloudflare 有", check(tomllib.loads(MANIFEST), [config], [BUNDLE], [AI])[0])
+        self.assertEqual(check(tomllib.loads(named), [config], [BUNDLE], [AI]), [])
         self.assertIn("应用没有用 browser", problems(AI, manifest=named)[0])
 
     def test_a_call_to_another_service_is_a_dependency(self):
-        config = tomllib.loads(CONFIG + '[[services]]\nbinding = "TASKS"\nservice = "tasks"\n')
-        self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])[0])
+        self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), [WITH_TASKS], [BUNDLE], [AI])[0])
+
+    def test_what_one_of_two_workers_has_the_app_has(self):
+        core = tomllib.loads('name = "notes-core"\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "notes"\n')
+        needs = {"plugin": "ai", "exports": ["Ops"], "resources": [{"kind": "database", "name": "DB"}]}
+        found = check(
+            tomllib.loads(MANIFEST), [tomllib.loads(CONFIG), core], [BUNDLE, "export {\n  Core\n};\n"], [needs]
+        )
+        self.assertEqual(
+            {problem.split()[0] for problem in found}, {"PLATFORM_STATE_NOTE_MISSING", "PLATFORM_DATA_MISSING"}
+        )
+        self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), [core, WITH_TASKS], [BUNDLE], [AI])[-1])
 
 
 class Needs(unittest.TestCase):

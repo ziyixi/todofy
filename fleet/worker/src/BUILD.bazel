@@ -19,5 +19,5 @@ worker_sources(
         "//proto/fleet/ui/v1:ts",
         "//proto/platform/runtime/v1:ts",
     ],
-    web_limits = True,
+    web_types = ["limits.ts"],
 )

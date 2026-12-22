@@ -6,7 +6,7 @@
 # on the command line (docs/dev-notes.md §1):
 #   npx --no-install wrangler dev -c gateway/wrangler.toml -c wrangler.toml \
 #     --port 8787 --local-upstream todofy.localhost:8787 \
-#     --var TODOFY_PUBLIC_HOST:todofy.localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
+#     --var PUBLIC_HOST:todofy.localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
 #     --var BUILD_SHA:dev --var MAINTENANCE_MODE:false --var DEV_AUTH_BYPASS:true
 #
 # The runtime tests start their core from todofy/ as well, and this file overrides their core's vars: never
@@ -14,7 +14,7 @@
 # file if a runtime test behaves unexpectedly. Unset, the switches CI adds at deploy read as false.
 #
 # The reminder links to the local owner UI (the same host the tests use).
-TODOFY_PUBLIC_HOST=todofy.localhost
+PUBLIC_HOST=todofy.localhost
 # Model calls use the MODEL_ROUTER service binding from wrangler.toml. The router owns provider
 # credentials and fallback policy; this core has no provider key or HTTP upstream setting.
 # For synthetic inference use the runtime harness's local service-binding fake (tests/runtime).

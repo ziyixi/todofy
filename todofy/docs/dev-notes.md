@@ -33,7 +33,7 @@ For the interactive paired local server, from `todofy/` after raw-source materia
 ```sh
 pnpm exec wrangler dev -c gateway/wrangler.toml -c wrangler.toml \
   --port 8787 --local-upstream todofy.localhost:8787 \
-  --var TODOFY_PUBLIC_HOST:todofy.localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
+  --var PUBLIC_HOST:todofy.localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
   --var BUILD_SHA:dev
 ```
 

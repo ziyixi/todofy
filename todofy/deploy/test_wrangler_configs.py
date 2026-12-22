@@ -27,7 +27,7 @@ DOMAIN = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 # The vars each Worker has in production: committed ones plus the deploy's --var.
 CORE_VARS = {
-    "TODOFY_PUBLIC_HOST",
+    "PUBLIC_HOST",
     "MAIL_SOURCE_ID",
     "GEMINI_DAILY_TOKEN_BUDGET",
     "REPORT_DEFAULT_TOP",
@@ -36,7 +36,7 @@ CORE_VARS = {
     "REPORT_CARRYOVER_DAYS",
 }
 GATEWAY_VARS = {
-    "TODOFY_PUBLIC_HOST",
+    "PUBLIC_HOST",
     "TODOFY_HOOKS_HOSTS",
     "ACCESS_ISSUER",
     "ACCESS_AUDIENCE",
@@ -76,7 +76,7 @@ def test_the_committed_vars_are_exactly_the_static_ones() -> None:
 def test_both_workers_share_account_date_and_public_host() -> None:
     assert CORE["account_id"] == GATEWAY["account_id"]
     assert CORE["compatibility_date"] == GATEWAY["compatibility_date"]
-    assert CORE["vars"]["TODOFY_PUBLIC_HOST"] == GATEWAY["vars"]["TODOFY_PUBLIC_HOST"]
+    assert CORE["vars"]["PUBLIC_HOST"] == GATEWAY["vars"]["PUBLIC_HOST"]
 
 
 def test_core_shape() -> None:
@@ -93,7 +93,7 @@ def test_core_shape() -> None:
 
 def test_core_vars() -> None:
     variables = CORE["vars"]
-    assert DOMAIN.fullmatch(variables["TODOFY_PUBLIC_HOST"])
+    assert DOMAIN.fullmatch(variables["PUBLIC_HOST"])
     assert re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", variables["MAIL_SOURCE_ID"])
     assert _integer(variables["GEMINI_DAILY_TOKEN_BUDGET"], 1, 1_000_000_000)
     assert _integer(variables["REPORT_DEFAULT_TOP"], 1, MAX_TOP_N)
@@ -118,7 +118,7 @@ def test_gateway_has_no_store_of_its_own() -> None:
 
 def test_gateway_routes_are_the_public_host_then_every_hooks_host() -> None:
     variables = GATEWAY["vars"]
-    public_host = variables["TODOFY_PUBLIC_HOST"]
+    public_host = variables["PUBLIC_HOST"]
     hooks_hosts = variables["TODOFY_HOOKS_HOSTS"].split(",")
     assert DOMAIN.fullmatch(public_host)
     assert 1 <= len(hooks_hosts) <= 4 and len(set(hooks_hosts)) == len(hooks_hosts)
@@ -163,7 +163,7 @@ def test_core_test_config_matches_the_shipped_core() -> None:
     [shipped] = CORE["d1_databases"]
     for key in ("binding", "migrations_dir"):
         assert database[key] == shipped[key], key
-    assert config["vars"]["TODOFY_PUBLIC_HOST"].endswith(".localhost")
+    assert config["vars"]["PUBLIC_HOST"].endswith(".localhost")
 
 
 @pytest.mark.parametrize("name", GATEWAY_TEST_CONFIGS)
@@ -171,4 +171,4 @@ def test_gateway_test_configs_match_the_shipped_gateway(name: str) -> None:
     config = tomllib.loads((ROOT / name).read_text())
     for key in GATEWAY_SHAPE:
         assert config[key] == GATEWAY[key], key
-    assert config["vars"]["TODOFY_PUBLIC_HOST"].endswith(".localhost")
+    assert config["vars"]["PUBLIC_HOST"].endswith(".localhost")

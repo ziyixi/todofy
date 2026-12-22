@@ -813,7 +813,7 @@ describe("Home's own operations", () => {
 
   it("backup_verify: the queue's start only records it, the Alarm checks the backup in its own steps, a later read ends it", async () => {
     const { h: flows, home } = await start({ backups: true });
-    const bucket = await flows.mf.getR2Bucket('HOME_BACKUPS', 'home');
+    const bucket = await flows.mf.getR2Bucket('BACKUPS', 'home');
     // This month's restore drill passed (src/restore.ts): its call to the scratch is not due here.
     await home.probeKv('own_restore_drill', {
       since: T,
@@ -866,7 +866,7 @@ describe("the Alarm's share", () => {
     }
     const sent = await runs(home);
     expect(sent[0]?.state).not.toBe('queued');
-    const backup = await flows.mf.getR2Bucket('HOME_BACKUPS', 'home');
+    const backup = await flows.mf.getR2Bucket('BACKUPS', 'home');
     expect((await backup.list()).objects.length).toBeGreaterThan(0);
     // The queue's next read comes before the next day's backup.
     expect(await home.probeArmed()).toBe(sent[0]?.next_at);

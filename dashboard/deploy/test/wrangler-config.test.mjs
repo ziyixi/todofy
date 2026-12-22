@@ -52,7 +52,7 @@ test('the Durable Object, its settings database, its backup bucket, the Ops serv
   assert.match(database_id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
   assert.deepEqual([database, others], [{ binding: 'DB', database_name: 'home', migrations_dir: 'migrations' }, []]);
   // HomeState's own backup bucket (docs/backup.md), and no other: Home reads no app's storage.
-  assert.deepEqual(config.r2_buckets, [{ binding: 'HOME_BACKUPS', bucket_name: 'home-backups' }]);
+  assert.deepEqual(config.r2_buckets, [{ binding: 'BACKUPS', bucket_name: 'home-backups' }]);
   // Each app's Ops binding is generated from its app.toml (tools/service-catalog/catalog.py, region `ops-bindings`):
   // its own Worker's Ops, or Fleet's adapter for a VPS app; each binding once. The catalog's check holds the list.
   const ops = config.services.slice(0, -4);

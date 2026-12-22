@@ -77,7 +77,7 @@ ts_source_library(
     name = "src__launcher",
     srcs = [":launcher.ts"],
     deps = [
-        "//links/worker/src:limits_web",
+        "//links/worker/src:web_types",
         "//proto/links/ui/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
@@ -147,7 +147,7 @@ proto_vitest_test(
     deps = [
         ":src__launcher",
         "//links/web:node_modules/vitest",
-        "//links/worker/src:limits_web",
+        "//links/worker/src:web_types",
         "//proto/links/ui/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",

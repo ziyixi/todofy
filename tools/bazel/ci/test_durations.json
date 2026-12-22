@@ -1,12 +1,11 @@
 {
   "source": "median of Bazel's 'PASSED in Ns' lines in the Bazel (workerd-N) and (browser-N) job logs of the last 40 successful main push runs (python3 tools/bazel/ci/metrics.py durations)",
   "seconds": {
+    "//dashboard/faults:fault_test": 25,
     "//dashboard/worker/test:runtime_api-cpu_test": 26,
-    "//dashboard/worker/test:runtime_checks_test": 47,
     "//dashboard/worker/test:runtime_cpu_test": 7,
     "//dashboard/worker/test:runtime_op-queue-cpu_test": 9,
-    "//dashboard/worker/test:runtime_ops_test": 44,
-    "//dashboard/worker/test:runtime_views_test": 12,
+    "//dashboard/worker/test:runtime_test": 60,
     "//fleet/worker/test:runtime_test": 12,
     "//links/web:ui_check": 10,
     "//links/worker/test:runtime_cpu_test": 27,

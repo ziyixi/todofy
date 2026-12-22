@@ -129,7 +129,7 @@ def test_client_internal_headers_never_reach_the_object(worker: Worker) -> None:
 
 
 def test_hashed_assets_are_cached_but_the_spa_fallback_is_not(worker: Worker) -> None:
-    asset = next(path for path in sorted((ROOT / "uiassets" / "dist" / "assets").iterdir()) if path.is_file())
+    asset = next(path for path in sorted((ROOT / "web" / "dist" / "assets").iterdir()) if path.is_file())
     served = worker.owner.get(f"/assets/{asset.name}")
     assert served.status_code == 200
     assert served.content == asset.read_bytes()

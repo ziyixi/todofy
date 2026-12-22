@@ -16,7 +16,6 @@ sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
 from catalog import load_catalog  # noqa: E402
 
 OLD = {
-    "dashboard",
     "todofy",
 }
 # The website is a static Next.js export: its Worker serves files and has no `main`, so the kit has nothing to build,

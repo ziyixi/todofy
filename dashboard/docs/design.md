@@ -15,7 +15,10 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 
 | Source | Responsibility |
 | --- | --- |
-| `worker/src/index.ts`, `http.ts` | Thin fetch/scheduled handlers, owner authentication, mutation-header checks and shared HTTP transcoding |
+| `worker/src/index.ts`, `http.ts` | Thin fetch/scheduled handlers; the owner surface is the service kit's `ownerService` ([worker-kit](../../packages/worker-kit/README.md)): login, mutation-header checks and HTTP transcoding |
+| `worker/src/api.ts` | One handler for each rpc of the owner API |
+| `worker/src/dependencies.ts` | How long HomeState waits for its own stores (§2) |
+| `faults/` | The real Worker while what it calls is silent, slow, failing or wrong ([service kit](../../docs/service-kit.md#tests-with-faults)) |
 | `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
@@ -41,11 +44,15 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 
 ## 2. Configuration and observations
 
-Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. It
-has no D1 database; its one R2 bucket, `home-backups` (`HOME_BACKUPS`), holds HomeState's own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
-creates tasks. The website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords
-(§6.1). Fleet projects VPS observations; Home does not
-command a VPS or use business APIs to infer success.
+Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. Its one D1
+database (`DB`) holds the pushed ops policy only (§13); its one R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's
+own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that creates tasks. The
+website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords (§6.1). Fleet projects
+VPS observations; Home does not command a VPS or use business APIs to infer success.
+
+`app.toml` names every service Home calls with its limits; the ops ones are generated from the apps' entries. HomeState
+runs one tick, one Alarm step and one write at a time, so it waits at most 30 s for its bucket and 5 s for the pushed
+settings: one store or app that never answers delays a round and stops nothing else.
 
 Static host, issuer, audience, account and schedule configuration belongs to Wrangler. The existing deployment
 wrapper supplies validated operational switches, private identity values, the read-only analytics credential and
