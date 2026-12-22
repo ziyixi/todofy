@@ -7,12 +7,14 @@
     {"path": "todofy/taskintent/v1/", "package": "todofy.taskintent.v1", "since": "2026-10-21", "reason": "Todofy writes no task: the watch app creates its tasks through Tasks' TaskInbox (tasks.inbox.v1); prototest/v1/intent.proto keeps the messages as the wire profile's test fixtures"},
     {"path": "codex/inference/v1/", "package": "codex.inference.v1", "since": "2026-10-27", "reason": "all inference callers and the VPS executor use modelrouter.inference.v1; the old run/check endpoints have no consumer"},
     {"path": "codex/monitor/v1/", "package": "codex.monitor.v1", "since": "2026-10-27", "reason": "the Model Router's request records are the one Codex usage ledger; the gateway, Platform, Fleet and Home stopped producing and reading the telemetry"},
-    {"path": "brief/ui/v1/", "package": "brief.ui.v1", "since": "2026-10-28", "reason": "the app that served it was removed"}
+    {"path": "brief/ui/v1/", "package": "brief.ui.v1", "since": "2026-10-28", "reason": "the app that served it was removed"},
+    {"path": "traces/query/v1/", "package": "traces.query.v1", "since": "2026-12-22", "reason": "replaced by traces.query.v2 (counts of the whole year, pages over any stretch of time) hours after its first release; Home is its only caller and moves with the store"}
   ],
   "files": [
     {"path": "todofy/ui/v1/plus_service.proto", "since": "2026-10-21", "reason": "Todofy's Mail entry (todofy.mail.v1) and Tasks (tasks.ui.v1: ConvertMailItem, the mail categories, the weekly review) replaced PlusService; no Worker serves or calls it"},
     {"path": "todofy/ui/v1/mail_ready.proto", "since": "2026-10-21", "reason": "MailService.PollMailReady (todofy.mail.v1) replaced MailReadinessService"},
-    {"path": "mailsort/ui/v2/backup.proto", "since": "2026-12-10", "reason": "common.backup.v1 (BackupService on /api/v1/backupStatus) replaced the restore resource; Mailsort served both ends"}
+    {"path": "mailsort/ui/v2/backup.proto", "since": "2026-12-10", "reason": "common.backup.v1 (BackupService on /api/v1/backupStatus) replaced the restore resource; Mailsort served both ends"},
+    {"path": "dashboard/ui/v1/requests_view.proto", "since": "2026-12-22", "reason": "dashboard/ui/v1/requests.proto (RequestCounts, ListRequests, RequestWork) replaced the one view of a day; Home serves both ends"}
   ],
   "enum_values": [
     {"enum": "todofy.taskintent.v1.Source", "name": "SOURCE_LAB", "number": 1, "since": "2026-10-05", "reason": "the proposer was removed; Todofy refuses the source"},
@@ -61,8 +63,7 @@
     {"service": "todofy.ui.v1.PlusService", "name": "LookupMailItems", "since": "2026-10-18", "reason": "only the removed Todoist Plus extension and owner page called it; Tasks never did"},
     {"service": "todofy.ui.v1.PlusService", "name": "FileMailItem", "since": "2026-10-18", "reason": "only the removed Todoist Plus extension and owner page called it; Tasks never did"},
     {"service": "todofy.ui.v1.PlusService", "name": "DeleteMailItems", "since": "2026-10-18", "reason": "only the removed Todoist Plus extension and owner page called it; Tasks never did"},
-    {"service": "todofy.ui.v1.PlusService", "name": "UpdateMailSettings", "since": "2026-10-18", "reason": "only the removed Todoist Plus extension and owner page called it; Tasks never did"}
-,
+    {"service": "todofy.ui.v1.PlusService", "name": "UpdateMailSettings", "since": "2026-10-18", "reason": "only the removed Todoist Plus extension and owner page called it; Tasks never did"},
     {"service": "todofy.ui.v1.PlusService", "name": "ReadPlan", "since": "2026-10-20", "reason": "planning moved into Tasks (tasks.ui.v1); Todofy no longer serves it and Tasks no longer calls it"},
     {"service": "todofy.ui.v1.PlusService", "name": "ListPlanningTasks", "since": "2026-10-20", "reason": "planning moved into Tasks (tasks.ui.v1); Todofy no longer serves it and Tasks no longer calls it"},
     {"service": "todofy.ui.v1.PlusService", "name": "SetTaskPlan", "since": "2026-10-20", "reason": "planning moved into Tasks (tasks.ui.v1); Todofy no longer serves it and Tasks no longer calls it"},
@@ -86,7 +87,9 @@
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "RestoreBackup", "since": "2026-12-10", "reason": "common.backup.v1.BackupService (the shared backup methods, on the same paths) replaced it; Home's Worker and its UI moved together"},
     {"service": "watch.ui.v1.WatchUiService", "name": "RestoreBackup", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it; Watch's Worker and its UI moved together"},
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.GetBackupStatus (its restore) replaced it"},
-    {"service": "mailsort.ui.v2.MailsortUiService", "name": "StartBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it"}
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "StartBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it"},
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "GetRequestsView", "since": "2026-12-22", "reason": "GetRequestCounts and ListRequests replaced it"},
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "GetRequestTrace", "since": "2026-12-22", "reason": "GetRequestWork replaced it"}
   ],
   "messages": [
     {"message": "todofy.ui.v1.IssueExtensionConnectionRequest", "since": "2026-10-18", "reason": "used only by a retired PlusService method"},
@@ -170,6 +173,8 @@
     {"message": "watch.ui.v1.BackupRestore.TableCount", "since": "2026-12-10", "reason": "used only by the retired BackupRestore; common.backup.v1 holds the shape"},
     {"message": "watch.ui.v1.RestoreBackupRequest", "since": "2026-12-10", "reason": "the input of the retired WatchUiService.RestoreBackup"},
     {"message": "mailsort.ui.v2.GetBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.GetBackupRestore"},
-    {"message": "mailsort.ui.v2.StartBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.StartBackupRestore"}
+    {"message": "mailsort.ui.v2.StartBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.StartBackupRestore"},
+    {"message": "dashboard.ui.v1.GetRequestsViewRequest", "since": "2026-12-22", "reason": "the input of the retired GetRequestsView"},
+    {"message": "dashboard.ui.v1.GetRequestTraceRequest", "since": "2026-12-22", "reason": "the input of the retired GetRequestTrace"}
   ]
 }

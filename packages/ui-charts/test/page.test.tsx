@@ -1,15 +1,52 @@
 import { render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { board, chartBox, columns, facts, figure, legend, openDetail, panel, steps } from '../src/index.ts';
-import { Board, Chart, Detail, Facts, Figure, Legend, Panel, Steps } from '../src/react.tsx';
+import {
+  board,
+  chartBox,
+  columns,
+  facts,
+  figure,
+  legend,
+  openDetail,
+  panel,
+  rangeBar,
+  records,
+  steps,
+} from '../src/index.ts';
+import { Board, Chart, Detail, Facts, Figure, Legend, Panel, Rail, RangeBar, Records, Steps } from '../src/react.tsx';
 
 const DAYS = columns({ label: '每天', at: ['12/10', '12/11'], series: [{ name: '次', values: [1, 2] }] });
 const FACTS = [{ name: '应用', value: '6' }];
 const STEPS = [
   { name: '收取', text: '65 封' },
-  { name: '分拣', text: '2 封重试过', state: 'warn', href: '#/sort' },
+  { name: '分拣', text: '2 封重试过', state: 'warn', current: true, href: '#/sort' },
 ] as const;
+const LETTERS = {
+  label: '来信',
+  figures: ['用时', '费用'],
+  groups: [
+    {
+      title: '12/11 周五',
+      note: '2 封',
+      rows: [
+        {
+          id: 'a',
+          time: '14:05',
+          state: 'ok',
+          name: '摘要',
+          text: '一封信',
+          kind: '小模型',
+          size: 0.4,
+          figures: ['3 秒', '$0.01'],
+          pick: () => undefined,
+        },
+        { id: 'b', time: '13:00', state: 'warn', name: '分拣', figures: ['9 秒'], href: '#/b' },
+      ],
+    },
+    { title: '12/10 周四', rows: [{ id: 'c', time: '08:00', name: '周报' }] },
+  ],
+} as const;
 const PARTS = [{ name: '要看', colour: 3 }] as const;
 
 describe('the overview frame', () => {
@@ -39,6 +76,7 @@ describe('the overview frame', () => {
     );
     const shape = (root: Element) => root.innerHTML.replace(/style="([^"]*?);?"/g, 'style="$1"').replace(/: /g, ':');
     expect(shape(container)).toBe(shape(plain));
+    expect(container.querySelector('[aria-current="step"]')?.textContent).toContain('分拣');
   });
 
   it('opens a detail over the page, changes what it shows, and gives the focus back', () => {
@@ -53,6 +91,84 @@ describe('the overview frame', () => {
     screen.getByRole('button', { name: '关闭' }).click();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe('many records', () => {
+  const shape = (root: Element) => root.innerHTML.replace(/style="([^"]*?);?"/g, 'style="$1"').replace(/: /g, ':');
+
+  it('are the same markup from the DOM builders and from React', () => {
+    const plain = document.createElement('div');
+    const onRange = () => undefined;
+    plain.append(records(LETTERS), rangeBar({ range: '7d', onRange, now: 0, note: '3 封' }));
+    const { container } = render(
+      <>
+        <Records {...LETTERS} />
+        <RangeBar range="7d" onRange={onRange} now={0} note="3 封" />
+      </>,
+    );
+    const known = (html: string) => html.replaceAll(' type="button"', '').replaceAll(' class="pc-seg-option"', '');
+    expect(known(shape(container))).toBe(known(shape(plain)));
+  });
+
+  it('open what they are about, and take no room for what none of them has', () => {
+    const pick = vi.fn();
+    render(<Records label="来信" groups={[{ title: '今天', rows: [{ id: 'a', name: '摘要', pick }] }]} />);
+    screen.getByRole('button', { name: '摘要' }).click();
+    expect(pick).toHaveBeenCalledOnce();
+    expect(screen.getByRole('group', { name: '来信' }).style.getPropertyValue('--pc-records-grid')).toBe(
+      'minmax(0, 1fr)',
+    );
+  });
+
+  it('are read for a ready time or one picked by hand', () => {
+    const onRange = vi.fn();
+    render(<RangeBar range="2020-12-01_2020-12-07" onRange={onRange} now={0} />);
+    expect(screen.getByRole('button', { name: '2020/12/1 – 2020/12/7' })).toHaveAttribute('aria-pressed', 'true');
+    screen.getByRole('button', { name: '30 天' }).click();
+    expect(onRange).toHaveBeenCalledExactlyOnceWith('30d');
+  });
+});
+
+describe('the rail', () => {
+  it('lists what can be shown by group and marks what is', () => {
+    render(
+      <Rail
+        label="应用"
+        current="mail"
+        all={{ name: '全部应用', href: '#/apps' }}
+        groups={[
+          { name: '邮件', items: [{ id: 'mail', name: '收件', href: '#/apps/mail', state: 'warn', text: '3 件' }] },
+        ]}
+      />,
+    );
+    const list = screen.getByRole('navigation', { name: '应用' });
+    expect(list.querySelector('[aria-current="page"]')).toHaveTextContent('收件3 件');
+    expect(screen.getByRole('link', { name: '全部应用' })).toHaveAttribute('href', '#/apps');
+    expect(screen.getByRole('button', { name: /应用/ })).toHaveTextContent('收件');
+  });
+
+  it('shows the item it stands at when the list is longer than its room', () => {
+    // jsdom lays nothing out: a room of 100 px, items 29 px high one under the other.
+    const box = (name: string, get: (this: HTMLElement) => number) =>
+      vi.spyOn(HTMLElement.prototype, name as 'offsetTop', 'get').mockImplementation(get);
+    const place = (item: HTMLElement) => [...document.querySelectorAll('.pc-rail-item')].indexOf(item);
+    const spies = [
+      box('offsetHeight', () => 29),
+      box('offsetTop', function () {
+        return 29 * place(this);
+      }),
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(100),
+    ];
+    const items = Array.from({ length: 20 }, (_, index) => ({ id: `r${index}`, name: `第 ${index} 条`, href: '#' }));
+    const rail = (current: string) => <Rail label="规则" current={current} groups={[{ name: '规则', items }]} />;
+    const { rerender } = render(rail('r10'));
+    const list = screen.getByRole('navigation', { name: '规则' });
+    expect(list.scrollTop).toBe(10 * 29 + 14.5 - 50);
+    // One that can be seen already moves nothing.
+    rerender(rail('r9'));
+    expect(list.scrollTop).toBe(254.5);
+    for (const spy of spies) spy.mockRestore();
   });
 });
 

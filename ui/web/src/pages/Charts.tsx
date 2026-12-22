@@ -61,6 +61,17 @@ const KINDS: readonly Kind[] = [
     }),
   },
   {
+    id: 'columns-cut',
+    name: '有一天特别多',
+    use: '一次导入会把别的天压成一条线。cut 让高出十倍以上的柱子在顶上断开，写明数字；figures 给每根柱子写上数。',
+    drawing: columns({
+      label: '每天新增多少条',
+      at: days(14),
+      series: [{ name: '条', values: [1372, 23028, 2228, 0, 9, 3, 5, 8, 19, 7, 4, 11, 6, 12] }],
+      ...{ cut: true, figures: true },
+    }),
+  },
+  {
     id: 'columns-cursor',
     name: '上下两个方向，加游标',
     use: '开始的往上，结束的往下，共用一条零线。拖动竖线（或用左右键）一格一格走，每到一格就告诉页面。',

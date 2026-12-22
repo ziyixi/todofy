@@ -4,7 +4,12 @@ import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode 
 import { mountChart, type ChartView, type Drawing } from './chart.ts';
 import type { Fact, FigureOptions, LegendItem, PanelOptions, Step } from './page.ts';
 import { ink } from './svg.ts';
-import { STATE_WORDS, stepNumber, type State } from './words.ts';
+import { StateMark } from './StateMark.tsx';
+import { stepNumber } from './words.ts';
+
+export { RangeBar, Records } from './lists-react.tsx';
+export { Rail, type RailGroup, type RailItem } from './Rail.tsx';
+export { StateMark };
 
 /**
  * One chart. It repaints when `drawing` is another value, so a page that renders often keeps the drawing in
@@ -40,10 +45,6 @@ export function Facts({ items }: { items: readonly Fact[] }) {
   );
 }
 
-export function StateMark({ state = 'ok' }: { state?: State }) {
-  return <i className="pc-state" data-state={state} role="img" aria-label={STATE_WORDS[state]} />;
-}
-
 function StepBody({ step, index }: { step: Step; index: number }) {
   return (
     <>
@@ -60,26 +61,26 @@ function StepBody({ step, index }: { step: Step; index: number }) {
 
 function StepBox({ step, index }: { step: Step; index: number }) {
   const body = <StepBody step={step} index={index} />;
-  const state = step.state ?? 'ok';
+  const shared = {
+    className: 'pc-step',
+    'data-state': step.state ?? 'ok',
+    ...(step.current === true ? { 'aria-current': 'step' as const } : {}),
+  };
   if (step.href !== undefined) {
     return (
-      <a className="pc-step" data-state={state} href={step.href}>
+      <a {...shared} href={step.href}>
         {body}
       </a>
     );
   }
   if (step.pick !== undefined) {
     return (
-      <button type="button" className="pc-step" data-state={state} onClick={step.pick}>
+      <button {...shared} type="button" onClick={step.pick}>
         {body}
       </button>
     );
   }
-  return (
-    <div className="pc-step" data-state={state}>
-      {body}
-    </div>
-  );
+  return <div {...shared}>{body}</div>;
 }
 
 export function Steps({ label, items }: { label: string; items: readonly Step[] }) {

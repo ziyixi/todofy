@@ -20,7 +20,7 @@ describe('the rows of an export', () => {
     'export',
   );
 
-  it('are a chunk a trace, and a request for its root and every named step', () => {
+  it('are a chunk a trace, and a request for every named step, or for the root of a trace that names none', () => {
     expect(chunks.map(({ trace, id, spans }) => [trace, id, spans.length])).toEqual([
       [traceId(1), 'export', 3],
       [traceId(2), 'export', 1],
@@ -28,7 +28,6 @@ describe('the rows of an export', () => {
     expect(
       chunks.flatMap(requestsOf).map(({ name, step, failed, errors, keys }) => [name, step, failed, errors, keys]),
     ).toEqual([
-      ['alarm', false, false, 1, []],
       ['mail.parse', true, false, 1, ['mail:0123456789']],
       ['fetch', false, false, 0, [`trace:${traceId(1)}`]],
     ]);

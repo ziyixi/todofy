@@ -11,6 +11,7 @@ import { zoom, zoomIdentity, type D3ZoomEvent, type ZoomTransform } from 'd3-zoo
 import { el } from '@ziyixi/ui-dom';
 import { clock, count, moment, monthDay, PLOT_TOP, valueLines } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
+import { rowTops } from './grid.ts';
 import { draw, ink, rowName, seriesColour, textWidth, type Colour } from './svg.ts';
 import type { Tip } from './tip.ts';
 
@@ -50,6 +51,8 @@ export interface TimelineRun {
 
 export interface TimelineLane {
   readonly name: string;
+  /** What it belongs to; lanes of one group stand together, its name once beside the first and a gap after the last. */
+  readonly group?: string;
   readonly runs: readonly TimelineRun[];
   /** A word at the right edge (11 次). */
   readonly note?: string;
@@ -77,8 +80,9 @@ interface Layout {
   readonly right: number;
   /** Where the lines end and the lanes begin. */
   readonly plotBottom: number;
-  readonly laneTop: number;
-  readonly laneHeight: number;
+  /** The middle of each lane, and the room the groups' names take before the lanes'. */
+  readonly middles: readonly number[];
+  readonly grouped: number;
   readonly bottom: number;
   readonly height: number;
 }
@@ -94,15 +98,20 @@ function layout(options: TimelineOptions, width: number): Layout {
   const names = lanes.map((lane) => textWidth(lane.name));
   const values = lines === undefined ? [] : [textWidth((lines.format ?? count)(lines.max ?? 100), 11)];
   // The zoom buttons stand under the lane names.
-  const least = options.zoom === true ? 50 : 28;
-  const left = Math.min(width * 0.3, Math.max(least, ...names, ...values) + 10);
+  const least = options.zoom === true ? 62 : 28;
+  const grouped = Math.max(0, ...lanes.map(({ group }) => (group === undefined ? 0 : textWidth(group, 11) + 10)));
+  const left = Math.min(
+    width * (grouped > 0 ? 0.39 : 0.3),
+    Math.max(least, grouped + Math.max(0, ...names), ...values) + 10,
+  );
   const ends = lines?.series.map((each) => textWidth(`${endValue(each, lines)} ${each.name}`) + 14) ?? [];
   const notes = lanes.map((lane) => (lane.note === undefined ? 0 : textWidth(lane.note, 11) + 10));
   const right = width - Math.max(8, ...(width < WORDY ? [] : ends), ...notes);
   const plotBottom = lines === undefined ? 0 : (lines.height ?? 170);
   const laneTop = lines === undefined ? 2 : plotBottom + 8;
-  const bottom = laneTop + lanes.length * laneHeight;
-  return { left, right, plotBottom, laneTop, laneHeight, bottom, height: bottom + AXIS_ROW };
+  const { tops, bottom } = rowTops(lanes, laneHeight);
+  const middles = tops.map((top) => laneTop + top + laneHeight / 2);
+  return { left, right, plotBottom, middles, grouped, bottom: laneTop + bottom, height: laneTop + bottom + AXIS_ROW };
 }
 
 function endValue(series: TimelineSeries, lines: TimelineLines): string {
@@ -143,15 +152,20 @@ function paintLines(body: SVGElement, lines: TimelineLines, x: Axis, y: ScaleLin
   });
 }
 
-/** Each line's last value and name at its right end, nudged apart where they would touch. */
-function endLabels(svg: SVGElement, lines: TimelineLines, y: (value: number) => number, right: number): void {
+/** Each line's last value and name beside its end, nudged apart where they would touch. */
+function endLabels(svg: SVGElement, lines: TimelineLines, x: Axis, y: (value: number) => number): void {
   const ends = lines.series
-    .map((series, place) => ({ series, place, value: series.values.findLast((value) => value !== null) ?? null }))
-    .filter((end) => end.value !== null)
-    .map((end) => ({ ...end, at: y(end.value ?? 0) }))
+    .map((series, place) => ({ series, place, last: series.values.findLastIndex((value) => value !== null) }))
+    .filter(({ last }) => last >= 0)
+    .map(({ series, place, last }) => ({
+      series,
+      place,
+      right: x(lines.at[last] ?? 0),
+      at: y(series.values[last] ?? 0),
+    }))
     .sort((a, b) => a.at - b.at);
   let floor = 0;
-  for (const { series, place, at } of ends) {
+  for (const { series, place, right, at } of ends) {
     draw(svg, 'circle', {
       cx: right,
       cy: at,
@@ -182,10 +196,15 @@ function crowdedRuns(runs: readonly TimelineRun[], x: Axis): ReadonlySet<Timelin
   return crowded;
 }
 
+/** Which of two runs lies on top: a quiet band under everything, what went wrong over the dots around it. */
+const depth = (run: TimelineRun): number => (run.shape === 'diamond' ? 2 : run.colour === 'ok-soft' ? 0 : 1);
+
 function runShape(parent: SVGElement, run: TimelineRun, x: Axis, middle: number, crowded: boolean): SVGElement {
   const group = draw(parent, 'g', { class: 'pc-chart-run' });
-  const from = x(run.from);
-  const to = x(run.to);
+  // A band ends where the lanes do; a dot may stand on the edge.
+  const [start = 0, end = 0] = run.to > run.from ? x.range() : [-Infinity, Infinity];
+  const from = Math.max(start, x(run.from));
+  const to = Math.min(end, x(run.to));
   const fill = ink(run.colour ?? 1);
   if (run.to > run.from) {
     draw(group, 'rect', {
@@ -218,9 +237,11 @@ function runShape(parent: SVGElement, run: TimelineRun, x: Axis, middle: number,
 function paintLanes(options: TimelineOptions, frame: Frame, svg: SVGElement, place: Layout): void {
   const { lanes = [] } = options;
   lanes.forEach((lane, row) => {
-    const middle = place.laneTop + (row + 0.5) * place.laneHeight;
+    const middle = place.middles[row] ?? 0;
     draw(svg, 'line', { x1: place.left, x2: place.right, y1: middle, y2: middle, class: 'pc-chart-rail' });
-    const name = rowName(svg, lane.name, middle + 4, place.left - 8);
+    if (lane.group !== undefined && lane.group !== lanes[row - 1]?.group)
+      draw(svg, 'text', { x: 0, y: middle + 4, class: 'pc-chart-group' }, lane.group);
+    const name = rowName(svg, lane.name, middle + 4, place.left - place.grouped - 8, place.grouped);
     if (lane.pick !== undefined) {
       frame.marks.add(name, { tip: { title: lane.name }, at: [-1, row + 1], pick: lane.pick });
     }
@@ -232,10 +253,9 @@ function paintLanes(options: TimelineOptions, frame: Frame, svg: SVGElement, pla
 
 function paintRuns(options: TimelineOptions, frame: Frame, body: SVGElement, x: Axis, place: Layout): void {
   (options.lanes ?? []).forEach((lane, row) => {
-    const middle = place.laneTop + (row + 0.5) * place.laneHeight;
+    const middle = place.middles[row] ?? 0;
     const crowded = crowdedRuns(lane.runs, x);
-    // What went wrong lies on top of the dots around it.
-    const runs = lane.runs.toSorted((a, b) => Number(a.shape === 'diamond') - Number(b.shape === 'diamond'));
+    const runs = lane.runs.toSorted((a, b) => depth(a) - depth(b));
     runs.forEach((run) => {
       if (run.to < (x.domain()[0] ?? 0).valueOf() || run.from > (x.domain()[1] ?? 0).valueOf()) return;
       const shape = runShape(body, run, x, middle, crowded.has(run));
@@ -362,7 +382,7 @@ function paintContent(options: TimelineOptions, frame: Frame, picture: Picture, 
   paintLanes(options, frame, content, place);
   if (lines !== undefined && y !== null) {
     paintLines(draw(content, 'g', { 'clip-path': `url(#${clip})` }), lines, x, y);
-    if (frame.width >= WORDY && x(lines.at.at(-1) ?? 0) <= place.right + 1) endLabels(content, lines, y, place.right);
+    if (frame.width >= WORDY && x(lines.at.at(-1) ?? 0) <= place.right + 1) endLabels(content, lines, x, y);
     paintReader(options, frame, { svg, content }, x, place);
   }
   paintRuns(options, frame, draw(content, 'g', { 'clip-path': `url(#${clip})` }), x, place);

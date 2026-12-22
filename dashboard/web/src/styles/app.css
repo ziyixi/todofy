@@ -322,6 +322,64 @@
   background: var(--accent);
 }
 
+/* ---- 请求: the time and the list on the left, what narrows them on the right -------------------------------------- */
+
+.requests {
+  display: grid;
+  grid-template: 'history side' auto 'list side' 1fr / minmax(0, 1.9fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.requests > .pc-panel:first-child {
+  grid-area: history;
+}
+
+.requests > .pc-panel:last-child {
+  grid-area: list;
+}
+
+.requests-side {
+  display: grid;
+  grid-area: side;
+  align-content: start;
+  gap: 14px;
+}
+
+.requests-side > .pc-panel {
+  grid-column: auto;
+}
+
+/* What narrows the list stays in sight while the list is read. */
+@media (min-width: 1100px) and (min-height: 820px) {
+  .requests-side {
+    position: sticky;
+    top: 78px;
+    align-self: start;
+  }
+}
+
+.requests-range {
+  margin-bottom: 10px;
+}
+
+.requests-more:not(:empty) {
+  margin-top: 12px;
+  text-align: center;
+}
+
+@media (max-width: 1099px) {
+  .requests {
+    grid-template: 'history' auto 'side' auto 'list' auto / minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 720px) and (max-width: 1099px) {
+  .requests-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* ---- The windows the charts open ------------------------------------------------------------------------------------ */
 
 .pc-detail .request-head {

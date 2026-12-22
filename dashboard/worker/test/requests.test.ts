@@ -5,11 +5,14 @@
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import {
-  GetRequestsViewRequestSchema,
-  GetRequestTraceRequestSchema,
+  GetRequestCountsRequestSchema,
+  GetRequestWorkRequestSchema,
+  ListRequestsRequestSchema,
+  ListRequestsResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import { RequestsViewSchema, RequestTraceSchema } from '@ziyixi/proto/dashboard/ui/v1/requests_view_pb';
+import { RequestCountsSchema, RequestWorkSchema } from '@ziyixi/proto/dashboard/ui/v1/requests_pb';
 import { PreEncoded } from '@ziyixi/proto/http-transcoder';
+import { DurationBand } from '@ziyixi/proto/traces/query/v2/traces_query_service_pb';
 import { describe, expect, it, vi } from 'vitest';
 import { type ApiContext, handlers } from '../src/api.ts';
 import type { Env } from '../src/env.ts';
@@ -30,23 +33,13 @@ const REQUEST = {
   failed: false,
   failed_call_count: 0,
 };
-const DAYS = { days: [{ day: '2026-10-01', request_count: 1, failed_count: 0, archived: true }] };
-const SUMMARY = {
-  start_time: FROM,
-  end_time: TO,
-  services: [
-    {
-      service: 'mail-hero',
-      request_count: 1,
-      step_count: 1,
-      failed_count: 0,
-      median_ms: 26.5,
-      p95_ms: 26.5,
-      max_ms: 26.5,
-      hourly_counts: [0, 1],
-      hourly_failed_counts: [0, 0],
-    },
-  ],
+const COUNTS = {
+  hours_start_time: FROM,
+  hourly_counts: [0, 3],
+  hourly_failed_counts: [0, 1],
+  services: [{ service: 'mail-hero', request_count: 3, failed_count: 1, max_ms: 26.5 }],
+  names: [{ name: 'mail.parse', step: true, request_count: 3, failed_count: 1, max_ms: 26.5 }],
+  durations: [{ duration: 'under_100_ms', request_count: 3, failed_count: 1 }],
 };
 const SPAN = {
   depth: 0,
@@ -62,10 +55,11 @@ const SPAN = {
 };
 const WORK = { steps: [{ spans: [SPAN] }], cut: false };
 
+const PAGE = { requests: [REQUEST], next_page_token: '2026-10-01' };
+
 const store = () => ({
-  listDays: vi.fn(() => Promise.resolve<unknown>(DAYS)),
-  summarizeRequests: vi.fn<(asked: unknown) => Promise<unknown>>(() => Promise.resolve(SUMMARY)),
-  listRequests: vi.fn<(asked: unknown) => Promise<unknown>>(() => Promise.resolve({ requests: [REQUEST] })),
+  countRequests: vi.fn<(asked: unknown) => Promise<unknown>>(() => Promise.resolve(COUNTS)),
+  listRequests: vi.fn<(asked: unknown) => Promise<unknown>>(() => Promise.resolve(PAGE)),
   getWork: vi.fn<(asked: unknown) => Promise<unknown>>(() => Promise.resolve(WORK)),
 });
 
@@ -83,63 +77,76 @@ async function bodyOf(answer: unknown): Promise<unknown> {
   return JSON.parse(String(encoded.body)) as unknown;
 }
 
-const viewOf = (traces: unknown, times: { startTime?: string; endTime?: string } = {}) =>
-  handlers.getRequestsView(
-    create(GetRequestsViewRequestSchema, {
-      name: 'requestsView',
-      ...(times.startTime === undefined ? {} : { startTime: timestampFromMs(Date.parse(times.startTime)) }),
-      ...(times.endTime === undefined ? {} : { endTime: timestampFromMs(Date.parse(times.endTime)) }),
-    }),
+const time = (text: string) => timestampFromMs(Date.parse(text));
+/** Every condition the page can set, and as the store is asked for it. */
+const SELECTOR = {
+  startTime: time(FROM),
+  endTime: time(TO),
+  service: 'mail-hero',
+  operation: 'mail.parse',
+  failedOnly: true,
+  duration: DurationBand.UNDER_100_MS,
+};
+const ASKED = {
+  start_time: '2026-10-01T07:00:00Z',
+  end_time: '2026-10-02T07:00:00Z',
+  service: 'mail-hero',
+  operation: 'mail.parse',
+  failed_only: true,
+  duration: 'under_100_ms',
+};
+
+const countsOf = (traces: unknown, selector?: typeof SELECTOR) =>
+  handlers.getRequestCounts(
+    create(GetRequestCountsRequestSchema, { name: 'requestCounts', ...(selector === undefined ? {} : { selector }) }),
     context(traces),
   );
-const traceOf = (traces: unknown, start?: string) =>
-  handlers.getRequestTrace(
-    create(GetRequestTraceRequestSchema, {
-      name: `requestTraces/${TRACE}`,
-      ...(start === undefined ? {} : { startTime: timestampFromMs(Date.parse(start)) }),
+const pageOf = (traces: unknown, page: { pageSize?: number; pageToken?: string; selector?: typeof SELECTOR } = {}) =>
+  handlers.listRequests(create(ListRequestsRequestSchema, page), context(traces));
+const workOf = (traces: unknown, start?: string) =>
+  handlers.getRequestWork(
+    create(GetRequestWorkRequestSchema, {
+      name: `requestWorks/${TRACE}`,
+      ...(start === undefined ? {} : { startTime: time(start) }),
     }),
     context(traces),
   );
 
-describe('the requests of a stretch of time', () => {
-  it('are counted and listed by the trace store, and passed on as the IDL writes them', async () => {
+describe('the counts of requests', () => {
+  it('are the trace store’s under the conditions of the page, passed on as the IDL writes them', async () => {
     const traces = store();
-    const view = await bodyOf(viewOf(traces, { startTime: FROM, endTime: TO }));
-    const { entry: _none, ...request } = REQUEST;
-    const list = { requests: [{ ...request, start_time: '2026-10-01T08:00:00Z' }] };
-    expect(view).toEqual({
-      name: 'requestsView',
-      days: DAYS,
-      summary: { ...SUMMARY, start_time: '2026-10-01T07:00:00Z', end_time: '2026-10-02T07:00:00Z' },
-      steps: list,
-      slowest: list,
-      failed: list,
-    });
-    expectWire(RequestsViewSchema, view);
-    const asked = { start_time: FROM, end_time: TO };
-    expect(traces.summarizeRequests.mock.calls).toEqual([[asked]]);
-    expect(traces.listRequests.mock.calls).toEqual([
-      [{ ...asked, steps_only: true, limit: 500 }],
-      [{ ...asked, order: 'slowest', limit: 60 }],
-      [{ ...asked, failed_only: true, limit: 60 }],
-    ]);
+    const view = await bodyOf(countsOf(traces, SELECTOR));
+    expect(view).toEqual({ name: 'requestCounts', counts: { ...COUNTS, hours_start_time: '2026-10-01T07:00:00Z' } });
+    expectWire(RequestCountsSchema, view);
+    await countsOf(traces);
+    expect(traces.countRequests.mock.calls).toEqual([[{ selector: ASKED }], [{}]]);
   });
+});
 
-  it('are the last 24 hours when the page names no time', async () => {
+describe('the requests', () => {
+  it('are a page of the store’s, fifty without a size and two hundred at the most', async () => {
     const traces = store();
-    await viewOf(traces);
-    expect(traces.summarizeRequests.mock.calls).toEqual([[{}]]);
+    const page = await bodyOf(pageOf(traces, { selector: SELECTOR, pageToken: '2026-10-02' }));
+    const { entry: _none, ...request } = REQUEST;
+    expect(page).toEqual({ ...PAGE, requests: [{ ...request, start_time: '2026-10-01T08:00:00Z' }] });
+    expectWire(ListRequestsResponseSchema, page);
+    await pageOf(traces, { pageSize: 1000 });
+    expect(traces.listRequests.mock.calls).toEqual([
+      [{ selector: ASKED, page_size: 50, page_token: '2026-10-02' }],
+      [{ page_size: 200, page_token: '' }],
+    ]);
+    await expect(pageOf(traces, { pageSize: -1 })).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
   });
 });
 
 describe('one piece of work', () => {
   it('is read by the ID of any of its traces, with the time an older one needs', async () => {
     const traces = store();
-    const trace = await bodyOf(traceOf(traces));
+    const work = await bodyOf(workOf(traces));
     const { entry: _entry, target: _target, http_status: _status, ...span } = SPAN;
-    expect(trace).toEqual({ name: `requestTraces/${TRACE}`, work: { steps: [{ spans: [span] }], cut: false } });
-    expectWire(RequestTraceSchema, trace);
-    await traceOf(traces, FROM);
+    expect(work).toEqual({ name: `requestWorks/${TRACE}`, work: { steps: [{ spans: [span] }], cut: false } });
+    expectWire(RequestWorkSchema, work);
+    await workOf(traces, FROM);
     expect(traces.getWork.mock.calls).toEqual([[{ trace_id: TRACE }], [{ trace_id: TRACE, start_time: FROM }]]);
   });
 });
@@ -148,21 +155,21 @@ describe('a trace store', () => {
   it('that is absent, fails or breaks the contract is UNAVAILABLE', async () => {
     const answers = [
       undefined,
-      { ...store(), listDays: () => Promise.reject(new Error('a detail that stays inside')) },
+      { ...store(), listRequests: () => Promise.reject(new Error('a detail that stays inside')) },
       { ...store(), listRequests: () => Promise.resolve({ requests: 'none' }) },
     ];
     for (const traces of answers) {
-      await expect(viewOf(traces)).rejects.toMatchObject({ reason: 'UNAVAILABLE' });
-      await expect(viewOf(traces)).rejects.not.toThrow(/stays inside/);
+      await expect(pageOf(traces)).rejects.toMatchObject({ reason: 'UNAVAILABLE' });
+      await expect(pageOf(traces)).rejects.not.toThrow(/stays inside/);
     }
   });
 
   it('is believed when it refuses', async () => {
     const refusing = (code: string) => {
       const refuse = () => Promise.reject(new Error(code));
-      return { ...store(), summarizeRequests: refuse, getWork: refuse };
+      return { ...store(), countRequests: refuse, getWork: refuse };
     };
-    await expect(viewOf(refusing('invalid_input'))).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
-    await expect(traceOf(refusing('not_found'))).rejects.toMatchObject({ reason: 'NOT_FOUND' });
+    await expect(countsOf(refusing('invalid_input'))).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    await expect(workOf(refusing('not_found'))).rejects.toMatchObject({ reason: 'NOT_FOUND' });
   });
 });

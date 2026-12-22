@@ -18,7 +18,7 @@ worker_sources(
         "//proto/dashboard/ops/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/platform/ops/v1:ts",
-        "//proto/traces/query/v1:ts",
+        "//proto/traces/query/v2:ts",
         "//proto/website/sync/v1:ts",
     ],
     web_types = [

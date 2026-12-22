@@ -160,7 +160,7 @@ binding = "ASSISTANT_RECORDS"
 service = "personal-mcp"
 entrypoint = "AssistantRecords"
 
-# What the services ran, how long it took and what failed (traces.query.v1), read for the page 请求 only.
+# What the services ran, how long it took and what failed (traces.query.v2), read for the page 请求 only.
 [[services]]
 binding = "TRACES"
 service = "traces"

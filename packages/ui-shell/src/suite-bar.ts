@@ -61,6 +61,14 @@ function mark(elements: readonly Element[], links: readonly SuiteLink[]): void {
   });
 }
 
+/** Scrolls a row of pages wider than a phone so that the page shown stands in it, not cut off at its edge. */
+export function showCurrent(row: Element): void {
+  const current = row.querySelector('[aria-current]')?.getBoundingClientRect();
+  if (current === undefined) return;
+  const { left, width } = row.getBoundingClientRect();
+  row.scrollLeft += current.left - left - (width - current.width) / 2;
+}
+
 export function mountSuiteBar(options: SuiteBarOptions): SuiteBar {
   const read = (): SuiteNav => suiteNav(options.app, options.route(), window.location);
   const first = read();
@@ -97,6 +105,8 @@ export function mountSuiteBar(options: SuiteBarOptions): SuiteBar {
     }
     mark([...pageLinks.children], nav.pages);
     document.title = nav.title;
+    // The first painting comes before the page holds the bar.
+    requestAnimationFrame(() => showCurrent(pageLinks));
   };
   paint();
   return {

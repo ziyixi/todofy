@@ -7,11 +7,11 @@
  * the current day, which no backup holds.
  */
 import { DurableObject } from 'cloudflare:workers';
-import type * as wire from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+import type * as wire from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import { Archive } from './archive.ts';
 import { IndexBackup, type BackupReport } from './backup.ts';
 import type { Env } from './env.ts';
-import { getWork, listDays, listRequests, summarizeRequests, type Answer } from './query.ts';
+import { countRequests, getWork, listRequests, type Answer } from './query.ts';
 import type { Chunk } from './rows.ts';
 import { Store } from './store.ts';
 
@@ -80,16 +80,12 @@ export class TracesState extends DurableObject<Env> {
     this.ctx.storage.kv.put(RECEIVED_KEY, now);
   }
 
-  listDays(): wire.ListDaysResponse {
-    return listDays(this.store, Date.now());
+  countRequests(input: unknown): Answer<wire.CountRequestsResponse> {
+    return countRequests(this.store, input, Date.now());
   }
 
   listRequests(input: unknown): Promise<Answer<wire.ListRequestsResponse>> {
     return listRequests(this.store, this.archive, input, Date.now());
-  }
-
-  summarizeRequests(input: unknown): Promise<Answer<wire.SummarizeRequestsResponse>> {
-    return summarizeRequests(this.store, this.archive, input, Date.now());
   }
 
   getWork(input: unknown): Promise<Answer<wire.GetWorkResponse>> {

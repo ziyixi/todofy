@@ -7,7 +7,7 @@ import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { AssistantRecordsService } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
-import type { TracesQueryService } from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+import type { TracesQueryService } from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
 import type { OpsBinding } from './api-types.ts';
 import type { PrivateCatalogSecrets } from './private-catalog.ts';

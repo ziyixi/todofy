@@ -13,6 +13,7 @@ export const FOUNDATIONS = [
   { id: 'writing', name: '文案' },
   { id: 'charts', name: '图表' },
   { id: 'overviews', name: '总览页' },
+  { id: 'records', name: '很多条记录' },
 ] as const;
 
 export type FoundationId = (typeof FOUNDATIONS)[number]['id'];

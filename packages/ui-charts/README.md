@@ -18,22 +18,41 @@ A chart is a value: `columns({ label, at, series, pick })` returns a `Drawing`, 
 React's `<Chart drawing={…}>`) paints it at its host's width, again whenever the width or the drawing changes. Keep the
 drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 
-| Drawing    | For                                                               |
-| ---------- | ----------------------------------------------------------------- |
-| `columns`  | amounts by day or hour, stacked, up or down, with a dashed limit  |
-| `timeline` | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom |
-| `flow`     | where an amount went, column to column (a Sankey diagram)         |
-| `systemMap` | the parts of a system, how each stands now, and what flows between them |
-| `matrix`   | one row per thing, one cell per day, by state; rows may stand in named groups |
-| `heat`     | weekday by hour, light to dark                                    |
-| `ring`     | parts of a total with its number in the middle and a row each     |
-| `bars`     | a ranking, or how much of a limit is used and where it will stand |
-| `split`    | one thin line of parts against a limit                            |
-| `spark`    | one small line without axes                                       |
+| Drawing     | For                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `columns`   | amounts by day or hour, stacked, up or down, with a dashed limit; `figures` writes them, `cut` tames a huge one     |
+| `history`   | everything kept, and the part of it that is read: columns over a strip whose window is dragged like a stock chart's |
+| `timeline`  | lines (from zero, or from their lowest) over lanes of runs on one time axis, in named groups if any; zoom           |
+| `flow`      | where an amount went, column to column (a Sankey diagram)                                                           |
+| `systemMap` | the parts of a system, how each stands now, and what flows between them                                             |
+| `matrix`    | one row per thing, one cell per day, by state; rows may stand in named groups                                       |
+| `heat`      | weekday by hour, light to dark                                                                                      |
+| `ring`      | parts of a total with its number in the middle and a row each                                                       |
+| `bars`      | a ranking, or how much of a limit is used and where it will stand                                                   |
+| `split`     | one thin line of parts against a limit                                                                              |
+| `spark`     | one small line without axes                                                                                         |
+
+## Many records over time
+
+Requests, letters, deliveries, runs: whatever piles up is one page made of the same parts (the component site's
+`很多条记录`), never a flat list.
+
+1. `RangeBar` chooses the time: ready stretches (24 小时, 7 天, 30 天, 全部) and the one picked by hand. The page keeps it
+   as one text in its address (`7d`, `2026-12-01_2026-12-07`): `rangeSpan(range, now)` gives the milliseconds, `rangeOf`
+   the text of a stretch, `rangeWords` its name.
+2. `history` shows how many over all the time kept. Dragging an edge of its window, or its middle, chooses the time;
+   so does a press on a column. `onWindow` runs once, when the hand lets go. Give it `detail` (the hours of a day) when
+   the chosen time has finer parts, and `selected` when the page's detail is about one day of them.
+3. `Records` is one dense line for each: when, how it went, its name, what it was about, its kind, a small bar and up to
+   four figures under each other, grouped by day. A line opens its `Detail`; one with its own page has an `href`.
+
+One of many things (an app, a source) is chosen in a `Rail` beside its page (`.pc-railed`), not on a wall of tiles.
 
 ## Rules
 
 - **Say what is known.** `null` is "nothing recorded": a gap, a short dash or an empty cell, never a zero.
+- **A number can be read off.** One huge day must not flatten the others: with `cut`, a column at least ten times the rest
+  leaves the scale in a break with its number over it. `figures` writes every column's total where there is room.
 - **Hover names, a click opens.** Every mark has a tip; a mark with `pick` opens its detail. A finger taps for the same.
   A detail opens in one window (`Detail`, `openDetail`) with its own chart first; picking inside changes that window.
 - **One tab stop per chart.** The arrow keys walk its marks by row and column, Enter opens, Escape hides the tip. A

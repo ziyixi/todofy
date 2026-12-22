@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import type * as wire from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+import type * as wire from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import { blackhole, callReal, expect, expectCall, fail, serviceTest, type RunningService } from '@ziyixi/service-test';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';

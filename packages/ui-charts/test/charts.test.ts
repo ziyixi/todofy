@@ -1,12 +1,20 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bars,
   columns,
+  cutAt,
   flow,
   heat,
+  history,
+  HOUR,
   matrix,
   mountChart,
+  rangeChoices,
+  rangeOf,
+  rangeSpan,
+  rangeWords,
   ring,
+  spanWords,
   spark,
   split,
   systemMap,
@@ -16,6 +24,7 @@ import {
 } from '../src/index.ts';
 import { GROUP_GAP } from '../src/grid.ts';
 import { places } from '../src/map-dots.ts';
+import { fitText } from '../src/svg.ts';
 
 /** Paints a drawing on the page; without a layout engine it is 720 px wide. */
 function paint(drawing: Drawing) {
@@ -104,6 +113,96 @@ describe('columns', () => {
     expect(ends.map((end) => end?.[0])).toEqual([zero, zero]);
     expect(ends[0]?.[1]).toBeLessThan(zero);
     expect(ends[1]?.[1]).toBeGreaterThan(zero);
+  });
+});
+
+describe('columns far above the rest', () => {
+  const values = [1372, 23028, 2228, null, 9, 3, 5, 8, 19, 7, 4];
+  const at = values.map((_, index) => `12/${index + 11}`);
+  const drawn = (options: { cut?: boolean; figures?: boolean; max?: number }, numbers = values) =>
+    paint(columns({ label: '新联系', at, height: 200, series: [{ name: '条', values: numbers }], ...options })).host;
+  const figures = (host: Element) =>
+    [...host.querySelectorAll('.pc-chart-figure')].map((node) => [node.textContent, Number(node.getAttribute('y'))]);
+  /** The top of each column, from its path: the least of the heights it passes. */
+  const tops = (host: Element) =>
+    [...host.querySelectorAll('.pc-chart-column > path:not(.pc-chart-break)')].map((node) => {
+      const path = node.getAttribute('d') ?? '';
+      return Math.min(...[...path.matchAll(/(?:,|V)(\d+(?:\.\d+)?)/g)].map((each) => Number(each[1])));
+    });
+
+  it('ends the scale at the highest ordinary value, and nowhere when none is out of proportion', () => {
+    expect(cutAt(values)).toBe(19);
+    expect(cutAt([3, 4, 5, 40])).toBeUndefined();
+    expect(cutAt([3, 4, 5, 50])).toBe(5);
+    // Half of them that high is how they are.
+    expect(cutAt([1, 2, 300, 400])).toBeUndefined();
+    expect(cutAt([0, null, 700])).toBeUndefined();
+    expect(cutAt([])).toBeUndefined();
+  });
+
+  it('cuts them with a break and writes their numbers over them, while the rest use the whole height', () => {
+    const plain = tops(drawn({}));
+    const host = drawn({ cut: true });
+    const cut = tops(host);
+    // Without the cut a day of nineteen is no higher than the thinnest line.
+    expect(plain.at(-3)).toBeGreaterThan(178);
+    expect(cut.at(-3)).toBeLessThan(60);
+    expect(cut.slice(0, 3).every((top) => top === cut[0] && top < (cut.at(-3) ?? 0))).toBe(true);
+    expect(host.querySelectorAll('.pc-chart-break')).toHaveLength(3);
+    expect(figures(host).map(([text]) => text)).toEqual(['1,372', '23,028', '2,228']);
+    // The hover still says the exact number, and the marks on the scale stop at the ordinary ones.
+    expect(names(host)[1]).toBe('12/12，23,028');
+    expect([...host.querySelectorAll('.pc-chart-grid + text')].at(-1)?.textContent).toBe('20');
+  });
+
+  it('writes every total when asked, zero too, but nothing for a day without a record', () => {
+    const host = drawn({ cut: true, figures: true }, values.with(4, 0));
+    expect(figures(host).map(([text]) => text)).toEqual([
+      '1,372',
+      '23,028',
+      '2,228',
+      '0',
+      '3',
+      '5',
+      '8',
+      '19',
+      '7',
+      '4',
+    ]);
+  });
+
+  it('leaves out a number that would touch another', () => {
+    const many = Array.from({ length: 60 }, (_, index) => (index < 3 ? 5000 + index : 12_345 % (index + 7)));
+    const host = paint(
+      columns({
+        label: '新联系',
+        at: many.map(String),
+        series: [{ name: '条', values: many }],
+        ...{ cut: true, figures: true },
+      }),
+    ).host;
+    const wide = figures(host).filter(([text]) => String(text).includes(','));
+    expect(wide.map(([text]) => text)).toEqual(['5,002']);
+  });
+
+  it('keeps the shares of a cut column’s parts, and cuts at a given top too', () => {
+    const host = paint(
+      columns({
+        label: '新联系',
+        at: ['12/1', '12/2'],
+        max: 10,
+        height: 200,
+        series: [
+          { name: '远的', values: [30, 1] },
+          { name: '其余', values: [10, 1] },
+        ],
+      }),
+    ).host;
+    const paths = [...host.querySelectorAll('.pc-chart-column')][0]!.querySelectorAll('path');
+    expect(paths).toHaveLength(3);
+    const [far, rest] = tops(host);
+    expect((180 - far!) / (180 - rest!)).toBeCloseTo(0.75, 1);
+    expect(figures(host).map(([text]) => text)).toEqual(['40']);
   });
 });
 
@@ -215,6 +314,15 @@ describe('the keyboard', () => {
   });
 });
 
+describe('a text too long for its room', () => {
+  it('ends after a whole word, and after any Chinese character', () => {
+    expect(fitText('Todofy', 200)).toBe('Todofy');
+    expect(fitText('mail hero worker', 84)).toBe('mail hero…');
+    expect(fitText('邮件到任务的流程', 70)).toBe('邮件到任务…');
+    expect(fitText('abcdefghijklmnop', 60)).toMatch(/^abc\w*…$/);
+  });
+});
+
 describe('the tip', () => {
   it('shows what the pointer is on and goes when it leaves', () => {
     const { host } = paint(columns({ label: '次数', at: ['1'], series: [{ name: '次', values: [4] }] }));
@@ -284,6 +392,40 @@ describe('timeline', () => {
     expect(host.querySelectorAll('.pc-chart-run circle.pc-chart-end')).toHaveLength(1);
     const last = [...host.querySelectorAll('.pc-chart-run')].at(-1);
     expect(last?.querySelector('path.pc-chart-end')).not.toBeNull();
+  });
+
+  it('writes a group of lanes’ name once beside its first, with a gap before the next group', () => {
+    const lanes = ['邮件', '邮件', '平台'].map((group, index) => ({ name: `道 ${String(index)}`, group, runs: [] }));
+    const { host } = paint(timeline({ label: '两周', from: 0, to: 100, axis: 'number', laneHeight: 20, lanes }));
+    expect([...host.querySelectorAll('.pc-chart-group')].map((node) => node.textContent)).toEqual(['邮件', '平台']);
+    const [first = 0, second = 0, third = 0] = [...host.querySelectorAll('.pc-chart-rail')].map((rail) =>
+      Number(rail.getAttribute('y1')),
+    );
+    expect([second - first, third - second]).toEqual([20, 20 + GROUP_GAP]);
+  });
+
+  it('ends a band where the lanes end, under the dots on it', () => {
+    const band = { ...run, from: -50, to: 100, colour: 'ok-soft' as const };
+    const lanes = [{ name: '采集', runs: [{ ...run, from: 100, to: 100 }, band] }];
+    const { host } = paint(timeline({ ...options, lanes }));
+    const rail = host.querySelector('.pc-chart-rail');
+    const [under, over] = [...host.querySelectorAll('.pc-chart-run')];
+    const rect = under?.querySelector('rect:not(.pc-chart-hit)');
+    expect(Number(rect?.getAttribute('x'))).toBeCloseTo(Number(rail?.getAttribute('x1')), 0);
+    const end = Number(rect?.getAttribute('x')) + Number(rect?.getAttribute('width'));
+    expect(end).toBeCloseTo(Number(rail?.getAttribute('x2')), 0);
+    expect(over?.querySelector('circle')).not.toBeNull();
+  });
+
+  it('names a line beside its own last point, not at the edge it never reached', () => {
+    const series = [
+      { name: '到今天', values: [1, 2, 3] },
+      { name: '到昨天', values: [1, 2, null] },
+    ];
+    const { host } = paint(timeline({ ...options, lines: { at: [0, 50, 100], series } }));
+    const ends = [...host.querySelectorAll('circle.pc-chart-end')].map((dot) => Number(dot.getAttribute('cx')));
+    expect(ends).toHaveLength(2);
+    expect(Math.min(...ends)).toBeLessThan(Math.max(...ends) - 100);
   });
 
   it('zooms with its buttons, keeps the zoom through an update, and leaves out runs outside the window', () => {
@@ -473,6 +615,25 @@ describe('systemMap', () => {
     expect(dots(1)).toBeGreaterThan(dots(0.2));
   });
 
+  it('scrolls rather than hide its lines: a map of many columns is wider, one of narrower stops less so', () => {
+    const across = (count: number, stopWidth?: number) =>
+      systemMap({
+        label: '系统',
+        stops: Array.from({ length: count }, (_, column) => ({
+          id: String(column),
+          name: '段',
+          text: '',
+          column,
+          row: 0,
+        })),
+        routes: [],
+        ...(stopWidth === undefined ? {} : { stopWidth }),
+      }).minWidth ?? 0;
+    expect(across(3)).toBe(across(4));
+    expect(across(6)).toBeGreaterThan(across(4));
+    expect(across(6, 110)).toBeLessThan(across(6));
+  });
+
   it('holds everything at a broken stop, and moves nothing for who asked for less motion', () => {
     motion(false);
     const broken = paint(map('danger')).host;
@@ -581,5 +742,165 @@ describe('the other drawings', () => {
     const { host, view } = paint(spark({ label: '走势', at: ['1'], values: [1] }));
     view.destroy();
     expect(host.childElementCount).toBe(0);
+  });
+});
+
+describe('history', () => {
+  const at = Array.from({ length: 10 }, (_, index) => new Date(2026, 11, 1 + index).getTime());
+  const to = new Date(2026, 11, 11).getTime();
+  const day = (date: number) => new Date(2026, 11, date).getTime();
+  const letters = [{ name: '封', values: [1, 2, 3, 4, null, 6, 7, 8, 9, 10] }];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 10, 9), toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function shown(window: readonly [number, number] | null, extra = {}) {
+    const onWindow = vi.fn();
+    const { host } = paint(history({ label: '每天多少封', at, to, series: letters, window, onWindow, ...extra }));
+    const columnsOf = () =>
+      [...host.querySelectorAll('.pc-history .pc-chart-column')].map((node) => node.getAttribute('aria-label'));
+    return { host, onWindow, columnsOf, edges: host.querySelectorAll('.pc-history-grip') };
+  }
+
+  it('cuts a huge day in both charts, and keeps the day of the page’s detail apart from the others', () => {
+    const series = [{ name: '封', values: [900, 2, 3, 4, null, 6, 7, 8, 9, 10] }];
+    const { host } = shown(null, { series, cut: true, figures: true, selected: day(3) + 60_000 });
+    expect(host.querySelectorAll('.pc-chart-break')).toHaveLength(1);
+    expect([...host.querySelectorAll('.pc-chart-figure')].map((node) => node.textContent)).toEqual([
+      '900',
+      '2',
+      '3',
+      '4',
+      '6',
+      '7',
+      '8',
+      '9',
+      '10',
+    ]);
+    const dim = [...host.querySelectorAll('.pc-chart-column')].map((node) => node.hasAttribute('data-dim'));
+    expect(dim.map((each, index) => (each ? -1 : index)).filter((index) => index >= 0)).toEqual([2]);
+    // In the strip a day of ten reaches the top beside the cut one.
+    expect(host.querySelector('.pc-history-skyline')?.getAttribute('d')).toMatch(/,5L720,5L720,33Z$/);
+  });
+
+  /** 72 px a day: without a layout engine a chart is 720 px wide and starts at 0. */
+  function drag(node: Element | null, from: number, over: number): void {
+    const at_ = (type: string, x: number) =>
+      new MouseEvent(type, { clientX: x, button: 0, bubbles: true, cancelable: true });
+    node?.dispatchEvent(at_('pointerdown', from));
+    if (over !== from) window.dispatchEvent(at_('pointermove', over));
+    window.dispatchEvent(at_('pointerup', over));
+  }
+
+  it('shows the days of the window and says which day a column is', () => {
+    const { columnsOf } = shown([day(4), day(7)]);
+    expect(columnsOf()).toEqual(['12/4 周五，4', '12/5 周六，没有记录', '12/6 周日，6']);
+  });
+
+  it('stands where a time is that begins within a day', () => {
+    const { host } = shown([day(4) + 12 * HOUR, day(5) + 12 * HOUR]);
+    const pane = host.querySelector('.pc-history-window');
+    expect(Number(pane?.getAttribute('x'))).toBeCloseTo(252);
+    expect(Number(pane?.getAttribute('width'))).toBeCloseTo(72);
+  });
+
+  it('chooses a longer time by an edge, moves by the middle, and starts anew beside it', () => {
+    const { host, onWindow, columnsOf, edges } = shown([day(4), day(7)]);
+    drag(edges[0]!, 216, 74);
+    expect(onWindow).toHaveBeenLastCalledWith([day(2), day(7)]);
+    expect(columnsOf()).toHaveLength(5);
+
+    const again = shown([day(4), day(7)]);
+    drag(again.host.querySelector('.pc-history-window'), 300, 300 + 144);
+    expect(again.onWindow).toHaveBeenLastCalledWith([day(6), day(9)]);
+
+    const anew = shown([day(4), day(7)]);
+    drag(anew.host.querySelector('.pc-history-ground'), 0, 100);
+    expect(anew.onWindow).toHaveBeenLastCalledWith([day(1), day(2)]);
+    expect(host.querySelectorAll('.pc-history-strip')).toHaveLength(1);
+  });
+
+  it('brings the window to a press beside it, and leaves it on a press in it', () => {
+    const { host, onWindow } = shown([day(1), day(3)]);
+    drag(host.querySelector('.pc-history-ground'), 504, 504);
+    expect(onWindow).toHaveBeenLastCalledWith([day(7), day(9)]);
+
+    const still = shown([day(1), day(3)]);
+    drag(still.host.querySelector('.pc-history-window'), 60, 60);
+    expect(still.onWindow).not.toHaveBeenCalled();
+  });
+
+  it('is moved by the arrow keys, once the key is let go', () => {
+    const { onWindow, edges } = shown([day(4), day(7)]);
+    const end = edges[1]!;
+    press(end, 'ArrowRight');
+    press(end, 'ArrowRight');
+    expect(end.getAttribute('aria-valuetext')).toBe('到 12/8 周二，12/4 – 12/8');
+    expect(onWindow).not.toHaveBeenCalled();
+    end.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }));
+    expect(onWindow).toHaveBeenCalledExactlyOnceWith([day(4), day(9)]);
+  });
+
+  it('opens to a day pressed in the chart, and to nothing narrower', () => {
+    const { host, onWindow } = shown(null);
+    const days = host.querySelectorAll('.pc-history .pc-chart-column');
+    days[2]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onWindow).toHaveBeenCalledExactlyOnceWith([day(3), day(4)]);
+    const one = shown([day(3), day(4)]);
+    expect(one.host.querySelector('.pc-history .pc-chart-column')?.getAttribute('role')).toBe('img');
+  });
+
+  it('puts many days together, and shows finer parts of the chosen time when it has them', () => {
+    const many = Array.from({ length: 400 }, (_, index) => new Date(2025, 0, 1 + index).getTime());
+    const values = many.map(() => 1);
+    const long = shown(null, { at: many, to: new Date(2025, 0, 401).getTime(), series: [{ name: '封', values }] });
+    expect(long.columnsOf().length).toBeLessThan(144);
+    expect(long.columnsOf().at(-1)).toMatch(/，7$/);
+
+    const hours = Array.from({ length: 24 }, (_, index) => new Date(2026, 11, 4, index).getTime());
+    const detail = { at: hours, to: day(5), series: [{ name: '封', values: hours.map((_, index) => index) }] };
+    const fine = shown([day(4), day(5)], { detail });
+    expect(fine.columnsOf()).toHaveLength(24);
+    expect(fine.columnsOf()[9]).toBe('12/4 周五 09:00 – 10:00，9');
+  });
+});
+
+describe('the time that is read', () => {
+  const now = new Date(2026, 11, 10, 9, 30).getTime();
+  beforeEach(() => {
+    vi.useFakeTimers({ now, toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is the last hours or days, a stretch picked by hand, or everything', () => {
+    expect(rangeSpan('24h', now)).toEqual([new Date(2026, 11, 9, 10).getTime(), new Date(2026, 11, 10, 10).getTime()]);
+    expect(rangeSpan('7d', now)).toEqual([new Date(2026, 11, 4).getTime(), new Date(2026, 11, 11).getTime()]);
+    expect(rangeSpan('all', now)).toBeNull();
+    expect(rangeSpan('2026-12-07_2026-12-01', now)).toBeNull();
+    for (const text of ['2026-12-01_2026-12-07', '2026-12-01T06_2026-12-01T17', '2026-12-01_2026-12-01']) {
+      expect(rangeOf(rangeSpan(text, now)!)).toBe(text);
+    }
+  });
+
+  it('is said in words', () => {
+    expect(rangeWords('7d')).toBe('最近 7 天');
+    expect(rangeWords('all')).toBe('全部');
+    expect(rangeWords('2026-12-01_2026-12-07')).toBe('12/1 – 12/7');
+    expect(rangeWords('2025-12-01_2025-12-01')).toBe('2025/12/1 周一');
+    expect(rangeWords('2026-12-01T06_2026-12-01T23')).toBe('12/1 周二 06:00 – 24:00');
+    expect(spanWords([new Date(2026, 11, 1, 18).getTime(), new Date(2026, 11, 2, 6).getTime()])).toBe(
+      '12/1 18:00 – 12/2 06:00',
+    );
+    expect(rangeChoices('7d')).toHaveLength(4);
+    expect(rangeChoices('2026-12-01_2026-12-07').at(-1)).toEqual({
+      value: '2026-12-01_2026-12-07',
+      name: '12/1 – 12/7',
+    });
   });
 });
