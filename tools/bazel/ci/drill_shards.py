@@ -15,7 +15,8 @@ included) and <work>/plan.json with the commit's code tree and the digests of th
 the workflow the job matrix, `has_work` and the plan's digest. `apply` refuses a plan whose digest is not the plan
 job's, checks the plan's coverage again and that this checkout is the same code tree and clean, applies the patch and
 requires this checkout's changed list and whole diff to have the plan's digests, so every job tests the very tree the
-plan job planned. Each prints one JSON line; a refusal is a fixed code (the labels it names on stderr are public Bazel labels).
+plan job planned. Each prints one JSON line; a refusal is a fixed code (the labels it names on stderr are public Bazel
+labels).
 """
 
 from __future__ import annotations
