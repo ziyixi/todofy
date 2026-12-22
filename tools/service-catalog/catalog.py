@@ -2086,8 +2086,8 @@ def on_vps(catalog: Catalog, app: str) -> bool:
 
 def observed_workloads(catalog: Catalog, runtime: dict) -> str:
     """What the platform's status API reports: Deploy waits there until the released service runs. A service with a
-    `[deployment]` says on its own /healthz which release it is, unless its row names an adapter of its own (Newsletter's
-    also reads the drain); the other rows are kept by hand."""
+    `[deployment]` says on its own /healthz which release it is, unless its row names an adapter of its own (the
+    Newsletter's also reads the drain); the other rows are kept by hand."""
     kept = {row["workload_key"]: row for row in runtime["workloads"] if row["adapter"] != "service"}
     declared = {
         app: {
