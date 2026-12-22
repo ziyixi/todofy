@@ -18,6 +18,7 @@ import {
 } from '../src/private-catalog.ts';
 import { resourceRows, workerRows, mergeScripts } from '../src/discovery.ts';
 import { CAPABILITY_REPORTS } from '../src/capability-report.ts';
+import { CATALOG_NEAR_LIMIT_CODE, catalogSizeConditions } from '../src/catalog-size.ts';
 import { DECLARED_JOBS } from '../src/registry-jobs.ts';
 import { PUBLIC_MAP } from '../src/system-map.ts';
 
@@ -38,6 +39,7 @@ describe('optional private registration', () => {
       shellApps: [],
       callerNames: {},
       fixRoots: {},
+      privateBytes: 0,
       map: PUBLIC_MAP,
       jobs: DECLARED_JOBS,
       releaseUnits: [],
@@ -395,7 +397,18 @@ describe('optional private registration', () => {
   it('takes a registration up to its bound whole and refuses one a byte larger by its own code', () => {
     const full = raw + ' '.repeat(PRIVATE_CATALOG_MAX_BYTES - new TextEncoder().encode(raw).byteLength);
     expect(homeCatalog(full).registry).toEqual(homeCatalog(raw).registry);
+    expect(homeCatalog(full).privateBytes).toBe(PRIVATE_CATALOG_MAX_BYTES);
     expect(() => homeCatalog(`${full} `)).toThrow(PRIVATE_CATALOG_TOO_LARGE);
+  });
+
+  it('is a warning from three quarters of its bound on, before a release would be refused', () => {
+    const at = (share: number) => catalogSizeConditions(Math.floor(PRIVATE_CATALOG_MAX_BYTES * share));
+    expect(catalogSizeConditions(homeCatalog().privateBytes)).toEqual([]);
+    expect(at(0.749)).toEqual([]);
+    expect(at(0.75)).toEqual([
+      { source: 'dashboard', code: CATALOG_NEAR_LIMIT_CODE, severity: 'warning', metrics: { percent: 75 } },
+    ]);
+    expect(at(1)).toMatchObject([{ metrics: { percent: 100 } }]);
   });
 
   it('validates optional salted release_units, workflows and endpoint_keys mappings', () => {
