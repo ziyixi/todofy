@@ -138,15 +138,16 @@ leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws 
 ten seconds with Undo (the Undo with it), six without, longer while the pointer (or, on the web, focus) is on it. Undo writes the earlier values over
 the action's result etag, reopens a completed task (with the subtasks, Focus queue rows and dependencies its completion
 closed or removed, which carry its completion time; a dependency only on a task still live), moves a recurring task's
-dates back (the occurrence stays in its history), and restores a deletion with `UndeleteTask`. A delete only stamps
-`deleted_at` on the subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that
+dates back (the occurrence stays in its history; the Worker knows this write by its fields and the completion's time,
+and ticks the Steps and subtasks again that the completion reopened, with its Focus queue rows open), and restores a
+deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that
 stamp, parents first (a dependency only once both its tasks are live, and never to a task completed since), and the
 reference triggers refuse it when the project, section, parent or a label is gone. Neither brings back a dependency
 that would close a cycle (one added meanwhile can make it one); it stays removed. A batch's Undo reverses the writes that ran, newest first, also
 after a failure part way. A details save's Undo writes back only the fields it changed, a place or a schedule as a whole
 (`valuesToRestore`, the Mac's `pathsToRestore`); adding a task offers to delete it again. A completion in Plan, Focus or
-the Mac's menu bar offers Undo too: a recurring step also goes back into the day queue its completion settled, at the
-end. A notice with Undo keeps its time when the page changes; one without goes with the page it was about.
+the Mac's menu bar offers Undo too: a recurring step is also open again in the day queue its completion settled, where
+it was. A notice with Undo keeps its time when the page changes; one without goes with the page it was about.
 
 A task or step with nothing under it is deleted at once from its row, its menu or its details, since the notice's Undo
 brings it back. The question stays where more would go than the name says or Undo does not reach: a task with subtasks,
@@ -192,6 +193,10 @@ executable items. Untouched imported timed values remain stored.
 
 Date's Repeat controls select frequency, interval, weekdays, month day, annual month/day and whether an interval
 counts from completion. They serialize into the existing recurrence field; the Worker still advances dates.
+Moving the date of a repeating task moves that occurrence and leaves the rule: one that names its days and repeats
+every two or more weeks, months or years keeps its rhythm (`recurrence_anchor`), so an overdue "every 2 weeks on Friday"
+moved to Monday is next due on the Friday it would have been. On a day the rule names, the interval starts there. A rule
+without named days ("every 2 weeks") counts from the new date.
 An imported rule the controls cannot represent stays unchanged until the owner chooses a replacement.
 Completed children remain visible. Moving an existing timed date retains its clock time in the task's
 timezone, including daylight-saving changes. Context-menu date text saves ordinary Tasks as calendar dates
@@ -212,8 +217,11 @@ again behind it. Completing a task from its details saves the form's changes fir
 
 Quick Add opens with `Q`. Create actions retain
 their request identity after a lost response. Lists support selection, batch completion/move and custom
-order. A normal new task appends to its sibling list inside the D1 transaction; explicit positions remain
-available for planning writes. Cross-project moves preserve descendants and update parents before children.
+order. A normal new task appends to its sibling list inside the D1 transaction, and so does a task that moves to another
+project, section or parent without a position of its own; back in the list it last left (`left_place`), as after Undo, it
+takes its old place there unless another task has it now. `migrations/0014_task_places.sql` numbered once the lists in
+which tasks shared a place. Explicit positions remain available for planning writes. Cross-project moves preserve
+descendants and update parents before children.
 
 Native planning stages, areas, lead windows and status flags are task columns (migration `0006_planning.sql`),
 written by the same UpdateTask as the task's content under one etag; ordinary labels remain content

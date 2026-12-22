@@ -543,7 +543,10 @@ ts_source_library(
 ts_source_library(
     name = "task-moves",
     srcs = [":task-moves.ts"],
-    deps = [":errors"],
+    deps = [
+        ":errors",
+        ":model",
+    ],
 )
 
 ts_source_library(

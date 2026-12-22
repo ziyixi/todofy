@@ -284,6 +284,103 @@ test("Undo of a recurring completion puts its dates back over the result's etag 
   expect(await completions(task)).toHaveLength(2);
 });
 
+async function patchTask(task: WireTask, fields: Record<string, unknown>): Promise<WireTask> {
+  const response = await harness.mutate(
+    'PATCH',
+    `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&update_mask=${Object.keys(fields).join(',')}&etag=${task.etag}`,
+    fields,
+  );
+  expect(response.status, await response.clone().text()).toBe(200);
+  return response.json() as Promise<WireTask>;
+}
+/** The date a client moves (row menu, drag, batch), and the Undo of a recurring completion. */
+const moveDate = (task: WireTask, date: string) =>
+  patchTask(task, { due_date: date, due_datetime: '', due_timezone: '' });
+const undoCompletion = (task: WireTask, date: string) =>
+  patchTask(task, { due_date: date, due_datetime: '', due_timezone: '', deadline: '', lead_days: 0 });
+
+test('a repeating task moved off its day keeps its rhythm, also in a copy and after an Undo', async () => {
+  const task = await createTask('Synthetic fortnightly routine', {
+    due_date: '2030-10-22',
+    recurrence: 'every 2 weeks Tue',
+  });
+  const moved = await moveDate(await moveDate(task, '2030-10-23'), '2030-10-24');
+  const copied = await harness.mutate('POST', `/api/tasks/v1/${task.name}:duplicate`, {
+    etag: moved.etag,
+    request_id: randomUUID(),
+  });
+  expect(copied.status, await copied.clone().text()).toBe(200);
+  expect((await complete((await copied.json()) as WireTask)).due_date).toBe('2030-11-05');
+  const next = await complete(moved);
+  expect(next.due_date).toBe('2030-11-05');
+  const again = await complete(await undoCompletion(next, '2030-10-24'));
+  expect(again.due_date).toBe('2030-11-05');
+  // The occurrence after it counts from its own date; a move to a day the rule names starts the two weeks there.
+  expect((await complete(again)).due_date).toBe('2030-11-19');
+  expect((await complete(await moveDate(await readTask(task), '2030-11-26'))).due_date).toBe('2030-12-10');
+});
+
+test('a moved date leaves the repeat rule, so moving it back leaves the day of the month as it was', async () => {
+  const task = await createTask('Synthetic monthly routine', { due_date: '2030-01-15', recurrence: 'every month' });
+  const moved = await moveDate(task, '2030-01-31');
+  expect(moved.recurrence).toBe('every month');
+  const back = await moveDate(moved, '2030-01-15');
+  const next = await complete(back);
+  expect(next.due_date).toBe('2030-02-15');
+  // Completed where it was moved to, it still takes the last day of a shorter month.
+  expect((await complete(await moveDate(next, '2030-03-31'))).due_date).toBe('2030-04-30');
+});
+
+test('Undo of a recurring completion ticks its Steps again and reopens its Focus row; an ordinary edit does not', async () => {
+  const stored = async (id: string) =>
+    harness.db.prepare('SELECT completed,completed_at FROM tasks WHERE id=?').bind(id).first();
+  const queued = async (id: string) =>
+    (
+      await harness.db.prepare('SELECT done_at IS NOT NULL AS done FROM day_steps WHERE task_id=?').bind(id).all()
+    ).results.map((row) => row.done);
+  const parent = await createTask('Synthetic checklist', {
+    due_date: '2030-10-22',
+    recurrence: 'every Tue',
+    planning_flags: ['task'],
+  });
+  const ticked = await complete(await createTask('Synthetic ticked step', { parent_id: parent.id, kind: 'step' }));
+  const open = await createTask('Synthetic open step', { parent_id: parent.id, kind: 'step' });
+  const before = await stored(ticked.id);
+  await harness.db
+    .prepare("INSERT INTO day_steps(day,task_id,position,created_at,updated_at) VALUES('2030-10-22',?,1,1,1)")
+    .bind(parent.id)
+    .run();
+  const finish = async () => {
+    const response = await harness.mutate('POST', `/api/tasks/v1/${parent.name}:complete`, {
+      etag: (await readTask(parent)).etag,
+      request_id: randomUUID(),
+      focus_day: '2030-10-22',
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    return response.json() as Promise<WireTask>;
+  };
+  const next = await finish();
+  expect([await stored(ticked.id), await queued(parent.id)]).toEqual([{ completed: 0, completed_at: null }, [1]]);
+  const restored = await undoCompletion(next, '2030-10-22');
+  expect(restored).toMatchObject({ due_date: '2030-10-22', completed_child_count: 1 });
+  expect([await stored(ticked.id), await queued(parent.id)]).toEqual([before, [0]]);
+  expect(await stored(open.id)).toEqual({ completed: 0, completed_at: null });
+  // The same date chosen by hand, or an Undo after another edit, moves the date and nothing else.
+  const second = await finish();
+  await moveDate(second, '2030-10-22');
+  expect([await stored(ticked.id), await queued(parent.id)]).toEqual([{ completed: 0, completed_at: null }, [1]]);
+});
+
+test('text that counts from this moment is read at the current time, and only today', async () => {
+  const preview = (body: Record<string, string>) =>
+    harness.mutate('POST', '/api/tasks/v1/dates:previewDate', { text: 'in 2 hours', ...body });
+  const response = await preview({});
+  expect(response.status, await response.clone().text()).toBe(200);
+  const due = Date.parse(((await response.json()) as { due_datetime: string }).due_datetime);
+  expect(Math.abs(due - Date.now() - 2 * 3_600_000)).toBeLessThan(90_000);
+  expect((await preview({ reference_date: '2030-10-22' })).status).toBe(400);
+});
+
 test('reopening a child reopens its completed parents, and children of a completed parent stay editable', async () => {
   const parent = await createTask('Synthetic finished parent');
   const child = await createTask('Synthetic reopened child', { parent_id: parent.id });
