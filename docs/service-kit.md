@@ -180,6 +180,7 @@ moment after it answered.
 | --- | --- |
 | `reply(answer)` | Answers; a proto method takes the message or a function of the request |
 | `replyError(code)`, `replyHttp(status)`, `fail(message)` | Refuses |
+| `fail(message, { after })` | Does what that reply does, and says it failed: the connection was lost behind a write |
 | `blackhole()` | Takes the call and never answers |
 | `blackhole({ after })` | Does what that reply does, and its answer never comes: a write that was stored unheard |
 | `delay(ms, action)` | Answers late |

@@ -53,7 +53,8 @@ interface WireCall extends BindingCall {
 
 /** What the shim does with a call. */
 type Decision =
-  | { readonly do: 'real'; readonly then?: Unheard }
+  /** With `fail` the service hears this error although the call was carried out. */
+  | { readonly do: 'real'; readonly then?: Unheard; readonly fail?: string }
   | { readonly do: 'reply'; readonly value: unknown }
   | { readonly do: 'fail'; readonly message: string }
   | {
@@ -139,6 +140,14 @@ export class BindingMocks {
     return { do: 'fail', message: 'the test is over' };
   }
 
+  /** The service hears an error or nothing at all; with `after` the call is carried out first, if it is not `done`. */
+  async #unheard(action: AnyAction & { do: Unheard | 'fail' }, input: WireCall, done: boolean): Promise<Decision> {
+    if (action.then?.do === 'real')
+      return action.do === 'fail' ? { do: 'real', fail: action.message } : { do: 'real', then: action.do };
+    if (action.then !== undefined && !done) await valueOf(action.then, input);
+    return action.do === 'fail' ? { do: 'fail', message: action.message } : this.#end(action.do, input.id);
+  }
+
   /** `ready` is the answer of a proto service, made already when its fake decided. */
   async #carryOut(action: AnyAction, input: WireCall, ready?: Decision): Promise<Decision> {
     const { held } = this.#host.mocks;
@@ -147,8 +156,6 @@ export class BindingMocks {
         return { do: 'real' };
       case 'reply':
         return ready ?? { do: 'reply', value: await valueOf(action, input) };
-      case 'fail':
-        return { do: 'fail', message: action.message };
       case 'reset':
         return { do: 'fail', message: 'Network connection lost.' };
       case 'delay':
@@ -162,9 +169,8 @@ export class BindingMocks {
         return httpDecision({ ...action, body: bytesOf(action.body) });
       case 'blackhole':
       case 'crash':
-        if (action.then?.do === 'real') return { do: 'real', then: action.do };
-        if (action.then !== undefined && ready === undefined) await valueOf(action.then, input);
-        return this.#end(action.do, input.id);
+      case 'fail':
+        return this.#unheard(action, input, ready !== undefined);
       case 'act':
       case 'cut':
         throw new Error('cutAfter is for HTTP, not for a binding');

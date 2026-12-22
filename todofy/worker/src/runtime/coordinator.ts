@@ -12,7 +12,6 @@ import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { readCapped } from '@ziyixi/proto/read-capped';
 import { step } from '@ziyixi/tracing';
 import { limitedD1 } from '@ziyixi/worker-kit/d1';
-import { DependencyTimeout } from '@ziyixi/worker-kit/dependency';
 import { mailSummary } from '../../ai/mail-summary.ts';
 import { ApiError } from '../core/api-errors.ts';
 import {
@@ -38,6 +37,7 @@ import { allowedActions, Code, EventState, Reconcile } from '../core/vocab.ts';
 import { flag, integer, sourceId, type Env } from '../env.ts';
 import * as api from './api.ts';
 import { ledgerBackup, type LedgerBackup } from './backup.ts';
+import { SummaryEnding, type Ending } from './ending.ts';
 import { failed, NO_CONTENT, notFound, type CoreResult, type Result } from './http.ts';
 import * as ledger from './ledger.ts';
 import { handleMail, type MailAnswer } from './mail.ts';
@@ -66,7 +66,7 @@ export const RETENTION_CONTINUE = MINUTE;
 export const USAGE_KEEP_DAYS = 7;
 /** D1 ends a query itself after 30 s. One that is silent for longer would hold the only alarm, and every mail with it. */
 const D1_WAIT_MS = 30_000;
-/** The mail D1 fell silent about, in the object's own storage until recoverInterrupted has seen it. */
+/** The mail whose start D1 did not confirm, in the object's own storage until recoverInterrupted has seen it. */
 const UNCONFIRMED = 'unconfirmed_summary';
 
 const CANARY_TRANSIENT: ReadonlySet<string> = new Set([Code.SUMMARY_FAILED, Code.LLM_QUOTA]);
@@ -127,6 +127,7 @@ function afterSeconds(seconds: number): number {
 export class TodofyCore extends DurableObject<Env> {
   readonly sql: SqlStorage;
   readonly backup: LedgerBackup;
+  readonly ending: SummaryEnding;
   running = false;
   woken = false;
 
@@ -142,6 +143,7 @@ export class TodofyCore extends DurableObject<Env> {
     ]) {
       this.sql.exec(statement);
     }
+    this.ending = new SummaryEnding(ctx.storage, this.backoffBase());
     this.backup = ledgerBackup(ctx.storage, this.env, (last) => ops.backupDeferUntil(this.sql, nowMs(), last));
   }
 
@@ -680,6 +682,7 @@ export class TodofyCore extends DurableObject<Env> {
     await ledger.recoverInterrupted(env.DB, now, {
       held: opCatalog.currentOpEvent(this.asOpCatalogCore()),
       unconfirmed,
+      ended: this.ending.kept?.row.eventId ?? null,
     });
     if (unconfirmed !== null) storage.kv.delete(UNCONFIRMED);
     if (this.backup.jobDue() <= nowMs()) await this.backup.step();
@@ -687,10 +690,11 @@ export class TodofyCore extends DurableObject<Env> {
       await storage.setAlarm(this.backup.jobDue());
       return;
     }
+    if (this.ending.kept !== null) await this.ending.store(env.DB, now);
     let worked = false;
     if (opsRules.holdsProcessing(ops.switches(env, this.sql, nowMs()))) {
       opCatalog.holdOpRun(this.asOpCatalogCore(), nowMs());
-    } else {
+    } else if (this.ending.kept === null) {
       worked = (await this.stepSummary(now)) || (await opCatalog.stepOpRun(this.asOpCatalogCore(), nowMs()));
     }
     if (!worked) await this.runIdleBackgroundTasks();
@@ -738,22 +742,16 @@ export class TodofyCore extends DurableObject<Env> {
     }
   }
 
+  private backoffBase(): number {
+    return this.msVar('BACKOFF_BASE_MS', DEFAULT_BACKOFF_BASE_MS) / 1000;
+  }
+
   private retryAt(attempts: number, retryAfter = 0): number {
-    const base = this.msVar('BACKOFF_BASE_MS', DEFAULT_BACKOFF_BASE_MS) / 1000;
-    return afterSeconds(postponeDelay(attempts, retryAfter, base));
+    return afterSeconds(postponeDelay(attempts, retryAfter, this.backoffBase()));
   }
 
   async summarizeEvent(row: ledger.EventRow, now: number, attempt: opCatalog.Attempt | null): Promise<void> {
-    try {
-      await step('mail.summarize', [row.eventId], () => this.summarize(row, now, attempt));
-    } catch (error) {
-      // Its last write may be stored, now or later, or lost. The version tells which when the mail is taken up again.
-      if (error instanceof DependencyTimeout) {
-        this.ctx.storage.kv.put(UNCONFIRMED, row.eventId);
-        logFields({ summary: 'unconfirmed', event_id: row.eventId });
-      }
-      throw error;
-    }
+    await step('mail.summarize', [row.eventId], () => this.summarize(row, now, attempt));
   }
 
   private async summarize(row: ledger.EventRow, now: number, attempt: opCatalog.Attempt | null): Promise<void> {
@@ -767,6 +765,8 @@ export class TodofyCore extends DurableObject<Env> {
       attempt?.end('failed');
       return;
     }
+    // Read before the summary is begun: without an answer the mail is left as it is.
+    const selected = (await getModelSettings(this.env)).emailModel;
     const vars = { notice: contentNotice(event), content: modelInput.fenced(modelInput.summaryContent(event)) };
     const reserved = model.reservation(mailSummary, vars);
     const limit = attempt === null ? this.summaryTokenLimit() : this.runTokenLimit();
@@ -784,7 +784,20 @@ export class TodofyCore extends DurableObject<Env> {
       });
       return;
     }
-    await this.executeSummary({ row, event, canary, vars, reserved, now, attempt });
+    await this.executeSummary({ row, event, canary, vars, selected, reserved, now, attempt });
+  }
+
+  /** Begins a summary in the ledger, before the model is asked: null when the mail has moved on. */
+  private async begin(row: ledger.EventRow, now: number): Promise<ledger.EventRow | null> {
+    try {
+      return await ledger.transition(this.env.DB, row, EventState.SUMMARIZING, { actor: ledger.WORKER, now });
+    } catch (error) {
+      // An error too may come after the write, and a silent D1 may do it later. The version tells when the mail is
+      // taken up again.
+      this.ctx.storage.kv.put(UNCONFIRMED, row.eventId);
+      logFields({ summary: 'unconfirmed', event_id: row.eventId });
+      throw error;
+    }
   }
 
   private async executeSummary(input: {
@@ -792,11 +805,12 @@ export class TodofyCore extends DurableObject<Env> {
     readonly event: MailEvent;
     readonly canary: boolean;
     readonly vars: VarsOf<typeof mailSummary>;
+    readonly selected: string;
     readonly reserved: number;
     readonly now: number;
     readonly attempt: opCatalog.Attempt | null;
   }): Promise<void> {
-    const { row, event, canary, vars, reserved, now, attempt } = input;
+    const { row, event, canary, vars, selected, reserved, now, attempt } = input;
     let used = 0;
     attempt?.begin(row.eventId, row.version);
     this.sql.exec(
@@ -809,12 +823,11 @@ export class TodofyCore extends DurableObject<Env> {
     let started: number;
     let result: SummaryResult;
     try {
-      running = await ledger.transition(this.env.DB, row, EventState.SUMMARIZING, { actor: ledger.WORKER, now });
+      running = await this.begin(row, now);
       if (running === null) {
         attempt?.end('skipped');
         return;
       }
-      const selected = (await getModelSettings(this.env)).emailModel;
       used = reserved;
       started = nowMs();
       result = await model.generate(this.env, mailSummary, {
@@ -828,72 +841,45 @@ export class TodofyCore extends DurableObject<Env> {
       this.settleTokens(reserved, used, now);
     }
     attempt?.charge(result.costMicrousd);
-    await this.commitSummaryOutcome({ row, running, event, canary, result, started, now, attempt });
+    this.recordStep(metrics.geminiPoint(canary ? Step.CANARY : Step.SUMMARY, result, nowMs() - started), now);
+    this.ending.keep(this.endingOf({ running, event, canary, result, once: attempt !== null }));
+    const written = await this.ending.store(this.env.DB, nowS());
+    // Without an answer of D1 the operation settles this mail when it goes on (settleLost).
+    if (written === 'waits') return;
+    attempt?.end(written === 'dropped' ? 'skipped' : result.output !== null ? 'completed' : 'failed');
   }
 
-  private async commitSummaryOutcome(input: {
-    readonly row: ledger.EventRow;
+  /** What the ledger is to say of the mail now; `once` for an operation, which does not ask again by itself. */
+  private endingOf(input: {
     readonly running: ledger.EventRow;
     readonly event: MailEvent;
     readonly canary: boolean;
     readonly result: SummaryResult;
-    readonly started: number;
-    readonly now: number;
-    readonly attempt: opCatalog.Attempt | null;
-  }): Promise<void> {
-    const { row, running, event, canary, result, started, now, attempt } = input;
-    const point = metrics.geminiPoint(canary ? Step.CANARY : Step.SUMMARY, result, nowMs() - started);
-    const done = nowS();
-    let moved: ledger.EventRow | null = null;
-    if (canary) {
-      await this.finishCanary(running, result, done);
-    } else if (result.output !== null) {
-      const summary = cleanSummary(utf8Prefix(result.output, MAX_SUMMARY_BYTES), event);
-      moved = await ledger.transition(this.env.DB, running, EventState.COMPLETE, {
-        actor: ledger.WORKER,
-        now: done,
-        completed: { subject: event.subject, summary, model: result.model },
-        columns: { summaryModel: result.model, attemptCount: 0, nextAttemptAt: 0 },
-      });
-    } else {
-      const code = result.code ?? Code.SUMMARY_FAILED;
-      const attempts = running.attemptCount;
-      const giveUp = attempt !== null || summaryGivesUp(attempts, code, done - row.createdAt);
-      const to = giveUp ? EventState.FAILED_SUMMARY : EventState.PENDING;
-      const nextAt = giveUp ? 0 : this.retryAt(attempts, result.retryAfter);
-      moved = await ledger.transition(this.env.DB, running, to, {
-        actor: ledger.WORKER,
-        now: done,
-        code,
-        columns: { attemptCount: attempts + 1, nextAttemptAt: nextAt },
-      });
-    }
-    this.recordStep(point, now);
-    attempt?.end(moved === null ? 'skipped' : result.output !== null ? 'completed' : 'failed');
-  }
-
-  private async finishCanary(running: ledger.EventRow, result: SummaryResult, done: number): Promise<void> {
+    readonly once: boolean;
+  }): Ending {
+    const { running: row, event, canary, result, once } = input;
+    const actor = ledger.WORKER;
     if (result.output !== null) {
-      await ledger.transition(this.env.DB, running, EventState.COMPLETE, {
-        actor: ledger.WORKER,
-        now: done,
-        columns: { summaryModel: result.model, attemptCount: 0, nextAttemptAt: 0 },
-      });
-      logFields({ canary: 'ok', event_id: running.eventId });
-      return;
+      if (canary) logFields({ canary: 'ok', event_id: row.eventId });
+      const columns = { summaryModel: result.model, attemptCount: 0, nextAttemptAt: 0 };
+      const completed = canary
+        ? null
+        : {
+            subject: event.subject,
+            summary: cleanSummary(utf8Prefix(result.output, MAX_SUMMARY_BYTES), event),
+            model: result.model,
+          };
+      return { row, to: EventState.COMPLETE, options: { actor, completed, columns } };
     }
     const code = result.code ?? Code.SUMMARY_FAILED;
-    const attempts = running.attemptCount;
-    const retry = CANARY_TRANSIENT.has(code) && attempts + 1 < CANARY_MAX_ATTEMPTS;
-    const to = retry ? EventState.PENDING : EventState.IGNORED;
-    const nextAt = retry ? this.retryAt(attempts, result.retryAfter) : 0;
-    await ledger.transition(this.env.DB, running, to, {
-      actor: ledger.WORKER,
-      now: done,
-      code,
-      columns: { attemptCount: attempts + 1, nextAttemptAt: nextAt },
-    });
-    logFields({ canary: to, event_id: running.eventId, code });
+    const attempts = row.attemptCount;
+    const again = canary
+      ? CANARY_TRANSIENT.has(code) && attempts + 1 < CANARY_MAX_ATTEMPTS
+      : !once && !summaryGivesUp(attempts, code, nowS() - row.createdAt);
+    const to = again ? EventState.PENDING : canary ? EventState.IGNORED : EventState.FAILED_SUMMARY;
+    if (canary) logFields({ canary: to, event_id: row.eventId, code });
+    const nextAttemptAt = again ? this.retryAt(attempts, result.retryAfter) : 0;
+    return { row, to, options: { actor, code, columns: { attemptCount: attempts + 1, nextAttemptAt } } };
   }
 
   private async runTicks(): Promise<void> {
@@ -966,7 +952,9 @@ export class TodofyCore extends DurableObject<Env> {
     const held = ops.readPause(this.sql, nowMs());
     if (held !== null) times.push(Math.ceil(held[0] / 1000));
     const waits = flag(this.env, 'PROCESSING_PAUSED') || held !== null;
-    if (!waits) {
+    const { kept } = this.ending;
+    if (kept !== null) times.push(kept.nextAt);
+    else if (!waits) {
       const due = await ledger.nextWakeAt(this.env.DB);
       if (due !== null) times.push(due);
     }
