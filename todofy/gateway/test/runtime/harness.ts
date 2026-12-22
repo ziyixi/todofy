@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { readAtOnce } from '../../../../tools/worker-test/worker-test.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -146,8 +147,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
   await mf.ready;
   return {
     mf,
-    fetch: (path, init) =>
-      mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>,
+    fetch: (path, init) => readAtOnce(mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never)),
     async mail(path, init) {
       const tasks = await mf.getWorker('tasks');
       return tasks.fetch(`https://mail.internal${path}`, init as never) as unknown as Promise<Response>;

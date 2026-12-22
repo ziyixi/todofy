@@ -148,8 +148,15 @@ export default {
       }
       return browser;
     };
+    let clock = 0;
     try {
-      const result = await puppeteerRenderer(binding, 2 * 1024 * 1024, launch, () => 1000).render({
+      const result = await puppeteerRenderer(binding, {
+        maxBytes: 2 * 1024 * 1024,
+        program: '',
+        launch,
+        // Every look at the clock takes half a second.
+        now: () => (clock += 500),
+      }).render({
         url,
         locale: 'zh-CN',
         timeoutMs: input.timeout || input.timeoutWithNavigation ? 10 : 1000,

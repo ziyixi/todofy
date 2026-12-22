@@ -11,11 +11,13 @@ Every table of the object's SQLite, all rows, and every evidence object its read
 
 | Table | Holds |
 | --- | --- |
-| `watches`, `snapshots`, `changes` | the settings and scheduler state, the normalized texts (BLOBs), every change kept |
+| `watches`, `snapshots`, `changes` | the settings and scheduler state (the reads a page is compared with included), the normalized texts (BLOBs, at most 512 KiB each), every change kept |
+| `blocks` | where each watched block was last found and how it is read |
 | `notifications`, `intents` | the outbox and event feed, the task requests to Tasks with their state |
 | `evidence_snapshots`, `evidence_deletions` | the evidence index, and the keys queued for deletion in `watch-evidence` |
 | `hosts`, `robots`, `ledger`, `url_fetches`, `requests` | the etiquette per host (backoff included), robots.txt verdicts, the daily request and browser ledger, the URLs' 15 minutes, the AIP-155 request log |
 | `meta` | the store's settings: digest day, guard, `pause_checks`' pause, feed floor, last pass |
+| `watch_hours`, `check_hours` | the overview's hourly counts of changes, failures, checks and read times |
 | `op_runs` | Home's operation runs (`backup_now`, `pause_checks`, ops.catalog.v1): codes, times and counts |
 | `sqlite_sequence` | the AUTOINCREMENT heads, so snapshot ids and the event feed's sequence continue where they were |
 
@@ -23,6 +25,7 @@ Not backed up, by design (`EXCLUDED_TABLES` in `worker/src/backup.ts`, also list
 
 - `previews`: PreviewWatch's 15-minute store of a page fetched for the block picker, a cache of the site that is never
   read after 15 minutes.
+- `captures`: CapturePage's 15-minute store of a page's picture and blocks, a cache like `previews`.
 - `backup_evidence`: the backup's own record of the evidence it copied; a restore rebuilds it from the manifest.
 - The `meta` rows `backup`, `restore` and `schema_version`: the store's own bookkeeping of a backup, a restore and its
   schema (the manifest records the schema version).
@@ -145,11 +148,12 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
   `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
   Without the binding nothing is copied or reported. Its state is the object's key-value key `second_copy`, outside
   every table a backup holds; a restore never reads the copy.
-- **New account.** Before its first copy the object checks the namespace once (the package's
+- **New account.** Before its first copy the object checks the namespace (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
   like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
   that copy back under the same keys with the `evidence/` copies its manifest names, the manifest last, and points `latest.json` at it when the bucket has
-  none, so the restore below finds it. On an account that has its bucket the check is one listing and ends
+  none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
+  and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
   `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days (with the `evidence/` copies no kept manifest names); for an older copy, download its `backups/<job start>/` and the `evidence/` copies its manifest names into a bucket and restore as below.
 
 ## Storage and execution bounds

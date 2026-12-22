@@ -1,17 +1,20 @@
 /**
  * The pull-back (src/pull.ts) over an in-memory bucket and BackupObjects namespace: a new account's empty bucket gets
  * the namespace's newest complete copy back, key for key and the manifest last, in bounded steps; an account that has
- * its buckets finds the copy present after one listing; the copy direction waits only while the listing runs; content
- * that does not match the copy's metadata, refusals and failures end it with a code, and the copies go on. Synthetic
- * only.
+ * its buckets finds the copy present after one listing; the copy direction waits until the namespace is listed; while
+ * Storage cannot serve it (not connected yet, restoring, failing) both wait and try again hourly, shown in the status;
+ * content that does not match the copy's metadata ends the pull with a code, and the copies go on. Synthetic only.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CONTINUE_MS,
   COPY_KEY,
   copyDue,
+  copyFacts,
+  copyOps,
   FAILED_RETRY_MS,
   MAX_ERRORS,
+  MAX_FAILED_JOBS,
   OBJECTS_PER_STEP,
   PULL_KEY,
   pullDue,
@@ -191,35 +194,125 @@ describe('pull-back', () => {
     expect(pull()).toMatchObject({ outcome: 'pulled', created: 4 });
   });
 
-  it('ends a listing that keeps failing, and the copies go on', async () => {
+  it.each([
+    ['NOT_CONFIGURED', 'storage_not_connected'],
+    ['RESTORE_RUNNING', 'storage_restoring'],
+    ['CALLER_NOT_ALLOWED', 'caller_not_allowed'],
+  ])('waits while Storage answers %s, one call an hour and no copy meanwhile, then pulls', async (reason, code) => {
+    await copied(OLD, [10, 20]);
     putBackup(bucket, FRESH, [4]);
+    bucket.put('latest.json', JSON.stringify({ key: FRESH }));
+    const fresh = deps({ prefix: FRESH, backup_at: T0 }, { source: { ...pulling(), pullLatest: 'latest.json' } });
+    copies.fault = { refuse: reason };
+    let at = T0;
+    for (let hour = 0; hour < 30 * 24; hour++) {
+      const due = await runCopy(fresh, at);
+      expect(due).toBe(at + FAILED_RETRY_MS);
+      expect(copyDue(fresh)).toBe(due);
+      at = due;
+    }
+    expect(copies.calls).toHaveLength(30 * 24);
+    expect(copyState()?.job ?? null).toBeNull();
+    // The app's status says what it waits for.
+    const facts = copyFacts(fresh);
+    expect(facts).toMatchObject({ status: 'failed', code, copied_at: null });
+    expect(copyOps(facts, T0, FAILED_RETRY_MS).warnings).toEqual([
+      { code: 'second_copy_failed', metrics: { [code]: 1 } },
+    ]);
+
+    // The owner connects Dropbox: the next hourly step finds the old account's copy.
+    copies.fault = {};
+    for (let step = 0; step < 20 && at !== Infinity; step++) at = Math.max(await runCopy(fresh, at), at);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'pulled', prefix: OLD, jobs: 0 });
+    expect(bucket.objects.has(OLD + 'manifest.json')).toBe(true);
+    // The backup made here meanwhile stays the bucket's newest, and is copied after the listing.
+    expect(JSON.parse(new TextDecoder().decode(bucket.objects.get('latest.json')?.bytes))).toEqual({ key: FRESH });
+    expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
+    expect(copyFacts(fresh)).toMatchObject({ status: 'ok', code: null });
+  });
+
+  it('a listing that keeps failing is tried again an hour later from its first page, and the copies wait', async () => {
+    await copied(OLD, [10]);
+    putBackup(bucket, FRESH, [4]);
+    const fresh = { prefix: FRESH, backup_at: T0 };
     copies.fault = { list: MAX_ERRORS };
     let at = T0;
-    for (let step = 0; step < MAX_ERRORS; step++)
-      at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
-    expect(pull()).toMatchObject({ phase: 'done', outcome: 'list_failed' });
-    await drive({ prefix: FRESH, backup_at: T0 });
+    for (let step = 0; step < MAX_ERRORS; step++) at = await runCopy(deps(fresh), at);
+    expect(at).toBe(T0 + (MAX_ERRORS - 1) * RETRY_MS + FAILED_RETRY_MS);
+    expect(pull()).toMatchObject({ phase: 'listing', outcome: 'list_failed', cursor: '', errors: 0 });
+    expect(copyFacts(deps(fresh))).toMatchObject({ status: 'failed', code: 'list_failed' });
+    expect(calls('create')).toEqual([]);
+    for (let step = 0; step < 20 && at !== Infinity; step++) at = Math.max(await runCopy(deps(fresh), at), at);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'pulled', prefix: OLD });
     expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
   });
 
-  it('counts a bucket that keeps failing its check after a listing that succeeds, and ends the check', async () => {
+  it('counts a bucket that keeps failing its check after a listing that succeeds, and tries again later', async () => {
     await copied(OLD, [10]);
     putBackup(bucket, FRESH, [4]);
     const head = bucket.head.bind(bucket);
     let failures = 0;
     bucket.head = (key: string) => {
-      if (key === OLD + 'manifest.json') {
+      if (key === OLD + 'manifest.json' && failures < MAX_ERRORS) {
         failures += 1;
         return Promise.reject(new TypeError('synthetic'));
       }
       return head(key);
     };
+    const fresh = { prefix: FRESH, backup_at: T0 };
     let at = T0;
-    for (let step = 0; step < MAX_ERRORS; step++)
-      at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
+    for (let step = 0; step < MAX_ERRORS; step++) at = await runCopy(deps(fresh), at);
     expect(failures).toBe(MAX_ERRORS);
-    expect(pull()).toMatchObject({ phase: 'done', outcome: 'list_failed', pages: 1, prefix: OLD });
-    await drive({ prefix: FRESH, backup_at: T0 });
+    expect(pull()).toMatchObject({ phase: 'listing', outcome: 'list_failed', pages: 1, prefix: OLD });
+    for (let step = 0; step < 20 && at !== Infinity; step++) at = Math.max(await runCopy(deps(fresh), at), at);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'pulled', prefix: OLD });
+    expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
+  });
+
+  it('a pull that loses Storage part way waits without counting it, and goes on from where it stopped', async () => {
+    await copied(
+      OLD,
+      Array.from({ length: 13 }, () => 10),
+    );
+    let at = await runCopy(deps(), T0);
+    at = await runCopy(deps(), at);
+    expect(pull()).toMatchObject({ phase: 'pulling', offset: OBJECTS_PER_STEP });
+    copies.fault = { refuse: 'NOT_CONFIGURED' };
+    for (let hour = 0; hour < 2 * MAX_FAILED_JOBS; hour++) {
+      const due = await runCopy(deps(), at);
+      expect(due).toBe(at + FAILED_RETRY_MS);
+      expect(copyFacts(deps())).toMatchObject({ status: 'failed', code: 'storage_not_connected' });
+      at = due;
+    }
+    copies.fault = {};
+    for (let step = 0; step < 5 && at !== Infinity; step++) at = Math.max(await runCopy(deps(), at), at);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'pulled', jobs: 0, created: 14 });
+    expect(copyFacts(deps())).toMatchObject({ code: null });
+  });
+
+  it("starts over when the app's retention deleted what a waiting pull had put back", async () => {
+    await copied(
+      OLD,
+      Array.from({ length: 13 }, () => 10),
+    );
+    let at = await runCopy(deps(), T0);
+    at = await runCopy(deps(), at);
+    expect(pull()).toMatchObject({ phase: 'pulling', offset: OBJECTS_PER_STEP });
+    // A daily backup completes in between: its retention deletes every older prefix without a manifest.
+    for (const key of [...bucket.objects.keys()]) if (key.startsWith(OLD)) bucket.objects.delete(key);
+    for (let step = 0; step < 5 && at !== Infinity; step++) at = Math.max(await runCopy(deps(), at), at);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'pulled' });
+    expect([...bucket.objects.keys()].filter((key) => key.startsWith(OLD))).toHaveLength(14);
+  });
+
+  it('a request Storage calls invalid ends the check, and the copies go on', async () => {
+    putBackup(bucket, FRESH, [4]);
+    const fresh = { prefix: FRESH, backup_at: T0 };
+    copies.fault = { refuse: 'BAD_REQUEST' };
+    await runCopy(deps(fresh), T0);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'bad_request' });
+    copies.fault = {};
+    await drive(fresh);
     expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
   });
 

@@ -1,6 +1,7 @@
 # Public metadata and relative host labels. Generated Wrangler configs own production bindings.
 version = 1
 id = "todofy"
+domain = "mail"
 target = "cloudflare"
 # Compares the operations below with worker/src/core/op-catalog.ts and the Ops entrypoint's capabilities.
 operations_test = "todofy/worker/test/op-catalog-declared.test.ts"
@@ -97,6 +98,27 @@ expected_signals = [{ source = "todofy", code = "op_paused" }, { source = "todof
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "todofy 主库"
+kind = "table"
+where = "d1:DB"
+loss = "irreplaceable"
+max_gb = 1
+
+[[platform.data]]
+name = "todofy 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 1
+
+[[platform.data]]
+name = "todofy 调度状态"
+kind = "table"
+where = "do:TodofyCore"
+loss = "rebuildable"
+max_gb = 0.1
+
 [platform.backup]
 binding = "BACKUPS"
 
@@ -107,5 +129,4 @@ namespace = "todofy-copies"
 by = "storage"
 
 [platform.switcher]
-group = "daily"
 order = 3

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
-import { EmbeddedSource_Kind, Watch_Fetcher, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import {
+  BlockSource_Kind,
+  EmbeddedSource_Kind,
+  NumberTrigger_Direction,
+  Watch_Fetcher,
+  WatchSchema,
+  type Watch,
+} from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
   acceptFor,
   checkHash,
@@ -25,7 +32,7 @@ describe('readConfig', () => {
       host: 'example.com',
       source: { kind: 'html', include: [], exclude: [] },
       trigger: { kind: 'any_change', minLines: 1, minPercent: 0 },
-      confirmDelayMinutes: 15,
+      confirmDelayMinutes: 1,
       intervalMinutes: 360,
       fetcher: 'http',
       notify: 'digest',
@@ -64,6 +71,43 @@ describe('readConfig', () => {
       intervalMinutes: 1440,
     });
     expect(readConfig(watch({ normalize: { ignoredLines: [''] } }), env)).toBe('BAD_REQUEST');
+  });
+
+  it('takes a picked block only with a fingerprint of the page program, and a picture only with its own trigger', () => {
+    const print = { v: 1, kind: 'number', tag: 'P', id: '', cls: [], text: '3', shape: '0', labels: [], head: '' };
+    const fingerprint = JSON.stringify({ ...print, name: '3', next: '', fs: 16, w: 0.2, h: 20, x: 0.5, y: 0.1 });
+    const block = { kind: BlockSource_Kind.NUMBER, fingerprint, selector: ' #price ', text: '3' };
+    const picture = { ...block, kind: BlockSource_Kind.PICTURE };
+    const read = (init: Parameters<typeof watch>[0]) => readConfig(watch(init), { ...env, browserEnabled: true });
+    expect(read({ source: { block } })).toMatchObject({
+      source: { kind: 'block', picture: false, selector: '#price' },
+      trigger: { kind: 'any_change' },
+      confirmDelayMinutes: 1,
+    });
+    expect(read({ source: { block: picture } })).toMatchObject({
+      source: { picture: true },
+      trigger: { kind: 'picture', minPercent: 1 },
+    });
+    const onlyPicture = JSON.stringify({ ...(JSON.parse(fingerprint) as object), kind: 'picture' });
+    for (const bad of [{ fingerprint: '{}' }, { selector: '' }, { fingerprint: onlyPicture }])
+      expect(read({ source: { block: { ...block, ...bad } } }), JSON.stringify(bad)).toBe('INVALID_SOURCE');
+    expect(read({ source: { block: picture }, trigger: { number: { changePercent: 5 } } })).toBe('INVALID_TRIGGER');
+    expect(read({ source: { block: picture }, trigger: { picture: { minChangedPercent: 101 } } })).toBe(
+      'INVALID_TRIGGER',
+    );
+    expect(read({ source: { block }, trigger: { picture: {} } })).toBe('INVALID_TRIGGER');
+  });
+
+  it('takes a date trigger with a direction or a calendar day, and a number trigger with only a direction', () => {
+    const trigger = (init: NonNullable<Parameters<typeof watch>[0]>['trigger']) =>
+      readConfig(watch({ trigger: init }), env);
+    expect(trigger({ date: { earlier: true } })).toMatchObject({ trigger: { earlier: true, before: null } });
+    expect(trigger({ date: { beforeDate: '2027-02-01' } })).toMatchObject({ trigger: { before: '2027-02-01' } });
+    expect(trigger({ date: {} })).toBe('INVALID_TRIGGER');
+    expect(trigger({ date: { beforeDate: '2027-02-30' } })).toBe('INVALID_TRIGGER');
+    expect(trigger({ number: { direction: NumberTrigger_Direction.DOWN } })).toMatchObject({
+      trigger: { kind: 'number', direction: 'down' },
+    });
   });
 
   it("stores only the owner's fields, and the hashes tell what is read from what is decided", async () => {

@@ -199,7 +199,9 @@ PRIVATE_JOB_CODES = (
     "store_busy",
     "copy_unreadable",
     "edgar_unreadable",
-    "kv_unconfigured",
+    "insights_failed",
+    "insights_refused",
+    "insights_unavailable",
     "model_unusable",
     "notes_unavailable",
     "replica_unavailable",
@@ -220,13 +222,13 @@ JOB_CODES = tuple(dict.fromkeys((*FAILURE_CODES, *PRIVATE_JOB_CODES, *OPERATION_
 # A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
 # oidc_client, oidc_secret, owner and service_tokens are the checks of the edge configuration before any Secret is
 # written; each fails alone, so a run names the value that is wrong without showing it. A failed backup job adds
-# job_<code>, the fixed code it logged (no_reason when it logged none); one still running when the release stops waiting
-# adds job_still_<phase> (uploading, copying, pruning, retiring, downloading) or job_still_running. repo_key is the
-# check of the data repository key a new disk must not make again; restore is the release's restore job, run before any
-# snapshot; archive_layout is the gateway moving earlier archive notebooks into the one archive notebook, right after
-# it; replica is the run that fills a gateway's read-only query copy after a release; weekly is the weekly run a release
-# starts again, and does not wait for, when its last scheduled turn failed; structure is the long run a release starts
-# last and does not wait for.
+# job_<code>, the fixed code it logged (no_reason when it logged none); one still running when the release stops
+# waiting adds job_still_<phase> (uploading, copying, pruning, retiring, downloading) or job_still_running. repo_key
+# is the check of the data repository key a new disk must not make again; image is the publishing of the jobs' image;
+# restore is the release's restore job, run before any snapshot; archive_layout is the gateway moving earlier archive
+# notebooks into the one archive notebook, right after it; replica is the run that fills a gateway's read-only query
+# copy after a release; weekly is the weekly run a release starts again, and does not wait for, when its last
+# scheduled turn failed; structure is the long run a release starts last and does not wait for.
 STEPS = frozenset(
     {
         *("job_" + code for code in JOB_CODES),
@@ -238,6 +240,7 @@ STEPS = frozenset(
         "service_tokens",
         "tunnel_token",
         "repo_key",
+        "image",
         "namespace",
         "secrets",
         "apply",
@@ -256,28 +259,6 @@ STEPS = frozenset(
     }
 )
 STEP_OUTCOMES = frozenset({"ok", "failed"})
-# Host-arm closed contract codes (contracts/host-converge-v1/fixtures/codes.json side == "arm").
-HOST_ARM_CODES = frozenset(
-    {
-        "ARMED",
-        "REARMED",
-        "ARM_BASELINE_UNKNOWN",
-        "ARM_BOOTSTRAP_STATE_INVALID",
-        "ARM_BUNDLE_INVALID",
-        "ARM_COMPLETION_MARKER_INVALID",
-        "ARM_CONFIG_MISMATCH",
-        "ARM_CONVERGE_STATE_PRESENT",
-        "ARM_HOST_BUSY",
-        "ARM_HOST_LOCK_INVALID",
-        "ARM_HOST_STATE_INVALID",
-        "ARM_NODE_ADDRESS_REVIEW_REQUIRED",
-        "ARM_NODE_MISMATCH",
-        "ARM_OS_UNSUPPORTED",
-        "ARM_SYSTEMD_UNAVAILABLE",
-        "ARM_WRITE_FAILED",
-    }
-)
-HOST_ARM_MODES = frozenset({"first", "repair"})
 # One public diagnostic line: its area, its kind and its code.
 Observation = tuple[str, str, str]
 
@@ -339,17 +320,6 @@ def operation_step(event: dict) -> set[Observation]:
     return {("STEP", name.upper(), outcome.upper())}
 
 
-def host_arm(event: dict) -> set[Observation]:
-    code = event.get("code")
-    if not allowed(code, HOST_ARM_CODES):
-        return set()
-    result = {("HOST_ARM", "CODE", code)}
-    mode = event.get("mode")
-    if allowed(mode, HOST_ARM_MODES):
-        result.add(("HOST_ARM", "MODE", mode.upper()))
-    return result
-
-
 def observations(event: object) -> set[Observation]:
     if not isinstance(event, dict):
         return set()
@@ -361,8 +331,6 @@ def observations(event: object) -> set[Observation]:
         return cluster_access(event)
     if event.get("event") == "private_step":
         return operation_step(event)
-    if event.get("event") == "host_arm":
-        return host_arm(event)
     phase = event.get("phase")
     if not isinstance(phase, str) or phase not in PHASES:
         return set()

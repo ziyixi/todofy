@@ -160,6 +160,7 @@ async def service_lifespan(
                     model_client.configured_client(settings)
                 )
             store.deployment.recover()
+            store.deployment.reopen_after_stop()
             # A newly bootstrapped process must stay closed until the release
             # pipeline explicitly verifies/resumes it. A completed same-key
             # receipt does not re-close admission on an ordinary restart.

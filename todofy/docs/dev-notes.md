@@ -92,6 +92,8 @@ contract fixtures.
 
 Reports use their bounded recent-mail window and optional pending-mail carryover. Precompute and on-demand work keep
 the existing daily/hourly caps and bounded retry. An unusable result is not served as an empty successful report.
+`REPORT_PRECOMPUTE_UTC` stays before 06:00 America/Los_Angeles in both halves of the year, because the Newsletter's
+run at that hour prints the stored report; a later time would make it print the day before's.
 Only the owner deletes summaries; ordinary retention does not. It only dismisses pending mail whose brief needs
 no action after 72 hours ([mail-api.md](mail-api.md#mail-that-needs-no-action)). Source constants and SQL own
 current bounds.

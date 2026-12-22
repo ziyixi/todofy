@@ -1,7 +1,8 @@
 // One browser check for every web UI (rule UI in tools/rules/rules.toml): the built bundle in Chromium, with a
-// synthetic API, on each page the app's ui_check.json names, at 1440 px and 390 px in the light scheme and at 390 px
-// in the dark one. Each view must have
+// synthetic API, on each page the app's ui_check.json names, at 1440 px and 390 px, with the system set to dark, which
+// no page follows. Each view must have
 //
+//   - the light scheme;
 //   - no serious or critical axe violation (WCAG 2.1 A and AA rules);
 //   - no page-wide horizontal scroll;
 //   - no page error, no console error and no request the page answers nowhere: every request goes to the app's
@@ -39,9 +40,8 @@ const TYPES = {
   '.woff2': 'font/woff2',
 };
 const VIEWS = [
-  { name: '1440', width: 1440, scheme: 'light' },
-  { name: '390', width: 390, scheme: 'light' },
-  { name: '390-dark', width: 390, scheme: 'dark' },
+  { name: '1440', width: 1440 },
+  { name: '390', width: 390 },
 ];
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -96,7 +96,7 @@ async function serve(page) {
   return problems;
 }
 
-/** The findings of one view: serious axe violations and a page-wide horizontal scroll. */
+/** The findings of one view: serious axe violations, a page-wide horizontal scroll and a dark page. */
 async function inspect(page, label) {
   const findings = [];
   const { violations } = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
@@ -105,7 +105,7 @@ async function inspect(page, label) {
     const where = violation.nodes.slice(0, 3).map((node) => node.target.join(' '));
     findings.push({ key: `${label}: axe ${violation.id}`, detail: where.join(' | ') });
   }
-  const { overflow, culprits } = await page.evaluate(
+  const { overflow, culprits, scheme } = await page.evaluate(
     // Runs in the page: how far it scrolls sideways, and the innermost elements that reach past the right edge.
     () => {
       const { document, getComputedStyle, innerWidth } = globalThis;
@@ -137,11 +137,13 @@ async function inspect(page, label) {
       return {
         overflow: document.documentElement.scrollWidth - innerWidth,
         culprits: [...innermost.map(name), ...words].slice(0, 3),
+        scheme: getComputedStyle(document.documentElement).colorScheme,
       };
     },
   );
   if (overflow > 0)
     findings.push({ key: `${label}: scrolls sideways`, detail: [`${String(overflow)} px`, ...culprits].join(' | ') });
+  if (scheme !== 'light') findings.push({ key: `${label}: color-scheme is ${scheme}, not light`, detail: '' });
   return findings;
 }
 
@@ -150,7 +152,7 @@ for (const view of VIEWS) {
     mkdirSync(SHOTS, { recursive: true });
     await page.clock.setFixedTime(new Date(config.now));
     await page.setViewportSize({ width: view.width, height: 900 });
-    await page.emulateMedia({ colorScheme: view.scheme, reducedMotion: 'reduce' });
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     const problems = await serve(page);
     const findings = [];
     for (const { name, path, heading } of config.pages) {

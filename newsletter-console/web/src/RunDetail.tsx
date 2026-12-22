@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ModelCall } from '@ziyixi/proto/newsletter/ui/v1/model_call_wire';
 import type { DirectionFunnel, ReferenceCheck, Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import type { StoryOutcome } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
-import { read, runQuery } from './api.ts';
+import { callsQuery, runQuery } from './api.ts';
 import {
   REFERENCE_ORDER,
   callState,
@@ -24,13 +24,14 @@ import {
   seconds,
   short,
   stopReason,
+  storyResult,
   time,
   trigger,
   webUrl,
   wholeSeconds,
 } from './format.ts';
 import { Mark } from './Mark.tsx';
-import { Dependencies } from './Overview.tsx';
+import { Dependencies } from './Service.tsx';
 import { issueHref, runHref, runsHref } from './route.ts';
 import { Timeline } from './Timeline.tsx';
 
@@ -199,15 +200,6 @@ function Facts({ run }: { run: Run }) {
   );
 }
 
-const RESULTS: Readonly<Record<string, string>> = {
-  approved: '通过',
-  confirmed_signal: '确认信号',
-  withheld: '撤下',
-  repaired: '已修订',
-  invalid_output: '输出无效',
-  editor_unavailable: '编辑不可用',
-};
-
 function Stories({ stories }: { stories: readonly StoryOutcome[] }) {
   return (
     <section className="card stories" aria-labelledby="stories-title">
@@ -224,7 +216,7 @@ function Stories({ stories }: { stories: readonly StoryOutcome[] }) {
               <span className="story-title">{story.title || story.story_id}</span>
               <span className="story-tags">
                 <span className="chip quiet">{disposition(story.disposition) ?? '—'}</span>
-                {story.result ? <span className="chip quiet">{RESULTS[story.result] ?? story.result}</span> : null}
+                {story.result ? <span className="chip quiet">{storyResult(story.result)}</span> : null}
               </span>
               {story.reason ? <span className="muted small story-reason">{story.reason}</span> : null}
             </li>
@@ -640,7 +632,7 @@ function CallRow({ call }: { call: ModelCall }) {
 }
 
 function ModelCalls({ run }: { run: Run }) {
-  const calls = useQuery({ queryKey: ['modelCalls', run.name], queryFn: () => read.modelCalls(run.name ?? '') });
+  const calls = useQuery(callsQuery(run));
   const list = calls.data?.model_calls ?? [];
   return (
     <section className="card calls" aria-labelledby="calls-title">
@@ -710,13 +702,9 @@ function Delivery({ run }: { run: Run }) {
 export function RunPage({ id }: { id: string }) {
   const name = `runs/${id}`;
   const run = useQuery(runQuery(name));
-  const calls = useQuery({
-    queryKey: ['modelCalls', name],
-    queryFn: () => read.modelCalls(name),
-    enabled: run.isSuccess,
-  });
+  const calls = useQuery(callsQuery(run.data));
   if (run.isPending) return <p className="muted">正在读取这次运行…</p>;
-  if (run.isError || run.data === undefined) {
+  if (run.data === undefined) {
     return (
       <div className="page run">
         <p>

@@ -1,0 +1,15 @@
+# A made-up exam for the tests: no real mail, no model.
+feature = "sample.sort"
+scorer = "choice"
+output_tokens = 20
+
+[options]
+severe = [["today", "never"]]
+
+[pass.least]
+score = 0.7
+"recall.today" = 0.5
+
+[pass.most]
+severe = 0
+unanswered = 0

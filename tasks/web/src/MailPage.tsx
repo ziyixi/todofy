@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { Inbox, RefreshCw, Settings } from 'lucide-react';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
 import type { MailCategory } from '@ziyixi/proto/tasks/ui/v1/mail_pb';
 import type { MailItem } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { MailCategoriesDialog } from '@ziyixi/planning-ui/MailCategories';
+import { onScrimPress } from '@ziyixi/ui-kit/plain';
 import { api, type Catalog, describeError } from './api';
 import { categoryActions, mailApi } from './mail-api';
 import { removeQueryParameter } from './routes';
@@ -15,21 +25,15 @@ import './mail.css';
 function Categories({ catalog, onClose, onSaved }: { catalog: Catalog; onClose: () => void; onSaved: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  const dismiss = useEffectEvent(() => onClose());
   useEffect(() => {
-    dialog.current?.showModal();
+    if (!dialog.current) return;
+    dialog.current.showModal();
+    return onScrimPress(dialog.current, () => dismiss());
   }, []);
   return (
     // surface: mail.categories
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- A click on the backdrop closes the modal dialog; Escape closes it through the native cancel event.
-    <dialog
-      ref={dialog}
-      className="dialog native-mail-categories"
-      aria-labelledby={heading}
-      onCancel={onClose}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
+    <dialog ref={dialog} className="dialog native-mail-categories" aria-labelledby={heading} onCancel={onClose}>
       <MailCategoriesDialog
         headingId={heading}
         labels={catalog.labels.map((label) => ({

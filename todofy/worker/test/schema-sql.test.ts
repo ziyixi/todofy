@@ -196,6 +196,16 @@ describe('migrations and query plans', () => {
     expect(order).toEqual(['fresh-new', 'fresh-old', 'retrying-old', 'deferred-new']);
   });
 
+  it('counts mail held for the next day by the budget, not mail that waits for a retry or is due', () => {
+    const held = { next_attempt_at: 99, last_error_code: 'llm_budget_exhausted' };
+    insertEvent(db, 'held-a', 'pending', { created_at: 10, ...held });
+    insertEvent(db, 'held-b', 'pending', { created_at: 20, ...held });
+    insertEvent(db, 'due-again', 'pending', { created_at: 30, ...held, next_attempt_at: 40 });
+    insertEvent(db, 'retrying', 'pending', { created_at: 40, ...held, last_error_code: 'summary_failed' });
+    insertEvent(db, 'done', 'complete', { created_at: 50, ...held });
+    expect(db.prepare(viewsSql.BUDGET_HELD.sql).get(50)).toEqual({ n: 2 });
+  });
+
   it('excludes canary events from listings and counts', () => {
     const now = 100_000;
     const cutoff = now - 6 * 3600;

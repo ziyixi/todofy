@@ -78,7 +78,10 @@ MAIL_SOURCE_ID = "mail-hero-personal"
 # Daily model token budget; the physical key is retained for existing configuration and history.
 GEMINI_DAILY_TOKEN_BUDGET = "3000000"
 REPORT_DEFAULT_TOP = "10"
-REPORT_PRECOMPUTE_UTC = "13:30"
+# The Newsletter prints this report near the end of its 06:00 America/Los_Angeles run (13:00 UTC in daylight
+# time, 14:00 otherwise), so it is stored before that run starts in both halves of the year, which also leaves
+# room for the retries before the run reads it.
+REPORT_PRECOMPUTE_UTC = "12:45"
 # Days of mail still awaiting a decision that the morning brief carries over (0 turns the carryover off; at most
 # 14).
 REPORT_CARRYOVER_DAYS = "14"

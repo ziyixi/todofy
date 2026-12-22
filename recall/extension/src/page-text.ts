@@ -4,8 +4,10 @@
  * description, `document.body.innerText` cut to 64 KiB of UTF-8 at a character boundary, and whether a visible password
  * or other sensitive field is on the page (then no text is read at all, and the service worker takes no screenshot).
  * A sensitive field is a visible input or textarea whose autocomplete asks for a card number, card code, one-time code
- * or new password, or that holds a word shaped like a pasted key or token (secretShaped). No HTML is read. The service
- * worker scrubs it all.
+ * or new password, or that holds a word shaped like a pasted key or token (secretShaped). Fields are looked for in
+ * shadow roots and in the frames of the page's own origin too; a frame of another origin in sight is reported
+ * (`unreadFrame`), and on desktop the service worker asks each frame itself (browser.ts sensitiveFrame). No HTML is
+ * read. The service worker scrubs it all.
  */
 import { cutUtf8, DOCUMENT_MAX_BYTES } from '../../shared/url.ts';
 
@@ -22,6 +24,8 @@ export interface PageText {
   readonly textTruncated: boolean;
   /** A visible password field, or another sensitive field (the module comment): no text, no screenshot. */
   readonly hasPasswordField: boolean;
+  /** A frame in sight whose fields are unknown: no screenshot. */
+  readonly unreadFrame?: boolean;
 }
 
 const visible = (field: Element): boolean =>
@@ -52,17 +56,62 @@ export function secretShaped(raw: string): boolean {
 const holdsSecret = (value: unknown): boolean =>
   typeof value === 'string' && value.slice(0, 65_536).split(/\s+/).some(secretShaped);
 
-/** A visible field asking for a card, a one-time code or a new password, or holding a secret-shaped value. */
-function hasSensitiveField(doc: Document): boolean {
-  if (Array.from(doc.querySelectorAll(SENSITIVE_SELECTOR)).some(visible)) return true;
-  return Array.from(doc.querySelectorAll('input, textarea')).some(
+/** A visible password field, one asking for a card, a one-time code or a new password, or holding a secret-shaped value. */
+function hasSensitiveField(root: Document | ShadowRoot): boolean {
+  if (Array.from(root.querySelectorAll('input[type="password" i]')).some(visible)) return true;
+  if (Array.from(root.querySelectorAll(SENSITIVE_SELECTOR)).some(visible)) return true;
+  return Array.from(root.querySelectorAll('input, textarea')).some(
     (field) => holdsSecret((field as HTMLInputElement | HTMLTextAreaElement).value) && visible(field),
   );
 }
 
+/** An element's shadow root: a custom element's closed one too, where the browser opens it to an extension. */
+function shadowOf(element: Element): ShadowRoot | null {
+  if (element.shadowRoot !== null) return element.shadowRoot;
+  if (!element.localName.includes('-') || !('innerText' in element)) return null;
+  const api = (globalThis as { readonly chrome?: { readonly dom?: typeof chrome.dom } }).chrome;
+  return api?.dom?.openOrClosedShadowRoot(element as HTMLElement) ?? null;
+}
+
+/** Whether a frame is large enough to hold a field and inside the viewport, where a screenshot shows it. */
+function inSight(frame: Element): boolean {
+  const { left, top, width, height } = frame.getBoundingClientRect();
+  const view = frame.ownerDocument.defaultView;
+  return (
+    visible(frame) &&
+    width >= 20 &&
+    height >= 10 &&
+    left + width > 0 &&
+    top + height > 0 &&
+    left < (view?.innerWidth ?? 0) &&
+    top < (view?.innerHeight ?? 0)
+  );
+}
+
+/** Whether a document, its shadow roots and its frames of the same origin hold a sensitive field. */
+export function sensitiveFields(doc: Document): { readonly found: boolean; readonly unreadFrame: boolean } {
+  const roots: (Document | ShadowRoot)[] = [doc];
+  let unreadFrame = false;
+  // The list grows while it is walked: a shadow root or a frame is searched after the root that holds it.
+  for (const root of roots) {
+    // A frame without a size shows nothing.
+    const view = 'defaultView' in root ? root.defaultView : null;
+    if (view?.innerWidth === 0 || view?.innerHeight === 0) continue;
+    if (hasSensitiveField(root)) return { found: true, unreadFrame };
+    for (const element of root.querySelectorAll('*')) {
+      const shadow = shadowOf(element);
+      if (shadow !== null) roots.push(shadow);
+      if (!/^i?frame$/.test(element.localName) || !('contentDocument' in element)) continue;
+      const inner = element.contentDocument as Document | null;
+      if (inner !== null) roots.push(inner);
+      else unreadFrame ||= inSight(element);
+    }
+  }
+  return { found: false, unreadFrame };
+}
+
 export function readPage(doc: Document, build: string): PageText {
-  const hasPasswordField =
-    Array.from(doc.querySelectorAll('input[type="password" i]')).some(visible) || hasSensitiveField(doc);
+  const { found: hasPasswordField, unreadFrame } = sensitiveFields(doc);
   const description = doc.querySelector('meta[name="description" i]')?.getAttribute('content') ?? '';
   // A document without a body (an XML document, a frameset) has no text.
   const body = doc.querySelector('body');
@@ -79,6 +128,7 @@ export function readPage(doc: Document, build: string): PageText {
     text: text.text,
     textTruncated: text.truncated,
     hasPasswordField,
+    ...(unreadFrame ? { unreadFrame } : {}),
   };
 }
 

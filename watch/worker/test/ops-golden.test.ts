@@ -11,11 +11,11 @@
  * apps. They are checked against the generated schema instead.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { expect, test } from 'vitest';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import { activeShed, guardState, iso, NEW_CHANGES_COUNTED, setGuard, uiUrl, watchStatus } from '../src/ops-status.ts';
 import { Store } from '../src/store.ts';
+import { sqlStorage } from './sqlite.ts';
 
 /** A file next to this test (the Workers URL type is not Node's, so paths are strings). */
 const path = (relative: string): string => decodeURIComponent(new URL(relative, import.meta.url).pathname);
@@ -31,22 +31,6 @@ const DAY = 24 * HOUR;
 const TASKS = {} as Service;
 const BACKUPS = {} as R2Bucket;
 const env = { PUBLIC_HOST: 'watch.example.com', TASKS, BACKUPS };
-
-/** The SqlStorage surface Store uses (exec(...).toArray() and the cursor's row counts), on real SQLite. */
-function sqlStorage(): SqlStorage {
-  const db = new DatabaseSync(':memory:');
-  return {
-    exec(query: string, ...params: SQLInputValue[]) {
-      const statement = db.prepare(query);
-      if (statement.columns().length > 0) {
-        const rows = statement.all(...params).map((row) => ({ ...row }));
-        return { toArray: () => rows, rowsRead: rows.length, rowsWritten: 0 };
-      }
-      const { changes } = statement.run(...params);
-      return { toArray: () => [], rowsRead: 0, rowsWritten: Number(changes) };
-    },
-  } as unknown as SqlStorage;
-}
 
 function store(): Store {
   const value = new Store(sqlStorage());

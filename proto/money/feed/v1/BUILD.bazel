@@ -1,0 +1,28 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The proto aggregations, the app, and Personal MCP, which hands the ledger over.
+package(default_visibility = [
+    "//money:__subpackages__",
+    "//personal-mcp:__subpackages__",
+    "//proto:__subpackages__",
+])
+
+proto_library(
+    name = "proto",
+    srcs = ["ledger_feed.proto"],
+    strip_import_prefix = "/proto",
+    deps = [
+        "//proto/common/wire/v1:proto",
+        "@googleapis//:google_api_field_behavior_proto",
+    ],
+)
+
+alias(
+    name = "ts",
+    actual = "//proto/ts:money_feed_v1_ts",
+)
+
+exports_files(["ledger_feed.proto"])
+
+source_audit_files()

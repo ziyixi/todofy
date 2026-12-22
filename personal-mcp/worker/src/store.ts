@@ -51,6 +51,8 @@ import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
 import { ScheduleStore } from './schedules.ts';
 import { type ActiveAgreement, AgreementStore } from './agreements.ts';
+import { AssistantStore, clientOf } from './assistants.ts';
+import { TaskTextStore } from './task-texts.ts';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import {
@@ -104,6 +106,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly inbox: AgentInboxStore;
   readonly schedules: ScheduleStore;
   readonly agreements: AgreementStore;
+  readonly assistants: AssistantStore;
+  readonly texts: TaskTextStore;
   private readonly workWatches: WorkWatchSource;
   /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job, and backup_verify. */
   private readonly runs: OpRunStore;
@@ -168,6 +172,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.inbox = new AgentInboxStore(ctx.storage);
     this.schedules = new ScheduleStore(ctx.storage);
     this.agreements = new AgreementStore(ctx.storage);
+    this.assistants = new AssistantStore(ctx.storage);
+    this.texts = new TaskTextStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
     this.runs = new OpRunStore(
       ctx.storage,
@@ -225,6 +231,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       return withPrivateHeaders(
         Response.json({ error: 'restore_unfinished' }, { status: 503, headers: { 'retry-after': '60' } }),
       );
+    if (auth.serviceToken === undefined)
+      this.assistants.seen(connection.role, await clientOf(request.clone()), Date.now());
     if (connection.role !== 'main') return withPrivateHeaders(await this.serveOps(request, connection.role));
     if (auth.serviceToken !== undefined) return withPrivateHeaders(await this.serveAutomation(request));
     return await this.serveMcp(request);
@@ -663,7 +671,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       verify: lastVerify(this.ctx.storage, this.env.BACKUPS),
       second_copy: secondCopyFacts(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES),
       guard: activeShed(this.ctx.storage.kv, now),
-      meaning: 'accepted means ChatGPT received the webhook; it does not prove the Dot finished its work.',
+      meaning: 'accepted means the client received the webhook; it does not prove the assistant finished its work.',
     };
   }
 

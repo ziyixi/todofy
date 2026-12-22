@@ -70,6 +70,8 @@ export const PUBLIC_MAP: SystemMap = {
     { id: 'feeds', title: '订阅源', entry: null, column: 0, row: 2 },
     { id: 'pages', title: '盯着的页面', entry: null, column: 0, row: 3, reading: FETCHED },
     { id: 'browsing', title: '你看的网页', entry: null, column: 0, row: 4, reading: VISITED },
+    // The money app reports no amount and no count (its ops-status.ts), so neither stop has a reading.
+    { id: 'accounts', title: '账户流水', entry: null, column: 0, row: 5 },
     { id: 'receive', title: '邮件收取', entry: 'mail-hero', column: 1, row: 0.5, reading: RECEIVED },
     { id: 'watch', title: '网页监视', entry: 'watch', column: 1, row: 3, reading: FETCHED },
     {
@@ -107,6 +109,7 @@ export const PUBLIC_MAP: SystemMap = {
     },
     { id: 'reading', title: '每日简报信', entry: 'newsletter-console', column: 3, row: 2, last_signal: DELIVERED },
     { id: 'search', title: '查找', entry: 'recall', column: 3, row: 4 },
+    { id: 'money', title: '钱的流向', entry: 'money', column: 3, row: 5 },
   ],
   links: [
     { source: 'mailbox', target: 'receive' },
@@ -120,6 +123,7 @@ export const PUBLIC_MAP: SystemMap = {
     { source: 'watch', target: 'tasks', via: 3, reading: reading('watch', 'intents_sent_today', '件') },
     { source: 'browsing', target: 'recall' },
     { source: 'recall', target: 'search', via: 4, reading: reading('recall', 'texts_today', '篇正文') },
+    { source: 'accounts', target: 'money', via: 5, reading: null },
   ],
   base: [
     {

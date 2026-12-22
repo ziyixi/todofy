@@ -60,4 +60,31 @@ final class PlanLogicTests: XCTestCase {
                        "1 past deadline and 1 in its start window and 1 with prerequisites completed, not planned this week")
         XCTAssertEqual(PlanLogic.unplannedText((past: 0, window: 2, dependencies: 0)), "2 in their start window, not planned this week")
     }
+
+    /// Plan follows the date while no other week was chosen: on the Sunday after 2026-12-13 it shows the week from there.
+    func testShownWeekFollowsTheDateUntilAnotherIsChosen() {
+        XCTAssertEqual(PlanLogic.shownWeek("", today: "2026-12-19"), "2026-12-13")
+        XCTAssertEqual(PlanLogic.shownWeek("", today: "2026-12-20"), "2026-12-20")
+        XCTAssertEqual(PlanLogic.shownWeek("2026-12-27", today: "2026-12-20"), "2026-12-27")
+        // Going to the current week, also with the arrows, chooses nothing.
+        XCTAssertEqual(PlanLogic.chosenWeek("2026-12-20", today: "2026-12-22"), "")
+        XCTAssertEqual(PlanLogic.chosenWeek("2026-12-13", today: "2026-12-22"), "2026-12-13")
+    }
+
+    /// Dragging a step of one day card leaves that card's day, though the step is queued on another day as well.
+    func testADraggedStepLeavesTheDayOfItsCard() {
+        let days: [TasksApi.FocusDay] = [("2026-12-20", ["a"]), ("2026-12-22", ["b"]), ("2026-12-23", ["a", "b"])].map { day, ids in
+            .with {
+                $0.day = day
+                $0.taskIds = ids
+            }
+        }
+        let today = "2026-12-22"
+        XCTAssertEqual(PlanLogic.dragSource("b", card: "2026-12-23", days: days, today: today), "2026-12-23")
+        XCTAssertEqual(PlanLogic.dragSource("a", card: "2026-12-20", days: days, today: today), "2026-12-20")
+        // From Next steps or Quick tasks: the first day from today on that has it, never a past one.
+        XCTAssertEqual(PlanLogic.dragSource("a", card: "", days: days, today: today), "2026-12-23")
+        XCTAssertEqual(PlanLogic.dragSource("b", card: "", days: days, today: today), "2026-12-22")
+        XCTAssertEqual(PlanLogic.dragSource("c", card: "", days: days, today: today), "")
+    }
 }

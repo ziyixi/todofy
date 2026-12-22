@@ -41,6 +41,7 @@ copied_source_files(
         "App.test.tsx",
         "App.tsx",
         "Filters.tsx",
+        "Overview.test.tsx",
         "Overview.tsx",
         "Playground.test.tsx",
         "Playground.tsx",
@@ -48,13 +49,16 @@ copied_source_files(
         "RequestDetail.tsx",
         "RequestList.tsx",
         "Requests.tsx",
-        "UsageTrends.test.tsx",
-        "UsageTrends.tsx",
+        "UsageDetail.tsx",
         "api.test.ts",
         "api.ts",
         "components.tsx",
+        "drawings.ts",
         "format.ts",
         "main.tsx",
+        "names.test.ts",
+        "names.ts",
+        "opened.ts",
         "test/fixtures.ts",
         "test/harness.tsx",
         "test/setup.ts",
@@ -131,20 +135,51 @@ ts_source_library(
 ts_source_library(
     name = "src__usage",
     srcs = [":usage.ts"],
+    deps = ["//proto/modelrouter/inference/v1:ts"],
+)
+
+ts_source_library(
+    name = "src__names",
+    srcs = [":names.ts"],
     deps = [
-        ":src__api",
+        ":src__format",
         "//proto/modelrouter/inference/v1:ts",
     ],
 )
 
 ts_source_library(
-    name = "src__UsageTrends",
-    srcs = [":UsageTrends.tsx"],
+    name = "src__opened",
+    srcs = [":opened.ts"],
+    deps = ["//model-router/web:node_modules/react"],
+)
+
+ts_source_library(
+    name = "src__drawings",
+    srcs = [":drawings.ts"],
+    deps = [
+        ":src__format",
+        ":src__names",
+        ":src__opened",
+        ":src__usage",
+        "//model-router/web:node_modules/@ziyixi/ui-charts",
+        "//proto/modelrouter/inference/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__UsageDetail",
+    srcs = [":UsageDetail.tsx"],
     deps = [
         ":src__api",
+        ":src__components",
+        ":src__drawings",
         ":src__format",
+        ":src__opened",
         ":src__usage",
+        "//model-router/web:node_modules/@tanstack/react-query",
+        "//model-router/web:node_modules/@ziyixi/ui-charts",
         "//model-router/web:node_modules/react",
+        "//model-router/web:node_modules/react-dom",
         "//proto/modelrouter/inference/v1:ts",
     ],
 )
@@ -153,17 +188,19 @@ ts_source_library(
     name = "src__Overview",
     srcs = [":Overview.tsx"],
     deps = [
-        ":src__Filters",
-        ":src__RequestList",
-        ":src__UsageTrends",
+        ":src__UsageDetail",
         ":src__api",
         ":src__components",
+        ":src__drawings",
         ":src__format",
+        ":src__names",
+        ":src__opened",
         ":src__usage",
         "//model-router/web:node_modules/@tanstack/react-query",
+        "//model-router/web:node_modules/@ziyixi/ui-charts",
         "//model-router/web:node_modules/@ziyixi/ui-kit",
-        "//model-router/web:node_modules/lucide-react",
         "//model-router/web:node_modules/react",
+        "//model-router/web:node_modules/react-dom",
         "//proto/modelrouter/inference/v1:ts",
     ],
 )
@@ -232,6 +269,7 @@ js_library(
         ":src__api",
         ":src__components",
         "//model-router/web:node_modules/@tanstack/react-query",
+        "//model-router/web:node_modules/@ziyixi/ui-charts",
         "//model-router/web:node_modules/@ziyixi/ui-kit",
         "//model-router/web:node_modules/@ziyixi/ui-shell",
         "//model-router/web:node_modules/@ziyixi/ui-tokens",
@@ -261,11 +299,14 @@ js_library(
         ":src__RequestDetail",
         ":src__RequestList",
         ":src__Requests",
-        ":src__UsageTrends",
+        ":src__UsageDetail",
         ":src__api",
         ":src__components",
+        ":src__drawings",
         ":src__format",
         ":src__main",
+        ":src__names",
+        ":src__opened",
         ":src__usage",
     ],
 )
@@ -285,6 +326,7 @@ proto_vitest_test(
         "//model-router/web:node_modules/vite",
         "//model-router/web:package_json",
         "//model-router/web:test_config",
+        "//model-router/web:ui_charts_links",
     ],
     project = "model-router/web",
     runner = vitest.vitest_test,
@@ -298,11 +340,9 @@ proto_vitest_test(
         ":src__RequestDetail",
         ":src__RequestList",
         ":src__Requests",
-        ":src__UsageTrends",
         ":src__api",
         ":src__components",
         ":src__format",
-        ":src__usage",
         "//model-router/web:node_modules/@tanstack/react-query",
         "//model-router/web:node_modules/@testing-library/jest-dom",
         "//model-router/web:node_modules/@testing-library/react",
@@ -361,34 +401,23 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
-    name = "src__UsageTrends_test",
+    name = "src__Overview_test",
     config = "//model-router/web:test_config",
-    data = [
-        ":test/harness.tsx",
-        ":test/setup.ts",
-        "//:node_modules/vitest",
-        "//model-router/web:node_modules/@testing-library/dom",
-        "//model-router/web:node_modules/@vitejs/plugin-react",
-        "//model-router/web:node_modules/jsdom",
-        "//model-router/web:node_modules/vite",
-        "//model-router/web:package_json",
-        "//model-router/web:test_config",
-    ],
+    data = COMMON_TEST_DATA + ["//model-router/web:ui_charts_links"],
     project = "model-router/web",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [":UsageTrends.test.tsx"],
+    tests = [":Overview.test.tsx"],
     deps = [
-        ":src__UsageTrends",
+        ":src__Overview",
         ":src__api",
-        ":src__format",
-        ":src__usage",
         "//model-router/web:node_modules/@tanstack/react-query",
         "//model-router/web:node_modules/@testing-library/jest-dom",
         "//model-router/web:node_modules/@testing-library/react",
         "//model-router/web:node_modules/@testing-library/user-event",
         "//model-router/web:node_modules/react",
         "//model-router/web:node_modules/vitest",
+        "//proto/modelrouter/inference/v1:ts",
     ],
 )
 
@@ -421,6 +450,33 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "src__names_test",
+    config = "//model-router/web:test_config",
+    data = [
+        ":test/setup.ts",
+        "//:node_modules/vitest",
+        "//model-router/web:node_modules/@testing-library/dom",
+        "//model-router/web:node_modules/@testing-library/user-event",
+        "//model-router/web:node_modules/@vitejs/plugin-react",
+        "//model-router/web:node_modules/jsdom",
+        "//model-router/web:node_modules/vite",
+        "//model-router/web:package_json",
+        "//model-router/web:test_config",
+    ],
+    project = "model-router/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":names.test.ts"],
+    deps = [
+        ":src__names",
+        "//model-router/web:node_modules/@testing-library/jest-dom",
+        "//model-router/web:node_modules/@testing-library/react",
+        "//model-router/web:node_modules/vitest",
+        "//proto/modelrouter/inference/v1:ts",
+    ],
+)
+
+proto_vitest_test(
     name = "src__usage_test",
     config = "//model-router/web:test_config",
     data = [
@@ -439,7 +495,6 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":usage.test.ts"],
     deps = [
-        ":src__api",
         ":src__usage",
         "//model-router/web:node_modules/@testing-library/jest-dom",
         "//model-router/web:node_modules/@testing-library/react",

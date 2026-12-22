@@ -15,6 +15,7 @@ exports_files(
 copied_source_files(
     name = "types_srcs",
     srcs = [
+        "activity.ts",
         "answers.ts",
         "api.ts",
         "archive.ts",
@@ -287,9 +288,26 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "activity",
+    srcs = [":activity.ts"],
+    deps = [
+        ":feed",
+        ":limits",
+        ":model",
+        ":status",
+        ":store",
+        ":timeline",
+        "//proto/recall/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+    ],
+)
+
+ts_source_library(
     name = "api",
     srcs = [":api.ts"],
     deps = [
+        ":activity",
         ":archive",
         ":backup",
         ":blobs",
@@ -454,10 +472,7 @@ ts_source_library(
     srcs = [":ops.ts"],
     deps = [
         ":module_group_23",
-        ":ops-catalog",
         "//packages/ops-kit:lib",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
     ],
 )
 
@@ -487,6 +502,7 @@ ts_source_library(
 js_library(
     name = "lib",
     deps = [
+        ":activity",
         ":answers",
         ":api",
         ":archive",

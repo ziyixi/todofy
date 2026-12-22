@@ -119,6 +119,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "ledger",
+    srcs = [":ledger.ts"],
+    deps = [
+        ":contract-tools",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+        "//proto/money/feed/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "content",
     srcs = [":content.ts"],
     deps = [
@@ -264,12 +275,47 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "assistants",
+    srcs = [":assistants.ts"],
+    deps = [
+        ":connections",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+    ],
+)
+
+ts_source_library(
+    name = "task-texts",
+    srcs = [":task-texts.ts"],
+    deps = [
+        ":schedules",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+    ],
+)
+
+ts_source_library(
+    name = "assistant-tools",
+    srcs = [":assistant-tools.ts"],
+    deps = [
+        ":assistants",
+        ":connections",
+        ":schedule-tools",
+        ":source-tools",
+        ":task-texts",
+        "//personal-mcp/plugin:skill",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+    ],
+)
+
+ts_source_library(
     name = "schedule-tools",
     srcs = [":schedule-tools.ts"],
     deps = [
         ":agreements",
+        ":assistants",
         ":schedules",
         ":source-tools",
+        ":task-texts",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//personal-mcp/worker:node_modules/zod",
     ],
@@ -289,6 +335,7 @@ ts_source_library(
     srcs = [":day-brief.ts"],
     deps = [
         ":agent-inbox",
+        ":assistants",
         ":content",
         ":contract-tools",
         ":graph-review",
@@ -311,11 +358,14 @@ ts_source_library(
     srcs = [":server.ts"],
     deps = [
         ":agent-inbox",
+        ":assistant-tools",
+        ":connections",
         ":content",
         ":day-brief",
         ":events",
         ":graph",
         ":graph-review",
+        ":ledger",
         ":newsletter-notes",
         ":notes",
         ":private-actions",
@@ -422,6 +472,7 @@ ts_source_library(
     deps = [
         ":agent-inbox",
         ":agreements",
+        ":assistants",
         ":backup",
         ":backup-verify",
         ":connections",
@@ -430,6 +481,7 @@ ts_source_library(
         ":graph",
         ":graph-review",
         ":guard",
+        ":ledger",
         ":newsletter-notes",
         ":notes",
         ":op-runs",
@@ -442,6 +494,7 @@ ts_source_library(
         ":schedules",
         ":second-copy",
         ":server",
+        ":task-texts",
         ":watch",
         ":watch-events",
         ":webhook",
@@ -502,6 +555,7 @@ ts_source_library(
     name = "ops-agent-tools",
     srcs = [":ops-agent-tools.ts"],
     deps = [
+        ":assistants",
         ":ops-tools",
         ":schedule-tools",
         ":source-tools",
@@ -514,6 +568,7 @@ ts_source_library(
     name = "ops-owner-tools",
     srcs = [":ops-owner-tools.ts"],
     deps = [
+        ":assistants",
         ":ops-tools",
         ":schedule-tools",
         ":source-tools",
@@ -552,6 +607,8 @@ js_library(
     deps = [
         ":agent-inbox",
         ":agreements",
+        ":assistant-tools",
+        ":assistants",
         ":backup",
         ":backup-verify",
         ":connections",
@@ -563,6 +620,7 @@ js_library(
         ":graph-review",
         ":guard",
         ":index",
+        ":ledger",
         ":module_group_15",
         ":newsletter-context",
         ":newsletter-notes",
@@ -581,6 +639,7 @@ js_library(
         ":second-copy",
         ":server",
         ":source-tools",
+        ":task-texts",
         ":tasks",
         ":watch",
         ":watch-events",

@@ -147,10 +147,10 @@ export function secondCopyOps(facts: CopyFacts | null | undefined, now: number) 
  * The copy keeps the newest KEEP_SNAPSHOTS complete snapshots (owner 2026-12-10; docs/backup-second-copies.md "Rolling
  * retention"). Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest
  * snapshot copied (status ok), a retention job lists `snapshots-v2/`, keeps the newest seven complete ones and
- * Storage's last drill-proven snapshot, and retires older unpinned snapshots. It retires only those files in
- * `objects/` that no kept manifest names. Without verified bytes for every kept manifest, no object file leaves.
- * It writes a storage-cleanup-v1 manifest of at
- * most MAX_RETIRED entries, with the kept manifests as its roots, and asks Storage to `retire` it: Storage checks every
+ * Storage's last drill-proven snapshot, and retires older unpinned snapshots, listing each retired day again for its
+ * files; both listings go on over as many steps as they need. It retires only those files in `objects/` that no kept
+ * manifest names. Without verified bytes for every kept manifest, no object file leaves. It writes a storage-cleanup-v1
+ * manifest of at most MAX_RETIRED entries, with the kept manifests as its roots, and asks Storage to `retire` it: Storage checks every
  * root and entry again, moves the entries into the namespace's trash and deletes them only after its grace period.
  * A copy that starts or completes while a job runs (its copied snapshot changes) drops the job: it plans again later.
  * Nothing here reads a mail's content: keys, revisions, sizes, hashes and the manifests' intake sequence only.
@@ -169,7 +169,7 @@ export const RETENTION_RETRY_MS = 3_600_000;
 export const MAX_RETIRED = 1000;
 const MAX_ROOTS = 8;
 export const MAX_CLEANUP_BYTES = 256 * 1024;
-/** The snapshot listing is read in one step, at most this many pages; `objects/` at most OBJECT_PAGES_PER_STEP a step. */
+/** The snapshot listings read at most this many pages a step; `objects/` at most OBJECT_PAGES_PER_STEP. */
 export const SNAPSHOT_PAGES = 40;
 export const OBJECT_PAGES_PER_STEP = 10;
 /** How long another lineage's snapshots are held before the retention retires them after all. */
@@ -180,6 +180,9 @@ const SNAPSHOTS_ROOT = 'snapshots-v2/';
 const CLEANUP_PREFIX = '.storage-cleanup/';
 const NAMESPACE = 'mail-hero-copies';
 const SNAPSHOT_PREFIX = /^snapshots-v2\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\//;
+/** The snapshot a file under SNAPSHOTS_ROOT belongs to (its prefix), and its day. */
+const snapshotOf = (key: string): string | null => SNAPSHOT_PREFIX.exec(key)?.[0] ?? null;
+const dayOf = (key: string): string => key.slice(SNAPSHOTS_ROOT.length, SNAPSHOTS_ROOT.length + 10);
 
 /** One listed object as the cleanup manifest names it. */
 export interface Listed {
@@ -194,7 +197,9 @@ export interface RetentionJob {
   readonly copied: string;
   readonly kept: readonly { readonly key: string; readonly revision: string; readonly content_hash: string }[];
   entries: Listed[];
-  /** Whether the job still lists `objects/`, and from where. */
+  /** The retired days (`snapshots-v2/<date>/`) whose files the job still lists; absent in a job of an earlier release. */
+  days?: string[];
+  /** Whether the job then lists `objects/`; `cursor` is where the listing under way (a day's, then this one) goes on. */
   objects: boolean;
   cursor: string;
   /** Files were left out at a bound (MAX_RETIRED, the manifest's bytes): the next job comes within the hour. */
@@ -204,9 +209,16 @@ export interface RetentionJob {
   /** The cleanup manifest this job wrote, once it did: a later step only asks Storage to retire it again. */
   manifest_id?: string;
 }
+/** The daily listing of `snapshots-v2/` under way: one file of each snapshot seen so far, its manifest once seen. */
+interface SnapshotListing {
+  readonly copied: string;
+  readonly cursor: string;
+  readonly found: readonly Listed[];
+}
 export interface RetentionState {
   next_at: number;
   job: RetentionJob | null;
+  listing?: SnapshotListing;
   /** Object files no kept snapshot names may be left: the next job lists `objects/` with no snapshot to retire too. */
   objects_pending?: boolean;
   /** Since when the retention holds another lineage's snapshots, and why; absent once it plans with none. */
@@ -260,16 +272,15 @@ async function page(
 export function plan(files: readonly Listed[], proven: string | null = null): { kept: Listed[]; retired: Listed[] } {
   const manifests = files.filter((file) => MANIFEST_KEY.test(file.key)).sort((a, b) => (a.key < b.key ? 1 : -1));
   if (manifests.length <= KEEP_SNAPSHOTS) return { kept: manifests, retired: [] };
-  const day = (key: string) => key.slice(SNAPSHOTS_ROOT.length, SNAPSHOTS_ROOT.length + 10);
   // More than KEEP_SNAPSHOTS manifests: the last kept one is there.
-  const oldest = day(manifests.at(KEEP_SNAPSHOTS - 1)?.key ?? '');
+  const oldest = dayOf(manifests.at(KEEP_SNAPSHOTS - 1)?.key ?? '');
   const kept = manifests.filter(
-    (file) => day(file.key) >= oldest || (proven !== null && file.key === proven + 'manifest.json'),
+    (file) => dayOf(file.key) >= oldest || (proven !== null && file.key === proven + 'manifest.json'),
   );
   const retired = files
     .filter(
       (file) =>
-        SNAPSHOT_PREFIX.test(file.key) && day(file.key) < oldest && (proven === null || !file.key.startsWith(proven)),
+        SNAPSHOT_PREFIX.test(file.key) && dayOf(file.key) < oldest && (proven === null || !file.key.startsWith(proven)),
     )
     .sort((a, b) => (a.key < b.key ? -1 : 1));
   return { kept, retired };
@@ -413,6 +424,8 @@ interface Recorder {
   /** The hold as this step leaves it: the plan sets or clears it, every other step keeps it. */
   held: RetentionHold | undefined;
   save(job: RetentionJob | null, nextAt?: number, code?: string): void;
+  /** Saves a snapshot listing that goes on in the next step. */
+  saveListing(listing: SnapshotListing): void;
   end(code: string, job: RetentionJob | null, nextIn: number): void;
 }
 function recorder(kv: CopyKv, state: RetentionState, now: number): Recorder {
@@ -427,6 +440,9 @@ function recorder(kv: CopyKv, state: RetentionState, now: number): Recorder {
         ...holding(),
         last: code === undefined ? state.last : { at: now, code },
       } satisfies RetentionState);
+    },
+    saveListing(listing) {
+      kv.put(RETENTION_KEY, { ...state, listing } satisfies RetentionState);
     },
     end(code, job, nextIn) {
       const entries = job?.manifest_id === undefined ? undefined : job.entries.length;
@@ -454,27 +470,32 @@ interface Step {
   readonly record: Recorder;
 }
 
-/** Every file under `snapshots-v2/`, or why the listing stopped. */
-async function snapshotFiles(copies: BackupObjects): Promise<Listed[] | 'snapshots_too_many' | 'list_invalid'> {
-  const files: Listed[] = [];
-  let cursor = '';
-  for (let pages = 0; ; pages += 1) {
-    if (pages >= SNAPSHOT_PAGES) return 'snapshots_too_many';
+/** Reads the next pages of the snapshot listing: every snapshot by one file (its manifest, when it has one) once the
+ * listing is complete, null while it goes on in the next step. */
+async function listSnapshots({ copies, copied, state, record }: Step): Promise<Listed[] | 'list_invalid' | null> {
+  // A listing begun before the newest copy cannot name that copy: list again.
+  const begun = state.listing?.copied === copied ? state.listing : undefined;
+  const found = new Map((begun?.found ?? []).map((file) => [snapshotOf(file.key), file]));
+  let cursor = begun?.cursor ?? '';
+  for (let pages = 0; pages < SNAPSHOT_PAGES; pages += 1) {
     const answer = await page(copies, SNAPSHOTS_ROOT, cursor);
     if (answer === null) return 'list_invalid';
-    files.push(...answer.objects);
+    for (const file of answer.objects) {
+      const snapshot = snapshotOf(file.key);
+      if (snapshot !== null && (MANIFEST_KEY.test(file.key) || !found.has(snapshot))) found.set(snapshot, file);
+    }
     cursor = answer.next;
-    if (cursor === '') return files;
+    if (cursor === '') return [...found.values()];
   }
+  record.saveListing({ copied, cursor, found: [...found.values()] });
+  return null;
 }
 
 /** A step without a job: list the snapshots, check the lineage, and save the job that retires the old ones. */
-async function planJob({ copies, bucket, copied, proven, state, now, record }: Step): Promise<void> {
-  const files = await snapshotFiles(copies);
-  if (files === 'snapshots_too_many') {
-    record.end(files, null, RETENTION_INTERVAL_MS);
-    return;
-  }
+async function planJob(step: Step): Promise<void> {
+  const { copies, bucket, copied, proven, state, now, record } = step;
+  const files = await listSnapshots(step);
+  if (files === null) return;
   if (files === 'list_invalid') {
     record.end(files, null, RETENTION_RETRY_MS);
     return;
@@ -504,17 +525,46 @@ async function planJob({ copies, bucket, copied, proven, state, now, record }: S
     record.end(held.code, null, RETENTION_INTERVAL_MS);
     return;
   }
-  const cut = retired.length > MAX_RETIRED;
   record.save({
     copied,
     proven,
     kept: kept.map((file) => ({ key: file.key, revision: file.revision, content_hash: file.content_hash })),
-    entries: retired.slice(0, MAX_RETIRED),
-    objects: retired.length < MAX_RETIRED,
+    entries: [],
+    days: [...new Set(retired.map((file) => SNAPSHOTS_ROOT + dayOf(file.key) + '/'))],
+    objects: true,
     cursor: '',
-    cut,
+    cut: false,
     unchecked: false,
   });
+}
+
+/** Adds the files of the retired days to the job, up to MAX_RETIRED, a few pages a step; the proven snapshot's stay. */
+async function collectSnapshots({ copies, record }: Step, job: RetentionJob, days: string[]): Promise<void> {
+  for (let pages = 0; pages < SNAPSHOT_PAGES; pages += 1) {
+    const [day] = days;
+    if (day === undefined) break;
+    const answer = await page(copies, day, job.cursor);
+    if (answer === null) {
+      record.end('list_invalid', null, RETENTION_RETRY_MS);
+      return;
+    }
+    const retired = answer.objects.filter((file) => {
+      const snapshot = snapshotOf(file.key);
+      return snapshot !== null && snapshot !== job.proven;
+    });
+    const room = MAX_RETIRED - job.entries.length;
+    job.entries.push(...retired.slice(0, room));
+    if (retired.length > room) {
+      job.cut = true;
+      job.objects = false;
+      job.cursor = '';
+      days.length = 0;
+      break;
+    }
+    job.cursor = answer.next;
+    if (job.cursor === '') days.shift();
+  }
+  record.save(job);
 }
 
 /** Adds the object files of a page that no kept snapshot names to the job, up to MAX_RETIRED. */
@@ -611,6 +661,10 @@ export async function runRetention(env: CopyEnv, kv: CopyKv, now: number): Promi
     const step: Step = { copies, bucket, copied, proven, state, now, record };
     if (job === null) {
       await planJob(step);
+      return;
+    }
+    if (job.days !== undefined && job.days.length > 0) {
+      await collectSnapshots(step, job, job.days);
       return;
     }
     if (job.objects && job.manifest_id === undefined && (await collectObjects(step, job))) return;

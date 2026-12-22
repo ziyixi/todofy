@@ -134,9 +134,18 @@ export function Facts({ items }: { items: [ReactNode, ReactNode][] }) {
   );
 }
 
-export function Meter({ label, value, max, detail }: { label: string; value: number; max: number; detail: ReactNode }) {
+interface MeterProps {
+  label: string;
+  value: number;
+  max: number;
+  detail: ReactNode;
+  /** Work already waits for this budget, however full the bar is. */
+  blocked?: boolean;
+}
+
+export function Meter({ label, value, max, detail, blocked = false }: MeterProps) {
   const ratio = max > 0 ? Math.min(value / max, 1) : 0;
-  const tone: Tone = ratio >= 1 ? 'danger' : ratio >= 0.8 ? 'warn' : 'ok';
+  const tone: Tone = blocked || ratio >= 1 ? 'danger' : ratio >= 0.8 ? 'warn' : 'ok';
   return (
     <div className="meter">
       <div className="meter-label">

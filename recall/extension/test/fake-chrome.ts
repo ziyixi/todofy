@@ -49,6 +49,8 @@ export interface FakeTab {
   documentId: string;
   lifecycle: 'active' | 'prerender' | 'cached';
   incognito: boolean;
+  /** The documents in the page's frames, as webNavigation lists them. */
+  frames?: { documentId: string; errorOccurred?: boolean }[];
 }
 
 let documents = 0;
@@ -229,6 +231,15 @@ export class FakeBrowser {
               },
         );
       },
+      getAllFrames: ({ tabId }: { tabId: number }) =>
+        Promise.resolve(
+          [{ documentId: this.tab(tabId).documentId }, ...(this.tab(tabId).frames ?? [])].map((frame, frameId) => ({
+            errorOccurred: false,
+            ...frame,
+            frameId,
+            documentLifecycle: this.tab(tabId).lifecycle,
+          })),
+        ),
       onCommitted: this.events.committed,
       onHistoryStateUpdated: this.events.historyUpdated,
       onReferenceFragmentUpdated: this.events.fragmentUpdated,
@@ -249,15 +260,18 @@ export class FakeBrowser {
           ...(injection.files === undefined ? {} : { files: injection.files }),
         });
         await Promise.resolve();
-        const answer = this.script({
-          ...injection.target,
-          ...(injection.files === undefined ? {} : { files: injection.files }),
+        return (injection.target.documentIds ?? ['']).map((id, frameId) => {
+          const answer = this.script({
+            ...injection.target,
+            ...(id === '' ? {} : { documentIds: [id] }),
+            ...(injection.files === undefined ? {} : { files: injection.files }),
+          });
+          const result =
+            typeof answer === 'object' && answer !== null
+              ? { url: this.tabs.get(injection.target.tabId)?.url ?? '', ...answer }
+              : answer;
+          return { frameId, documentId: id, result };
         });
-        const result =
-          typeof answer === 'object' && answer !== null
-            ? { url: this.tabs.get(injection.target.tabId)?.url ?? '', ...answer }
-            : answer;
-        return [{ frameId: 0, documentId: injection.target.documentIds?.[0] ?? '', result }];
       },
     },
     runtime: {

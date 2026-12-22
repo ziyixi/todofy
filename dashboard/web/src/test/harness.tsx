@@ -7,6 +7,7 @@ import { resetViewCacheForTests } from '../api/client';
 import { NOW, PLATFORM_OPS_KEY, type Scenario } from './fixtures';
 import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usageHistory } from './ops-fixtures';
 import { releaseHistory, systemOverview } from './overview-fixtures';
+import { agreementsView, schedulesView } from './records-fixtures';
 import { releasesView } from './releases-fixtures';
 
 export interface Call {
@@ -80,6 +81,8 @@ export const PATHS = {
   releases: '/api/v1/releasesView',
   systemOverview: '/api/v1/systemOverview',
   releaseHistory: '/api/v1/releaseHistory',
+  schedules: '/api/v1/schedulesView',
+  agreements: '/api/v1/agreementsView',
 } as const;
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
@@ -165,6 +168,19 @@ function historyAnswer(current: Scenario, path: string): Response | null {
   return null;
 }
 
+/** A scenario's answer to a GET of the assistant's schedules or the owner's agreements; null for another path. */
+function assistantAnswer(current: Scenario, path: string): Response | null {
+  if (path === PATHS.schedules)
+    return current.schedules === null
+      ? apiError(409, 'aborted', '读取失败')
+      : json(current.schedules ?? schedulesView(NOW.valueOf()));
+  if (path === PATHS.agreements)
+    return current.agreements === null
+      ? apiError(409, 'aborted', '读取失败')
+      : json(current.agreements ?? agreementsView(NOW.valueOf()));
+  return null;
+}
+
 /**
  * Serves a scenario's GETs (registry, the four views and the synthetic signing key); anything else goes to `other` (mutations, the
  * refreshes) or answers NOT_FOUND. Each view may be a function, to change between requests.
@@ -181,7 +197,8 @@ export function serve(
         viewAnswer(current, path) ??
         inboxAnswer(current, path) ??
         recordAnswer(current, path) ??
-        historyAnswer(current, path);
+        historyAnswer(current, path) ??
+        assistantAnswer(current, path);
       if (answer !== null) return answer;
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).

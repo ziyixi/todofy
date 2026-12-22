@@ -156,7 +156,7 @@ verified prefix available. The index version does not change the feature or labe
 ### 2.11.1 Server-cached prospective tail & strict bundle reuse
 
 `build_server_training_bundle(..., prospective_next_session=...)` optionally pre-materializes the single final
-prospective anchor on the server (reusing the in-memory `PriceStore`, `FundStore`, `EventStore`, and `MacroStore`)
+prospective anchor on the server (reusing the in-memory price, fundamental and event stores)
 into four compact Zstd shards (`prospective_tail_anchors.parquet`, `prospective_tail_x_tier1.parquet`,
 `prospective_tail_labels.parquet`, `prospective_tail_raw_missing.parquet`) under `bundle.json["prospective_tail"]`
 without changing any historical shard bytes. `build_tier1_features(..., preserve_columns=...)` aligns single-session
@@ -165,6 +165,13 @@ tails to the server bundle's exact column schema even when a sparse column is al
 `load_training_bundle`) forbids any fallback to cold or tail local `materialize()` (raising
 `DatasetError("TRAINING_BUNDLE_REQUIRED", ...)` immediately), and mismatched tails always raise
 `DatasetError("TRAINING_BUNDLE_TAIL_MISMATCH", ...)` instead of silently discarding a verified server bundle.
+
+A preloaded `MacroStore` must cover the same final decision as the requested calendar. Appending a final
+anchor aligns the macro values to 06:00 New York on the supplied next session using only the frozen inputs.
+The prospective tail carries that one `macro_row` in the order of `macro_columns`, so both fresh and cached
+reads use it for the interactions and causal normalization. Historical shards and the cached base remain
+unchanged. Older tails without this row require local recomputation or, in server-only mode, a fresh server
+bundle. The SDK never fetches an extra session of prices or labels to supply this clock.
 
 ### 2.11.0 pandas 3
 

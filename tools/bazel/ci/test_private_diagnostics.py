@@ -245,6 +245,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "owner",
             "service_tokens",
             "repo_key",
+            "image",
             "restore",
             "archive_layout",
             "replica",
@@ -409,38 +410,6 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             self.project(json.dumps(mismatch).encode() + b"\n"),
             diagnostics.observations(mismatch),
         )
-
-    def test_host_arm_projects_closed_codes_and_modes_only(self):
-        armed = {
-            "event": "host_arm",
-            "code": "ARMED",
-            "mode": "first",
-            "detail": "",
-            "sequence": 42,
-            "floor_epoch": 1,
-            "floor_sequence": 42,
-        }
-        self.assertEqual(
-            diagnostics.observations(armed),
-            {("HOST_ARM", "CODE", "ARMED"), ("HOST_ARM", "MODE", "FIRST")},
-        )
-        refused = {**armed, "code": "ARM_BASELINE_UNKNOWN", "mode": "repair", "detail": "secret-canary"}
-        self.assertEqual(
-            diagnostics.observations(refused),
-            {("HOST_ARM", "CODE", "ARM_BASELINE_UNKNOWN"), ("HOST_ARM", "MODE", "REPAIR")},
-        )
-        # Mode is optional/empty on some failures; unknown mode is dropped while known code remains.
-        self.assertEqual(
-            diagnostics.observations({"event": "host_arm", "code": "ARM_HOST_BUSY", "mode": ""}),
-            {("HOST_ARM", "CODE", "ARM_HOST_BUSY")},
-        )
-        for bad in (
-            {"event": "host_arm", "code": "SECRET_CANARY", "mode": "first"},
-            {"event": "host_arm", "code": "", "mode": "first"},
-            {"event": "host_arm", "mode": "first"},
-        ):
-            with self.subTest(bad=bad):
-                self.assertFalse(diagnostics.observations(bad))
 
 
 if __name__ == "__main__":

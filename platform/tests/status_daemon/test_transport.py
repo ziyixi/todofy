@@ -1,6 +1,8 @@
 """Transport boundaries and generated routes without real Kubernetes or Newsletter calls."""
 
+import stat
 import sys
+import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -298,9 +300,7 @@ class API(unittest.TestCase):
             self.cache.get()
         self.assertEqual(error.exception.code, "UNAVAILABLE")
 
-    def test_collection_cursors_are_bounded_and_summary_does_not_share_status_cache(
-        self,
-    ):
+    def test_collection_cursors_are_bounded(self):
         snapshot = self.cache.get()
         second = replace(snapshot.workloads[0], name="workloads/other", workload_key="other")
         self.cache.value = replace(snapshot, workloads=(*snapshot.workloads, second))
@@ -312,18 +312,6 @@ class API(unittest.TestCase):
             ([item.workload_key for item in last.workloads], last.next_page_token),
             (["other"], ""),
         )
-        phase = "accepted"
-        self.service.summary = lambda: pb.ReleaseSummary(
-            name="releases/" + REQUEST,
-            request_id=REQUEST,
-            phase=phase,
-            etag="revision-a",
-            update_time="2026-10-02T12:00:00Z",
-        )
-        self.assertEqual(self.service.get("/api/v1/nodeStatus").current_release.phase, "accepted")
-        phase = "draining"
-        self.assertEqual(self.service.get("/api/v1/nodeStatus").current_release.phase, "draining")
-        self.assertIsNone(self.cache.value.current_release)
         self.assertEqual(self.reads, 1)
 
     def test_asgi_errors_are_shared_google_status_and_lifespan_closes_dependencies(
@@ -331,7 +319,10 @@ class API(unittest.TestCase):
     ):
         calls = []
 
-        class Router:
+        class Channel:
+            def handles(inner, target):
+                return target.startswith("/api/ops/")
+
             def authorize(inner, headers):
                 calls.append("authorize")
                 if headers.get("Authorization") != "Bearer synthetic-machine":
@@ -350,7 +341,7 @@ class API(unittest.TestCase):
             def close(inner):
                 calls.append("close")
 
-        with TestClient(create_app(self.service, Router())) as client:
+        with TestClient(create_app(self.service, Channel())) as client:
             response = client.get("/api/v1/nodeStatus")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers["Cache-Control"], "no-store")
@@ -358,19 +349,19 @@ class API(unittest.TestCase):
                 from_wire(pb.NodeStatus, response.json(), strict=True).message.state,
                 "unknown",
             )
-            response = client.post("/api/v1/releases", content=b"not-json")
+            response = client.post("/api/ops/v1/operations:run", content=b"not-json")
             self.assertEqual(
                 (response.status_code, response.json()["error"]["status"]),
                 (401, "UNAUTHENTICATED"),
             )
             response = client.post(
-                "/api/v1/releases",
+                "/api/ops/v1/operations:run",
                 json={"value": 1},
                 headers={"Authorization": "Bearer synthetic-machine"},
             )
             self.assertEqual((response.status_code, response.json()), (200, {"seen": {"value": 1}}))
             response = client.post(
-                "/api/v1/releases",
+                "/api/ops/v1/operations:run",
                 content=b'{"x":1,"x":2}',
                 headers={
                     "Authorization": "Bearer synthetic-machine",
@@ -406,17 +397,7 @@ class API(unittest.TestCase):
             )
         self.assertEqual(self.reads, 0)
 
-    def test_node_status_plan_query_validation_and_dispatch_fallbacks(self):
-        expected_plan = pb.ReconcilePlan(
-            name="reconcilePlan",
-            state="clean",
-            observed_at="2026-04-06T00:00:00Z",
-            changes=(),
-        )
-        service = Service(self.cache, ("newsletter",))
-        service.plan = lambda: expected_plan
-        status = service.get("/api/v1/nodeStatus")
-        self.assertEqual(status.reconcile_plan, expected_plan)
+    def test_query_validation_and_a_failure_s_safe_answer(self):
         for invalid_url in (
             "/api/v1/nodeStatus#frag",
             "/api/v1/workloads?" + ("a" * 2049),
@@ -424,100 +405,42 @@ class API(unittest.TestCase):
             "/api/v1/workloads?unknown=1",
         ):
             with self.assertRaises(RpcError) as error:
-                service.get(invalid_url)
+                self.service.get(invalid_url)
             self.assertEqual(error.exception.code, "INVALID_ARGUMENT")
         for bad_token in ("not-base64!", "e30", "djE6MA", "djE6Mg"):
             with self.assertRaises(RpcError):
                 _offset(bad_token, 2)
+        self.cache.reader.collect = Mock(side_effect=RuntimeError("private internal exception"))
+        with TestClient(create_app(self.service), raise_server_exceptions=False) as client:
+            failed = client.get("/api/v1/nodeStatus")
+        self.assertEqual((failed.status_code, failed.json()["error"]["status"]), (500, "INTERNAL"))
+        self.assertNotIn("private", failed.text)
 
-        class Router:
-            def authorize(self, _headers):
-                pass
-
-            def handle(self, method, target, _headers, _read_body):
-                if method == "GET" and target == "/api/v1/reconcilePlan":
-                    return 200, {"name": "reconcilePlan", "state": "clean"}
-                raise RuntimeError("private internal exception")
-
-            def close(self):
-                pass
-
-        with TestClient(create_app(service, Router()), raise_server_exceptions=False) as client:
-            ok = client.get(
-                "/api/v1/reconcilePlan",
-                headers={"Authorization": "Bearer synthetic-machine"},
-            )
-            self.assertEqual(ok.status_code, 200)
-            failed = client.post(
-                "/api/v1/releases",
-                json={"x": 1},
-                headers={"Authorization": "Bearer synthetic-machine"},
-            )
-            self.assertEqual(
-                (failed.status_code, failed.json()["error"]["status"]),
-                (500, "INTERNAL"),
-            )
-            self.assertNotIn("private", failed.text)
-
-    def test_the_host_view_is_opt_in_and_authorized_before_any_read(self):
-        service = Service(self.cache, ("newsletter",))
-        host = pb.HostStatus(armed=False)
-        seen = []
-
-        def answer(headers):
-            seen.append(headers.get("Authorization"))
-            if headers.get("Authorization") != "Bearer synthetic-machine":
-                raise RpcError("UNAUTHENTICATED", "UNAUTHORIZED", "Release machine authentication is required.")
-            return host
-
-        # A daemon that serves no host view says so; the default view never has one.
-        with self.assertRaises(RpcError) as error:
-            service.get("/api/v1/nodeStatus?view=host")
-        self.assertEqual(error.exception.code, "UNIMPLEMENTED")
-        service.host = answer
-        self.assertIsNone(service.get("/api/v1/nodeStatus").host)
-        self.assertEqual(seen, [])
-        reads = self.reads
-        with self.assertRaises(RpcError) as error:
-            service.get("/api/v1/nodeStatus?view=host", {"Authorization": "Bearer wrong"})
-        self.assertEqual((error.exception.code, self.reads), ("UNAUTHENTICATED", reads))
-        status = service.get("/api/v1/nodeStatus?view=host", {"Authorization": "Bearer synthetic-machine"})
-        self.assertEqual(status.host, host)
-        for invalid in ("/api/v1/nodeStatus?view=full", "/api/v1/nodeStatus?view=host&view=host"):
-            with self.assertRaises(RpcError) as error:
-                service.get(invalid, {"Authorization": "Bearer synthetic-machine"})
-            self.assertEqual(error.exception.code, "INVALID_ARGUMENT")
-        with TestClient(create_app(service, None)) as client:
-            plain = client.get("/api/v1/nodeStatus")
-            self.assertNotIn("host", plain.json())
-            hosted = client.get("/api/v1/nodeStatus?view=host", headers={"Authorization": "Bearer synthetic-machine"})
-            self.assertEqual((hosted.status_code, hosted.json()["host"]), (200, {"armed": False}))
-            refused = client.get("/api/v1/nodeStatus?view=host")
-            self.assertEqual(refused.status_code, 401)
-
-    def test_daemon_entrypoint_validates_config_and_serves(self):
+    def test_daemon_entrypoint_validates_config_prepares_the_volume_and_serves(self):
         config = Configuration("vps", "personal-cloud", (CONFIG,), "example/project")
-        router = Mock(summary=Mock(), plan=Mock())
-        with (
-            patch("builtins.open", unittest.mock.mock_open(read_data="{}")),
-            patch.object(daemon_server, "configuration", return_value=config),
-            patch.object(daemon_server, "Reader") as reader_cls,
-            patch.object(daemon_server.uvicorn, "run") as run_mock,
-        ):
-            self.assertEqual(daemon_server.main(lambda _cfg, _svc: router), 0)
-            run_mock.assert_called_once()
-        with (
-            patch("builtins.open", unittest.mock.mock_open(read_data="{}")),
-            patch.object(daemon_server, "configuration", return_value=config),
-            patch.object(daemon_server, "Reader") as reader_cls,
-        ):
-            self.assertEqual(
-                daemon_server.main(lambda _cfg, _svc: (_ for _ in ()).throw(ValueError("bad"))),
-                1,
-            )
-            reader_cls.return_value.close.assert_called_once_with()
-        with patch("builtins.open", side_effect=OSError("missing")):
-            self.assertEqual(daemon_server.main(), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "platform"
+            gateway = state / "codex-gateway"
+            environment = {"PLATFORM_STATE_DIR": str(state), "PLATFORM_OPS_TOKEN": ""}
+            with (
+                patch.dict("os.environ", environment),
+                patch("builtins.open", unittest.mock.mock_open(read_data="{}")),
+                patch.object(daemon_server, "configuration", return_value=config),
+                patch.object(daemon_server, "Reader"),
+                patch.object(daemon_server.uvicorn, "run") as run_mock,
+            ):
+                self.assertEqual(daemon_server.main(), 0)
+                self.assertEqual(stat.S_IMODE(gateway.stat().st_mode), 0o700)
+                # The gateway's own files stay across a restart.
+                (gateway / "state").mkdir()
+                self.assertEqual(daemon_server.main(), 0)
+                self.assertTrue((gateway / "state").is_dir())
+                self.assertEqual(run_mock.call_count, 2)
+            with (
+                patch.dict("os.environ", environment),
+                patch("builtins.open", side_effect=OSError("missing")),
+            ):
+                self.assertEqual(daemon_server.main(), 1)
 
 
 class StreamingAPI(unittest.IsolatedAsyncioTestCase):
@@ -529,7 +452,10 @@ class StreamingAPI(unittest.IsolatedAsyncioTestCase):
             consumed = True
             yield b"private-unparsed-request"
 
-        class Router:
+        class Channel:
+            def handles(self, target):
+                return True
+
             def authorize(self, headers):
                 raise RpcError(
                     "UNAUTHENTICATED",
@@ -540,11 +466,11 @@ class StreamingAPI(unittest.IsolatedAsyncioTestCase):
 
         service = Service(Cache(Mock()), ("newsletter",))
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app(service, Router())),
+            transport=httpx.ASGITransport(app=create_app(service, Channel())),
             base_url="http://synthetic",
         ) as client:
             response = await client.post(
-                "/api/v1/releases",
+                "/api/ops/v1/operations:run",
                 content=stream(),
                 headers={"Content-Type": "application/json"},
             )
@@ -552,12 +478,15 @@ class StreamingAPI(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(consumed)
 
     async def test_body_stream_without_length_is_bounded_before_decoding(self):
-        class Router:
+        class Channel:
+            def handles(self, target):
+                return True
+
             def authorize(self, headers):
                 pass
 
             def handle(self, *args):
-                raise AssertionError("Overlarge body reached controller")
+                raise AssertionError("Overlarge body reached the channel")
 
         async def stream():
             yield b"x" * 16000
@@ -565,11 +494,11 @@ class StreamingAPI(unittest.IsolatedAsyncioTestCase):
 
         service = Service(Cache(Mock()), ("newsletter",))
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app(service, Router())),
+            transport=httpx.ASGITransport(app=create_app(service, Channel())),
             base_url="http://synthetic",
         ) as client:
             response = await client.post(
-                "/api/v1/releases",
+                "/api/ops/v1/operations:run",
                 content=stream(),
                 headers={"Content-Type": "application/json"},
             )

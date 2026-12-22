@@ -62,6 +62,9 @@ interface Lease {
   source_manifest_sha256?: string;
   native_marker_pending?: boolean;
 }
+/** No API write runs this long: a write lease this old was left by a request that ended before it could release it (the
+ * browser went away, or the object restarted). */
+const STALE_WRITER_MS = 15 * 60_000;
 const activeStates = new Set(['draining', 'settling', 'ready']);
 const TABLE_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 const PAGE_SIZE = 100;
@@ -280,6 +283,8 @@ export class BackupState {
     if (!lease || !activeStates.has(lease.state)) return;
     const progressingID = lease.id;
     if (lease.state === 'draining') {
+      // A stale write lease must not hold this snapshot, and the ones after it, until they expire.
+      this.storage.sql.exec('DELETE FROM mutation_leases WHERE created<=?', Date.now() - STALE_WRITER_MS);
       if (
         this.pipelineRunning() ||
         this.storage.sql.exec<{ n: number }>('SELECT count(*) n FROM mutation_leases').one().n
@@ -547,7 +552,7 @@ export class BackupState {
       .exec<{ created: number }>('SELECT created FROM mutation_leases WHERE id=?', input.writer_id)
       .toArray()[0];
     if (!writer) return responseError(404, 'writer_not_found');
-    if (Date.now() - writer.created < 15 * 60_000) return responseError(409, 'writer_not_old_enough');
+    if (Date.now() - writer.created < STALE_WRITER_MS) return responseError(409, 'writer_not_old_enough');
     this.storage.sql.exec('DELETE FROM mutation_leases WHERE id=?', input.writer_id);
     return Response.json({ reconciled: true, writer_id: input.writer_id });
   }

@@ -37,8 +37,8 @@ describe('app switcher', () => {
   it('lists the suites and the apps outside them by group, and marks only the one this page is in', () => {
     const { button, menu, links } = setup('fleet');
     const rows = switcherRows(APPS, location);
-    const headings = [...menu.querySelectorAll('h2')].map((heading) => heading.textContent);
-    expect(headings).toEqual(
+    const names = [...menu.querySelectorAll('ul')].map((list) => list.getAttribute('aria-label'));
+    expect(names).toEqual(
       GROUPS.filter((group) => rows.some((row) => row.group === group.id)).map((group) => group.name),
     );
     expect(links().map((link) => [link.textContent, link.getAttribute('href')])).toEqual(
@@ -99,7 +99,7 @@ describe('app switcher', () => {
       {
         id: 'private',
         name: '私有应用',
-        group: 'research',
+        group: 'money',
         icon: 'chart-candlestick',
         hue: 'violet',
         host: 'private',
@@ -108,7 +108,7 @@ describe('app switcher', () => {
     ] as const;
     const { button, menu } = setup('private', extra);
     expect(button.textContent).toBe('私有应用');
-    expect([...menu.querySelectorAll('h2')].map((heading) => heading.textContent)).toContain('研究');
+    expect([...menu.querySelectorAll('ul')].map((list) => list.getAttribute('aria-label'))).toContain('钱');
     expect(appName('private', extra)).toBe('私有应用');
   });
 
@@ -117,7 +117,7 @@ describe('app switcher', () => {
       {
         id: 'second',
         name: '第二',
-        group: 'research',
+        group: 'money',
         icon: 'link',
         hue: 'violet',
         host: 'second',
@@ -127,7 +127,7 @@ describe('app switcher', () => {
       {
         id: 'first',
         name: '第一',
-        group: 'research',
+        group: 'money',
         icon: 'database',
         hue: 'teal',
         host: 'first',
@@ -141,9 +141,13 @@ describe('app switcher', () => {
     document.head.append(meta);
     const { button, menu, links } = setup('first');
     expect(button.textContent).toBe('第一');
-    expect([...menu.querySelectorAll('h2')].map((heading) => heading.textContent)).toContain('研究');
-    const research = [...menu.querySelectorAll('section')].find((section) => section.textContent?.startsWith('研究'));
-    expect([...(research?.querySelectorAll('a') ?? [])].map((link) => link.textContent)).toEqual(['第一', '第二']);
+    expect([...menu.querySelectorAll('ul')].map((list) => list.getAttribute('aria-label'))).toContain('钱');
+    const money = menu.querySelector('ul[aria-label="钱"]');
+    expect([...(money?.querySelectorAll('a') ?? [])].map((link) => link.textContent)).toEqual([
+      '第一',
+      '钱的流向',
+      '第二',
+    ]);
     expect(links().map((link) => link.getAttribute('href'))).toContain('https://first.localhost/x/');
     // A page that mounts later in the same app without the meta still lists them (its earlier load kept them).
     meta.remove();

@@ -1,0 +1,27 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//:__subpackages__"])
+
+proto_library(
+    name = "proto",
+    srcs = ["settings.proto"],
+    strip_import_prefix = "/proto",
+    deps = [
+        "//proto/common/wire/v1:proto",
+        "@googleapis//:google_api_annotations_proto",
+        "@googleapis//:google_api_client_proto",
+        "@googleapis//:google_api_field_behavior_proto",
+        "@googleapis//:google_api_resource_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+alias(
+    name = "ts",
+    actual = "//proto/ts:common_settings_v1_ts",
+)
+
+exports_files(["settings.proto"])
+
+source_audit_files()

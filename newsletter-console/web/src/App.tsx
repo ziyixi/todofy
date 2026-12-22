@@ -5,17 +5,19 @@ import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import { read } from './api.ts';
-import { SHAPES, short, time } from './format.ts';
+import { SHAPES, time } from './format.ts';
 import { BackupPage } from './Backup.tsx';
 import { IssuesPage } from './Issues.tsx';
 import { ModelsPage } from './Models.tsx';
-import { attentionOf, OverviewPage } from './Overview.tsx';
+import { OverviewPage } from './Overview.tsx';
 import { IssuePage } from './Reader.tsx';
-import { runHref, useRoute, type Route } from './route.ts';
+import { useRoute, type Route } from './route.ts';
 import { RunPage } from './RunDetail.tsx';
 import { RunsPage } from './Runs.tsx';
 import { SourcesPage } from './Sources.tsx';
 import '@ziyixi/ui-tokens/tokens.css';
+import '@ziyixi/ui-kit/kit.css';
+import '@ziyixi/ui-charts/charts.css';
 import '@ziyixi/ui-shell/shell.css';
 import './style.css';
 
@@ -134,29 +136,16 @@ function skipToMain(event: MouseEvent<HTMLAnchorElement>): void {
   document.getElementById('main')?.focus();
 }
 
-function AttentionLine({ overview }: { overview: Overview }) {
-  const attention = attentionOf(overview);
-  return (
-    <p className={`attention ${attention.tone}`} role="status">
-      <span className="shape" aria-hidden="true">
-        {SHAPES[attention.tone]}
-      </span>
-      <span className="attention-text">{attention.text}</span>
-      {attention.run ? <a href={runHref(attention.run)}>查看运行 →</a> : null}
-    </p>
-  );
-}
-
 function Page({ route, overview }: { route: Route; overview: Overview }) {
   switch (route.page) {
     case 'overview':
-      return <OverviewPage overview={overview} />;
+      return <OverviewPage overview={overview} open={route.open} />;
     case 'issues':
       return <IssuesPage month={route.month} filter={route.filter} />;
     case 'issue':
       return <IssuePage key={route.id} id={route.id} view={route.view} />;
     case 'runs':
-      return <RunsPage month={route.month} />;
+      return <RunsPage month={route.month} overview={overview} />;
     case 'run':
       return <RunPage key={route.id} id={route.id} />;
     case 'sources':
@@ -220,8 +209,6 @@ export function App() {
       />
       <div className="frame">
         <h1 className="visually-hidden">每日简报</h1>
-        <p className="muted lede">记录以 Newsletter 的 SQLite 为准；Notion 是异步备份。</p>
-        {overview.data ? <AttentionLine overview={overview.data} /> : null}
         {failedRefresh ? (
           <p className="notice refresh-failed" role="status">
             刷新失败：{failedRefresh}。下方保留 {time(generated, true)} 读取的记录。
@@ -236,16 +223,6 @@ export function App() {
             </section>
           )}
         </main>
-        <footer>
-          <a href={import.meta.env.VITE_HOME_URL}>返回{appName('home')}</a>
-          <a href={import.meta.env.VITE_FLEET_URL}>{appName('fleet')}</a>
-          <span>
-            引擎 <code>{short(overview.data?.engine_revision)}</code>
-          </span>
-          <span>
-            配置 <code>{short(overview.data?.config?.active_revision)}</code>
-          </span>
-        </footer>
       </div>
     </>
   );

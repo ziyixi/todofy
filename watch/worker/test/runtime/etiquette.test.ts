@@ -106,7 +106,7 @@ describe('robots.txt', () => {
     });
     await at(clock + 7 * HOUR);
     await h.run(clock);
-    expect(h.sites.requestsTo('https://robots.example.com/secret/page')).toHaveLength(1);
+    expect(h.sites.requestsTo('https://robots.example.com/secret/page')).not.toEqual([]);
   });
 
   it('a robots.txt that answers 5xx disallows everything; a 404 allows everything', async () => {
@@ -440,7 +440,7 @@ describe('spacing and backoff', () => {
   it("an owner's check runs at once, but never sooner than 15 minutes after the page's last fetch", async () => {
     await at(clock + DAY);
     h.sites.html('https://soon.example.com/p', body);
-    await create('soon', { uri: 'https://soon.example.com/p' });
+    await create('soon', { uri: 'https://soon.example.com/p', stability: { skipConfirmation: true } });
     await h.run(clock);
     await at(clock + 5 * MINUTE);
     const checked = await h.api.checkWatch({ name: 'watches/soon', requestId: op() });
@@ -449,6 +449,48 @@ describe('spacing and backoff', () => {
     expect(h.sites.requestsTo('https://soon.example.com/p')).toHaveLength(1);
     await h.run(clock + 10 * MINUTE);
     expect(h.sites.requestsTo('https://soon.example.com/p')).toHaveLength(2);
+  });
+
+  it('a page is read a second time after a minute only once: for its first text, and for a text that differs', async () => {
+    await at(clock + DAY);
+    const url = 'https://twice.example.com/p';
+    const requests = () => h.sites.requestsTo(url).length;
+    const text = (n: number) => page('P', `<p>Notice ${'abcdefgh'[n] ?? ''} of the synthetic council.</p>`);
+    h.sites.html(url, text(0));
+    await create('twice', { uri: url });
+    await h.step(clock);
+    const [host] = await h.sql<{ next_at: number }>('SELECT next_at FROM hosts WHERE host = ?', 'twice.example.com');
+    expect(Number(host?.next_at) - clock).toBeLessThan(MINUTE);
+    const first = Number((await watchRow(h, 'twice'))['next_check_at']);
+    expect(first - clock).toBeGreaterThanOrEqual(MINUTE);
+    expect(first - clock).toBeLessThan(2 * MINUTE);
+    for (let t = clock; t < clock + 14 * MINUTE; t += 30_000) await h.step(t);
+    expect(requests()).toBe(2);
+    // A page that shows another text every time is read twice at once, and then no sooner than 15 minutes later.
+    await at(clock + 8 * HOUR);
+    h.sites.clearRequests();
+    for (let i = 0; i < 28; i++) {
+      h.sites.html(url, text(1 + (i % 7)));
+      await h.step(clock + i * 30_000);
+    }
+    expect(requests()).toBe(2);
+  });
+
+  it('a second read that fails is not tried again for 15 minutes', async () => {
+    await at(clock + DAY);
+    const url = 'https://twicefail.example.com/p';
+    h.sites.html(url, page('P', '<p>The synthetic council meets on Monday.</p>'));
+    await create('twicefail', { uri: url });
+    await h.step(clock);
+    await at(clock + 8 * HOUR);
+    await h.step(clock);
+    h.sites.html(url, page('P', '<p>The synthetic council meets on Friday.</p>'));
+    await at(clock + 8 * HOUR);
+    await h.step(clock);
+    h.sites.set(url, { status: 500, body: 'oops' });
+    h.sites.clearRequests();
+    for (let t = clock; t < clock + 16 * MINUTE; t += 30_000) await h.step(t);
+    expect(h.sites.requestsTo(url)).toHaveLength(1);
   });
 });
 

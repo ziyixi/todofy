@@ -6,6 +6,7 @@ import json
 import time
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -154,6 +155,39 @@ def test_readiness_moves_past_every_transition_to_the_pending_mail(probe: Worker
     assert [item.event_id for item in page.mail_items] == [ready] and int(page.cursor) > int(baseline.cursor)
     ahead = probe.hooks.get("/rw/api/mail/v1/mailItems:pollReady", params={"cursor": "9223372036854775807"})
     assert refusal(ahead) == (400, "FAILED_PRECONDITION", "CURSOR_RESET_REQUIRED")
+
+
+def test_the_day_counts_and_a_batch_answers_the_kept_mail(probe: Worker) -> None:
+    now = int(time.time())
+    start = {"start_time": f"{datetime.fromtimestamp(now - 7200, UTC):%FT%TZ}"}
+    before = answer(probe.hooks.get("/ro/api/mail/v1/mailItems:count", params=start), pb.CountMailItemsResponse)
+    done, tasked, gone = (str(uuid.uuid4()) for _ in range(3))
+    seed(probe, done, now - 3600, "今天的合成邮件。", brief="今天的合成邮件。")
+    seed(probe, tasked, now - 1800, "成了任务的合成邮件。", task_id="task-9", triaged_at=now)
+    probe.d1(
+        "INSERT INTO mail_events (source_id, event_id, payload_hash, state, created_at, updated_at) VALUES "
+        f"('{SOURCE}', '{uuid.uuid4()}', '{'0' * 64}', 'failed_summary', {now - 60}, {now}), "
+        f"('{SOURCE}', '{uuid.uuid4()}', '{'0' * 64}', 'pending', {now - 30}, {now})"
+    )
+    probe.d1(
+        "INSERT INTO daily_reports (kind, top_n, day, status, payload_json, model, task_count, window_start,"
+        f" window_end, computed_at) VALUES ('summary', 0, '2026-12-01', 'ok', '{{}}', 'm', 42, 1, 2, {now - 600})"
+    )
+    day = answer(probe.hooks.get("/ro/api/mail/v1/mailItems:count", params=start), pb.CountMailItemsResponse)
+    assert (day.received_count - before.received_count, day.summarized_count - before.summarized_count) == (4, 2)
+    assert (day.failed_count, day.waiting_count, day.converted_count) == (1, 1, 1)
+    assert (day.summary_median_seconds, day.report_mail_count) == (30, 42)
+    early = {"start_time": f"{datetime.fromtimestamp(now - 9 * DAY, UTC):%FT%TZ}"}
+    assert refusal(probe.hooks.get("/ro/api/mail/v1/mailItems:count", params=early))[0] == 400
+
+    names = [f"mailItems/{event_id}" for event_id in (tasked, gone, done)]
+    batch = probe.hooks.get("/ro/api/mail/v1/mailItems:batchGet", params={"names": names})
+    items = answer(batch, pb.BatchGetMailItemsResponse).mail_items
+    assert [(item.id, item.brief, item.pending, item.task_id) for item in items] == [
+        (tasked, "成了任务的合成邮件。", False, "task-9"),
+        (done, "今天的合成邮件。", True, ""),
+    ]
+    assert refusal(probe.hooks.get("/ro/api/mail/v1/mailItems:batchGet"))[0] == 400
 
 
 def test_a_read_binding_reads_and_cannot_write(probe: Worker) -> None:

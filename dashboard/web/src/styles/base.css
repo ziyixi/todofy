@@ -14,7 +14,7 @@
    10 layout     .cols, .grid, .cluster, .stack             Columns, Grid
    and the dialog (.modal, Modal). Form controls come from @ziyixi/ui-kit.
 
-   Mobile first (390 px): one column; the content width from 1264 px. The bar and its tabs are @ziyixi/ui-shell's. No gradients; light and night both come from the shared tokens. */
+   Mobile first (390 px): one column; the content width from 1264 px. The bar and its tabs are @ziyixi/ui-shell's. No gradients. */
 
 *,
 *::before,

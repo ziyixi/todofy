@@ -29,9 +29,10 @@ callers' bounds fit the total of the base budget and of each such month, and the
 a PR that releases nothing: the [Settings](../../.github/workflows/settings.yml) workflow writes the file into the D1
 table `settings` when it reaches `main`, and hourly if the two differ (`tools/push-settings.ts`), and the Worker reads
 the row at most 30 seconds later. A row the Worker cannot read leaves the last good budget in force; an isolate that has
-none refuses calls. No budget passes `TOTAL_CEILING_USD` in `budget.ts`, which only a release changes. A call without reported usage counts its
-reserved amount; in-flight calls can still differ from the estimate, and the Console's monthly spend limit stays the
-real invoice cap. See [design](design.md#月度预算).
+none refuses calls, so the writer first has the reader of the release in production read the file, and waits for the
+next release when that one refuses it. No budget passes `TOTAL_CEILING_USD` in `budget.ts`, which only a release
+changes. A call without reported usage counts its reserved amount; in-flight calls can still differ from the estimate,
+and the Console's monthly spend limit stays the real invoice cap. See [design](design.md#月度预算).
 
 ## Check and publish
 

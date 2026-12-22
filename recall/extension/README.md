@@ -2,7 +2,8 @@
 
 Records each page's visits with its actual focus time, and a text/viewport snapshot after ten seconds, then on the
 minute tick while focused. Unchanged snapshots in the same visit are skipped; empty text or a failed capture can be
-retried on the next tick. Text is scrubbed and sensitive/password pages are excluded before screenshots. Uploads go to the Worker `recall` ([design §3](../docs/design.md#3-the-extension)). Manifest V3, no
+retried on the next tick. Text is scrubbed and sensitive/password pages, frames inside them included, are excluded
+before screenshots. Uploads go to the Worker `recall` ([design §3](../docs/design.md#3-the-extension)). Manifest V3, no
 runtime dependency, no remote code, never in incognito. Extension ID `kpehdcbafdhgghclgaeigokjoceemfhj` (from the
 public key in `src/manifest.json`; the private half was never kept).
 

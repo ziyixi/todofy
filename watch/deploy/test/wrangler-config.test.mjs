@@ -26,6 +26,7 @@ const KEYS = [
   'workers_dev',
   'preview_urls',
   'routes',
+  'rules',
   'observability',
   'assets',
   'durable_objects',
@@ -40,6 +41,10 @@ productionWorkerCase({ config, keys: KEYS, name: 'watch', host: HOST });
 observabilityCase(config);
 // Every request reaches the Worker first (Access, private headers), and /new falls back to the page.
 entryCase({ APP, config });
+
+test('text files are modules: the program for a rendered page is one', () => {
+  assert.deepEqual(config.rules, [{ type: 'Text', globs: ['**/*.txt'], fallthrough: false }]);
+});
 
 test('one SQLite Durable Object, private evidence and backup R2, and Browser Run; no D1, KV, queue or AI', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'WATCH', class_name: 'WatchState' }] });

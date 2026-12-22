@@ -27,6 +27,8 @@ export interface EditorState {
 /** Quick add on a phone (QuickAddSheet), with the page's defaults; wider windows open the task dialog instead. */
 export interface QuickAddState {
   defaults?: Partial<TaskDraft>;
+  /** A kept draft's add whose answer was lost. */
+  lost?: KeptDraft['lost'];
 }
 
 /** What opening the task dialog and Quick add needs from the app. */
@@ -132,7 +134,7 @@ export function useTaskOpening({ route, upcomingDate, catalog, loadCatalog, setN
     (defaults: Partial<TaskDraft> = {}, goalTitle?: string) => {
       const kept = takeDraft();
       if (isPhone() && !goalTitle && !kept?.planning && !kept?.goalTitle)
-        setQuickAdd({ defaults: { ...kept?.draft, ...defaults } });
+        setQuickAdd({ defaults: { ...kept?.draft, ...defaults }, lost: kept?.lost });
       else setEditor({ defaults, goalTitle, kept });
     },
     [takeDraft],

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from 'react';
 import { IconButton } from './Button.tsx';
 import { KitIcon } from './icons.tsx';
+import { onScrimPress } from './scrim.ts';
 import { useKitWords } from './words.ts';
 
 export interface DialogProps {
@@ -36,13 +37,9 @@ export function Dialog({ open, title, onClose, children, footer, size, hideClose
     const opener = document.activeElement;
     if (!dialog.open) dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-    // A press on the scrim lands on the <dialog> itself (its content fills the box).
-    const onScrim = (event: MouseEvent) => {
-      if (event.target === dialog) dismiss();
-    };
-    dialog.addEventListener('click', onScrim);
+    const stop = onScrimPress(dialog, () => dismiss());
     return () => {
-      dialog.removeEventListener('click', onScrim);
+      stop();
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };

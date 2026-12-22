@@ -11,7 +11,8 @@
  * then the stream it creates from), never held whole. A create that finds the key there already (REVISION_CONFLICT)
  * reads its metadata: the same size and content hash is that object copied before; anything else is `copy_conflict`,
  * which ends the job and never overwrites. A step that failed (R2, Storage or the network) is tried again RETRY_MS
- * later from the object it stopped at, whose metadata it reads first, so a create that landed is not sent again;
+ * later from the object it stopped at, whose metadata it reads first, so a create that landed is not sent again; a call
+ * Storage does not answer in CALL_MS (limits.ts) is such a failure;
  * MAX_ERRORS in a row end the job with `storage_error`. An object marked `shared` (one more backups name, copied once)
  * that the last complete copy's manifest also named is already there and is skipped without a call. An object may have
  * a `target`, its key in the namespace when that is not its key in the bucket (Mail Hero's object files, which each
@@ -26,10 +27,12 @@
  * a check whose call failed changes nothing.
  *
  * A job that ended failed is tried again from where it stopped FAILED_RETRY_MS later, at most MAX_FAILED_JOBS times
- * for that backup; after that the copy waits for a newer one. A backup whose manifest or object went away while a
+ * for that backup; after that the copy waits for a newer one, unless what failed may pass without one (OUTAGES: Storage
+ * or Dropbox was down, refused the app or had no room), which is tried again every OUTAGE_RETRY_MS. A backup whose manifest or object went away while a
  * newer backup exists (its retention deleted it) is left for the newer one. Logs carry prefixes, counts and codes only.
  */
 import { BLOCK_BYTES, contentHash, contentHashOf } from './content-hash.ts';
+import { limited } from './limits.ts';
 
 /** The state's key in the object's key-value storage. */
 export const COPY_KEY = 'second_copy';
@@ -51,6 +54,8 @@ export const RETRY_MS = 60_000;
 export const MAX_ERRORS = 3;
 export const FAILED_RETRY_MS = 3_600_000;
 export const MAX_FAILED_JOBS = 3;
+/** After MAX_FAILED_JOBS: an outage is over within hours, and the next backup may be a day away. */
+export const OUTAGE_RETRY_MS = 10_800_000;
 /** Objects of the newest complete copy a job checks before it copies, its manifest besides. */
 export const CHECK_OBJECTS = 3;
 
@@ -194,6 +199,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
   UPLOAD_TOO_LARGE: 'object_too_large',
   BAD_REQUEST: 'bad_request',
 };
+/** Codes about Storage, not about the backup: a later try of the same backup may pass. */
+const OUTAGES: ReadonlySet<string> = new Set(['storage_error', 'caller_not_allowed', 'quota_exceeded']);
 /** Storage's object key (storage.objects.v1 `Key`): relative ASCII, no empty, `.` or `..` segment. */
 const KEY = /^[A-Za-z0-9_.-][A-Za-z0-9_./-]{0,1023}$/;
 export function validKey(key: string): boolean {
@@ -215,7 +222,8 @@ function startAt(state: CopyState, newest: Newest | null): number | null {
   if (newest === null || state.copied?.prefix === newest.prefix) return null;
   const failed = state.failed;
   if (failed?.prefix !== newest.prefix) return 0;
-  return failed.jobs >= MAX_FAILED_JOBS ? null : failed.at + FAILED_RETRY_MS;
+  if (failed.jobs < MAX_FAILED_JOBS) return failed.at + FAILED_RETRY_MS;
+  return OUTAGES.has(failed.code) ? failed.at + OUTAGE_RETRY_MS : null;
 }
 
 function newJob(state: CopyState, newest: Newest, now: number): CopyJob {
@@ -613,7 +621,7 @@ export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Pr
   if (job.next_at > now) return job.next_at;
   job.steps += 1;
   try {
-    const outcome = await copyStep(state, job, { ...deps, copies }, bucket);
+    const outcome = await copyStep(state, job, { ...deps, copies: limited(copies) }, bucket);
     job.errors = 0;
     if (outcome === 'more') job.next_at = now + CONTINUE_MS;
     else {

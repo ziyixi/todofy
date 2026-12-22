@@ -1,0 +1,36 @@
+# Watch follows one block picked on a picture of the page
+
+Branch: claude/project-thread-qgqu6v
+Status: merged
+Updated: 2026-12-22
+Archived: 2026-12-22
+
+The owner approved the scheme on 2026-12-22 after a mockup: open a page inside Watch, see its picture, let a piece of
+glass follow the pointer over its blocks, click the one to watch. It replaces the page 添加; the watches that exist stay
+as they are. The judging of real and small changes came before, in its own change.
+
+## Done
+
+- `CapturePage` (`watch/worker/src/capture.ts`, `watch/worker/page/`) renders a page in the browser and answers one
+  picture of it, the place, kind and source of its blocks, and the few the owner most likely came for.
+- A watch's source can be a block (`source.block`): text, number, date or picture. It keeps a fingerprint of what stands
+  beside the block and finds it again after a redesign, or fails `BLOCK_LOST`; it never reads another block instead.
+- Triggers for a date (changed, earlier, before a day) and for a picture (a share of it changed).
+- Plain requests read a block from then on when the page's own HTML shows the same text; else the browser does, every
+  six hours at most. The day's browser ledger of 480 seconds is unchanged.
+- `/new` is the picker (`watch/web/src/picker/`), for a mouse and a finger, light only. `/new?watch=<id>` picks a watch's
+  block again. The form for whole pages, feeds and JSON moved to `/new/whole`.
+- A picked block's watch shows its picture and its own short settings; a changed picture is shown before and after.
+- Store schema 10: tables `blocks` (in the backup) and `captures` (a 15-minute cache, left out).
+- The private tools of Personal MCP answer a block without its fingerprint.
+
+## Evidence
+
+- In Chromium against local synthetic pages: capture, pick, larger and smaller, several blocks at once, saving, picking
+  again after a redesign, at 1440 and at phone width.
+- With 1,000 blocks on a 10,000-pixel picture: 16.7 ms a frame in the median, 16.8 ms at the 95th percentile.
+- Finding a block again on seven synthetic pages is measured in `watch/docs/design.md` §5.
+
+## After release
+
+The first use on real public pages is done by the thread that built this. Nothing for the owner to do.

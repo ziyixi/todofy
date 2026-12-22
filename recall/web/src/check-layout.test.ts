@@ -7,7 +7,7 @@
  *   page list to 560 px. Titles, hosts and URLs on one line are cut with ….
  * - The hour grid: two rows of 12 on a phone, one row of 24 once its box has room for 24 cells of 24 px; every cell at
  *   least 24 × 32 px; an empty hour only outlined, five fills from a fifth of the accent to the accent (each numeral
- *   at least 4.5:1 on its fill on the shared ink blue, light and night: 20, 35, 45, 85 and 100 %, measured 2026-12-07).
+ *   at least 4.5:1 on its fill on the shared ink blue: 20, 35, 45, 85 and 100 %, measured 2026-12-07).
  * - A session's row on a narrow list (a phone) is two lines: the host whole, then the time and figures under it.
  * - A page's match bar sticks under the header.
  * - The popover is a full-width panel under the chips on a phone, under its chip on a wide screen.
@@ -15,7 +15,7 @@
  *   squeezed it to three characters a line).
  * - The reader: 17 px, line height 1.75, lines of at most 40 em. recall's own touch targets of 44 px (the tabs' come
  *   from the shared app bar, @ziyixi/ui-shell; the kit's buttons and text boxes are 40 px on a touch screen).
- * - recall's colours are the shared tokens': its own names point at --pc-*, and it keeps no dark palette of its own.
+ * - recall's colours are the shared tokens': its own names point at --pc-*, and it keeps no palette of its own.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -98,7 +98,7 @@ describe('nothing is wider than a phone', () => {
       expect([selector, rule(selector).get('overflow-wrap')]).toEqual([selector, 'anywhere']);
   });
 
-  it('renders a session row as one button of badge, host, time and figures, its pages a list under it', async () => {
+  it('renders a session row as one button of badge, host, time, titles and figures, its pages a list under it', async () => {
     const fake = new FakeServer();
     fake.visits = [
       visit('a', [['09:00', '09:10']], {
@@ -112,6 +112,7 @@ describe('nothing is wider than a phone', () => {
     expect([...(row?.querySelector('.session-line')?.children ?? [])].map((child) => child.classList[0])).toEqual([
       'badge',
       'session-site',
+      'meta',
       'meta',
       'meta',
       'session-figures',
@@ -206,7 +207,7 @@ describe('reading and touching', () => {
 });
 
 describe('the accent', () => {
-  it('is the shared ink blue, light and night, with no palette of its own', () => {
+  it('is the shared ink blue, with no palette of its own', () => {
     const light = rule(':root');
     expect([light.get('--accent'), light.get('--accent-soft'), light.get('--accent-ink')]).toEqual([
       'var(--pc-accent)',

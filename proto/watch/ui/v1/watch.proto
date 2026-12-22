@@ -48,7 +48,7 @@ message Watch {
     FETCHER_HTTP = 1;
     // A headless browser (Browser Run) for pages that need JavaScript: under a daily ledger of 480 browser
     // seconds, at most every 6 hours. Refused with BROWSER_NOT_AVAILABLE while the deployment has no browser
-    // binding.
+    // binding. Not read for a BlockSource: the Worker decides (see there).
     FETCHER_BROWSER = 2;
   }
 
@@ -93,7 +93,8 @@ message Watch {
   // The confirmation fetch of HTML sources.
   Stability stability = 7 [(google.api.field_behavior) = OPTIONAL];
   // Minutes between checks: 0 means the default (360, or 1,440 for FETCHER_BROWSER); otherwise 60 to 10,080
-  // (360 to 10,080 for FETCHER_BROWSER). Each check is moved by up to 10 % either way.
+  // (360 to 10,080 for FETCHER_BROWSER). A BlockSource that only a browser can read is checked every 6 hours
+  // at most, whatever is asked. Each check is moved by up to 10 % either way.
   int32 check_interval_minutes = 8 [(google.api.field_behavior) = OPTIONAL];
   // How the page is fetched (HTTP when unspecified).
   Fetcher fetcher = 9 [(google.api.field_behavior) = OPTIONAL];
@@ -147,6 +148,39 @@ message WatchSource {
   JsonSource json = 3 [(google.api.field_behavior) = OPTIONAL];
   // Structured data embedded in a web page (JSON-LD, Next.js page data).
   EmbeddedSource embedded = 4 [(google.api.field_behavior) = OPTIONAL];
+  // One block of a web page, picked on its picture (CapturePage).
+  BlockSource block = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// One block of a web page: a PageBlock of CapturePage's answer, given back as it came (only `kind` may be another of
+// the kinds it can be read as). A check reads the block with a plain request where the page's own HTML holds the same
+// text, else in a browser; needs the browser binding (BROWSER_NOT_AVAILABLE). After a redesign the block is found
+// again by its fingerprint; one that is not surely found again is the health failure BLOCK_LOST, never another block's
+// text and never "no change".
+message BlockSource {
+  // What the block is watched as.
+  enum Kind {
+    // Not set: read as TEXT on input, never written.
+    KIND_UNSPECIFIED = 0;
+    // Its text.
+    KIND_TEXT = 1;
+    // Its text, which is a number (a price, a count).
+    KIND_NUMBER = 2;
+    // Its text, which is a date.
+    KIND_DATE = 3;
+    // How it looks. Needs a PictureTrigger, which needs it.
+    KIND_PICTURE = 4;
+  }
+
+  // What the block is watched as (TEXT when unspecified).
+  Kind kind = 1 [(google.api.field_behavior) = OPTIONAL];
+  // What tells the block from the others of its page: PageBlock.source's, opaque, at most 4,000 characters.
+  // Anything else is INVALID_SOURCE.
+  string fingerprint = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Where the block was when it was picked: a CSS selector of at most 1,000 characters (PageBlock.source's).
+  string selector = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The block's text when it was picked, at most 300 characters.
+  string text = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A web page's visible text, one line per block, without scripts, styles, `noscript`, `template`, `svg`,
@@ -234,6 +268,12 @@ message Trigger {
   NumberTrigger number = 5 [(google.api.field_behavior) = OPTIONAL];
   // A schema.org availability changes (JSON-LD offers).
   AvailabilityTrigger availability = 6 [(google.api.field_behavior) = OPTIONAL];
+  // A date moves.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: one of the trigger kinds, not a time. --)
+  DateTrigger date = 7 [(google.api.field_behavior) = OPTIONAL];
+  // A picture changes.
+  PictureTrigger picture = 8 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Any changed line, above a floor.
@@ -260,6 +300,16 @@ message NewItemTrigger {
 // A number read from the text: the first one after `label`, or the first one at all (`1,299.00`, `¥1299`,
 // `-3.5`). At least one condition is set. No number is the health failure VALUE_MISSING.
 message NumberTrigger {
+  // Which way the number moves.
+  enum Direction {
+    // Either way.
+    DIRECTION_UNSPECIFIED = 0;
+    // Up.
+    DIRECTION_UP = 1;
+    // Down.
+    DIRECTION_DOWN = 2;
+  }
+
   // Fires when the number rises to or above this value (the previous check's was below).
   optional double upper_threshold = 1 [(google.api.field_behavior) = OPTIONAL];
   // Fires when the number falls to or below this value (the previous check's was above).
@@ -268,6 +318,29 @@ message NumberTrigger {
   double change_percent = 3 [(google.api.field_behavior) = OPTIONAL];
   // The text right before the number (at most 100 characters); empty: the first number of the text.
   string label = 4 [(google.api.field_behavior) = OPTIONAL];
+  // UP or DOWN: with `change_percent`, only a move this way counts; without it, any move this way since the
+  // previous check fires.
+  Direction direction = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The first date of a page's text (`2027-03-18`, `2027年3月18日`, `March 18, 2027`; one without its year is the
+// nearest such day). At least one condition is set. No date is the health failure VALUE_MISSING.
+message DateTrigger {
+  // Fires when the date is earlier than the previous check's.
+  bool earlier = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Fires when the date comes before this day (the previous check's did not): a calendar day, YYYY-MM-DD.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: the day the date is compared with; `latest_date` would include it. --)
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: calendar days are YYYY-MM-DD text in every API here, like Task.due_date. --)
+  string before_date = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// A picture block that looks different. What moves by itself (an animation, a video) is left out, and a picture that
+// is another one at every look is never told.
+message PictureTrigger {
+  // Fires when at least this share of the picture differs from the notified one, in percent (0 means 1; at most 100).
+  int32 min_changed_percent = 1 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A schema.org ItemAvailability of a JSON-LD offer (`InStock`, `OutOfStock`, `PreOrder`, ...). Needs an
@@ -281,12 +354,14 @@ message AvailabilityTrigger {
 
 // The confirmation of a change of an HTML source: a second fetch about `confirm_delay_minutes` later must see
 // the same change before it is confirmed. A page that went back (A to B to A) within the window is a flicker:
-// suppressed for AnyChangeTrigger, confirmed as `reverted` for the typed triggers (a restock that sold out
-// again in a quarter of an hour is still news). Feeds and structured sources are never confirmed.
+// suppressed for AnyChangeTrigger and NewItemTrigger, confirmed as `reverted` for the other triggers (a restock
+// that sold out again in a minute is still news). For those two only what both fetches show counts. Feeds and
+// structured sources are never confirmed.
 message Stability {
   // Confirm at once, without the second fetch.
   bool skip_confirmation = 1 [(google.api.field_behavior) = OPTIONAL];
-  // Minutes until the confirmation fetch: 0 means 15; otherwise 15 to 120.
+  // Minutes until the confirmation fetch: 0 means 1; otherwise 15 to 120. A site is asked twice within 15
+  // minutes only for this one fetch.
   int32 confirm_delay_minutes = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
@@ -387,5 +462,8 @@ enum FailureReason {
   FAILURE_REASON_INTERNAL_ERROR = 17;
   // Reading evidence could not be saved to its private storage. Older builds only: a check now continues
   // without its capture.
+  // For a picture block it is a failure: its pictures are what is compared.
   FAILURE_REASON_EVIDENCE_UNAVAILABLE = 18;
+  // The watched block is not on the page any more, or several are like it: the owner picks it again.
+  FAILURE_REASON_BLOCK_LOST = 19;
 }

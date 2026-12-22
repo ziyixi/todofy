@@ -4,6 +4,7 @@ Keys are generated per test run; Newsletter answers through httpx.MockTransport.
 """
 
 import base64
+import contextlib
 import json
 import os
 import sqlite3
@@ -27,7 +28,6 @@ from personal_cloud.deployment.ops_commands import (
     create_ops,
     public_keys,
 )
-from personal_cloud.deployment.router import Router
 from personal_cloud.deployment.store import Store
 from personal_cloud.status_daemon.server import Cache, Service, create_app
 from ziyixi_proto.platform.ops.v1 import ops_command_service_pb as api
@@ -38,7 +38,6 @@ NOW = datetime(2026, 11, 28, 12, tzinfo=UTC)
 NONCE = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 OTHER = "1a2b3c4d-5e6f-4a1b-9c2d-3e4f5a6b7c8d"
 OPS_TOKEN = "synthetic-operations-token-0003"
-RELEASE_TOKEN = "synthetic-release-token-0001"
 COUNTS = {
     "checked": 2,
     "confirmed": 1,
@@ -444,51 +443,37 @@ class Receipts(Rig):
 
 
 class Authority(Rig):
-    def test_operations_and_release_bearers_never_cross(self):
-        router = Router(Mock(), RELEASE_TOKEN)
+    def test_only_the_operations_bearer_is_accepted(self):
         for headers in (
             {},
-            {"Authorization": "Bearer " + RELEASE_TOKEN},
+            {"Authorization": "Bearer another-synthetic-token-0001"},
             {"Authorization": OPS_TOKEN},
         ):
             with self.subTest(headers=headers), self.assertRaises(RpcError) as raised:
                 self.ops.authorize(headers)
             self.assertEqual(raised.exception.code, "UNAUTHENTICATED")
-        with self.assertRaises(RpcError):
-            router.authorize({"Authorization": "Bearer " + OPS_TOKEN})
         self.assertTrue(self.ops.handles("/api/ops/v1/operations:run"))
-        self.assertFalse(self.ops.handles("/api/v1/releases"))
+        self.assertFalse(self.ops.handles("/api/v1/nodeStatus"))
 
-    def test_transport_routes_the_prefix_to_operations_before_reading_any_body(self):
-        router = Router(Mock(close=Mock()), RELEASE_TOKEN)
+    def test_transport_routes_the_prefix_to_operations_and_closes_them(self):
         service = Service(Cache(Mock()), ("newsletter",))
         self.ops.close = Mock()
-        with TestClient(create_app(service, router, self.ops)) as client:
-            release = {"Authorization": "Bearer " + RELEASE_TOKEN}
+        with TestClient(create_app(service, self.ops)) as client:
+            other = {"Authorization": "Bearer another-synthetic-token-0001"}
             ops = {"Authorization": "Bearer " + OPS_TOKEN}
-            response = client.post("/api/ops/v1/operations:run", json=signed(self.key), headers=release)
+            response = client.post("/api/ops/v1/operations:run", json=signed(self.key), headers=other)
             self.assertEqual(response.status_code, 401)
             response = client.post("/api/v1/releases", json={"targets": []}, headers=ops)
-            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.status_code, 405)
             response = client.post("/api/ops/v1/operations:run", json=signed(self.key), headers=ops)
             self.assertEqual((response.status_code, response.json()["state"]), (200, "queued"))
-            response = client.get("/api/ops/v1/operations/" + NONCE, headers=release)
+            response = client.get("/api/ops/v1/operations/" + NONCE, headers=other)
             self.assertEqual(response.status_code, 401)
             response = client.get("/api/ops/v1/unknown", headers=ops)
             self.assertEqual(response.json()["error"]["status"], "NOT_FOUND")
             response = client.delete("/api/ops/v1/operations/" + NONCE, headers=ops)
             self.assertEqual(response.status_code, 405)
         self.ops.close.assert_called_once_with()
-
-    def test_shutdown_closes_the_release_controller_before_the_operations_worker(self):
-        closed = []
-        controller = Mock(close=Mock(side_effect=lambda: closed.append(("release", self.ops.stop.is_set()))))
-        self.ops.close = Mock(side_effect=lambda: closed.append(("operations", True)))
-        service = Service(Cache(Mock()), ("newsletter",))
-        with TestClient(create_app(service, Router(controller, RELEASE_TOKEN), self.ops)):
-            pass
-        # The operations worker stops claiming before the release controller closes.
-        self.assertEqual(closed, [("release", True), ("operations", True)])
 
 
 class Startup(unittest.TestCase):
@@ -497,8 +482,6 @@ class Startup(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.state = Path(directory.name) / "platform"
         self.environment = {
-            "PLATFORM_DEPLOY_TOKEN": RELEASE_TOKEN,
-            "NEWSLETTER_SEND_TOKEN": "synthetic-newsletter-send-0002",
             "NEWSLETTER_MONITOR_TOKEN": "synthetic-newsletter-monitor-05",
             "PLATFORM_OPS_TOKEN": OPS_TOKEN,
             "NEWSLETTER_OPS_TOKEN": "synthetic-newsletter-ops-0004",
@@ -506,17 +489,21 @@ class Startup(unittest.TestCase):
             "PLATFORM_STATE_DIR": str(self.state),
         }
 
-    def test_disabled_without_its_own_token(self):
-        self.assertIsNone(create_ops({**self.environment, "PLATFORM_OPS_TOKEN": ""}))
-        self.assertFalse(self.state.exists())
+    def assert_ledger(self):
+        with contextlib.closing(sqlite3.connect(self.state / "releases.sqlite3")) as database:
+            tables = {row[0] for row in database.execute("SELECT name FROM sqlite_master")}
+        self.assertLessEqual({"ops_nonces", "ops_receipts"}, tables)
 
-    def test_enabled_channel_shares_the_ledger_file_and_starts_its_worker(self):
+    def test_disabled_without_its_own_token(self):
+        """The daily backup needs the ledger's file on a host without the channel too."""
+        self.assertIsNone(create_ops({**self.environment, "PLATFORM_OPS_TOKEN": ""}))
+        self.assert_ledger()
+
+    def test_enabled_channel_creates_its_file_and_starts_its_worker(self):
         ops = create_ops(self.environment)
         try:
             self.assertTrue(ops.thread.is_alive())
-            with sqlite3.connect(self.state / "releases.sqlite3") as database:
-                tables = {row[0] for row in database.execute("SELECT name FROM sqlite_master")}
-            self.assertLessEqual({"releases", "ops_nonces", "ops_receipts"}, tables)
+            self.assert_ledger()
         finally:
             ops.close()
         self.assertFalse(ops.thread.is_alive())
@@ -526,8 +513,7 @@ class Startup(unittest.TestCase):
             {"NEWSLETTER_OPS_TOKEN": ""},
             {"PLATFORM_OPS_TOKEN": "short"},
             {"PLATFORM_OPS_TOKEN": "synthetic operations token with spaces"},
-            {"PLATFORM_OPS_TOKEN": RELEASE_TOKEN},
-            {"NEWSLETTER_OPS_TOKEN": "synthetic-newsletter-send-0002"},
+            {"PLATFORM_OPS_TOKEN": "synthetic-newsletter-monitor-05"},
             {"NEWSLETTER_OPS_TOKEN": "synthetic-newsletter-monitor-05"},
             {"NEWSLETTER_OPS_TOKEN": OPS_TOKEN},
             {"PLATFORM_OPS_PUBLIC_KEYS": ""},
@@ -538,33 +524,25 @@ class Startup(unittest.TestCase):
                 create_ops({**self.environment, **change})
 
     def test_refused_operations_settings_turn_the_channel_off_and_the_daemon_still_serves(self):
-        """With PLATFORM_OPS_TOKEN set, refused operations settings stop only that channel: the release and status APIs
-        start as before, without the operations handler, and the node status reports the channel `invalid`."""
+        """With PLATFORM_OPS_TOKEN set, refused operations settings stop only that channel: the status API starts as
+        before, without the operations handler, and the node status reports the channel `invalid`."""
         from personal_cloud.status_daemon import server as daemon_server
-
-        router = Mock(summary=Mock(), plan=Mock())
-        config = SimpleNamespace(workloads=())
-        services = []
-
-        def factory(_config, service):
-            services.append(service)
-            return router
 
         with (
             patch("builtins.open", unittest.mock.mock_open(read_data="{}")),
-            patch.object(daemon_server, "configuration", return_value=config),
+            patch.object(daemon_server, "configuration", return_value=SimpleNamespace(workloads=())),
             patch.object(daemon_server, "Reader") as reader_cls,
             patch.object(daemon_server, "create_app", return_value="app") as create_app,
             patch.object(daemon_server.uvicorn, "run") as run,
             patch.dict(os.environ, {**self.environment, "PLATFORM_OPS_PUBLIC_KEYS": "[]"}),
         ):
-            self.assertEqual(daemon_server.main(factory), 0)
-        create_app.assert_called_once_with(services[0], router, None)
+            self.assertEqual(daemon_server.main(), 0)
+        ((service, ops), _) = create_app.call_args
+        self.assertIsNone(ops)
         run.assert_called_once()
-        self.assertEqual(services[0].ops_channel, "invalid")
-        router.close.assert_not_called()
+        self.assertEqual(service.ops_channel, "invalid")
         reader_cls.return_value.close.assert_not_called()
-        self.assertFalse((self.state / "releases.sqlite3").exists())
+        self.assert_ledger()
 
     def test_the_node_status_carries_the_refused_channel(self):
         from ziyixi_proto.platform.runtime.v1 import runtime_pb

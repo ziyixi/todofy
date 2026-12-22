@@ -25,8 +25,9 @@ def release_units(root: Path = ROOT) -> dict[str, list[str]]:
     return {unit: sorted(paths, key=lambda path: (path.count("/"), path)) for unit, paths in units.items()}
 
 
-# Every Cloudflare release unit, and the VPS receipts vps_record.py writes (platform's covers the Newsletter image).
-APPS = set(release_units()) | {"platform", "codex-gateway", "kv-store"}
+# The VPS services Flux releases, whose receipts vps_record.py writes.
+VPS_UNITS = ("codex-gateway", "kv-store", "newsletter", "platform")
+APPS = set(release_units()) | set(VPS_UNITS)
 
 
 def identity(repository: str, app: str, sha: str | None = None) -> None:

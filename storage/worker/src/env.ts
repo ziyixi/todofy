@@ -15,6 +15,8 @@ export const MACHINE_AUTHORIZATION = /^Bearer sto_[A-Za-z0-9_-]{43}$/;
 export interface Env {
   /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
   readonly SHELL?: ShellAppsSource;
+  /** The console's built page and files (../../web/dist), which the Worker answers after its own owner check. */
+  readonly ASSETS: Fetcher;
   readonly STORAGE: DurableObjectNamespace;
   /** The private bucket `storage-backups` of StorageState's own daily backup (backup.ts); absent, nothing is backed up. */
   readonly STORAGE_BACKUPS?: R2Bucket;

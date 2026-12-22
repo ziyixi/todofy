@@ -1315,16 +1315,6 @@ class Workflow(unittest.TestCase):
         self.assertEqual(private_lane.lane_source(api, "ziyixi/todofy", {"id": 1, "head_sha": OTHER}), SHA)
         self.assertNotIn("${{", source["steps"][0]["run"])
 
-    def test_a_host_converge_reads_the_lanes_admit_and_release_by_name(self):
-        """host-lock (Deploy's host converge job) waits while a lane run is at its admit or release job, read by
-        name from this file's runs; the release job calls the private publisher, whose own job is listed under it."""
-        self.assertEqual(private_lane.LANE_FILE, WORKFLOW.name)
-        self.assertEqual(self.jobs["admit"]["name"], private_lane.ADMIT_JOB)
-        self.assertEqual(self.jobs["release"]["name"], private_lane.RELEASE_JOB)
-        self.assertEqual(self.jobs["release"]["uses"], "./.github/workflows/private-release.yml")
-        self.assertEqual(private_lane.ADMIN_WORKFLOW, "private-admin.yml")
-        self.assertTrue((WORKFLOW.parent / private_lane.ADMIN_WORKFLOW).is_file())
-
     def test_the_select_condition_reads_as_actions_reads_it(self):
         # The folded multi-line condition parses as one expression (no stray token after a line break).
         condition = self.jobs["select"]["if"]

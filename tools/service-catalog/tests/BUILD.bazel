@@ -78,6 +78,22 @@ unittest_test(
     ],
 )
 
+# The service half of an app.toml and what a plugin asks of the app that uses it.
+unittest_test(
+    name = "test_service_check",
+    srcs = ["test_service_check.py"],
+    data = ["//tools/service-catalog:python_sources"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_service_check"],
+    deps = [
+        "//tools/service-catalog:catalog",
+        "//tools/service-catalog:completeness",
+    ],
+)
+
 # The rebuild order (docs/rebuild.md): every binding in the repository's wrangler configurations is satisfied when its
 # caller deploys on a fresh account, synthetic graphs show the cycle and Durable Object rules, and the doc's generated
 # plan is current.
@@ -101,6 +117,23 @@ unittest_test(
     ],
 )
 
+# The rules between the five domains, on synthetic apps; the repository itself is checked where every source is staged
+# (.github/scripts/test_app_domains.py).
+unittest_test(
+    name = "test_domains",
+    srcs = ["test_domains.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/service-catalog:python_sources",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_domains"],
+    deps = ["//tools/service-catalog:domains"],
+)
+
 # The private splits against Home's path semantics: the shared cases beside Home's guardrails tests.
 unittest_test(
     name = "test_fix_splits",
@@ -114,14 +147,28 @@ unittest_test(
     deps = ["//tools/service-catalog:fix_splits"],
 )
 
+unittest_test(
+    name = "test_model_callers",
+    srcs = ["test_model_callers.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_model_callers"],
+    deps = ["//tools/service-catalog:model_callers"],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":test_catalog",
         ":test_completeness",
+        ":test_domains",
         ":test_fix_splits",
         ":test_inventory",
+        ":test_model_callers",
         ":test_rebuild_order",
+        ":test_service_check",
     ],
 )
 

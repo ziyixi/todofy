@@ -4,10 +4,15 @@
  * durations can be shown. Two runs between two reports leave the earlier one without its end (`unseen`).
  */
 import type { WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
+import type { JobRun as WireJobRun } from '@ziyixi/proto/fleet/ui/v1/history_wire';
 
 const DAY = 86_400_000;
 /** Days a run is kept. */
 export const RUNS_KEPT_DAYS = 90;
+/** Runs one read returns of a job: the hourly jobs' 14 days fit. */
+export const RUNS_READ_MAX = 400;
+/** The observer's own job: every report is a run of it, so its rows would only repeat that reports arrive. */
+const OBSERVER_JOB = 'platform-observer';
 
 export type RunState = 'running' | 'succeeded' | 'failed' | 'unseen';
 
@@ -65,7 +70,7 @@ export class JobRunStore {
   ingest(jobs: readonly WorkloadObservation[], observedAt: number): void {
     for (const row of jobs) {
       const scheduled = ms(row.last_schedule_time);
-      if (scheduled === null || row.state === 'unknown') continue;
+      if (scheduled === null || row.state === 'unknown' || row.workload_key === OBSERVER_JOB) continue;
       const last = this.runs(row.workload_key, 1)[0];
       if (last && last.scheduled_at > scheduled) continue;
       const next = { job: row.workload_key, ...outcomeOf(row, scheduled, observedAt) };
@@ -96,10 +101,27 @@ export class JobRunStore {
     );
   }
 
-  /** A job's newest runs, newest first. */
-  runs(job: string, limit: number): JobRun[] {
+  /** A job's newest runs scheduled at or after `since`, newest first. */
+  runs(job: string, limit: number, since = 0): JobRun[] {
     return this.sql
-      .exec<JobRun>('SELECT * FROM job_runs WHERE job=? ORDER BY scheduled_at DESC LIMIT ?', job, limit)
+      .exec<JobRun>(
+        'SELECT * FROM job_runs WHERE job=? AND scheduled_at>=? ORDER BY scheduled_at DESC LIMIT ?',
+        job,
+        since,
+        limit,
+      )
       .toArray();
   }
+}
+
+/** A run as the owner API's wire JSON. */
+export function runView(run: JobRun): WireJobRun {
+  return {
+    name: `jobs/${run.job}/runs/${String(run.scheduled_at / 1000)}`,
+    schedule_time: new Date(run.scheduled_at).toISOString(),
+    state: run.state,
+    ...(run.finished_at === null ? {} : { end_time: new Date(run.finished_at).toISOString() }),
+    ...(run.reason === null ? {} : { failure: run.reason }),
+    ...(run.exit_code === null ? {} : { exit_code: run.exit_code }),
+  };
 }

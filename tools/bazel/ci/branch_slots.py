@@ -33,9 +33,15 @@ USES = {"checks": 0, "artifacts": 5, "private": 8, "drill": 11, "private_order":
 
 
 def unfinished_runs(repository: str, get: Callable[[str], dict]) -> int:
-    """The runs that hold or wait for runners. The list is read unfiltered: GitHub's status filter lags behind."""
+    """The runs that hold or wait for runners. The list is read unfiltered: GitHub's status filter lags behind.
+
+    A branch run whose jobs all wait for a slot reads `pending`, and counts: without it, the more runs waited, the
+    fewer were counted, and the next push went ahead of them into the account's queue. On main `pending` is a whole run
+    waiting for the one before it, with no job yet.
+    """
     return sum(
-        run["status"] in UNFINISHED for run in get(f"/repos/{repository}/actions/runs?per_page=100")["workflow_runs"]
+        run["status"] in UNFINISHED or (run["status"] == "pending" and run["head_branch"] != "main")
+        for run in get(f"/repos/{repository}/actions/runs?per_page=100")["workflow_runs"]
     )
 
 

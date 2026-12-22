@@ -16,7 +16,8 @@ import { APP_PLAN, Cleanup, committedPlan, parseTarget, trashRestoreProgress } f
 import { callers, retentionNamespaces } from './backup-callers.ts';
 import { CODE_CLIENT_ID, CODE_NAMESPACE, codeClient, codeCommitted, codeConfigured, codeState } from './code-backup.ts';
 import { codePlanner } from './code-retention.ts';
-import { retentionDue, retentionState, retentionStep, SELF_RETIRING } from './copy-retention.ts';
+import { copyFacts } from './copies.ts';
+import { listedCopies, retentionDue, retentionState, retentionStep, SELF_RETIRING } from './copy-retention.ts';
 import {
   drillDue,
   drilledApps,
@@ -33,6 +34,7 @@ import {
 import { Dropbox, type ProviderError } from './dropbox.ts';
 import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
+import { FIXED_NAMESPACES } from './fixed-clients.ts';
 import { digest, hex, objectKey } from './keys.ts';
 import { list, listObjects, readContent, readObject, stat, statObject, writeContent, writeObject } from './objects.ts';
 import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationId, type OpHost } from './op-runs.ts';
@@ -57,7 +59,7 @@ import {
 import { beginScan, repeatDue, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
 import { dueJob, nextAlarm, type Dues } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
-import { FLUSH_DELAY_MS, Usage, type Amounts, type Operation } from './usage.ts';
+import { FLUSH_DELAY_MS, outcomeOf, Usage, type Amounts, type Operation } from './usage.ts';
 import {
   KV_APP,
   KV_CLIENT_ID,
@@ -82,10 +84,14 @@ import {
   vpsState,
 } from './vps-backup.ts';
 import { copyDue, copyState, copyStep, copyWanted } from './vps-copy.ts';
+import { WriteDays } from './write-days.ts';
+import type { Lane } from './write-queue.ts';
 
 /** The deployment's fixed machine clients (VPS, KV and code backups): create, stat, list and read only. */
-const fixed = (client: ClientRow): boolean =>
-  client.id === VPS_CLIENT_ID || client.id === CODE_CLIENT_ID || client.id === KV_CLIENT_ID;
+const fixed = (client: ClientRow): boolean => FIXED_NAMESPACES.has(client.id);
+
+/** Every write waits its turn (write-queue.ts) but an application key's, which goes straight to Dropbox. */
+const laneOf = (client: ClientRow): Lane => (fixed(client) ? 'queue' : 'direct');
 
 const OWNER_OPTIONS = {
   domain: DOMAIN,
@@ -162,6 +168,7 @@ export class StorageState extends DurableObject<Env> {
   private readonly store: Store;
   private readonly dropbox: Dropbox;
   private readonly quota: Quota;
+  private readonly writes: WriteDays;
   private readonly cleanup: Cleanup;
   private readonly runs: OpRunStore;
   private readonly usage = new Usage();
@@ -173,6 +180,7 @@ export class StorageState extends DurableObject<Env> {
     this.store = new Store(ctx.storage.sql);
     this.dropbox = new Dropbox(this.store, env);
     this.quota = new Quota(ctx.storage.sql, this.store);
+    this.writes = new WriteDays(ctx.storage.sql, this.store, FIXED_NAMESPACES);
     this.cleanup = new Cleanup(ctx.storage);
     this.runs = new OpRunStore(ctx.storage, {
       scan_sizes: this.scanSizes(),
@@ -229,6 +237,7 @@ export class StorageState extends DurableObject<Env> {
       // Record the answer the caller receives: a malformed JSON body is its 400, not an internal error.
       const error = caught instanceof WireJsonError ? failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST') : caught;
       this.usage.failed(client.id, operation, error);
+      if (operation === 'put' || operation === 'batch_create') this.writeFailed(client.namespace, error);
       throw error;
     } finally {
       this.scheduleFlush();
@@ -250,19 +259,23 @@ export class StorageState extends DurableObject<Env> {
       // A successful write consumed exactly its declared Content-Length, and adds its bytes to the namespace's total.
       case 'put': {
         if (canWrite(client)) this.quota.refuseWrite(client.namespace);
-        const written = await writeContent(request, client, this.dropbox);
+        const written = await writeContent(request, client, this.dropbox, laneOf(client));
+        const uploadBytes = contentLength(request.headers);
         this.quota.add(client.namespace, written.addedBytes);
+        this.writes.wrote(client.namespace, 1, uploadBytes, Date.now());
         const plan = committedPlan(request.url);
         if (plan !== null && this.plansItself(client.namespace))
           await this.startOwnCleanup(client.namespace, plan, APP_PLAN);
-        return { response: written.response, amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
+        return { response: written.response, amounts: { objects: 1, uploadBytes } };
       }
       case 'batch_create': {
         // Fixed backup copies are tier-A data, like BackupObjects' namespaces, until the owner sets them otherwise.
         if (fixed(client)) this.quota.startTier(client.namespace, 'a');
         if (canWrite(client)) this.quota.refuseWrite(client.namespace);
-        const result = await batchCreate(request, client, this.dropbox);
+        const result = await batchCreate(request, client, this.dropbox, laneOf(client));
         this.quota.add(client.namespace, result.createdBytes);
+        if (result.createdBytes > 0)
+          this.writes.wrote(client.namespace, result.objectCount, result.createdBytes, Date.now());
         if (result.response.ok) await this.noteFixedBatchCommit(client, request.headers.get('x-storage-batch'));
         return {
           response: result.response,
@@ -281,6 +294,16 @@ export class StorageState extends DurableObject<Env> {
         return { response };
       }
     }
+  }
+
+  /**
+   * Counts a write that did not go through in its day (write-days.ts); a conflict is an ordinary answer. A restore fills
+   * and counts the tables itself, so a write that began before it leaves no row there.
+   */
+  private writeFailed(namespace: string, error: unknown): void {
+    if (restoreUnfinished(this.ctx.storage)) return;
+    const outcome = outcomeOf(error);
+    if (outcome === 'failed' || outcome === 'rate_limited') this.writes.failed(namespace, Date.now());
   }
 
   private async noteFixedBatchCommit(client: ClientRow, batchHeader: string | null): Promise<void> {
@@ -331,6 +354,8 @@ export class StorageState extends DurableObject<Env> {
   }
 
   private flushUsage(): void {
+    // Counted before a restore started: no row of theirs goes into the store being filled; they wait for the next flush.
+    if (restoreUnfinished(this.ctx.storage)) return;
     this.usage.flush(this.store, (write) => {
       this.ctx.storage.transactionSync(write);
     });
@@ -393,7 +418,7 @@ export class StorageState extends DurableObject<Env> {
           ? Infinity
           : retentionDue(
               retentionState(this.ctx.storage.kv),
-              this.plannedNamespaces(),
+              this.unpausedNamespaces(),
               (app) => provenBackup(drillState(this.ctx.storage.kv), app),
               Date.now(),
             ),
@@ -423,6 +448,11 @@ export class StorageState extends DurableObject<Env> {
     return planned;
   }
 
+  /** The planned namespaces a plan may run in: not one where the owner moved a batch back (cleanup.ts `paused`). */
+  private unpausedNamespaces(): ReadonlyMap<string, string> {
+    return new Map([...this.plannedNamespaces()].filter(([namespace]) => !this.cleanup.paused(namespace)));
+  }
+
   /** A self-retiring caller needs the same durable drill pin that gates its cleanup. */
   backupObjectProven(namespace: string): string | null {
     if (restoreUnfinished(this.ctx.storage)) throw new Error('RESTORE_RUNNING');
@@ -448,9 +478,12 @@ export class StorageState extends DurableObject<Env> {
       {
         kv: this.ctx.storage.kv,
         dropbox: this.dropbox,
-        namespaces: this.plannedNamespaces(),
+        namespaces: this.unpausedNamespaces(),
         proven: (app) => provenBackup(drillState(this.ctx.storage.kv), app),
         planner: codePlanner,
+        listed: (namespace, folders) => {
+          this.writes.listed(namespace, listedCopies(folders));
+        },
         write: async (namespace, key, body) => {
           const written = await writeObject({ namespace, access: Client_Access.APPEND }, this.dropbox, {
             key,
@@ -485,7 +518,7 @@ export class StorageState extends DurableObject<Env> {
   /** Starts the plan an application committed for its own namespace. While another batch runs it starts nothing: the
    * application plans again later. */
   private async startOwnCleanup(namespace: string, manifestId: string, runId: string): Promise<void> {
-    if (this.store.connection() === null) return;
+    if (this.store.connection() === null || this.cleanup.paused(namespace)) return;
     if (this.cleanup.active() !== null || this.cleanup.batch(namespace, manifestId) !== null) return;
     const now = Date.now();
     this.quota.setCleanup(namespace, true);
@@ -517,6 +550,19 @@ export class StorageState extends DurableObject<Env> {
       extra.push(VPS_APP);
     if (this.env.KV_BACKUP_KEY !== undefined && (kvState(this.ctx.storage.kv)?.at ?? null) !== null) extra.push(KV_APP);
     return drilledApps(callers(this.env.BACKUP_OBJECT_CALLERS), extra);
+  }
+
+  /** The second copies held and their drills, for the console (copies.ts). */
+  private copyFacts() {
+    const { kv } = this.ctx.storage;
+    return copyFacts({
+      callers: callers(this.env.BACKUP_OBJECT_CALLERS),
+      drills: drillState(kv),
+      ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(kv) }),
+      ...(this.env.KV_BACKUP_KEY === undefined ? {} : { kv: kvState(kv) }),
+      ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(kv) }),
+      ...(this.drills() ? { own: ownDrillRecord(kv) ?? undefined } : {}),
+    });
   }
 
   /** One restore drill step (drill.ts): the scratch is a second StorageState, which runs no Alarm. */
@@ -788,7 +834,8 @@ export class StorageState extends DurableObject<Env> {
     return this.cleanup.active() === null ? null : 'busy';
   }
 
-  /** restore_trash (T2, on Home only): a batch back from the trash before its grace period ends. */
+  /** restore_trash (T2, on Home only): a batch back from the trash before its grace period ends; it switches the
+   * namespace's cleanup off, so nothing retires or purges there until the owner switches it on in the console. */
   private restoreTrash(): OpHost {
     return {
       refusal: (request) => {
@@ -803,6 +850,7 @@ export class StorageState extends DurableObject<Env> {
         const target = parseTarget(request.target);
         const batch = target === null ? null : this.cleanup.batch(target.namespace, target.manifestId);
         if (target === null || batch === null) throw new Error('invalid_input');
+        this.quota.setCleanup(target.namespace, false);
         this.cleanup.startRestore(batch, request.runId, now);
         return target.namespace + ':' + target.manifestId + ':' + request.runId;
       },
@@ -902,9 +950,11 @@ export class StorageState extends DurableObject<Env> {
         body,
       });
       this.quota.add(namespace, written.addedBytes);
+      this.writes.wrote(namespace, 1, written.addedBytes, Date.now());
       return await written.response.text();
     } catch (error) {
       await body.cancel().catch(() => undefined);
+      this.writeFailed(namespace, error);
       throw reasonOnly(error);
     }
   }
@@ -974,6 +1024,7 @@ export class StorageState extends DurableObject<Env> {
         throw new Error('RETENTION_NOT_ALLOWED');
       }
       if (this.store.connection() === null) throw new Error('NOT_CONFIGURED');
+      if (this.cleanup.paused(namespace)) throw new Error('CLEANUP_PAUSED');
       if (this.cleanup.active() !== null) throw new Error('BUSY');
       if (this.cleanup.batch(namespace, manifestId) !== null) throw new Error('MANIFEST_REUSED');
       const now = Date.now();
@@ -1010,6 +1061,8 @@ export class StorageState extends DurableObject<Env> {
         store: this.store,
         dropbox: this.dropbox,
         quota: this.quota,
+        writes: this.writes,
+        copies: () => this.copyFacts(),
         redirectUri: url.origin + '/api/dropbox/callback',
         flushUsage: () => {
           this.flushUsage();

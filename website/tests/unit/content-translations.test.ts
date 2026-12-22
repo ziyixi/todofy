@@ -234,4 +234,36 @@ describe("Notion translation metadata", () => {
     expect(query).toHaveBeenCalledTimes(4);
     expect(prepared.posts[0]?.translationKey).toBe("after");
   });
+
+  it("publishes a UUID an article shows, but not one of the Notion source's own IDs", async () => {
+    const blockId = "0a1b2c3d-0000-4000-8000-000000000001";
+    const prepare = (text: string) => {
+      const paragraph = {
+        id: blockId,
+        type: "paragraph",
+        paragraph: { rich_text: [{ type: "text", text: { content: text }, annotations: {} }] },
+      };
+      const page = makeNotionPage(1, post("with-uuid", "en"));
+      const client: NotionClientLike = {
+        dataSources: {
+          retrieve: async () => notionSchema,
+          query: async () => ({ results: [page], has_more: false, next_cursor: null }),
+        },
+        blocks: {
+          children: {
+            list: async () => ({ results: [paragraph], has_more: false, next_cursor: null }),
+          },
+        },
+      };
+      return prepareNotionSource(
+        { cutoff: new Date("2026-01-01T00:00:00Z"), publicDirectory: "unused-no-images" },
+        { token: "test", dataSourceId: "test", apiVersion: "2026-03-11", client },
+      );
+    };
+    const prepared = await prepare("An example: 123e4567-e89b-12d3-a456-426614174000.");
+    expect(prepared.posts).toHaveLength(1);
+    await expect(prepare(`A block: ${blockId.toUpperCase()}.`)).rejects.toMatchObject({
+      code: "PRIVATE_NOTION_ID",
+    });
+  });
 });

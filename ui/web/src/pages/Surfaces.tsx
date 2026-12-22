@@ -1,11 +1,11 @@
-/** The foundations of layers and modes: frosted glass, motion, night and touch. */
+/** The foundations of layers and modes: frosted glass, motion and touch. */
 import { Button, Segmented, Switch, Tag } from '@ziyixi/ui-kit';
 import { useState } from 'react';
 import { CodeBlock } from '../Example.tsx';
 import { token } from '../tokens.ts';
 
 const GLASS_TOKENS = [
-  ['--pc-glass', '玻璃的底色（白天 80% 白，夜间 78% 深灰）'],
+  ['--pc-glass', '玻璃的底色（80% 的纸白）'],
   ['--pc-glass-blur', '背后内容的模糊和饱和度'],
   ['--pc-glass-edge', '玻璃边缘的一圈亮线'],
   ['--pc-shadow-pop', '浮层的阴影'],
@@ -121,39 +121,32 @@ function Sample() {
   );
 }
 
-const MODES_CODE = `<!-- 跟随系统的夜间设置：只需在 <html> 上声明 -->
-<html lang="zh-CN" data-color-scheme="auto">
-
-<!-- 表格、请求列表这类密集页面：小一号的字和控件 -->
+const MODES_CODE = `<!-- 表格、请求列表这类密集页面：小一号的字和控件 -->
 <main data-density="compact">…</main>`;
 
 export function Modes() {
   return (
     <>
-      <section className="section" aria-label="三种样子">
-        <h2 className="section-title">同一组组件的几种样子</h2>
+      <section className="section" aria-label="两种样子">
+        <h2 className="section-title">同一组组件的两种样子</h2>
         <p className="section-lead">
-          应用在 &lt;html&gt; 上声明 data-color-scheme=&quot;auto&quot; 才跟随系统切到夜间；颜色全部换成夜间纸的值，
-          对比度要求不变。手指点的屏幕自动换成大一号的控件。右上角的开关可以让整个网站切换来对比。
+          手指点的屏幕自动换成大一号的控件，颜色不变。右上角的开关可以让整个网站切换来对比。所有页面只有浅色一种配色，
+          不跟随系统的深色设置。
         </p>
         <div className="modes">
-          <figure className="mode" data-scheme="day" data-pointer="mouse">
+          <figure className="mode" data-pointer="mouse">
             <Sample />
-            <figcaption>白天 · 鼠标</figcaption>
+            <figcaption>鼠标</figcaption>
           </figure>
-          <figure className="mode" data-scheme="night" data-pointer="mouse">
+          <figure className="mode" data-pointer="touch">
             <Sample />
-            <figcaption>夜间 · 鼠标</figcaption>
-          </figure>
-          <figure className="mode" data-scheme="day" data-pointer="touch">
-            <Sample />
-            <figcaption>白天 · 触屏</figcaption>
+            <figcaption>触屏</figcaption>
           </figure>
         </div>
       </section>
       <section className="section" aria-label="怎么声明">
         <h2 className="section-title">怎么声明</h2>
-        <CodeBlock code={MODES_CODE} label="声明夜间和紧凑的代码" />
+        <CodeBlock code={MODES_CODE} label="声明紧凑页面的代码" />
       </section>
     </>
   );

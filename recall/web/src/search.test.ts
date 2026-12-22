@@ -118,6 +118,30 @@ describe('the box', () => {
     expect(lastSearch(fake).get('page_type')).toBeNull();
   });
 
+  it('takes an operator still in the box when a chip or the sort starts the search', async () => {
+    const fake = server();
+    const root = await open(fake, '/search?q=alarm');
+    type(box(root), 'alarm site:github.com');
+    buttonNamed(root, '最新').click();
+    await settled();
+    expect(box(root).value.trim()).toBe('alarm');
+    expect(chips(root)[1]).toBe('[github.com]');
+    expect([lastSearch(fake).get('query'), lastSearch(fake).get('site')]).toEqual(['alarm', 'github.com']);
+    expect(urlParams().get('site')).toBe('github.com');
+  });
+
+  it('keeps the results of one site picked on the chart beside them', async () => {
+    const fake = server();
+    const root = await open(fake, '/search');
+    const row = root.querySelector<HTMLButtonElement>('.search-sites .pc-chart-rows button');
+    expect(row?.textContent).toContain('docs.example');
+    row?.click();
+    await settled();
+    expect(chips(root)[1]).toBe('[docs.example]');
+    expect(lastSearch(fake).get('site')).toBe('docs.example');
+    expect(root.querySelector('.search-facts')?.textContent).toContain('看过 1,234 页');
+  });
+
   it('leaves an operator that does not parse as text, with one hint line', async () => {
     const root = await open(server(), '/search');
     type(box(root), 'after:2026-13-01 ');
@@ -194,6 +218,10 @@ describe('the box', () => {
     expect(root.querySelectorAll('.results mark').length).toBe(0);
   });
 });
+
+/** The picker's reads of the sites (the chart beside the results reads the first ten). */
+const pickerReads = (fake: FakeServer) =>
+  fake.searches('/api/v1/sites').filter((url) => url.searchParams.get('page_size') !== '10');
 
 describe('the chips', () => {
   it('sets a time preset of the last n days, today included, and gives the focus back to the chip', async () => {
@@ -319,7 +347,7 @@ describe('the chips', () => {
     press('Enter');
     await settled();
     expect(chips(root)[1]).toBe('[github.com]');
-    expect(fake.searches('/api/v1/sites').length).toBe(1);
+    expect(pickerReads(fake)).toHaveLength(1);
     root.querySelector<HTMLButtonElement>('.filter-value')?.click();
     await settled();
     const again = root.querySelector<HTMLInputElement>('.popover .picker input');
@@ -382,12 +410,12 @@ describe('the chips', () => {
     type(input, 'zeta');
     await new Promise((resolve) => setTimeout(resolve, 250));
     await settled();
-    expect(
-      fake.searches('/api/v1/sites').map((url) => [url.searchParams.get('page_size'), url.searchParams.get('filter')]),
-    ).toEqual([
-      ['200', null],
-      ['20', '"zeta"'],
-    ]);
+    expect(pickerReads(fake).map((url) => [url.searchParams.get('page_size'), url.searchParams.get('filter')])).toEqual(
+      [
+        ['200', null],
+        ['20', '"zeta"'],
+      ],
+    );
     expect([...root.querySelectorAll('.picker [role="option"]')].map((node) => node.textContent)).toEqual([
       'zeta.example',
     ]);
@@ -467,7 +495,10 @@ describe('results', () => {
     const root = await open(fake, '/search?q=durable');
     expect(root.querySelectorAll('.result').length).toBe(10);
     expect(root.querySelector('.results-line .meta')?.textContent).toBe('10+ 个结果');
-    buttonNamed(root, '加载更多').click();
+    const more = buttonNamed(root, '加载更多');
+    more.click();
+    // A second click before the answer asks for nothing more.
+    more.click();
     await settled();
     expect(root.querySelectorAll('.result').length).toBe(15);
     expect(root.querySelector('.results-line .meta')?.textContent).toBe('15 个结果');

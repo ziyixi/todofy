@@ -38,14 +38,11 @@ function statusError(httpStatus: number, reason: string): RpcStatusError {
 }
 
 describe('the console shell', () => {
-  it('names the record and the backup, links 个人控制台 and 服务器, and marks the current tab', async () => {
+  it("names itself in the suite's bar and marks the current page", async () => {
     serve(world());
     show('#/');
     expect(screen.getByRole('heading', { level: 1, name: '每日简报' })).toBeVisible();
-    expect(screen.getByText('记录以 Newsletter 的 SQLite 为准；Notion 是异步备份。')).toBeVisible();
     expect(screen.getByRole('link', { name: '跳到正文' })).toHaveAttribute('href', '#main');
-    expect(screen.getByRole('link', { name: '返回个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
-    expect(screen.getByRole('link', { name: '服务器' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
     expect(screen.getByRole('button', { name: '阅读，切换应用' })).toBeVisible();
     const pages = within(screen.getByRole('navigation', { name: '每日简报的页面' }));
     expect(pages.getByRole('link', { name: '今天' })).toHaveAttribute('aria-current', 'page');
@@ -126,7 +123,7 @@ describe('the console shell', () => {
     expect(routeOf('#/backup')).toEqual({ page: 'backup' });
   });
 
-  it('follows the system through the shared night scheme, with no colours of its own', () => {
+  it('is light whatever the system is set to, with no colours of its own', () => {
     const css = readFileSync(join(import.meta.dirname, 'style.css'), 'utf8');
     expect(css).not.toContain('prefers-color-scheme');
     expect(css).not.toMatch(/^\s*color-scheme:/m);
@@ -134,52 +131,8 @@ describe('the console shell', () => {
     const own = css.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(own).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
     const page = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
-    expect(page).toContain('<html lang="zh-CN" data-color-scheme="auto">');
-    expect(page).toContain('<meta name="color-scheme" content="light dark" />');
-  });
-});
-
-/** The attention line, once the overview has been read. */
-async function attentionLine(text: RegExp): Promise<HTMLElement> {
-  const line = (await screen.findByText(text)).closest('p');
-  if (line === null) throw new Error('no attention line');
-  return line;
-}
-
-describe('the attention line', () => {
-  it("says the newest scheduled run's issue reached the mail service", async () => {
-    serve(world());
-    show('#/');
-    const line = await attentionLine(/已交给邮件服务/);
-    expect(line).toHaveTextContent('●10月29日 已交给邮件服务查看运行 →');
-    expect(within(line).getByRole('link', { name: '查看运行 →' })).toHaveAttribute(
-      'href',
-      '#/runs/00000000-0000-4000-8000-000000002900',
-    );
-  });
-
-  it('says why nothing was sent, in words, with the budget the run froze', async () => {
-    const overview = fixture('overview');
-    serve(world({ '/api/v1/overview': { ...overview, latest_run: fixture<{ runs: unknown[] }>('runs').runs[2] } }));
-    show('#/');
-    const line = await attentionLine(/10月28日 未发出/);
-    expect(line).toHaveTextContent('■10月28日 未发出 · 选题超出节点预算（用时 161 秒 / 预算 150 秒）');
-    expect(line).toHaveClass('bad');
-    expect(within(line).getByRole('link', { name: '查看运行 →' })).toHaveAttribute('href', `#/${BLOCKED_RUN}`);
-  });
-
-  it('shows an unknown stop code as it is, never as healthy', async () => {
-    const overview = fixture('overview');
-    serve(
-      world({
-        '/api/v1/overview': {
-          ...overview,
-          latest_run: { name: BLOCKED_RUN, issue_date: '2026-10-28', state: 'failed', stop_reason: 'brand_new_code' },
-        },
-      }),
-    );
-    show('#/');
-    expect(await attentionLine(/10月28日 未发出/)).toHaveTextContent('■10月28日 未发出 · brand_new_code');
+    expect(page).toContain('<html lang="zh-CN">');
+    expect(page).toContain('<meta name="color-scheme" content="light" />');
   });
 });
 
@@ -222,12 +175,12 @@ describe('connection states', () => {
       }),
     );
     show('#/');
-    await attentionLine(/已交给邮件服务/);
+    await screen.findByRole('region', { name: '最新一期' });
     expect(screen.queryByText(/刷新失败/)).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: '刷新' }));
     expect(await screen.findByText(/^刷新失败：无法连接 Newsletter 服务。下方保留 .+ 读取的记录。$/)).toBeVisible();
     // The earlier read stays, under that line.
-    expect(screen.getByRole('region', { name: '合成期刊 10/29' })).toBeVisible();
+    expect(screen.getByRole('region', { name: '最新一期' })).toBeVisible();
     expect(reads).toBe(2);
   });
 

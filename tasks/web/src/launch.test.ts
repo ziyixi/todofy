@@ -14,6 +14,7 @@ const nothing: Launch = {
 afterEach(() => {
   cleanup();
   delete window.launchQueue;
+  Reflect.deleteProperty(navigator, 'serviceWorker');
 });
 
 it('reads what each inbound URL asks for', () => {
@@ -104,4 +105,22 @@ it('sets one consumer that calls the latest handler, and does nothing without la
     ...nothing,
     hash: '#/plan',
   });
+});
+
+it("takes a tapped notification's link from the service worker in place, and answers it", () => {
+  const worker = new EventTarget();
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker });
+  const act = vi.fn();
+  const { unmount } = renderHook(() => useLaunchQueue(act));
+  const answer = vi.fn();
+  const tap = (data: unknown) =>
+    worker.dispatchEvent(Object.assign(new Event('message'), { data, ports: [{ postMessage: answer }] }));
+  tap({ type: 'launch', url: `${window.location.origin}/?task=abc` });
+  expect(act).toHaveBeenCalledExactlyOnceWith({ ...nothing, taskId: 'abc' });
+  expect(answer).toHaveBeenCalledOnce();
+  tap({ type: 'other' });
+  unmount();
+  tap({ type: 'launch', url: `${window.location.origin}/?task=abc` });
+  expect(act).toHaveBeenCalledOnce();
+  expect(answer).toHaveBeenCalledOnce();
 });

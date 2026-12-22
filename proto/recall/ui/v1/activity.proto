@@ -1,0 +1,78 @@
+// When the owner read over the last weeks, for the charts of the UI's first page: seconds of focus by the hour, for
+// every device together, for each device and for the sites read most, and the latest visits.
+//
+// Durations are whole seconds in int32 fields: the wire profile has no google.protobuf.Duration. File-wide (api-linter
+// reads it from this header):
+//
+// (-- api-linter: core::0142::time-field-type=disabled
+//     aip.dev/not-precedent: the `*_seconds` fields are durations in whole seconds, not times; the wire profile has
+//     no google.protobuf.Duration. --)
+
+syntax = "proto3";
+
+package recall.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+import "recall/ui/v1/page.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ActivityProto";
+option java_package = "science.ziyixi.recall.ui.v1";
+
+// The focus since `start_time`, by the hour. A singleton. The hours are counted from the start the UI asked for (a
+// local midnight), so they add up to the owner's own days. Visits of deleted pages are not in it.
+message Activity {
+  option (google.api.resource) = {
+    type: "recall.ziyixi.science/Activity"
+    pattern: "activity"
+    singular: "activity"
+    plural: "activities"
+  };
+
+  // Always `activity`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The start of hour 0: the request's `start_time`.
+  google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The first instant the counts cover: `start_time`, or the first visit ever recorded when that is later, or the
+  // oldest visit read when there were more than one answer reads. Before it nothing is known. Unset before the first
+  // visit.
+  google.protobuf.Timestamp record_start_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Seconds of focus in each hour, the running hour last. Two devices at the same moment count once.
+  repeated int32 focus_seconds = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The devices that recorded something, the most used first.
+  repeated DeviceActivity devices = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The sites with the most focus, at most 40, the most read first.
+  repeated SiteActivity sites = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The latest visits since `start_time`, at most 12, newest first.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: the first page shows them beside the charts from this one read. --)
+  repeated Visit recent_visits = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One device's focus.
+message DeviceActivity {
+  // The browser profile's UUID.
+  string device_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its label at its latest visit.
+  string device_label = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Seconds of focus in each hour, as `Activity.focus_seconds`.
+  repeated int32 focus_seconds = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One site's focus.
+message SiteActivity {
+  // The site: a host without a leading `www.`.
+  string site = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The hours it was read in, oldest first.
+  repeated FocusHour hours = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An hour with some focus.
+message FocusHour {
+  // Whole hours after `Activity.start_time`.
+  int32 hour_offset = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Seconds of focus in it, two devices at the same moment counted once.
+  int32 focus_seconds = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { COMPATIBILITY_DATE, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
+import { COMPATIBILITY_DATE, readAtOnce, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 import type { OpsApp } from '../../src/api-types.ts';
 import { REGISTRY } from '../../src/registry.ts';
 import { declaredMethods } from '../contract.ts';
@@ -143,7 +143,7 @@ export async function storeAgentMode(
  * Default answers of each stub: healthy apps and a queued/delivered/ok canary. `app` is a plain string so the branches
  * below never exhaust the registry's apps: a new app falls through to the last answer.
  */
-async function defaults(app: string): Promise<Record<string, unknown>> {
+export async function defaults(app: string): Promise<Record<string, unknown>> {
   if (app === 'mail-hero') {
     return {
       status: await fixture('OpsStatus/mail-hero-ok.json'),
@@ -353,20 +353,6 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
-async function toResponse(response: Awaited<ReturnType<Miniflare['dispatchFetch']>>): Promise<Response> {
-  const headers = new Headers();
-  response.headers.forEach((value, key) => {
-    if (key.toLowerCase() !== 'set-cookie') headers.append(key, value);
-  });
-  for (const cookie of response.headers.getSetCookie()) headers.append('set-cookie', cookie);
-  const nullBody = response.status === 204 || response.status === 205 || response.status === 304;
-  return new Response(nullBody ? null : await response.arrayBuffer(), {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
-}
-
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const temp = options.persist ?? (await mkdtemp(join(tmpdir(), 'home-dashboard-')));
   const outbound: Outbound = options.outbound ?? (() => new Response('no outbound fetch expected', { status: 599 }));
@@ -472,7 +458,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const stub = (app: StubApp) => mf.getWorker(app);
   return {
     mf,
-    fetch: async (path, init) => toResponse(await mf.dispatchFetch(`http://127.0.0.1${path}`, init as never)),
+    fetch: (path, init) => readAtOnce(mf.dispatchFetch(`http://127.0.0.1${path}`, init as never)),
     async scheduled(at) {
       const home = await mf.getWorker('home');
       await home.scheduled({ scheduledTime: at, cron: '*/30 * * * *' });
@@ -507,7 +493,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     async storage(path, init) {
       if (options.copies !== true) throw new Error('startHarness({ copies: true }) adds the fake BackupObjects');
-      return toResponse(await (await mf.getWorker('storage-copies')).fetch(`http://storage${path}`, init as never));
+      return readAtOnce((await mf.getWorker('storage-copies')).fetch(`http://storage${path}`, init as never));
     },
     async ops(binding, method, input) {
       if (options.opsAgent !== true) throw new Error('startHarness({ opsAgent: true }) adds the ops agent probe');

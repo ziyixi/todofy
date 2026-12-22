@@ -1059,3 +1059,65 @@ async def test_runs_frozen_before_threads_keep_their_full_history_prompt(
     assert selection["history_untrusted"] == prompt["history_untrusted"]
     assert not {"threads_untrusted", "candidate_threads"} & set(selection)
     assert choice_rules == content._SELECTION
+
+
+@pytest.mark.asyncio
+async def test_a_pool_no_selection_judged_stays_new_for_the_next_run(
+    rig_factory,
+):
+    nodes, workspace = thread_nodes(rig_factory())
+    found = workflow_content.candidate(
+        title="A synthetic vote reported on the day the model was down",
+        url="https://example.org/vote",
+        published_at=THREAD_ISSUE,
+    )
+    found["id"] = sources.candidate_id(found)
+    plan = workflow_content.task(
+        candidate_ids=[found["id"]], source_urls=[found["url"]]
+    )
+
+    class Down:
+        async def execute(self, *_):
+            raise newsletter_workflow_engine.NodeError("rate_limit")
+
+    async def run(issue_date, model):
+        nodes.content = content.ContentPreparation(model)
+        run_inputs = {
+            "issue_date": issue_date,
+            "history": nodes.state.history(issue_date),
+            "editions": [],
+        }
+        pool = await nodes.execute(
+            "deduplicate",
+            thread_context(
+                "candidates",
+                {
+                    "history": {
+                        "candidates": run_inputs["history"],
+                        "editions": [],
+                        "watchlist": [],
+                    },
+                    "discovery": [{"candidates": [found]}],
+                },
+                run_inputs,
+            ),
+            workspace / issue_date / "pool",
+        )
+        await nodes.execute(
+            "selection",
+            thread_context("selection", {"candidates": pool}, run_inputs),
+            workspace / issue_date / "selection",
+        )
+
+    with pytest.raises(newsletter_workflow_engine.NodeError):
+        await run(THREAD_ISSUE, Down())
+    # The next day still offers it: nobody has compared it with anything yet.
+    assert nodes.state.recent("2026-10-21") == []
+    answer = (workflow_content.planned(plan), set(), False)
+    await run("2026-10-21", workflow_content.Engine(answer))
+    (known,) = nodes.state.history("2026-10-22")
+    assert (known["id"], known["first_seen"], known["disposition"]) == (
+        found["id"],
+        "2026-10-21",
+        "researched",
+    )

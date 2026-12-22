@@ -54,6 +54,22 @@ export function latestEvidence(store: Store, watch: string): string {
   return row ? nameOf(row) : '';
 }
 
+const PICTURE_ERRORS = new Set(['screenshot_failed', 'too_large']);
+
+/** Whether `previous` is this very evidence: the same text, with the same picture or, for a plain read, any. */
+async function sameEvidence(
+  previous: EvidenceRow,
+  document: CaptureDocument,
+  hash: string,
+  hashWith: (image: string) => Promise<string>,
+): Promise<boolean> {
+  if (previous.sha === hash) return true;
+  // A block's plain read of the text whose picture the browser took keeps that picture.
+  const plain = document.screenshot === null && !document.errors.some((error) => PICTURE_ERRORS.has(error));
+  const image = /([0-9a-f]{64})/.exec(previous.image_key)?.[1];
+  return plain && image !== undefined && previous.sha === (await hashWith(image));
+}
+
 /** Insert the object addresses before uploading so interruption never leaves an unindexed object. */
 export async function saveEvidence(
   store: Store,
@@ -66,8 +82,10 @@ export async function saveEvidence(
   const { screenshot, ...text } = document;
   const contentHash = await sha256Hex(comparedText(document));
   const imageHash = screenshot ? await sha256Hex(screenshot.bytes) : '';
-  const hash = await sha256Hex(`${readHash}:${contentHash}:${imageHash}`);
-  if (previous?.ready && previous.sha === hash) return { before: nameOf(previous), after: nameOf(previous) };
+  const hashWith = (image: string) => sha256Hex(`${readHash}:${contentHash}:${image}`);
+  const hash = await hashWith(imageHash);
+  if (previous !== undefined && (await sameEvidence(previous, document, hash, hashWith)))
+    return { before: nameOf(previous), after: nameOf(previous) };
   const id = changeId(now);
   const objectKey = `captures/${watch}/${id}.json`;
   const imageKey = imageHash ? `images/${imageHash}.jpg` : '';
@@ -87,9 +105,7 @@ export async function saveEvidence(
     imageHash,
     imageWidth: screenshot?.width ?? 0,
     imageHeight: screenshot?.height ?? 0,
-    imageError: screenshot
-      ? ''
-      : (document.errors.find((e) => e === 'screenshot_failed' || e === 'too_large') ?? 'not_recorded'),
+    imageError: screenshot ? '' : (document.errors.find((error) => PICTURE_ERRORS.has(error)) ?? 'not_recorded'),
   };
   const sharedImage =
     imageKey && store.one('SELECT 1 AS found FROM evidence_snapshots WHERE image_key=? AND ready=1 LIMIT 1', imageKey);
@@ -99,7 +115,7 @@ export async function saveEvidence(
   // An owner edit or delete while uploading wins. The rows remain indexed for normal cleanup.
   if (store.watch(watch)?.read_hash !== readHash) return null;
   store.run('UPDATE evidence_snapshots SET ready=1 WHERE id=?', id);
-  const before = previous?.ready ? nameOf(previous) : '';
+  const before = previous === undefined ? '' : nameOf(previous);
   const after = nameOf(row);
   if (before) store.enqueueEvidence(watch, before, after, now);
   pruneEvidence(store, watch);
@@ -184,6 +200,17 @@ function textFields(document: SavedDocument | null, error: string) {
     contentError:
       error || document?.errors.filter((e) => !['screenshot_failed', 'too_large'].includes(e)).join(',') || '',
   };
+}
+
+/** The picture of a snapshot, or null when there is none (any more); a failing bucket throws. */
+export async function evidenceImage(store: Store, bucket: R2Bucket, name: string): Promise<Uint8Array | null> {
+  const address = evidenceAddress(name);
+  const row = address
+    ? store.one<EvidenceRow>('SELECT * FROM evidence_snapshots WHERE watch_id=? AND id=?', address.watch, address.id)
+    : undefined;
+  if (!row?.image_key) return null;
+  const object = await bucket.get(row.image_key);
+  return object ? new Uint8Array(await object.arrayBuffer()) : null;
 }
 
 export async function readEvidence(store: Store, bucket: R2Bucket | undefined, name: string) {

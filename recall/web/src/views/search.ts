@@ -1,5 +1,6 @@
 /**
- * 搜索 (`/search`, ../../docs/design.md §6.2, §8.5): the box, the four filter chips and the results.
+ * 查找 (`/search`, ../../docs/design.md §6.2, §8.5): what there is to search, the box, the four filter chips, the
+ * results, and beside them the sites read longest, each a click from being the 网站 filter.
  *
  * - The box takes words, "phrases" and operators; an operator followed by a space or Enter becomes its chip and
  *   leaves the box (query.ts takeOperators), one that does not parse stays as text with one hint line, and nothing is
@@ -21,8 +22,9 @@ import { quoteLiteral } from '@ziyixi/proto/filter';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { emptyState, errorLine, keys, picker, segmented, skeleton, type PickerOption } from '../components.ts';
 import { addDays, dayKey, parseDay } from '../day.ts';
+import { bars, chartBox, facts, panel } from '@ziyixi/ui-charts';
 import { button, dateField, el, fill, kitButton, textField, typing } from '@ziyixi/ui-dom';
-import { duration, monthText, ms, shortWhen } from '../format.ts';
+import { count, dateText, duration, monthText, ms, shortWhen } from '../format.ts';
 import { highlightWords, loneCharactersHint, marked } from '../marks.ts';
 import {
   clearFilter,
@@ -46,6 +48,8 @@ import {
 import type { ViewContext } from '../app.ts';
 import { titleOf } from './timeline.ts';
 
+/** The most read sites charted beside the results. */
+const SITES_CHARTED = 10;
 /** The sites the 网站 picker loads once and filters as the owner types (ListSites' largest page). */
 const SITES_LOADED = 200;
 
@@ -154,6 +158,8 @@ class SearchView {
   private readonly results = el('div', { class: 'stack results-area' });
   private list = el('ul', { class: 'results', 'aria-label': '结果' });
   private readonly tail = el('div', { class: 'stack' });
+  private readonly facts = el('div', { class: 'search-facts' });
+  private readonly sites = el('div', { class: 'search-sites' });
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
@@ -181,14 +187,61 @@ class SearchView {
       el(
         'div',
         { class: 'body' },
+        this.facts,
         this.form,
         this.hint,
         el('div', { class: 'filters-wrap' }, this.chips, this.popover),
         this.termsHint,
-        this.line,
-        this.results,
-        keys([['↓', '↑'], '选择'], [['Enter'], '打开'], [['Esc'], '清空']),
+        el(
+          'div',
+          { class: 'search-board' },
+          el(
+            'div',
+            { class: 'stack' },
+            this.line,
+            this.results,
+            keys([['↓', '↑'], '选择'], [['Enter'], '打开'], [['Esc'], '清空']),
+          ),
+          this.sites,
+        ),
       ),
+    );
+  }
+
+  /** What there is to search: how many pages, how many with their text, and since when. Quiet when it cannot be read. */
+  async paintFacts(): Promise<void> {
+    const status = await this.ctx.status().catch(() => null);
+    if (status === null) return;
+    const first = ms(status.firstVisitTime);
+    const oldest = ms(status.oldestIndexedTextTime);
+    fill(
+      this.facts,
+      facts([
+        { name: '看过', value: `${count(status.pageCount)} 页` },
+        { name: '存了正文', value: `${count(status.documentCount)} 份` },
+        ...(first === null ? [] : [{ name: '最早', value: dateText(first, this.now) }]),
+        ...(oldest === null ? [] : [{ name: '正文能搜到', value: `${monthText(oldest)} 起` }]),
+      ]),
+    );
+  }
+
+  /** The sites read longest: a click keeps the results of that one. Quiet when they cannot be read. */
+  async paintSites(): Promise<void> {
+    const answer = await api.listSites({ pageSize: SITES_CHARTED }).catch(() => null);
+    if (answer === null || answer.sites.length === 0) return;
+    const parts = answer.sites.map((site) => {
+      const host = site.name.replace(/^sites\//, '');
+      return {
+        name: host,
+        value: site.focusSeconds,
+        text: duration(site.focusSeconds),
+        sub: `${count(site.visitCount)} 次`,
+        pick: () => this.choose({ ...this.state, site: host }, false),
+      };
+    });
+    fill(
+      this.sites,
+      panel({ title: '看得最久的网站', note: '点一个只看它' }, chartBox(bars({ label: '看得最久的网站', parts }))),
     );
   }
 
@@ -498,9 +551,18 @@ class SearchView {
   }
 
   private paintTail(current: Shown): void {
+    const more = kitButton(
+      '加载更多',
+      () => {
+        // Once per answer: a second click would append the same results again.
+        more.disabled = true;
+        void this.more();
+      },
+      { class: 'more-results' },
+    );
     fill(
       this.tail,
-      current.next === '' ? null : kitButton('加载更多', () => void this.more(), { class: 'more-results' }),
+      current.next === '' ? null : more,
       current.capped ? el('p', { class: 'hint warn cap' }, capText(current.asked)) : null,
     );
   }
@@ -573,12 +635,10 @@ class SearchView {
 
   /** Runs the search of the box's words and the chips into `results` (its URL replacing the entry's). */
   async search(): Promise<void> {
-    // An operator that does not parse stays in the box with its hint: nothing is searched until it is fixed.
-    const pending = takeOperators(this.box.value, this.state, true, this.today);
-    if (pending.hint !== '') {
-      this.showHint(pending.hint);
-      return;
-    }
+    // An operator still in the box becomes its chip, whatever started the search; one that does not parse stays there
+    // with its hint, and nothing is searched until it is fixed.
+    this.takeTyped(true);
+    if (!this.hint.hidden) return;
     this.searches += 1;
     const mine = this.searches;
     this.state = { ...this.state, q: this.box.value.trim() };
@@ -710,7 +770,7 @@ class SearchView {
 export async function renderSearch(ctx: ViewContext): Promise<void> {
   const view = new SearchView(ctx);
   view.listen();
-  await view.start();
+  await Promise.all([view.start(), view.paintFacts(), view.paintSites()]);
 }
 
 /** One result: title and snippet with the query's words marked; site, date, focus and visits. */

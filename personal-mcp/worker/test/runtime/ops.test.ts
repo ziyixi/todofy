@@ -43,6 +43,7 @@ async function start() {
     conditions: ['workerd', 'worker', 'browser'],
     target: 'es2024',
     external: ['cloudflare:workers', 'node:*'],
+    loader: { '.md': 'text' },
     write: false,
     logLevel: 'silent',
   });

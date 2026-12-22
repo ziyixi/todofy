@@ -81,6 +81,7 @@ that login expires.
 | Where | Bound |
 | --- | --- |
 | `Overview.days` | The last 14 issue dates up to today, newest first |
+| `SummarizeRecentDays` | The runs of `Overview.days`, at most 14: the list view with `nodes`, `funnel` and `stories` without their reasons |
 | `ListRuns`, `ListEditions` | One month, at most 64 (0 means 64) |
 | `ListModelCalls` | One run, at most 200 |
 | `ModelCall.reported_models`, `ModelCall.router_requests` | 4 each |
@@ -125,7 +126,7 @@ that login expires.
   as the monitoring status, and its `state` is Fleet's rule (`configState`) evaluated when the view was read.
 - **The first page.** `Overview.latest_run` is the newest run of the daily schedule (a later manual or replayed run does
   not take its place), `latest_edition` the newest daily edition, and each strip day that date's scheduled run, or else
-  its newest run.
+  its newest run. `SummarizeRecentDays` answers those same runs, so a chart over the days and the strip agree.
 - **Never shown as live state.** The legacy packet projection, a run body's per-direction states and an edition
   body's queue fields, which the daily workflow no longer updates.
 - **Not recorded is not zero.** Model calls recorded before this API lack their purpose, times, Router requests,

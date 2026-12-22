@@ -1,5 +1,6 @@
 import type { Catalog, Task, TaskDraft } from './api';
 import type { PlanningDraft } from './task-planning';
+import type { Attempt } from './useRetriedWrite';
 
 /** A new task's form with the page's defaults (project, date, label): no project, priority 4, no date. */
 export function newDraft(defaults: Partial<TaskDraft> = {}): TaskDraft {
@@ -46,11 +47,18 @@ export function taskDraft(task: Task): TaskDraft {
   };
 }
 
-/** A new task that was closed before it was added, kept in memory (never on disk) for the next Add task. */
-export interface KeptDraft {
+/** What a task's form writes: its content and, where the form has it, its planning. */
+export interface TaskForm {
   draft: TaskDraft;
+  planning?: PlanningDraft;
+}
+
+/** A new task that was closed before it was added, kept in memory (never on disk) for the next Add task. */
+export interface KeptDraft extends TaskForm {
   /** Its planning, once the dialog changed it, or the phone's Quick add made it Standalone to keep a typed time. */
   planning?: PlanningDraft;
+  /** The add whose answer was lost: the task may be there already, so the next add starts from it. */
+  lost?: Attempt<TaskForm, Task>;
   /** The title of the draft's goal, for the goal picker. */
   goalTitle?: string;
 }

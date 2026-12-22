@@ -105,6 +105,34 @@ describe('digest items', () => {
     expect(items({ usage: { ...input().usage, fresh: false, rows: [quota('d1_rows_read', 99)] } })).toEqual([]);
   });
 
+  it('reports the stores over their declared size under their kind, once a kind, on a fresh read only', () => {
+    const over = [
+      { kind: 'r2' as const, id: 'links-backups', used_bytes: 300_000_000, limit_bytes: 100_000_000 },
+      { kind: 'r2' as const, id: 'mail-hero-store', used_bytes: 2_500_000_000, limit_bytes: 2_000_000_000 },
+      { kind: 'd1' as const, id: 'links-db', used_bytes: 110_000_000, limit_bytes: 100_000_000 },
+    ];
+    const usage = { ...input().usage, stores_over_limit: over };
+    const list = items({ usage });
+    expect(list.map((i) => [i.source, i.code, i.severity])).toEqual([
+      ['cloudflare', 'd1_storage_high', 'warning'],
+      ['cloudflare', 'r2_storage_high', 'warning'],
+    ]);
+    expect(list[1]?.metrics).toEqual({
+      stores_over_limit: 2,
+      percent: 300,
+      used_bytes: 300_000_000,
+      limit_bytes: 100_000_000,
+      links_backups_bytes: 300_000_000,
+      mail_hero_store_bytes: 2_500_000_000,
+    });
+    expect(items({ usage: { ...usage, fresh: false } })).toEqual([]);
+    // The kind's own row at its allowance is the more urgent of the two.
+    const row = { ...quota('r2_storage', 96), period: 'storage' as const, projected: null, projected_percent: null };
+    expect(items({ usage: { ...usage, rows: [row] } }).filter((i) => i.code === 'r2_storage_high')).toEqual([
+      expect.objectContaining({ severity: 'critical', metrics: { percent: 96, used: 96_000, limit: 100_000 } }),
+    ]);
+  });
+
   it('reports Workers AI neurons as ai_neurons_high at 80 % (warning) and 95 % (critical)', () => {
     const ai = (percent: number): QuotaRow => ({
       ...quota('ai_neurons', percent),

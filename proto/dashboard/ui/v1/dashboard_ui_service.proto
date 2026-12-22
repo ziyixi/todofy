@@ -930,7 +930,8 @@ message OverrideGuardRequest {
       "mail-hero",
       "todofy",
       "watch",
-      "mailsort"
+      "mailsort",
+      "personal-mcp"
     ]
   }];
   // `guard`.
@@ -2395,7 +2396,7 @@ message GetOpsInboxRequest {
 
 // Input of ListOpsItems.
 // (-- api-linter: core::0132::request-unknown-fields=disabled
-//     aip.dev/not-precedent: `state` narrows the list to one state, a closed code. --)
+//     aip.dev/not-precedent: `state` and `domain` narrow the list to one state and one group, closed codes. --)
 message ListOpsItemsRequest {
   // At most this many items (AIP-158): 0 means 50, and a larger value is read as 50.
   int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
@@ -2414,6 +2415,19 @@ message ListOpsItemsRequest {
         "needs_owner",
         "approved_pending_fix",
         "shelved"
+      ]
+    }
+  ];
+  // Only the items of the apps in this group (Domain.id); Home's and the account's own are the platform's.
+  optional string domain = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field) = {
+      allowed: [
+        "work",
+        "mail",
+        "info",
+        "money",
+        "platform"
       ]
     }
   ];

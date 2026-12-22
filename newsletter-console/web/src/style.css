@@ -1,6 +1,5 @@
 /* The shared Personal Cloud tokens (warm paper ground, off-white cards, ink text, one ink-blue accent) and the shared
-   app bar; the page opts in to the shared night scheme (data-color-scheme="auto" in index.html), so the dark values
-   come from the shared tokens too. Every state is a shape and a word; colour only reinforces them. Hairlines, no
+   app bar. Every state is a shape and a word; colour only reinforces them. Hairlines, no
    shadows, no gradients. Issue text is set in a serif, everything else in the system's CJK sans with tabular numerals. */
 /* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
    for the same element, and their order decides between them (stylelint no-descending-specificity). */
@@ -31,7 +30,7 @@
   --notice-border: var(--pc-warn-border);
   --serif: var(--pc-font-read);
   --mono: var(--pc-font-mono);
-  /* Mail and chart images are drawn for a white page, so they keep one in both schemes. */
+  /* Mail and chart images are drawn for a white page, so they keep one. */
   --light-content: var(--pc-light-content);
 }
 *,
@@ -57,8 +56,9 @@ body {
   margin: 0 auto;
   padding: 20px var(--pc-space-4) 56px;
 }
-.lede {
-  margin-bottom: 16px;
+/* The first screen ends where the window does. */
+.frame:has(.today) {
+  padding-block: 12px 16px;
 }
 .visually-hidden {
   position: absolute;
@@ -172,33 +172,6 @@ button:disabled {
   cursor: default;
 }
 
-/* The attention line: one sentence on the newest scheduled run. */
-.attention {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin-top: 16px;
-  padding: 13px 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--pc-radius-m);
-  background: var(--surface);
-  font-size: 0.95rem;
-}
-.attention .shape {
-  font-size: 0.9em;
-}
-.attention-text {
-  color: var(--fg);
-}
-.attention a {
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
-.attention.bad {
-  background: var(--bad-bg);
-  border-color: var(--bad-border);
-}
 .refresh-failed {
   margin-top: 10px;
   font-size: 0.9rem;
@@ -229,11 +202,6 @@ button:disabled {
 .pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-}
-.lead {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 16px;
 }
 .notice {
@@ -279,8 +247,7 @@ button:disabled {
 .shape.warn,
 .shape.bad,
 .shape.unknown,
-.shape.none,
-.attention .shape {
+.shape.none {
   color: var(--tone);
 }
 .mark.none {
@@ -304,82 +271,56 @@ button:disabled {
   color: var(--muted);
 }
 
-/* The latest issue */
-.hero {
+/* 今天: the newest issue as a card beside the charts (@ziyixi/ui-charts draws those and the frame). */
+.today :where(.pc-panel-head a:not(.pc-btn)),
+.detail-links a {
+  font-size: var(--pc-text-s);
+  text-decoration: none;
+}
+.today :where(.pc-panel-head a:not(.pc-btn):hover),
+.detail-links a:where(:hover) {
+  text-decoration: underline;
+}
+.panel-links,
+.detail-links {
   display: flex;
-  flex-direction: column;
-  padding: 28px 32px 26px;
+  align-items: center;
+  gap: 16px;
 }
-.hero .eyebrow {
-  letter-spacing: 0.06em;
-  font-size: 0.8rem;
-}
-.hero-title {
-  margin-top: 12px;
-  font-family: var(--serif);
-  font-size: clamp(1.45rem, 2.6vw, 1.85rem);
-  font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: 0.02em;
-}
-.hero-intro {
-  margin-top: 12px;
-  max-width: 40em;
-  font-family: var(--serif);
-  font-size: 1.04rem;
-  line-height: 1.85;
-  color: var(--fg-2);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-}
-.topics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
+.detail-links {
   margin-top: 16px;
 }
-.topics li {
-  font-size: 0.8rem;
-  color: var(--fg-2);
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+.paper-title {
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.45;
 }
-.hero-marks {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, auto));
-  justify-content: start;
-  gap: 8px 36px;
-  margin-top: auto;
-  padding-top: 22px;
+.paper-topics {
+  margin-top: 10px;
 }
-.hero-marks dt {
-  font-size: 0.75rem;
-  color: var(--muted);
-  margin-bottom: 2px;
-}
-.hero-marks dd {
-  font-size: 0.9rem;
-}
-.hero-actions {
+.paper-topics li {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 20px;
-  padding-top: 18px;
+  align-items: baseline;
+  gap: 14px;
+  padding: 4px 0;
   border-top: 1px solid var(--line);
+  line-height: 1.5;
 }
-.button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--pc-on-accent);
+.paper-topics li > :first-child:not(:only-child) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.button.primary:hover {
-  background: color-mix(in srgb, var(--accent) 86%, var(--fg));
-  border-color: color-mix(in srgb, var(--accent) 86%, var(--fg));
+.paper-form {
+  color: var(--muted);
+  font-size: var(--pc-text-xs);
+}
+.chart-legend {
+  margin-bottom: 8px;
 }
 
 /* Service state */
@@ -435,7 +376,7 @@ button:disabled {
   color: var(--unknown);
 }
 
-/* The day strip */
+/* A chart's legend */
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -455,59 +396,6 @@ button:disabled {
 }
 :where(.legend) .mark .shape {
   color: var(--tone);
-}
-.strip {
-  display: grid;
-  grid-template-columns: repeat(14, minmax(0, 1fr));
-  gap: 4px;
-}
-/* A day: its weekday over its cell (the link, or a plain mark before a run). The weekday sits outside the link so
-   that the link's name holds what the link shows (WCAG 2.5.3); the link still covers the whole day. */
-.strip li {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 0 8px;
-  border-radius: 8px 8px 0 0;
-  border-bottom: 2px solid transparent;
-}
-.strip-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  color: var(--fg);
-  text-decoration: none;
-}
-a.strip-cell::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-}
-/* :where() keeps this hover the weight of `.strip li`, so the later list rules do not outrank an earlier, heavier
-   selector (stylelint no-descending-specificity); nothing else sets a strip day's background. */
-.strip li:where(:has(> a.strip-cell:hover)) {
-  background: var(--surface-2);
-}
-.strip-weekday {
-  font-size: 0.72rem;
-  color: var(--muted);
-}
-.strip-day {
-  font-size: 1rem;
-  font-weight: 600;
-}
-.strip-shape {
-  font-size: 1.05rem;
-  line-height: 1.5;
-  color: var(--tone);
-}
-.strip li.today {
-  background: var(--surface-2);
-  border-bottom-color: var(--accent);
 }
 
 /* Table twins and tables */
@@ -595,130 +483,6 @@ tbody tr:last-child th {
   font-size: 0.9rem;
   font-weight: 500;
   color: var(--muted);
-}
-
-/* The flow: the latest run's frozen graph as a chain of steps */
-.chain {
-  display: grid;
-  grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
-}
-.step {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 0 4px;
-  min-width: 0;
-}
-/* The hairline joining the dots, from each dot to the next. */
-.step::before {
-  content: '';
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  width: 100%;
-  border-top: 1px solid var(--border-strong);
-}
-.step:last-child::before {
-  display: none;
-}
-.step-dot {
-  position: relative;
-  z-index: 1;
-  width: 24px;
-  height: 24px;
-  line-height: 24px;
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--tone);
-  font-size: 0.95rem;
-}
-.step-name {
-  margin-top: 6px;
-  font-weight: 650;
-  font-size: 0.95rem;
-}
-.step-word {
-  font-size: 0.75rem;
-  color: var(--tone);
-}
-.step.none .step-word {
-  color: var(--muted);
-}
-.step-time {
-  margin-top: 2px;
-  font-size: 0.78rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.budget {
-  display: block;
-  width: 70%;
-  max-width: 72px;
-  height: 3px;
-  margin-top: 8px;
-  border-radius: 2px;
-  background: var(--line);
-  overflow: hidden;
-}
-.budget > span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  opacity: 0.7;
-}
-/* Near or over its budget the bar takes the state's color. */
-.budget:where(.near) > span {
-  background: var(--warn-bar);
-  opacity: 1;
-}
-.budget:where(.over) > span {
-  background: var(--bad-bar);
-  opacity: 1;
-}
-.budget.none {
-  background: transparent;
-}
-/* Notion: a dashed branch off 发布, never a step of the chain. */
-.side {
-  position: relative;
-  height: 62px;
-  margin-top: 4px;
-}
-.side-link {
-  position: absolute;
-  top: 0;
-  left: calc((var(--at) - 0.5) * 100% / var(--steps));
-  height: 16px;
-  border-left: 1px dashed var(--border-strong);
-}
-.side-note {
-  position: absolute;
-  top: 16px;
-  left: clamp(0px, calc((var(--at) - 0.5) * 100% / var(--steps) - 9em), calc(100% - 18em));
-  width: 18em;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: center;
-  gap: 2px 8px;
-  padding: 7px 12px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--pc-radius-m);
-  font-size: 0.8rem;
-}
-.side-name {
-  font-weight: 600;
-}
-.side-text {
-  flex-basis: 100%;
-  text-align: center;
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-.chain-note {
-  margin-top: 6px;
 }
 
 /* External interfaces */
@@ -1690,7 +1454,7 @@ tbody tr:last-child th {
 .models-list {
   overflow-wrap: anywhere;
 }
-/* One hue in three strengths, then a neutral, so stacked bars read as one family in both schemes. */
+/* One hue in three strengths, then a neutral, so stacked bars read as one family. */
 .usage-chart {
   --s0: var(--pc-series-1);
   --s1: color-mix(in srgb, var(--pc-series-1) 60%, var(--surface));
@@ -1901,17 +1665,6 @@ a.exception-title {
   color: var(--fg-2);
 }
 
-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 22px;
-  margin-top: 40px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
 /* Narrow desktops and tablets */
 @media (max-width: 960px) {
   /* The record moves under the issue, so the email keeps its own width. */
@@ -1932,7 +1685,6 @@ footer {
 }
 
 @media (max-width: 860px) {
-  .lead,
   .pair,
   .pair.lean,
   .issue-grid,
@@ -1952,9 +1704,6 @@ footer {
   .run-row .run-num:nth-of-type(4) {
     display: none;
   }
-  .step-time {
-    font-size: 0.72rem;
-  }
 }
 
 /* Phones */
@@ -1965,101 +1714,14 @@ footer {
   .data-time {
     display: none;
   }
-  .attention {
-    grid-template-columns: auto minmax(0, 1fr);
-    margin-top: 20px;
-    padding: 12px 14px;
-  }
-  .attention a {
-    grid-column: 2;
-  }
   .card {
     padding: 18px 16px;
-  }
-  .hero {
-    padding: 22px 18px 20px;
-  }
-  .hero-marks {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
-  .hero-marks > div {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-  }
-  .hero-marks dt {
-    margin: 0;
-  }
-  .strip {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    row-gap: 6px;
   }
   .tiles > div {
     padding: 14px 14px 16px;
   }
   .tiles dd.value {
     font-size: 1.35rem;
-  }
-  /* The chain turns into a vertical list: dot, name and state, time, budget. */
-  .chain {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .step {
-    display: grid;
-    grid-template-columns: 24px 3.2em minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    align-items: center;
-    column-gap: 10px;
-    text-align: left;
-    padding: 6px 0;
-  }
-  .step::before {
-    top: 18px;
-    left: 12px;
-    width: 0;
-    height: 100%;
-    border-top: 0;
-    border-left: 1px solid var(--border-strong);
-  }
-  .step-dot {
-    grid-row: 1;
-  }
-  .step-name {
-    margin: 0;
-  }
-  .step-word {
-    grid-column: 3;
-  }
-  .step-time {
-    grid-column: 4;
-    grid-row: 1;
-    margin: 0;
-  }
-  .budget {
-    grid-column: 2 / span 3;
-    grid-row: 2;
-    width: 100%;
-    max-width: none;
-    margin-top: 4px;
-  }
-  .budget.none {
-    display: none;
-  }
-  .side {
-    height: auto;
-    margin: 4px 0 0 34px;
-  }
-  .side-link {
-    display: none;
-  }
-  .side-note {
-    position: static;
-    width: auto;
-    justify-content: flex-start;
-  }
-  .side-text {
-    text-align: left;
   }
   .dep-rows li {
     flex-direction: column;

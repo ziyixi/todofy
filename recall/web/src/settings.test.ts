@@ -708,6 +708,24 @@ describe('网站名单', () => {
     ]);
   });
 
+  it('shows both lists again when a change of the window was refused, so that the next addition keeps them', async () => {
+    const fake = new FakeServer();
+    const root = await open(fake, '/settings');
+    const list = card(root, '网站名单');
+    type(list.querySelector<HTMLInputElement>('input')!, 'new.example');
+    // Another tab added a site meanwhile.
+    fake.settings = Object.assign(fake.settings, { denylistPatterns: ['bank.example', 'other.example'], etag: 's9' });
+    chooseOption(card(root, '存储'), '正文和截图在云端保留', '90 天');
+    await settled();
+    expect(toastText(root)).toBe('设置已在别处修改，已载入最新内容');
+    expect(list.querySelector('input')?.value).toBe('new.example');
+    buttonNamed(list, '添加').click();
+    await settled();
+    expect(fake.settings.denylistPatterns).toEqual(['bank.example', 'other.example']);
+    expect(fake.settings.siteOnlyPatterns).toEqual(['new.example']);
+    expect(list.querySelector('.pc-card-meta')?.textContent).toBe('3 条');
+  });
+
   it('folds the built-in lists in their two groups', async () => {
     const root = await open(new FakeServer(), '/settings');
     const builtin = card(root, '网站名单').querySelector('details');

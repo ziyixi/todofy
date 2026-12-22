@@ -1,0 +1,34 @@
+# The platform's own release: the runtime daemon, the observer, the daily backup and the cluster's tunnel, filled in and
+# published like the KV store's (../kv-store/kustomization.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: personal-cloud
+resources:
+  - platform-runtime.yaml
+  - services-tunnel.yaml
+  - observer.yaml
+  - backup.yaml
+configMapGenerator:
+  # The status API compares the running Pod with this ConfigMap (platform/src/personal_cloud/status_daemon/evidence.py).
+  - name: platform-release
+    envs: [release.properties]
+    options:
+      disableNameSuffixHash: true
+  # What the status API reports (status_daemon/config.py). A changed file has a new name, so the daemon restarts with it.
+  - name: platform-runtime-config
+    files: [runtime.json]
+replacements:
+  - source: {kind: ConfigMap, name: platform-release, fieldPath: data.image}
+    targets:
+      - select: {kind: Deployment, name: platform-runtime}
+        fieldPaths: ['spec.template.spec.containers.*.image']
+      - select: {kind: CronJob, name: platform-backup}
+        fieldPaths: ['spec.jobTemplate.spec.template.spec.containers.*.image']
+      - select: {kind: CronJob, name: platform-observer}
+        fieldPaths:
+          - spec.jobTemplate.spec.template.spec.initContainers.*.image
+          - spec.jobTemplate.spec.template.spec.containers.*.image
+  - source: {kind: ConfigMap, name: platform-release, fieldPath: data.request_id}
+    targets:
+      - select: {kind: Deployment, name: platform-runtime}
+        fieldPaths: ['spec.template.spec.containers.[name=platform-runtime].env.[name=PLATFORM_RELEASE_REQUEST_ID].value']

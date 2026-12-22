@@ -54,6 +54,7 @@ export interface ApiCoordinatorView {
       readonly calls: number;
       readonly models: readonly string[];
       readonly email_models: readonly string[];
+      readonly summary_token_limit: number;
     };
   }>;
   opPaused(): boolean;
@@ -63,11 +64,12 @@ export async function overviewData(env: Env, coordinator: ApiCoordinatorView): P
   const now = Math.floor(nowMs() / 1000);
   const db = env.DB;
   const source = sourceId(env);
-  const [counts, attention, received, due] = await db.batch<Record<string, unknown>>([
+  const [counts, attention, received, due, held] = await db.batch<Record<string, unknown>>([
     db.prepare(views.ACTIVE_COUNTS.sql).bind(source),
     db.prepare(views.ATTENTION_COUNT.sql).bind(source, now - ATTENTION_AGE_SECONDS),
     db.prepare(views.RECEIVED_SINCE.sql).bind(source, now - DAY),
     db.prepare(views.OLDEST_DUE.sql).bind(now),
+    db.prepare(views.BUDGET_HELD.sql).bind(now),
   ]);
   const budgets = await coordinator.budgets();
   const perState: Record<string, number> = {};
@@ -90,7 +92,7 @@ export async function overviewData(env: Env, coordinator: ApiCoordinatorView): P
     next_alarm_at: budgets.next_alarm_at,
     oldest_due_at:
       oldestDueRaw === null || oldestDueRaw === undefined ? null : timestamp(Math.trunc(Number(oldestDueRaw))),
-    gemini: budgets.gemini,
+    gemini: { ...budgets.gemini, held_summaries: Math.trunc(Number(held?.results[0]?.['n'] ?? 0)) },
     backup: backupOverview(env, coordinator.sql, now),
   };
 }

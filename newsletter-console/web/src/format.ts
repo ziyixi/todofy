@@ -88,6 +88,21 @@ export const nodeName = (node: { readonly type?: string; readonly node_id?: stri
   NODE_NAMES[node.type ?? ''] ?? NODE_IDS[node.node_id ?? ''] ?? node.node_id ?? '未命名节点';
 export const nodeNameById = (id: string | undefined): string => NODE_IDS[id ?? ''] ?? id ?? '未命名节点';
 
+/** The discovery directions (newsletter/content-config/discovery), short enough for a chart. */
+const DIRECTIONS: Readonly<Record<string, string>> = {
+  '01-ai-ml': 'AI',
+  '02-science': '科学',
+  '03-world': '世界',
+  '04-economy': '经济',
+  '05-health': '健康',
+  '06-technology': '技术',
+  '07-search-ads-recs': '搜广推',
+  '08-llm-architectures': '模型架构',
+};
+/** A direction's name; one added since shows its ID without the number in front. */
+export const directionName = (id: string | undefined): string =>
+  DIRECTIONS[id ?? ''] ?? (id === undefined || id === '' ? '未命名方向' : id.replace(/^\d+-/, ''));
+
 const FAILURE_KINDS: Readonly<Record<string, string>> = {
   node_budget: '超出节点预算',
   run_deadline: '超出运行期限',
@@ -226,6 +241,18 @@ const SECTION_KINDS: Readonly<Record<string, string>> = {
 };
 export const sectionKind = (kind: string | undefined): string => SECTION_KINDS[kind ?? ''] ?? (kind || '栏目');
 
+/** What the editor made of a story (StoryOutcome.result). */
+const STORY_RESULTS: Readonly<Record<string, string>> = {
+  approved: '通过',
+  confirmed_signal: '确认信号',
+  repaired: '已修订',
+  withheld: '撤下',
+  invalid_output: '输出无效',
+  editor_unavailable: '编辑不可用',
+};
+export const storyResult = (result: string | undefined): string =>
+  STORY_RESULTS[result ?? ''] ?? (result || '没有结果');
+
 /** How much of a source was read, in the email's words (rendering.py `_ACCESS_LABELS`). */
 const ACCESS_SCOPES: Readonly<Record<string, string>> = {
   metadata: '元数据',
@@ -348,13 +375,10 @@ export function issueDate(value: string | undefined, withWeekday = false): strin
   return `${text} ${WEEKDAYS[weekday] ?? ''}`;
 }
 
-/** The day of month and weekday of an issue date, for the day strip. */
-export function stripDay(value: string | undefined): { day: string; weekday: string } {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
-  if (!match) return { day: '?', weekday: '' };
-  const [, year, month, day] = match;
-  const weekday = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDay();
-  return { day: String(Number(day)), weekday: (WEEKDAYS[weekday] ?? '').slice(1) };
+/** An issue date as 10/28, under a chart's column. */
+export function shortDate(value: string | undefined): string {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(value ?? '');
+  return match ? `${String(Number(match[1]))}/${String(Number(match[2]))}` : (value ?? '');
 }
 
 /** A month (YYYY-MM) as 2026年10月. */

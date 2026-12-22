@@ -28,6 +28,7 @@ export type { MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_pb';
 export type { BackupStatus, Integration, ServiceStatus, Switches } from '@ziyixi/proto/todofy/ui/v1/status_pb';
 export type { RecommendationReport, SummaryReport } from '@ziyixi/proto/todofy/report/v1/report_pb';
 export { ReconcileAction, ReportStatus };
+export type { LatestReports } from '@ziyixi/proto/todofy/ui/v1/reports_pb';
 export { ReportKind } from '@ziyixi/proto/todofy/ui/v1/reports_pb';
 
 // Each enum's wire names, e.g. eventStates.name(MailEvent_State.TODO_UNKNOWN) === 'todo_unknown'.

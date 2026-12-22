@@ -10,7 +10,7 @@ tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs
 ## What it serves
 
 The component library's site (`web/`, built into the Worker's static assets): the design language every UI shares,
-from `@ziyixi/ui-tokens` (colours, type, space, shape, glass, motion, night and touch) and one page per component of
+from `@ziyixi/ui-tokens` (colours, type, space, shape, glass, motion and touch) and one page per component of
 `@ziyixi/ui-kit` ([components.toml](../packages/ui-kit/components.toml)) with live examples, their React and HTML, when
 to use them, keyboard and screen-reader behaviour, and the Mac counterpart. 图表 shows every chart of
 `@ziyixi/ui-charts`, and 总览页 a page put together from them, on made-up data. It holds no data and calls no API.
@@ -26,4 +26,4 @@ Access answers on `/`. Without a verifiable owner the Worker refuses every reque
 ## Checks
 
 `bazel test //ui:check` runs type checks, lint, unit tests, the bundle size guard and the Chromium check.
-`bazel test //ui/web:ui_check` runs just the browser check at 1440, 390 and 390 night.
+`bazel test //ui/web:ui_check` runs just the browser check at 1440 and 390.

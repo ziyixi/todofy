@@ -1,7 +1,7 @@
 /**
  * The pieces every Worker's workerd test harness (<app>/worker/test/runtime/harness.ts) used to repeat: the esbuild
- * bundle of the Worker, Miniflare's log capture, an owner's requests over loopback, D1 migrations as wrangler applies
- * them, a probe Worker's calls, request IDs, Status reasons, rejections and D1's row meter.
+ * bundle of the Worker, Miniflare's log capture, an owner's requests over loopback, an answer read at once, D1
+ * migrations as wrangler applies them, a probe Worker's calls, request IDs, Status reasons, rejections and D1's row meter.
  *
  * Test tooling only. BUILD.bazel declares its consumers and test_app_isolation.py enforces the source boundary. It
  * imports Node builtins only: a harness passes its own esbuild `build`, so the module runs from any app's runfiles.
@@ -98,6 +98,34 @@ export function logCapture(): { readonly logs: string[]; readonly handleStructur
 /** The headers of an owner's mutation over loopback: its Origin, the CSRF header and a JSON body. */
 export function ownerMutationHeaders(origin: string): Record<string, string> {
   return { origin, 'x-csrf-token': '1', 'content-type': 'application/json' };
+}
+
+/** An answer of Miniflare's `dispatchFetch` or a Worker's `fetch`, as much of it as `readAtOnce` copies. */
+export interface WorkerAnswer {
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: { forEach(each: (value: string, name: string) => void): void; getSetCookie(): string[] };
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+/**
+ * The answer with its body read as soon as it arrives. `dispatchFetch` answers a second Response around the first one's
+ * body and drops the first; when that one is collected, undici cancels a body nobody has read yet. So a test that kept
+ * one answer while it waited for another failed now and then with "Body is unusable".
+ */
+export async function readAtOnce(answer: Promise<WorkerAnswer>): Promise<Response> {
+  const response = await answer;
+  const headers = new Headers();
+  response.headers.forEach((value, name) => {
+    if (name.toLowerCase() !== 'set-cookie') headers.append(name, value);
+  });
+  for (const cookie of response.headers.getSetCookie()) headers.append('set-cookie', cookie);
+  const nullBody = response.status === 204 || response.status === 205 || response.status === 304;
+  return new Response(nullBody ? null : await response.arrayBuffer(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 /** The D1 migration files under `dir`, in the order wrangler applies them. */

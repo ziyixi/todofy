@@ -5,6 +5,7 @@
  * account identifier a storage resource matches. The UI never imports this file.
  */
 import type {
+  Domain,
   EntryGroup,
   Flow,
   FlowGroup,
@@ -77,7 +78,10 @@ export type StatusSource =
   | { readonly type: 'none'; readonly reason: UnmonitoredReason; readonly note: string };
 
 /** An entry: its public view without what GetRegistry computes (status_type, host, scripts), and its status source. */
-export type EntryDef = Omit<RegistryEntry, 'status_type' | 'host' | 'scripts'> & { readonly status: StatusSource };
+export type EntryDef = Omit<RegistryEntry, 'status_type' | 'host' | 'scripts' | 'domain'> & {
+  readonly status: StatusSource;
+  readonly domain: Domain['id'];
+};
 
 /** A Cloudflare Worker script that belongs to an entry (its flows are computed). */
 export type WorkerDef = Omit<RegistryWorker, 'flows'>;
@@ -151,6 +155,7 @@ export interface OperationDef {
 
 /** The registry as compiled into the Worker. */
 export interface RegistryDef {
+  readonly domains: readonly Domain[];
   readonly entry_groups: readonly EntryGroup[];
   readonly flow_groups: readonly FlowGroup[];
   readonly entries: readonly EntryDef[];

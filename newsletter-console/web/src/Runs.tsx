@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import { read } from './api.ts';
 import { count, deliveryState, duration, issueDate, month, runState, seconds, trigger } from './format.ts';
 import { Mark } from './Mark.tsx';
-import { stopSentence } from './Overview.tsx';
+import { stopSentence } from './outcome.ts';
 import { runHref, runsHref } from './route.ts';
+import { Dependencies, ServiceCard } from './Service.tsx';
 
 /** The run's outcome in a few words: its stop for a stopped run, else its delivery. */
 function outcome(run: Run): string {
@@ -45,7 +47,7 @@ function RunRow({ run }: { run: Run }) {
   );
 }
 
-export function RunsPage({ month: wanted }: { month: string }) {
+export function RunsPage({ month: wanted, overview }: { month: string; overview: Overview }) {
   const list = useQuery({ queryKey: ['runs', wanted], queryFn: () => read.runs(wanted) });
   const shown = list.data?.month ?? wanted;
   const runs = list.data?.runs ?? [];
@@ -77,6 +79,14 @@ export function RunsPage({ month: wanted }: { month: string }) {
           ))}
         </ol>
       ) : null}
+      <div className="pair">
+        <ServiceCard overview={overview} />
+        <Dependencies
+          dependencies={overview.dependencies ?? []}
+          title="外部接口"
+          note="最近一次每日运行与备份记录；只看结果，不看内容"
+        />
+      </div>
     </div>
   );
 }

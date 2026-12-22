@@ -5,11 +5,12 @@
  * daily backup's copies in their own bucket (backup.ts). Synchronous (the Durable Object's SQL API), so a group of
  * writes in one `transactionSync` is atomic.
  *
- * Every table is bounded: WATCHES_MAX watches; per watch SNAPSHOTS_KEPT snapshots (plus the notified, the pending and
- * the previous check's), SUPPRESSED_KEPT suppressed and CHANGES_KEPT changes in all (the oldest acknowledged, then
+ * Every table is bounded: WATCHES_MAX watches; per watch SNAPSHOTS_KEPT snapshots (plus the notified, the pending, the
+ * previous check's and the READS_KEPT remembered ones), SUPPRESSED_KEPT suppressed and CHANGES_KEPT changes in all (the oldest acknowledged, then
  * suppressed, then confirmed ones go first; never a pending one or the CONFIRMED_KEPT newest confirmed ones); one row
  * per host and per day; request IDs for a day; URL fetch times for URL_MIN_SPACING_MS; notifications for
- * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the Tasks sink's rows (at most 10 a day) for INTENTS_KEPT_MS;
+ * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the Tasks sink's rows (at most 10 a day) for 30 days; the hourly
+ * counts (activity.ts) for ACTIVITY_KEPT_MS;
  * operation runs for op-runs.ts's retention, at most MAX_RUNS started and MAX_REFUSED refused ones.
  *
  * Rows read are a budget too (Workers Free: 5,000,000 rows read and 100,000 written a day for the whole account's
@@ -21,13 +22,14 @@
  * Nothing here logs. Rows hold the owner's personal data (URLs, page text); they leave the object only through the
  * owner API behind Access.
  */
+import { pruneOutbox } from '@ziyixi/notify-kit';
 import { MeteredStore, type SqlValue as Value } from '@ziyixi/worker-kit/store';
 import {
+  ACTIVITY_KEPT_MS,
   CHANGES_KEPT,
   CONFIRMED_KEPT,
   DAY,
   HOUR,
-  INTENTS_KEPT_MS,
   NOTIFICATIONS_KEPT_MS,
   NOTIFICATIONS_MAX,
   PREVIEW_CACHE_MS,
@@ -38,10 +40,13 @@ import {
 } from './limits.ts';
 
 /**
- * Bump with every schema change; `migrate` runs the steps above the stored version. 7: the operation run ledger
- * `op_runs` (op-runs.ts).
+ * Bump with every schema change; `migrate` runs the steps above the stored version. 8: the hourly counts `check_hours`
+ * and `watch_hours` (activity.ts). 9: the reads a judged page is compared with (`watches.reads`, reads.ts), its one early
+ * reread (`watches.reread`), and a small change's reason and repeats (`changes.small_reason`, `changes.repeats`).
+ * 10: where a watched block is now and how it is read (`blocks`, block-read.ts), CapturePage's recent pictures
+ * (`captures`), and the URL's request before the last one (`url_fetches.prev_at`).
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 10;
 
 const SCHEMA_V1 = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -157,7 +162,7 @@ const SCHEMA_V3 = [
   // (the owner's watch names, never page text or a watched URL) and `event_ids` the outbox rows it took (IDs only),
   // both kept while open and cleared at the end; `known_unrecorded` is 1 while every answer said nothing was created (0
   // after a lost answer); `recorded_at` is when it was created (the daily budget counts by that day). The row (ID,
-  // kind, day, state, code) is kept INTENTS_KEPT_MS.
+  // kind, day, state, code) is kept 30 days (@ziyixi/notify-kit, whose OUTBOX_SCHEMA is this table for new apps).
   `CREATE TABLE IF NOT EXISTS intents (
     intent_id TEXT PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('digest', 'urgent')),
@@ -186,6 +191,52 @@ const SCHEMA_V4 = {
   context_available: 'INTEGER NOT NULL DEFAULT 0',
   context_truncated: 'INTEGER NOT NULL DEFAULT 0',
 };
+
+const SCHEMA_V8 = [
+  `CREATE TABLE IF NOT EXISTS check_hours (
+    hour INTEGER NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('http', 'browser', 'api')),
+    checks INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    answers INTEGER NOT NULL DEFAULT 0,
+    answer_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (hour, method)
+  )`,
+  `CREATE TABLE IF NOT EXISTS watch_hours (
+    hour INTEGER NOT NULL,
+    watch_id TEXT NOT NULL,
+    confirmed INTEGER NOT NULL DEFAULT 0,
+    suppressed INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    broken INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (hour, watch_id)
+  )`,
+  // The changes still kept are the first counts; an hour counted already (a rollback, then this upgrade again) stays.
+  `INSERT OR IGNORE INTO watch_hours (hour, watch_id, confirmed, suppressed)
+    SELECT detect_time / ${String(HOUR)}, watch_id, sum(state <> 'suppressed'), sum(state = 'suppressed')
+    FROM changes WHERE state <> 'pending' GROUP BY 1, 2`,
+];
+
+/** Additive, so an older Worker still runs on the rows (a rollback). */
+const SCHEMA_V9 = {
+  watches: { reads: 'TEXT', reread: 'INTEGER NOT NULL DEFAULT 0' },
+  changes: { small_reason: 'TEXT', repeats: 'INTEGER NOT NULL DEFAULT 0' },
+};
+
+const SCHEMA_V10 = [
+  // A block watch's block as last found, good while `read_hash` is the watch's: its selector and fingerprint (page-types.ts,
+  // JSON); `via`: how it is read; `look_at`: from then on the browser looks for it again (block-read.ts).
+  `CREATE TABLE IF NOT EXISTS blocks (
+    watch_id TEXT PRIMARY KEY,
+    read_hash TEXT NOT NULL,
+    selector TEXT NOT NULL,
+    print TEXT NOT NULL,
+    via TEXT NOT NULL CHECK (via IN ('http', 'browser')),
+    look_at INTEGER NOT NULL
+  )`,
+  // CapturePage's recent pictures (capture.ts): a few rows of minutes; the blocks gzipped.
+  `CREATE TABLE IF NOT EXISTS captures (key TEXT PRIMARY KEY, at INTEGER NOT NULL, meta TEXT NOT NULL, blocks BLOB, jpeg BLOB)`,
+];
 
 export interface WatchEventRow extends Record<string, SqlStorageValue> {
   id: number;
@@ -237,6 +288,10 @@ export interface WatchRow {
   baseline_id: number | null;
   baseline_read_hash: string | null;
   pending_change: string | null;
+  /** The snapshots of the reads since the last report, a JSON list (reads.ts); null: only the notified state. */
+  reads: string | null;
+  /** 1: the next request may come REREAD_SPACING_MS after the last one instead of URL_MIN_SPACING_MS. */
+  reread: number;
   /** Reading refs attached to this check in memory, never written to watches. */
   evidence_before?: string;
   evidence_after?: string;
@@ -247,6 +302,10 @@ export interface ChangeRow {
   watch_id: string;
   state: ChangeStateName;
   suppression: 'BELOW_THRESHOLD' | 'TRIGGER_NOT_MET' | 'FLICKER' | null;
+  /** Why a judged page's change was small (real-change.ts SmallReason); its `suppression` is then BELOW_THRESHOLD. */
+  small_reason: string | null;
+  /** How many more times within its day the page changed by itself like this. */
+  repeats: number;
   shadow: number;
   classifier: string;
   trigger_kind: string;
@@ -283,6 +342,16 @@ export interface SnapshotRow {
   evidence_ref?: string;
 }
 
+/** How a watched block is read: see `blocks` in the schema. */
+export interface BlockRow {
+  watch_id: string;
+  read_hash: string;
+  selector: string;
+  print: string;
+  via: 'http' | 'browser';
+  look_at: number;
+}
+
 export interface HostRow {
   host: string;
   next_at: number;
@@ -311,18 +380,7 @@ export class Store extends MeteredStore {
     if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
     if (version < 2) for (const statement of SCHEMA_V2) this.sql.exec(statement);
     if (version < 3) for (const statement of SCHEMA_V3) this.sql.exec(statement);
-    if (version < 4) {
-      // An older binary can lower the version marker on rollback while leaving additive columns in place.
-      const columns = new Set(
-        this.sql
-          .exec<{ name: string }>(`PRAGMA table_info(changes)`)
-          .toArray()
-          .map((row) => row.name),
-      );
-      for (const [name, declaration] of Object.entries(SCHEMA_V4)) {
-        if (!columns.has(name)) this.sql.exec(`ALTER TABLE changes ADD COLUMN ${name} ${declaration}`);
-      }
-    }
+    if (version < 4) this.addColumns('changes', SCHEMA_V4);
     if (version < 5) {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS evidence_snapshots (
         id TEXT PRIMARY KEY, watch_id TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -339,16 +397,8 @@ export class Store extends MeteredStore {
         },
         changes: { before_evidence: "TEXT NOT NULL DEFAULT ''", after_evidence: "TEXT NOT NULL DEFAULT ''" },
         snapshots: { evidence_ref: "TEXT NOT NULL DEFAULT ''" },
-      })) {
-        const columns = new Set(
-          this.sql
-            .exec<{ name: string }>(`PRAGMA table_info(${table})`)
-            .toArray()
-            .map((row) => row.name),
-        );
-        for (const [name, declaration] of Object.entries(declarations))
-          if (!columns.has(name)) this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${declaration}`);
-      }
+      }))
+        this.addColumns(table, declarations);
     }
     if (version < 6) {
       // The evidence copies in the backup bucket (backup.ts): one row per object copied, so it is copied once. The
@@ -366,8 +416,33 @@ export class Store extends MeteredStore {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs (op, day)`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs (started_at)`);
     }
+    if (version < 8) for (const statement of SCHEMA_V8) this.sql.exec(statement);
+    if (version < 9) {
+      for (const [table, declarations] of Object.entries(SCHEMA_V9)) this.addColumns(table, declarations);
+      // What the same bytes read as changed with this version (long lines are kept whole, a feed's keys unmasked): every
+      // page is read in full once.
+      this.sql.exec(
+        `UPDATE watches SET raw_sha = NULL, raw_check_hash = NULL, http_etag = NULL, http_last_modified = NULL`,
+      );
+    }
+    if (version < 10) {
+      for (const statement of SCHEMA_V10) this.sql.exec(statement);
+      this.addColumns('url_fetches', { prev_at: 'INTEGER' });
+    }
     if (version < SCHEMA_VERSION)
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
+  }
+
+  /** Adds the columns a table lacks: an older binary can lower the version marker (a rollback) and leave them in place. */
+  private addColumns(table: string, declarations: Readonly<Record<string, string>>): void {
+    const columns = new Set(
+      this.sql
+        .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+        .toArray()
+        .map((row) => row.name),
+    );
+    for (const [name, declaration] of Object.entries(declarations))
+      if (!columns.has(name)) this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${declaration}`);
   }
 
   private version(): number {
@@ -483,6 +558,31 @@ export class Store extends MeteredStore {
     this.run(`DELETE FROM snapshots WHERE watch_id = ?`, id);
     this.run(`DELETE FROM changes WHERE watch_id = ?`, id);
     this.run(`DELETE FROM notifications WHERE watch_id = ?`, id);
+    this.run(`DELETE FROM watch_hours WHERE watch_id = ?`, id);
+    this.run(`DELETE FROM blocks WHERE watch_id = ?`, id);
+  }
+
+  // ---- blocks --------------------------------------------------------------------------------------------------------
+
+  /** Where a block watch's block is, or undefined when what is read changed since it was found. */
+  block({ id, read_hash: readHash }: Pick<WatchRow, 'id' | 'read_hash'>): BlockRow | undefined {
+    return this.one<BlockRow & Record<string, SqlStorageValue>>(
+      `SELECT * FROM blocks WHERE watch_id = ? AND read_hash = ?`,
+      id,
+      readHash,
+    );
+  }
+
+  putBlock(row: BlockRow): void {
+    this.run(
+      `INSERT OR REPLACE INTO blocks (watch_id, read_hash, selector, print, via, look_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      row.watch_id,
+      row.read_hash,
+      row.selector,
+      row.print,
+      row.via,
+      row.look_at,
+    );
   }
 
   // ---- snapshots ---------------------------------------------------------------------------------------------------
@@ -536,6 +636,25 @@ export class Store extends MeteredStore {
       ...names.map((name) => (fields as Record<string, Value>)[name] ?? null),
       id,
     );
+  }
+
+  deleteChange(id: string): void {
+    this.run(`DELETE FROM changes WHERE id = ?`, id);
+  }
+
+  /** How many changes of a watch were told since the change ID `from`, counted up to `limit`. */
+  toldSince(watchId: string, from: string, limit: number): number {
+    let count = 0;
+    for (const state of ['confirmed', 'acknowledged'])
+      count +=
+        this.one<{ n: number }>(
+          `SELECT count(*) AS n FROM (SELECT 1 FROM changes WHERE watch_id = ? AND state = ? AND id >= ? LIMIT ?)`,
+          watchId,
+          state,
+          from,
+          limit,
+        )?.n ?? 0;
+    return count;
   }
 
   /** A page of changes, newest first: of one watch (or all with null), in one state (or all), before `before`. */
@@ -625,9 +744,23 @@ export class Store extends MeteredStore {
     );
   }
 
+  /**
+   * When `url` may be requested again at the soonest, whoever asks: `spacing` after its last request, and always
+   * URL_MIN_SPACING_MS after the one before it, so that no two early rereads follow each other. Null: at once.
+   */
+  urlNextAt(url: string, now: number, spacing: number): number | null {
+    const row = this.one<{ at: number; prev_at: number | null }>(
+      `SELECT at, prev_at FROM url_fetches WHERE url = ? AND at > ?`,
+      url,
+      now - URL_MIN_SPACING_MS,
+    );
+    return row === undefined ? null : Math.max(row.at + spacing, (row.prev_at ?? 0) + URL_MIN_SPACING_MS);
+  }
+
   putUrlFetch(url: string, at: number): void {
     this.run(
-      `INSERT INTO url_fetches (url, at) VALUES (?, ?) ON CONFLICT (url) DO UPDATE SET at = max(at, excluded.at)`,
+      `INSERT INTO url_fetches (url, at) VALUES (?, ?)
+       ON CONFLICT (url) DO UPDATE SET prev_at = min(at, excluded.at), at = max(at, excluded.at)`,
       url,
       at,
     );
@@ -729,6 +862,7 @@ export class Store extends MeteredStore {
     deleted += this.run(`DELETE FROM requests WHERE at <= ?`, now - REQUEST_ID_TTL_MS);
     deleted += this.run(`DELETE FROM robots WHERE expires_at <= ?`, now);
     deleted += this.run(`DELETE FROM previews WHERE at <= ?`, now - PREVIEW_CACHE_MS);
+    deleted += this.run(`DELETE FROM captures WHERE at <= ?`, now - PREVIEW_CACHE_MS);
     deleted += this.run(`DELETE FROM url_fetches WHERE at <= ?`, now - URL_MIN_SPACING_MS);
     deleted += this.run(`DELETE FROM ledger WHERE day < ?`, new Date(now - 8 * DAY).toISOString().slice(0, 10));
     const expired =
@@ -745,7 +879,10 @@ export class Store extends MeteredStore {
       this.setMeta('watch_events_floor', String(Math.max(floor, this.eventFloor())));
       deleted += this.run(`DELETE FROM notifications WHERE id <= ? AND delivered_at IS NOT NULL`, floor);
     }
-    deleted += this.run(`DELETE FROM intents WHERE created_at <= ? AND state <> 'open'`, now - INTENTS_KEPT_MS);
+    const oldestHour = Math.floor((now - ACTIVITY_KEPT_MS) / HOUR);
+    deleted += this.run(`DELETE FROM check_hours WHERE hour < ?`, oldestHour);
+    deleted += this.run(`DELETE FROM watch_hours WHERE hour < ?`, oldestHour);
+    deleted += pruneOutbox(this, now);
     deleted += this.run(
       `DELETE FROM hosts WHERE host NOT IN (SELECT host FROM watches) AND next_at <= ? AND coalesce(backoff_until, 0) <= ?`,
       now,
@@ -768,7 +905,8 @@ export class Store extends MeteredStore {
   }
 
   /**
-   * A watch's snapshots and changes within their bounds; the notified, pending and previous snapshots are always kept.
+   * A watch's snapshots and changes within their bounds; the notified, pending, previous and remembered snapshots are
+   * always kept.
    * Every query reads one watch's rows through an index (changes_watch_state, snapshots_watch).
    */
   pruneWatch(id: string): number {
@@ -825,6 +963,7 @@ export class Store extends MeteredStore {
         `DELETE FROM snapshots WHERE watch_id = ?1 AND id < ?2
            AND id NOT IN (SELECT coalesce(baseline_id, 0) FROM watches WHERE id = ?1)
            AND id NOT IN (SELECT coalesce(seen_snapshot_id, 0) FROM watches WHERE id = ?1)
+           AND id NOT IN (SELECT value FROM watches, json_each(coalesce(reads, '[]')) WHERE watches.id = ?1)
            AND id NOT IN (SELECT coalesce(snapshot_id, 0) FROM changes WHERE watch_id = ?1 AND state = 'pending')
            AND id NOT IN (SELECT coalesce(before_snapshot_id, 0) FROM changes WHERE watch_id = ?1 AND state = 'pending')`,
         id,

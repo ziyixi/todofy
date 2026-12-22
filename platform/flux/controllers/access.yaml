@@ -1,5 +1,5 @@
-# What the two controllers may do: their own objects in flux-system, and acting as the one ServiceAccount below. They hold
-# nothing cluster-wide and nothing in another namespace.
+# What the two controllers may do: their own objects in flux-system, and acting as the ServiceAccounts releases are
+# applied as. They hold nothing cluster-wide and nothing in another namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -45,7 +45,8 @@ metadata:
 rules:
   - apiGroups: ['']
     resources: [serviceaccounts]
-    resourceNames: [personal-cloud]
+    # host-upgrade: host-upgrade.yaml.
+    resourceNames: [host-upgrade, personal-cloud]
     verbs: [impersonate]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

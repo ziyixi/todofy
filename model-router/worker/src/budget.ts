@@ -30,8 +30,9 @@ export interface CallerBudget {
   countedFromMs: number | null;
 }
 
-/** What holds in one UTC month: each provider's stop and each caller's budget. */
+/** What holds in one UTC month: the owner's total, each provider's stop and each caller's budget. */
 interface MonthBudget {
+  totalMicrousd: number;
   stops: Readonly<Record<SpendProvider, number>>;
   callers: ReadonlyMap<string, CallerBudget>;
 }
@@ -81,7 +82,7 @@ function parseCaller(value: unknown, where: string): CallerBudget {
 }
 
 /** Refuses a month whose total passes the ceiling, or whose callers' bounds (cap + inflight × per_call) pass it. */
-function withinTotal(month: MonthBudget, totalUsd: unknown, where: string): MonthBudget {
+function withinTotal(month: Omit<MonthBudget, 'totalMicrousd'>, totalUsd: unknown, where: string): MonthBudget {
   const total = micro(totalUsd, `${where}.total_usd`);
   if (total > TOTAL_CEILING_USD * MICRO) throw new Error(`${where}: above the ceiling`);
   const bounds = [...month.callers.values()].reduce(
@@ -89,7 +90,7 @@ function withinTotal(month: MonthBudget, totalUsd: unknown, where: string): Mont
     0,
   );
   if (bounds > total) throw new Error(`${where}: the callers' bounds exceed the total`);
-  return month;
+  return { ...month, totalMicrousd: total };
 }
 
 /** One month's own amounts over the base: what it lists replaces the base for that month only. */
@@ -99,7 +100,7 @@ function parseMonth(base: MonthBudget, value: unknown, where: string): MonthBudg
   const callers = fields(own.callers ?? {}, `${where}.callers`);
   const stop = (name: SpendProvider): number =>
     providers[name] === undefined ? base.stops[name] : micro(providers[name], `${where}.providers.${name}`);
-  const month: MonthBudget = {
+  const month = {
     stops: { anthropic: stop('anthropic'), openai: stop('openai'), gemini: stop('gemini') },
     callers: new Map(
       [...base.callers].map(([app, caller]): [string, CallerBudget] => {
@@ -128,7 +129,7 @@ function parseMonth(base: MonthBudget, value: unknown, where: string): MonthBudg
 export function parseBudget(value: unknown): Budget {
   const own = fields(value, 'budget');
   const providers = fields(own.providers, 'providers');
-  const base: MonthBudget = {
+  const declared = {
     stops: {
       anthropic: micro(providers.anthropic, 'providers.anthropic'),
       openai: micro(providers.openai, 'providers.openai'),
@@ -138,8 +139,9 @@ export function parseBudget(value: unknown): Budget {
       Object.entries(fields(own.callers, 'callers')).map(([app, caller]) => [app, parseCaller(caller, app)]),
     ),
   };
+  const base = withinTotal(declared, own.total_usd, 'budget');
   return {
-    base: withinTotal(base, own.total_usd, 'budget'),
+    base,
     months: new Map(
       Object.entries(fields(own.months ?? {}, 'months')).map(([name, month]) => [name, parseMonth(base, month, name)]),
     ),
@@ -153,6 +155,11 @@ export function budgetMonth(now: number): string {
 
 function monthBudget(budget: Budget, now: number): MonthBudget {
   return budget.months.get(budgetMonth(now)) ?? budget.base;
+}
+
+/** The owner's total for the UTC month of `now`, over every caller. */
+export function monthTotal(budget: Budget, now: number): number {
+  return monthBudget(budget, now).totalMicrousd;
 }
 
 /** A provider's stop for the UTC month of `now`, after which no caller starts a call on it. */

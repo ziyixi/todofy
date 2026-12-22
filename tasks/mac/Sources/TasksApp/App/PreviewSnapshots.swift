@@ -30,10 +30,6 @@ enum PreviewSnapshots {
     static func run(_ model: AppModel) async {
         guard let directory else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // `TASKS_SNAPSHOT_APPEARANCE=dark` pictures the night palette.
-        if ProcessInfo.processInfo.environment["TASKS_SNAPSHOT_APPEARANCE"] == "dark" {
-            NSApp.appearance = NSAppearance(named: .darkAqua)
-        }
         let defaults = UserDefaults.standard
         let layout = defaults.string(forKey: "tasks.upcoming-layout")
         let tab = defaults.string(forKey: "plan.tab")

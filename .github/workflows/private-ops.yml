@@ -54,7 +54,7 @@ permissions:
 jobs:
   # The operation runs on the newest commit on main's history (up to the dispatched one) whose CI succeeded, and that
   # commit's gitlink, so a dispatch while main moves faster than CI still finds a green source
-  # (.github/scripts/private_lane.py source). It refuses (PRIVATE_HOST_CONVERGE_ACTIVE) while a host converge runs.
+  # (.github/scripts/private_lane.py source).
   context:
     name: Select the pinned private source
     if: github.repository == 'ziyixi/todofy' && github.ref == 'refs/heads/main'
@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read # main's history, to find the newest green commit and read its gitlink
-      actions: read # CI's completed runs on main, and the host converge runs in flight there
+      actions: read # CI's completed runs on main
     outputs:
       source: ${{ steps.source.outputs.source }}
       revision: ${{ steps.source.outputs.revision }}

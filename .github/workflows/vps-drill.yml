@@ -2,12 +2,11 @@ name: Clean VPS drill
 
 # A fresh Ubuntu 24.04 runner stands in for a new VPS (tools/vps-bootstrap/drill/README.md): this commit's own images
 # and bootstrap bundle install it as root, restore Newsletter's database from synthetic off-site backups, back it up
-# again, check that the platform namespace's admission policy admits every workload and refuses crafted ones, install a
-# second time, converge a host installed before the connector slots, drive root's host agent through its requests and
-# check the connector upgrade bridge. Every input is synthetic and nothing reaches production: no secret, no registry
-# push, no tunnel. The host agent's requests carry this job's own GitHub OIDC tokens, which only the drill trust policy
-# rendered for this branch accepts; no production policy is ever installed on the runner. It runs when the install
-# path changes, weekly, and on demand; Home reports a failed run on main.
+# again, check that the platform namespace's admission policy admits every workload and refuses crafted ones, and that
+# Flux's controllers run and may apply every release, and install a second time. Another runner installs the K3s version
+# before the pinned one and lets K3s's own upgrade Job, as the platform's release carries it, move the host to the
+# pinned one. Every input is synthetic and nothing reaches production: no secret, no registry push, no tunnel. It runs
+# when the install path changes, weekly, and on demand; Home reports a failed run on main.
 on:
   push:
     branches: ['**']
@@ -16,14 +15,7 @@ on:
       - config/cloud.toml
       - MODULE.bazel
       - uv.lock
-      # The bundle's upgrade helper is Go (tools/vps-bootstrap/connector-upgrade).
-      - go.mod
-      - go.sum
       - platform/**
-      # The host agent's contract: its production trust policy and fixtures go into the bundle and its checks; its prose
-      # does not.
-      - contracts/host-converge-v1/**
-      - '!contracts/host-converge-v1/README.md'
       - newsletter/**
       - '!newsletter/docs/**'
       # Read at run time from the published branch, never part of the bundle.
@@ -31,8 +23,8 @@ on:
       - tools/bazel/images/**
       - tools/bazel/python/bootstrap_bundle*
       - tools/cloud-config/**
+      - tools/flux-release/**
       - tools/vps-bootstrap/**
-      - tools/vps-release/**
   schedule:
     - cron: '17 10 * * 3'
   workflow_dispatch:
@@ -85,7 +77,6 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read # checkout
-      id-token: write # the host agent phase's tokens; only the drill trust policy, rendered for this branch, takes them
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,8 +100,6 @@ jobs:
           platform=$(bazel cquery //platform:image "${options[@]}" --output=files)
           bazel run //tools/vps-bootstrap/drill:prepare_drill "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- \
             --work "$RUNNER_TEMP/drill" --newsletter-layout "$PWD/$newsletter" --platform-layout "$PWD/$platform"
-      # A fixed sequence (contracts/host-converge-v1 "Intent"): the drill's host is new on every run, so any positive
-      # point will do, and the host agent phase sends the next one. Main's real one comes from package-vps.
       - name: Render the bootstrap bundle for these images
         run: |
           set -euo pipefail
@@ -118,38 +107,27 @@ jobs:
           options=("--embed_label=$GITHUB_SHA"
             "--define=TODOFY_NEWSLETTER_IMAGE=$(jq -r .newsletter.reference "$images")"
             "--define=TODOFY_PLATFORM_IMAGE=$(jq -r .platform.reference "$images")"
-            "--define=TODOFY_BUNDLE_SEQUENCE=100"
             "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository")
           bazel build //platform:bootstrap_bundle "${options[@]}"
           bundle=$(bazel cquery //platform:bootstrap_bundle "${options[@]}" --output=files)
           cp -a "$bundle" "$RUNNER_TEMP/bundle"
-      # The bundle with the drill trust policy for this repository, branch and event, the two bundle tars the host
-      # agent phase sends and their intents (tools/vps-bootstrap/drill/agent_inputs.py).
-      - name: Render the host agent phase's bundles and intents
-        run: |
-          set -euo pipefail
-          bazel run //tools/vps-bootstrap/drill:agent_inputs \
-            "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- \
-            --bundle "$RUNNER_TEMP/bundle" --out "$RUNNER_TEMP/agent" \
-            --repository "$GITHUB_REPOSITORY" --repository-id "$GITHUB_REPOSITORY_ID" \
-            --ref "$GITHUB_REF" --event "$GITHUB_EVENT_NAME" --source-sha "$GITHUB_SHA"
-      # One token per intent, its audience naming that intent's bytes. By the contract a token is public data (it can
-      # only repeat its own intent); the step masks them anyway, writes them only to files this user alone reads (root
-      # reads them in the next step) and never prints them.
-      - name: Sign the host agent phase's intents with this job's OIDC tokens
-        run: |
-          set -euo pipefail
-          umask 077
-          for name in forward below; do
-            audience=$(cat "$RUNNER_TEMP/agent/$name.audience")
-            token=$(curl -sSf --retry 3 --get --data-urlencode "audience=$audience" \
-              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r .value)
-            [[ "$token" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]
-            echo "::add-mask::$token"
-            printf '%s' "$token" > "$RUNNER_TEMP/agent/$name.token"
-          done
       # The drill's last line lists each phase's seconds; the whole job must stay within its 90 minutes.
-      - name: Install, restore, back up, check admission, install again and converge as root
+      - name: Install, restore, back up, check admission and Flux, and install again as root
         run: >-
           sudo /usr/bin/python3 -E -s tools/vps-bootstrap/drill/clean_host.py --work "$RUNNER_TEMP/drill"
-          --bundle "$RUNNER_TEMP/agent/bundle" --agent-inputs "$RUNNER_TEMP/agent"
+          --bundle "$RUNNER_TEMP/bundle"
+
+  k3s-upgrade:
+    name: Upgrade K3s with its own upgrade Job
+    needs: inputs
+    if: needs.inputs.outputs.own_changes != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Move the host to the pinned K3s version as root
+        run: sudo /usr/bin/python3 -E -s tools/vps-bootstrap/drill/k3s_upgrade.py

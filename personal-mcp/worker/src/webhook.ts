@@ -21,7 +21,7 @@ export function validateCallback(url: string, secret: string, allowedHosts: stri
       .includes(parsed.hostname)
   ) {
     // Hostname only: the full callback URL and signing secret are credentials.
-    throw new ProtocolError(-32015, 'ChatGPT callback host needs configuration.', {
+    throw new ProtocolError(-32015, 'The callback host needs configuration.', {
       reason: 'callback_host_unapproved',
       hostname: parsed.hostname,
     });

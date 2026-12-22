@@ -28,6 +28,12 @@ export const LATEST_REPORT: Query = {
   indexName: 'sqlite_autoindex_daily_reports_1',
 };
 
+/** When the newest daily summary was made and from how much mail, without its text. */
+export const LATEST_REPORT_TIME: Query = {
+  sql: "SELECT computed_at, task_count FROM daily_reports WHERE kind = 'summary' AND top_n = 0 ORDER BY day DESC LIMIT 1",
+  indexName: 'sqlite_autoindex_daily_reports_1',
+};
+
 export const AUTH_FAILURES_HOUR: Query = {
   sql: 'SELECT count FROM auth_failures WHERE hour = ?',
   indexName: 'sqlite_autoindex_auth_failures_1',

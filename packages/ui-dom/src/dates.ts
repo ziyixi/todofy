@@ -263,7 +263,8 @@ function two(value: number): string {
 
 /**
  * A time of day in 24-hour HH:MM: hours and minutes are two small boxes, ArrowUp/ArrowDown step them, and a value only
- * reaches `onChange` once both parts are valid (half-typed parts are dropped when the focus leaves both boxes).
+ * reaches `onChange` once both parts are valid and the one being typed is finished: it has two digits, or Enter or
+ * leaving the field ends it (9 is 09). Parts that make no time are dropped when the focus leaves both boxes.
  */
 export function timeField(options: TimeFieldOptions): HTMLElement {
   const words = KIT_WORDS[options.language ?? 'zh'];
@@ -316,9 +317,11 @@ export function timeField(options: TimeFieldOptions): HTMLElement {
   ] as const) {
     input.addEventListener('input', () => {
       input.value = input.value.replace(/\D/gu, '');
-      commit();
+      // One digit may be the first of two: the 3 of 30 is not 03.
+      if (input.value.length !== 1) commit();
     });
     input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') commit();
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
       event.preventDefault();
       input.value = two((Number(input.value || 0) + (event.key === 'ArrowUp' ? 1 : -1) + limit) % limit);
@@ -326,7 +329,9 @@ export function timeField(options: TimeFieldOptions): HTMLElement {
     });
   }
   group.addEventListener('focusout', (event) => {
-    if (!(event.relatedTarget instanceof Node && group.contains(event.relatedTarget))) reset();
+    if (event.relatedTarget instanceof Node && group.contains(event.relatedTarget)) return;
+    commit();
+    reset();
   });
   const colon = document.createElement('span');
   colon.setAttribute('aria-hidden', 'true');

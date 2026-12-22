@@ -9,12 +9,10 @@
  */
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import newsletterOk from '../../../contracts/ops-v1/fixtures/OpsStatus/newsletter-ok.json';
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import type { OpsReportItem, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OpsApp } from '../src/api-types.ts';
 import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
-import type { Env } from '../src/env.ts';
 import { auditCounts, auditWindow, type AuditRef, type ReadRows } from '../src/items/audit.ts';
 import type { ItemEvent } from '../src/items/machine.ts';
 import {
@@ -31,10 +29,11 @@ import { attemptsWithin, ItemStore } from '../src/items/store.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
 import { OUT_OF_WINDOW_CODE } from '../src/guardrails/conditions.ts';
 import { INCIDENTS_KEY } from '../src/guardrails/switches.ts';
-import { parseOpsPolicy, POLICY_INVALID_CODE, splitOpsPolicy } from '../src/ops-policy.ts';
+import { parseOpsPolicy, POLICY_INVALID_CODE } from '../src/ops-policy.ts';
 import { REGISTRY } from '../src/registry.ts';
-import { HomeState, recoveredClosable } from '../src/state.ts';
+import { recoveredClosable } from '../src/state.ts';
 import { closeStores, homeStore, MemoryBucket, type SqliteStore } from './backup-fixture.ts';
+import { home } from './home-fixture.ts';
 import { bounds, DAY, HARMLESS_DAYS, HARMLESS_RULE, item, NOW, plan } from './items-fixture.ts';
 import { POLICY_RAW } from './ops-policy-fixture.ts';
 
@@ -425,6 +424,22 @@ describe('projection from the digest', () => {
     });
   });
 
+  it('dates a critical condition that comes back on its open item from its return, for the brief', () => {
+    const { items } = inbox();
+    const critical = [condition('unreachable', { severity: 'critical' })];
+    projectItems(items, critical, NOW, () => false);
+    // Present all along, it keeps the time it opened.
+    projectItems(items, critical, NOW + SEEN_STEP_MS, () => false);
+    expect(items.get(1)).toMatchObject({ opened_at: NOW, critical_at: NOW, active: true });
+    // It recovers, a full brief names nothing of it, and it is back before Home closed the item.
+    projectItems(items, [], NOW + 2 * SEEN_STEP_MS, () => true);
+    const back = NOW + 3 * SEEN_STEP_MS;
+    projectItems(items, critical, back, () => false);
+    expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW, critical_at: back, active: true });
+    projectItems(items, critical, back + SEEN_STEP_MS, () => false);
+    expect(items.get(1)?.critical_at).toBe(back);
+  });
+
   it("closes an item that recovered before its time was recorded from its last sighting, and never an owner's question", () => {
     const { items } = inbox();
     const old = created(items, 'backup_stale');
@@ -477,6 +492,28 @@ describe('projection from the digest', () => {
     projectItems(items, [], NOW + DAY, () => false);
     expect(items.get(1)).toMatchObject({ state: 'needs_owner', state_at: NOW + DAY, shelved_until: null });
     expect(items.get(1)?.etag).not.toBe(item.etag);
+  });
+
+  it('returns a shelved item before its time when its condition turns critical, not for any other change', () => {
+    const { items } = inbox();
+    const item = created(items, 'backup_stale');
+    items.update(item, { state: 'shelved', shelved_until: NOW + 5 * DAY, plan: plan() });
+    const see = (severity: OpsReportItem['severity'], at: number) =>
+      projectItems(items, [condition('backup_stale', { severity })], at, () => false);
+    see('info', NOW + 1);
+    expect(items.get(1)).toMatchObject({ state: 'shelved', severity: 'info', critical_at: null });
+    see('critical', NOW + DAY);
+    expect(items.get(1)).toMatchObject({
+      state: 'needs_owner',
+      state_at: NOW + DAY,
+      severity: 'critical',
+      critical_at: NOW + DAY,
+      shelved_until: null,
+    });
+    // One the owner shelved while it was critical stays aside until its time.
+    items.update(items.get(1) as Item, { state: 'shelved', shelved_until: NOW + 5 * DAY });
+    see('critical', NOW + 2 * DAY);
+    expect(items.get(1)?.state).toBe('shelved');
   });
 
   it("keeps a run's expected signals as its own, their time following the run's end", () => {
@@ -690,37 +727,6 @@ describe('retention and the brief read', () => {
 });
 
 describe('HomeState', () => {
-  function home(
-    store: SqliteStore,
-    bucket?: MemoryBucket,
-    policy?: string,
-    bindings: Record<string, unknown> = {},
-  ): HomeState {
-    const storage = {
-      ...store.storage,
-      getAlarm: () => Promise.resolve(null),
-      setAlarm: () => Promise.resolve(),
-      deleteAlarm: () => Promise.resolve(),
-    } as unknown as DurableObjectStorage;
-    const ctx = {
-      storage,
-      id: { equals: () => true },
-      blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn(),
-    } as unknown as DurableObjectState;
-    const env = {
-      ACCOUNT_ID: '0'.repeat(32),
-      CF_ANALYTICS_TOKEN: '',
-      BUILD_SHA: 'unittest',
-      CANARY_ENABLED: 'false',
-      HOME: { idFromName: () => ({}) },
-      MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
-      ...(bucket === undefined ? {} : { HOME_BACKUPS: bucket.bucket }),
-      ...(policy === undefined ? {} : splitOpsPolicy(policy)),
-      ...bindings,
-    } as unknown as Env;
-    return new HomeState(ctx, env);
-  }
-
   const rowsOf = (store: SqliteStore) =>
     store.database.prepare('SELECT app, code, severity, state, active FROM ops_items ORDER BY app, code').all();
 

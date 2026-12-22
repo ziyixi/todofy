@@ -45,7 +45,7 @@ const BACKUP_MISSING = guide(
 /** The latest backup not copied to the second copy in time. */
 const SECOND_COPY_LATE = guide(
   'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。',
-  '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
+  '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖；storage_not_connected、storage_restoring、list_failed：新账户的应用在等 Storage 恢复完、连接 Dropbox 后取回旧副本，每小时自己再试），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
 );
 
 /** The code repositories' backup or its drill overdue. */
@@ -143,8 +143,8 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '打开服务器的工作负载表，按应用找到失败的任务；下一次成功运行后提醒自动消失。',
   ),
   host_component_outdated: guide(
-    '服务器上的 k3s 或平台 connector 比仓库 platform/versions.json 钉住的版本旧（connector 不是钉住的那个构建）。',
-    'k3s 落后时，在 owner 的 VPS bootstrap 会话里用当前接受发布的 bundle 运行一次收敛（tools/vps-bootstrap 的 converge.py）；connector 落后时，已收敛到升级桥的主机由下一次 VPS 发布换上，没换上（被拒或回滚）或还没收敛到升级桥时同样运行收敛。Fleet 不自动升级；观察器下一轮报告会清掉这条提示。',
+    '服务器上的 k3s 比仓库 platform/versions.json 钉住的版本旧。',
+    '新版本合并后由集群里的 k3s 官方升级任务自动换上，发布流程会等它完成；一直没换上时，在 GitHub 查看最近一次发布里 k3s 那一步的结果。观察器下一轮报告会清掉这条提示。',
   ),
   host_converge_locked: guide(
     'VPS 主机收敛代理进入锁定或宿主配置无效状态，后续收敛请求都会被拒绝。',
@@ -267,6 +267,12 @@ function patternGuidance(code: string, source?: string): AlertGuidance | null {
       '打开「用量」页查看主要来源与账期余量，先暂停或限速批量任务，确保日常服务留有余量。',
     );
   }
+  if (source === 'cloudflare' && code.endsWith('_storage_high')) {
+    return guide(
+      '这类存储用掉了套餐含量的 80% 以上，或者某个应用的数据超过了它在 app.toml 登记的上限。',
+      '打开「用量」的资源表看哪一份最大：该清理就改它的保留规则，确实需要更多就调高登记的上限。',
+    );
+  }
   if (source === 'cloudflare' && code.endsWith('_high')) {
     return guide(
       '该项配额已用达到或超过 80%（95% 为严重）。Workers Paid 下若超出套餐包含量，Workers / Durable Objects 会被消费上限全部拦截到账期结束；Workers Free 下日常配额超 80% 会触发自动降载。',
@@ -285,7 +291,7 @@ function patternGuidance(code: string, source?: string): AlertGuidance | null {
 export function alertGuidance(code: string, source?: string): AlertGuidance | null {
   if (source === 'personal-mcp') {
     if (code === 'delivery_failed')
-      return guide('个人 MCP 有事件回调未被 ChatGPT 接管。', '在 ChatGPT 中检查订阅，核对连接状态后重新订阅。');
+      return guide('个人 MCP 有事件回调未被助理接管。', '在助理里检查订阅，核对连接状态后重新订阅。');
     if (code === 'subscription_rejected')
       return guide('最近一次订阅请求被拒绝。', '先解决回调配置或连接错误，再在助理中重新订阅。');
     if (code === 'source_unavailable')

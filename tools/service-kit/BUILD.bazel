@@ -1,0 +1,33 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+package(default_visibility = ["//tools:__subpackages__"])
+
+# Reads a Worker's wrangler.toml with wrangler itself, for worker_service.
+js_binary(
+    name = "worker_options",
+    data = ["//tools/bazel/js-deps:node_modules/wrangler"],
+    entry_point = "worker-options.mjs",
+)
+
+js_library(
+    name = "eslint_config",
+    srcs = ["eslint.config.js"],
+    visibility = ["//visibility:public"],
+)
+
+scripts_lint()
+
+test_suite(
+    name = "check",
+    tests = [
+        ":lint",
+        "//tools/service-kit/testing:check",
+    ],
+)
+
+source_audit_files(deps = [
+    "//tools/service-kit/go-gen:source_audit_files",
+    "//tools/service-kit/testing:source_audit_files",
+])

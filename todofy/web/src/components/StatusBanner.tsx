@@ -1,6 +1,7 @@
 import { CirclePause, Coins, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ServiceStatus } from '../api/types';
+import { formatNumber } from '../lib/format';
 
 export type NoticeKind = 'maintenance' | 'processing_paused' | 'gemini_budget';
 
@@ -28,11 +29,12 @@ export function bannerNotices(overview: ServiceStatus): Notice[] {
       consequence: '新邮件照常入账，但不会生成摘要；日报仍按时计算。恢复后按到达顺序继续。',
     });
   }
-  if (gemini && gemini.tokenBudget > 0 && gemini.usedTokens + gemini.reservedTokens >= gemini.tokenBudget) {
+  // Summaries stop at their own share of the budget: the rest is kept for the day's reports.
+  if (gemini && gemini.heldSummaryCount > 0) {
     notices.push({
       kind: 'gemini_budget',
-      title: '今日模型预算已用完',
-      consequence: '新的摘要推迟到 UTC 次日预算恢复后继续，事件不会丢弃。',
+      title: '今日摘要的模型预算已用完',
+      consequence: `${formatNumber(gemini.heldSummaryCount)} 封邮件的摘要推迟到 UTC 次日预算恢复后继续，事件不会丢弃，日报照常。`,
     });
   }
   return notices;

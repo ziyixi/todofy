@@ -44,7 +44,7 @@ and loadable row by row; each app's own tests restore its format into its real s
 changed: a drill only reads.
 
 A provider failure is tried again a minute later from the same part (a part broken mid-read is first dropped from the
-scratch), three in a row end the drill as `provider_error`. A passed drill is repeated 30 days later, any other a day
+scratch, as are the rows of a step that a release cut off), three in a row end the drill as `provider_error`. A passed drill is repeated 30 days later, any other a day
 later, or at once when a newer deployment runs (each result keeps the `BUILD_SHA` that ran it), so the release of a fix
 proves it within the next Alarm instead of a day later. Logs carry the app, counts and codes
 (`{"event":"restore_drill",…}`), never row content.

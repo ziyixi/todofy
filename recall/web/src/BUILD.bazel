@@ -6,18 +6,21 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_E
 package(default_visibility = ["//recall:__subpackages__"])
 
 COMMON_TEST_DATA = [
+    "//recall/web:node_modules/@ziyixi/ui-charts",
     "//recall/web:node_modules/@ziyixi/ui-kit",
     "//recall/web:package_json",
     "//recall/web/src/test:source_fakeServer_ts",
     "//recall/web/src/test:source_helpers_ts",
     "//recall/web/src/test:source_setup_ts",
     "//recall/web:test_config",
+    "//recall/web:ui_charts_links",
     "//recall/web:node_modules/jsdom",
     "//recall/web:node_modules/vite",
 ]
 
 COMMON_TEST_DEPS = [
     "//recall/web:node_modules/vitest",
+    ":src__activity",
     ":src__api",
     ":src__app",
     ":src__components",
@@ -43,11 +46,13 @@ COMMON_TEST_DEPS = [
 ]
 
 COMMON_TEST_DATA_2 = [
+    "//recall/web:node_modules/@ziyixi/ui-charts",
     "//recall/web:node_modules/@ziyixi/ui-kit",
     "//recall/web:package_json",
     "//recall/web/src/test:source_fakeServer_ts",
     "//recall/web/src/test:source_setup_ts",
     "//recall/web:test_config",
+    "//recall/web:ui_charts_links",
     "//recall/web:node_modules/jsdom",
     "//recall/web:node_modules/vite",
 ]
@@ -72,6 +77,8 @@ copied_source_files(
 copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
+        "activity.test.ts",
+        "activity.ts",
         "api.ts",
         "app.test.ts",
         "app.ts",
@@ -82,6 +89,7 @@ copied_source_files(
         "health.ts",
         "main.ts",
         "marks.ts",
+        "overview.test.ts",
         "page.test.ts",
         "query.test.ts",
         "query.ts",
@@ -95,12 +103,14 @@ copied_source_files(
         "views/common.ts",
         "views/devices.ts",
         "views/diagnostic.ts",
+        "views/overview.ts",
         "views/page.ts",
         "views/search.ts",
         "views/settings.ts",
         "views/snapshots.ts",
         "views/timeline.ts",
         "views/tokens.ts",
+        "views/windows.ts",
     ] + ["//recall/web/src/test:typecheck_project_srcs"],
 )
 
@@ -150,6 +160,16 @@ ts_source_library(
     deps = [
         ":src__day",
         "//proto/ts:protobuf-wkt",
+    ],
+)
+
+ts_source_library(
+    name = "src__activity",
+    srcs = [":activity.ts"],
+    deps = [
+        ":src__day",
+        ":src__format",
+        "//proto/recall/ui/v1:ts",
     ],
 )
 
@@ -224,17 +244,21 @@ ts_source_library(
     srcs = [
         ":app.ts",
         ":views/devices.ts",
+        ":views/overview.ts",
         ":views/page.ts",
         ":views/search.ts",
         ":views/settings.ts",
         ":views/snapshots.ts",
         ":views/timeline.ts",
         ":views/tokens.ts",
+        ":views/windows.ts",
     ],
     deps = [
+        ":src__activity",
         ":src__api",
         ":src__components",
         ":src__day",
+        "//recall/web:node_modules/@ziyixi/ui-charts",
         "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__health",
@@ -261,6 +285,7 @@ js_library(
     types = [":main.ts"],
     deps = [
         ":src__app",
+        "//recall/web:node_modules/@ziyixi/ui-charts",
         "//recall/web:node_modules/@ziyixi/ui-kit",
         "//recall/web:node_modules/@ziyixi/ui-shell",
         "//recall/web:node_modules/@ziyixi/ui-tokens",
@@ -270,6 +295,7 @@ js_library(
 js_library(
     name = "lib",
     deps = [
+        ":src__activity",
         ":src__api",
         ":src__app",
         ":src__components",
@@ -284,6 +310,28 @@ js_library(
         ":src__views__common",
         ":src__views__diagnostic",
     ],
+)
+
+proto_vitest_test(
+    name = "src__activity_test",
+    config = "//recall/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "recall/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":activity.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__overview_test",
+    config = "//recall/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "recall/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":overview.test.ts"],
+    deps = COMMON_TEST_DEPS,
 )
 
 proto_vitest_test(
@@ -302,10 +350,12 @@ proto_vitest_test(
     config = "//recall/web:test_config",
     data = [
         "//recall/web:application_sources",
+        "//recall/web:node_modules/@ziyixi/ui-charts",
         "//recall/web:node_modules/@ziyixi/ui-kit",
         "//recall/web:node_modules/jsdom",
         "//recall/web:node_modules/vite",
         "//recall/web:package_json",
+        "//recall/web:ui_charts_links",
         "//recall/web:test_config",
         "//recall/web/src/test:source_fakeServer_ts",
         "//recall/web/src/test:source_helpers_ts",
@@ -343,6 +393,7 @@ proto_vitest_test(
         ":src__format",
         ":src__marks",
         ":src__query",
+        ":src__sessions",
         "//proto/recall/ui/v1:ts",
         "//proto/ts:field-mask",
         "//proto/ts:filter",
@@ -445,8 +496,10 @@ source_audit_files(
 test_suite(
     name = "check",
     tests = [
+        ":src__activity_test",
         ":src__app_test",
         ":src__check-layout_test",
+        ":src__overview_test",
         ":src__page_test",
         ":src__query_test",
         ":src__search_test",
@@ -463,8 +516,10 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":src__activity_test",
         ":src__app_test",
         ":src__check-layout_test",
+        ":src__overview_test",
         ":src__page_test",
         ":src__query_test",
         ":src__search_test",

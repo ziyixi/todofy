@@ -68,7 +68,8 @@ function Backup({ backup }: { backup: BackupStatus }) {
     <Section title="备份" aside={<Badge tone={status.tone}>{status.label}</Badge>}>
       <Facts items={items} />
       <p className="muted small">
-        每周日 10:00（UTC）把 D1 备份到私有 R2 桶，保留最近 6 份；备份进行时（通常几分钟内）暂停处理和写操作。
+        每天 10:00（UTC）把 D1 备份到私有 R2 桶，保留最新 7 份，另外最近 6
+        周每周留一份；备份进行时（通常几分钟内）暂停处理和写操作。
       </p>
     </Section>
   );

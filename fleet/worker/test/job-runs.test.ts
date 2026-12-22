@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import { describe, expect, it } from 'vitest';
-import { JobRunStore, RUNS_KEPT_DAYS } from '../src/job-runs.ts';
+import { JobRunStore, RUNS_KEPT_DAYS, runView } from '../src/job-runs.ts';
 
 const MINUTE = 60_000;
 const NINE = Date.parse('2026-12-01T09:00:00Z');
@@ -92,6 +92,30 @@ describe('the runs of scheduled jobs', () => {
     runs.ingest([job({ active_count: 1, last_schedule_time: iso(NINE) })], NINE);
     runs.ingest([job({ active_count: 1, last_schedule_time: iso(NINE - MINUTE) })], NINE);
     expect(runs.runs('nightly', 5)).toHaveLength(1);
+  });
+
+  it('leaves out the observer, which every report is a run of, and reads from a start time', () => {
+    const runs = store();
+    const at = (hour: number): number => NINE + hour * 60 * MINUTE;
+    for (const hour of [0, 1, 2]) {
+      const row = { last_schedule_time: iso(at(hour)), last_success_time: iso(at(hour) + MINUTE) };
+      runs.ingest([job(row), job({ ...row, workload_key: 'platform-observer' })], at(hour) + 2 * MINUTE);
+    }
+    expect(runs.runs('platform-observer', 5)).toEqual([]);
+    expect(runs.runs('nightly', 5, at(1)).map((run) => run.scheduled_at)).toEqual([at(2), at(1)]);
+    expect(runs.runs('nightly', 1)).toHaveLength(1);
+  });
+
+  it('writes a run as the owner API names it, absent fields left out', () => {
+    const base = { job: 'nightly', scheduled_at: NINE, reason: null, exit_code: null };
+    expect(runView({ ...base, state: 'running', finished_at: null })).toEqual({
+      name: `jobs/nightly/runs/${String(NINE / 1000)}`,
+      schedule_time: iso(NINE),
+      state: 'running',
+    });
+    expect(
+      runView({ ...base, state: 'failed', finished_at: NINE + MINUTE, reason: 'oom_killed', exit_code: 137 }),
+    ).toMatchObject({ state: 'failed', end_time: iso(NINE + MINUTE), failure: 'oom_killed', exit_code: 137 });
   });
 
   it('drops a job’s runs past the retention when a new one starts', () => {

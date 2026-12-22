@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { chooseDay } from '@ziyixi/ui-kit/testing';
 import { create } from '@ziyixi/proto/protobuf';
 import { Code } from '@ziyixi/proto/rpc-status';
@@ -11,7 +11,7 @@ import {
 } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { timeOf, timestamp } from '../api/client';
 import { installFakeServer, rpcError, type FakeServer } from '../test/fakeServer';
-import { overview, renderAt } from '../test/fixtures';
+import { endpoint, ENDPOINT_ID, overview, renderAt, settings } from '../test/fixtures';
 import DashboardPage from './DashboardPage';
 
 /** The kit's helpers drive a user's clicks; these tests click with fireEvent. */
@@ -130,65 +130,137 @@ function windowOf(request: Record<string, unknown>): Window {
 }
 
 let fake: FakeServer;
-function open(stats: Stats | ((window: Window) => Stats | Promise<Stats>) = sample) {
+function open(stats: Stats | ((window: Window) => Stats | Promise<Stats>) = sample, route = '/dashboard') {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(now);
-  fake = installFakeServer({ overview: overview({ failedDeliveryCount: 2 }) });
+  fake = installFakeServer({
+    overview: overview({ messageCount: 2310, failedDeliveryCount: 2, parseFailedCount: 1 }),
+    settings: settings({ currentEndpoint: `endpoints/${ENDPOINT_ID}` }),
+    endpoints: [endpoint({ blockedReason: 'http_401' })],
+  });
   fake.answer.summarizeDeliveryAttempts = async (request) =>
     answerOf(typeof stats === 'function' ? await stats(windowOf(request)) : stats);
-  return renderAt(<DashboardPage />, '/dashboard');
+  return renderAt(<DashboardPage />, route);
 }
-const linkRange = (name: RegExp) => {
-  const search = new URLSearchParams(screen.getByRole('link', { name }).getAttribute('href')!.split('?')[1]);
-  return [search.get('from'), search.get('to')];
+const linkRange = (scope: HTMLElement, name: RegExp) => {
+  const link = within(scope).getByRole('link', { name });
+  const search = new URLSearchParams(link.getAttribute('href')!.split('?')[1]);
+  return [search.get('attempt_result'), search.get('from'), search.get('to')];
 };
 const windows = () => fake.callsOf('summarizeDeliveryAttempts').map(windowOf);
-const lastWindow = () => windows().at(-1);
+/** The newest window of the big chart: the week by hour below it asks for its own. */
+const mainWindow = (bucket = 'day') =>
+  windows()
+    .filter((window) => window.bucket === bucket)
+    .at(-1);
+const mainPanel = () => screen.getByRole('region', { name: /^每(天|小时)的投递$/ });
+const mark = (scope: HTMLElement, name: RegExp) => within(scope).getByRole('button', { name });
+const shown = () => within(mainPanel()).findByRole('button', { name: /11\/1/ });
 
-it('labels everything in the browser zone and drills down to each bucket end from the API', async () => {
-  const { container } = open();
-  expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone);
-  const successful = await screen.findByRole('link', { name: /^成功的尝试\s*\S+\s*目标返回 2xx.*查看相关事件$/ });
-  expect(successful.getAttribute('href')).toContain('attempt_result=succeeded');
-  expect(successful.getAttribute('href')).toContain('from=2026-10-31T07%3A00%3A00.000Z');
-  expect(screen.getByText(`时间按浏览器时区 ${zone}（PST）`)).toBeTruthy();
-  expect(screen.getByText(/^当前区间：/).textContent).toBe(
-    '当前区间：2026/10/28 00:00 PDT 至 2026/11/03 12:00 PST（不含结束时刻）',
-  );
-  expect(screen.getByText('最近 7 天')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toContain('另有 1 次尝试结果不明');
-  expect(screen.getByRole('img', { name: /每个时段的精确值见下方明细表/ })).toBeTruthy();
-  expect(screen.getByRole('link', { name: /查看当前失败事件/ }).getAttribute('href')).toBe('/deliveries?status=failed');
-  fireEvent.click(screen.getByText('查看每个时段的准确数量'));
-  expect(screen.getByRole('table', { name: /按浏览器时区时段统计/ })).toBeTruthy();
-  expect(screen.getByRole('rowheader', { name: '2026/11/1' })).toBeTruthy();
-  // 1 November lasts 25 hours: the drill-down ends at the API's end, not start + 24 h.
-  expect(linkRange(/^2026\/11\/1 成功 2 次/)).toEqual(['2026-11-01T07:00:00.000Z', '2026-11-02T08:00:00.000Z']);
-  expect(linkRange(/^2026\/10\/31 成功 1 次/)).toEqual(['2026-10-31T07:00:00.000Z', '2026-11-01T07:00:00.000Z']);
-  expect(container.innerHTML).not.toContain('UTC');
+it('shows the facts, the steps and the state of the target, each step linking to what is stuck', async () => {
+  open();
+  await shown();
+  expect(screen.getByText('最近 7 天').textContent).toBe('最近 7 天 6 次');
+  expect(screen.getByText(/^成功/, { selector: '.pc-facts span' }).textContent).toBe('成功 50%');
+  const steps = screen.getByRole('list', { name: '一封信送到目标的步骤' });
+  expect(
+    within(steps)
+      .getByRole('link', { name: /解析.*1 封没解析成/ })
+      .getAttribute('href'),
+  ).toBe('/inbox?parse_state=failed');
+  expect(
+    within(steps)
+      .getByRole('link', { name: /投递.*2 封停着/ })
+      .getAttribute('href'),
+  ).toBe('/deliveries?status=failed');
+  const target = await screen.findByText('新信投到这里，连不上（http_401）');
+  expect(target.parentElement?.textContent).toContain('Synthetic consumer');
+});
+
+it('opens a day by hour, and drills down to exactly what the API counted', async () => {
+  const hours = (window: Window): Stats => ({
+    ...sample,
+    ...window,
+    bucket: 'hour',
+    time_zone: zone,
+    totals: { succeeded: 3, retried: 1, failed: 0, unknown: 0 },
+    buckets: [
+      {
+        start: '2026-11-01T08:00:00.000Z',
+        end: '2026-11-01T09:00:00.000Z',
+        succeeded: 2,
+        retried: 0,
+        failed: 0,
+        unknown: 0,
+      },
+      {
+        start: '2026-11-01T09:00:00.000Z',
+        end: '2026-11-01T10:00:00.000Z',
+        succeeded: 1,
+        retried: 1,
+        failed: 0,
+        unknown: 0,
+      },
+    ],
+  });
+  open((window) => (window.bucket === 'hour' ? hours(window) : sample));
+  await shown();
+  fireEvent.click(mark(mainPanel(), /11\/1/));
+  const detail = await screen.findByRole('dialog', { name: '11 月 1 日的投递' });
+  // 1 November lasts 25 hours: the day ends at the next midnight, not after 24 hours.
+  expect(windows().at(-1)).toEqual({
+    from: '2026-11-01T07:00:00.000Z',
+    to: '2026-11-02T08:00:00.000Z',
+    bucket: 'hour',
+    tz: zone,
+  });
+  await within(detail).findByText('这一整天');
+  expect(linkRange(detail, /^成功 3 次/)).toEqual([
+    'succeeded',
+    '2026-11-01T07:00:00.000Z',
+    '2026-11-02T08:00:00.000Z',
+  ]);
+  // The hour the clock goes back through is two columns: the heading tells them apart.
+  const [first, second] = within(detail).getAllByRole('button', { name: /^01/ });
+  fireEvent.click(first!);
+  await within(detail).findByText('2026/11/1 01时 PDT');
+  expect(linkRange(detail, /^成功 2 次/)).toEqual([
+    'succeeded',
+    '2026-11-01T08:00:00.000Z',
+    '2026-11-01T09:00:00.000Z',
+  ]);
+  fireEvent.click(second!);
+  await within(detail).findByText('2026/11/1 01时 PST');
+  expect(linkRange(detail, /^进入重试 1 次/)).toEqual([
+    'retried',
+    '2026-11-01T09:00:00.000Z',
+    '2026-11-01T10:00:00.000Z',
+  ]);
+  fireEvent.click(within(detail).getByRole('button', { name: '看一整天' }));
+  await within(detail).findByText('这一整天');
 });
 
 it('builds the preset windows from local midnights and sends the browser zone', async () => {
   open();
-  await screen.findByText('投递趋势');
-  expect(lastWindow()).toEqual({
+  await shown();
+  expect(mainWindow()).toEqual({
     from: '2026-10-28T07:00:00.000Z',
     to: '2026-11-03T20:00:00.000Z',
     bucket: 'day',
     tz: zone,
   });
-  fireEvent.click(screen.getByRole('button', { name: '最近 30 天' }));
+  fireEvent.click(screen.getByRole('button', { name: '30 天' }));
   await waitFor(() =>
-    expect(lastWindow()).toEqual({
+    expect(mainWindow()).toEqual({
       from: '2026-10-05T07:00:00.000Z',
       to: '2026-11-03T20:00:00.000Z',
       bucket: 'day',
       tz: zone,
     }),
   );
-  fireEvent.click(screen.getByRole('button', { name: '最近 24 小时' }));
+  fireEvent.click(screen.getByRole('button', { name: '24 小时' }));
   await waitFor(() =>
-    expect(lastWindow()).toEqual({
+    expect(windows()).toContainEqual({
       from: '2026-11-02T20:00:00.000Z',
       to: '2026-11-03T20:00:00.000Z',
       bucket: 'hour',
@@ -199,63 +271,24 @@ it('builds the preset windows from local midnights and sends the browser zone', 
 
 it('turns inclusive local dates into local midnights with an exact exclusive end, at most 90 days', async () => {
   const { container } = open();
-  await screen.findByText('投递趋势');
-  fireEvent.click(screen.getByRole('button', { name: '自选日期' }));
+  await shown();
+  fireEvent.click(screen.getByRole('button', { name: '自选' }));
   expect(screen.getByLabelText('开始日期').textContent).toContain('10月28日');
   expect(screen.getByLabelText('结束日期（含）').textContent).toContain('11月3日');
   const apply = async (from: string, last: string, expected: Record<string, string>) => {
     await chooseDay(clicker, screen.getByLabelText('开始日期'), from);
     await chooseDay(clicker, screen.getByLabelText('结束日期（含）'), last);
     fireEvent.click(screen.getByRole('button', { name: '应用日期' }));
-    await waitFor(() => expect(lastWindow()).toEqual({ ...expected, bucket: 'day', tz: zone }));
+    await waitFor(() => expect(mainWindow()).toEqual({ ...expected, bucket: 'day', tz: zone }));
   };
   await apply('2026-10-31', '2026-11-02', { from: '2026-10-31T07:00:00.000Z', to: '2026-11-03T08:00:00.000Z' });
-  expect(screen.getByText(/^当前区间：/).textContent).toBe(
-    '当前区间：2026/10/31 00:00 PDT 至 2026/11/03 00:00 PST（不含结束时刻）',
-  );
+  expect(screen.getByText('2026/10/31 00:00 PDT 到 2026/11/03 00:00 PST')).toBeTruthy();
   await apply('2026-03-07', '2026-03-08', { from: '2026-03-07T08:00:00.000Z', to: '2026-03-09T07:00:00.000Z' });
   await apply('2026-09-01', '2026-11-29', { from: '2026-09-01T07:00:00.000Z', to: '2026-11-30T08:00:00.000Z' });
   await chooseDay(clicker, screen.getByLabelText('结束日期（含）'), '2026-11-30');
   expect(screen.getByRole('alert').textContent).toContain('一次最多查看 90 天');
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '应用日期' }).disabled).toBe(true);
   expect(container.innerHTML).not.toContain('UTC');
-});
-
-it('labels the repeated fall-back 01:00 hour rows PDT and PST, each with its own drill-down', async () => {
-  const counts = (succeeded: number, retried = 0) => ({ succeeded, retried, failed: 0, unknown: 0 });
-  open({
-    from: '2026-11-01T07:00:00.000Z',
-    to: '2026-11-01T11:00:00.000Z',
-    bucket: 'hour',
-    time_zone: zone,
-    totals: counts(3, 1),
-    buckets: [
-      { start: '2026-11-01T07:00:00.000Z', end: '2026-11-01T08:00:00.000Z', ...counts(0) },
-      { start: '2026-11-01T08:00:00.000Z', end: '2026-11-01T09:00:00.000Z', ...counts(2) },
-      { start: '2026-11-01T09:00:00.000Z', end: '2026-11-01T10:00:00.000Z', ...counts(1, 1) },
-      { start: '2026-11-01T10:00:00.000Z', end: '2026-11-01T11:00:00.000Z', ...counts(0) },
-    ],
-  });
-  await screen.findByText('投递趋势');
-  fireEvent.click(screen.getByText('查看每个时段的准确数量'));
-  expect(screen.getAllByRole('rowheader').map((row) => row.textContent)).toEqual([
-    '2026/11/1 00时 PDT',
-    '2026/11/1 01时 PDT',
-    '2026/11/1 01时 PST',
-    '2026/11/1 02时 PST',
-  ]);
-  expect(screen.getByRole('columnheader', { name: `时段（${zone}）` })).toBeTruthy();
-  const first = screen.getByRole('link', { name: /^2026\/11\/1 01时 PDT 成功 2 次/ }),
-    second = screen.getByRole('link', { name: /^2026\/11\/1 01时 PST 成功 1 次/ });
-  expect(first.getAttribute('href')).not.toBe(second.getAttribute('href'));
-  expect(linkRange(/^2026\/11\/1 01时 PDT 成功 2 次/)).toEqual([
-    '2026-11-01T08:00:00.000Z',
-    '2026-11-01T09:00:00.000Z',
-  ]);
-  expect(linkRange(/^2026\/11\/1 01时 PST 成功 1 次/)).toEqual([
-    '2026-11-01T09:00:00.000Z',
-    '2026-11-01T10:00:00.000Z',
-  ]);
 });
 
 it('reads the browser zone again for each window and labels rows in the zone the API bucketed in', async () => {
@@ -276,30 +309,25 @@ it('reads the browser zone again for each window and labels rows in the zone the
     ],
   };
   const view = open((params) => (params.tz === 'America/New_York' ? newYork : sample));
-  await screen.findByText('投递趋势');
+  await shown();
   // The OS zone changes under an open tab (travel, automatic time zone).
   vi.stubEnv('TZ', 'America/New_York');
-  fireEvent.click(screen.getByRole('button', { name: '最近 30 天' }));
+  fireEvent.click(screen.getByRole('button', { name: '30 天' }));
   await waitFor(() =>
-    expect(lastWindow()).toEqual({
+    expect(mainWindow()).toEqual({
       from: '2026-10-05T04:00:00.000Z',
       to: now.toISOString(),
       bucket: 'day',
       tz: 'America/New_York',
     }),
   );
-  await screen.findByRole('rowheader', { name: '2026/11/1' });
-  expect(screen.getByText(/^时间按浏览器时区/).textContent).toBe('时间按浏览器时区 America/New_York（EST）');
-  expect(screen.getByText(/^当前区间：/).textContent).toBe(
-    '当前区间：2026/10/05 00:00 EDT 至 2026/11/03 15:00 EST（不含结束时刻）',
-  );
+  await shown();
+  expect(screen.getByText('2026/10/05 00:00 EDT 到 2026/11/03 15:00 EST')).toBeTruthy();
   // Back in Los Angeles without a new window: labels still follow the response's zone.
   vi.stubEnv('TZ', 'America/Los_Angeles');
   view.renderAgain();
-  expect(screen.getByRole('rowheader', { name: '2026/11/1' })).toBeTruthy();
-  expect(screen.getByText(/^当前区间：/).textContent).toBe(
-    '当前区间：2026/10/05 00:00 EDT 至 2026/11/03 15:00 EST（不含结束时刻）',
-  );
+  expect(mark(mainPanel(), /11\/1/)).toBeTruthy();
+  expect(screen.getByText('2026/10/05 00:00 EDT 到 2026/11/03 15:00 EST')).toBeTruthy();
 });
 
 it('uses UTC windows and says so when the browser reports a zone the Worker would refuse', async () => {
@@ -315,13 +343,9 @@ it('uses UTC windows and says so when the browser reports a zone the Worker woul
       to: params.to,
       time_zone: params.tz,
     }));
-    await screen.findByText('投递趋势');
-    expect(lastWindow()).toEqual({ from: '2026-10-28T00:00:00.000Z', to: now.toISOString(), bucket: 'day', tz: 'UTC' });
-    expect(screen.getByText(/^浏览器时区无法用于统计/).textContent).toBe('浏览器时区无法用于统计，时间按 UTC 显示');
-    expect(screen.getByText(/^当前区间：/).textContent).toBe(
-      '当前区间：2026/10/28 00:00 UTC 至 2026/11/03 20:00 UTC（不含结束时刻）',
-    );
-    expect(screen.getByRole('table', { name: /按 UTC 时段统计/ })).toBeTruthy();
+    await shown();
+    expect(mainWindow()).toEqual({ from: '2026-10-28T00:00:00.000Z', to: now.toISOString(), bucket: 'day', tz: 'UTC' });
+    expect(screen.getByText('2026/10/28 00:00 UTC 到 2026/11/03 20:00 UTC。浏览器时区用不了，按 UTC 算')).toBeTruthy();
     expect(container.innerHTML).not.toContain(reported || 'America/Los_Angeles');
     cleanup();
     vi.restoreAllMocks();
@@ -337,17 +361,17 @@ it('switches to UTC windows, without an error screen, when the Worker refuses th
     }
     return { ...sample, from: params.from, to: params.to, time_zone: 'UTC' };
   });
-  await screen.findByText('投递趋势');
+  await shown();
   expect(refusals).toBe(1);
-  expect(windows()).toEqual([
+  expect(windows().slice(0, 2)).toEqual([
     { from: '2026-10-28T07:00:00.000Z', to: now.toISOString(), bucket: 'day', tz: zone },
     { from: '2026-10-28T00:00:00.000Z', to: now.toISOString(), bucket: 'day', tz: 'UTC' },
   ]);
   expect(screen.queryByText('无法加载内容')).toBeNull();
-  expect(screen.getByText(/^浏览器时区无法用于统计/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '最近 30 天' }));
+  expect(screen.getByText(/浏览器时区用不了，按 UTC 算$/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '30 天' }));
   await waitFor(() =>
-    expect(lastWindow()).toEqual({ from: '2026-10-05T00:00:00.000Z', to: now.toISOString(), bucket: 'day', tz: 'UTC' }),
+    expect(mainWindow()).toEqual({ from: '2026-10-05T00:00:00.000Z', to: now.toISOString(), bucket: 'day', tz: 'UTC' }),
   );
   expect(refusals).toBe(1);
 });

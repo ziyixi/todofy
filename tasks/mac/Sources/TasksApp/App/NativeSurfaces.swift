@@ -33,7 +33,7 @@ final class NativeSurfaces {
     var breakSeconds = 0
     /// The step the finished pomodoro timed, for the break's caption.
     var breakAfter = ""
-    @ObservationIgnored private var finishing = ""
+    @ObservationIgnored private var finishing = PomodoroFinish()
     /// The account's reminder settings, the same ones the web's Notifications dialog edits.
     var reminders = ReminderPlan.Values()
     /// Callbacks wired by the main window to route notification taps to a task or Today.
@@ -226,17 +226,17 @@ final class NativeSurfaces {
 
     // feature: mac.menu-bar
     /// Ends a pomodoro whose time is up, once per session (the web may finish it first: then the timer is read
-    /// again), tells the owner, and starts a break of a fifth of its length.
+    /// again), tells the owner, and starts a break of a fifth of its length. A request that failed is sent again a
+    /// little later while the session still runs (PomodoroFinish).
     private func finishPomodoro(_ current: TasksApi.FocusTimer) async {
         let key = "\(current.etag):\(current.taskId)"
-        guard finishing != key else { return }
-        finishing = key
+        guard let requestId = finishing.next(key, now: Date()) else { return }
         let planning = PlanningModel.shared
         let title = planning.byId[current.taskId]?.title ?? planning.focusTasks[current.taskId]?.title ?? timerTitle
         do {
             let result = try await TasksConnection.shared.commandFocusTimer(.with {
                 $0.name = "focusTimer"
-                $0.requestId = TasksConnection.requestId()
+                $0.requestId = requestId
                 $0.etag = current.etag
                 $0.action = .finish
                 $0.taskId = current.taskId
@@ -250,6 +250,7 @@ final class NativeSurfaces {
         } catch {
             await refreshTimer()
             planning.timer = timer ?? planning.timer
+            finishing.failed(key, now: Date())
         }
     }
 

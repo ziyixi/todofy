@@ -1,17 +1,15 @@
 /**
  * The design tokens as data, read from @ziyixi/ui-tokens' own stylesheet at build time: the foundation pages list
- * them with their day and night values, and the site's scheme and pointer switches reuse the stylesheet's own night
- * and touch values on an element (tokens.css only applies them from media queries).
+ * them with their values, and the site's pointer switch reuses the stylesheet's own touch values on an element
+ * (tokens.css only applies them from a media query).
  */
 import { contrast, parseTokens, resolveToken } from '@ziyixi/ui-tokens';
 import source from '@ziyixi/ui-tokens/tokens.css?raw';
 
 /** Each set by custom property name without its leading `--` (`pc-bg`), as @ziyixi/ui-tokens' parseTokens reads it. */
 export interface TokenSets {
-  /** The day values (the first `:root` rule). */
-  day: Record<string, string>;
-  /** The night scheme's replacements. */
-  night: Record<string, string>;
+  /** Every token's value (the first `:root` rule). */
+  base: Record<string, string>;
   /** The touch screen's larger controls. */
   touch: Record<string, string>;
   /** Dense pages. */
@@ -33,8 +31,7 @@ export function mediaTokens(css: string, query: string): Record<string, string> 
 
 export function tokenSets(css: string): TokenSets {
   return {
-    day: parseTokens(css),
-    night: mediaTokens(css, '(prefers-color-scheme: dark)'),
+    base: parseTokens(css),
     touch: mediaTokens(css, '(pointer: coarse)'),
     compact: parseTokens(css, "[data-density='compact']"),
   };
@@ -49,39 +46,26 @@ function declarations(tokens: Record<string, string>): string {
 }
 
 /**
- * The stylesheet behind the site's switches: `data-scheme="night"` gives an element the night scheme whatever the
- * system's setting, `data-pointer="touch"` / `"mouse"` the control sizes of either pointer. Values come from tokens.css
- * only, so the switches show exactly what an app shows.
+ * The stylesheet behind the site's switch: `data-pointer="touch"` / `"mouse"` gives an element the control sizes of
+ * either pointer. Values come from tokens.css only, so the switch shows exactly what an app shows.
  */
 export function switchStyles(sets: TokenSets): string {
-  const mouse = Object.fromEntries(Object.keys(sets.touch).map((name) => [name, sets.day[name] ?? '']));
-  const day = Object.fromEntries(Object.keys(sets.night).map((name) => [name, sets.day[name] ?? '']));
+  const mouse = Object.fromEntries(Object.keys(sets.touch).map((name) => [name, sets.base[name] ?? '']));
   return [
-    `[data-scheme='day'] { color-scheme: light; ${declarations(day)} }`,
-    `[data-scheme='night'] { color-scheme: dark; ${declarations(sets.night)} }`,
     `[data-pointer='touch'] { ${declarations(sets.touch)} }`,
     `[data-pointer='mouse'] { ${declarations(mouse)} }`,
   ].join('\n');
 }
 
 /** A token's value as written (`bg` → `var(--pc-paper-2)`), by its name without `--pc-`. */
-export function token(name: string, set: keyof TokenSets = 'day', sets: TokenSets = TOKENS): string | undefined {
+export function token(name: string, set: keyof TokenSets = 'base', sets: TokenSets = TOKENS): string | undefined {
   return sets[set][`pc-${name}`];
 }
 
-/** A token's day value with references followed (`var(--pc-paper-2)` → `#f3f1ec`), or null if it has none. */
-export function dayValue(name: string, sets: TokenSets = TOKENS): string | null {
+/** A token's value with references followed (`var(--pc-paper-2)` → `#f3f1ec`), or null if it has none. */
+export function tokenValue(name: string, sets: TokenSets = TOKENS): string | null {
   try {
-    return resolveToken(`pc-${name}`, sets.day);
-  } catch {
-    return null;
-  }
-}
-
-/** A token's night value (its day value when the night scheme keeps it). */
-export function nightValue(name: string, sets: TokenSets = TOKENS): string | null {
-  try {
-    return resolveToken(`pc-${name}`, sets.night, sets.day);
+    return resolveToken(`pc-${name}`, sets.base);
   } catch {
     return null;
   }
@@ -96,7 +80,7 @@ export function ratio(foreground: string | null, background: string | null): num
 
 /** Every token name of a prefix without `--pc-`, in the stylesheet's order (`text-` → text-xs, text-s, …). */
 export function namesWithPrefix(prefix: string, sets: TokenSets = TOKENS): string[] {
-  return Object.keys(sets.day)
+  return Object.keys(sets.base)
     .filter((name) => name.startsWith(`pc-${prefix}`))
     .map((name) => name.slice('pc-'.length));
 }

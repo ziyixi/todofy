@@ -5,8 +5,31 @@ The ops.catalog.v1 run ledger ([contracts/ops-v1](../../contracts/ops-v1/README.
 shares, compiled into each app that answers `runOp` and `getOpRun`. It is a library, not a service: each app keeps its
 own `op_runs` table in its own SQLite, its own operations and its own signals.
 
+## Use
+
+An app declares its `Ops` entrypoint and exports it from its Worker's main module; it writes no class:
+
+```ts
+import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
+
+export const Ops = opsEntrypoint<Env>({
+  status: (env) => state(env).opsStatus(), // written with writeStatus
+  credentials: VAULT_CREDENTIALS, // optional: generated from app.toml
+  setGuard: (env, input) => state(env).opsSetGuard(input), // optional: without it every input is refused
+  runs: {
+    // optional: capability op_catalog
+    runOp: (env, input) => state(env).runOp(input),
+    getOpRun: (env, runId) => state(env).getOpRun(runId),
+  },
+});
+```
+
 ## What it holds
 
+- **Entrypoint** (`src/entrypoint.ts`, `@ziyixi/ops-kit/entrypoint`, apart because it imports `cloudflare:workers`):
+  `opsEntrypoint(declaration)` is the class behind that declaration. It adds the credentials' fingerprints, reads
+  runOp's and getOpRun's input strictly before the app is asked, takes an answer as it is or as an outcome
+  (`{ ok }` or `{ error: code }`), and rejects only with ops-v1's codes; a status that fails is `unavailable`.
 - **Wire** (`src/wire.ts`): `parseRunOpInput` and `parseRunId` read inputs strictly with the contract's rules and throw
   `InvalidInput` (message `invalid_input`); `opRunAnswer` writes an OpRun in wire JSON; `isCatalogCode`, `opsError`,
   `opsCall`, `OPS_ERROR_CODES` and `OP_CATALOG_ERROR_CODES` keep rejections to ops-v1 codes.
@@ -27,9 +50,8 @@ own `op_runs` table in its own SQLite, its own operations and its own signals.
   give backup_now's refusals over them (`backup_unconfigured` without the bucket, then `store_empty`).
 - **Answers** (`src/answers.ts`): runOp's and getOpRun's result on the `Ops` entrypoint, input read strictly in the
   Worker before the object is reached. `answerRunOp` and `answerGetOpRun` serve an object that throws its rejection
-  (`not_found` for a run getOpRun does not know); `runOutcome` and `readOutcome` in the object and `answerOutcome` in
-  the entrypoint serve one that answers an `OpRunOutcome` (InvalidInput is `invalid_input`, LedgerFull and an object
-  that fails are `unavailable`).
+  (`not_found` for a run getOpRun does not know); `runOutcome` and `readOutcome` build an `OpRunOutcome` in an object
+  that answers one (InvalidInput is `invalid_input`, LedgerFull is `unavailable`).
 - **Status** (`src/status.ts`): ops-v1 `status()` and `setGuard()` for an app whose state lives in one SQLite object.
   `writeStatus(frame, read)` writes the store's modes, signals (in the contract's order, `bySeverity`, at most as many
   as it allows), counters and last backup, its health from the worst signal, and a down status with the frame's known
@@ -51,7 +73,7 @@ own `op_runs` table in its own SQLite, its own operations and its own signals.
 ## What stays in the app
 
 The operation table (its rows generated from app.toml), each operation's own reasons and side effects, the backup job
-and the facts it reads, the transaction, the table's migration step, and the `Ops` entrypoint with what it forwards to.
+and the facts it reads, the transaction, the table's migration step, and what its `Ops` declaration names.
 Its status keeps its own signals, counters and modes, and what a shed defers; its restore, ids, auth and HTTP stay
 too. An app's `op-runs.ts` builds an `OpLedger` from its hosts and keeps the names its tests and callers import, as its
 `ops-status.ts` keeps `iso`, `uiUrl`, `setGuard` and `guardState`.
@@ -64,17 +86,18 @@ passes (Mail Hero's `ops_runs` with its D1 read, Storage's `ref`, Links' and Mod
 and take the wire, refusal, pause and retention pieces from here. Each app's `OPERATION_TABLE` rows are generated
 from its app.toml `run_op` operations (`tools/service-catalog/catalog.py`, region `operation-table`).
 
-Mailsort, Watch and Personal MCP build their backup_now (and Personal MCP's backup_verify) with `jobOpHost`. Mailsort
-and Watch answer runOp and getOpRun with `runOutcome`/`readOutcome` and `answerOutcome`; Personal MCP, Tasks, Storage,
-Links, Recall and Model Router with `answerRunOp`/`answerGetOpRun` (Mail Hero's coordinator and Todofy's core answer
-over HTTP and keep their own). Mailsort, Watch and Recall write status with `writeStatus`; Watch's guard sheds
-(`scheduled_checks`, `daily_sweep`), Mailsort's has no shed support, Recall refuses setGuard in its entrypoint.
+Mailsort, Watch and Recall declare their `Ops` with `opsEntrypoint` and write status with `writeStatus`. Personal MCP,
+Tasks, Storage, Links and Model Router still write the class and answer runOp and getOpRun with
+`answerRunOp`/`answerGetOpRun` (Mail Hero's coordinator and Todofy's core answer over HTTP and keep their own).
+Mailsort, Watch and Personal MCP build their backup_now (and Personal MCP's backup_verify) with `jobOpHost`; Mailsort's
+and Watch's objects answer runs as outcomes. Watch's guard sheds (`scheduled_checks`, `daily_sweep`), Mailsort's has no
+shed support, Recall declares none.
 Personal MCP's guard (a KV key) and the other apps' status stay their own. Home and Todofy take only the credentials'
 fingerprints.
 
 ## Checks
 
 `bazel test //packages/ops-kit:check`: the ledger on real SQLite (`node:sqlite`) with synthetic operations, the
-refusal orders, the pause rows, the strict wire reading, the job host in a ledger, the entrypoint answers in both
-shapes, the status writer and the guard with and without shed support, and the credentials' fingerprints against the
+refusal orders, the pause rows, the strict wire reading, the job host in a ledger, the declared entrypoint and its answers
+in both shapes, the status writer and the guard with and without shed support, and the credentials' fingerprints against the
 contract's cases. Each app's own tests (its ops-golden fixtures among them) still hold its answers byte for byte.

@@ -106,6 +106,17 @@ def captured_secrets(credentials: dict, configured: dict, *, fresh: bool) -> dic
     return captured
 
 
+def release_token(configured: dict[str, str]) -> frozenset[str]:
+    """Gives CF_DEPLOY_TOKEN the environment's first token unless the private file names another one. The names whose
+    1Password item must stay when there is one: the owner narrows the release token there (README "Cloudflare token
+    权限"), so a copy of the first token never replaces it. The private file does not keep the copy either: after the
+    first token changes it would look like a narrowed one."""
+    first = configured.get("CF_API_TOKEN", "")
+    if configured.setdefault("CF_DEPLOY_TOKEN", first) == first:
+        return frozenset({"CF_DEPLOY_TOKEN"})
+    return frozenset()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("prepare", "check", "plan", "cloud", "secrets", "finalize"))
@@ -162,9 +173,7 @@ def main(argv: list[str] | None = None) -> int:
                 **configured,
                 **captured_secrets(credentials, configured, fresh=args.mode == "fresh"),
             }
-            private["connector_token"] = credentials["connector_token"]
-            if credentials.get("services_connector_token"):
-                private["services_connector_token"] = credentials["services_connector_token"]
+            private["services_connector_token"] = credentials["services_connector_token"]
             private["service_tokens"] = credentials.get("service_tokens", {})
             update_private(args.private_file, private, REPO)
             event("cloud_in_sync", inventory_updated=True)
@@ -178,27 +187,20 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not args.output:
             raise BootstrapError("VPS_PRIVATE_OUTPUT_REQUIRED")
-        connector = private.get("connector_token", private.get("vps", {}).get("connector_token", ""))
+        connector = private.get("services_connector_token", private.get("vps", {}).get("services_connector_token", ""))
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_TOKEN_MISSING_RUN_CLOUD")
-        services_connector = private.get(
-            "services_connector_token", private.get("vps", {}).get("services_connector_token", "")
-        )
-        if services_connector and not isinstance(services_connector, str):
-            raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
-        # A fresh environment starts with one token; the release token can be narrowed later
-        # (README "Cloudflare token 权限").
-        configured.update({"CF_DEPLOY_TOKEN": configured.get("CF_API_TOKEN", "")})
-        private["github_secrets"] = configured
+        kept_items = release_token(configured)
+        private["github_secrets"] = {name: value for name, value in configured.items() if name not in kept_items}
         update_private(args.private_file, private, REPO)
-        vps = vps_credentials(private, configured, connector, services_connector=services_connector or "")
+        vps = vps_credentials(private, configured, connector)
         if args.output.exists():
             if read_document(args.output, REPO) != vps:
                 raise BootstrapError("VPS_PRIVATE_OUTPUT_MISMATCH")
         else:
             write_private(args.output, vps, REPO)
         setup = initialize_github(profile["repository"], mode=args.mode, extra_variables=derived_variables(configured))
-        kept_private = store_production(profile["repository"], configured)
+        kept_private = store_production(profile["repository"], configured, keep=kept_items)
         event(
             "production_secrets_stored",
             secret_names=sorted(set(configured) - set(kept_private)),

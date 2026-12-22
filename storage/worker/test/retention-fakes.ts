@@ -9,6 +9,8 @@ import type { ListedFile, RetentionDeps } from '../src/copy-retention.ts';
 export class MemoryDropbox {
   readonly files = new Map<string, { file: ListedFile; text: string }>();
   readonly calls: string[] = [];
+  /** Folders by provider path: Dropbox keeps one whose files moved, and lists it among the entries. */
+  readonly folders = new Set<string>();
   page = 500;
   fail: RpcError | null = null;
 
@@ -16,8 +18,11 @@ export class MemoryDropbox {
     this.files.set(`/namespaces/${namespace}/${listed.key}`, { file: listed, text });
   }
 
-  private entries(path: string) {
-    return [...this.files]
+  private entries(path: string): Record<string, unknown>[] {
+    const folders = [...this.folders]
+      .filter((at) => at.startsWith(path + '/'))
+      .map((at) => ({ '.tag': 'folder', path_display: at, name: at.slice(at.lastIndexOf('/') + 1) }));
+    const files = [...this.files]
       .filter(([at]) => at.startsWith(path + '/'))
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([at, { file: listed }]) => ({
@@ -28,11 +33,22 @@ export class MemoryDropbox {
         content_hash: listed.content_hash,
         server_modified: new Date(listed.modified_at).toISOString().replace(/\.\d{3}Z$/, 'Z'),
       }));
+    return [...folders, ...files];
+  }
+
+  /** delete_v2 of a folder: it leaves with everything under it. */
+  private remove(path: string): void {
+    for (const at of [...this.folders]) if (at === path || at.startsWith(path + '/')) this.folders.delete(at);
+    for (const at of [...this.files.keys()]) if (at.startsWith(path + '/')) this.files.delete(at);
   }
 
   readonly json = (method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
     this.calls.push(method);
     if (this.fail !== null) return Promise.reject(this.fail);
+    if (method === 'files/delete_v2') {
+      this.remove(String(args.path));
+      return Promise.resolve({ metadata: { '.tag': 'folder' } });
+    }
     const [path = '', from = '0'] =
       method === 'files/list_folder' ? [String(args.path), '0'] : String(args.cursor).split('#');
     const all = this.entries(path);

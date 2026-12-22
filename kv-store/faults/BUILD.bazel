@@ -1,0 +1,42 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:defs.bzl", "service_test", "vps_service")
+
+package(default_visibility = ["//kv-store:__subpackages__"])
+
+# A synthetic namespace whose token the tests hold.
+TOKEN = "kv_synthetic-token-for-fault-tests"
+
+TOKEN_SHA256 = "962dada547b19e96df45dbb17482b2b515b14557a59d4203a68067fa01efa35e"
+
+vps_service(
+    name = "service",
+    app = "//kv-store:app.toml",
+    args = ["serve"],
+    binary = "//kv-store/go/cmd/kv-store",
+    data_dir = "KV_DATA_DIR",
+    env = {
+        "KV_BACKUP_KEY": "synthetic-storage-key",
+        "KV_TOKEN_POLICY_JSON": json.encode({"namespaces": {"faults": {"token_sha256": TOKEN_SHA256}}}),
+    },
+    ports = {
+        "internal": "KV_INTERNAL_PORT",
+        "public": "KV_PUBLIC_PORT",
+    },
+    protos = [
+        "//proto/kvstore/v1:ts",
+        "//proto/storage/objects/v1:ts",
+    ],
+)
+
+service_test(
+    name = "fault_test",
+    srcs = [
+        "backup.fault.test.ts",
+        "kv-store.fault.test.ts",
+    ],
+    env = {"KV_TEST_TOKEN": TOKEN},
+    fakes = ["//tools/storage/testing"],
+    service = ":service",
+)
+
+source_audit_files()

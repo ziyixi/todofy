@@ -6,8 +6,7 @@
    borders instead of shadows (only what floats or is lifted gets one: --pc-shadow-overlay, --pc-shadow-pop,
    --pc-shadow-raised, --pc-shadow-lift); no external fonts. Every word colour reaches
    4.5:1 on --pc-bg, --pc-surface and --pc-surface-2, every status mark 3:1 (test/tokens.test.ts measures them).
-   Light by default. An app that follows the system's dark setting opts in with `data-color-scheme="auto"` on <html>:
-   the night scheme ("夜间纸") below then replaces the semantic colours, with the same contrast floors. */
+   One, light look: no page follows the system's dark setting (rule CSS keeps prefers-color-scheme out). */
 :root {
   color-scheme: light;
 
@@ -123,7 +122,7 @@
   --pc-gain: #1d7348;
   --pc-loss: #a8322a;
 
-  /* A white ground for content drawn for a white page (mail bodies, chart images): the same in both schemes. */
+  /* A white ground for content drawn for a white page (mail bodies, chart images). */
   --pc-light-content: #ffffff;
 
   /* The recall extension's options page keeps its own palette (mailsort's grounds with recall's violet accent), named
@@ -175,10 +174,10 @@
   --pc-motion-fast: 120ms;
   --pc-motion: 200ms;
 
-  /* Tasks' Todoist palette, as Todoist draws it by day: priority flags (red, orange, blue and grey for P1 to P4),
+  /* Tasks' Todoist palette, as Todoist draws it: priority flags (red, orange, blue and grey for P1 to P4),
      date words and icons (green today, amber tomorrow, violet next week, purple later), overdue, deadline, priority
      rings (p1 to p4), finish buttons and the swipe hint's ready colour. Tasks' priorities and dates use them, through
-     its --tasks-* names; the night block lifts each (tasks/web/src/night.test.ts measures the lifts). */
+     its --tasks-* names. */
   --pc-todo-red: #d1453b;
   --pc-todo-orange: #eb8909;
   --pc-todo-blue: #246fe0;
@@ -197,15 +196,15 @@
   --pc-todo-finish-p2: #c6812c;
   --pc-todo-finish-p3: #3874b6;
   --pc-todo-swipe-done: #2f7d4f;
-  /* The same day colours where Tasks keeps them at night as well: the Inbox destination's icon, the schedule
-     preview, and a subtask's overdue and deadline dates. */
+  /* The same colours for the Inbox destination's icon, the schedule preview, and a subtask's overdue and deadline
+     dates. */
   --pc-todo-fixed-blue: #246fe0;
   --pc-todo-fixed-green: #058527;
   --pc-todo-fixed-overdue: #b04a3c;
   --pc-todo-fixed-deadline: #916c32;
   /* A child row's overdue date in Tasks' task details. */
   --pc-todo-child-overdue: #bd493f;
-  /* Pure white, in both schemes: Tasks' popups and the text on a selected calendar day or a menu badge. */
+  /* Pure white: Tasks' popups and the text on a selected calendar day or a menu badge. */
   --pc-white: #fff;
   /* Work and personal areas: the left edge of Plan and Focus cards and GTD's time bars. */
   --pc-area-work: #6387a3;
@@ -233,7 +232,7 @@
   --pc-plan-field-selected: #f0f7e9;
   --pc-plan-field-selected-text: #2f6227;
   --pc-plan-switch-track: #cecece;
-  /* Black at the alphas Tasks' and planning-ui's older shadows and scrims use, in both schemes; new overlays use
+  /* Black at the alphas Tasks' and planning-ui's older shadows and scrims use; new overlays use
      --pc-shadow-overlay and --pc-backdrop. */
   --pc-shade-0a: #0000000a;
   --pc-shade-0b: #0000000b;
@@ -279,119 +278,6 @@
   --pc-radius-l: 8px;
 }
 
-/* The night scheme, only for pages that opt in. */
-@media (prefers-color-scheme: dark) {
-  :root[data-color-scheme='auto'] {
-    color-scheme: dark;
-    --pc-bg: #17191c;
-    --pc-surface: #1f2226;
-    --pc-surface-2: #272a2f;
-    --pc-fg: #ece8df;
-    --pc-fg-2: #d2cec5;
-    --pc-muted: #a39f96;
-    --pc-border: #353940;
-    --pc-border-strong: #444951;
-    --pc-line: #2a2d32;
-    --pc-track: #30343a;
-    --pc-tick: #8a857b;
-    --pc-subtle: #9d988e;
-    --pc-hover: #2c3035;
-    --pc-accent: #8fb6de;
-    --pc-accent-bg: #22344a;
-    --pc-accent-fg: #b5d0ec;
-    --pc-on-accent: #17191c;
-    --pc-focus: #8fb6de;
-    --pc-ok: #74c495;
-    --pc-ok-mark: #5fb383;
-    --pc-ok-bar: #4f9f72;
-    --pc-ok-bg: #1b2e24;
-    --pc-ok-border: #2f5a43;
-    --pc-warn: #e2b867;
-    --pc-warn-mark: #d29a2c;
-    --pc-warn-bar: #c48f2a;
-    --pc-warn-bg: #33291a;
-    --pc-warn-border: #5e4a24;
-    --pc-danger: #f0958a;
-    --pc-danger-mark: #e0675b;
-    --pc-danger-bar: #d0584c;
-    --pc-danger-bg: #3a201d;
-    --pc-danger-border: #6b3832;
-    --pc-info: #a9b6c8;
-    --pc-info-mark: #8d9bb0;
-    --pc-info-bar: #7c8aa0;
-    --pc-info-bg: #222a35;
-    --pc-info-border: #3d4a5c;
-    --pc-neutral-mark: #a39f96;
-    --pc-neutral-dash: #5f5b54;
-    --pc-hue-blue-bg: #22344a;
-    --pc-hue-blue-fg: #9cc0e6;
-    --pc-hue-green-bg: #1d3327;
-    --pc-hue-green-fg: #86cfa3;
-    --pc-hue-teal-bg: #193432;
-    --pc-hue-teal-fg: #7fcdc5;
-    --pc-hue-rose-bg: #3a2129;
-    --pc-hue-rose-fg: #eea0b6;
-    --pc-hue-violet-bg: #2b2540;
-    --pc-hue-violet-fg: #bfb0ee;
-    --pc-hue-slate-bg: #262b33;
-    --pc-hue-slate-fg: #b4c0cf;
-    --pc-hue-amber-bg: #3a2e17;
-    --pc-hue-amber-fg: #e6bf73;
-    --pc-series-1: #8fb6de;
-    --pc-series-2: #6fc2b8;
-    --pc-series-3: #e2b867;
-    --pc-series-4: #e88aa6;
-    --pc-series-5: #b3a2ea;
-    --pc-series-6: #74c495;
-    --pc-series-7: #a9b3c2;
-    --pc-series-8: #6d665b;
-    --pc-gain: #74c495;
-    --pc-loss: #f0958a;
-    --pc-recall-options-bg: #141416;
-    --pc-recall-options-surface: #1c1c1f;
-    --pc-recall-options-sunken: #26262a;
-    --pc-recall-options-ink: #ececee;
-    --pc-recall-options-muted: #9b9ba1;
-    --pc-recall-options-line: #2e2e33;
-    --pc-recall-options-accent: #b9a8ea;
-    --pc-recall-options-accent-ink: #1b1433;
-    --pc-recall-options-accent-soft: #2e2842;
-    --pc-recall-options-warn: #f0b44c;
-    --pc-recall-options-warn-soft: #3a2c14;
-    --pc-recall-options-danger: #f97066;
-    --pc-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
-    --pc-backdrop: rgb(0 0 0 / 55%);
-    /* Tasks' Todoist palette, lifted to the night floors: marks 3:1, words 4.5:1. */
-    --pc-todo-red: #f0958a;
-    --pc-todo-orange: #e2b867;
-    --pc-todo-blue: #8fb6de;
-    --pc-todo-grey: #a39f96;
-    --pc-todo-green: #74c495;
-    --pc-todo-amber: #e2b867;
-    --pc-todo-violet: #c9a2e6;
-    --pc-todo-purple: #b3a2ea;
-    --pc-todo-overdue: #f0958a;
-    --pc-todo-deadline: #e2b867;
-    --pc-todo-p1: #ec7a6f;
-    --pc-todo-p2: #e2a33c;
-    --pc-todo-p3: #7fb0e8;
-    --pc-todo-p4: #8a857b;
-    --pc-todo-finish-p1: #f0958a;
-    --pc-todo-finish-p2: #e2b867;
-    --pc-todo-finish-p3: #8fb6de;
-    --pc-todo-swipe-done: #74c495;
-    --pc-glass: rgb(36 39 44 / 78%);
-    --pc-glass-edge: rgb(255 255 255 / 9%);
-    --pc-shadow-pop: 0 0 0 0.5px rgb(0 0 0 / 60%), 0 18px 46px rgb(0 0 0 / 45%), 0 3px 8px rgb(0 0 0 / 30%);
-    --pc-shadow-raised: 0 1px 2px rgb(0 0 0 / 45%), 0 0 0 0.5px rgb(255 255 255 / 6%);
-    --pc-shadow-lift: 0 14px 32px rgb(0 0 0 / 50%), 0 2px 6px rgb(0 0 0 / 30%);
-    --pc-ring: 0 0 0 3px rgb(143 182 222 / 28%);
-    --pc-accent-soft: rgb(143 182 222 / 16%);
-    --pc-separator: rgb(255 255 255 / 9%);
-    --pc-scrim: rgb(0 0 0 / 40%);
-    --pc-knob: #f3f1ec;
-  }
-}
 /* A finger needs bigger targets than a pointer: the kit's controls grow on touch screens, colours stay. */
 @media (pointer: coarse) {
   :root {

@@ -1,82 +1,11 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:private"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":links",
-        "//.github/actions:release-links/action.yml",
-        "//links/deploy:source_deploy_vars_mjs",
-    ],
-    tags = [
-        "artifact://links:links",
-        "recipe-user:worker",
-        "release:worker:links",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "migrations/0001_init.sql",
-        "wrangler.toml",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(
-    name = "operations_test",
-    srcs = ["//links/worker/test:ops-catalog.test.ts"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        "//links/deploy:check",
+worker_app(
+    checks = [
+        "//links/faults:check",
         "//links/tools:check",
         "//links/web:check",
-        "//links/worker:check",
     ],
-    visibility = ["//visibility:public"],
-)
-
-worker_artifact(
-    name = "links",
-    srcs = [
-        ":config",
-        "//links/web:bundle",
-        "//links/worker:application_sources",
-        "//links/worker:backup_copy_types_link",
-        "//links/worker:backup_kit_types_link",
-        "//links/worker:ops_kit_types_link",
-        "//links/worker:edge_auth_types_link",
-        "//links/worker:ui_shell_types_link",
-        "//links/worker:proto_types_link",
-        "//links/worker/src:lib",
-    ],
-    bundle_visibility = ["//links:__subpackages__"],
-    tool = "//links/worker:wrangler",
-    visibility = ["//visibility:public"],
+    operations_test = "//links/worker/test:ops-catalog.test.ts",
     web = "//links/web:bundle",
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "docs/**",
-        "migrations/**",
-    ],
-    deps = [
-        "//links/deploy:source_audit_files",
-        "//links/tools:source_audit_files",
-        "//links/web:source_audit_files",
-        "//links/worker:source_audit_files",
-    ],
 )

@@ -21,7 +21,7 @@ const status = (changes: Partial<OpsStatus> = {}): OpsStatus => ({
 describe('Personal MCP observations', () => {
   it('keeps an unused connection and zero subscriptions neutral', () => {
     render(<PersonalMcpDetails status={status()} now={NOW} />);
-    expect(screen.getByText('暂无订阅。可在 ChatGPT 对话中创建订阅。')).toBeInTheDocument();
+    expect(screen.getByText('暂无订阅。可在和助理的对话里创建订阅。')).toBeInTheDocument();
     expect(screen.getAllByText('尚无记录')).toHaveLength(5);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

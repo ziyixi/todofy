@@ -1,0 +1,6 @@
+{
+  // The program that runs inside a rendered page: the browser's types, not the Workers' ones.
+  "extends": "../../../tools/config/tsconfig.web.json",
+  "compilerOptions": { "types": [], "exactOptionalPropertyTypes": true, "noImplicitOverride": true },
+  "include": ["*.ts"]
+}

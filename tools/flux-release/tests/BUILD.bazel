@@ -1,3 +1,4 @@
+load("@rules_python//python:defs.bzl", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "unittest_test")
 
@@ -11,6 +12,8 @@ unittest_test(
         "//platform:codex_gateway_manifests",
         "//platform:flux_manifests",
         "//platform:kv_store_manifests",
+        "//platform:newsletter_manifests",
+        "//platform:platform_manifests",
         "//tools/bazel/python:test_cli_bin",
     ],
     env = {
@@ -24,9 +27,40 @@ unittest_test(
     modules = ["test_prepare_release"],
     deps = [
         "//tools/cloud-release:api",
+        "//tools/flux-release:manifests",
         "//tools/flux-release:prepare_release",
-        "//tools/vps-release:release_identity",
+        "//tools/flux-release:release_identity",
+        "//tools/flux-release:removals",
         "@python_deps//pyyaml",
+    ],
+)
+
+py_library(
+    name = "synthetic",
+    testonly = True,
+    srcs = ["synthetic.py"],
+    imports = ["."],
+    deps = [
+        "//proto/platform/runtime/v1:python",
+        "//tools/flux-release:release_identity",
+        "//tools/flux-release:status",
+    ],
+)
+
+unittest_test(
+    name = "test_status",
+    srcs = ["test_status.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_status"],
+    deps = [
+        ":synthetic",
+        "//proto:python_runtime",
+        "//tools/flux-release:status",
+        "//tools/flux-release:transport",
+        "@python_deps//httpx",
     ],
 )
 
@@ -39,13 +73,24 @@ unittest_test(
     ],
     modules = ["test_observe"],
     deps = [
-        "//proto/platform/runtime/v1:python",
+        ":synthetic",
+        "//tools/flux-release:compare",
+        "//tools/flux-release:evidence",
         "//tools/flux-release:observe",
-        "//tools/vps-release:deploy",
-        "//tools/vps-release:evidence",
-        "//tools/vps-release:release_identity",
-        "//tools/vps-release:transport",
+        "//tools/flux-release:release_identity",
+        "//tools/flux-release:transport",
     ],
+)
+
+unittest_test(
+    name = "test_removals",
+    srcs = ["test_removals.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_removals"],
+    deps = ["//tools/flux-release:removals"],
 )
 
 test_suite(
@@ -53,7 +98,14 @@ test_suite(
     tests = [
         ":test_observe",
         ":test_prepare_release",
+        ":test_removals",
+        ":test_status",
     ],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(["*.py"]),
 )
 
 source_audit_files(patterns = ["*"])

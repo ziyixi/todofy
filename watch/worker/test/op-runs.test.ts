@@ -7,9 +7,10 @@
  * workerd. Synthetic values only.
  */
 import { readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { parseRunId, parseRunOpInput } from '@ziyixi/ops-kit';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { parse } from 'smol-toml';
 import { describe, expect, it, vi } from 'vitest';
@@ -42,8 +43,6 @@ import {
   OPERATION_TABLE,
   OPERATIONS,
   OpRunStore,
-  parseRunId,
-  parseRunOpInput,
   pauseRefusal,
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
@@ -54,6 +53,7 @@ import { Ops } from '../src/ops.ts';
 import { WATCH_CAPABILITIES } from '../src/ops-status.ts';
 import type { OpRunOutcome } from '../src/state.ts';
 import { Store } from '../src/store.ts';
+import { sqlStorage } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z');
 const HOUR = 3_600_000;
@@ -67,18 +67,7 @@ const path = (relative: string): string => decodeURIComponent(new URL(relative, 
 /** A migrated Store on real SQLite, and a transaction over the same database (a savepoint). */
 function database(): { store: Store; transact: <T>(fn: () => T) => T; db: DatabaseSync } {
   const db = new DatabaseSync(':memory:');
-  const sql = {
-    exec(query: string, ...params: SQLInputValue[]) {
-      const statement = db.prepare(query);
-      if (statement.columns().length > 0) {
-        const rows = statement.all(...params).map((row) => ({ ...row }));
-        return { toArray: () => rows, rowsRead: rows.length, rowsWritten: 0 };
-      }
-      const { changes } = statement.run(...params);
-      return { toArray: () => [], rowsRead: 0, rowsWritten: Number(changes) };
-    },
-  } as unknown as SqlStorage;
-  const store = new Store(sql);
+  const store = new Store(sqlStorage(db));
   store.migrate();
   let savepoint = 0;
   const transact = <T>(fn: () => T): T => {
@@ -489,7 +478,7 @@ describe('the Ops entrypoint', () => {
     counters: {},
   };
   /** Ops over a stub of WatchState that answers `outcome` (or throws), recording what reached it. */
-  function ops(outcome: OpRunOutcome | Error): { entry: Ops; reached: unknown[] } {
+  function ops(outcome: OpRunOutcome | Error): { entry: InstanceType<typeof Ops>; reached: unknown[] } {
     const reached: unknown[] = [];
     const answer = (value: unknown) => {
       reached.push(value);
@@ -498,7 +487,7 @@ describe('the Ops entrypoint', () => {
     };
     const stub = { opsRunOp: answer, opsGetOpRun: answer };
     const env = { WATCH: { idFromName: () => 'id', get: () => stub } } as unknown as Env;
-    return { entry: new (Ops as unknown as new (ctx: unknown, env: Env) => Ops)({}, env), reached };
+    return { entry: new Ops({} as ExecutionContext, env), reached };
   }
 
   it("answers the object's run and rejects with its code", async () => {

@@ -8,6 +8,14 @@ import type { MapStop, SystemOverview, Throughput } from '@ziyixi/proto/dashboar
 import { NOW } from './fixtures';
 import { MAIN, sha } from './releases-fixtures';
 
+/** A scenario's answers to what 总览 reads beside the views. */
+export interface OverviewAnswers {
+  /** 总览's two weeks (GetSystemOverview); absent: systemOverview(); null: the read fails. */
+  systemOverview?: SystemOverview | null;
+  /** The releases of two weeks (GetReleaseHistory); absent: releaseHistory(); null: the read fails. */
+  releaseHistory?: ReleaseHistory | null;
+}
+
 const HALF_HOUR = 30 * 60_000;
 const DAY = 86_400_000;
 /** The start of the first half hour: a day before the owner's fourteen, as the Worker answers it. */

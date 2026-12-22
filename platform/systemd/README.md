@@ -1,39 +1,16 @@
 # Host boundary / 宿主边界
 
-Only standard K3s and the dedicated control-plane connector units (`cloudflared-platform@.service` A/B slots `a`/`b`,
-plus `cloudflared-platform-upgrade.path` and `cloudflared-platform-upgrade.service`, or the legacy
-`cloudflared-platform.service` on a host installed before the slots until the
-[converge](../../tools/vps-bootstrap/README.md#converge) moves it to slot `a`) run as new host systemd services. The one-shot
+Only standard K3s runs as a new host systemd service. The one-shot
 `personal-cloud-node-address.service` only creates K3s's
 [fixed node address](../../tools/vps-bootstrap/README.md#fixed-node-address-and-dns) before K3s starts
-and leaves no process. Bootstrap renders their public units; an installed host receives changed connector units only
-through the converge, which starts the other slot on them before the active one stops. It leaves the existing
-SSH Tunnel and other host units untouched. Daemon and observer both run from the
-same versioned platform image inside K3s; no host observer executable, Python
+and leaves no process. The install leaves the existing SSH Tunnel and other host units untouched, and the platform's own
+Tunnel connector is a Deployment ([services-tunnel.yaml](../k3s/platform/services-tunnel.yaml)). The status API and the
+observer both run from the same versioned platform image inside K3s; no host observer executable, Python
 runtime installation, account, long-lived Kubernetes token or timer is created.
+[K3s's own upgrade Job](../flux/README.md#k3s) is the only workload that changes the host.
 
-Host control-plane connector upgrades follow [connector-upgrade-v1](../../contracts/connector-upgrade-v1/README.md).
-The release daemon writes one request file into the directory its user owns
-(`/var/lib/personal-cloud/connector-upgrade/request/request.json`, watched by `cloudflared-platform-upgrade.path`) and
-reads root's answers from `status/` (mounted read-only); root's history and run state stay in `state/`, never mounted.
-The oneshot helper is a static Go binary (`/usr/local/libexec/personal-cloud/connector-upgrade`, from the bundle), no
-host Python: it reads the request through `openat`/`fstat` (a regular file, one link, the daemon's user's, at most
-1 KiB), refuses a version below root's last committed one, the same version with another SHA-256 and a build that
-failed the health gate three times, downloads the official binary into the inactive slot under
-`/usr/local/libexec/personal-cloud/slots/{a,b}/cloudflared` (keeping that slot's binary as `cloudflared.previous`),
-starts the inactive `cloudflared-platform@{a,b}.service` on its dedicated loopback metrics port (`127.0.0.1:2001` for
-`a`, `127.0.0.1:2002` for `b`), and requires both HTTP 200 on `/ready` and `cloudflared_tunnel_ha_connections >= 2` on
-`/metrics`. Only then it stops the previous slot and waits for the daemon to echo a root nonce, which the daemon does
-once an authenticated release poll came through the new connector; with the echo it flips `active-slot`, updates the
-compatibility copy `/usr/local/libexec/personal-cloud/cloudflared` and records the build, and otherwise it starts the
-previous slot again first and gives the candidate slot its previous binary back. Its unit has `TimeoutStartSec=480`, a
-start limit, `Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin` and a sandbox (`ProtectSystem=strict`, writable only the
-connector directory and the bridge's `status/` and `state/`); the daemon never holds a release on it. The helper runs
-only `/usr/bin/systemctl`, by path, with that `PATH` as its whole environment, and holds the
-[shared host lock](../../tools/vps-bootstrap/README.md#host-lock) (`/var/lib/personal-cloud/host.lock`, opened
-read-only, which the sandbox's read-only view allows) for its whole run; while a converge, the install or recovery
-holds it, or a converge is in progress, it answers `HOST_BUSY` without reading the request, and the daemon asks again
-within its nudges.
+A host installed before Flux still has the units and files of its former connector and host agent
+(`cloudflared-platform*`, `host-converge*`, `/usr/local/libexec/personal-cloud`). Nothing uses them.
 
 `platform-observer` is a five-minute CronJob with Forbid concurrency. Its main process keeps UID/GID 10001,
 no Linux capabilities, no privilege escalation, a read-only root filesystem and an
@@ -46,18 +23,16 @@ The main container's host metadata mounts are all read-only: `/proc/meminfo` and
 (Files: PID 1's file is the host network namespace, while the Pod's own `/proc/net/dev` shows only the Pod's
 interfaces), and the statvfs targets for the root and K3s filesystems, never read or listed: the public
 `/usr/lib/os-release` File (a file has no subtree or nested mounts) and the `/var/lib/rancher/k3s` Directory
-(K3s's agent and server state are root-only); and the platform connector's read-only directory `/usr/local/libexec/personal-cloud` (Directory), from which the
-observer reads `active-slot` (`a`/`b`) and hashes the active slot binary `slots/<slot>/cloudflared` (falling back to
-`cloudflared` on pre-A/B hosts) against the image's pinned build.
+(K3s's agent and server state are root-only).
 Kernel-wide `/proc/stat`, `/proc/loadavg`, `/proc/uptime`, the boot ID and, on ZFS, the world-readable
 `/proc/spl/kstat/zfs/arcstats` are the host's inside any Pod and need no mount.
 A standard init container from the same immutable image uses the host's existing UID65534 (`nobody`)
 and GID10001 to read `/run/dbus/system_bus_socket` (Socket, read-only). D-Bus authenticates the Unix
 identity on the host; a UID present only inside an image is insufficient for the host's user policy.
 The probe uses the dedicated [AppArmor profile](../apparmor/README.md), loaded by
-bootstrap; owner recovery or converge reloads a newer release on an installed host. It preserves the pinned containerd baseline and permits only the fixed D-Bus
+bootstrap. It preserves the pinned containerd baseline and permits only the fixed D-Bus
 methods needed by this probe. AppArmor does not inspect method arguments; the application
-selects the four unit aliases and two properties, and the Polkit guard remains mandatory.
+selects the three unit aliases and two properties, and the Polkit guard remains mandatory.
 The main observer retains RuntimeDefault. The probe receives only that socket and a temporary emptyDir, with no ServiceAccount token,
 monitoring credentials or persistent volume. It writes a bounded `fleet.telemetry.v1.SystemDaemonSnapshot`
 using the shared codec; the main container mounts it read-only and rejects malformed snapshots,
@@ -77,7 +52,7 @@ environment, logs, mail, provider credentials or private application volumes are
 Jeepney 0.9.0 is a [pure Python D-Bus client](https://pypi.org/project/jeepney/)
 with [threading calls and bounded timeouts](https://jeepney.readthedocs.io/en/latest/api/threading.html).
 The adapter uses fixed `GetUnit` and `Properties.Get` calls for LoadState/ActiveState
-of k3s, cloudflared, ssh and the runtime connector. An unreadable bus/unit remains
+of k3s, cloudflared and ssh. An unreadable bus/unit remains
 unknown. `GetUnit` only observes loaded units, so `NoSuchUnit` also remains unknown;
 it does not prove the unit file is absent. An explicit LoadState=not-found reports missing.
 
