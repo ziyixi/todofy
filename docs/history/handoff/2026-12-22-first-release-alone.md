@@ -17,6 +17,10 @@ not know yet), and Home and Personal MCP, which bind it, waited more than two ho
   service, which has no placeholder.
 - The login probe asks a public resolver for a new name (`tools/deploy-probes/access.sh`, in the fifth train).
 
+A branch push also looks further back for a run it can build on: at the nearest twelve commits, not four
+(`tools/bazel/ci/releases.py`). On December 22 a push of five small commits after a green run checked everything again,
+14 minutes instead of about 6. Each commit costs two reads of GitHub's API, and what a found run proves is unchanged.
+
 Not done: a new application's bucket is still made only after its first release failed and the reconcile found the difference.
 
 Checks: `test_deploy_order.py` reads the real job conditions with a failed first release, with one of an application that ran
