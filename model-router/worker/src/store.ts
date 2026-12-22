@@ -429,12 +429,17 @@ export class Store {
       return false;
     }
   }
-  async finishPrivate(value: RequestRecord): Promise<boolean> {
+  /**
+   * Records an ended private call: as a row of its own for an isolate's first calls and when `alone` (its caller has
+   * gone, so no later flush may come), else in its hour's rollup. Answers whether D1 holds its usage or will.
+   */
+  async finishPrivate(value: RequestRecord, alone = false): Promise<boolean> {
     const generation = generationOf(value);
     const stored: RequestRecord = { ...value, contentAvailable: false };
     const completedMs = millis(stored.completedAt) || Date.now();
-    privateCallCount += 1;
-    if (privateCallCount <= PRIVATE_DIRECT_LIMIT) return await this.insertPrivateCall(stored, generation, completedMs);
+    if (!alone) privateCallCount += 1;
+    if (alone || privateCallCount <= PRIVATE_DIRECT_LIMIT)
+      return await this.insertPrivateCall(stored, generation, completedMs);
     addToRollup(stored, generation, completedMs, Date.now());
     await this.flushDueRollups();
     return true;
@@ -459,7 +464,7 @@ export class Store {
     await new Promise((resolve) => setTimeout(resolve, PRIVATE_ROLLUP_INTERVAL_MS));
     await this.flushDueRollups();
   }
-  /** Records one of an isolate's first private calls as a row of its own; false when D1 refuses it. */
+  /** Records one private call as a row of its own; false when D1 refuses it. */
   private async insertPrivateCall(
     stored: RequestRecord,
     generation: Generation,

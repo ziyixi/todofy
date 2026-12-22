@@ -31,7 +31,15 @@ import { batchReservationMicrousd } from './providers/pricing.ts';
 import { addUsage, estimateTokens, zeroUsage } from './providers/usage.ts';
 import { providerStop } from './budget.ts';
 import { Code, RpcError, invalid, resourceId } from './errors.ts';
-import { allowModel, checkCaller, running, validateStandaloneGenerate, type SpendHooks } from './generation.ts';
+import {
+  allowModel,
+  callerGone,
+  checkCaller,
+  running,
+  validateStandaloneGenerate,
+  type Begun,
+  type SpendHooks,
+} from './generation.ts';
 import type { Env, ProviderContext, ProviderResult } from './types.ts';
 
 /** One round of batch calls (check, results, the next submission) ends within this. */
@@ -142,9 +150,11 @@ export async function createBatch(
   const started = Date.now();
   const monthSuffix = new Date(started).toISOString().slice(0, 7);
   const providerLabel = provider === 'openai' ? 'OpenAI' : 'Anthropic';
+  const id = crypto.randomUUID();
+  const record = running({ name: `requests/${id}`, model, app, provider: route.provider, started, batch: true });
   // Later calls count the reservation from its admission until it is recorded, so two batches cannot both fit the same
   // room. It lapses after the submission and, for one that could not be registered, its cancellation.
-  const claim = { provider, reservation, until: started + 2 * BATCH_CALL_MS };
+  const claim = { provider, until: started + 2 * BATCH_CALL_MS, most: reservation, trace: record.trace };
   const { value: batch, release } = await hooks.admitting(claim, async () => {
     const budget = await store.budget();
     const monthCost = await hooks.readMonthCost(provider, started, monthSuffix);
@@ -173,15 +183,16 @@ export async function createBatch(
       route,
       provider,
       reservation,
-      started,
       monthSuffix,
+      id,
+      record,
     });
   });
   release();
   return batch;
 }
 
-/** A private batch admitted under the limits: its entries, caller, model, provider, reservation and month. */
+/** A private batch admitted under the limits: its entries, caller, model, provider, reservation, month and record. */
 interface AdmittedBatch {
   entries: BatchEntry[];
   app: string;
@@ -192,8 +203,9 @@ interface AdmittedBatch {
   route: CatalogRoute;
   provider: BatchProvider;
   reservation: number;
-  started: number;
   monthSuffix: string;
+  id: string;
+  record: Pick<Begun, 'value' | 'trace'>;
 }
 
 async function cancelProviderBatch(context: ProviderContext, provider: BatchProvider, batchId: string): Promise<void> {
@@ -201,24 +213,24 @@ async function cancelProviderBatch(context: ProviderContext, provider: BatchProv
   else await cancelClaudeBatch(context, batchId);
 }
 
-/** Submits an admitted batch as one provider batch, registers its running row and records its reservation. */
+/**
+ * Submits an admitted batch as one provider batch, registers its running row and records its reservation. When the
+ * caller left meanwhile it never learns the name to collect the batch with, so the batch is stopped and its row keeps
+ * the reservation as an estimate, interrupted.
+ */
 async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
-  const { entries, app, env, store, hooks, model, route, provider, reservation, started, monthSuffix } = admitted;
+  const { entries, app, env, store, hooks, model, route, provider, reservation, monthSuffix, id, record } = admitted;
+  if (hooks.gone()) throw callerGone();
   const ctx = batchCallContext(env, app, route);
   const submitted =
     provider === 'openai' ? await submitOpenAIEntries(entries, ctx) : await submitClaudeEntries(entries, ctx);
   if ('error' in submitted) throw batchCallRefused(submitted.error);
-  const id = crypto.randomUUID();
   const usage = create(UsageSchema, { billingKind: 'api', estimatedCostMicrousd: reservation });
-  const { value, trace } = running({
-    name: `requests/${id}`,
-    model,
-    app,
-    provider: route.provider,
-    started,
-    batch: true,
-  });
-  trace.generation = { ...value, usage };
+  const left = hooks.gone();
+  const state = left ? 'interrupted' : record.trace.state;
+  const trace = { ...record.trace, state, generation: { ...record.value, usage } };
+  // Its hold outlasts the submission, so no later request has booked the reservation yet.
+  hooks.books();
   try {
     await store.startBatch(trace, submitted.batchId, entries.length);
   } catch {
@@ -227,6 +239,7 @@ async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
     throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
   }
   await hooks.recordMonthCost(provider, monthSuffix, reservation, true);
+  if (left) await cancelProviderBatch(batchCallContext(env, app, route), provider, submitted.batchId);
   return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: entries.length, usage });
 }
 
