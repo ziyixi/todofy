@@ -670,7 +670,7 @@ export function AboutSection({ reg, entry }: { reg: Reg; entry: RegistryEntry })
   return (
     <Section id="app-about" title="这个应用">
       <Facts>
-        <Fact label="组">{domainOf(reg, entry.id)?.name ?? entry.domain}</Fact>
+        <Fact label="组">{domainOf(reg, entry.id)?.name ?? '未分组'}</Fact>
         <Fact label="类型">{kind?.name ?? entry.group}</Fact>
         <Fact label="状态来源">{STATUS_SOURCE[entry.status_type] ?? entry.status_type}</Fact>
         {entry.access ? <Fact label="登录">经 Cloudflare Access</Fact> : null}

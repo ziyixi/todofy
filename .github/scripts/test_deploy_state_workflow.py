@@ -357,6 +357,7 @@ class DeployWorkflow(unittest.TestCase):
         names = [step.get("name", step.get("uses", "").split("@")[0]) for step in steps]
         order = [
             "Check the commit and fill in its release",
+            "Refuse to delete an object nothing marks for deletion",
             "Push the release's manifests",
             "actions/attest-build-provenance",
             "Hand the release to Flux",
@@ -368,11 +369,13 @@ class DeployWorkflow(unittest.TestCase):
         for step in steps[names.index(order[0]) + 1 :]:
             if step.get("name") != "Log out":
                 self.assertEqual(step["if"], "steps.prepare.outputs.release == 'true'")
-        push, hand = (steps[names.index(name)]["run"] for name in (order[1], order[3]))
+        removals, push, hand = (steps[names.index(name)]["run"] for name in (order[1], order[2], order[4]))
+        self.assertIn('pull artifact "oci://$name:release-$UNIT"', removals)
+        self.assertIn("tools/flux-release/removals.py", removals)
         self.assertIn('push artifact "oci://$name:release-$UNIT-$SOURCE"', push)
         self.assertNotIn("--tag", push)
         self.assertIn('--tag "release-$UNIT"', hand)
-        attest = steps[names.index(order[2])]["with"]
+        attest = steps[names.index(order[3])]["with"]
         self.assertEqual(attest["subject-digest"], "${{ steps.push.outputs.digest }}")
         self.assertEqual(attest["push-to-registry"], "true")
 

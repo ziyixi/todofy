@@ -1774,7 +1774,7 @@ class ReconcileCommand(InfraTestCase):
                 "root_module": {
                     "resources": [
                         {
-                            "address": "cloudflare_zero_trust_tunnel_cloudflared.platform",
+                            "address": "cloudflare_zero_trust_tunnel_cloudflared.platform_services",
                             "values": {"id": tunnel_id},
                         }
                     ],

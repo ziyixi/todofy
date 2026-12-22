@@ -2571,12 +2571,35 @@ exec "$SYNTHETIC_GIT" "$@"
 
     def test_private_check_holds_the_private_apps_to_the_domain_rules(self):
         """The pinned private revision's applications name their domain and cross into another only as the public ones
-        may (rule ISOLATION), before the private targets run; the log prints finding codes only."""
+        may (rule ISOLATION), before the private targets run; the log prints finding codes only. Only an order run,
+        which has the merge base's tools, may lack the check; anywhere else its absence fails the step."""
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in steps]
         step = next(step for step in steps if step.get("name") == "Check the private applications' domains")
         self.assertEqual(step["if"], "${{ !inputs.verified }}")
-        self.assertEqual(step["run"].strip(), "python3 tools/service-catalog/domains.py --private private")
+        self.assertEqual(step["env"], {"ORDER": "${{ inputs.order }}"})
+        self.assertNotIn("${{", step["run"])
+        with tempfile.TemporaryDirectory() as directory:
+            tool = Path(directory, "tools/service-catalog/domains.py")
+            for present, order, expected in (
+                (False, "true", (0, "The merge base has no domain check.\n")),
+                (False, "false", (2, "")),
+                (True, "true", (3, "--private private\n")),
+                (True, "false", (3, "--private private\n")),
+            ):
+                with self.subTest(present=present, order=order):
+                    if present:
+                        tool.parent.mkdir(parents=True, exist_ok=True)
+                        tool.write_text("import sys\nprint(*sys.argv[1:])\nsys.exit(3)\n", encoding="utf-8")
+                    done = subprocess.run(
+                        ["bash", "-e", "-c", step["run"]],
+                        cwd=directory,
+                        env={"PATH": os.environ["PATH"], "ORDER": order},
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual((done.returncode, done.stdout), expected)
         self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
         self.assertLess(steps.index(step), names.index("Build and test private targets"))
 

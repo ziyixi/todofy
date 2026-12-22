@@ -49,7 +49,7 @@ import {
   VERIFY,
   VIA,
 } from '../lib/ops-labels';
-import { nameOf, sourceHash, type Reg } from '../lib/registry';
+import { domainsOf, nameOf, sourceHash, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 
 type InboxQuery = ReturnType<typeof useOpsInbox>;
@@ -154,7 +154,7 @@ function ItemList({
   now: Date;
 }) {
   const { state, domain } = shown;
-  const named = reg.domains.find(({ id }) => id === domain);
+  const named = domainsOf(reg).find(({ id }) => id === domain);
   const items = useOpsItems(shown, true);
   const rows = items.data?.pages.flatMap((page) => page.ops_items) ?? [];
   // 未关闭 and 已关闭 always; a state between them only while it has items or is the one shown.
@@ -181,7 +181,7 @@ function ItemList({
       />
       <Filters
         label="按组筛选"
-        items={[{ id: null, name: '全部' }, ...reg.domains].map(({ id, name }) => ({
+        items={[{ id: null, name: '全部' }, ...domainsOf(reg)].map(({ id, name }) => ({
           href: listHash({ state, domain: id }),
           label: name,
           current: id === domain,

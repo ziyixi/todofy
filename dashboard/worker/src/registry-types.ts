@@ -78,7 +78,10 @@ export type StatusSource =
   | { readonly type: 'none'; readonly reason: UnmonitoredReason; readonly note: string };
 
 /** An entry: its public view without what GetRegistry computes (status_type, host, scripts), and its status source. */
-export type EntryDef = Omit<RegistryEntry, 'status_type' | 'host' | 'scripts'> & { readonly status: StatusSource };
+export type EntryDef = Omit<RegistryEntry, 'status_type' | 'host' | 'scripts' | 'domain'> & {
+  readonly status: StatusSource;
+  readonly domain: Domain['id'];
+};
 
 /** A Cloudflare Worker script that belongs to an entry (its flows are computed). */
 export type WorkerDef = Omit<RegistryWorker, 'flows'>;

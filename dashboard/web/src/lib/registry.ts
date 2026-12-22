@@ -28,17 +28,23 @@ export function nameOf(reg: Reg, id: string): string {
   return entryOf(reg, id)?.name ?? (Object.hasOwn(PLATFORM_SOURCES, id) ? (PLATFORM_SOURCES[id] as string) : id);
 }
 
+/** The owner's groups in order; none from a Home older than them. */
+export function domainsOf(reg: Reg): readonly Domain[] {
+  return reg.domains ?? [];
+}
+
 /** The group a source counts to: its entry's, the platform for Home's own and the account's; none for an unknown one. */
 export function domainOf(reg: Reg, source: string | null): Domain | undefined {
   const own = source !== null && Object.hasOwn(PLATFORM_SOURCES, source) ? 'platform' : entryOf(reg, source)?.domain;
-  return reg.domains.find((domain) => domain.id === own);
+  return domainsOf(reg).find((domain) => domain.id === own);
 }
 
 /** `items` in the groups' order, each group's in the order given. */
 export function byDomain<T>(reg: Reg, items: readonly T[], sourceOf: (item: T) => string): T[] {
+  const domains = domainsOf(reg);
   const place = (item: T): number => {
     const domain = domainOf(reg, sourceOf(item));
-    return domain === undefined ? reg.domains.length : reg.domains.indexOf(domain);
+    return domain === undefined ? domains.length : domains.indexOf(domain);
   };
   return items.toSorted((a, b) => place(a) - place(b));
 }
@@ -189,7 +195,7 @@ export function appGroups(reg: Reg): { domain: Domain; entries: RegistryEntry[] 
       ),
     ),
   );
-  return reg.domains
+  return domainsOf(reg)
     .map((domain) => ({ domain, entries: entries.filter((entry) => entry.domain === domain.id) }))
     .filter((group) => group.entries.length > 0);
 }
