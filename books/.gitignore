@@ -2,3 +2,5 @@
 .wrangler/
 *.env
 node_modules/
+# Compiled from worker/ai/*.prompt (tools/ai/compile.mjs) for wrangler dev; Bazel builds its own copy
+worker/ai/*.ts

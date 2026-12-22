@@ -135,6 +135,7 @@ export const ROUTER_CALLERS: readonly string[] = [CONSOLE_APP, ...BACKGROUND_CAL
 const CALLER_MODELS: Readonly<Record<string, ReadonlySet<string>>> = {
   mailsort: new Set(SHARED_CALLER_MODELS.mailsort.generate),
   todofy: new Set(SHARED_CALLER_MODELS.todofy.generate),
+  books: new Set(SHARED_CALLER_MODELS.books.generate),
   newsletter: new Set(SHARED_CALLER_MODELS.newsletter.generate),
 };
 /** The models `app` may name, or null for the owner's console (every model). An unknown caller may name none. */
@@ -144,12 +145,14 @@ export function callerModels(app: string): ReadonlySet<string> | null {
   if (policy) return new Set([...policy.generateModels, ...policy.embedModels]);
   return (Object.hasOwn(CALLER_MODELS, app) && CALLER_MODELS[app]) || new Set();
 }
+/** The callers whose requests are masked mail, or pages of the owner's books. */
+const UNKEPT: ReadonlySet<string> = new Set(['mailsort', 'books']);
 /**
  * Whether the Router keeps a caller's request and answer bodies for the console's retention window: not for a private
- * caller, nor for Mailsort, whose requests are masked mail. Their records keep metadata and usage only.
+ * caller, nor for one of UNKEPT. Their records keep metadata and usage only.
  */
 export function keepsContent(app: string): boolean {
-  return privateCaller(app) === null && app !== 'mailsort';
+  return privateCaller(app) === null && !UNKEPT.has(app);
 }
 /** Efforts only the owner's console may ask for: the slowest and costliest. */
 export const CONSOLE_ONLY_EFFORTS: ReadonlySet<string> = new Set(['xhigh', 'max']);

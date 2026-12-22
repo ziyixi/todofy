@@ -16,7 +16,9 @@ import {
   runtimePool,
   snapshotD1,
 } from './runtime-harness.mjs';
+import { BACKUP_TOKEN } from './native-backup-restore.mjs';
 import { canonicalJSON } from '../src/backup.ts';
+import { fileKey } from '../src/native-backup-format.ts';
 
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -31,6 +33,7 @@ async function script() {
     sourcefile: 'native-runner-test.ts',
     contents: `
     import { MailCoordinator } from './src/coordinator';
+    import { answerBackup } from './src/backup';
     export class TestCoordinator extends MailCoordinator {
       constructor(state,env) {
         const PLATFORM_ALARMS=env.PLATFORM_ALARMS;
@@ -74,7 +77,8 @@ async function script() {
             if(faults.value==='journal:'+key) {faults.value=null;throw new Error('synthetic_journal_unavailable')}
             const value=await target.get(key,...args);
             if(faults.value==='readback' && key.startsWith('snapshots-v2/')) {faults.value=null;return null}
-            if(faults.value==='corrupt_readback' && value && key.startsWith('snapshots-v2/')) {
+            const damaged={corrupt_readback:'snapshots-v2/',corrupt_content:'content/'}[faults.value];
+            if(damaged && value && key.startsWith(damaged)) {
               faults.value=null;await value.body.cancel();return {size:value.size,body:new Blob([new Uint8Array(value.size)]).stream()};
             }
             return value;
@@ -147,7 +151,9 @@ async function script() {
         return super.fetch(request);
       }
     }
-    export default {fetch(request,env) {return env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch(request)}};
+    export default {async fetch(request,env) {
+      const routed=await answerBackup({request,env,url:new URL(request.url)});
+      return routed?routed.response:env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch(request)}};
   `,
   });
   return bundled;
@@ -171,6 +177,7 @@ const pool = runtimePool(async (key) => {
       ACCESS_AUDIENCE: 'synthetic',
       CREDENTIAL_KEY: 'a'.repeat(64),
       WEBHOOK_ALLOWED_HOSTS: 'consumer.example.invalid',
+      BACKUP_TOKEN,
       FORCE_SEND_PAUSED: 'true',
       NATIVE_BACKUP_ENABLED: 'true',
       ...JSON.parse(key),
@@ -179,10 +186,10 @@ const pool = runtimePool(async (key) => {
       throw new Error('native backup must not contact any external service');
     },
   };
-  let mf;
+  let mf, origin;
   async function start() {
     mf = createMiniflare(options);
-    await mf.ready;
+    ({ origin } = await mf.ready);
   }
   await start();
   let db = await migrateD1(await mf.getD1Database('DB'));
@@ -205,6 +212,10 @@ const pool = runtimePool(async (key) => {
       }),
     get db() {
       return db;
+    },
+    /** Where the Worker answers HTTP: the backup API with its token, anything else the coordinator. */
+    get origin() {
+      return origin;
     },
     bucket: (name) => mf.getR2Bucket(name),
     async restart(bindings = {}) {
@@ -329,6 +340,15 @@ export async function seed(h, { missingAttachment = false, large = false, rawSiz
     .bind(eventID, id, revision, payloadKey, hash(payload), payload.length, now, now)
     .run();
   return { id, rawKey, raw, parsedKey, attachmentKey, payloadKey, payload, eventID };
+}
+
+/** The manifest of a verified snapshot, and the key its bucket holds each of its files at (`keyOf`). */
+export async function snapshotOf(h, backupID) {
+  const bucket = await h.bucket('BACKUP_STORE'),
+    marker = await (await bucket.get(`verified-v2/${backupID}.json`)).json(),
+    prefix = marker.key.slice(0, -'manifest.json'.length);
+  const manifest = await (await bucket.get(marker.key)).json();
+  return { marker, prefix, manifest, keyOf: (file) => fileKey(prefix, file) };
 }
 
 export async function advance(h, wanted, limit = 100) {

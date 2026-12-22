@@ -7,15 +7,18 @@ import { sha256Bytes, sha256Stream } from './backup-checksum.ts';
 import { ARCHIVE_BATCH, archiveDeletions, journalPage, oldDeletions, type Deletion } from './deletion-journal.ts';
 import {
   abandonNativeBackupStep,
+  cleanContent,
   pruneNativeBackupsStep,
   reserveNativeBackup,
   writeNativeVerifiedMarker,
 } from './native-backup-artifacts.ts';
-import type {
-  NativeBackupFile,
-  NativeBackupManifest,
-  NativeBackupMarker,
-  NativeBackupObject,
+import { KEEP_CALLS, keepContent } from './native-backup-content.ts';
+import {
+  fileKey,
+  type NativeBackupFile,
+  type NativeBackupManifest,
+  type NativeBackupMarker,
+  type NativeBackupObject,
 } from './native-backup-format.ts';
 
 /** Mail Hero's `[[jobs]]` (app.toml), which `python3 tools/service-catalog/catalog.py` writes here; docs/jobs.md. */
@@ -47,12 +50,12 @@ const TICK_MS = 10_000;
 const TICK_BYTES = 8 * MIB;
 const TICK_SUBREQUESTS = 400;
 const TICK_QUERIES = 20;
-// Objects copied at once. Each copy makes four R2 calls (two source reads, the write and its readback) and has at
-// most one waiting for response headers; an invocation may have six waiting, and more would only queue.
+// Objects copied at once. Each has at most one R2 call waiting for response headers; an invocation may have six
+// waiting, and more would only queue.
 const COPY_GROUP = 6;
 // The most one step spends: a copy group, or a deletion-journal page (a list and 20 reads). A step starts only
 // with this much left, and each spends at most one D1 query.
-const STEP_SUBREQUESTS = COPY_GROUP * 4;
+const STEP_SUBREQUESTS = COPY_GROUP * KEEP_CALLS;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // A request ID is deduplicated for this long; older ones are pruned, so the cap below bounds one window, not the
 // object's lifetime.
@@ -146,6 +149,8 @@ interface Run {
   marker?: NativeBackupMarker;
   prune_cursor?: unknown;
   rotated?: boolean;
+  /** cleanContent ran for this snapshot. */
+  swept?: boolean;
 }
 interface Progress {
   objects: NativeBackupObject[];
@@ -531,34 +536,11 @@ export class NativeBackupRunner {
     run.object_cursor = cursor;
     return queued.bytes;
   }
+  /** Records a mail file once the bucket holds its bytes, which it may since an earlier snapshot. */
   private async copyObject(run: Run, source: NativeBackupObject, path: string): Promise<void> {
-    const id = this.ready(run);
-    this.spent.subrequests += 4;
-    // The first streaming read obtains a full SHA for metadata. The second uses
-    // the same frozen ETag and an exact-length stream. Neither buffers the mail.
-    const first = await this.env.MAIL_STORE.get(source.key, { onlyIf: { etagMatches: source.etag } });
-    if (!first || !('body' in first) || first.size !== source.size) fail('native_backup_source_changed');
-    const checksum = await sha256Stream(r2Bytes(first));
-    if (checksum.bytes !== source.size) fail('native_backup_source_changed');
-    this.ready(run);
-    const second = await this.env.MAIL_STORE.get(source.key, { onlyIf: { etagMatches: source.etag } });
-    if (!second || !('body' in second) || second.size !== source.size) fail('native_backup_source_changed');
-    const key = this.key(run, path),
-      fixed = new FixedLengthStream(source.size);
-    const pipe = r2Bytes(second).pipeTo(fixed.writable);
-    pipe.catch(() => {});
-    try {
-      await this.store().put(key, fixed.readable, {
-        httpMetadata: { contentType: 'application/octet-stream' },
-        customMetadata: { backup_id: id, sha256: checksum.sha256 },
-      });
-      await pipe;
-    } catch (error) {
-      await fixed.readable.cancel().catch(() => {});
-      throw error;
-    }
-    await this.readback(key, source.size, checksum.sha256);
-    this.register(run, { path, kind: 'object', bytes: source.size, sha256: checksum.sha256, object_key: source.key });
+    const { sha256, calls } = await keepContent(this.env.MAIL_STORE, this.store(), source);
+    this.spent.subrequests += calls;
+    this.register(run, { path, kind: 'object', bytes: source.size, sha256, object_key: source.key, shared: true });
   }
   private async reference(key: unknown, kind: string): Promise<NativeBackupFile> {
     if (typeof key !== 'string' || !key) return fail(`native_backup_${kind}_reference_missing`);
@@ -606,7 +588,7 @@ export class NativeBackupRunner {
     // Read back like a copy: one R2 call, and its bytes count toward the tick's.
     this.spent.subrequests++;
     this.spent.bytes += file.bytes;
-    const saved = await this.store().get(this.key(run, file.path));
+    const saved = await this.store().get(fileKey(this.key(run, ''), file));
     if (!saved || saved.size !== file.bytes) fail('native_backup_parsed_reference_invalid');
     const bytes = await sourceBytes(saved.body);
     if ((await sha256Bytes(bytes)) !== file.sha256) fail('native_backup_parsed_reference_invalid');
@@ -874,6 +856,10 @@ export class NativeBackupRunner {
       const result = await pruneNativeBackupsStep(this.env, present(run.id, 'backup id'), run.prune_cursor);
       run.prune_cursor = result.cursor;
       run.rotated = result.done;
+    }
+    if (run.rotated && !run.swept) {
+      await cleanContent(this.store());
+      run.swept = true;
     }
     if (run.rotated && (await this.archiveStep(run))) {
       this.clearCopies();

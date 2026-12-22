@@ -69,7 +69,8 @@ run among them, over three (`node-1` to `-3`); each family's shards run on separ
 median seconds in `test_durations.json` (a leaf without an entry weighs the median of all entries; ties go to the label,
 then the lower shard). `metrics.py durations` records the workerd and browser families; Node leaves deal round-robin. The matrix starts the groups in `GROUPS` order,
 longest first, so the ones a branch run's `max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit CI
-step; owner browser profiles are never used. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails
+step, `browser_host.py`: Chromium's OS libraries for every browser group (about 15 seconds), WebKit's 222 MB of packages
+only for a group with a test tagged `webkit`; owner browser profiles are never used. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails
 to build does not stop the group's other targets from being built and tested; the new-account drill's groups use it,
 CI's don't. A failing test never stops a group either way: Bazel runs every test of the group (`--test_keep_going` is on
 by default).

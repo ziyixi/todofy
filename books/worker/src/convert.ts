@@ -19,7 +19,15 @@ import { create } from '@ziyixi/proto/protobuf';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import type { ApiState } from './api.ts';
 import { measure, revisionPrefix } from './files.ts';
-import { CONVERT_TRIES, CONVERTED_FILES_MAX, LEASE_MS, OLD_FILES_MS, PART_BYTES, TITLE_MAX } from './limits.ts';
+import {
+  CONVERT_TRIES,
+  CONVERTED_FILES_MAX,
+  LEASE_MS,
+  OLD_FILES_MS,
+  PART_BYTES,
+  READER_WAIT_MS,
+  TITLE_MAX,
+} from './limits.ts';
 import { bad, booksError } from './reasons.ts';
 import type { BookRow, JobRow, Store } from './store.ts';
 
@@ -30,6 +38,9 @@ const FAILURES: Readonly<Record<Cause, Failure>> = {
   [Cause.PICTURES_ONLY]: Failure.PICTURES_ONLY,
   [Cause.TOO_LARGE]: Failure.TOO_LARGE,
   [Cause.CONVERTER]: Failure.CONVERTER,
+  // No failure of the book: it only waits (failBook).
+  [Cause.READER_AWAY]: Failure.CONVERTER,
+  [Cause.READING_LIMIT]: Failure.READING_LIMIT,
 };
 /** The files no converted book is whole without. */
 const NEEDED = ['book.json', 'find.json', 'cover.webp'];
@@ -154,11 +165,14 @@ export const convertHandlers: ServiceHandlers<ShapeOf<typeof BooksConvertService
     env.transact(() => {
       const { job, book } = holding(env.store, request.lease, now);
       leaveFiles(env.store, book.id, job.revision, now);
-      if (failure !== Failure.CONVERTER || job.tries >= CONVERT_TRIES) {
+      const waiting = { ...job, lease: '', progress: 0, revision: 0 };
+      if (request.cause === Cause.READER_AWAY) {
+        // Nothing is wrong with the book: it loses no try, and its place in the queue tells how long this has gone on.
+        env.store.putJob({ ...waiting, tries: job.tries - 1, lease_until: now + READER_WAIT_MS });
+      } else if (failure !== Failure.CONVERTER || job.tries >= CONVERT_TRIES) {
         fail(env.store, book, failure, now);
         return;
-      }
-      env.store.putJob({ ...job, queued_at: now, lease: '', lease_until: 0, progress: 0, revision: 0 });
+      } else env.store.putJob({ ...waiting, queued_at: now, lease_until: 0 });
       env.store.putBook({ ...book, state: State.WAITING });
     });
     await env.arm();

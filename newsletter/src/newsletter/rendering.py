@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 from collections.abc import Callable, Sequence
 import datetime
 import hashlib
@@ -14,7 +13,6 @@ import urllib.parse as parse
 
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
-import newsletter.charts as charts
 import newsletter.contracts as contracts
 import newsletter.email_templates as email_templates
 import newsletter.figures as newsletter_figures
@@ -22,7 +20,6 @@ import newsletter.types as types
 import newsletter.usage as newsletter_usage
 
 RENDERER_VERSION = "python-editorial/7"
-CHART_CID = "cid:newsletter-chart"
 _KIND_LABELS = {
     "world": "世界简报",
     "ai_ml": "AI / ML 进展",
@@ -74,7 +71,7 @@ def _reading_paragraphs(text: str) -> list[str]:
     return paragraphs
 
 
-def _demo_html(text: str, chart: types.Payload | None) -> str:
+def _demo_html(text: str) -> str:
     """The offline fixture flow's page: the plain text edition, unstyled.
 
     An email's layout lives only in the published configuration, which the
@@ -85,13 +82,16 @@ def _demo_html(text: str, chart: types.Payload | None) -> str:
         "<title>MOCK</title></head><body><pre>"
         + html.escape(text)
         + "</pre>"
-        + (f'<img src="{CHART_CID}" alt="">' if chart else "")
         + "</body></html>"
     )
 
 
 def preview_html(rendered: types.RenderResult) -> str:
-    """Embed a frozen chart in a browser copy without altering email output."""
+    """Embed the picture of an issue from before 2026-12-22 in a browser copy.
+
+    Such an issue is frozen with one PNG chart; a newer one draws its charts
+    with table cells and has no picture.
+    """
     return rendered["html"].replace(
         'src="cid:newsletter-chart"',
         'src="data:image/png;base64,' + rendered.get("chart_png", "") + '"',
@@ -162,7 +162,6 @@ def _personal_text(personal: types.Payload) -> list[str]:
 def _render_text(context: types.Payload, draft: types.Payload) -> str:
     sections = context["sections"]
     references = context["references"]
-    chart = context["chart"]
     reading = context["reading"]
     issue_date = context["issue_date"]
     personal = context["personal"]
@@ -187,28 +186,6 @@ def _render_text(context: types.Payload, draft: types.Payload) -> str:
             text_lines.append(f"边界：{limitation}")
         if section["figure"]:
             text_lines.extend(newsletter_figures.text_lines(section["figure"]))
-        text_lines.append("")
-    if chart:
-        text_lines.extend(
-            [
-                f"数据视角｜{chart['question']}",
-                chart["caption"],
-                chart["metadata"],
-                chart["source_note"],
-            ]
-        )
-        text_lines.append(f"图表说明：{chart['alt_text']}")
-        for row in chart["rows"]:
-            value = (
-                row["value"]
-                if row["value"] is not None
-                else f"缺失（{row['missing_reason']}）"
-            )
-            markers = "".join(f"[{ref['number']}]" for ref in row["references"])
-            text_lines.append(f"{row['label']}：{value}{markers}")
-        text_lines.extend(
-            f"边界：{item}" for item in chart.get("limitations", [])
-        )
         text_lines.append("")
     if reading:
         ref = reading["reference"]
@@ -265,6 +242,8 @@ def render_edition(
         for packet in packets
     ]
     contracts.validate_draft(draft_message, packet_messages)
+    if draft_message.HasField("chart"):
+        raise ValueError("A chart is frozen beside its section, in figures")
     for item in figures:
         contracts.validate_draft(
             {**draft, "chart": item["chart"]}, packet_messages
@@ -309,13 +288,11 @@ def render_edition(
         )
     edition = edition_context(draft, packets, figures)
     draft = edition["draft"]
-    chart = edition["chart"]
     fixture = bool(
         is_fixture
         or any(packet.get("is_fixture", False) for packet in edition["packets"])
         or (personal and personal["is_fixture"])
     )
-    chart_bytes = charts.render_chart_png(chart, fixture) if chart else b""
     footer = newsletter_usage.usage_footer(
         newsletter_usage.normalize_usage_summary(usage)
         if usage is not None
@@ -330,8 +307,6 @@ def render_edition(
         },
         "sections": edition["sections"],
         "references": edition["references"],
-        "chart": chart,
-        "chart_cid": CHART_CID,
         "reading": edition["reading"],
         "issue_date": str(issue_date),
         "date_label": datetime.date.fromisoformat(issue_date).strftime(
@@ -347,7 +322,7 @@ def render_edition(
     if template_source is not None:
         page = email_templates.render_template(template_source, context)
     elif fixture:
-        page = _demo_html(text, chart)
+        page = _demo_html(text)
     else:
         raise email_templates.TemplateValidationError(
             "An edition needs the email template frozen with its run"
@@ -355,7 +330,8 @@ def render_edition(
     result = {
         "html": page,
         "text": text,
-        "chart_png": base64.b64encode(chart_bytes).decode("ascii"),
+        # The frozen form keeps the field for issues that have a picture.
+        "chart_png": "",
     }
     payload = json.dumps(
         result, ensure_ascii=False, sort_keys=True, separators=(",", ":")
@@ -483,7 +459,7 @@ def edition_context(
                 for p in draft["chart"]["points"]
             ],
         }
-        chart["metadata"] = charts.chart_metadata(chart)
+        chart["metadata"] = newsletter_figures.chart_metadata(chart)
         chart_references = {
             ref["number"]: ref
             for row in chart["rows"]

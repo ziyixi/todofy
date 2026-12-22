@@ -51,10 +51,14 @@ API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID�
 Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和推理强度，后续调用立即使用保存值。
 未配置的选项不可新选；当前选择暂不可用时仍显示出来并说明原因。新增 provider 不切换既有默认值。
 每个调用方只能用自己名单里的模型（`catalog.ts` 的 `callerModels`），目录也只列这些：两个应用 binding 是除
-GPT-6 Astra 之外的文本模型，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
+GPT-6 Astra 之外的文本模型，书架只有 OpenAI API 的三个，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
 名单才对它们可用。除 owner 控制台外，调用方不能要 `xhigh`/`max` 推理强度（目录里也不列），显式的 `max_output_tokens`
 不能超过 32000；违反时答 `PERMISSION_DENIED`（`MODEL_NOT_ALLOWED`），什么都不登记。
 Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
+
+一次独立生成可以带图片（`GenerateRequest.pictures`，`worker/src/pictures.ts`）：至多四张、base64 合计 2 MiB，只收 JPEG、PNG、WebP，
+只发给 OpenAI API 的模型，会话和批次里都不收。图片固定用 `detail: high`，每张至多折合 3,000 个输入 token，预留额度按这个数算。
+请求记录只留图片的类型，不留文件。
 
 OpenAI API 共享一枚 Router secret。
 
@@ -72,7 +76,7 @@ Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`setting
 
 - `providers`：每家供应商的月度停止线，金额只看这个文件（改金额不改文档）。当前 UTC 月该供应商已记录的估价到线即停接新调用，
   答 `MODEL_SPEND_LIMIT`。三家各算各的，各有一个部分索引（迁移 0005、0006、0008）。
-- `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、Newsletter 和两个私有调用方）各有月度上限
+- `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、书架、Newsletter 和两个私有调用方）各有月度上限
   `cap_usd`、在途上限 `inflight` 和单次调用的估价上界 `per_call_usd`。调用方本月在三家的记录估价合计到上限即停
   （`CALLER_SPEND_LIMIT`，`RESOURCE_EXHAUSTED`，到月底恢复。调用方可写 `counted_from`：该 UTC 月只计这一时刻之后的
   估价，下月起恢复整月计。上限 2026-12-11 才生效，Newsletter、Todofy、Mailsort 由此不把此前无上限时的花费算进 12 月
@@ -197,7 +201,7 @@ google.rpc.Status，携带同样的原因名。完整清单和 code 在 `inferen
 ## 记录、图表和费用
 
 D1 保存内容之外的请求记录 90 天，私有 R2 保存输入/输出 7 天。owner 列表不带正文；点击详情才读 R2。
-Mailsort 的请求是脱敏邮件，和私有调用方一样只存元数据与用量，不写正文。
+Mailsort 的请求是脱敏邮件，书架的是书页，和私有调用方一样只存元数据与用量，不写正文。
 已过期的内容不因查看旧记录而恢复。旧记录及其原请求保持可读，目录和历史索引用真实模型身份。
 部署或重置截断的调用会停在 running；每日清理把开始超过 20 分钟（batch turn 为 7 小时，私有批次为 25 小时）的这类记录标为
 interrupted，不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见。
@@ -265,7 +269,7 @@ Home 可经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-cata
 只保留最新一份，不占每日备份、不改每日计划，期间推理照常。运行账本在 `RouterEngine` 的 SQLite 里，不在 D1、不进备份。
 
 Home 经 owner 批准还可调 `pause_background_callers`（T2）：到 until（最长 24 小时，必须提供）前，非交互调用方
-（应用绑定 mailsort、todofy、Newsletter 机器凭据和两个私有调用方）的新推理答可重试的 `UNAVAILABLE`（原因
+（应用绑定 mailsort、todofy、books、Newsletter 机器凭据和两个私有调用方）的新推理答可重试的 `UNAVAILABLE`（原因
 `MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式
 重试：mailsort 读原因、整轮延后，不占邮件的尝试次数（5 分钟起翻倍，最长 1 小时，不读该响应头）；Python 客户端只保留
 错误码，Todofy 每封邮件按自己的退避重试（最长 256 分钟，24 小时的暂停不会让邮件放弃），被拒的每次尝试按预留额度

@@ -4,6 +4,10 @@ The file comes from anywhere, and the library that reads it is written in C: a f
 the memory there is, ends this process and not the service. It writes the book's files into the folder and says on its
 standard output, one JSON object a line, how far it is (`{"percent": 40}`) and, when there is no book, why
 (`{"cause": "LOCKED"}`; `at` then names the line of code, never the file's words).
+
+A scanned book is read by a model, which this process cannot ask: it draws page 7 as `pages/7.jpg` beside the folder and
+says `{"page": 7}`. The service has it read (turn.py), puts what the page says into `pages/7.json`, or nothing when
+nobody could read it, and sends one byte on the standard input for each page that is done with.
 """
 
 import json
@@ -15,18 +19,20 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pymupdf
+from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
+from ziyixi_proto.wire_json import from_wire
 
-from books_convert.book import convert
+from books_convert.book import Converted, convert
 from books_convert.files import files
-from books_convert.survey import words_per_page
+from books_convert.scan import convert_scan, is_scan, picture
 
 PAGES_MAX = 5000
 # Below the Pod's limit (platform/k3s/books-convert), so that a file too large ends in an answer.
 MEMORY_BYTES = 1280 * 1024 * 1024
-# A page of a scanned book has no letters, or a stamp's; the emptiest printed pages of a real text have more.
-LETTERS_MIN = 20
-# Where reading ends and drawing begins, of the 100 this process reports.
-READ_SHARE = 50
+# Where reading ends and drawing begins, of the 100 this process reports: a scanned book's pages wait for a model.
+READ_SHARE, SCAN_SHARE = 50, 80
+# The pictures of a scanned book's pages that may wait to be read.
+AHEAD = 24
 
 
 class Refused(Exception):
@@ -37,8 +43,8 @@ class Refused(Exception):
         self.cause = cause
 
 
-def check(path: Path) -> None:
-    """Refuse a file there is no book in, before any work is done."""
+def opened(path: Path) -> pymupdf.Document:
+    """The file, or Refused when there is no book in it."""
     try:
         doc = pymupdf.open(path, filetype="pdf")
     except (pymupdf.FileDataError, pymupdf.EmptyFileError, RuntimeError):
@@ -49,8 +55,7 @@ def check(path: Path) -> None:
         raise Refused("NOT_A_PDF")
     if len(doc) > PAGES_MAX:
         raise Refused("TOO_LARGE")
-    if words_per_page(doc) < LETTERS_MIN:
-        raise Refused("PICTURES_ONLY")
+    return doc
 
 
 def _sharing(say: Callable[[int], None], start: int, end: int) -> Callable[[int, int], None]:
@@ -67,11 +72,47 @@ def _sharing(say: Callable[[int], None], start: int, end: int) -> Callable[[int,
     return progress
 
 
-def run(path: Path, folder: Path, say: Callable[[int], None]) -> None:
+def _read(doc: pymupdf.Document, pages: Path, say: Callable[..., None]) -> Converted:
+    """Have every page of a scanned book read and put the book together."""
+    pages.mkdir()
+    progress, done = _sharing(lambda percent: say(percent=percent), 0, SCAN_SHARE), 0
+
+    def wait(until: int) -> None:
+        nonlocal done
+        while done < until:
+            heard = os.read(0, 64)
+            if not heard:
+                # The service is gone, and nobody waits for the book.
+                sys.exit(1)
+            done += len(heard)
+            progress(done, len(doc))
+
+    for number in range(1, len(doc) + 1):
+        wait(number - AHEAD)
+        (pages / f"{number}.jpg").write_bytes(picture(doc[number - 1]))
+        say(page=number)
+    wait(len(doc))
+
+    def reading(number: int) -> pb.PageReading | None:
+        said = pages / f"{number}.json"
+        return from_wire(pb.PageReading, json.loads(said.read_text())).message if said.exists() else None
+
+    book = convert_scan(doc, reading)
+    if not any(chapter.letters for chapter in book.written.chapters):
+        raise Refused("PICTURES_ONLY")
+    return book
+
+
+def run(path: Path, folder: Path, say: Callable[..., None]) -> None:
     """Write the files of the converted book into `folder`."""
-    check(path)
-    book = convert(path, _sharing(say, 0, READ_SHARE))
-    for file in files(path, book, _sharing(say, READ_SHARE, 100)):
+    doc = opened(path)
+    scan = is_scan(doc)
+
+    def percent(value: int) -> None:
+        say(percent=value)
+
+    book = _read(doc, folder.with_name("pages"), say) if scan else convert(path, _sharing(percent, 0, READ_SHARE))
+    for file in files(path, book, _sharing(percent, SCAN_SHARE if scan else READ_SHARE, 100)):
         target = folder / file.path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(file.body)
@@ -96,7 +137,7 @@ def main() -> int:
         print(json.dumps(line), file=answers, flush=True)
 
     try:
-        run(Path(sys.argv[1]), Path(sys.argv[2]), lambda percent: say(percent=percent))
+        run(Path(sys.argv[1]), Path(sys.argv[2]), say)
     except Refused as refused:
         say(cause=refused.cause)
     except MemoryError:

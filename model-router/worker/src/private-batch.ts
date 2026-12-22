@@ -115,6 +115,7 @@ function batchEntries(
     validateConfig(request);
     if (request.model !== model) invalid('INVALID_BATCH', 'Every entry of a batch uses the same model.');
     if (request.timeoutMs) invalid('INVALID_PARAMETER', 'A batch entry has no deadline of its own.');
+    if (request.pictures.length) invalid('PARAMETER_UNSUPPORTED', 'A batch entry has no pictures.');
     batchProvider(routeFor(model));
     if (providerOutputSchema(request.outputSchemaJson) !== request.outputSchemaJson)
       invalid('INVALID_SCHEMA', "A batch entry's output schema has an object root.");

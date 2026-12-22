@@ -76,6 +76,11 @@
           "source": "config"
         },
         {
+          "name": "MODEL_ROUTER",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
           "source": "config"
@@ -1142,6 +1147,11 @@
           "type": "secret_text",
           "source": "deploy",
           "optional": true
+        },
+        {
+          "name": "ASSISTANT_BOOKS",
+          "type": "service",
+          "source": "config"
         },
         {
           "name": "ASSISTANT_WATCH",

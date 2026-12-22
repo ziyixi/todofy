@@ -10,7 +10,6 @@ py_binary(
     srcs = ["engine.py"],
     data = [
         "//newsletter/tests:sample_configuration",
-        "//tools/bazel/python:noto_cjk_font",
     ],
     legacy_create_init = False,
     deps = [

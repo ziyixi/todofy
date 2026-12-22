@@ -1,11 +1,12 @@
 /**
  * The second copy of Mail Hero's newest complete snapshot (docs/native-backup.md「第二副本」): from BACKUP_STORE into
  * Mail Hero's Dropbox namespace `mail-hero-copies` through Storage's BackupObjects (binding BACKUP_COPIES, the shared
- * @ziyixi/backup-copy). Only new objects are created. A snapshot's object files are named by their mail-store key
- * (`objects/<sha256 of the key>.bin`) and a key's bytes never change, so the namespace keeps each object file once, at
- * its path without the snapshot's prefix (the `target`); a copy skips those the last complete copy's manifest named,
- * and lists the namespace's `objects/` once when that manifest is not in BACKUP_STORE any more (or there is no copy
- * yet). Then the snapshot's control files and database pages under its own prefix, and its manifest last: a copy is
+ * @ziyixi/backup-copy). Only new objects are created. A snapshot's manifest names its object files by their mail-store
+ * key (`objects/<sha256 of the key>.bin`) and a key's bytes never change, so the namespace keeps each object file once,
+ * at that path without the snapshot's prefix (the `target`), wherever BACKUP_STORE holds its bytes
+ * (native-backup-format.ts fileKey); a copy skips those the last complete copy's manifest named, and lists the
+ * namespace's `objects/` once when that manifest is not in BACKUP_STORE any more (or there is no copy yet). Then the
+ * snapshot's control files and database pages under its own prefix, and its manifest last: a copy is
  * complete only once its manifest is there.
  *
  * The coordinator's Alarm takes a copy step only in an invocation with nothing else to do: no snapshot running or
@@ -33,6 +34,7 @@ import {
   type Newest,
   type SourceObject,
 } from '@ziyixi/backup-copy';
+import { fileKey } from './native-backup-format.ts';
 
 /** The newest complete snapshot, as the runner completed it (recordNewest): the copy's `newest`. */
 export const NEWEST_KEY = 'second_copy_newest';
@@ -43,6 +45,7 @@ export const SECOND_COPY_STALE_MS = 36 * 3_600_000;
 const FORMAT = 'mailhero.native-backup.v2';
 const MANIFEST_KEY = /^snapshots-v2\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\/manifest\.json$/;
 const OBJECT_PATH = /^objects\/[0-9a-f]{64}\.bin$/;
+const HASH = /^[0-9a-f]{64}$/;
 
 /** The bindings the copy reads. */
 export interface CopyEnv {
@@ -69,8 +72,10 @@ export function copyObjects(manifest: string, prefix: string): SourceObject[] | 
   for (const file of listed) {
     if (typeof file.path !== 'string' || !isCount(file.bytes)) return 'manifest_invalid';
     if (file.kind === 'object') {
-      if (!OBJECT_PATH.test(file.path)) return 'manifest_invalid';
-      objects.push({ key: prefix + file.path, target: file.path, bytes: file.bytes, shared: true });
+      const { path, sha256, shared } = file;
+      if (!OBJECT_PATH.test(path) || typeof sha256 !== 'string' || !HASH.test(sha256)) return 'manifest_invalid';
+      const key = fileKey(prefix, { path, sha256, ...(shared === true ? { shared } : {}) });
+      objects.push({ key, target: path, bytes: file.bytes, shared: true });
     } else rest.push({ key: prefix + file.path, bytes: file.bytes });
   }
   return [...objects, ...rest];

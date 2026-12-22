@@ -7,9 +7,21 @@ import { ScheduledJob } from '@ziyixi/worker-jobs';
 import { JOBS } from '../../src/jobs.ts';
 import { BooksState as ShippedState } from '../../src/state.ts';
 
-export { default, Ops } from '../../src/index.ts';
+export { BooksApi, default, Ops } from '../../src/index.ts';
 
-const TABLES = ['books', 'parts', 'places', 'stretches', 'marks', 'reading_days', 'leftovers', 'jobs', 'passages'];
+const TABLES = [
+  'books',
+  'parts',
+  'sources',
+  'readings',
+  'places',
+  'stretches',
+  'marks',
+  'reading_days',
+  'leftovers',
+  'jobs',
+  'passages',
+];
 
 export class BooksState extends ShippedState {
   async startBackup(): Promise<void> {
@@ -28,6 +40,7 @@ export class BooksState extends ShippedState {
   async shift(ms: number): Promise<void> {
     this.ctx.storage.sql.exec(`UPDATE books SET deleted_at = deleted_at - ? WHERE deleted_at IS NOT NULL`, ms);
     this.ctx.storage.sql.exec(`UPDATE leftovers SET due_at = due_at - ?`, ms);
+    this.ctx.storage.sql.exec(`UPDATE sources SET due_at = due_at - ?`, ms);
     this.ctx.storage.sql.exec(`UPDATE jobs SET lease_until = lease_until - ?, queued_at = queued_at - ?`, ms, ms);
     await this.ctx.storage.setAlarm(Date.now());
   }

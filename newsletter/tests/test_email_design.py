@@ -4,7 +4,6 @@ These checks preserve the static, inline-styled fallback. Browser screenshots
 and eventual authorized real-inbox tests are separate compatibility evidence.
 """
 
-import base64
 import copy
 import email.parser as parser
 import email.policy as policy
@@ -15,7 +14,6 @@ import pytest
 
 import newsletter.adapters as adapters
 import newsletter.contracts as contracts
-import newsletter.rendering as newsletter_rendering
 import newsletter.todofy as todofy
 import tests.support.rendering as rendering
 
@@ -91,14 +89,12 @@ async def demo_digest():
 
 
 def render(personal_digest=None, *, chart=True):
-    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
-    if not chart:
-        draft.pop("chart")
     return rendering.render_edition(
-        draft,
+        rendering.SAMPLE_DRAFT,
         rendering.SAMPLE_PACKETS,
         ISSUE_DATE,
         personal_digest=personal_digest,
+        figures=[rendering.SAMPLE_FIGURE] if chart else [],
     )
 
 
@@ -153,11 +149,7 @@ async def test_email_static_table_layout_without_remote_visual_dependencies():
         attrs = node["attrs"]
         assert not any(name.lower().startswith("on") for name in attrs)
         assert not {"srcset", "poster", "background"}.intersection(attrs)
-        if "src" in attrs:
-            assert (
-                node["tag"] == "img"
-                and attrs["src"] == newsletter_rendering.CHART_CID
-            )
+        assert node["tag"] != "img" and "src" not in attrs
     layout_tables = [
         node
         for node in parsed.elements
@@ -199,7 +191,7 @@ async def test_personal_overview_ends_the_html_and_opens_the_plain_text(chart):
         ),
     ]
     if chart:
-        public.append(rendering.SAMPLE_DRAFT["chart"]["caption"])
+        public.append(rendering.SAMPLE_FIGURE["chart"]["caption"])
     private = [digest["limitations"]]
     for item in digest["items"]:
         private += [item["title"], item["detail"]]
@@ -233,8 +225,10 @@ async def test_removing_head_styles_retains_all_readable_content_source_links():
     assert fallback.text == original.text
     assert fallback.links == original.links
     assert "TODOFY / 与你有关" in fallback.text
-    assert rendering.SAMPLE_DRAFT["chart"]["caption"] in fallback.text
-    assert "另一组" in fallback.text and "缺失（尚未公布）" in fallback.text
+    chart = rendering.SAMPLE_FIGURE["chart"]
+    assert chart["caption"] in fallback.text
+    for point in chart["points"]:
+        assert point["label"] in fallback.text
 
 
 def test_research_card_explains_before_its_optional_link():
@@ -366,8 +360,7 @@ async def test_no_chart_no_personal_modules_never_leave_broken_placeholders():
     parsed = EmailStructure(no_chart["html"])
     assert no_chart["chart_png"] == ""
     assert not any(node["tag"] == "img" for node in parsed.elements)
-    assert "一图看懂 / 数据视角" not in parsed.text
-    assert "图表原始数据" not in no_chart["html"]
+    assert rendering.SAMPLE_FIGURE["chart"]["question"] not in parsed.text
     assert digest["items"][0]["title"] in parsed.text
     without_personal = render(chart=False)
     assert (
@@ -400,20 +393,10 @@ async def test_complete_personal_issue_round_trips_as_frozen_cid_mime(tmp_path):
     html = message.get_body(preferencelist=("html",)).get_content()
     assert plain.replace("\r\n", "\n").rstrip() == rendered["text"].rstrip()
     assert html.replace("\r\n", "\n").rstrip() == rendered["html"].rstrip()
-    image_parts = [
-        part
-        for part in message.walk()
-        if part.get_content_type() == "image/png"
-    ]
-    assert len(image_parts) == 1
-    assert image_parts[0]["Content-ID"] == "<newsletter-chart>"
-    assert image_parts[0].get_payload(decode=True) == base64.b64decode(
-        rendered["chart_png"]
-    )
-    assert (
-        newsletter_rendering.CHART_CID in html
-        and digest["items"][0]["detail"] in plain
-    )
+    assert "image/png" not in {
+        part.get_content_type() for part in message.walk()
+    }
+    assert digest["items"][0]["detail"] in plain
     assert rendered["render_hash"] == contracts.content_hash(
         {key: rendered[key] for key in ("html", "text", "chart_png")}
     )

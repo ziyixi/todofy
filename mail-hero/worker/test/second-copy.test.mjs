@@ -57,6 +57,10 @@ test("a snapshot's object files come first, each to its path under objects/ and 
     { key: PREFIX + 'database/messages/0.json', bytes: 20 },
     { key: PREFIX + 'source-manifest.json', bytes: 40 },
   ]);
+  // A mail file whose bytes the bucket keeps for every snapshot is read there, and is the same file in the namespace.
+  const hash = 'c'.repeat(64),
+    [object] = copyObjects(manifest([{ ...FILES[2], sha256: hash, shared: true }]), PREFIX);
+  assert.deepEqual(object, { key: `content/${hash}.bin`, target: OBJECT_A, bytes: 30, shared: true });
   assert.deepEqual([...sharedObjects(manifest(FILES))].sort(), [OBJECT_A, OBJECT_B]);
   for (const text of [
     'not json',
@@ -67,6 +71,8 @@ test("a snapshot's object files come first, each to its path under objects/ and 
     manifest([{ path: 'control.json', bytes: -1, kind: 'control' }]),
     manifest([{ path: 'objects/x.bin', bytes: 1, kind: 'object' }]),
     manifest([{ path: `../${OBJECT_A}`, bytes: 1, kind: 'object' }]),
+    manifest([{ path: OBJECT_A, bytes: 1, kind: 'object' }]),
+    manifest([{ path: OBJECT_A, bytes: 1, kind: 'object', sha256: '../secret', shared: true }]),
   ])
     assert.equal(copyObjects(text, PREFIX), 'manifest_invalid', text);
   assert.deepEqual([...sharedObjects('not json')], []);

@@ -6,7 +6,8 @@
 // Transport. google.api.http bindings under /api/convert/v1, served by the shared transcoder inside BooksState, in the wire
 // JSON profile (proto/README.md). Files are no messages: the converter reads the owner's file in parts at
 // `GET /api/convert/v1/books/{book}/parts/{part}` and sends each converted file with
-// `PUT /api/convert/v1/books/{book}/files/{path}`, both with the lease in `x-lease`.
+// `PUT /api/convert/v1/books/{book}/files/{path}`, both with the lease in `x-lease`. A scanned page's picture goes the same
+// way to `POST /api/convert/v1/books/{book}/pages/{page}:read` (JPEG, at most 1.5 MB), which answers a PageReading.
 //
 // Authentication: a bearer token, which the converter and the Worker's release each derive from a key they hold
 // (books/deploy/deploy-vars.mjs). It opens these paths and nothing of the owner's API.
@@ -134,12 +135,16 @@ message FailBookRequest {
     CAUSE_NOT_A_PDF = 1;
     // The file opens only with a password.
     CAUSE_LOCKED = 2;
-    // The pages are pictures: they have no text to take out.
+    // The pages are pictures without words.
     CAUSE_PICTURES_ONLY = 3;
     // The file has too many pages, or more than the converter can hold.
     CAUSE_TOO_LARGE = 4;
     // The converter failed on it. The book waits again, three times at most.
     CAUSE_CONVERTER = 5;
+    // Nobody could read the scanned pages just now (READER_AWAY). The book waits again and loses no try.
+    CAUSE_READER_AWAY = 6;
+    // The month's money for reading scanned pages is spent (READING_LIMIT).
+    CAUSE_READING_LIMIT = 7;
   }
 
   // The hold on the book (ClaimBookResponse.lease).
@@ -151,6 +156,53 @@ message FailBookRequest {
 // Output of FailBook.
 message FailBookResponse {}
 
+// What a scanned page says, in reading order, as a model read it off the page's picture. Nobody checked the words: the
+// converter lets through the four tags `text` may hold and nothing else.
+message PageReading {
+  // The page's pieces; none for an empty page.
+  repeated PageBlock blocks = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One piece of a page.
+message PageBlock {
+  // What it is.
+  enum Kind {
+    // Never sent.
+    KIND_UNSPECIFIED = 0;
+    // The title of a part, a chapter or a section.
+    KIND_HEADING = 1;
+    // A paragraph.
+    KIND_TEXT = 2;
+    // An entry of a list, its number or sign first.
+    KIND_ITEM = 3;
+    // Lines of a program.
+    KIND_CODE = 4;
+    // A table: a line for each row, ` | ` between two cells.
+    KIND_TABLE = 5;
+    // A formula on a line of its own.
+    KIND_FORMULA = 6;
+    // A picture, a chart or a drawing; `text` holds the words in it.
+    KIND_PICTURE = 7;
+    // The words under or over a picture or a table.
+    KIND_CAPTION = 8;
+    // A footnote, its number or sign first.
+    KIND_NOTE = 9;
+    // The page's own head or foot, and its number.
+    KIND_RUNNING = 10;
+  }
+
+  // What it is.
+  Kind kind = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its words, with `<b>`, `<i>`, `<sup>` and `<sub>` where the page shows them.
+  string text = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // A heading's rank, from 1 for a chapter's; how deep an entry stands in its list, from 1; 0 for the rest.
+  int32 level = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // It goes on with the last paragraph of the page before.
+  bool continued = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where a table, a formula or a picture stands: left, top, right and bottom in thousandths of the page. Else empty.
+  repeated int32 box = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // The API's own reasons: ErrorInfo.reason is the value's name without `ERROR_REASON_`; the rest are
 // common.errors.v1.CommonReason. The HTTP status follows the google.rpc.Code listed for each value (AIP-193).
 enum ErrorReason {
@@ -160,4 +212,10 @@ enum ErrorReason {
   ERROR_REASON_LEASE_LOST = 1;
   // FAILED_PRECONDITION (400): fewer files are here than the converter says it sent.
   ERROR_REASON_FILES_MISSING = 2;
+  // ABORTED (409): the model gave no usable reading of the page. Another try may.
+  ERROR_REASON_PAGE_UNREADABLE = 3;
+  // UNAVAILABLE (503): no model can be asked just now.
+  ERROR_REASON_READER_AWAY = 4;
+  // RESOURCE_EXHAUSTED (429): the month's money for reading pages is spent.
+  ERROR_REASON_READING_LIMIT = 5;
 }

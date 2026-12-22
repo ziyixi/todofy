@@ -111,6 +111,50 @@ message ReadingDay {
   int32 letter_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
+// A heading of a book, and where the text under it starts.
+message Section {
+  option (google.api.resource) = {
+    type: "books.ziyixi.science/Section"
+    pattern: "books/{book}/sections/{section}"
+    singular: "section"
+    plural: "sections"
+  };
+
+  // `books/{book}/sections/{section}`: `{section}` is the id of the heading's paragraph in the converted text.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The heading.
+  string title = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How deep it stands, 1 for the top.
+  int32 level = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its chapter, from 0.
+  int32 chapter = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its page in the file, from 1.
+  int32 page = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many letters of the book come before it.
+  int32 letter = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A paragraph of a book's text.
+message Passage {
+  option (google.api.resource) = {
+    type: "books.ziyixi.science/Passage"
+    pattern: "books/{book}/passages/{passage}"
+    singular: "passage"
+    plural: "passages"
+  };
+
+  // `books/{book}/passages/{passage}`: `{passage}` is the paragraph's id in the converted text.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Its chapter, from 0.
+  int32 chapter = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its page in the file, from 1.
+  int32 page = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many letters of the book come before it.
+  int32 letter = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its words.
+  string text = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // The passages of one book that hold the words searched for.
 message BookMatches {
   // The book.

@@ -46,12 +46,12 @@ def test_sample_source_in_sandbox_has_identical_frozen_bytes(source, full):
     )
     packets[0]["is_fixture"] = False
     if not full:
-        draft.pop("chart")
         draft.pop("recommended_reading")
     args = {
         "draft": draft,
         "packets": packets,
         "issue_date": "2026-09-05",
+        "figures": [rendering.SAMPLE_FIGURE] if full else [],
         "personal_digest": todofy.unavailable_digest() if full else None,
         "usage": newsletter_usage.summarize_usage(usage.record_one())
         if full
@@ -62,7 +62,7 @@ def test_sample_source_in_sandbox_has_identical_frozen_bytes(source, full):
     ) == rendering.render_edition(**args)
 
 
-def test_external_layout_preserves_graph_sources_sections_personal_and_usage(
+def test_external_layout_keeps_charts_sources_sections_personal_and_usage(
     source,
 ):
     packets = copy.deepcopy(rendering.SAMPLE_PACKETS)
@@ -75,29 +75,23 @@ def test_external_layout_preserves_graph_sources_sections_personal_and_usage(
         personal_digest=todofy.unavailable_digest(),
         usage=newsletter_usage.summarize_usage(usage.record_one()),
         template_source=changed,
+        figures=[rendering.SAMPLE_FIGURE],
     )
     parsed = rendering.ParsedEmail(rendered["html"])
     visible = "".join(parsed.text)
     assert "新版晨报" in visible
-    assert (
-        len(parsed.images) == 1
-        and parsed.images[0]["src"] == "cid:newsletter-chart"
-    )
-    assert (
-        parsed.images[0]["alt"] == rendering.SAMPLE_DRAFT["chart"]["alt_text"]
-    )
+    question = rendering.SAMPLE_FIGURE["chart"]["question"]
+    assert not parsed.images and visible.count(question) == 1
     for section in rendering.SAMPLE_DRAFT["sections"]:
         assert section["heading"] in visible
         for paragraph in section["paragraphs"]:
             assert paragraph["text"] in visible
     assert "https://example.org/research/methods" in parsed.links
-    assert visible.index("TODOFY / 与你有关") > visible.index(
-        rendering.SAMPLE_DRAFT["chart"]["question"]
-    )
+    assert visible.index("TODOFY / 与你有关") > visible.index(question)
     assert visible.index("模型已记录 120 tokens") > visible.index(
         "TODOFY / 与你有关"
     )
-    assert rendered["chart_png"]
+    assert rendered["chart_png"] == ""
 
 
 def test_template_cache_keys_the_immutable_source_not_one_global_template(
@@ -196,6 +190,7 @@ def test_template_language_cannot_escape_or_allocate_without_bound(
         "<p style='behavior:expression(alert(1))'>example</p>",
         "<!--[if mso]><script>alert(1)</script><![endif]-->",
         "<!--[if mso]><img src='https://example.org/tracker'><![endif]-->",
+        "<img src='cid:newsletter-chart' alt='a picture' width='580'>",
         "<p title='one' title='two'>example</p>",
     ],
 )
@@ -211,9 +206,17 @@ def test_email_markup_cannot_execute_or_fetch_remote_resources(
     [
         "{{ draft.title }}",
         "{{ lines(paragraph.text) }}",
-        "{{ chart.caption }}",
+        "{{ section.group }}",
+        "{{ section.figure.title }}",
+        "{{ section.figure.note }}",
+        "{{ section.figure.unit }}",
         "{{ row.label }}",
+        "{{ step.text }}",
+        "{{ link.name }}",
         "{{ lines(item.detail) }}",
+        "{{ row.lead }}",
+        "{{ chip.text }}",
+        "{{ personal.legend }}",
         "{{ usage_footer }}",
     ],
 )
@@ -223,54 +226,6 @@ def test_validation_catches_accidentally_dropped_content(source, expression):
         email_templates.TemplateValidationError, match="omits required"
     ):
         email_templates.validate_template(source.replace(expression, ""))
-
-
-# The smallest layout that draws every story's own chart.
-_OWN_FIGURES = """<html><body><table><tr><td>{{ draft.title }}
-{% if personal %}{{ personal.title }}{{ personal.summary }}{{ personal.legend }}
-{% for row in personal.rows %}{{ row.lead }}{{ row.title }}{{ row.detail }}
-{% for chip in row.chips %}{{ chip.text }}{% endfor %}{% endfor %}{% endif %}
-{% for section in sections %}{{ section.group }}{{ section.heading }}
-{% for part in section.paragraphs %}{{ part.text }}{% endfor %}
-{% for limitation in section.limitations %}{{ limitation }}{% endfor %}
-{% if section.figure %}{{ section.figure.title }}
-{% for row in section.figure.rows %}{{ row.label }}
-{% if section.figure.kind == 'steps' %}
-{% for step in row.steps %}{{ step.text }}{% endfor %}{% endif %}{% endfor %}
-{{ section.figure.note }}{{ section.figure.unit }}
-{% for link in section.figure.sources %}{{ link.name }}{% endfor %}{% endif %}
-{% for link in section.sources %}{{ link.name }}{% endfor %}{% endfor %}
-{% if reading %}{{ reading.reason }}{% endif %}{{ usage_footer }}
-</td></tr></table></body></html>"""
-
-
-def test_a_layout_with_its_own_figures_needs_no_shared_chart_image():
-    email_templates.validate_template(_OWN_FIGURES)
-
-
-@pytest.mark.parametrize(
-    "expression",
-    [
-        "{{ section.group }}",
-        "{{ section.figure.title }}",
-        "{{ section.figure.note }}",
-        "{{ section.figure.unit }}",
-        "{{ step.text }}",
-        "{{ link.name }}",
-        "{{ row.lead }}",
-        "{{ row.detail }}",
-        "{{ chip.text }}",
-        "{{ personal.legend }}",
-        "{{ reading.reason }}",
-        "{{ usage_footer }}",
-    ],
-)
-def test_a_layout_with_its_own_figures_must_show_all_of_them(expression):
-    assert expression in _OWN_FIGURES
-    with pytest.raises(
-        email_templates.TemplateValidationError, match="omits required"
-    ):
-        email_templates.validate_template(_OWN_FIGURES.replace(expression, ""))
 
 
 def test_unknown_nested_property_fails_strictly_and_errors_never_expose_content(
@@ -324,21 +279,6 @@ def test_source_and_output_sizes_are_bounded(source):
         email_templates.TemplateValidationError, match="output is too large"
     ):
         email_templates.render_template(source, context)
-
-
-def test_optional_chart_and_alt_text_must_match_frozen_data(source):
-    with pytest.raises(
-        email_templates.TemplateValidationError, match="chart and description"
-    ):
-        email_templates.validate_template(
-            source.replace('alt="{{ chart.alt_text }}"', 'alt="wrong"')
-        )
-    with pytest.raises(email_templates.TemplateValidationError):
-        email_templates.validate_template(
-            source.replace(
-                'src="{{ chart_cid }}"', 'src="https://example.org/plot"'
-            )
-        )
 
 
 @pytest.mark.parametrize(
