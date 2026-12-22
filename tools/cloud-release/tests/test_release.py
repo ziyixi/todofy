@@ -93,6 +93,8 @@ class ApiMetadataTests(unittest.TestCase):
                     asked.append(request.get_method())
                     if code == 200:
                         return io.BytesIO(b"[]")
+                    if code is None:
+                        raise urllib.error.URLError("refused")
                     error = urllib.error.HTTPError(request.full_url, code, "", {}, None)
                     error.close()
                     raise error
@@ -101,7 +103,7 @@ class ApiMetadataTests(unittest.TestCase):
             return Api("github", "synthetic-token", Opener(), sleep=waited.append), asked, waited
 
         with redirect_stdout(io.StringIO()):
-            api, asked, waited = answers(500, 503, 200)
+            api, asked, waited = answers(500, None, 200)
             self.assertEqual((api.call("/repos/example/cloud"), waited), ([], [2, 8]))
             for method, codes, tries in (("GET", (502, 502, 502), 3), ("GET", (404,), 1), ("POST", (500,), 1)):
                 api, asked, waited = answers(*codes)
