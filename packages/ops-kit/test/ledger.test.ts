@@ -229,6 +229,9 @@ describe('the run ledger', () => {
     state.blocked = 'busy';
     runs.run(input('op-2026-11-28-0000eeee'), NOW + REFUSED_RETENTION_MS - DAY_MS + 1);
     expect(ids()).toEqual(['op-2026-11-20-0000dddd', 'op-2026-11-28-0000eeee']);
+    // The open run of these 30 days was left as it was.
+    state.progress = { state: 'running' };
+    expect(runs.read('op-2026-11-20-0000dddd', NOW)?.state).toBe('running');
   });
 
   it('bounds refused and started runs apart', () => {
@@ -260,6 +263,7 @@ describe('the run ledger', () => {
       expect(valid(runs.run(input(`op-2026-11-28-0000000${String(i)}`, { op }), NOW)), op).toMatchObject({
         state: 'refused',
         code: 'unknown_op',
+        finished_at: iso(NOW),
       });
     }
     expect(state.started).toEqual([]);

@@ -41,7 +41,7 @@ py_library(
         "//tools/bazel/python:unittest_main.py",
     ],
     args = [module],
-    data = ["//mail-hero/cloudflare:migrations"],
+    data = ["//mail-hero:migrations"],
     imports = ["."],
     legacy_create_init = False,
     main = "//tools/bazel/python:unittest_main.py",

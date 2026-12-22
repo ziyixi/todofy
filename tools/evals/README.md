@@ -58,7 +58,8 @@ scored. [scoring.py](scoring.py) says what each scorer's key looks like:
 
 `exam.py` is the adapter: it builds the requests production would send and reads the replies as production would, with
 the application's own code, so an exam never tests a copy. [adapter.py](adapter.py) has what adapters share, such as
-`app_code` for TypeScript and `program` for Go, and [exams.py](exams.py) (`ask`) says what an adapter is asked.
+`Declared` for a feature in a `.prompt` file ([ai-kit](../../packages/ai-kit/README.md)), `app_code` for TypeScript and
+`program` for Go, and [exams.py](exams.py) (`ask`) says what an adapter is asked.
 
 A new feature gets a set in the same way: 50 questions or more, a pass line a little under what production's model
 reaches, and a third of the questions or more held back.

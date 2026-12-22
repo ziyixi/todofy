@@ -38,7 +38,7 @@ type View = (ctx: ViewContext) => Promise<void>;
 
 /** This app's pages: their views and names (the browser tab's title); the tabs themselves are the 邮件 suite's. */
 const TABS: readonly (readonly [string, string, View])[] = [
-  ['/overview', '概览', renderOverview],
+  ['/overview', '总览', renderOverview],
   ['/labels', '分级', renderLabels],
   ['/settings', '设置', renderSettings],
 ];

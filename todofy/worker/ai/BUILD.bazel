@@ -1,0 +1,16 @@
+load("//tools/ai:defs.bzl", "ai_feature")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//todofy:__subpackages__"])
+
+[ai_feature(
+    name = name,
+    unexamined = "the model in use is a setting; no exam of Todofy exists yet",
+    visibility = ["//todofy:__subpackages__"],
+) for name in [
+    "daily-picks",
+    "daily-summary",
+    "mail-summary",
+]]
+
+source_audit_files()

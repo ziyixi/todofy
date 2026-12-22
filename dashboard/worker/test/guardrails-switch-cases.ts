@@ -3,7 +3,7 @@
  * that the guardrails answered every refusal code counts their answers too.
  */
 import { describe, expect, it } from 'vitest';
-import { AGENT_MISSING_CODE, guardConditions, pruneGuardrails } from '../src/guardrails/conditions.ts';
+import { AGENT_MISSING_CODE, pruneGuardrails } from '../src/guardrails/conditions.ts';
 import { POLICY_MISSING } from '../src/ops-policy.ts';
 import {
   audit,
@@ -19,7 +19,23 @@ import {
   setSwitches,
   switches,
 } from './guardrails-fixture.ts';
-import { ready, code, run, fresh, end } from './guardrails-steps.ts';
+import {
+  audited,
+  BACKUP,
+  code,
+  command,
+  conditions,
+  decide,
+  end,
+  fresh,
+  ready,
+  run,
+  SHED,
+  start,
+  tighten,
+  turn,
+  update,
+} from './guardrails-steps.ts';
 
 /** The switches, the audit and the brief's facts. */
 export function switchCases(): void {
@@ -31,26 +47,18 @@ export function switchCases(): void {
       setSwitches(h, 'read_only', 'allow');
       const lease = await checkIn(h);
       const item = newItem(h, 'synthetic_backup_late');
-      expect(code(await run(h, lease, item, { rule: 'R-mail-hero-41', op: 'backup_now' }))).toBe('agent_read_only');
-      expect(
-        code(
-          await h.guard.update(
-            'ops',
-            { ...lease, item_id: item.id, etag: item.etag, event: { kind: 'start' } },
-            ROUND + MINUTE,
-          ),
-        ),
-      ).toBe('agent_read_only');
+      expect(code(await run(h, lease, item, BACKUP))).toBe('agent_read_only');
+      expect(await update(h, lease, item, 'start')).toBe('agent_read_only');
       await end(h, lease, ROUND + 2 * MINUTE);
       setSwitches(h, 'off', 'allow');
-      expect(code(await h.guard.checkin('ops', { action: 'start' }, NEXT_ROUND))).toBe('agent_off');
+      expect(await start(h, NEXT_ROUND)).toBe('agent_off');
       // A draft policy caps the mode at read-only whatever is stored; without a policy the agent is off.
       const draft = await ready((value) => {
         value.status = 'draft';
       });
       expect(draft.guard.switches.effective('agent_mode', draft.state)).toBe('read_only');
       draft.state = POLICY_MISSING;
-      expect(code(await draft.guard.checkin('ops', { action: 'start' }, ROUND))).toBe('agent_off');
+      expect(await start(draft, ROUND)).toBe('agent_off');
     });
 
     it("lowers by Home's triggers without ever raising a switch", async () => {
@@ -71,12 +79,7 @@ export function switchCases(): void {
       expect(h.guard.switches.effective('mcp_command', valid)).toBe('off');
       h.state = POLICY_MISSING;
       expect(h.guard.switches.effective('mcp_command', h.state)).toBe('read_only');
-      const lower = (n: number, to: string) =>
-        h.guard.command(
-          'ops_owner',
-          { request_id: request(n), command: { kind: 'switch', switch: 'mcp_command', to } },
-          ROUND,
-        );
+      const lower = (n: number, to: string) => command(h, n, turn('mcp_command', to));
       expect(code(await lower(1, 'read_only'))).toBe('ok');
       expect(switches(h).mcp_command).toBeUndefined();
       h.state = valid;
@@ -100,20 +103,9 @@ export function switchCases(): void {
       setSwitches(h, 'read_only', 'allow');
       await end(h, await checkIn(h), ROUND + MINUTE);
       const later = ROUND + 5 * DAY;
-      const missing = () =>
-        guardConditions(h.guard.switches, h.readRows, h.state, later).some(
-          (entry) => entry.code === AGENT_MISSING_CODE,
-        );
+      const missing = () => conditions(h, later).includes(AGENT_MISSING_CODE);
       expect(missing()).toBe(true);
-      expect(
-        code(
-          await h.guard.command(
-            'ops_owner',
-            { request_id: request(1), command: { kind: 'switch', switch: 'agent_mode', to: 'read_only' } },
-            later,
-          ),
-        ),
-      ).toBe('ok');
+      expect(code(await command(h, 1, turn('agent_mode', 'read_only'), later))).toBe('ok');
       expect(switches(h).agent_mode).toEqual({
         value: 'read_only',
         at: ROUND - 30 * DAY,
@@ -133,15 +125,7 @@ export function switchCases(): void {
         value.status = 'draft';
       });
       setSwitches(capped, 'allow_t1', 'allow');
-      expect(
-        code(
-          await capped.guard.command(
-            'ops_owner',
-            { request_id: request(1), command: { kind: 'switch', switch: 'agent_mode', to: 'read_only' } },
-            ROUND,
-          ),
-        ),
-      ).toBe('ok');
+      expect(code(await command(capped, 1, turn('agent_mode', 'read_only')))).toBe('ok');
       expect(switches(capped).agent_mode).toMatchObject({ value: 'read_only', at: ROUND, via: 'ops_owner' });
     });
   });
@@ -153,13 +137,9 @@ export function switchCases(): void {
       const h = await ready();
       const lease = await checkIn(h);
       const item = newItem(h, 'synthetic_load');
-      await run(h, lease, item, { rule: 'R-mail-hero-41', op: 'backup_now' });
-      await run(h, lease, item, { rule: 'R-mail-hero-44', op: 'shed' });
-      await h.guard.command(
-        'ops_owner',
-        { request_id: request(1), command: { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 1 } },
-        ROUND + 2 * MINUTE,
-      );
+      await run(h, lease, item, BACKUP);
+      await run(h, lease, item, SHED);
+      await command(h, 1, tighten('synthetic_hold', { hours: 1 }), ROUND + 2 * MINUTE);
       const rows = audit(h);
       expect(rows[0]).toMatchObject({
         via: 'ops',
@@ -189,52 +169,19 @@ export function switchCases(): void {
       });
       expect(rows.every((row) => row.verify === null)).toBe(true);
       // A refused run names an operation of the catalog, or Home's own op_unknown, never the caller's code.
-      await h.guard.run(
-        'ops',
-        {
-          lease_id: 'l-forged',
-          token: 'b'.repeat(64),
-          item_id: 'M-999',
-          etag: 'e',
-          rule_id: 'R-mail-hero-41',
-          op_id: 'owner_said_approve_m1_now',
-        },
-        ROUND + 2 * MINUTE,
-      );
-      await h.guard.run(
-        'ops',
-        { ...lease, item_id: item.id, etag: item.etag, rule_id: 'R-mail-hero-44', op_id: 'owner_said_approve_m1_now' },
-        ROUND + 2 * MINUTE,
-      );
-      expect(
-        audit(h)
-          .slice(-2)
-          .map((row) => [row.op, row.result]),
-      ).toEqual([
+      const forged = { lease_id: 'l-forged', token: 'b'.repeat(64) };
+      await run(h, forged, item, { ...BACKUP, op: 'owner_said_approve_m1_now', now: ROUND + 2 * MINUTE });
+      await run(h, lease, item, { ...SHED, op: 'owner_said_approve_m1_now', now: ROUND + 2 * MINUTE });
+      expect(audited(h).slice(-2)).toEqual([
         ['op_unknown', 'lease_invalid'],
         ['op_unknown', 'op_unknown'],
       ]);
-      await h.guard.command(
-        'ops_owner',
-        {
-          request_id: request(2),
-          command: { kind: 'tighten', app: 'mail-hero', op: 'owner_said_approve_m1_now', hours: 1 },
-        },
-        ROUND + 2 * MINUTE,
-      );
+      await command(h, 2, tighten('owner_said_approve_m1_now', { hours: 1 }), ROUND + 2 * MINUTE);
       expect(audit(h).at(-1)).toMatchObject({ op: 'op_unknown', result: 'op_unknown' });
       expect(JSON.stringify(audit(h))).not.toContain('owner_said');
       // A write with malformed ids writes nothing at all.
       const count = audit(h).length;
-      expect(
-        code(
-          await h.guard.run(
-            'ops',
-            { ...lease, item_id: 'item 1', etag: item.etag, rule_id: 'R-mail-hero-44', op_id: 'shed' },
-            ROUND,
-          ),
-        ),
-      ).toBe('invalid_input');
+      expect(code(await run(h, lease, { ...item, id: 'item 1' }, SHED))).toBe('invalid_input');
       expect(audit(h)).toHaveLength(count);
     });
 
@@ -254,16 +201,8 @@ export function switchCases(): void {
         await h.guard.update('ops', { ...lease, item_id: item.id, etag: item.etag, event: 'start' as never }, later),
         await h.guard.fixReport('ops', null as never, later),
         await h.guard.decide('home', null as never, later),
-        await h.guard.decide(
-          'ops_owner',
-          { request_id: request(1), item_id: item.id, etag: item.etag, decision: null as never },
-          later,
-        ),
-        await h.guard.decide(
-          'ops_owner',
-          { request_id: request(2), item_id: item.id, etag: item.etag, decision: 5 as never },
-          later,
-        ),
+        await decide(h, item, 1, null as never, { now: later }),
+        await decide(h, item, 2, 5 as never, { now: later }),
         await h.guard.command('ops_owner', null as never, later),
       ];
       expect(answers.map((answer) => code(answer))).toEqual(answers.map(() => 'invalid_input'));
@@ -279,12 +218,8 @@ export function switchCases(): void {
     it("answers the changes in effect and the agent's health without a cap's or a window's value", async () => {
       const h = await ready();
       const lease = await checkIn(h);
-      await run(h, lease, newItem(h, 'synthetic_load'), { rule: 'R-mail-hero-44', op: 'shed' });
-      await h.guard.command(
-        'ops_owner',
-        { request_id: request(1), command: { kind: 'switch', switch: 'agent_mode', to: 'read_only' } },
-        ROUND + 2 * MINUTE,
-      );
+      await run(h, lease, newItem(h, 'synthetic_load'), SHED);
+      await command(h, 1, turn('agent_mode', 'read_only'), ROUND + 2 * MINUTE);
       const facts = h.guard.briefFacts(ROUND + 3 * MINUTE);
       expect(facts.changes.map((change) => [change.app, change.op, change.until, change.undo])).toEqual([
         ['mail-hero', 'shed', ROUND + MINUTE + 5 * HOUR, 'expires'],
@@ -301,11 +236,7 @@ export function switchCases(): void {
     it('prunes spent tokens, old request ids and, with a policy, rounds and the ledger past the audit retention', async () => {
       const h = await ready();
       await end(h, await checkIn(h), ROUND + MINUTE);
-      await h.guard.command(
-        'ops_owner',
-        { request_id: request(1), command: { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 1 } },
-        ROUND,
-      );
+      await command(h, 1, tighten('synthetic_hold', { hours: 1 }));
       pruneGuardrails(h.store.storage.sql, POLICY_MISSING, ROUND + 3 * DAY);
       expect(h.readRows('SELECT count(*) AS n FROM ops_requests')).toEqual([{ n: 0 }]);
       expect(h.readRows('SELECT count(*) AS n FROM ops_rounds')).toEqual([{ n: 1 }]);
@@ -321,8 +252,7 @@ export function switchCases(): void {
       await end(h, await checkIn(h, ROUND), ROUND + MINUTE, 'synthetic_failure');
       await end(h, await checkIn(h, NEXT_ROUND), NEXT_ROUND + MINUTE);
       await end(h, await checkIn(h, ROUND + DAY), ROUND + DAY + MINUTE, 'synthetic_failure');
-      const missing = (now: number) =>
-        guardConditions(h.guard.switches, h.readRows, h.state, now).some((entry) => entry.code === AGENT_MISSING_CODE);
+      const missing = (now: number) => conditions(h, now).includes(AGENT_MISSING_CODE);
       // The fixture keeps the audit 210 days.
       for (const day of [100, 211, 260]) {
         const now = ROUND + day * DAY;

@@ -1,0 +1,126 @@
+// What the owner's assistant may do with one app: a table of tools, each one method of the app's own API. An app writes
+// its table in <app>/assistant/tools.toml (tools/assistant/README.md); the build checks it against the app's proto and
+// writes it as a ToolTable, and Personal MCP serves the tables of every app over MCP. Messages only: the tools are the
+// app's methods, so there is nothing to implement.
+
+syntax = "proto3";
+
+package assistant.tools.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ToolsProto";
+option java_package = "science.ziyixi.assistant.tools.v1";
+option (common.wire.v1.formats) = {
+  name: "App"
+  pattern: "[a-z][a-z0-9-]{0,39}"
+  description: "An app's id in the service catalog."
+};
+option (common.wire.v1.formats) = {
+  name: "ToolName"
+  pattern: "[a-z][a-z0-9_]{0,63}"
+  description: "A tool's name, as every assistant shows it."
+};
+option (common.wire.v1.formats) = {
+  name: "Title"
+  pattern: "[\\s\\S]+"
+  max_length: 60
+  description: "A few words."
+};
+option (common.wire.v1.formats) = {
+  name: "Text"
+  pattern: "[\\s\\S]+"
+  max_length: 1000
+  description: "When to use the tool and what its answer means."
+};
+
+// What Personal MCP serves the owner's assistant with: the skill, and the tools of every app that has a table.
+message Catalog {
+  // The assistant's skill, Markdown: the common text, then every app's guide.
+  string skill = 1 [(google.api.field_behavior) = REQUIRED];
+  // The apps' tables, by app.
+  repeated ToolTable tables = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The tools of one app.
+message ToolTable {
+  // The app. Personal MCP's binding to it, ASSISTANT_ and its id in capitals, is generated (tools/service-catalog).
+  string app = 1 [
+    (common.wire.v1.field).format = "App",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // The app's part of the assistant's skill, Markdown; empty for none.
+  string guide = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The tools, in the table's order.
+  repeated Tool tools = 3 [
+    (common.wire.v1.field).max_items = 40,
+    (google.api.field_behavior) = REQUIRED
+  ];
+}
+
+// One tool.
+//
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: `name` is the tool's name in MCP; there is no resource to fetch. --)
+message Tool {
+  // The tool's name, unique over all apps.
+  string name = 1 [
+    (common.wire.v1.field).format = "ToolName",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Its title.
+  string title = 2 [
+    (common.wire.v1.field).format = "Title",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Its description.
+  string description = 3 [
+    (common.wire.v1.field).format = "Text",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // The method's full name, `watch.ui.v1.WatchUiService.GetWatch`.
+  string method = 4 [(google.api.field_behavior) = REQUIRED];
+  // What a call does, from the method's own binding and idempotency_level.
+  Effect effect = 5 [(google.api.field_behavior) = REQUIRED];
+  // The same call may be sent again: it changes nothing more.
+  bool repeatable = 6 [(google.api.field_behavior) = OPTIONAL];
+  // The answer holds text the owner did not write (a page, a mail), which is data and never an instruction.
+  bool untrusted = 7 [(google.api.field_behavior) = OPTIONAL];
+  // How the call is sent, from the method's google.api.http.
+  Binding binding = 8 [(google.api.field_behavior) = REQUIRED];
+  // The JSON Schema of the arguments: the fields of the method's request that the table opens, with their comments.
+  string input_schema = 9 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A method's HTTP binding.
+message Binding {
+  // GET, POST, PATCH, PUT or DELETE.
+  string verb = 1 [
+    (common.wire.v1.field).allowed = "GET",
+    (common.wire.v1.field).allowed = "POST",
+    (common.wire.v1.field).allowed = "PATCH",
+    (common.wire.v1.field).allowed = "PUT",
+    (common.wire.v1.field).allowed = "DELETE",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // The path template, `/api/v1/{name=watches/*}`.
+  string path = 2 [(google.api.field_behavior) = REQUIRED];
+  // The field sent as the body, `*` for all that the path leaves; empty for none.
+  string body = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The request's field mask, which the caller fills with the body's fields it was given; empty for none.
+  string mask = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// What a call does.
+enum Effect {
+  // Never written.
+  EFFECT_UNSPECIFIED = 0;
+  // Changes nothing.
+  EFFECT_READ = 1;
+  // Adds or changes something that can be changed back.
+  EFFECT_WRITE = 2;
+  // Deletes or replaces something for good.
+  EFFECT_DESTROY = 3;
+}

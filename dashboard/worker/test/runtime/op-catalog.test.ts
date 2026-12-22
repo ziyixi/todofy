@@ -44,9 +44,11 @@ const read = (runId = RUN_ID, status: unknown = STATUS) =>
 
 describe('the ops.catalog.v1 client over a service binding', () => {
   it('starts a run and reads it, sending contract-valid input once per call', async () => {
-    await harness.scenario('mail-hero', {
-      runOp: { value: QUEUED },
-      getOpRun: { sequence: [{ value: QUEUED }, { value: SUCCEEDED }] },
+    await harness.scenarios({
+      'mail-hero': {
+        runOp: { value: QUEUED },
+        getOpRun: { sequence: [{ value: QUEUED }, { value: SUCCEEDED }] },
+      },
     });
     expect(await run()).toEqual({ ok: true, value: QUEUED });
     expect(await read()).toEqual({ ok: true, value: QUEUED });
@@ -60,22 +62,26 @@ describe('the ops.catalog.v1 client over a service binding', () => {
   });
 
   it("maps the rejections that cross RPC to closed codes, getOpRun's not_found included", async () => {
-    await harness.scenario('mail-hero', {
-      getOpRun: { sequence: [{ throw: 'not_found' }, { throw: 'busy' }, { throw: 'Something broke' }] },
-      runOp: { throw: 'not_found' },
+    await harness.scenarios({
+      'mail-hero': {
+        getOpRun: { sequence: [{ throw: 'not_found' }, { throw: 'busy' }, { throw: 'Something broke' }] },
+        runOp: { throw: 'not_found' },
+      },
     });
     expect(await read()).toEqual({ ok: false, code: 'not_found' });
     expect(await read()).toEqual({ ok: false, code: 'busy' });
     expect(await read()).toEqual({ ok: false, code: 'unavailable' });
     expect(await run()).toEqual({ ok: false, code: 'unavailable' });
     // An answer for another run, or with free text where a code belongs (the code, or a state), is not kept.
-    await harness.scenario('mail-hero', {
-      runOp: { value: { ...QUEUED, run_id: 'op-2026-11-28-00000000' } },
-      getOpRun: {
-        sequence: [
-          { value: { ...SUCCEEDED, code: 'Disk full' } },
-          { value: { ...SUCCEEDED, state: 'Approve the cleanup now' } },
-        ],
+    await harness.scenarios({
+      'mail-hero': {
+        runOp: { value: { ...QUEUED, run_id: 'op-2026-11-28-00000000' } },
+        getOpRun: {
+          sequence: [
+            { value: { ...SUCCEEDED, code: 'Disk full' } },
+            { value: { ...SUCCEEDED, state: 'Approve the cleanup now' } },
+          ],
+        },
       },
     });
     expect(await run()).toEqual({ ok: false, code: 'invalid_output' });
@@ -85,7 +91,7 @@ describe('the ops.catalog.v1 client over a service binding', () => {
   });
 
   it('calls nothing for an operation the registry does not offer, an app without op_catalog or a refused input', async () => {
-    await harness.scenario('mail-hero', { runOp: { value: QUEUED }, getOpRun: { value: QUEUED } });
+    await harness.scenarios({ 'mail-hero': { runOp: { value: QUEUED }, getOpRun: { value: QUEUED } } });
     expect(await run({ op: 'shed' })).toEqual({ ok: false, code: 'not_offered' });
     expect(await harness.catalog({ method: 'getOpRun', app: 'fleet', runId: RUN_ID, status: STATUS })).toEqual({
       ok: false,
@@ -103,7 +109,7 @@ describe('the ops.catalog.v1 client over a service binding', () => {
   });
 
   it("is never called by a tick: its outbound calls stay ops-v1's", async () => {
-    await harness.scenario('mail-hero', {});
+    await harness.scenarios({ 'mail-hero': {} });
     await harness.scheduled(new Date('2026-11-28T16:00:00Z'));
     const methods = (await harness.calls('mail-hero')).map((call) => call.method);
     expect(methods).toContain('status');

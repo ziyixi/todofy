@@ -19,20 +19,6 @@
   --warn: var(--pc-warn);
   --warn-soft: var(--pc-warn-bg);
   --danger: var(--pc-danger);
-  /* The flow diagram (flowchart.ts): the shared eight categorical slots in their fixed order (each at least 3:1 on the
-     surface; every node is named in the diagram as well), the pipeline's own neutral nodes and links,
-     and the zero skeleton. */
-  --series-1: var(--pc-series-1);
-  --series-2: var(--pc-series-2);
-  --series-3: var(--pc-series-3);
-  --series-4: var(--pc-series-4);
-  --series-5: var(--pc-series-5);
-  --series-6: var(--pc-series-6);
-  --series-7: var(--pc-series-7);
-  --series-8: var(--pc-series-8);
-  --flow-node: var(--pc-neutral-mark);
-  --flow-link: var(--pc-border-strong);
-  --flow-zero: var(--pc-track);
   /* The shared 4 px scale under the app's own step names. */
   --space-1: var(--pc-space-1);
   --space-2: var(--pc-space-2);
@@ -69,6 +55,12 @@ body {
   max-width: var(--pc-content-narrow);
   margin: 0 auto;
   padding: var(--space-4) var(--space-3) calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+/* 总览's board of twelve columns takes the shared full width. */
+#view.wide {
+  max-width: var(--pc-content);
+  padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
 }
 
 h1,
@@ -134,12 +126,17 @@ a {
   }
 }
 
-/* A page: its sections one under another, in one column that never grows past the page (a wide child, the flow
-   diagram, scrolls inside its own box instead). */
+/* A page: its sections one under another, in one column that never grows past the page (a wide child, a chart,
+   scrolls inside its own box instead). */
 #view > .body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
+}
+
+/* The parts of 总览 keep the charts' own distances. */
+#view.wide > .body {
+  gap: 0;
 }
 
 /* Controls are the kit's (`.pc-btn`, `.pc-link`, its fields and selects), drawn by kit.css; this only hands them the
@@ -210,77 +207,10 @@ button {
   justify-content: center;
 }
 
-/* The KPI numbers. */
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-
-@media (max-width: 520px) {
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .leaf-name > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* 概览's status line: what the mode does, the last sync, mail waiting. */
-.lead {
-  padding: 0 var(--space-1);
-}
-
-/* The last 7 days per label (概览): the name, then its figures in narrow right-aligned columns; a long name is cut
-   with … so the table never grows past its card. */
-.report {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  font-size: 14px;
-}
-
-.report th,
-.report td {
-  padding: 6px 0;
-  border-top: 1px solid var(--line);
-  text-align: right;
-}
-
-.report thead th {
-  border-top: 0;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.report th:first-child {
-  overflow: hidden;
-  font-weight: 400;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.report th:not(:first-child),
-.report td {
-  width: 3.5rem;
-}
-
-.two,
-.usage-cards {
-  display: grid;
-  gap: var(--space-3);
-}
-
-@media (min-width: 640px) {
-  .two {
-    grid-template-columns: 3fr 2fr;
-    align-items: start;
-  }
 }
 
 /* The compact list (待审): one row per mail, hairlines between. A row's one column never grows past the list, so a
@@ -520,106 +450,6 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-/* The flow diagram (flowchart.ts): it scales to its box; below its minimum width (a phone) it keeps that width and
-   scrolls inside its own box, so the page never scrolls sideways. */
-.flow-chart {
-  position: relative;
-}
-
-.flow-scroll {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-.flow-svg {
-  display: block;
-  width: 100%;
-  min-width: 600px;
-  max-width: none;
-  height: auto;
-}
-
-.flow-link {
-  stroke-opacity: 0.35;
-}
-
-.flow-link.dashed {
-  stroke-dasharray: 4 3;
-}
-
-.flow-link:hover {
-  stroke-opacity: 0.6;
-}
-
-/* With no mail, the skeleton: hairline links and muted nodes. */
-.flow-link.zero {
-  stroke-opacity: 1;
-}
-
-.flow-node {
-  outline: none;
-}
-
-.flow-node:focus-visible rect {
-  stroke: var(--accent);
-  stroke-width: 2px;
-}
-
-.flow-text {
-  fill: var(--ink);
-  font-size: 12px;
-  /* A halo in the surface color keeps a name readable where it crosses the links. */
-  paint-order: stroke;
-  stroke: var(--surface);
-  stroke-width: 3px;
-  stroke-linejoin: round;
-}
-
-.flow-node.zero .flow-text,
-.flow-count {
-  fill: var(--muted);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .flow-link {
-    transition: stroke-opacity 0.15s ease;
-  }
-}
-
-.flow-tip {
-  position: absolute;
-  z-index: 1;
-  display: grid;
-  gap: 2px;
-  max-width: 16rem;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 13px;
-  pointer-events: none;
-}
-
-.flow-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  color: var(--muted);
-  font-size: 12px;
-  list-style: none;
-}
-
-.flow-legend .swatch {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-  border-radius: 2px;
-}
-
 /* Wrap replay results at phone widths. */
 .replay-mismatches li {
   overflow-wrap: anywhere;
@@ -653,4 +483,39 @@ kbd {
 
 .rows > li:focus-visible {
   outline-offset: -2px;
+}
+
+/* The letters at the foot of 总览's window: who and when, what about, and why this tier. */
+.letters {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.letter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.letter-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--pc-text-s);
+}
+
+.letter-sender {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.letter-subject {
+  overflow-wrap: anywhere;
 }

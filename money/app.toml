@@ -34,7 +34,7 @@ order = 37
 worker = "money"
 position = 38
 [entries.status]
-# The Ops entrypoint (worker/src/ops.ts), which Home's binding reads: its configuration, the hand-over's age and the
+# The Ops entrypoint (worker/src/index.ts), which Home's binding reads: its configuration, the hand-over's age and the
 # backup, never an amount, a merchant or an account.
 type = "ops_v1"
 binding = "MONEY"
@@ -47,6 +47,31 @@ worker = "money"
 name = "money"
 paths = [""]
 session = "24h"
+
+# The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.backup]
+[plugins.login]
+[plugins.second_copy]
+[plugins.status]
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds the ledger the assistant hands
 # over and the years the owner imported once.

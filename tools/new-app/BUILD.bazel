@@ -3,19 +3,48 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//tools:__pkg__"])
 
-# tools/new_app.py on a staged copy of the public sources and documents: the new app is its own directory plus files
-# the generators write again byte for byte, and every check of those files passes.
+# What new_app.py and its generators read or write, not the whole repository, so an ordinary change to an app does not
+# rerun the test. The apps' own files come from the generated list in //tools; a generator that starts to read a file
+# outside its own directory fails here until that file is named. The staged copy holds placeholders for what the
+# generators only look for in the apps' sources (test_new_app.py).
+filegroup(
+    name = "generator_files",
+    srcs = glob(["template/**"]) + [
+        "//:rebuild_doc",
+        "//:registration_files",
+        "//:service_catalog_doc",
+        "//.github/actions:action_files",
+        "//.github/scripts:drift_desired.py",
+        "//.github/workflows:files",
+        "//config:files",
+        "//contracts:recall-archive-v1/recall-archive-v1.schema.json",
+        "//dashboard/web/src:source_audit_files",
+        "//dashboard/worker/src:catalog_inputs",
+        "//dashboard/worker/src:generated_reports",
+        "//infra:access.tf",
+        "//infra:ids.tf",
+        "//infra:platform-identity.tf",
+        "//packages/ui-tokens/src:lib",
+        "//tools:BUILD.bazel",
+        "//tools:app_configs",
+        "//tools:deploy_wrappers",
+        "//tools:new_app.py",
+        "//tools/cloud-config:source_audit_files",
+        "//tools/cloud-release:source_audit_files",
+        "//tools/service-catalog:source_audit_files",
+        "//tools/service-catalog/tests:catalog_regions",
+    ],
+)
+
+# tools/new_app.py on a staged copy of those files: the new app is its own directory plus files the generators write,
+# and every check of those files passes.
 py_test(
     name = "new_app_test",
     size = "medium",
     srcs = ["test_new_app.py"],
-    args = [
-        "$(rootpath //.github/scripts:repository_sources)",
-        "$(rootpath //.github/scripts:repository_docs)",
-    ],
+    args = ["$(rootpaths :generator_files)"],
     data = [
-        "//.github/scripts:repository_docs",
-        "//.github/scripts:repository_sources",
+        ":generator_files",
         "//tools/bazel/python:node_binary",
     ],
     env = {"BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)"},

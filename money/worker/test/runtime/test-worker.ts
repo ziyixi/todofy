@@ -5,9 +5,7 @@
 import { BACKUP_KEY } from '@ziyixi/backup-kit';
 import { MoneyState as ShippedState } from '../../src/state.ts';
 
-export { LedgerFeed } from '../../src/service.ts';
-export { Ops } from '../../src/ops.ts';
-export { default } from '../../src/index.ts';
+export { default, LedgerFeed, Ops } from '../../src/index.ts';
 
 export class MoneyState extends ShippedState {
   async startBackup(): Promise<void> {

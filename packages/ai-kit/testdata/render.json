@@ -1,0 +1,26 @@
+[
+  {
+    "vars": { "topic": "mail", "limit": 3, "items": [{ "id": "a", "text": "\"x\" <b>&\n中文\u2028" }], "note": "", "strict": false },
+    "system": [
+      { "text": "You answer questions.\nA line with \"quotes\" and 中文.\n", "cache": true },
+      { "text": "Answer at most 3 questions about mail.\n\nKeep the ids.", "cache": false }
+    ],
+    "input": "{\"items\":[{\"id\":\"a\",\"text\":\"\\\"x\\\" <b>&\\n中文\u2028\"}] }"
+  },
+  {
+    "vars": { "topic": "{{limit}}", "limit": 1, "items": [], "note": "short", "strict": true },
+    "replace": { "guide": "Saved by the owner." },
+    "system": [
+      { "text": "Saved by the owner.", "cache": true },
+      { "text": "Answer at most 1 questions about {{limit}}. Say no when unsure.\n\nKeep the ids.", "cache": false },
+      { "text": "The reader's note: short", "cache": false }
+    ],
+    "input": "{\"items\":[] }"
+  },
+  {
+    "vars": { "topic": "nothing", "limit": 1, "items": [], "note": "", "strict": false },
+    "replace": { "guide": " \n" },
+    "system": [{ "text": "Answer at most 1 questions about nothing.\n\nKeep the ids.", "cache": false }],
+    "input": "{\"items\":[] }"
+  }
+]

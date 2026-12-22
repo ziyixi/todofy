@@ -1,0 +1,20 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/ai-kit:__subpackages__"])
+
+py_library(
+    name = "package",
+    srcs = ["__init__.py"],
+    data = ["py.typed"],
+    imports = [".."],
+    # The exams render a declaration with it (tools/evals); the VPS services follow.
+    visibility = ["//:__subpackages__"],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = ["__init__.py"],
+)
+
+source_audit_files(patterns = ["**"])

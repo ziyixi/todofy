@@ -77,6 +77,13 @@ workspace_link(
     project = "todofy/gateway",
 )
 
+# The limit on how long the gateway waits for the applications it relays to (src/hooks.ts).
+workspace_link(
+    name = "worker_kit_link",
+    src = "//packages/worker-kit:pkg",
+    project = "todofy/gateway",
+)
+
 workspace_link(
     name = "access_test_edge_auth_link",
     src = "//packages/edge-auth:pkg",
@@ -96,6 +103,7 @@ proto_vitest_test(
         ":access_test_edge_auth_link",
         ":access_test_ops_kit_link",
         ":ui_shell_link",
+        ":worker_kit_link",
         ":cloudflare-workers.ts",
         ":helpers.ts",
         ":setup.ts",
@@ -133,6 +141,7 @@ proto_vitest_test(
         ":hooks_test_edge_auth_link",
         ":hooks_test_ops_kit_link",
         ":ui_shell_link",
+        ":worker_kit_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -168,6 +177,7 @@ proto_vitest_test(
         ":mail_test_edge_auth_link",
         ":mail_test_ops_kit_link",
         ":ui_shell_link",
+        ":worker_kit_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -206,6 +216,7 @@ proto_vitest_test(
         ":metrics_test_edge_auth_link",
         ":metrics_test_ops_kit_link",
         ":ui_shell_link",
+        ":worker_kit_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -242,6 +253,7 @@ proto_vitest_test(
         ":ops_test_edge_auth_link",
         ":ops_test_ops_kit_link",
         ":ui_shell_link",
+        ":worker_kit_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -285,6 +297,7 @@ proto_vitest_test(
         ":owner_test_edge_auth_link",
         ":owner_test_ops_kit_link",
         ":ui_shell_link",
+        ":worker_kit_link",
         ":runtime/fixtures.ts",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
@@ -325,6 +338,7 @@ proto_vitest_test(
         ":routing_test_edge_auth_link",
         ":routing_test_ops_kit_link",
         ":ui_shell_link",
+        ":worker_kit_link",
         ":setup.ts",
         "//todofy/gateway:node_modules/vitest",
         "//todofy/gateway:package_json",
@@ -336,14 +350,17 @@ proto_vitest_test(
     deps = [
         "//todofy/gateway/src:index",
         "//todofy/gateway/src:module_group_0",
-        "//todofy/worker/src/core:gateway_error_contract",
+        "//todofy/worker/src:gateway_error_contract",
     ],
 )
 
 js_library(
     name = "runtime_helpers",
     # The harness bundles src/index.ts, which serves the page through @ziyixi/ui-shell/inject.
-    data = ["//todofy/gateway:ui_shell_types_link"],
+    data = [
+        "//todofy/gateway:ui_shell_types_link",
+        "//todofy/gateway:worker_kit_types_link",
+    ],
     srcs = [
         ":runtime/fixtures.ts",
         ":runtime/harness.ts",
@@ -367,6 +384,7 @@ workerd_vitest_test(
         "//todofy/gateway:config",
         "//todofy/gateway:ops_kit_types_link",
         "//todofy/gateway:ui_shell_types_link",
+        "//todofy/gateway:worker_kit_types_link",
         "//tools/workerd-cpu:lib",
     ],
     project = "todofy/gateway",

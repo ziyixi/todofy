@@ -49,7 +49,7 @@ shows and changes.
 
 ## 2. Mail Hero
 
-Sources: `mail-hero/cloudflare/src/native/ops.ts`, `ops-core.ts`, `ops-guard.ts`, `ops-catalog.ts`, `coordinator.ts`,
+Sources: `mail-hero/worker/src/ops.ts`, `ops-core.ts`, `ops-guard.ts`, `ops-catalog.ts`, `coordinator.ts`,
 `native-backup-runner.ts` and `pipeline.ts`.
 The guard, the last completed deferrable-job times and the operation runs live in MailCoordinator SQLite, outside D1
 and backups.
@@ -496,9 +496,9 @@ Its run's end is recorded in the step that stores it, with its counters also whe
 
 ## 3i. Links
 
-Sources: `links/worker/src/ops.ts`, `ops-status.ts` and `ops-catalog.ts`. `status()` checks one D1 row and the
-backup's `state.json`, then arms the backup object's alarm. D1 failure is `status_unavailable`; bucket failure is
-`backup_failed`. Counters are `database_ready` and known `backup_age_seconds`. Backup stale means three days without
+Sources: `links/worker/src/ops.ts`, `ops-status.ts` and `ops-catalog.ts`. `status()` checks one D1 row and asks
+the backup's object for its facts, which arms its Alarm. D1 failure is `status_unavailable`; an object that does not answer is
+`backup_failed`; a read without an answer for 4 seconds is a failed one, so Home (which waits 10) hears it. Counters are `database_ready` and known `backup_age_seconds`. Backup stale means three days without
 completion. There is no guard capability; `maintenance` is false. `ui_url` names the `/_/` launcher. No link key,
 target or inventory count is returned. Golden and real-binding backup tests protect the adapter.
 
@@ -507,23 +507,19 @@ until). `runOp` reads its input strictly in the Worker, then the `LinksBackup` o
 own SQLite, not D1, so in no backup) and answers it; `getOpRun` reads that ledger only. A started run is kept 30 days
 after it started and a refused one a day, at most 1,000 of each, as Mail Hero's (2.7). `links/app.toml` declares
 `backup_now` as `ops-catalog.ts`'s `OPERATION_TABLE` holds it (T1, idempotent, once a UTC day, any caller);
-`worker/test/ops-catalog.test.ts` compares the two. An accepted run brings the object's Alarm forward to now, whose
-run starts the daily backup's job marked manual (`backup-runner.ts`), before a scheduled job that is due. Its steps
-are the daily job's, five minutes apart; redirects and owner edits go on, so nothing pauses. Its manifest carries the
-custom metadata `trigger: manual`, so it never takes one of the 30 scheduled places; only the newest manual backup is
-kept beside them. It leaves the daily slot and a failed job's retries (`next_run`, `failed_jobs`) where they were, and
-ends like a scheduled job: a success sets `last_backup_at` and clears `backup_failed`, a failure raises it. A job that
-runs after a failed one keeps `backup_failed` until it succeeds, so the condition clears only on a success. The Alarm
-and `runOp` run one at a time in the object. Refusals, checked in this order: `invalid_argument` (a target or until),
+`worker/test/ops-catalog.test.ts` compares the two. An accepted run starts the daily
+backup's job at once, marked manual (`packages/backup-kit`); redirects and owner edits go on, so nothing pauses. Its
+manifest carries the custom metadata `trigger: manual`, so it never takes one of the 30 scheduled places; only the newest
+manual backup is kept beside them. It leaves the daily start and a failed job's retries where they were, and ends like a
+scheduled job: a success sets `last_backup_at` and clears `backup_failed`, a failure raises it. A job that runs after a
+failed one keeps `backup_failed` until it succeeds, so the condition clears only on a success. Refusals, checked in this order: `invalid_argument` (a target or until),
 `backup_unconfigured` (no bucket), `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a
-job runs or is due now: a scheduled one, a queued manual one, or no `state.json` yet), `recent_backup` (a complete
-backup finished within `RECENT_BACKUP_MS`, 20 hours). The app has no maintenance mode, restore mode or automatic-backup
-switch, so none of Mail Hero's other refusals apply. Only a run that passes every other rule reads `state.json`. An
-accepted run is `queued` until the Alarm starts its job and `running` until it ends; `state.json` keeps the last manual
-job's end (`manual`), from which the Alarm records `succeeded` (counters `rows` and `bytes` of the backup) or `failed`
-(the job's error code; `run_lost` for a job gone from `state.json` without its end; `backup_unconfigured` when the
-bucket's binding went away). Unit tests on node:sqlite and a real-binding test through the entrypoint and the Alarm
-cover it, and the CPU test measures `runOp` and `getOpRun`.
+job runs), `recent_backup` (a complete backup finished within `RECENT_BACKUP_MS`, 20 hours). The app has no maintenance
+mode, restore mode or automatic-backup switch, so none of Mail Hero's other refusals apply. An accepted run is `queued`
+until the job's first step and `running` until it ends; the step that stores the job's end records `succeeded` (counters
+`rows`, `parts` and `bytes` of the backup) or `failed` (the job's error code) with it. The ledger's tests are
+`packages/ops-kit`'s; a real-binding test runs a backup through the entrypoint and the Alarm, and the CPU test measures
+`runOp` and `getOpRun`.
 
 ## 3j. Storage
 
@@ -541,7 +537,7 @@ provider content is returned. Unit and real-binding runtime tests cover the adap
 
 ## 3k. Newsletter console
 
-Sources: `newsletter-console/worker/src/ops.ts` and `ops-status.ts`. `status()` reports the console's own
+Source: `newsletter-console/worker/src/index.ts`. `status()` reports the console's own
 availability: whether an owner request can be verified (the owner surface's verifier answers a request without a
 login from its policy alone, no network), whether `NEWSLETTER_ORIGIN` is an exact https origin, and whether the page
 is served: `PUBLIC_HOST` is a plain host name (the owner surface answers 404 to every other host) and the static assets
@@ -549,9 +545,9 @@ answer the page. Each missing one is a critical signal: `access_not_configured`,
 `ui_unavailable`. It reads nothing from Newsletter (it cannot without the owner's login), sends nothing and writes
 nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilities or backup (the console holds no data);
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
-Unit and real-binding runtime tests cover the adapter.
+The tests with faults (`newsletter-console/faults/`) cover it.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Todofy, Mail Hero)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Traces, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
 (binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, Todofy's core included;
@@ -606,6 +602,14 @@ independently overdue once 09:30 America/Los_Angeles passes with no accepted del
 09:30, on the previous day), or 2.5 hours while the latest send is unknown;
 a rejected latest send reports `newsletter_delivery_rejected`. These observations never authorize an uncertain retry.
 
+## Traces
+
+Sources: `traces/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports an unfinished
+restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call of the `TracesState` object. An object that does not answer fails the call, which Home reads as an
+unreachable app. Counters are the requests and failed requests of the last day, the archived days, the backup's and the
+second copy's (§3l); no capabilities yet. `setGuard` is refused with `invalid_input`. Home binds the entrypoint as
+`TRACES_OPS`. No request's name or ID leaves through it.
+
 ## Model Router
 
 `model-router/worker/src/ops.ts` reads today's indexed request counts, running requests older than 15 minutes in a
@@ -659,7 +663,7 @@ or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end 
 
 ## Money
 
-Sources: `money/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can be
+Sources: `money/worker/src/index.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can be
 verified (`access_not_configured`), whether the daily hand-over of the ledger still arrives (`ledger_stale`), an
 unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call
 of the `MoneyState` object. An object that does not answer fails the call, which Home reads as an unreachable app.

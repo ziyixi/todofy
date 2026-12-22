@@ -17,7 +17,7 @@ export const routes: RouteObject[] = [
     element: <Shell />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: <Navigate to="/attention" replace /> },
+      { index: true, element: <Navigate to="/digest" replace /> },
       { path: 'attention', element: <AttentionPage /> },
       { path: 'events', element: <EventsPage /> },
       { path: 'events/:eventId', element: <EventDetailPage /> },

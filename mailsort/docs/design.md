@@ -15,9 +15,10 @@ native model; its VPS Codex executor has no Gmail credentials, saved jobs or aut
 `@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta, the recent errors and the AIP-155 request log);
 `reasons.ts` owns the reason table, whose Status responses come from `@ziyixi/worker-kit/status`. `pipeline.ts` owns a
 bounded pass. `gmail.ts` owns Google access;
-`classification-model.ts` calls Model Router through the shared `modelrouter.inference.v1` client. Provider
-protocols and credentials stay in Router and its executor. Defaults are bundled from `prompts/priority-classification.txt` and
-`prompts/personal-rules.txt`. A saved override lives in existing DO metadata, not another database. The UI imports
+`worker/ai/classify.prompt` declares the model feature: prompt, output format, default model and attempts.
+`classification-model.ts` asks it through the shared [ai-kit](../../packages/ai-kit/README.md) and adds only what
+Mailsort can check: every mail of the batch answered once. Provider protocols and credentials stay in Router and its
+executor. The default texts are `worker/ai/_base.prompt` and `worker/ai/_rules.prompt`. A saved override lives in existing DO metadata, not another database. The UI imports
 only generated wire types, never Worker implementation.
 
 For `gpt-6.1-sol`, Router uses the existing [gateway](../../codex-gateway/README.md), whose README names the pinned
@@ -130,7 +131,7 @@ provider payloads and the Access-authenticated VPS executor connection. Results 
 once, with P1-P4 and a short reason. Existing caller deadlines remain bounded. There is no automatic provider/model
 fallback, second vote, embeddings or automatic learning.
 
-Failures follow the shared Model Router error contract (`classification-model.ts`, `limits.ts`), by reason and,
+Failures follow the shared Model Router error contract (ai-kit's `failure.ts`, `limits.ts`), by reason and,
 for a reason this build does not know, by google.rpc.Code:
 
 | Kind | Reasons (code) | Handling |
@@ -209,7 +210,9 @@ Haiku 5.5 is the selected model (settings page, medium effort) and the variable 
 Gmail changes retain `intended/applied/undo_intended/undone`, original labels/Inbox state and stable request IDs.
 Retries of existing intents precede new decisions. Undo uses the existing eligibility rules and ledger.
 A legacy review answer other than the automatic label fails that label's write still waiting for Gmail (`owner_chose`),
-so no later retry overrides the owner. What a pass, a Gmail change, a review answer or skip and an undo do to one mail
+so no later retry overrides the owner. The settings undo a span of the ledger page by page: each call tries every
+entry once, newest first, and answers a `next_resume_token` below the last one it tried, so an entry Gmail refuses is
+counted once and never tried twice in one run. What a pass, a Gmail change, a review answer or skip and an undo do to one mail
 is held to [mailsort-lifecycle-v1](../../contracts/mailsort-lifecycle-v1/README.md).
 The model does not perform a new post-call manual-edit concurrency check; this personal app retains its ordinary
 initial checks and established retry behavior.
@@ -223,14 +226,28 @@ refuses every owner mutation but settings with CONSOLIDATION_ACTIVE, so no prior
 
 ## 7. UI and Ops
 
-概览 shows Gmail freshness separately from the configured classification interval and next-batch time, the current model/effort, recorded monthly
-Claude cost/tokens, actual Claude cache reads/writes and the selected provider/config error. While Codex is selected,
-Claude figures are labelled history and the card points to the Model Router console for usage. `ServiceStatus.classifier` reports the selected provider, saved model/effort,
-local configuration, next batch time, safe error and last successful response; configuration presence does not check
-network reachability or authentication. 分级 shows the four queues and explicit unread-batch progress. 设置 shows
-the catalog model and effort selectors and 5/15/30/60-minute interval selector, the fresh next-batch time and editable personal rules with a collapsed base-prompt field, alongside mode/write
-controls and undo. Saving updates that card in place; a prompt-load failure leaves other settings usable.
-Old examples, model stages and replay results are labelled history.
+总览 (`/overview`) is the first page of the 邮件 suite, one board for the three mail apps. A line of facts and six steps
+(收取, 解析, 摘要, 分拣, 归档, 日报) carry the states; the chart under them is where today's or the last seven days' mail went
+(who decided, which tier, where it is), with the hours of the last seven days, the mail per day by tier and the
+busiest senders of 28 days around it. Days and hours are the browser's. A click on a path, a day, an hour or a sender
+opens one window with that part's own chart, then its letters.
+
+`SummarizeMail` (`worker/src/overview.ts`) answers the board from the decisions already kept, in a few bounded
+indexed reads: mails per hour of arrival by tier, decider and place, the busiest senders, and today's counts of the two
+neighbours. Hours, not days, because the Worker does not know the browser's zone. The neighbours are Mail Hero's
+`MailIntake` (binding `INTAKE`) and Todofy's Mail entry with read access (binding `MAIL`), asked at once for three
+seconds at most (`neighbours.ts`); one that does not answer is left out of the board and nothing of theirs is stored.
+`InspectMail` answers one click with at most one page of letters: masked sender, subject and the model's reason, which
+are cleared 14 days after the mail came, so an older day has its chart but no text.
+
+设置 also shows recorded monthly Claude cost/tokens and actual Claude cache reads/writes. While Codex is selected,
+Claude figures are labelled history and the card points to the Model Router console for usage.
+`ServiceStatus.classifier` reports the selected provider, saved model/effort, local configuration, next batch time,
+safe error and last successful response; configuration presence does not check network reachability or authentication.
+分级 shows the four queues and explicit unread-batch progress. 设置 shows the catalog model and effort selectors and
+5/15/30/60-minute interval selector, the fresh next-batch time and editable personal rules with a collapsed
+base-prompt field, alongside mode/write controls and undo. Saving updates that card in place; a prompt-load failure
+leaves other settings usable. Old examples, model stages and replay results are labelled history.
 
 Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget
 warnings apply only while Claude is selected. For seven days after the owner saves the prompt it carries
@@ -254,7 +271,7 @@ expanded details. Home owns its existing warning dismissal behavior.
 ## 8. Verification and release
 
 Use synthetic Gmail/Claude/Codex endpoints, the independent Gmail operation table, real workerd/SQLite, the generated
-owner API and the existing local Wrangler smoke. Cover batch ID validation, all four Gmail outcomes, preserved
+owner API and the fault tests, which run the release bundle (`faults/`). Cover batch ID validation, all four Gmail outcomes, preserved
 read/star/other labels, already-classified skips, default and configured cadence, retry/quota schedule preservation, actual usage, monthly reset/wait, auth/provider
 failure and ordinary write-cap waits. Cover provider persistence, legacy defaults, selected-provider errors, no fallback
 and preserved mode/prompt/budget history. CPU tests must reach the active batched model path. Gateway checks

@@ -28,6 +28,7 @@ from collections.abc import Callable, Collection, Generator, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -43,11 +44,13 @@ WRANGLER = Path(os.environ.get("BAZEL_WRANGLER", ROOT / "node_modules" / ".bin" 
 PROTO_ENSURE = ROOT.parent / "proto" / "tools" / "ensure.mjs"
 STARTUP_TIMEOUT_S = 120
 GATEWAY_CONFIG = "gateway/wrangler.test.toml"
+GATEWAY_NAME = "todofy-test"  # the name in GATEWAY_CONFIG
 GATEWAY_AUTH_CONFIG = "gateway/wrangler.test-auth.toml"
 CORE_CONFIG = ROOT / "wrangler.test.toml"
+TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_*' AND name NOT GLOB 'sqlite_*'"
 # Vars only the gateway reads; SHARED_VARS go to both Workers, everything else to the core.
 GATEWAY_VARS = re.compile(
-    r"TODOFY_HOOKS_HOSTS|ACCESS_\w+|CSRF_SIGNING_KEY|MAIL_WEBHOOK_TOKEN_SHA256\w*|REPORT_BASIC_AUTH_SHA256"
+    r"TODOFY_HOOKS_HOSTS|ACCESS_\w+|MAIL_WEBHOOK_TOKEN_SHA256\w*|REPORT_BASIC_AUTH_SHA256"
     r"|DEV_\w+|JWKS_REFRESH_COOLDOWN_MS"
 )
 SHARED_VARS = {"MAINTENANCE_MODE", "BUILD_SHA", "TODOFY_PUBLIC_HOST"}
@@ -61,7 +64,6 @@ PREVIOUS_WEBHOOK_TOKEN = "runtime-test-token-previous"
 AUTH = {"authorization": f"Bearer {WEBHOOK_TOKEN}", "content-type": "application/json"}
 REPORT_USER = "newsletter"
 REPORT_PASSWORD = "runtime-report-password"
-CSRF_SIGNING_KEY = "3d" * 32
 
 
 def sha256_hex(data: str | bytes) -> str:
@@ -121,8 +123,8 @@ def _b64url(data: bytes) -> str:
 
 
 def _ensure_assets() -> None:
-    """wrangler needs the assets directory; CI builds web/ first, otherwise use a placeholder
-    with one hashed-style asset (the cache-header scenarios need a file under /assets/)."""
+    """wrangler needs the assets directory: a placeholder with one hashed-style asset (the cache-header cases need a
+    file under /assets/), so that a change of web/ runs none of these tests (its bundle has its own ui_check)."""
     dist = ROOT / "uiassets" / "dist"
     if not (dist / "index.html").exists():
         (dist / "assets").mkdir(parents=True, exist_ok=True)
@@ -215,6 +217,7 @@ class Worker:
         self.base_url = ""
         self._process: subprocess.Popen[bytes] | None = None
         self.hooks = self.owner = httpx.Client()  # host-bound clients replace it in start()
+        self._object_rows: dict[str, list[dict[str, Any]]] = {}
         self.answered_at = 0.0  # monotonic time of the server's last answer to this harness; 0: none yet
 
     def client(self, host: str) -> httpx.Client:
@@ -252,6 +255,8 @@ class Worker:
         ]
         for name, value in self.variables.items():
             command += ["--var", f"{name}:{value}"]
+        # A killed server leaves its entry behind, and the Local Explorer would ask it first (trigger_cron).
+        shutil.rmtree(self.persist_to / "registry", ignore_errors=True)
         log_path = self.persist_to / "dev.log"
         with log_path.open("a") as log:
             self._process = subprocess.Popen(
@@ -327,8 +332,21 @@ class Worker:
         self.answered_at = time.monotonic()
         return status
 
-    def trigger_cron(self, cron: str = "*/10 * * * *") -> httpx.Response:
-        return httpx.get(f"{self.base_url}/cdn-cgi/local/scheduled", params={"cron": cron}, timeout=30)
+    def trigger_cron(self) -> None:
+        """Run the gateway's cron once, by name: a test-only Worker may be in front of it."""
+        answer = self._explorer(
+            "POST", "/local/scheduled", params={"worker": GATEWAY_NAME}, json={"cron": "*/10 * * * *"}
+        ).json()
+        assert answer["result"]["outcome"] == "ok", answer
+
+    def _explorer(self, method: str, path: str, **request: Any) -> httpx.Response:
+        """One request to wrangler dev's Local Explorer, which reaches the server's own D1, R2 and object."""
+        self.refresh_proxy()  # a write wrangler's proxy would not resend (PROXY_IDLE_S)
+        # Not self.hooks or self.owner: miniflare answers /cdn-cgi/ requests for their Host headers with 403.
+        response = httpx.request(method, f"{self.base_url}/cdn-cgi/local/explorer/api{path}", timeout=30, **request)
+        self.answered_at = time.monotonic()
+        assert response.status_code == 200, f"{method} {path} failed: {response.text[-2000:]}"
+        return response
 
     def d1(self, sql: str) -> list[dict[str, Any]]:
         """The rows of the last statement in ``sql``, run by this server's own D1 (wrangler dev's Local Explorer),
@@ -340,18 +358,46 @@ class Worker:
         as "internal error"). docs/dev-notes.md §3.
         """
         database, _ = _d1_database(self.d1_config)
-        self.refresh_proxy()  # a POST wrangler's proxy would not resend (PROXY_IDLE_S)
-        # Not self.hooks or self.owner: miniflare answers /cdn-cgi/ requests for their Host headers with 403.
-        response = httpx.post(
-            f"{self.base_url}/cdn-cgi/local/explorer/api/d1/database/{database['database_id']}/raw",
-            json={"sql": sql},
-            timeout=30,
+        path = f"/d1/database/{database['database_id']}/raw"
+        return _rows(self._explorer("POST", path, json={"sql": sql}).json()["result"][-1]["results"])
+
+    def object_sql(self, *queries: str) -> list[list[dict[str, Any]]]:
+        """The rows of each query, run by the live coordinator in its own SQLite storage."""
+        body = {"durable_object_name": "inbox-v1", "queries": [{"sql": query} for query in queries]}
+        path = "/workers/durable_objects/namespaces/todofy-core-TodofyCore/query"
+        return [_rows(result) for result in self._explorer("POST", path, json=body).json()["result"]]
+
+    def r2_put(self, bucket: str, key: str, body: bytes) -> None:
+        self._explorer("PUT", f"/r2/buckets/{bucket}/objects/{quote(key, safe='')}", content=body)
+
+    def r2_get(self, bucket: str, key: str) -> bytes:
+        return self._explorer("GET", f"/r2/buckets/{bucket}/objects/{quote(key, safe='')}").content
+
+    def r2_objects(self, bucket: str) -> dict[str, str]:
+        """The etag (content hash) of every object, by key."""
+        page = self._explorer("GET", f"/r2/buckets/{bucket}/objects", params={"per_page": 1000}).json()
+        assert page["result_info"]["is_truncated"] == "false", page["result_info"]
+        return {item["key"]: item["etag"] for item in page["result"]}
+
+    def snapshot(self) -> None:
+        """Remember the new object's own rows, for ``reset``."""
+        tables = [row["name"] for row in self.object_sql(TABLES)[0]]
+        rows = self.object_sql(*(f"SELECT * FROM {table}" for table in tables))
+        self._object_rows = dict(zip(tables, rows, strict=True))
+
+    def reset(self) -> None:
+        """Back to the state of a new server without starting one: no row in D1, the object's own rows as they were
+        at ``snapshot``. A summary still running ends first, so nothing of the last test is written afterwards."""
+        self.d1("UPDATE mail_events SET state = 'ignored', payload = NULL WHERE state = 'pending'")
+        busy = "SELECT count(*) AS n FROM mail_events WHERE state = 'summarizing'"
+        wait_until(lambda: self.d1(busy) == [{"n": 0}] or None, 30, "the running summary's end")
+        for row in self.d1(TABLES):
+            if row["name"] != "d1_migrations":
+                self.d1(f"DELETE FROM {row['name']}")
+        self.object_sql(
+            *(f"DELETE FROM {table}" for table in self._object_rows),
+            *(insert(table, rows) for table, rows in self._object_rows.items() if rows),
         )
-        self.answered_at = time.monotonic()
-        assert response.status_code == 200, f"D1 query failed: {response.text[-2000:]}"
-        [result] = response.json()["result"]
-        columns = result["results"]["columns"]
-        return [dict(zip(columns, row, strict=True)) for row in result["results"]["rows"]]
 
     # Mail Hero side.
 
@@ -435,6 +481,27 @@ class Worker:
         return self.hooks.get(path, params=params, auth=auth or (REPORT_USER, REPORT_PASSWORD))
 
 
+def sql_literal(value: Any) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return str(int(value))
+    if isinstance(value, int):
+        return str(value)
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def insert(table: str, rows: list[dict[str, Any]]) -> str:
+    """One multi-row INSERT for Worker.d1."""
+    columns = list(rows[0])
+    values = ", ".join("(" + ", ".join(sql_literal(row[column]) for column in columns) + ")" for row in rows)
+    return f"INSERT INTO {table} ({', '.join(columns)}) VALUES {values}"
+
+
+def _rows(result: dict[str, Any]) -> list[dict[str, Any]]:
+    return [dict(zip(result["columns"], row, strict=True)) for row in result["rows"]]
+
+
 def _d1_database(config: str) -> tuple[dict[str, Any], Path]:
     """The DB binding's entry and its resolved migrations directory in a wrangler config (TOML or JSON)."""
     path = Path(config) if Path(config).is_absolute() else ROOT / config
@@ -444,18 +511,29 @@ def _d1_database(config: str) -> tuple[dict[str, Any], Path]:
     return database, (path.parent / database.get("migrations_dir", "migrations")).resolve()
 
 
+# Wrangler's own table of applied migrations (`wrangler d1 migrations apply`).
+MIGRATIONS_TABLE = (
+    "CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE,"
+    " applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);\n"
+)
+
+
 def _migrated_template(config: str, parent: Path) -> Path:
-    """A persist directory holding exactly what `wrangler d1 migrations apply --local` writes into an
-    empty one for ``config``, made once per pytest process and database (the binding's entry, its
-    migrations directory and every migration file) next to the workers' own directories (``parent``)."""
+    """A persist directory with every migration applied to ``config``'s D1, made once per pytest process and database
+    (the binding's entry, its migrations directory and every migration file) next to the workers' own directories
+    (``parent``). One `d1 execute` of them all: `d1 migrations apply` starts a workerd for each file."""
     database, migrations = _d1_database(config)
-    key = hashlib.sha256(json.dumps(database | {"migrations_dir": str(migrations)}, sort_keys=True).encode())
-    for sql in sorted(migrations.glob("*.sql")):
-        key.update(sql.name.encode() + b"\0" + sql.read_bytes() + b"\0")
+    script = MIGRATIONS_TABLE
+    for file in sorted(migrations.glob("*.sql")):
+        script += f"{file.read_text()}\nINSERT INTO d1_migrations (name) VALUES ({sql_literal(file.name)});\n"
+    key = hashlib.sha256((json.dumps(database, sort_keys=True) + script).encode())
     template = parent / f"d1-template-{key.hexdigest()[:16]}"
     if not template.exists():
         staged = template.with_name(f"{template.name}.{os.getpid()}.{uuid.uuid4().hex}")
-        _wrangler("d1", "migrations", "apply", "DB", "--local", "--persist-to", str(staged), "--config", config)
+        source = staged.with_suffix(".sql")
+        source.write_text(script)
+        flags = ["--local", "--yes", "--persist-to", str(staged), "--config", config]
+        _wrangler("d1", "execute", "DB", *flags, "--file", str(source))
         try:
             staged.rename(template)
         except OSError:
@@ -465,16 +543,9 @@ def _migrated_template(config: str, parent: Path) -> Path:
 
 def _run(worker: Worker) -> Iterator[Worker]:
     _ensure_assets()
-    # Migrating an empty directory gives the same files every time, so copy them from a template migrated
-    # once instead of running wrangler (~1.4 s) per server. A directory that already has state is migrated in
-    # place, as before.
-    if any((ROOT / "migrations").glob("*.sql")):
-        config = worker.d1_config
-        if not (worker.persist_to / "v3").exists():
-            shutil.copytree(_migrated_template(config, worker.persist_to.parent), worker.persist_to, dirs_exist_ok=True)
-        else:
-            state = str(worker.persist_to)
-            _wrangler("d1", "migrations", "apply", "DB", "--local", "--persist-to", state, "--config", config)
+    shutil.copytree(
+        _migrated_template(worker.d1_config, worker.persist_to.parent), worker.persist_to, dirs_exist_ok=True
+    )
     try:
         worker.start()
         yield worker
@@ -521,30 +592,21 @@ def start_gateway(
     state: Path,
     variables: dict[str, str],
     config: str = GATEWAY_CONFIG,
-    core: bool = True,
-    front: str | None = None,
 ) -> Generator[Worker]:
-    """The gateway (``config``, the primary) with todofy-core in one process; ``core=False`` starts the gateway
-    alone, so every Durable Object call fails. ``front`` is a test-only Worker config started as the primary
-    before the gateway (it binds the gateway's entrypoints by the gateway config's name); then ``--var`` reaches
-    only it, and the gateway runs on its config's own vars.
+    """The gateway (``config``, the primary) with todofy-core in one process.
 
     Gateway vars stay ``--var``; core vars are written with the core test config into a
     ``wrangler.test-run-<uuid>.json`` at the app root, removed when the Worker stops for good.
     """
     shared = {name: value for name, value in variables.items() if name in SHARED_VARS}
     gateway = {name: value for name, value in variables.items() if GATEWAY_VARS.fullmatch(name)} | shared
-    if not core:
-        yield from _run(Worker([config], str(CORE_CONFIG), state, gateway))
-        return
     core_config = tomllib.loads(CORE_CONFIG.read_text())
     bridge = attach_model_router(core_config, state, variables)
     core_config["vars"] |= {name: value for name, value in variables.items() if name not in gateway} | shared
     generated = ROOT / f"wrangler.test-run-{uuid.uuid4().hex}.json"
     generated.write_text(json.dumps(core_config))
     try:
-        configs = [*([front] if front else []), config, generated.name, str(bridge)]
-        yield from _run(Worker(configs, generated.name, state, gateway))
+        yield from _run(Worker([config, generated.name, str(bridge)], generated.name, state, gateway))
     finally:
         generated.unlink(missing_ok=True)
 

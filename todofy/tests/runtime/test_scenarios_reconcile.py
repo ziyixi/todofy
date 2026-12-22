@@ -7,19 +7,10 @@ task_not_created) answered a task create whose outcome was lost; Todofy writes n
 import time
 import uuid
 
-import pytest
-
 from tests.core_constants import SUMMARY_GIVE_UP_ATTEMPTS
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply
-from tests.runtime.conftest import Launch
 from tests.runtime.harness import Worker, mail_event, reason, sha256_hex, transitions
 from tests.runtime.owner_support import event_row, seed
-
-
-@pytest.fixture(scope="module")
-def worker(launch: Launch) -> Worker:
-    # Backoff rounds up to whole seconds, so twelve failed summaries take about half a minute.
-    return launch(BACKOFF_BASE_MS="1")
 
 
 def _arrive(worker: Worker, **fields: object) -> str:
@@ -28,24 +19,16 @@ def _arrive(worker: Worker, **fields: object) -> str:
     return event_id
 
 
-def _failed(worker: Worker) -> str:
-    """An event whose summary the worker gave up on: it needs the owner."""
+def _failed(worker: Worker, state: str = "failed_summary") -> str:
+    """An event whose summary the worker gave up on, so it needs the owner. "pending": its last attempt is due."""
     event_id, body = mail_event()
-    seed(
-        worker,
-        "mail_events",
-        [
-            event_row(
-                event_id,
-                "failed_summary",
-                int(time.time()) - 3600,
-                payload=body.decode(),
-                payload_hash=sha256_hex(body),
-                last_error_code="summary_failed",
-                attempt_count=12,
-            )
-        ],
-    )
+    columns = {
+        "payload": body.decode(),
+        "payload_hash": sha256_hex(body),
+        "last_error_code": "summary_failed",
+        "attempt_count": SUMMARY_GIVE_UP_ATTEMPTS,
+    }
+    seed(worker, "mail_events", [event_row(event_id, state, int(time.time()) - 3600, **columns)])
     return event_id
 
 
@@ -54,7 +37,6 @@ def _owner_step(event: dict, to_state: str) -> tuple:
     return step
 
 
-@pytest.mark.reaches("dismissed_by_owner")
 def test_dismiss_ignores_the_event(worker: Worker) -> None:
     event_id = _failed(worker)
 
@@ -82,25 +64,24 @@ def test_the_task_actions_are_not_offered(worker: Worker) -> None:
     assert worker.event(event_id)["state"] == "failed_summary"
 
 
-def test_retry_summary_after_the_worker_gave_up(worker: Worker, fresh_gemini: ModelRouterFake) -> None:
-    for _ in range(SUMMARY_GIVE_UP_ATTEMPTS + 1):
-        fresh_gemini.queue_generate(error_reply(400), model="model-a")
-    event_id = _arrive(worker)
+def test_retry_summary_after_the_worker_gave_up(worker: Worker, gemini: ModelRouterFake) -> None:
+    gemini.queue_generate(error_reply(400), model="model-a")
+    event_id = _failed(worker, "pending")
+    worker.trigger_cron()
 
-    failed = worker.wait_event(event_id, {"failed_summary"}, timeout_s=120)
+    failed = worker.wait_event(event_id, {"failed_summary"})
     assert (failed["error_code"], failed["attention"]) == ("llm_request_rejected", True)
     assert failed["allowed_actions"] == ["retry_summary", "dismiss"]
-    fresh_gemini.reset()
+    gemini.reset()
 
     response = worker.reconcile(event_id, "retry_summary")
 
     assert response.status_code == 200, response.text
     assert _owner_step(response.json(), "pending") == ("failed_summary", "pending", None, "owner")
     worker.wait_event(event_id, {"complete"})
-    assert len(fresh_gemini.calls_mentioning(event_id)) == 1
+    assert len(gemini.calls_mentioning(event_id)) == 1
 
 
-@pytest.mark.reaches("ETAG_MISMATCH", "ACTION_NOT_ALLOWED", "NOT_FOUND")
 def test_replays_and_conflicts(worker: Worker) -> None:
     event_id = _failed(worker)
     etag = worker.event(event_id)["etag"]
@@ -128,36 +109,3 @@ def test_review_flagged_mail_cannot_be_retried(worker: Worker) -> None:
     response = worker.reconcile(event_id, "retry_summary")
 
     assert (response.status_code, reason(response)) == (400, "ACTION_NOT_ALLOWED")
-
-
-@pytest.mark.reaches("BAD_REQUEST")
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"action": "task_created", "etag": "1"},
-        {"action": "dismiss", "etag": "1", "task_id": "1"},
-        {"action": "dismiss"},
-        {"action": "explode", "etag": "1"},
-        {"action": "dismiss", "etag": "1", "extra": True},
-    ],
-    ids=["task_id_missing", "task_id_not_allowed", "etag_missing", "unknown_action", "extra_field"],
-)
-def test_invalid_reconcile_bodies_are_bad_requests(worker: Worker, body: dict) -> None:
-    event_id = _arrive(worker)
-    response = worker.post_owner(f"/api/v1/mailEvents/{event_id}:reconcile", body | {"request_id": str(uuid.uuid4())})
-    assert (response.status_code, reason(response)) == (400, "BAD_REQUEST")
-
-
-@pytest.mark.reaches("CSRF_FAILED")
-def test_mutations_need_the_same_origin_and_the_csrf_token(worker: Worker) -> None:
-    event_id = _arrive(worker)
-    good = worker.csrf_headers()
-    # No body: CSRF is checked before the body is read, and an unread upload makes wrangler's
-    # local proxy drop the next POST on this dev server (see docs/dev-notes.md).
-    for headers in (
-        {},
-        good | {"origin": "https://evil.example"},
-        {k: v for k, v in good.items() if k != "x-csrf-token"},
-    ):
-        response = worker.owner.post(f"/api/v1/mailEvents/{event_id}:reconcile", headers=headers)
-        assert (response.status_code, reason(response)) == (403, "CSRF_FAILED"), headers

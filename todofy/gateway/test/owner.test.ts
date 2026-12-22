@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { TodofyUiService } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { verifyCsrf } from '../src/csrf.ts';
 import { isPaged } from '../src/ui.ts';
 import {
   fakes,
@@ -374,12 +375,26 @@ describe('GetIntegration', () => {
 });
 
 describe('same-origin JSON mutations', () => {
-  it('accepts the fixed header without a token read, cookie or key', async () => {
+  it('accepts any nonempty header, without a cookie or key, for the authenticated owner', async () => {
     const { env, core: calls } = fakes({}, core);
-    const response = await reconcile(env, csrfHeaders('1'));
-    expect(response.status).toBe(200);
-    expect(response.headers.get('set-cookie')).toBeNull();
-    expect(calls).toHaveLength(1);
+    for (const header of ['1', 'legacy.cached.header']) {
+      const response = await reconcile(env, csrfHeaders(header));
+      expect(response.status).toBe(200);
+      expect(response.headers.get('set-cookie')).toBeNull();
+    }
+    expect(calls.map((call) => call.args[0])).toEqual([OWNER, OWNER]);
+  });
+  it("accepts in production only the public host's https origin", async () => {
+    const { env } = fakes({ TODOFY_PUBLIC_HOST: 'Todofy.Example.com' });
+    const write = (origin: string) =>
+      new Request(`https://todofy.example.com${RECONCILE}`, {
+        method: 'POST',
+        body: RECONCILE_BODY,
+        headers: { ...csrfHeaders('1', origin), 'content-type': 'application/json' },
+      });
+    await expect(verifyCsrf(write('https://todofy.example.com'), env)).resolves.toBeUndefined();
+    for (const origin of ['http://todofy.example.com', 'https://todofy-hooks.example.com'])
+      await expect(verifyCsrf(write(origin), env), origin).rejects.toMatchObject({ reason: 'CSRF_FAILED' });
   });
   it('checks exact Origin, custom header and JSON media type before malformed JSON or core calls', async () => {
     const { env, core: calls } = fakes({}, core);
@@ -401,11 +416,6 @@ describe('same-origin JSON mutations', () => {
       expect(await statusReason(response), name).toBe('CSRF_FAILED');
     }
     expect(calls).toHaveLength(0);
-  });
-  it('accepts cached opaque headers without a cookie while preserving owner authentication', async () => {
-    const { env, core: calls } = fakes({}, core);
-    expect((await reconcile(env, csrfHeaders('legacy.cached.header'))).status).toBe(200);
-    expect(calls[0]?.args[0]).toBe(OWNER);
   });
 });
 

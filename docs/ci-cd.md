@@ -601,11 +601,12 @@ Never use `Re-run failed jobs` on a lane run: it keeps the earlier `admit` answe
 skipped and `Private lane settled` fails. A red CI run does not start the lane; fix it by re-running its failed jobs,
 and its success starts the lane again.
 
-**A private application the release left alone.** The private release may keep one application on its running release
-while that application is busy, and release the others. Its record then says `deferred`, and the lane run settles. The
-daily run and a dispatch on `main` release what is owed, however far `main` has moved on and whatever their plan
-selects; the release asks again whether the application is still busy, and defers it again if so. A run after CI does
-not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
+**A private application the release left alone.** The private release keeps an application on its running release while
+a `[[hold]]` in `config/deploy.toml` names it, and releases the others. Nothing else holds one back: a release does not
+wait for what an application is doing, and what it interrupts is run again afterwards. The record then says `deferred`,
+and the lane run settles. The daily run and a dispatch on `main` release what is owed, however far `main` has moved on
+and whatever their plan selects; the release reads the holds again, and defers the application again while one stands. A
+run after CI does not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
 
 **Recovery keeps Home's registry and policy with the release.** Home generates its registration and compiled ops policy
 from the newest released private source, and Home deploys from the lane whenever the pinned source is not released
@@ -977,13 +978,13 @@ standard one, which `catalog.py` writes from the app's files
 | --- | --- | --- | --- |
 | `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
 | `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
 | `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
 | `website-relay` | `website-relay-deploy`, generated | `ui` | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
 | `website` | hand-written: a static site published by the website repository's workflow | `ui` | — (its own workflow) |
 | `fleet` | `fleet-deploy`, generated | `ui` | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
-| `mailsort` | `mailsort-deploy`, generated | `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
+| `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
 | `recall` | `recall-deploy`, generated | `ui` | [`release-recall`](../.github/actions/release-recall/action.yml) |
 | `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
 | `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
@@ -992,6 +993,7 @@ standard one, which `catalog.py` writes from the app's files
 | `storage` | `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
 | `ui` | `ui-deploy`, generated | — | standard, generated |
 | `money` | `money-deploy`, generated | `storage`, `ui` | standard, generated |
+| `traces` | `traces-deploy`, generated | `storage`, `ui` | [`release-traces`](../.github/actions/release-traces/action.yml) |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
 `KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.
@@ -1009,8 +1011,8 @@ inputs. Todofy's two Workers and the website relay keep their own recipes, and t
 `publish-image`.
 
 Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
-inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, D1, R2 read, the zone's Worker routes, zone
-and DNS read). The broader `CF_API_TOKEN` stays with infrastructure: Infra apply, the reconcile's infrastructure
+inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the
+zone's Worker routes, zone and DNS read). The broader `CF_API_TOKEN` stays with infrastructure: Infra apply, the reconcile's infrastructure
 comparison and the private release. Mail Hero deploys with `CF_DEPLOY_TOKEN` too, and Home's analytics keep their own
 read token. A release job never names `CF_API_TOKEN`, even as a fallback, because every secret a job references
 reaches its runner. The deploy token's exact permissions are in

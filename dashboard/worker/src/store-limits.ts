@@ -19,8 +19,8 @@ export const STORE_LIMITS_GB: Readonly<Record<string, number>> = {
   'd1:todofy-db': 1,
   'r2:home-backups': 0.2,
   'r2:links-backups': 0.1,
-  'r2:mail-hero-backups': 1,
-  'r2:mail-hero-store': 2,
+  'r2:mail-hero-backups': 2,
+  'r2:mail-hero-store': 1,
   'r2:mailsort-backups': 0.5,
   'r2:model-router-backups': 0.5,
   'r2:model-router-request-bodies': 0.5,
@@ -30,6 +30,7 @@ export const STORE_LIMITS_GB: Readonly<Record<string, number>> = {
   'r2:storage-backups': 1.5,
   'r2:tasks-backups': 0.2,
   'r2:todofy-backups': 1,
+  'r2:traces-backups': 5,
   'r2:watch-backups': 0.3,
   'r2:watch-evidence': 0.5,
   // END service-catalog store-limits

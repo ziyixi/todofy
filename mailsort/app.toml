@@ -56,6 +56,60 @@ name = "mailsort"
 paths = [""]
 session = "24h"
 
+# The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
+# (faults/) take them from here.
+[[dependencies]]
+id = "model_router"
+app = "model-router"
+service = "modelrouter.inference.v1.ModelService"
+via = "binding"
+name = "MODEL_ROUTER"
+attempt_ms = 130000
+deadline_ms = 130000
+attempts = 1
+
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+# Today's counts of the apps beside this one, for the overview; what does not answer is left out.
+[[dependencies]]
+id = "mail_hero"
+app = "mail-hero"
+via = "binding"
+name = "INTAKE"
+attempt_ms = 3000
+deadline_ms = 3000
+attempts = 1
+
+[[dependencies]]
+id = "todofy"
+app = "todofy"
+service = "todofy.mail.v1.MailService"
+via = "binding"
+name = "MAIL"
+attempt_ms = 3000
+deadline_ms = 3000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.ai]
+[plugins.second_copy]
+
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard: the entry's
 # status has `guard = false`, so there is no `shed`.
 [[operations]]

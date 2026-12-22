@@ -23,6 +23,7 @@ import {
 import { MailService, type MailItem } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { localDate } from '@ziyixi/task-dates';
+import { mailEntry } from './dependencies.ts';
 import type { Env } from './env.ts';
 import { conflict, invalid, missing, precondition, storage } from './errors.ts';
 import { checkedId, taskMessage, type TaskRow } from './model.ts';
@@ -56,7 +57,7 @@ interface Settings {
 
 /** MailService over the `MAIL` binding. Todofy's answers are untrusted text; they are read leniently. */
 export function mailClient(env: Env) {
-  const binding = env.MAIL;
+  const binding = mailEntry(env);
   return createHttpClient(MailService, (call) => {
     if (!binding) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Mail is not connected');
     return binding.fetch(

@@ -1,86 +1,18 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:private"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":mailsort",
-        "//.github/actions:release-mailsort/action.yml",
-        "//mailsort/deploy:source_deploy_vars_mjs",
-    ],
-    tags = [
-        "artifact://mailsort:mailsort",
-        "recipe-user:worker",
-        "release:worker:mailsort",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(
-    name = "operations_test",
-    srcs = ["//mailsort/worker/test:op-runs.test.ts"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        "//mailsort/deploy:check",
+worker_app(
+    checks = [
+        "//mailsort/faults:check",
         "//mailsort/tools:check",
         "//mailsort/web:check",
-        "//mailsort/worker:check",
     ],
-    visibility = ["//visibility:public"],
-)
-
-worker_artifact(
-    name = "mailsort",
-    srcs = [
-        ":config",
-        "//mailsort/prompts:personal-rules",
-        "//mailsort/prompts:priority-classification",
-        "//mailsort/web:bundle",
-        "//mailsort/worker:application_sources",
-        "//mailsort/worker:backup_copy_types_link",
-        "//mailsort/worker:backup_kit_types_link",
-        "//mailsort/worker:ops_kit_types_link",
-        "//mailsort/worker:edge_auth_types_link",
-        "//mailsort/worker:ui_shell_types_link",
-        "//mailsort/worker:worker_kit_types_link",
-        "//mailsort/worker:model_router_client_types_link",
-        "//mailsort/worker:proto_types_link",
-        "//mailsort/worker/src:lib",
-    ],
-    bundle_visibility = ["//mailsort:__subpackages__"],
-    tool = "//mailsort/worker:wrangler",
-    visibility = ["//visibility:public"],
+    operations_test = "//mailsort/worker/test:op-runs.test.ts",
     web = "//mailsort/web:bundle",
 )
 
 js_library(
-    name = "test_config",
-    srcs = ["wrangler.test.toml"],
+    name = "backup_doc",
+    srcs = ["docs/backup.md"],
     visibility = ["//mailsort:__subpackages__"],
 )
-
-source_audit_files(deps = [
-    "//mailsort/deploy:source_audit_files",
-    "//mailsort/docs:source_audit_files",
-    "//mailsort/prompts:source_audit_files",
-    "//mailsort/tools:source_audit_files",
-    "//mailsort/web:source_audit_files",
-    "//mailsort/worker:source_audit_files",
-])

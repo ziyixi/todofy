@@ -29,28 +29,27 @@ await new Promise(done => reservation.listen(0, '127.0.0.1', done));
 const port = reservation.address().port;
 await new Promise(done => reservation.close(done));
 process.env.WEBSITE_TEST_PORT = String(port);
-if (%s) {
-  process.env.DEPLOYMENT_TEST_REQUIRED = '1';
-  process.env.DEPLOYMENT_BASE_URL = 'http://127.0.0.1:' + port;
-  process.env.EXPECTED_BUILD_INFO_PATH = resolve(root, %s, 'build-info.json');
-  process.env.ALLOW_FIXTURE_DEPLOYMENT_TESTS = 'true';
-  if (process.env.CONTENT_MODE === 'fixture') {
-    await mkdir('.generated/content', { recursive: true });
-    await cp(resolve(root, %s), '.generated/content/manifest.json');
-  }
+process.env.DEPLOYMENT_TEST_REQUIRED = '1';
+process.env.DEPLOYMENT_BASE_URL = 'http://127.0.0.1:' + port;
+process.env.EXPECTED_BUILD_INFO_PATH = resolve(root, %s, 'build-info.json');
+process.env.ALLOW_FIXTURE_DEPLOYMENT_TESTS = 'true';
+if (process.env.CONTENT_MODE === 'fixture') {
+  await mkdir('.generated/content', { recursive: true });
+  await cp(resolve(root, %s), '.generated/content/manifest.json');
 }
-const spec = process.argv.indexOf(%s);
-if (spec < 0) throw new Error('Missing declared spec');
-process.argv[spec] = realpathSync(process.argv[spec]);
+for (const path of %s) {
+  const spec = process.argv.indexOf(path);
+  if (spec < 0) throw new Error('Missing declared spec');
+  process.argv[spec] = realpathSync(path);
+}
 await import('@playwright/test/cli');
 """ % (
         json.encode(browser.playwright_version),
         json.encode(registry_root),
         json.encode(ctx.attr.mode),
-        "true" if ctx.attr.spec.endswith("deployment.spec.ts") else "false",
         json.encode(outputs[0].short_path),
         json.encode(manifest_path),
-        json.encode(ctx.attr.spec),
+        json.encode(ctx.attr.specs),
     ))
     ctx.actions.write(config, """import original from '../../playwright.config.ts';
 import { realpathSync } from 'node:fs';
@@ -86,21 +85,35 @@ _browser_setup = rule(
     attrs = {
         "site": attr.label(mandatory = True),
         "mode": attr.string(mandatory = True, values = ["empty", "fixture"]),
-        "spec": attr.string(mandatory = True),
+        "specs": attr.string_list(mandatory = True),
         "wrangler": attr.label(mandatory = True, executable = True, cfg = "target"),
     },
     toolchains = ["//tools/bazel/browser:toolchain_type"],
 )
 
-def website_browser_test(name, spec, mode, site):
-    spec_path = "tests/e2e/" + spec.removeprefix(":")
-    _browser_setup(name = name + "_setup", site = site, mode = mode, spec = spec_path, wrangler = "//website/relay:wrangler")
+def website_browser_test(name, specs, mode, site):
+    """Run these specs against one export: one `wrangler dev` and one browser for all of them."""
+    paths = ["tests/e2e/" + spec.removeprefix(":") for spec in specs]
+    _browser_setup(name = name + "_setup", site = site, mode = mode, specs = paths, wrangler = "//website/relay:wrangler")
     js_test(
         name = name,
         entry_point = ":" + name + "_setup",
-        args = ["test", spec_path, "--config", "tests/e2e/" + name + "_setup_config.mjs"],
+        args = ["test"] + paths + ["--config", "tests/e2e/" + name + "_setup_config.mjs"],
         chdir = "website",
-        data = [site, "//website/content:browser_inputs", "//website/relay:wrangler", "//website:node_modules/@playwright/test", "//website:node_modules/@axe-core/playwright", spec, "//website:playwright_config", "//website:public_config", "//website:typescript_config", ":" + name + "_setup"] + (["//website:prepare_empty"] if mode == "empty" else []) + (["//website/src/lib/content:publication-state", "//website/content:site_config", "//website/tests/support:deployment_contract"] if spec_path.endswith("deployment.spec.ts") else []),
+        data = specs + [
+            site,
+            ":" + name + "_setup",
+            "//website:node_modules/@axe-core/playwright",
+            "//website:node_modules/@playwright/test",
+            "//website:playwright_config",
+            "//website:public_config",
+            "//website:typescript_config",
+            "//website/content:browser_inputs",
+            "//website/content:site_config",
+            "//website/relay:wrangler",
+            "//website/src/lib/content:publication-state",
+            "//website/tests/support:deployment_contract",
+        ] + (["//website:prepare_empty"] if mode == "empty" else []),
         env = {"CI": "true", "WRANGLER_SEND_METRICS": "false"},
         patch_node_fs = False,
         size = "large",

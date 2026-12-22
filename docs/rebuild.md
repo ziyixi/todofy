@@ -257,9 +257,9 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 （只导出绑定用到的入口、一律回 503，随后被它自己的发布覆盖，见 [发布配方](../tools/cloud-release/README.md)），
 所以新账户上 Deploy 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
-1. 先发占位：`home`（入口 `HomeApi`、`OpsAgentApi`、`ShellApps`）、`personal-mcp`（入口 `AssistantRecords`、`NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
-2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `links` → `mailsort` → `money` → `todofy-core` → `todofy` → `mail-hero` → `tasks` → `watch` → `home` → `personal-mcp`。
-   互相绑定的 `fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`ui`、`watch` 靠占位打开循环。
+1. 先发占位：`home`（入口 `HomeApi`、`OpsAgentApi`、`ShellApps`）、`mail-hero`（入口 `MailIntake`、`Ops`）、`personal-mcp`（入口 `AssistantRecords`、`NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
+2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `links` → `money` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `home` → `personal-mcp`。
+   互相绑定的 `fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
 
 各应用的数据和恢复能力（`[platform]` 声明，`//tools/service-catalog:completeness_test` 逐项核对实现）：
 
@@ -273,11 +273,12 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `ui` | Cloudflare | 无 | — | — | — |
 | `website` | Cloudflare | 无 | — | — | — |
 | `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
-| `mailsort` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `mailsort-copies` | 自带 |
 | `money` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `money-copies` | Storage 每月 |
 | `todofy` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `todofy-copies` | Storage 每月 |
-| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | Storage 每月 |
+| `traces` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `traces-copies` | Storage 每月 |
+| `mailsort` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `mailsort-copies` | 自带 |
 | `tasks` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `tasks-copies` | Storage 每月 |
+| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | Storage 每月 |
 | `watch` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `watch-copies` | 自带 |
 | `dashboard` | Cloudflare | 有 | R2 `HOME_BACKUPS` | Dropbox `home-copies` | Storage 每月 |
 | `personal-mcp` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `personal-mcp-copies` | 自带 |
@@ -309,6 +310,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，代码保留最新 7 份完整的每日副本；不备份供应商凭据或恢复在途模型调用 |
 | Newsletter 与平台账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；平台账本（运维操作记录）属于原主机，新安装另起，旧账本只按需离线恢复查看 |
 | Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
+| 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |
 | Storage | [每日 R2 备份](../storage/docs/backup.md)：只恢复进新的空存储对象；Dropbox 授权不在备份里，恢复后 owner 重新连接 |
 | 代码仓库 | [每日代码备份](../tools/code-backup/README.md)：两个仓库的全部 ref（git bundle，每周全量、每日增量）、本仓库的 PR/issue/评论记录与 Release 资产，写进 Storage 的 `code-copies` 命名空间（Dropbox），每次都从 Storage 读回演练恢复。GitHub 不可用时，用备份目录里的 `restore.py` 还原成裸仓库，再 `git push --mirror` 到新远端 |
 | Recall | [Dropbox 存档](../contracts/recall-archive-v1/README.md)只增不删；没有恢复回 Worker 的工具，存档本身就是历史 |

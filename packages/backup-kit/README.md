@@ -4,12 +4,24 @@ The backup steps that several TypeScript apps take in the same way, compiled int
 TypeScript source with no runtime dependency (Web Crypto and Streams only). It stays apart from
 [`@ziyixi/backup-copy`](../backup-copy/README.md) so that a change here re-releases only the apps that use it.
 
-## Writing the daily backup (`sqlBackup`)
+## The daily backup
 
-`src/write.ts` is the daily backup of a Durable Object's SQLite into the app's own private bucket, one bounded step per
-Alarm: the job Personal MCP wrote first and Home and Storage copied. Home, Money, Personal MCP and Storage run it. The layout and
-the manifest's bytes are the ones those apps always wrote, so their restores, verification and second copies read old and
-new backups alike.
+The plugin `backup` ([service plugins](../../docs/service-plugins.md)). `src/job.ts` is the job, the same for every app:
+one bounded step per Alarm of a Durable Object into the app's own private bucket, its retries, `latest.json`, the
+retention, manual backups and what Ops hears. A source says what the rows are and how the manifest holds them:
+
+| Source | Backs up | Used by |
+| --- | --- | --- |
+| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Home, Money, Personal MCP, Storage |
+| `d1Backup` (`src/d1.ts`) | a D1 database | Links |
+
+An app calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm, and for manual
+backups `startManual` and `manualFacts`. The ready fault tests are `backupFaults()` of `@ziyixi/service-test/backup`.
+
+### A Durable Object's SQLite (`sqlBackup`)
+
+The layout and the manifest's bytes are the ones the apps always wrote, so their restores, verification and second copies
+read old and new backups alike.
 
     backups/<job start>/tables/<table>/<n:05d>.ndjson.gz   one gzip part per table and step
     backups/<job start>/kv/<n:05d>.ndjson.gz               the KV keys (with kvSkip)
@@ -29,14 +41,25 @@ new backups alike.
 - `manual` (Personal MCP), manual backups: `trigger` in the manifest and its R2 metadata, the newest manual backup kept
   beside the scheduled ones, and the run's end reported in the step that stores it.
 
-Everything else is the same for every app: a job a day, steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a step apart,
+### A D1 database (`d1Backup`)
+
+    backups/<job start>/<table>/<n:05d>.ndjson.gz          one gzip part per table and step
+
+`d1Backup(db, config)` reads each table in key order, in pages, and writes each row as the JSON array SQLite makes of it.
+The config names the `format`, the manifest's `section`, the `runMinute`, every table with its `columns` and `key`, and
+`changes`: a mark of the database (`read(db)`), read at the start and at the end and kept in the manifest under `field`.
+Edits go on meanwhile, so a restore warns when the two marks differ.
+
+### The same for every app
+
+A job a day, steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a second apart,
 a failed step again after a minute, a job failed after `BACKUP_MAX_ERRORS` (3) failed steps and started again an hour
 later (or at the next daily start after 3 failed jobs), the newest `BACKUP_KEEP` (30) complete backups kept along with
 the one the newest passed restore drill proved (`provenBackup` of the drill record; contracts/backup-retention-v1), and the
 job's state in the object's KV under `backup` with the field names the apps always stored. `backupOps(facts, now,
 severity)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`. The leaf steps (`storePart`,
 `timestamp`, `nextDaily`, `partKey`, `rowLine`, `backupLog`, `applyRetention`) are exported for apps whose job
-differs: Tasks and Links (a D1 database, read in budgeted pages), Mailsort (WITHOUT ROWID tables read by key, its own
+differs: Tasks (a D1 database, read by rowid), Mailsort (WITHOUT ROWID tables read by key, its own
 value encoding) and Watch (evidence copies) store their parts, name them, time their daily start and report to Ops with
 them, and keep their own jobs, state and retention.
 

@@ -1,68 +1,9 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:private"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":fleet",
-        "//.github/actions:release-fleet/action.yml",
-        "//fleet/deploy:source_deploy_vars_mjs",
-    ],
-    tags = [
-        "artifact://fleet:fleet",
-        "recipe-user:worker",
-        "release:worker:fleet",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        "//fleet/deploy:check",
+worker_app(
+    checks = [
+        "//fleet/faults:check",
         "//fleet/web:check",
-        "//fleet/worker:check",
     ],
-    visibility = ["//visibility:public"],
-)
-
-worker_artifact(
-    name = "fleet",
-    srcs = [
-        ":config",
-        "//fleet/web:bundle",
-        "//fleet/worker:application_sources",
-        "//fleet/worker:edge_auth_types_link",
-        "//fleet/worker:ui_shell_types_link",
-        "//fleet/worker:proto_types_link",
-        "//fleet/worker/src:lib",
-    ],
-    bundle_visibility = ["//fleet:__subpackages__"],
-    tool = "//fleet/worker:wrangler",
-    visibility = ["//visibility:public"],
     web = "//fleet/web:bundle",
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "observer/**",
-    ],
-    deps = [
-        "//fleet/deploy:source_audit_files",
-        "//fleet/web:source_audit_files",
-        "//fleet/worker:source_audit_files",
-    ],
 )

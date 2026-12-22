@@ -6,7 +6,6 @@ them.
 import base64
 import json
 import time
-from collections.abc import Iterator
 from typing import Any
 from urllib.parse import quote
 
@@ -14,9 +13,8 @@ import pytest
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb, reports_pb, status_pb
 from ziyixi_proto.todofy.ui.v1 import todofy_ui_service_pb as pb
 
-from tests.runtime.harness import Worker, start_gateway
+from tests.runtime.harness import WEBHOOK_TOKEN, Worker, sha256_hex
 from tests.runtime.owner_support import (
-    CSRF_KEY,
     assert_message,
     assert_private,
     assert_status,
@@ -60,14 +58,10 @@ def _day(offset: int) -> str:
 
 
 @pytest.fixture(scope="module")
-def api_worker(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]:
-    for worker in start_gateway(
-        tmp_path_factory.mktemp("owner-api-worker"),
-        {"CSRF_SIGNING_KEY": CSRF_KEY, "PROCESSING_PAUSED": "true"},
-    ):
-        seed(worker, "mail_events", EVENTS)
-        seed(worker, "legacy_mail_text", LEGACY_TEXT)
-        yield worker
+def api_worker(paused_stack: Worker) -> Worker:
+    seed(paused_stack, "mail_events", EVENTS)
+    seed(paused_stack, "legacy_mail_text", LEGACY_TEXT)
+    return paused_stack
 
 
 def _id(item: dict[str, Any]) -> str:
@@ -228,8 +222,7 @@ def test_integration_reports_presence_never_values(api_worker: Worker) -> None:
     assert body["public_host"] == "todofy.localhost"
     assert body["hooks_hosts"] == ["todofy-hooks.localhost"]
     assert body["mail_source_id"] == "mail-hero-personal"
-    assert "mail_webhook_token" not in body["configured"]
-    assert CSRF_KEY not in response.text
+    assert body["configured"]["mail_webhook_token"] is True and sha256_hex(WEBHOOK_TOKEN) not in response.text
 
 
 def test_service_status_counts_active_rows_of_this_source(api_worker: Worker) -> None:

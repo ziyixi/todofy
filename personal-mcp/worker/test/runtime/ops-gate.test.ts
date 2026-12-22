@@ -8,12 +8,12 @@
  * audiences, identities and answers only.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { build } from 'esbuild';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import type { Miniflare } from 'miniflare';
+import { accessClaims, testIssuer, type TestIssuer } from '../../../../tools/worker-test/jwt.mts';
+import { COMPATIBILITY_DATE } from '../../../../tools/worker-test/worker-test.mts';
+import assistantCatalog from '../../src/assistant-catalog.json' with { type: 'json' };
 import { OPS_ANSWERS, OPS_INPUTS, OPS_METHODS } from '../ops-answers.ts';
+import { cleanUp, mcp, startWorker, temporary } from './harness.ts';
 
 type Role = 'main' | 'ops_agent' | 'ops_owner';
 type Reply = Awaited<ReturnType<Miniflare['dispatchFetch']>>;
@@ -32,8 +32,9 @@ const AUDIENCES: Record<Role, string> = {
 const OWNER = 'owner@example.org';
 const SERVICE_TOKEN = 'synthetic-agent-client.access';
 const AUTOMATION_TOKEN = 'synthetic-automation-client.access';
-/** The main connection's tools, exactly: no operations tool ever joins them. */
+/** The main connection's tools, exactly: those the apps declare, and these. No operations tool ever joins them. */
 const MAIN_TOOLS = [
+  ...assistantCatalog.tables.flatMap((table) => table.tools.map((tool) => tool.name)),
   'action_notice_confirm',
   'action_notice_get',
   'agreement_retire',
@@ -97,11 +98,7 @@ const MAIN_TOOLS = [
   'watch_changes',
   'watch_control',
   'watch_create',
-  'watch_get',
-  'watch_list',
-  'watch_preview',
   'watch_read',
-  'watch_update',
   'watch_view',
   'work_checkpoint',
   'work_context',
@@ -110,7 +107,7 @@ const MAIN_TOOLS = [
   'work_get',
   'work_list',
   'work_report',
-];
+].sort();
 /** The operations agent's tools, exactly: the ops round's, the fix runs' and Home's self-test reset. */
 const AGENT_TOOLS = [
   'ops_checkin',
@@ -146,18 +143,8 @@ const TOOLS: Record<Role, string[]> = { main: MAIN_TOOLS, ops_agent: AGENT_TOOLS
 /** The binding of Home's OpsAgentApi each operations connection calls, with the props Home takes its role from. */
 const PROPS = { ops_agent: { role: 'agent' }, ops_owner: { role: 'owner' } } as const;
 
-const encoder = new TextEncoder();
-const base64Url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-const segment = (value: unknown) => base64Url(encoder.encode(JSON.stringify(value)));
-
 let mf: Miniflare;
-let directory: string;
-let jwks: { keys: Record<string, string>[] };
-let sign: (claims: Record<string, unknown>) => Promise<string>;
+let issuer: TestIssuer;
 let otherFetches = 0;
 /** The calls the fake Home's OpsAgentApi received: the method, the binding's props and the input. */
 const homeCalls: { method: string; props: unknown; input: unknown }[] = [];
@@ -165,89 +152,38 @@ const homeCalls: { method: string; props: unknown; input: unknown }[] = [];
 let homeThrows: string | null = null;
 
 beforeAll(async () => {
-  const pair = await crypto.subtle.generateKey(
-    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
-    true,
-    ['sign', 'verify'],
-  );
-  const { n, e } = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as { n?: string; e?: string };
-  if (n === undefined || e === undefined) throw new Error('No public key');
-  jwks = { keys: [{ kty: 'RSA', n, e, kid: 'synthetic-kid', alg: 'RS256', use: 'sig' }] };
-  sign = async (claims) => {
-    const signed = `${segment({ alg: 'RS256', kid: 'synthetic-kid', typ: 'JWT' })}.${segment(claims)}`;
-    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, encoder.encode(signed));
-    return `${signed}.${base64Url(new Uint8Array(signature))}`;
-  };
-  // Under Bazel the bundle takes this test's own proto package; resolved from the sources' real paths it could be an older one.
-  const bundle = await build({
-    ...(process.env.TEST_SRCDIR
-      ? {
-          nodePaths: [`${process.cwd()}/node_modules`],
-          alias: { '@ziyixi/proto': `${process.cwd()}/node_modules/@ziyixi/proto` },
-        }
-      : {}),
-    entryPoints: ['src/index.ts'],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    conditions: ['workerd', 'worker', 'browser'],
-    target: 'es2024',
-    external: ['cloudflare:workers', 'node:*'],
-    loader: { '.md': 'text' },
-    write: false,
-    logLevel: 'silent',
-  });
-  const output = bundle.outputFiles[0];
-  if (!output) throw new Error('No bundled Worker');
-  directory = await mkdtemp(join(tmpdir(), 'personal-mcp-ops-gate-'));
-  const unavailable = () => new Response(null, { status: 503 });
-  mf = new Miniflare(
-    convertV4MiniflareOptions({
-      resourcePersistencePath: directory,
-      workers: [
-        {
-          name: 'personal-mcp',
-          script: output.text,
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          compatibilityFlags: ['nodejs_compat'],
-          durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
-          serviceBindings: {
-            TASKS: unavailable,
-            TODOFY_MAIL: unavailable,
-            RECALL: unavailable,
-            WATCH: unavailable,
-            HOME: unavailable,
-            HOME_OPS_AGENT: { name: 'home-ops', entrypoint: 'OpsAgentApi', props: PROPS.ops_agent },
-            HOME_OPS_OWNER: { name: 'home-ops', entrypoint: 'OpsAgentApi', props: PROPS.ops_owner },
-          },
-          bindings: {
-            PUBLIC_HOST: HOSTS.main,
-            OPS_HOST: HOSTS.ops_agent,
-            OPS_OWNER_HOST: HOSTS.ops_owner,
-            ACCESS_ISSUER: ISSUER,
-            ACCESS_AUDIENCE: AUDIENCES.main,
-            OPS_ACCESS_AUDIENCE: AUDIENCES.ops_agent,
-            OPS_OWNER_ACCESS_AUDIENCE: AUDIENCES.ops_owner,
-            ACCESS_OWNER: OWNER,
-            OPS_ACCESS_SERVICE_TOKENS: SERVICE_TOKEN,
-            AUTOMATION_ACCESS_SERVICE_TOKENS: AUTOMATION_TOKEN,
-            BUILD_SHA: 'a'.repeat(40),
-            CALLBACK_HOSTS: 'receiver.example.org',
-          },
-          outboundService: (request: Request) => {
-            if (request.url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json(jwks);
-            otherFetches += 1;
-            return new Response(null, { status: 599 });
-          },
-        },
-        {
-          // Home's OpsAgentApi, faked: it records each call with the props of the binding it came through, and answers the
-          // method's synthetic answer, or throws what the test names.
-          name: 'home-ops',
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          script: `import { WorkerEntrypoint } from 'cloudflare:workers';
+  issuer = await testIssuer();
+  mf = await startWorker({
+    persist: await temporary(),
+    services: {
+      HOME_OPS_AGENT: { name: 'home-ops', entrypoint: 'OpsAgentApi', props: PROPS.ops_agent },
+      HOME_OPS_OWNER: { name: 'home-ops', entrypoint: 'OpsAgentApi', props: PROPS.ops_owner },
+    },
+    bindings: {
+      PUBLIC_HOST: HOSTS.main,
+      OPS_HOST: HOSTS.ops_agent,
+      OPS_OWNER_HOST: HOSTS.ops_owner,
+      ACCESS_ISSUER: ISSUER,
+      ACCESS_AUDIENCE: AUDIENCES.main,
+      OPS_ACCESS_AUDIENCE: AUDIENCES.ops_agent,
+      OPS_OWNER_ACCESS_AUDIENCE: AUDIENCES.ops_owner,
+      ACCESS_OWNER: OWNER,
+      OPS_ACCESS_SERVICE_TOKENS: SERVICE_TOKEN,
+      AUTOMATION_ACCESS_SERVICE_TOKENS: AUTOMATION_TOKEN,
+    },
+    outbound: (request) => {
+      if (request.url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json(issuer.jwks);
+      otherFetches += 1;
+      return new Response(null, { status: 599 });
+    },
+    workers: [
+      {
+        // Home's OpsAgentApi, faked: it records each call with the props of the binding it came through, and answers the
+        // method's synthetic answer, or throws what the test names.
+        name: 'home-ops',
+        modules: true,
+        compatibilityDate: COMPATIBILITY_DATE,
+        script: `import { WorkerEntrypoint } from 'cloudflare:workers';
         const ANSWERS = ${JSON.stringify(OPS_ANSWERS)};
         export class OpsAgentApi extends WorkerEntrypoint {
           async answer(method, input) {
@@ -262,85 +198,49 @@ beforeAll(async () => {
             .join('\n          ')}
         }
         export default { fetch() { return new Response(null, { status: 404 }); } };`,
-          serviceBindings: {
-            FIXTURE: async (request: Request) => {
-              homeCalls.push(await request.json<{ method: string; props: unknown; input: unknown }>());
-              return new Response(JSON.stringify({ throws: homeThrows }), {
-                headers: { 'content-type': 'application/json' },
-              });
-            },
+        serviceBindings: {
+          FIXTURE: async (request: Request) => {
+            homeCalls.push(await request.json<{ method: string; props: unknown; input: unknown }>());
+            return Response.json({ throws: homeThrows });
           },
         },
-        {
-          // Home's read of the assistant's records, through a real binding to their entrypoint.
-          name: 'records-probe',
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          script: `export default { async fetch(request, env) {
+      },
+      {
+        // Home's read of the assistant's records, through a real binding to their entrypoint.
+        name: 'records-probe',
+        modules: true,
+        compatibilityDate: COMPATIBILITY_DATE,
+        script: `export default { async fetch(request, env) {
         return Response.json(await env.RECORDS[new URL(request.url).pathname.slice(1)]({}));
       } };`,
-          serviceBindings: { RECORDS: { name: 'personal-mcp', entrypoint: 'AssistantRecords' } },
-        },
-      ],
-    }),
-  );
-  await mf.ready;
+        serviceBindings: { RECORDS: { name: 'personal-mcp', entrypoint: 'AssistantRecords' } },
+      },
+    ],
+  });
 });
 
-afterAll(async () => {
-  await mf.dispose();
-  await rm(directory, { recursive: true, force: true });
-});
+afterAll(cleanUp);
 
-const now = () => Math.floor(Date.now() / 1000);
 /** A login of `email` that Access minted for `aud`. */
 const login = (aud: string | string[], email = OWNER) =>
-  sign({
-    iss: ISSUER,
-    aud: Array.isArray(aud) ? aud : [aud],
-    sub: 'synthetic-user',
-    email,
-    iat: now() - 10,
-    nbf: now() - 10,
-    exp: now() + 3600,
-  });
+  issuer.sign({ ...accessClaims(ISSUER, '', email), aud: Array.isArray(aud) ? aud : [aud] });
 /** The assertion Access sends for a service token (no email; its client ID in common_name). */
 const service = (aud: string, client = SERVICE_TOKEN) =>
-  sign({ iss: ISSUER, aud: [aud], sub: '', common_name: client, iat: now() - 10, nbf: now() - 10, exp: now() + 3600 });
+  issuer.sign({ ...accessClaims(ISSUER, aud, ''), email: undefined, sub: '', common_name: client });
 
-async function post(
+const post = (
   host: string,
   method: string,
   token?: string,
-  extra: { origin?: string; path?: string; params?: Record<string, unknown> } = {},
-) {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json, text/event-stream',
-    'MCP-Protocol-Version': '2026-07-28',
-    'Mcp-Method': method,
-  };
-  if (method === 'tools/call') headers['Mcp-Name'] = String(extra.params?.name);
-  if (token !== undefined) headers['cf-access-jwt-assertion'] = token;
-  if (extra.origin !== undefined) headers.Origin = extra.origin;
-  return mf.dispatchFetch(`https://${host}${extra.path ?? '/mcp'}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method,
-      params: {
-        ...extra.params,
-        _meta: {
-          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-          'io.modelcontextprotocol/clientCapabilities': {},
-          'io.modelcontextprotocol/clientInfo': { name: 'synthetic-test', version: '1.0.0' },
-        },
-      },
-    }),
+  extra: { origin?: string; params?: Record<string, unknown> } = {},
+) =>
+  mcp(mf, method, extra.params, {
+    url: `https://${host}/mcp`,
+    headers: {
+      ...(token === undefined ? {} : { 'cf-access-jwt-assertion': token }),
+      ...(extra.origin === undefined ? {} : { Origin: extra.origin }),
+    },
   });
-}
 
 type CallReply = { result?: { isError?: boolean; structuredContent?: unknown }; error?: unknown };
 

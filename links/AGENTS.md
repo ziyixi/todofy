@@ -21,7 +21,7 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
   path segment by segment; refuse dot segments, encoded separators and control characters; the result must keep the
   stored target's origin (`src/targets.ts`). No query passthrough.
 - **Never log keys, paths or targets.** Invocation logs and traces are off in `wrangler.toml`; the Worker logs only
-  `{request_id, status, reason}` for a refused owner request and the backup's step, next time, prefixes, counts and
+  `{request_id, status, reason}` for a refused owner request and the backup's step, prefixes, counts and
   error names. Tests and fixtures use synthetic links only; never commit
   the owner's real links, an export file or a screenshot of real data.
 - **Small and bounded.** Little CPU per request (the owner API is bounded by `src/limits.ts`: LINKS_MAX, a page of 100 or
@@ -31,10 +31,9 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
   (ops.catalog.v1). A redirect never reaches it: only Ops.status(), Ops.runOp()/getOpRun() and the owner's half do.
 - **Backups** ([`docs/backup.md`](docs/backup.md)): every table and column of `migrations/` goes into the daily backup
   (`worker/src/backup.ts` `BACKUP_TABLES`; `test/runtime/backup.test.ts` fails on a table or column it lacks) and
-  back through `tools/backup-restore.ts` (`RESTORE_ORDER`). Each Alarm runs one bounded step (under 50 D1 statements,
-  and within 10 ms of CPU although an Alarm may use 30 s; `cpu.test.ts` measures each) and sets the next one
-  (`worker/src/backup-alarm.ts`); a cursor moves only after its part is stored; the manifest is written
-  last and a complete backup is never rewritten. Retention stays in the code (the newest 30 scheduled backups, and
+  back through `tools/backup-restore.ts` (`RESTORE_ORDER`). The job itself (steps, retries, manifest, retention, manual
+  backups) is `@ziyixi/backup-kit`'s, run by the Alarm of `LinksBackup` (`worker/src/backup-object.ts`): change it
+  there for every app, never here. Retention stays in the code (the newest 30 scheduled backups, and
   the newest manual one, `trigger: manual`, beside them), never an R2 lifecycle rule on `links-backups`. Home reads
   the backup's facts and starts a manual backup only through the `Ops` entrypoint (its `LINKS` binding).
   The newest complete backup also goes to Dropbox through Storage's `BackupObjects` (`BACKUP_COPIES`,
@@ -43,7 +42,7 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
 - **The API is `links.ui.v1`** (`proto/links/ui/v1`, AIP-style, through the shared transcoder and client of
   `proto/ts`). Change the IDL there first (`npm run lint && npm run api-lint` in `proto/`), never hand-write a route
   under `/_/api/`.
-- **Auth** is `packages/edge-auth` (`src/auth.ts`, SPEC §5.4): Access on everything under `/_/`, exact Origin, a nonempty custom CSRF header and JSON media type on every mutation. Do not reimplement or copy auth code.
+- **Auth** is the plugin `login` (`packages/edge-auth`, `src/auth.ts`, SPEC §5.4): Access on everything under `/_/`, exact Origin, a nonempty custom CSRF header and JSON media type on every mutation. Do not reimplement or copy auth code.
 - **Style and checks.** English comments, small cohesive modules. Run `bazel test //links:check` and
   `bazel build //links`; package build/test/type/lint commands use those declared targets. Interactive dev keeps local
   bindings. Explicitly authorized recovery is described separately in the backup runbook.

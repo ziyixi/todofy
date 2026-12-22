@@ -11,10 +11,15 @@ import {
   type Drawing,
   type Share,
 } from '@ziyixi/ui-charts';
-import type { CallSpeed, FailureCount, UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type {
+  CallSpeed,
+  FailureCount,
+  FeatureUsage,
+  UsageBucket,
+} from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
 import { dollars, modelErrorExplanation, percent, seconds, stateLabel } from './format';
-import { CALLERS, callerLabel, modelShortName, providerName } from './names';
+import { CALLERS, callerLabel, featureLabel, modelShortName, providerName } from './names';
 import { openThing } from './opened';
 import { DAY, monthBuckets, OTHER, partsOf, seriesOf, type Budget, type Counts, type Month, type Split } from './usage';
 
@@ -81,6 +86,15 @@ function budgetBar({ cap, used, forecast }: Budget): Pick<Share, 'fill' | 'forec
   };
 }
 
+/**
+ * The words beside a caller's amount: its limit, or how much of the month's cost counts toward it when that is another
+ * amount (a limit can start to count in the middle of a month), which is what the bar then shows.
+ */
+function limitText({ cap, used }: Budget, cost: number): string {
+  if (used === undefined || dollars(used) === dollars(cost)) return `上限 ${dollars(cap)}`;
+  return `计入 ${dollars(used)} / ${dollars(cap)}`;
+}
+
 function moneyText(counts: Counts): string {
   return counts.cost === 0 && counts.subscriptionCalls > 0 ? '订阅' : dollars(counts.cost);
 }
@@ -110,7 +124,7 @@ function spendShares(view: View, split: Split): Share[] {
       name: view.nameOf(split, part.id),
       value: part.cost,
       text: moneyText(part),
-      sub: budget ? `上限 ${dollars(budget.cap)}` : callsBeside(part),
+      sub: budget ? limitText(budget, part.cost) : callsBeside(part),
       colour: view.colourOf(split, part.id),
       ...bar,
       rows: [
@@ -315,6 +329,28 @@ export function failureName(reason: string): string {
   const state = reason.toLowerCase();
   const known = modelErrorExplanation(reason)?.replace(/[。；，（].*$/u, '');
   return known ?? (stateLabel(state) === state ? reason : stateLabel(state));
+}
+
+/** What the calls were for: by cost, or by number when nothing in them has a price. */
+export function featureBars(features: readonly FeatureUsage[]): Drawing {
+  const priced = features.some(({ estimated_cost_microusd: cost = 0 }) => cost > 0);
+  return bars({
+    label: '用来做什么',
+    parts: features.map((each) => {
+      const {
+        feature = '',
+        request_count: all = 0,
+        failure_count: failed = 0,
+        estimated_cost_microusd: cost = 0,
+      } = each;
+      return {
+        name: featureLabel(feature),
+        value: priced ? cost : all,
+        text: priced ? dollars(cost) : `${count(all)} 次`,
+        sub: priced ? `${count(all)} 次，失败 ${count(failed)}` : `失败 ${count(failed)}`,
+      };
+    }),
+  });
 }
 
 export function failureBars(failures: readonly FailureCount[]): Drawing {

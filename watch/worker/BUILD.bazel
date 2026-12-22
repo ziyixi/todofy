@@ -1,39 +1,22 @@
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//watch/worker:wrangler/package_json.bzl", wrangler = "bin")
-load("//tools/bazel:worker.bzl", "WORKER_PROTOS", "worker_package")
+load("//tools/service-kit:worker.bzl", "worker_code")
 
 package(default_visibility = ["//watch:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 
-worker_package(
-    app = "watch",
+worker_code(
     checks = [
         ":page_types_typecheck_test",
         "//watch/worker/page:check",
     ],
-    deps = ["//tools/backup-contract:types"],
-    kits = [
-        "backup-copy",
-        "backup-kit",
-        "edge-auth",
-        "notify-kit",
-        "ops-kit",
-        "ui-shell",
-        "worker-kit",
-    ],
-    npm = ["@cloudflare/puppeteer"],
-    protos = WORKER_PROTOS + [
-        "//proto/common/backup/v1:ts",
-        "//proto/tasks/inbox/v1:ts",
-        "//proto/ts:filter",
-        "//proto/ts:http-client",
-        "//proto/watch/ui/v1:ts",
-    ],
     runtime_srcs = ["//watch/worker/src:text_declarations"],
-    web_limits = True,
+    deps = ["//tools/backup-contract:types"],
+    npm = ["@cloudflare/puppeteer"],
     types_npm = ["smol-toml"],
+    web_limits = True,
     wrangler = wrangler.wrangler_binary,
 )
 

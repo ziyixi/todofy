@@ -59,15 +59,15 @@ database_name = "links"
 database_id = "2f8c5331-06ce-4347-8c0a-90fe51c82260"
 migrations_dir = "migrations"
 
-# The daily backup of every D1 table (worker/src/backup-runner.ts, docs/backup.md), created by "Infra apply"
+# The daily backup of every D1 table (worker/src/backup.ts, docs/backup.md), created by "Infra apply"
 # (infra/storage.tf) before the release that bound it. Private: it holds every link.
 [[r2_buckets]]
 binding = "BACKUPS"
 bucket_name = "links-backups"
 
-# The backup's clock (worker/src/backup-alarm.ts): one object, backup-v1, whose Alarm runs one bounded step while a job
-# runs (five minutes apart) and otherwise sleeps until the next start (05:25 UTC daily). It stores its Alarm and the run
-# ledger of Home's manual backups (backup_now, worker/src/ops-catalog.ts), nothing of the links.
+# The backup's clock (worker/src/backup-object.ts): one object, backup-v1, whose Alarm runs one bounded step a second
+# while a job runs and otherwise sleeps until the next start (05:25 UTC daily). It stores the job's state, the second
+# copy's and the run ledger of Home's manual backups (backup_now, worker/src/ops-catalog.ts), nothing of the links.
 [[durable_objects.bindings]]
 name = "BACKUP_ALARM"
 class_name = "LinksBackup"

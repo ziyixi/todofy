@@ -36,7 +36,10 @@ copied_source_files(
 
 exports_files(
     ["site.config.ts"],
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/cloud-config/tests:__pkg__",
+    ],
 )
 
 website_sources()

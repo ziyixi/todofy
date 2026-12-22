@@ -48,13 +48,17 @@ function ReportPanel({ reports, onOpen, onAgain }: PanelProps) {
   );
 }
 
+/** As many as the figures beside them are tall; the window has them all. */
+const FIRST_TASKS = 3;
+
 function RecommendationPanel({ reports, onOpen, onAgain }: PanelProps) {
   const [report] = reports.recommendations;
+  const all = report === undefined || report.tasks.length <= FIRST_TASKS ? '看理由' : `全部 ${report.tasks.length} 件`;
   return (
     <Panel
       title="推荐先做的"
       span={4}
-      aside={report === undefined ? undefined : <LinkButton onClick={onOpen}>看理由</LinkButton>}
+      aside={report === undefined ? undefined : <LinkButton onClick={onOpen}>{all}</LinkButton>}
     >
       {report === undefined ? (
         <>
@@ -62,7 +66,7 @@ function RecommendationPanel({ reports, onOpen, onAgain }: PanelProps) {
           <LinkButton onClick={() => onAgain('recommendation')}>现在生成推荐</LinkButton>
         </>
       ) : (
-        <RankedTasks report={report} />
+        <RankedTasks report={report} first={FIRST_TASKS} />
       )}
     </Panel>
   );

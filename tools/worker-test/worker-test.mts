@@ -141,7 +141,14 @@ export async function migrationStatements(dir: string): Promise<string[]> {
       .split('\n')
       .map((line) => line.replace(/--.*$/, ''))
       .join('\n');
-    for (const statement of text.split(/;\s*(?:\n|$)/)) if (statement.trim() !== '') statements.push(statement.trim());
+    let trigger = '';
+    for (const part of text.split(/;\s*(?:\n|$)/)) {
+      const statement = trigger + part.trim();
+      // A trigger's body holds statements of its own; the trigger ends at the line `END;`.
+      const open = /^CREATE TRIGGER\b/i.test(statement) && part.trim() !== 'END';
+      trigger = open ? `${statement};\n` : '';
+      if (!open && statement !== '') statements.push(statement);
+    }
   }
   return statements;
 }

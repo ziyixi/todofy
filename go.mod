@@ -20,7 +20,10 @@ require (
 	google.golang.org/protobuf v1.36.12
 )
 
-require modernc.org/sqlite v1.64.0
+require (
+	github.com/robfig/cron/v3 v3.0.1
+	modernc.org/sqlite v1.64.0
+)
 
 // The host connector's upgrade helper (tools/vps-bootstrap/connector-upgrade) opens its request with openat and fstat.
 require golang.org/x/sys v0.51.0
@@ -67,7 +70,6 @@ require (
 	github.com/olekukonko/tablewriter v0.0.5 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/rhysd/actionlint v1.7.12 // indirect
-	github.com/robfig/cron/v3 v3.0.1 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/stoewer/go-strcase v1.3.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

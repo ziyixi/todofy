@@ -121,13 +121,13 @@ export function devConfigCase({ APP, read, config, absent }) {
 }
 
 /**
- * The development-only settings the Worker reads (worker/src/env.ts, exactly `declared`) can never deploy: not in the
+ * The development-only settings the Worker reads (its `source`, exactly `declared`) can never deploy: not in the
  * committed vars, not injected (`INJECTED`) and not in `secrets` (what the wrapper writes); and neither they nor a
  * personal address are in the committed `values`.
  */
-export function devSettingsCase({ APP, config, values, INJECTED, secrets, declared }) {
+export function devSettingsCase({ APP, config, values, INJECTED, secrets, declared, source = 'worker/src/env.ts' }) {
   test('private inputs, source identity and every declared development setting stay out of production vars', () => {
-    const read = readFileSync(new URL('worker/src/env.ts', APP), 'utf8').matchAll(/readonly (DEV_[A-Z0-9_]+)\?:/g);
+    const read = readFileSync(new URL(source, APP), 'utf8').matchAll(/readonly (DEV_[A-Z0-9_]+)\?:/g);
     assert.deepEqual([...read].map(([, name]) => name).sort(), [...declared].sort());
     const deployed = [...INJECTED.map(({ name }) => name), ...Object.keys(secrets)];
     for (const name of [...deployed, ...declared]) assert.ok(!Object.hasOwn(config.vars, name), name);

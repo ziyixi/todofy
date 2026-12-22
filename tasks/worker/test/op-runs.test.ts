@@ -1,8 +1,8 @@
 /**
  * Tasks' ops.catalog.v1 (src/op-runs.ts) and backup_now's side of it (src/backup-runner.ts) in Node, on node:sqlite with
  * the jobs object's key-value storage as a Map: tasks/app.toml's `[[operations]]` (tools/service-catalog) against the
- * operation table the code runs and the capability op_catalog; the ledger's idempotency, refusals, retention and the
- * end of a run; and backup_now's refusals, start and progress at fixed clocks. The workerd suites
+ * operation table the code runs and the capability op_catalog; and backup_now's refusals, start and progress at fixed
+ * clocks. The workerd suites
  * (test/runtime/ops-catalog.test.ts, backup-runner.test.ts) run the real entrypoint and the manual job on real D1 and
  * R2. Synthetic facts only.
  */
@@ -22,16 +22,7 @@ import {
   type SyncBackupStore,
 } from '../src/backup-runner.ts';
 import type { Env } from '../src/env.ts';
-import {
-  OPERATION_TABLE,
-  OpRunStore,
-  OPS_CAPABILITIES,
-  REFUSED_RETENTION_MS,
-  RUN_RETENTION_MS,
-  type LedgerStorage,
-  type OpHost,
-  type Progress,
-} from '../src/op-runs.ts';
+import { OPERATION_TABLE, OpRunStore, OPS_CAPABILITIES, type LedgerStorage } from '../src/op-runs.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const HOUR = 3_600_000;
@@ -90,7 +81,7 @@ function sqlite() {
       return { toArray: () => rows, one: () => rows[0] };
     },
   } as unknown as SqlStorage;
-  return { database, storage: { sql, transactionSync: <T>(closure: () => T) => closure() } };
+  return { storage: { sql, transactionSync: <T>(closure: () => T) => closure() } };
 }
 /** The jobs object's synchronous key-value storage: values are copied in and out, as Durable Object storage does. */
 class Kv implements SyncBackupStore {
@@ -124,103 +115,7 @@ const input = (runId: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-/** A ledger with one synthetic operation, `backup_now`, whose refusal and progress the test sets. */
-function ledger() {
-  const { database, storage } = sqlite();
-  const host = { refusal: null as string | null, progress: { state: 'running' } as Progress, started: [] as string[] };
-  const operation: OpHost = {
-    refusal: (_request, startedToday) => host.refusal ?? (startedToday > 0 ? 'daily_cap' : null),
-    start: (request) => {
-      host.started.push(request.runId);
-    },
-    progress: () => host.progress,
-  };
-  return { store: new OpRunStore(storage, { backup_now: operation }), host, database };
-}
-
-describe('the op ledger', () => {
-  it('starts a run once per run_id, answers it again for the same input and refuses another input', () => {
-    const { store, host } = ledger();
-    expect(store.run(input('op-2026-11-28-0001'), NOW)).toEqual({
-      run_id: 'op-2026-11-28-0001',
-      op: 'backup_now',
-      state: 'running',
-      code: null,
-      started_at: '2026-11-28T12:00:00.000Z',
-      finished_at: null,
-      effect_until: null,
-      counters: {},
-    });
-    expect(store.run(input('op-2026-11-28-0001'), NOW + 1000)).toMatchObject({
-      state: 'running',
-      started_at: '2026-11-28T12:00:00.000Z',
-    });
-    expect(store.run(input('op-2026-11-28-0001', { reason: 'owner_question' }), NOW)).toMatchObject({
-      state: 'refused',
-      code: 'run_id_reused',
-    });
-    expect(host.started).toEqual(['op-2026-11-28-0001']);
-    // The end is recorded the first time it is read, with its counters and the host's finish time.
-    host.progress = { state: 'succeeded', counters: { tables: 3, rows: 12, bytes: 3400 }, finishedAt: NOW + 60_000 };
-    expect(store.read('op-2026-11-28-0001', NOW + HOUR)).toMatchObject({
-      state: 'succeeded',
-      code: null,
-      finished_at: '2026-11-28T12:01:00.000Z',
-      counters: { tables: 3, rows: 12, bytes: 3400 },
-    });
-    host.progress = { state: 'failed', code: 'run_lost' };
-    expect(store.read('op-2026-11-28-0001', NOW + 2 * HOUR)).toMatchObject({
-      state: 'succeeded',
-      finished_at: '2026-11-28T12:01:00.000Z',
-    });
-    expect(store.read('op-2026-11-28-9999', NOW)).toBeNull();
-  });
-
-  it('refuses an unknown operation, the second run of a UTC day and what its operation refuses, without starting it', () => {
-    const { store, host } = ledger();
-    expect(store.run(input('op-2026-11-28-0002', { op: 'delete_everything' }), NOW)).toMatchObject({
-      state: 'refused',
-      code: 'unknown_op',
-      finished_at: '2026-11-28T12:00:00.000Z',
-    });
-    host.refusal = 'backup_unconfigured';
-    expect(store.run(input('op-2026-11-28-0003'), NOW)).toMatchObject({
-      state: 'refused',
-      code: 'backup_unconfigured',
-    });
-    host.refusal = null;
-    // Refused runs do not count toward the day's one run.
-    expect(store.run(input('op-2026-11-28-0004'), NOW)).toMatchObject({ state: 'running' });
-    expect(store.run(input('op-2026-11-28-0005'), NOW + HOUR)).toMatchObject({ state: 'refused', code: 'daily_cap' });
-    // A failed run's code is the operation's own when it is a Code; it still counts toward the day.
-    host.progress = { state: 'failed', code: 'STORAGE ERROR' };
-    expect(store.read('op-2026-11-28-0004', NOW + 2 * HOUR)).toMatchObject({ state: 'failed', code: 'failed' });
-    expect(store.run(input('op-2026-11-28-0006'), NOW + 3 * HOUR)).toMatchObject({ code: 'daily_cap' });
-    host.progress = { state: 'running' };
-    expect(store.run(input('op-2026-11-29-0007'), NOW + DAY)).toMatchObject({ state: 'running' });
-    expect(host.started).toEqual(['op-2026-11-28-0004', 'op-2026-11-29-0007']);
-    expect(() => store.run({ ...input('x'), via: 'anyone' }, NOW)).toThrow('invalid_input');
-    expect(() => store.run({ ...input('op-2026-11-28-0008'), reason: 'Free text' }, NOW)).toThrow('invalid_input');
-  });
-
-  it('forgets a refused run after a day and an ended run after 30 days', () => {
-    const { store, host, database } = ledger();
-    host.refusal = 'backup_unconfigured';
-    store.run(input('op-2026-11-28-0007'), NOW);
-    host.refusal = null;
-    store.run(input('op-2026-11-28-0008'), NOW);
-    host.progress = { state: 'succeeded' };
-    store.read('op-2026-11-28-0008', NOW);
-    store.run(input('op-2026-11-29-0009'), NOW + REFUSED_RETENTION_MS + 1);
-    const ids = () =>
-      (database.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map(
-        (row) => row.run_id,
-      );
-    expect(ids()).toEqual(['op-2026-11-28-0008', 'op-2026-11-29-0009']);
-    store.run(input('op-2026-12-29-0010'), NOW + RUN_RETENTION_MS + 1);
-    expect(store.read('op-2026-11-28-0008', NOW + RUN_RETENTION_MS + 1)).toBeNull();
-  });
-});
+// The ledger's own rules (idempotency, caps, retention, bounds, unknown operations) are packages/ops-kit's ledger.test.ts.
 
 /**
  * The jobs object's ledger with backup_now's real host over a Map, as jobs.ts builds it; with `object`, over that

@@ -49,6 +49,7 @@ import {
   type DeviceView,
   type ReminderValues,
 } from './reminders.ts';
+import { withLimits } from './dependencies.ts';
 import type { Env } from './env.ts';
 import { feedDue, readFeed, recordReport, type MacAppReport, type MacAppState } from './mac-app.ts';
 import { OpRunStore, type OperationId, type OpHost } from './op-runs.ts';
@@ -71,11 +72,11 @@ export interface JobsStatus {
 export class TaskJobs extends DurableObject<Env> {
   private readonly runs: OpRunStore;
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
+    super(ctx, withLimits(env));
     const kv = ctx.storage.kv;
     const hosts: Record<OperationId, OpHost> = {
-      backup_now: backupNowHost(env, kv, () => verifying(kv)),
-      backup_verify: verifyHost(env, kv, STATE_KEY),
+      backup_now: backupNowHost(this.env, kv, () => verifying(kv)),
+      backup_verify: verifyHost(this.env, kv, STATE_KEY),
     };
     this.runs = new OpRunStore(ctx.storage, hosts);
   }

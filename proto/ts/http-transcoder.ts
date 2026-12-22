@@ -67,6 +67,7 @@ import {
   type Bindings,
 } from './http-path.ts';
 import { httpBindings, isTextField, resolveField, type HttpBinding, type HttpMethod } from './http-rule.ts';
+import { readCapped } from './read-capped.ts';
 import { Code, RpcError, statusBody, type StatusOptions } from './rpc-status.ts';
 import { fromWire, prepareWire, toWire, WireJsonError } from './wire-json.ts';
 
@@ -373,32 +374,7 @@ function checkReplaced(resource: DescMessage, desc: DescMessage, value: JsonValu
 async function readLimited(request: Request, limit: number): Promise<Uint8Array | null> {
   const declared = request.headers.get('content-length');
   if (declared !== null && !(/^[0-9]{1,10}$/.test(declared.trim()) && Number(declared.trim()) <= limit)) return null;
-  if (request.body === null) return new Uint8Array(0);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    // The Workers types read a body as `any` chunks; a request body's chunks are bytes. The Workers runtime types have
-    // no ReadableStreamReadResult name, so the shape is spelled out.
-    const read: { readonly done: boolean; readonly value?: unknown } = await reader.read();
-    if (read.done) break;
-    // A view of any realm (a test's DOM environment has its own Uint8Array), read as its bytes.
-    if (!ArrayBuffer.isView(read.value)) throw new TypeError('a request body chunk is not bytes');
-    const value = new Uint8Array(read.value.buffer, read.value.byteOffset, read.value.byteLength);
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+  return readCapped(request.body, limit);
 }
 
 /** The response of a PreEncoded answer: its text with the JSON headers and its own, or 304 without a body. */

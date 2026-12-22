@@ -8,7 +8,7 @@ DEV_AUTH_BYPASS=true
 DEV_MANUAL_ALARMS=true
 ACCESS_OWNER=owner@example.com
 # A locally generated 64-hex key, e.g. `openssl rand -hex 32`:
-# The fake Gmail and Claude: `node test/smoke/fake-upstream.mts` in worker/ prints this origin.
+# The fake Gmail and Claude: `node test/runtime/serve-fakes.ts` in worker/ prints this origin.
 # Every Google request and model call goes there; no external calls or real credentials.
 DEV_FAKE_UPSTREAM=http://127.0.0.1:8796
 GMAIL_CLIENT_ID=synthetic-client.apps.example.com

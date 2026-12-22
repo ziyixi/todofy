@@ -1,9 +1,8 @@
 /**
  * Personal MCP's ops.catalog.v1 (src/op-runs.ts), its guard (src/guard.ts) and its Ops entrypoint (src/ops.ts) in Node:
  * personal-mcp/app.toml's `[[operations]]` (tools/service-catalog) against the operation table the code runs, the
- * guard's `shed` and the capabilities guard and op_catalog; backup_now's refusals in their order; the ledger's
- * idempotency, daily cap, retention, bounds and a job's end; the guard's input, bound, idempotency, expiry and status;
- * and the entrypoint's strict input and error codes. test/runtime/ops.test.ts runs backup_now and the guard through a
+ * guard's `shed` and the capabilities guard and op_catalog; a run of backup_now in the shared ledger; the guard's input,
+ * bound, idempotency, expiry and status; and the entrypoint's strict input and error codes. test/runtime/ops.test.ts runs backup_now and the guard through a
  * real service binding in workerd, and test/events.test.ts the Alarm's checks while shed. Synthetic values only.
  */
 import { readFileSync } from 'node:fs';
@@ -27,18 +26,7 @@ vi.mock('cloudflare:workers', () => ({
 }));
 
 import type { Env } from '../src/env.ts';
-import {
-  backupNowRefusal,
-  MAX_REFUSED,
-  MAX_RUNS,
-  OPERATION_TABLE,
-  OPERATIONS,
-  OpRunStore,
-  RECENT_BACKUP_MS,
-  REFUSED_RETENTION_MS,
-  RUN_RETENTION_MS,
-  type BackupNowFacts,
-} from '../src/op-runs.ts';
+import { OPERATION_TABLE, OPERATIONS, OpRunStore, type BackupNowFacts } from '../src/op-runs.ts';
 import { buildOpsStatus, Ops, PERSONAL_MCP_CAPABILITIES } from '../src/ops.ts';
 import { DRILL_KEY, GUARD_KEY, STATE_KEYS } from '../src/backup.ts';
 import {
@@ -66,7 +54,7 @@ function valid(run: catalog.OpRun): catalog.OpRun {
 }
 
 /** A ledger on node:sqlite whose backup_now facts and job the test sets. */
-function ledger(facts: Partial<BackupNowFacts> = {}) {
+function ledger() {
   const database = new DatabaseSync(':memory:');
   const sql = {
     exec(query: string, ...bindings: unknown[]) {
@@ -93,7 +81,7 @@ function ledger(facts: Partial<BackupNowFacts> = {}) {
     }
   };
   const host = {
-    facts: { ...FACTS, ...facts },
+    facts: { ...FACTS },
     started: [] as string[],
     progress: 'queued' as 'queued' | 'running' | null,
   };
@@ -108,11 +96,7 @@ function ledger(facts: Partial<BackupNowFacts> = {}) {
       progress: () => host.progress,
     },
   );
-  const ids = () =>
-    (database.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map(
-      (row) => row.run_id,
-    );
-  return { store, host, database, ids };
+  return { store, host };
 }
 const input = (runId: string, extra: Record<string, unknown> = {}) => ({
   run_id: runId,
@@ -214,19 +198,6 @@ describe('the operations app.toml declares', () => {
       expect(op.cost, op.id).toEqual({ source_requests: 0, model_microusd: 0 });
     }
   });
-});
-
-describe('the operation table', () => {
-  it('is what the code does: no target, no until, once a UTC day, from whoever asks', () => {
-    const { perUtcDay } = OPERATION_TABLE.backup_now;
-    expect(backupNowRefusal({ target: 'synthetic-target' }, FACTS, 0, NOW)).toBe('invalid_argument');
-    expect(backupNowRefusal({ until: iso(NOW + HOUR) }, FACTS, 0, NOW)).toBe('invalid_argument');
-    expect(backupNowRefusal({}, FACTS, perUtcDay - 1, NOW)).toBeNull();
-    expect(backupNowRefusal({}, FACTS, perUtcDay, NOW)).toBe('daily_cap');
-    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) {
-      expect(valid(ledger().store.run(input('op-2026-11-28-0000aaaa', { via }), NOW)).state, via).toBe('queued');
-    }
-  });
 
   it('names guard and op_catalog in a status the store answered, and nothing in the stand-in', () => {
     const answered = buildOpsStatus(storeStatus(), NOW);
@@ -235,22 +206,9 @@ describe('the operation table', () => {
   });
 });
 
-describe('backup_now refusals', () => {
-  it('come in order: the input, the bucket, an empty store, the day, a running job, then a recent backup', () => {
-    const everything = { configured: false, empty: true, active: true, lastComplete: NOW };
-    expect(backupNowRefusal({ target: 'x1' }, everything, 1, NOW)).toBe('invalid_argument');
-    expect(backupNowRefusal({}, everything, 1, NOW)).toBe('backup_unconfigured');
-    expect(backupNowRefusal({}, { ...everything, configured: true }, 1, NOW)).toBe('store_empty');
-    expect(backupNowRefusal({}, { ...everything, configured: true, empty: false }, 1, NOW)).toBe('daily_cap');
-    expect(backupNowRefusal({}, { ...everything, configured: true, empty: false }, 0, NOW)).toBe('busy');
-    expect(backupNowRefusal({}, { ...FACTS, lastComplete: NOW - RECENT_BACKUP_MS + 1 }, 0, NOW)).toBe('recent_backup');
-    expect(backupNowRefusal({}, { ...FACTS, lastComplete: NOW - RECENT_BACKUP_MS }, 0, NOW)).toBeNull();
-    expect(backupNowRefusal({}, { ...FACTS, lastComplete: null }, 0, NOW)).toBeNull();
-  });
-});
-
+// The ledger's own rules (idempotency, caps, retention, bounds, unknown operations) are packages/ops-kit's ledger.test.ts.
 describe('the op ledger', () => {
-  it('starts a run once per run_id, answers it again for the same input and refuses another input', () => {
+  it('runs backup_now once per run_id and records the first end its job reports, backup_failed for no code', () => {
     const { store, host } = ledger();
     const id = 'op-2026-11-28-0001';
     expect(valid(store.run(input(id), NOW))).toEqual({
@@ -288,128 +246,11 @@ describe('the op ledger', () => {
       effect_until: null,
       counters: { rows: 42, parts: 11, bytes: 5120 },
     });
-    expect(store.read('op-2026-11-28-9999', NOW)).toBeNull();
-  });
-
-  it('refuses an unknown operation and what backup_now refuses without starting it, and counts a failed run toward the day', () => {
-    const { store, host } = ledger({ configured: false });
-    expect(valid(store.run(input('op-2026-11-28-0002', { op: 'delete_everything' }), NOW))).toMatchObject({
-      state: 'refused',
-      code: 'unknown_op',
-      finished_at: '2026-11-28T12:00:00.000Z',
-    });
-    expect(store.run(input('op-2026-11-28-0003'), NOW)).toMatchObject({
-      state: 'refused',
-      code: 'backup_unconfigured',
-    });
-    host.facts = { ...FACTS, empty: true };
-    expect(store.run(input('op-2026-11-28-0004'), NOW)).toMatchObject({ state: 'refused', code: 'store_empty' });
     host.facts = { ...FACTS };
-    // Refusals never count toward the day: this run starts, and the next one is the day's second.
-    expect(store.run(input('op-2026-11-28-0005'), NOW)).toMatchObject({ state: 'queued' });
-    store.finishRun(
-      { runId: 'op-2026-11-28-0005', succeeded: false, code: 'storage_error', counters: { rows: 3 } },
-      NOW + HOUR,
-    );
-    expect(valid(store.read('op-2026-11-28-0005', NOW + HOUR) as catalog.OpRun)).toMatchObject({
-      state: 'failed',
-      code: 'storage_error',
-      counters: {},
-    });
-    host.facts = { ...FACTS };
-    expect(store.run(input('op-2026-11-28-0006'), NOW + 2 * HOUR)).toMatchObject({
-      state: 'refused',
-      code: 'daily_cap',
-    });
-    expect(store.run(input('op-2026-11-29-0007'), NOW + DAY)).toMatchObject({ state: 'queued' });
-    expect(host.started).toEqual(['op-2026-11-28-0005', 'op-2026-11-29-0007']);
-    // A failure code that is not a Code is reported as backup_failed; a job gone without its end as run_lost.
-    store.finishRun({ runId: 'op-2026-11-29-0007', succeeded: false, code: 'R2 failed', counters: {} }, NOW + DAY);
-    expect(store.read('op-2026-11-29-0007', NOW + DAY)).toMatchObject({ state: 'failed', code: 'backup_failed' });
-    host.facts = { ...FACTS };
-    expect(store.run(input('op-2026-11-30-0008'), NOW + 2 * DAY)).toMatchObject({ state: 'queued' });
-    host.progress = null;
-    expect(valid(store.read('op-2026-11-30-0008', NOW + 2 * DAY + 5000) as catalog.OpRun)).toMatchObject({
-      state: 'failed',
-      code: 'run_lost',
-      finished_at: iso(NOW + 2 * DAY + 5000),
-    });
-    expect(() => store.run({ ...input('op-2026-11-28-0009'), via: 'anyone' }, NOW)).toThrow('invalid_input');
-    expect(() => store.run({ ...input('op-2026-11-28-0009'), reason: 'Free text' }, NOW)).toThrow('invalid_input');
-  });
-
-  it('forgets a refused run after a day and an ended run after 30 days, never a running one', () => {
-    const { store, host, ids } = ledger({ configured: false });
-    store.run(input('op-2026-11-28-0010'), NOW);
-    host.facts = { ...FACTS };
-    store.run(input('op-2026-11-28-0011'), NOW);
-    store.finishRun(
-      { runId: 'op-2026-11-28-0011', succeeded: true, code: null, counters: { rows: 1, parts: 1, bytes: 1 } },
-      NOW,
-    );
-    host.facts = { ...FACTS };
-    store.run(input('op-2026-11-29-0012'), NOW + REFUSED_RETENTION_MS + 1);
-    expect(ids()).toEqual(['op-2026-11-28-0011', 'op-2026-11-29-0012']);
-    host.facts = { ...FACTS, active: true };
-    store.run(input('op-2026-12-29-0013'), NOW + RUN_RETENTION_MS + 1);
-    // The ended run is gone; the unfinished one stays, however old.
-    expect(ids()).toEqual(['op-2026-11-29-0012', 'op-2026-12-29-0013']);
-    expect(store.read('op-2026-11-28-0011', NOW + RUN_RETENTION_MS + 1)).toBeNull();
-  });
-
-  it('settles an old run whose job is gone before it prunes, so a lost run goes 30 days after it started', () => {
-    const { store, host, ids } = ledger();
-    store.run(input('op-2026-11-28-0014'), NOW);
-    // Its job is still the current one: however old, the run stays and is not settled.
-    host.progress = 'running';
-    expect(store.run(input('op-2026-12-28-0015'), NOW + RUN_RETENTION_MS + 1)).toMatchObject({
-      state: 'refused',
-      code: 'busy',
-    });
-    expect(ids()).toEqual(['op-2026-11-28-0014', 'op-2026-12-28-0015']);
-    expect(store.read('op-2026-11-28-0014', NOW + RUN_RETENTION_MS + 1)).toMatchObject({ state: 'running' });
-    // Its job is gone without its end (a restore of the backup it was making), and nothing reads it again: the next new
-    // run records it lost and prunes it.
-    host.progress = null;
-    store.run(input('op-2026-12-28-0016'), NOW + RUN_RETENTION_MS + 2);
-    expect(ids()).toEqual(['op-2026-12-28-0015', 'op-2026-12-28-0016']);
-  });
-
-  it('rejects a new run with unavailable once its kind fills the ledger, and a refusal flood never blocks a start', () => {
-    const { store, host, database } = ledger();
-    const insert = database.prepare(
-      'INSERT INTO op_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)',
-    );
-    for (let index = 0; index < MAX_REFUSED; index++) {
-      insert.run(
-        `op-flood-${String(index).padStart(6, '0')}`,
-        '{}',
-        'backup_now',
-        '2026-11-28',
-        NOW,
-        'refused',
-        'busy',
-        NOW,
-      );
-    }
-    host.facts = { ...FACTS, active: true };
-    expect(() => store.run(input('op-2026-11-28-0020'), NOW)).toThrow('unavailable');
-    host.facts = { ...FACTS };
-    expect(store.run(input('op-2026-11-28-0021'), NOW)).toMatchObject({ state: 'queued' });
-    for (let index = 0; index < MAX_RUNS; index++) {
-      insert.run(
-        `op-start-${String(index).padStart(6, '0')}`,
-        '{}',
-        'backup_now',
-        '2026-10-01',
-        NOW,
-        'succeeded',
-        null,
-        NOW,
-      );
-    }
-    host.facts = { ...FACTS };
-    expect(() => store.run(input('op-2026-11-29-0022'), NOW + DAY)).toThrow('unavailable');
+    host.progress = 'queued';
+    store.run(input('op-2026-11-29-0002'), NOW + DAY);
+    store.finishRun({ runId: 'op-2026-11-29-0002', succeeded: false, code: 'R2 failed', counters: {} }, NOW + DAY);
+    expect(store.read('op-2026-11-29-0002', NOW + DAY)).toMatchObject({ state: 'failed', code: 'backup_failed' });
   });
 });
 
@@ -630,16 +471,5 @@ describe('the Ops entrypoint', () => {
     await expect(refusing.entrypoint.setGuard({ level: 'normal', reason: 'owner_clear', until: null })).rejects.toThrow(
       /^invalid_input$/,
     );
-  });
-
-  it("rejects only with the contract's codes: a store error is unavailable, and not_found only from getOpRun", async () => {
-    const { entrypoint } = ops({
-      runOp: () => Promise.reject(new Error('SQLITE_ERROR: synthetic')),
-      getOpRun: () => Promise.reject(new Error('unavailable')),
-    });
-    await expect(entrypoint.runOp(input('op-2026-11-28-0031') as never)).rejects.toThrow(/^unavailable$/);
-    await expect(entrypoint.getOpRun('op-2026-11-28-0031')).rejects.toThrow(/^unavailable$/);
-    const missing = ops({ runOp: () => Promise.reject(new Error('not_found')) });
-    await expect(missing.entrypoint.runOp(input('op-2026-11-28-0032') as never)).rejects.toThrow(/^unavailable$/);
   });
 });

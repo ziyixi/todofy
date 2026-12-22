@@ -2,8 +2,7 @@
 // way are tools/cloud-config/tests/wrangler-config-cases.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { parseToml } from '../../../tools/cf-guard/toml.mjs';
+import { fileURLToPath } from 'node:url';
 import {
   committedConfig,
   compatibilityDateCase,
@@ -12,16 +11,10 @@ import {
   productionWorkerCase,
 } from '../../../tools/cloud-config/tests/wrangler-config-cases.mjs';
 import { CONFIG, INJECTED, generateSecrets } from '../deploy-vars.mjs';
-import {
-  homeURLFromConfig,
-  navigationFromConfig,
-  validateHomeURL,
-  validateNavigationURL,
-} from '../public-navigation.mjs';
 
-const { APP, config, values } = await committedConfig(import.meta.url, CONFIG);
-const profile = parseToml(readFileSync(new URL('../config/cloud.toml', APP), 'utf8'));
-const resources = parseToml(readFileSync(new URL('../config/resources.toml', APP), 'utf8'));
+const { APP, read, config, values } = await committedConfig(import.meta.url, CONFIG);
+const profile = read(fileURLToPath(new URL('../config/cloud.toml', APP)));
+const resources = read(fileURLToPath(new URL('../config/resources.toml', APP)));
 
 // The sole production Worker has one exact public host and sends all assets through authentication.
 const KEYS = [
@@ -73,29 +66,10 @@ test('public vars match the profile, and an activated AUD must be the recorded r
   }
 });
 
-test('the navigation links are declared HTTPS origins, not UI source or observed host data', () => {
+test('the navigation links are declared in the config, not in the UI source or observed host data', () => {
   assert.equal(config.vars.HOME_URL, `https://home.${profile.zone}/`);
   // The Newsletter console, where Newsletter's runs, issues and Notion backup are read (generated from the profile).
   assert.equal(config.vars.NEWSLETTER_URL, `https://news.${profile.zone}/`);
-  assert.equal(homeURLFromConfig(), config.vars.HOME_URL);
-  assert.deepEqual(navigationFromConfig(), {
-    HOME_URL: config.vars.HOME_URL,
-    NEWSLETTER_URL: config.vars.NEWSLETTER_URL,
-  });
-  assert.equal(validateHomeURL('https://home.example.test/'), 'https://home.example.test/');
-  for (const value of [
-    undefined,
-    '',
-    'javascript:alert(1)',
-    'http://home.example.test/',
-    'https://127.0.0.1/',
-    'https://user:secret@home.example.test/',
-    'https://home.example.test/path',
-    'https://home.example.test/?token=x',
-  ]) {
-    assert.throws(() => validateHomeURL(value), /Fleet HOME_URL/);
-    assert.throws(() => validateNavigationURL('NEWSLETTER_URL', value), /Fleet NEWSLETTER_URL/);
-  }
 });
 
 const secrets = generateSecrets({

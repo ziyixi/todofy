@@ -1,0 +1,82 @@
+version = 1
+id = "traces"
+domain = "platform"
+target = "cloudflare"
+
+# Every cross-cutting feature reads this file (docs/service-catalog.md): Home's status (the entry), the release (the
+# Worker) and the platform completeness check ([platform]). Edit it here; `python3 tools/service-catalog/catalog.py`
+# then rewrites what follows from it.
+[[workers]]
+config = "traces/wrangler.toml"
+# No owner login and no GitHub secret of its own: the release derives the exporters' token from the Fleet report key
+# (deploy/deploy-vars.mjs).
+personal_secrets = []
+manual_secrets = []
+optional_secrets = []
+hosts = ["traces"]
+entry = "traces"
+role = "请求追踪的接收与归档"
+position = 38
+
+[[entries]]
+id = "traces"
+name = "请求追踪"
+description = "每个请求经过哪些服务、每步多久、有没有出错；近两周随时可查，更早的按天归档一年"
+group = "services"
+icon = "gauge"
+accent = "slate"
+access = false
+# Every code its Ops status reports (worker/src/ops-status.ts, backup.ts).
+app_only_signals = [
+  "maintenance_mode", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale",
+]
+order = 6
+worker = "traces"
+position = 39
+[entries.status]
+# The Ops entrypoint (worker/src/ops.ts), which Home's binding reads: counts and ages, never a request's IDs.
+type = "ops_v1"
+binding = "TRACES_OPS"
+guard = false
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities").
+[platform]
+profile = "service"
+state = "stateful"
+
+[[platform.data]]
+name = "请求追踪近两周"
+kind = "table"
+where = "do:TracesState"
+loss = "irreplaceable"
+max_gb = 2
+
+[[platform.data]]
+name = "请求追踪归档与备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "irreplaceable"
+max_gb = 5
+
+[platform.backup]
+binding = "BACKUPS"
+
+[platform.second_copy]
+namespace = "traces-copies"
+
+[platform.restore_drill]
+by = "storage"
+
+# What it calls, and how long it waits for an answer (docs/service-kit.md).
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.second_copy]
+[plugins.status]

@@ -29,23 +29,26 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     An explicit `KV_TOKEN_POLICY_FILE` or `KV_TOKEN_POLICY_JSON` overrides derived grants when present.
 - **Create-only deduplicated backups (`go/sync/`)**:
   - Derives its `Storage` application key via HKDF-SHA256 from `FLEET_REPORT_HMAC_KEY` (`info = "todofy storage kv-backup v1"`)
-    and uploads via `packages/go-jobkit` `StorageObjects` with zero delete rights, serialized by `<data-dir>/.sync.lock`.
-  - Hourly `flush-delta` sends zero HTTP requests when `dirty_seq == flushed_seq`; otherwise streams bounded changelog
+    and uploads via `packages/go-jobkit` `StorageObjects` with zero delete rights.
+  - Both copies are [jobs](../docs/jobs.md) (`kv-store job <id>`), which never run at the same time: looked at more often
+    than they are due, resumed where they were cut off, with their record and unfinished work in `<data-dir>/jobs`,
+    which no backup needs. `--now` runs one once more.
+  - The hourly `kv-store-flush` sends zero HTTP requests when `dirty_seq == flushed_seq`; otherwise streams bounded changelog
     pages (`<= 5,000` rows / `<= 16 MiB` raw per compressed chunk) + newly referenced blobs + `manifests/<YYYY-MM-DDTHHMMSSZ>-delta.json`,
-    advancing `flushed_seq` only if `last_base_manifest` did not change.
-  - Daily `snapshot-base` creates a WAL-consistent SQLite backup in `<data-dir>/.tmp-base-*`, slices it into `16 MiB`
-    page-aligned gzip chunks (deduplicating unchanged page ranges across days while staying well below `Storage`'s
-    `32 MiB` object ceiling), commits `manifests/<YYYY-MM-DDTHHMMSSZ>-base.json`, and—while still holding
-    `<data-dir>/.sync.lock`—publishes `.storage-cleanup/kv-rolling-<stamp>.json` keeping the newest 7 complete base
-    manifests, any drill-proven base returned in `x-storage-proven-backup`, their deltas, and all referenced
-    `objects/<sha256>` (`BACKUP_ROLLING_RETENTION`). An incomplete manifest leaves only once its key's time is 2 days
-    old, and an unreferenced object only once every run for 2 days found it unreferenced (first-seen times in
+    advancing `flushed_seq` only if `last_base_manifest` did not change. A store without a base gets one.
+  - The daily `kv-store-backup` creates a WAL-consistent SQLite backup, slices it into `16 MiB` page-aligned gzip chunks (deduplicating unchanged
+    page ranges across days while staying well below `Storage`'s `32 MiB` object ceiling), commits
+    `manifests/<YYYY-MM-DDTHHMMSSZ>-base.json`, and, while no other copy can run, publishes
+    `.storage-cleanup/kv-rolling-<stamp>.json` keeping the newest 7 complete base manifests, any drill-proven base
+    returned in `x-storage-proven-backup`, their deltas, and all referenced `objects/<sha256>`
+    (`BACKUP_ROLLING_RETENTION`). An incomplete manifest leaves only once its key's time is 2 days old, and an
+    unreferenced object only once every run for 2 days found it unreferenced (first-seen times in
     `<data-dir>/.cleanup-unreferenced.json`, since a listing carries none). A manifest that could not be read is not
     incomplete: that run retires nothing (`cleanup_skipped` in its result) and the next daily one plans again.
   - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
     and rebuilds `kv_fts` in `<data-dir>/.tmp-restore`; the finished file becomes `kv.db` as the last step, so an
     interrupted restore starts over instead of being served without its deltas. The changelog numbers new writes after
-    the restored ones. Until `kv.db` exists `flush-delta` and `snapshot-base` fail instead of creating an empty one.
+    the restored ones. Until `kv.db` exists `job` fails instead of creating an empty one.
 
 - **Static Distroless container image (`go/cmd/kv-store/`, `BUILD.bazel`)**:
   - Built as a pure static `linux/amd64` Go binary on `gcr.io/distroless/static-debian12` (`user = 10001:10001`,

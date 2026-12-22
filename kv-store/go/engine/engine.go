@@ -157,14 +157,6 @@ type ChangelogRow struct {
 	FTSText     string
 }
 
-// LiveBlob describes a blob currently referenced by at least one live entry.
-type LiveBlob struct {
-	SHA256    string
-	SizeBytes int
-	LocalPath string
-	Uploaded  bool
-}
-
 // Options configures an Engine instance.
 type Options struct {
 	MaxLocalBlobBytes int64

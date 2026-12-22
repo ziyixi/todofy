@@ -19,7 +19,6 @@ from tests.fakes.model_router_fake import ModelRouterFake
 from tests.runtime.harness import Worker
 from tests.runtime.reports_probe import start_probe
 
-MODEL = "gemini-probe"
 PUBLIC_HOST = "todofy.example"
 NEWSLETTER = ("newsletter", "correct horse")
 ROTATED = ("newsletter", "battery staple")
@@ -62,7 +61,6 @@ def probe_fixture(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Probe]:
     gemini = ModelRouterFake()
     variables = {
         "MODEL_ROUTER_FAKE_ORIGIN": gemini.url,
-        "GEMINI_MODELS": MODEL,
         "MODEL_TIMEOUT_MS": "5000",
         "REPORT_BASIC_AUTH_SHA256": f"{digest(*NEWSLETTER)},{digest(*ROTATED)}",
         "TODOFY_PUBLIC_HOST": PUBLIC_HOST,

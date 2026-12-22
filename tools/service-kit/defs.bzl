@@ -115,6 +115,7 @@ def _worker_service_impl(ctx):
             "migrations": migrations,
             "name": ctx.attr.worker,
             "options": options.short_path,
+            "self_hosted": ctx.attr.self_hosted,
             "vars": ctx.attr.vars,
         } | ({"web": ctx.attr.web.label.package + "/dist"} if ctx.attr.web else {}),
     }
@@ -126,6 +127,7 @@ _worker_service = rule(
         "bundle": attr.label(mandatory = True, doc = "The production bundle: the app's :worker_bundle."),
         "config": attr.label(allow_single_file = [".toml"], mandatory = True),
         "migrations": attr.label_keyed_string_dict(allow_files = [".sql"], doc = "A D1 database's migrations to its binding."),
+        "self_hosted": attr.bool(doc = "Whether workerd serves it by itself, as it would on the VPS."),
         "vars": attr.string_dict(doc = "Synthetic secrets and variables every test starts with."),
         "web": attr.label(doc = "The built web interface, served as the assets binding does."),
         "worker": attr.string(mandatory = True),
@@ -142,7 +144,7 @@ def worker_service(name, worker, bundle, config, app = "app.toml", **kwargs):
       bundle: the app's production bundle, `:worker_bundle` of worker_artifact.
       config: the app's wrangler.toml.
       app: the app's app.toml.
-      **kwargs: `migrations`, `vars`, `web`, `protos` and the common attributes.
+      **kwargs: `migrations`, `self_hosted`, `vars`, `web`, `protos` and the common attributes.
     """
     _worker_service(name = name, app = app, bundle = bundle, config = config, testonly = True, worker = worker, **kwargs)
 
@@ -215,7 +217,7 @@ def service_fakes(name = "testing", srcs = ["index.ts"], deps = []):
     native.test_suite(name = "check", tests = [":" + name + "_lint", ":" + name + "_types"], visibility = ["//tools:__pkg__"])
     source_audit_files()
 
-def service_test(name, service, srcs, fakes = [], data = [], size = "medium", tags = [], **kwargs):
+def service_test(name, service, srcs, also = {}, fakes = [], data = [], size = "medium", tags = [], **kwargs):
     """Fault tests of a running service, one test per `serviceTest(...)` in the files; `:check` runs them with the type
     check and the lint of the files.
 
@@ -223,26 +225,33 @@ def service_test(name, service, srcs, fakes = [], data = [], size = "medium", ta
       name: the test's name.
       service: a `vps_service` or `worker_service`.
       srcs: the test files (`*.fault.test.ts`).
+      also: the same service run another way, by the suffix of its test: every test runs there as well.
       fakes: libraries of fakes, each `//tools/<name>/testing`, imported as `@ziyixi/service-test/<name>`.
       data: further files the tests read.
       size: the Bazel test size; a fault test must not wait for real timeouts, so it stays small.
       tags: further tags; every one of these tests also has the tag `service`.
       **kwargs: passed to the test rule.
     """
-    _test_config(name = name + "_config", service = service, srcs = srcs, testonly = True)
     ts_source_library(name = name + "_srcs", srcs = srcs, testonly = True)
-    inputs = data + fakes + [service, ":" + name + "_srcs", Label("//tools/service-kit/testing:lib")]
-    vitest.vitest_test(
-        name = name,
-        args = ["run", "--config", "$(rootpath :{}_config)".format(name)],
-        data = inputs + [
-            ":" + name + "_config",
-            Label("//tools/bazel/js-deps:node_modules/miniflare"),
-            Label("//tools/bazel/js-deps:node_modules/vitest"),
-        ],
-        size = size,
-        tags = ["service"] + tags,
-        **kwargs
+    inputs = data + fakes + [":" + name + "_srcs", Label("//tools/service-kit/testing:lib")]
+    tests = {name: service} | {name + "_" + suffix: other for suffix, other in also.items()}
+    for test, run in tests.items():
+        _test_config(name = test + "_config", service = run, srcs = srcs, testonly = True)
+        vitest.vitest_test(
+            name = test,
+            args = ["run", "--config", "$(rootpath :{}_config)".format(test)],
+            data = inputs + [
+                run,
+                ":" + test + "_config",
+                Label("//tools/bazel/js-deps:node_modules/miniflare"),
+                Label("//tools/bazel/js-deps:node_modules/vitest"),
+            ],
+            size = size,
+            tags = ["service"] + tags,
+            **kwargs
+        )
+    _checked(name, srcs, inputs + [service])
+    native.test_suite(
+        name = "check",
+        tests = [":" + test for test in tests] + [":" + name + "_lint", ":" + name + "_types"],
     )
-    _checked(name, srcs, inputs)
-    native.test_suite(name = "check", tests = [":" + name, ":" + name + "_lint", ":" + name + "_types"])

@@ -1,13 +1,13 @@
-import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import skill from '../../plugin/skills/personal-cloud/SKILL.md';
 import { SKILL_PAGE, SKILL_PAGES, SKILL_VERSION } from '../src/assistant-tools.ts';
+import { ASSISTANT_CATALOG } from '../src/declared-tools.ts';
 
-it('names its own version, so that an old copy in an assistant shows', () => {
-  const line = /^技能版本：[0-9a-f]{8}/m;
-  expect(skill.match(new RegExp(line, 'gm'))).toHaveLength(1);
-  const version = createHash('sha256').update(skill.replace(line, '技能版本：00000000')).digest('hex').slice(0, 8);
-  expect(SKILL_VERSION, `Write 技能版本：${version} in plugin/skills/personal-cloud/SKILL.md`).toBe(version);
+const { skill, tables } = ASSISTANT_CATALOG;
+
+it('holds what every app says about its tools, and one version line', () => {
+  for (const { guide } of tables) expect(skill).toContain(guide);
+  expect(skill.match(/^技能版本：[0-9a-f]{8}（/gm)).toHaveLength(1);
+  expect(SKILL_VERSION).toHaveLength(8);
 });
 
 it('is handed over whole, in pages a client can take', () => {

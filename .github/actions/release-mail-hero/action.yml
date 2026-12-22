@@ -38,10 +38,10 @@ runs:
       uses: ./.github/actions/worker-prepare
       with:
         app: mail-hero
-        filters: 'mail-hero-native... mail-hero-web...'
+        filters: 'mail-hero-worker... mail-hero-web...'
     - name: Write the Worker secrets file
       if: inputs.required == 'true'
-      working-directory: .release-source/mail-hero/cloudflare
+      working-directory: .release-source/mail-hero/worker
       env:
         MAIL_HERO_WORKER_SECRETS: ${{ inputs.mail-hero-worker-secrets }}
         MAIL_HERO_RECEIVE_ADDRESS: ${{ inputs.mail-hero-receive-address }}
@@ -55,7 +55,7 @@ runs:
       with:
         app: mail-hero
         worker: mail-hero
-        worker-directory: cloudflare
+        worker-directory: worker
         tools-directory: deploy
         bundle-size: 'true'
         d1: 'true'

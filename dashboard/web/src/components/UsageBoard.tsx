@@ -2,7 +2,7 @@
  * 用量's first screen (docs/design.md §20): how much of every allowance is used, whose requests they are, and every
  * day's requests, by the owner's groups or by app. A click opens the line, the group, the app or the day.
  */
-import { bars, columns, count, ring, type Colour, type Share } from '@ziyixi/ui-charts';
+import { bars, columns, count, ring, type Colour, type Share, type TipRow } from '@ziyixi/ui-charts';
 import { Board, Chart, Legend, Panel } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
 import { useMemo, useState } from 'react';
@@ -30,8 +30,18 @@ function quotaColour(row: QuotaRow): Colour {
   return tone === 'warn' || (row.projected_percent ?? 0) >= 100 ? 'warn' : 1;
 }
 
+/** What stands behind a line's numbers, short enough to leave its name whole; the tip says it in full. */
+function quotaNote(row: QuotaRow, anomaly: UsageAnomaly | undefined): { sub: string; tip: TipRow } | null {
+  if (anomaly !== undefined) {
+    const times = `${String(Math.round(anomaly.ratio))} 倍`;
+    return { sub: `平时 ${times}`, tip: { name: '昨天用了', value: `平时的 ${times}` } };
+  }
+  const kept = keptReading(row);
+  return kept === null ? null : { sub: kept.replace(' 的读数', ''), tip: { name: '用量是', value: kept } };
+}
+
 function quotaShare(row: QuotaRow, anomaly: UsageAnomaly | undefined, pick: () => void): Share {
-  const sub = anomaly === undefined ? keptReading(row) : `昨天是平时的 ${String(Math.round(anomaly.ratio))} 倍`;
+  const note = quotaNote(row, anomaly);
   const share = {
     name: QUOTA[row.id],
     value: row.percent ?? 0,
@@ -48,13 +58,14 @@ function quotaShare(row: QuotaRow, anomaly: UsageAnomaly | undefined, pick: () =
       ...(row.projected_percent === null
         ? []
         : [{ name: '照现在的速度，到期末', value: formatPercent(row.projected_percent) }]),
+      ...(note === null ? [] : [note.tip]),
     ],
     pick,
   };
   return {
     ...share,
     ...(row.projected_percent === null ? {} : { forecast: row.projected_percent / 100 }),
-    ...(sub === null ? {} : { sub }),
+    ...(note === null ? {} : { sub: note.sub }),
   };
 }
 

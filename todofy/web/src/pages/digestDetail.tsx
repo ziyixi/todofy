@@ -76,18 +76,19 @@ export function StatusBadge({ report }: { report: SummaryReport | Recommendation
   return <Badge tone={status.tone}>{status.label}</Badge>;
 }
 
-export function RankedTasks({ report, reasons = false }: { report: RecommendationReport; reasons?: boolean }) {
+/** The recommended tasks, the first of them alone or all with their reasons. */
+export function RankedTasks({ report, first }: { report: RecommendationReport; first?: number }) {
   if (report.tasks.length === 0) return <p className="muted">没有推荐任务。</p>;
   return (
     <ol className="ranked">
-      {report.tasks.map((task) => (
+      {report.tasks.slice(0, first).map((task) => (
         <li key={task.rank}>
           <span className="rank" aria-hidden="true">
             {task.rank}
           </span>
           <div>
             <p className="ranked-title">{task.title}</p>
-            {reasons ? <p className="muted pre">{task.reason}</p> : null}
+            {first === undefined ? <p className="muted pre">{task.reason}</p> : null}
           </div>
         </li>
       ))}
@@ -118,7 +119,7 @@ function SummaryBody({ report, onAgain }: { report: SummaryReport; onAgain: () =
 function RecommendationBody({ report, onAgain }: { report: RecommendationReport; onAgain: () => void }) {
   return (
     <>
-      <RankedTasks report={report} reasons />
+      <RankedTasks report={report} />
       <h3>从什么写成</h3>
       <MadeFrom report={report} />
       <RawJson value={toWire(RecommendationReportSchema, report)} />

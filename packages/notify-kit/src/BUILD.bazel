@@ -15,6 +15,7 @@ js_library(
     types = glob(["*.ts"]),
     visibility = ["//visibility:public"],
     deps = [
+        "//packages/worker-kit:lib",
         "//proto/tasks/inbox/v1:ts",
         "//proto/ts:wire-json",
     ],

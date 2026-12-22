@@ -24,6 +24,20 @@ def text_reply(text: str, *, tokens: int = 100, model: str = "fake", cost: int |
     return Reply(200, {"output": text, "model": model, "usage": usage})
 
 
+def pick(rank: int, title: str, reason: str) -> dict[str, Any]:
+    """One item of the daily picks with every field its declaration asks for (worker/ai/daily-picks.prompt)."""
+    return {
+        "rank": rank,
+        "kind": "todo",
+        "title": title,
+        "label": "",
+        "reason": reason,
+        "day": "",
+        "time": "",
+        "mails": [],
+    }
+
+
 def error_reply(status: int, headers: dict[str, str] | None = None) -> Reply:
     reason = "MODEL_QUOTA" if status == 429 else "MODEL_AUTH" if status in {400, 401, 403} else "MODEL_UNAVAILABLE"
     retry = (headers or {}).get("retry-after", "0")
@@ -135,9 +149,6 @@ class ModelRouterFake(FakeServer):
         tokens = math.ceil(len(call.system + call.user) / 4) + 20
         if call.response_schema is not None:
             count = min(int(call.response_schema.get("maxItems", 3)), 3)
-            items = [
-                {"rank": rank, "title": f"合成任务 {rank}", "reason": f"合成理由 {rank}"}
-                for rank in range(1, count + 1)
-            ]
+            items = [pick(rank, f"合成任务 {rank}", f"合成理由 {rank}") for rank in range(1, count + 1)]
             return text_reply(json.dumps(items, ensure_ascii=False), tokens=tokens)
         return text_reply(f"合成摘要（{call.model}）：{len(call.user)} 字符。", tokens=tokens)

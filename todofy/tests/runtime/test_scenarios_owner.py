@@ -1,21 +1,16 @@
-"""The owner surface after real traffic: imported legacy rows, reads the IDL accepts and Access identity."""
+"""The owner surface after real traffic: imported legacy rows, reads the IDL accepts."""
 
 import time
 import uuid
 
-import pytest
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb, reports_pb, status_pb
 from ziyixi_proto.todofy.ui.v1 import todofy_ui_service_pb as pb
 
 from tests.core_constants import LEGACY_EVENT_CODES
-from tests.runtime.conftest import Launch
-from tests.runtime.harness import GATEWAY_AUTH_CONFIG, OWNER, AccessIssuer, Worker, mail_event
-from tests.runtime.owner_support import assert_message, assert_status
-
-ALIAS = "owner.alias@example.net"
+from tests.runtime.harness import OWNER, Worker, mail_event
+from tests.runtime.owner_support import assert_message
 
 
-@pytest.mark.reaches(*LEGACY_EVENT_CODES)
 def test_older_rows_keep_their_retired_error_codes(worker: Worker) -> None:
     """Rows the Go service, or the releases that still wrote tasks, left with a code nothing writes any more."""
     old = int(time.time()) - 40 * 86400
@@ -52,29 +47,3 @@ def test_every_read_matches_the_idl_after_traffic(worker: Worker) -> None:
     assert integration["configured"] == configured and integration["access_owner"] == OWNER
     assert_message(worker.owner.get("/api/v1/latestReports"), reports_pb.LatestReports)
     assert_message(worker.owner.get("/api/v1/metricDays"), pb.ListMetricDaysResponse)
-
-
-def test_an_alias_login_acts_as_the_owner(auth_worker: Worker, access: AccessIssuer) -> None:
-    alias = {"cf-access-jwt-assertion": access.token(email=ALIAS)}
-    owner = {"cf-access-jwt-assertion": access.token()}
-    assert auth_worker.owner.get("/api/v1/serviceStatus", headers=alias).status_code == 200
-
-    csrf = {"origin": "http://todofy.localhost", "x-csrf-token": "1"}
-    body = {"action": "dismiss", "etag": "1", "request_id": str(uuid.uuid4())}
-    response = auth_worker.owner.post(f"/api/v1/mailEvents/{uuid.uuid4()}:reconcile", json=body, headers=owner | csrf)
-
-    # Past Access and CSRF as ACCESS_OWNER after an alias login.
-    assert_status(response, 404, "NOT_FOUND")
-    intruder = {"cf-access-jwt-assertion": access.token(email="intruder@example.com")}
-    assert auth_worker.owner.get("/api/v1/serviceStatus", headers=intruder).status_code == 401
-
-
-@pytest.mark.reaches("ACCESS_NOT_CONFIGURED")
-def test_a_misconfigured_access_issuer_fails_closed(launch: Launch, access: AccessIssuer) -> None:
-    worker = launch(GATEWAY_AUTH_CONFIG, ACCESS_ISSUER="https://evil.example")
-    headers = {"cf-access-jwt-assertion": access.token()}
-
-    for path in ("/api/v1/serviceStatus", "/attention"):
-        response = worker.owner.get(path, headers=headers)
-        assert_status(response, 503, "ACCESS_NOT_CONFIGURED")
-    assert worker.hooks.get("/health").status_code == 200

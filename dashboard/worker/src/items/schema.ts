@@ -2,8 +2,8 @@
  * The incident inbox's tables and closed values (docs/design.md §11): `ops_items` holds one row per incident identity
  * (app + signal code + object) and `ops_audit` one row per write. Every value a caller can put into them is checked
  * here: codes, numbers, timestamps and ids by ops-v1's formats (proto/ops/v1/ops.proto); the agent's fix plan, whose
- * text fields are bounded and marked agent_authored; and the owner's note relayed by Duet. The checks are strict: an
- * unknown key, a wrong type or a value over its bound refuses the whole value.
+ * text fields are bounded and marked agent_authored; and the owner's note relayed by the assistant. The checks are
+ * strict: an unknown key, a wrong type or a value over its bound refuses the whole value.
  */
 import { file_ops_v1_ops, OpsReportItemSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
@@ -29,7 +29,7 @@ export const OPEN_STATES: readonly ItemState[] = [
   'needs_owner',
   'approved_pending_fix',
 ];
-/** The connection a write came through: the agent's `/ops`, Duet's `/ops-owner`, or the owner on Home's pages. */
+/** The connection a write came through: the agent's `/ops`, the assistant's `/ops-owner`, or Home's pages. */
 export const VIAS = ['ops', 'ops_owner', 'home'] as const;
 export type Via = (typeof VIAS)[number];
 /** What a fix plan's option asks for. */
@@ -51,7 +51,7 @@ export const ALTERNATIVES_MAX = 2;
 /** The files a code change may name, and each one's length. */
 export const SCOPE_MAX = 16;
 export const SCOPE_PATH_MAX = 160;
-/** The owner's note relayed by Duet. */
+/** The owner's note relayed by the assistant. */
 export const NOTE_MAX = 500;
 /** As an ops-v1 report item's metrics; params, times, ids and codes have the same kind of bound. */
 export const METRICS_MAX = fieldRules(OpsReportItemSchema.field.metrics).maxItems;
@@ -158,7 +158,7 @@ export interface Evidence {
   readonly times: Readonly<Record<string, string>>;
   readonly ids: Readonly<Record<string, string>>;
 }
-/** The owner's words as Duet relayed them: they guide a diagnosis and never widen what may run. */
+/** The owner's words as the assistant relayed them: they guide a diagnosis and never widen what may run. */
 export interface OwnerNote {
   readonly text: string;
   readonly at: number;

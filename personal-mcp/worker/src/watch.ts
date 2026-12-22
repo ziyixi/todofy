@@ -1,15 +1,13 @@
+/**
+ * The Watch tools that do more than one call of Watch: they link a watch to a work record, or cut its evidence to size.
+ * The others are declared in watch/assistant/tools.toml and served by declared-tools.ts.
+ */
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { createHttpClient } from '@ziyixi/proto/http-client';
-import {
-  ListChangesResponseSchema,
-  ListWatchesResponseSchema,
-  PreviewWatchResponseSchema,
-  UpdateWatchRequestSchema,
-  WatchUiService,
-} from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { WatchSchema, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { ListChangesResponseSchema, WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { WatchSchema, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { ChangeSchema, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { SnapshotSchema, SnapshotImageSchema } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
 import { answer, bindingTransport, UNTRUSTED } from './source-tools.ts';
@@ -83,7 +81,6 @@ const settings = {
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const write = { ...readOnly, readOnlyHint: false };
-const fetches = { ...write, idempotentHint: false };
 
 function changeEvidence(change: Change) {
   return {
@@ -97,12 +94,6 @@ function changeEvidence(change: Change) {
   };
 }
 
-/** The watch without a picked block's fingerprint: up to 4,000 characters that only Watch itself can read. */
-function withoutPrint(watch: Watch): Watch {
-  if (watch.source?.block !== undefined) watch.source.block.fingerprint = '';
-  return watch;
-}
-
 /** What the watch tools share: the Watch client, the work store and the hook a create waits on. */
 interface WatchTools {
   readonly client: ReturnType<typeof createWatchClient>;
@@ -110,69 +101,7 @@ interface WatchTools {
   readonly beforeCreate: () => Promise<void>;
 }
 
-/** Watch reads: a page of watches, one watch, and a preview of a page before it is watched. */
-function registerWatchReads(server: McpServer, { client }: WatchTools): void {
-  server.registerTool(
-    'watch_list',
-    {
-      title: 'List watches',
-      description:
-        'Read a page of existing watches. Attach an existing watch as a shared work link; preserve its notification settings and ownership.',
-      inputSchema: z.strictObject({
-        filter: z.string().max(200).default(''),
-        page_size: z.number().int().min(1).max(50).default(20),
-        page_token: z.string().max(4096).default(''),
-      }),
-      annotations: readOnly,
-    },
-    (input) =>
-      answer('WATCH', async () => {
-        const page = await client.listWatches({
-          filter: input.filter,
-          pageSize: input.page_size,
-          pageToken: input.page_token,
-        });
-        page.watches.forEach(withoutPrint);
-        return toWire(ListWatchesResponseSchema, page);
-      }),
-  );
-
-  server.registerTool(
-    'watch_get',
-    {
-      title: 'Read watch',
-      description:
-        'Read the source-owned settings, actual check times and health. Broken, paused and never checked do not mean no change.',
-      inputSchema: z.strictObject({ name }),
-      annotations: readOnly,
-    },
-    (input) => answer('WATCH', async () => toWire(WatchSchema, withoutPrint(await client.getWatch(input)))),
-  );
-
-  server.registerTool(
-    'watch_preview',
-    {
-      title: 'Preview a watch',
-      description: `Fetch and extract the selected region before creating a watch. If the requested condition is already true, act on that evidence now. Source robots rules, cached reads and fetch spacing still apply; no model is called. ${UNTRUSTED}`,
-      inputSchema: z.strictObject({ ...settings, name: name.optional(), refresh: z.boolean().default(false) }),
-      // It fetches the URL it is given, so it is no read: each call reaches out anew.
-      annotations: fetches,
-    },
-    (input) =>
-      answer('WATCH', async () => {
-        const { refresh, ...config } = input;
-        return toWire(
-          PreviewWatchResponseSchema,
-          await client.previewWatch({
-            watch: fromWire(WatchSchema, config, { strict: true }).message,
-            refresh,
-          }),
-        );
-      }),
-  );
-}
-
-/** Watch writes: a new watch and an update of its settings. */
+/** A new watch, linked to the work it is for. */
 function registerWatchCreate(server: McpServer, { client, work, beforeCreate }: WatchTools): void {
   server.registerTool(
     'watch_create',
@@ -223,44 +152,6 @@ function registerWatchCreate(server: McpServer, { client, work, beforeCreate }: 
         }
         return { watch: toWire(WatchSchema, saved), work_id, linked: true };
       }),
-  );
-
-  server.registerTool(
-    'watch_update',
-    {
-      title: 'Update watch',
-      description:
-        'Change only the supplied settings using the current watch etag. Existing notification policy and unrelated settings are preserved. Source changes follow Watch’s native baseline rules; intent changes alone do not reset the comparison.',
-      inputSchema: z.strictObject({
-        name,
-        request_id: z.uuid(),
-        etag: z.string().min(1).max(100),
-        changes: z
-          .strictObject(settings)
-          .partial()
-          .refine((value) => Object.keys(value).length > 0, 'Supply at least one setting.'),
-      }),
-      annotations: write,
-    },
-    (input) =>
-      answer('WATCH', async () =>
-        toWire(
-          WatchSchema,
-          withoutPrint(
-            await client.updateWatch(
-              fromWire(
-                UpdateWatchRequestSchema,
-                {
-                  watch: { ...input.changes, name: input.name, etag: input.etag },
-                  update_mask: [...Object.keys(input.changes), 'etag'].join(','),
-                  request_id: input.request_id,
-                },
-                { strict: true, partial: 'watch' },
-              ).message,
-            ),
-          ),
-        ),
-      ),
   );
 }
 
@@ -325,7 +216,7 @@ function registerWatchControl(server: McpServer, { client, work }: WatchTools): 
               changes: { links },
             });
           }
-        return toWire(WatchSchema, withoutPrint(saved));
+        return toWire(WatchSchema, saved);
       }),
   );
 
@@ -433,7 +324,6 @@ export function registerWatchTools(
 ): void {
   const client = createWatchClient(env);
   const tools: WatchTools = { client, work, beforeCreate };
-  registerWatchReads(server, tools);
   registerWatchCreate(server, tools);
   registerWatchControl(server, tools);
   registerWatchContent(server, tools);

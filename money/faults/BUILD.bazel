@@ -1,0 +1,13 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//money:__subpackages__"])
+
+worker_faults(
+    protos = [
+        "//proto/common/backup/v1:ts",
+        "//proto/money/feed/v1:ts",
+        "//proto/money/ui/v1:ts",
+    ],
+    vps = True,
+    web = "//money/web:bundle",
+)

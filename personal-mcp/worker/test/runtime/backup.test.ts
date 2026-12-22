@@ -2,27 +2,23 @@
  * The daily backup (src/backup.ts) and the restore (src/restore.ts) on the real SubscriptionStore schema, Durable Object
  * SQLite and KV, and R2 in workerd, stepped at fixed clocks through test-store.ts: every table and KV key backed up,
  * restored into an empty object and compared row for row; the step budgets, a failed step repeated without duplicates,
- * a failed job, a failed restore resumed, retention, refusals, the Ops view, the monthly restore drill in its scratch
- * object and a retired object. Synthetic rows only.
+ * a failed job, a failed restore resumed, refusals, the Ops view, the monthly restore drill in its scratch object and a
+ * retired object (ops.test.ts holds the retention). Synthetic rows only.
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
-import { build } from 'esbuild';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { afterEach, expect, it } from 'vitest';
 import {
   BACKUP_FORMAT,
   CONTINUE_MS,
   ERROR_RETRY_MS,
   FAILED_RETRY_MS,
-  KEEP,
   LATEST,
   MANIFEST,
   nextRun,
   SCHEMA_VERSION,
   STEP_BYTES,
   type BackupPart,
-  type BackupState,
 } from '../../src/backup.ts';
 import {
   DRILL_OBJECT,
@@ -32,82 +28,12 @@ import {
   type DrillRecord,
   type RestoreState,
 } from '../../src/restore.ts';
+import { cleanUp, json, startStore, type Dump, type Step, type Store } from './harness.ts';
 
 const DAY = 86_400_000;
 /** The last 05:23 UTC slot before the run, so Ops sees a backup less than a day old. */
 const SLOT = nextRun(Date.now() - DAY);
-const runtimes: Miniflare[] = [];
-afterEach(async () => {
-  await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
-});
-
-async function start() {
-  // Under Bazel the bundle takes this test's own proto package; resolved from the sources' real paths it could be an older one.
-  const bundle = await build({
-    ...(process.env.TEST_SRCDIR
-      ? {
-          nodePaths: [`${process.cwd()}/node_modules`],
-          alias: { '@ziyixi/proto': `${process.cwd()}/node_modules/@ziyixi/proto` },
-        }
-      : {}),
-    entryPoints: ['test/runtime/test-store.ts'],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    conditions: ['workerd', 'worker', 'browser'],
-    target: 'es2024',
-    external: ['cloudflare:workers', 'node:*'],
-    loader: { '.md': 'text' },
-    write: false,
-    logLevel: 'silent',
-  });
-  const output = bundle.outputFiles[0];
-  if (!output) throw new Error('Missing the test store bundle');
-  const unavailable = () => new Response(null, { status: 503 });
-  const runtime = new Miniflare(
-    convertV4MiniflareOptions({
-      workers: [
-        {
-          name: 'personal-mcp',
-          script: output.text,
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          compatibilityFlags: ['nodejs_compat'],
-          durableObjects: { SUBSCRIPTIONS: { className: 'TestStore', useSQLite: true } },
-          r2Buckets: { BACKUPS: 'personal-mcp-backups' },
-          serviceBindings: {
-            TASKS: unavailable,
-            TODOFY_MAIL: unavailable,
-            RECALL: unavailable,
-            WATCH: unavailable,
-            HOME: unavailable,
-          },
-          bindings: {
-            PUBLIC_HOST: 'mcp.example.org',
-            ACCESS_ISSUER: 'https://test.cloudflareaccess.com',
-            ACCESS_AUDIENCE: 'test',
-            ACCESS_OWNER: 'owner@example.org',
-            CALLBACK_HOSTS: 'receiver.example.org',
-          },
-        },
-      ],
-    }),
-  );
-  runtimes.push(runtime);
-  await runtime.ready;
-  const bucket = (await runtime.getR2Bucket('BACKUPS')) as unknown as R2Bucket;
-  async function call<T>(object: string, method: string, ...args: unknown[]): Promise<T> {
-    const response = await runtime.dispatchFetch(`https://store.internal/${object}`, {
-      method: 'POST',
-      body: JSON.stringify({ method, args }),
-    });
-    const reply = (await response.json()) as { result: T; error?: string };
-    expect(reply.error, `${object}.${method}`).toBeUndefined();
-    return reply.result;
-  }
-  return { runtime, bucket, call };
-}
-type Runtime = Awaited<ReturnType<typeof start>>;
+afterEach(cleanUp);
 
 interface Manifest {
   format: string;
@@ -127,14 +53,6 @@ interface Manifest {
   }[];
   kv: { rows: number; bytes: number; parts: BackupPart[] };
   excluded: { tables: string[]; kv: string[] };
-}
-type Dump = Record<string, unknown[]>;
-type Step = { state: BackupState | null; due: number; at: number };
-
-async function json<T>(bucket: R2Bucket, key: string): Promise<T> {
-  const object = await bucket.get(key);
-  if (!object) throw new Error(`Missing ${key}`);
-  return await object.json<T>();
 }
 
 /** A part's lines, checked against its SHA-256 and row count. */
@@ -160,20 +78,8 @@ function asBackupRows(rows: unknown[]): unknown[] {
   );
 }
 
-/** Runs a job from `now` to its end, each step when the previous one said; answers each step with its time. */
-async function backupJob(rt: Runtime, object: string, now: number): Promise<Step[]> {
-  const steps: Step[] = [];
-  for (let index = 0, at = now; index < 20; index++) {
-    const step = { ...(await rt.call<Step>(object, 'backupStep', at)), at };
-    steps.push(step);
-    if (!step.state?.job) return steps;
-    at = step.due;
-  }
-  throw new Error('The job did not end');
-}
-
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
-  const rt = await start();
+  const rt = await startStore();
   expect(SCHEMA_VERSION).toBe(12);
   // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals or assistant_clients.
   expect(await rt.call('fresh', 'tables')).toEqual([
@@ -343,7 +249,7 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
 });
 
 /** Each step but the last stored at most STEP_BYTES of rows, plus the row that crossed it. */
-async function expectBoundedSteps(rt: Runtime, steps: readonly Step[]): Promise<void> {
+async function expectBoundedSteps(rt: Store, steps: readonly Step[]): Promise<void> {
   const known = new Set<string>();
   for (const step of steps.slice(0, -1)) {
     const parts = [
@@ -364,7 +270,7 @@ async function expectBoundedSteps(rt: Runtime, steps: readonly Step[]): Promise<
 }
 
 /** Every backed-up table and the KV keys hold the source's rows, with the row counts and the work entries' sequence. */
-async function expectBackupRows(rt: Runtime, manifest: Manifest, source: Dump): Promise<void> {
+async function expectBackupRows(rt: Store, manifest: Manifest, source: Dump): Promise<void> {
   for (const table of manifest.tables) {
     expect(table.sql).toMatch(new RegExp(`^CREATE TABLE ${table.name} `));
     const rows: unknown[] = [];
@@ -387,7 +293,7 @@ async function expectBackupRows(rt: Runtime, manifest: Manifest, source: Dump): 
 }
 
 /** The target's restore, step by step: each step reads under RESTORE_STEP_BYTES, and the last verifies every table. */
-async function restoreInSteps(rt: Runtime, manifest: Manifest): Promise<void> {
+async function restoreInSteps(rt: Store, manifest: Manifest): Promise<void> {
   const partsOf = (state: RestoreState) => state.tables.flatMap((table) => table.parts);
   let previous = 0;
   for (let index = 0; ; index++) {
@@ -416,7 +322,7 @@ async function restoreInSteps(rt: Runtime, manifest: Manifest): Promise<void> {
 }
 
 it('backs up every table and KV key in bounded steps, then restores them row for row into an empty object', async () => {
-  const rt = await start();
+  const rt = await startStore();
   // work_entries big enough that the job takes more than one step.
   await rt.call('owner', 'seed', 2400, 6000);
   // A store restored once and backed up before it numbered a new entry: its sequence is past its last entry.
@@ -434,7 +340,7 @@ it('backs up every table and KV key in bounded steps, then restores them row for
     'exec',
     `INSERT INTO work_entries (seq, work_id, kind, summary, created_at) VALUES (6005, 'late', 'checkpoint', 'Late', '')`,
   );
-  const steps = [first, ...(await backupJob(rt, 'owner', first.due))];
+  const steps = [first, ...(await rt.job('owner', first.due))];
   expect(steps.length).toBeGreaterThan(2);
   await expectBoundedSteps(rt, steps);
   const done = steps.at(-1);
@@ -538,10 +444,10 @@ it('backs up every table and KV key in bounded steps, then restores them row for
   // The restored store backs itself up at once; a second restore finds it filled.
   expect((await rt.call<Step>('target', 'backupStep', SLOT + 1000)).state?.job?.tables).not.toBeNull();
   expect(await refused('target', prefix)).toMatchObject({ status: 409, error: 'store_not_empty' });
-}, 120_000);
+});
 
 it('repeats a failed step from the parts stored, and fails a job after three failed steps in a row', async () => {
-  const rt = await start();
+  const rt = await startStore();
   await rt.call('owner', 'seed', 300, 200);
   const source = await rt.call<Dump>('owner', 'dump');
   // The second part of the first step fails: the first part's cursor moved, the rest repeat.
@@ -551,7 +457,7 @@ it('repeats a failed step from the parts stored, and fails a job after three fai
   expect(failed.state?.job?.errors).toBe(1);
   expect(failed.state?.job?.kv.parts).toHaveLength(1);
   expect(failed.state?.job?.tables?.flatMap((table) => table.parts)).toEqual([]);
-  const steps = await backupJob(rt, 'owner', SLOT + ERROR_RETRY_MS);
+  const steps = await rt.job('owner', SLOT + ERROR_RETRY_MS);
   expect(steps.at(-1)?.state?.status).toBe('ok');
   const manifest = await json<Manifest>(rt.bucket, `${steps.at(-1)?.state?.last_key ?? ''}${MANIFEST}`);
   for (const table of manifest.tables) {
@@ -575,10 +481,10 @@ it('repeats a failed step from the parts stored, and fails a job after three fai
 });
 
 it('repeats a failed restore step without duplicates, fails after three, refuses other writes, and resumes', async () => {
-  const rt = await start();
+  const rt = await startStore();
   await rt.call('owner', 'seed', 300, 200);
   const source = await rt.call<Dump>('owner', 'dump');
-  const steps = await backupJob(rt, 'owner', SLOT);
+  const steps = await rt.job('owner', SLOT);
   const prefix = steps.at(-1)?.state?.last_key ?? '';
   expect(await rt.call('target', 'beginRestore', prefix, SLOT)).toMatchObject({ status: 202 });
   // A row in the way of the first part's third (event_sources): the part's first two rows roll back with it.
@@ -634,36 +540,10 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
   expect(after.modes.maintenance).toBe(false);
 });
 
-it('keeps the newest complete backups and deletes older ones and incomplete leftovers', async () => {
-  const rt = await start();
-  const older = Array.from(
-    { length: KEEP + 1 },
-    (_, index) => `backups/2020-01-${String(index + 1).padStart(2, '0')}T052300Z/`,
-  );
-  for (const prefix of older) {
-    await rt.bucket.put(`${prefix}${MANIFEST}`, '{}');
-    await rt.bucket.put(`${prefix}tables/work/00001.ndjson.gz`, 'x');
-  }
-  const incomplete = 'backups/2020-01-05T120000Z/';
-  await rt.bucket.put(`${incomplete}tables/work/00001.ndjson.gz`, 'x');
-  await rt.call('owner', 'seed', 5, 5);
-  await rt.call('owner', 'r2Calls');
-  const steps = await backupJob(rt, 'owner', SLOT);
-  const current = steps.at(-1)?.state?.last_key ?? '';
-  // The first step's eight parts, the manifest and latest.json, then one listing and one delete: well inside Free's 50
-  // subrequests, however many backups the bucket keeps.
-  expect(await rt.call('owner', 'r2Calls')).toBe(8 + 2 + 2);
-  const listed = await rt.bucket.list({ prefix: 'backups/', delimiter: '/' });
-  expect(listed.delimitedPrefixes).toEqual([...older.slice(-(KEEP - 1)), current]);
-  expect((await rt.bucket.list({ prefix: incomplete })).objects).toEqual([]);
-  expect((await rt.bucket.list({ prefix: older[0] ?? '' })).objects).toEqual([]);
-  expect(await json(rt.bucket, LATEST)).toEqual({ key: current });
-});
-
 it('drills the newest backup in its scratch object with its own restore, which empties itself, and reports the drill in Ops', async () => {
-  const rt = await start();
+  const rt = await startStore();
   await rt.call('owner', 'seed', 0, 5);
-  const finished = (await backupJob(rt, 'owner', SLOT)).at(-1)?.at ?? 0;
+  const finished = (await rt.job('owner', SLOT)).at(-1)?.at ?? 0;
   expect(finished).toBeGreaterThan(SLOT);
   expect(await rt.call('owner', 'drill')).toBeNull();
   // The store's Alarm starts a drill in the scratch (after the backup's verification, which the job's steps ran).
@@ -694,10 +574,10 @@ it('drills the newest backup in its scratch object with its own restore, which e
   const ops = await rt.call<{ counters: Record<string, number>; signals: { code: string }[] }>('owner', 'getOpsStatus');
   expect(ops.counters.restore_drill_age_hours).toBe(0);
   expect(ops.signals.map((signal) => signal.code)).not.toContain('restore_drill_failed');
-}, 60_000);
+});
 
 it('reports the backup in Ops, and an object the Worker no longer routes to stays quiet', async () => {
-  const rt = await start();
+  const rt = await startStore();
   await rt.call('owner', 'seed', 5, 5);
   const before = await rt.call<{ counters: Record<string, number>; last_backup_at: string | null; signals: unknown[] }>(
     'owner',
@@ -705,7 +585,7 @@ it('reports the backup in Ops, and an object the Worker no longer routes to stay
   );
   expect(before.counters).not.toHaveProperty('backup_age_seconds');
   expect(before.last_backup_at ?? null).toBeNull();
-  const finished = (await backupJob(rt, 'owner', SLOT)).at(-1)?.at ?? 0;
+  const finished = (await rt.job('owner', SLOT)).at(-1)?.at ?? 0;
   const after = await rt.call<{
     counters: Record<string, number>;
     last_backup_at: string;
@@ -719,4 +599,4 @@ it('reports the backup in Ops, and an object the Worker no longer routes to stay
   expect(after.signals.map((signal) => signal.code)).toEqual(['delivery_failed']);
   await rt.call('retired', 'seed', 5, 5);
   expect(await rt.call('retired', 'realAlarm')).toEqual({ alarm: null, backup: null });
-}, 60_000);
+});

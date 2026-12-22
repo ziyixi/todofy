@@ -2,7 +2,7 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch, Money, Todofy and Home copy theirs with the shared
+Personal MCP, the links app, Mailsort, Watch, Money, Traces, Todofy and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
 shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
 restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
@@ -41,6 +41,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `storage` | binding `STORAGE_BACKUPS` | one copy by design | by self |
 | `tasks` | binding `BACKUPS` | `tasks-copies` | by storage |
 | `todofy` | binding `BACKUPS` | `todofy-copies` | by storage |
+| `traces` | binding `BACKUPS` | `traces-copies` | by storage |
 | `watch` | binding `BACKUPS` | `watch-copies` | by self |
 <!-- END service-catalog second-copy-table -->
 
@@ -159,7 +160,7 @@ manifest; an empty table writes no part.
 | Mailsort | parts per table and step (`mailsort/worker/src/backup.ts`) | `1 + P_mailsort` | at most 19 while each of the 18 tables fits one step |
 | Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 15 for the 14 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
 | Todofy | one part per table and Alarm invocation (`todofy/worker/src/runtime/backup.ts`) | `1 + P_todofy` | at most 11 while every one of the 10 tables fits one invocation |
-| Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/cloudflare/src/native/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
+| Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/worker/src/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
 | Home | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 15 while each of the 14 tables it backs up fits one step |
 
 Storage keeps its own backup in R2 only (a copy of it into itself would not survive the loss it guards against), and
@@ -262,7 +263,7 @@ and two days old, and from them only the files no staying run's manifest names, 
 
 Mail Hero's namespace would otherwise keep every snapshot's object files, the mail its own retention deletes from R2
 (the originals after 7 days, the other content after 30) included. It keeps the newest seven complete snapshots,
-the entire cutoff day and the last snapshot verified by Storage (`mail-hero/cloudflare/src/native/second-copy.ts`).
+the entire cutoff day and the last snapshot verified by Storage (`mail-hero/worker/src/second-copy.ts`).
 
 - Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest snapshot
   copied, Mail Hero lists `snapshots-v2/` and retires only older unpinned snapshots. The listing goes on over as many
@@ -301,8 +302,8 @@ names, the object files at their shared path, against its size and SHA-256
 Storage keeps the successful prefix across failed drills. Mail Hero's restore code has separate tests.
 
 The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/go/sync/retention.go`) plans its own too: immediately
-after committing a daily base manifest while still holding `<data-dir>/.sync.lock`
-(so zero concurrent upload is in flight), `kv-store` reads any drill-proven base manifest key from Storage's
+after committing a daily base manifest, in the same [job](jobs.md)
+(so zero concurrent upload is in flight: its two jobs exclude each other), `kv-store` reads any drill-proven base manifest key from Storage's
 `x-storage-proven-backup` list response header, keeps the newest seven complete base manifests plus the drill-proven
 base, their deltas and all referenced `objects/<sha256>`, and commits `.storage-cleanup/kv-rolling-<UTC time>.json`
 (at most 1,000 entries per batch, rooted at the newest and drill-proven base manifests). An incomplete manifest leaves

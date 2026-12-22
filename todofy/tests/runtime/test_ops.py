@@ -10,24 +10,19 @@ offers no reportOps since 2026-10-21: Home creates the daily reminder itself.
 import json
 import time
 import uuid
-from collections.abc import Callable, Generator, Iterator
 from typing import Any
-
-import pytest
 
 from tests import core_constants as ops
 from tests import mail_contract
 from tests.core_constants import SUMMARY_RANGE
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply
-from tests.runtime.conftest import pipeline_vars
 from tests.runtime.harness import error_code, mail_event, transitions, wait_until
-from tests.runtime.ops_support import OpsStack, start_ops_stack
+from tests.runtime.ops_support import OpsStack
+from tests.runtime.owner_support import event_row, seed
 
 CANARY = mail_contract.fixtures()["canary_event"].read_bytes()
 CANARY_ID = json.loads(CANARY)["event_id"]
 CANARY_TEXT = "synthetic Mail Hero end-to-end canary"
-SOURCE = "mail-hero-personal"
-StackLaunch = Callable[..., OpsStack]
 
 
 def canary_event(run_id: str = "canary-2026-09-29") -> tuple[str, bytes]:
@@ -50,46 +45,11 @@ def wait_canary(stack: OpsStack, event_id: str, states: set[str], timeout_s: flo
     return wait_until(probe, timeout_s, f"canary {event_id} in {states}")
 
 
-def seed(stack: OpsStack, event_id: str, state: str, *, body: bytes | None, created_at: int, **columns: Any) -> None:
-    row = {
-        "source_id": SOURCE,
-        "event_id": event_id,
-        "payload_hash": "0" * 64,
-        "payload": None if body is None else body.decode(),
-        "state": state,
-        "created_at": created_at,
-        "updated_at": created_at,
-        "canary_run_id": "canary-seeded",
-        **columns,
-    }
-
-    def literal(value: Any) -> str:
-        if value is None:
-            return "NULL"
-        if isinstance(value, int):
-            return str(value)
-        return "'" + str(value).replace("'", "''") + "'"
-
-    stack.d1(f"INSERT INTO mail_events ({', '.join(row)}) VALUES ({', '.join(map(literal, row.values()))})")
-
-
-@pytest.fixture(scope="module")
-def launch_stack(tmp_path_factory: pytest.TempPathFactory, gemini: ModelRouterFake) -> Iterator[StackLaunch]:
-    running: list[Generator[OpsStack]] = []
-
-    def start(**overrides: str) -> OpsStack:
-        process = start_ops_stack(tmp_path_factory.mktemp("ops"), pipeline_vars(gemini) | overrides)
-        running.append(process)
-        return next(process)
-
-    yield start
-    for process in running:
-        process.close()
-
-
-@pytest.fixture(scope="module")
-def stack(launch_stack: StackLaunch) -> OpsStack:
-    return launch_stack(GEMINI_EMAIL_MODELS="gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.7-flash")
+def seed_canary(stack: OpsStack, state: str, age_s: int = 0, **columns: Any) -> str:
+    event_id, body = canary_event()
+    columns |= {"payload": body.decode(), "canary_run_id": "canary-seeded"}
+    seed(stack, "mail_events", [event_row(event_id, state, int(time.time()) - age_s, **columns)])
+    return event_id
 
 
 # ---- status ----------------------------------------------------------------------------------
@@ -120,9 +80,7 @@ def test_status_validates_and_carries_no_mail_content(stack: OpsStack) -> None:
 # ---- canary ----------------------------------------------------------------------------------
 
 
-def test_a_canary_is_summarised_and_ends_ok_without_any_side_effect(
-    stack: OpsStack, fresh_gemini: ModelRouterFake
-) -> None:
+def test_a_canary_is_summarised_and_ends_ok_without_any_side_effect(stack: OpsStack, gemini: ModelRouterFake) -> None:
     assert stack.ok("canaryResult", CANARY_ID, definition="CanaryResult") == {"state": "not_seen"}
     before = stack.overview()
 
@@ -130,7 +88,7 @@ def test_a_canary_is_summarised_and_ends_ok_without_any_side_effect(
     result = wait_canary(stack, CANARY_ID, {"ok", "failed"})
 
     assert result["state"] == "ok", result
-    [call] = fresh_gemini.calls_mentioning(CANARY_TEXT)
+    [call] = gemini.calls_mentioning(CANARY_TEXT)
     assert call.system.strip() and call.requested_model == "gemini-3.5-flash-lite"
     event = stack.event(CANARY_ID)
     assert (event["state"], event["canary"], event["allowed_actions"], event["summary"]) == ("complete", True, [], None)
@@ -150,10 +108,10 @@ def test_a_canary_is_summarised_and_ends_ok_without_any_side_effect(
         before["active_counts"],
     )
     # Not report input: the newsletter's reports read only summaries, which a canary never writes.
-    fresh_gemini.reset()
+    gemini.reset()
     for path in ("/api/summary", "/api/recommendation"):
         assert stack.report(path).status_code == 200
-    report_calls = [c for c in fresh_gemini.calls() if c.system == SUMMARY_RANGE or c.response_schema is not None]
+    report_calls = [c for c in gemini.calls() if c.system == SUMMARY_RANGE or c.response_schema is not None]
     assert report_calls and not [c for c in report_calls if "Mail Hero canary" in c.user]
     # The usual webhook idempotency.
     assert stack.post_event(CANARY).status_code == 204
@@ -163,10 +121,10 @@ def test_a_canary_is_summarised_and_ends_ok_without_any_side_effect(
 
 
 def test_a_canary_whose_summary_keeps_failing_ends_failed_after_three_attempts(
-    stack: OpsStack, fresh_gemini: ModelRouterFake
+    stack: OpsStack, gemini: ModelRouterFake
 ) -> None:
     for _ in range(6):  # Three business steps, each with two actual model attempts.
-        fresh_gemini.queue_generate(error_reply(503))
+        gemini.queue_generate(error_reply(503))
     event_id, body = canary_event()
 
     assert stack.post_event(body).status_code == 204
@@ -175,14 +133,12 @@ def test_a_canary_whose_summary_keeps_failing_ends_failed_after_three_attempts(
     assert (result["state"], result["error_code"]) == ("failed", "summary_failed")
     event = stack.event(event_id)
     assert (event["state"], event["attempt_count"], event["allowed_actions"]) == ("ignored", 3, [])
-    assert len(fresh_gemini.calls_mentioning(CANARY_TEXT)) == 6
+    assert len(gemini.calls_mentioning(CANARY_TEXT)) == 6
     assert stack.ok("status", definition="OpsStatus")["counters"]["attention_events"] == 0
 
 
 def test_an_interrupted_canary_ends_failed_where_mail_would_wait_for_the_owner(stack: OpsStack) -> None:
-    crashed = str(uuid.uuid4())
-    _, body = canary_event()
-    seed(stack, crashed, "summarizing", body=body, created_at=int(time.time()) - 60, crashes=2)
+    crashed = seed_canary(stack, "summarizing", 60, crashes=2)
 
     real_id, real = mail_event()  # wakes the alarm loop, which first settles interrupted rows
     assert stack.post_event(real).status_code == 204
@@ -268,8 +224,8 @@ def test_shed_defers_retention_until_the_guard_ends(stack: OpsStack) -> None:
 # ---- switches ------------------------------------------------------------------------------------
 
 
-def test_a_processing_pause_holds_a_canary_as_processing_never_failed(launch_stack: StackLaunch) -> None:
-    paused = launch_stack(PROCESSING_PAUSED="true")
+def test_a_processing_pause_holds_a_canary_as_processing_never_failed(paused_stack: OpsStack) -> None:
+    paused = paused_stack
     event_id, body = canary_event()
     assert paused.post_event(body).status_code == 204
     held = {"state": "processing", "waiting_code": "processing_paused"}
@@ -282,10 +238,9 @@ def test_a_processing_pause_holds_a_canary_as_processing_never_failed(launch_sta
     assert ("processing_paused", "warning") in [(s["code"], s["severity"]) for s in status["signals"]]
 
 
-def test_maintenance_reads_as_down_and_the_surface_keeps_working(launch_stack: StackLaunch) -> None:
-    down = launch_stack(MAINTENANCE_MODE="true")
-    event_id, body = canary_event()
-    seed(down, event_id, "pending", body=body, created_at=int(time.time()))
+def test_maintenance_reads_as_down_and_the_surface_keeps_working(maintenance_stack: OpsStack) -> None:
+    down = maintenance_stack
+    event_id = seed_canary(down, "pending")
 
     status = down.ok("status", definition="OpsStatus")
     assert (status["health"], status["modes"]["maintenance"]) == ("down", True)

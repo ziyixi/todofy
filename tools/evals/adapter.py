@@ -5,9 +5,11 @@ import hashlib
 import json
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
+
+import ai_kit
 
 HERE = Path(__file__).resolve().parent
 Message = dict[str, Any]
@@ -28,6 +30,32 @@ def app_code(root: str, calls: list[dict[str, Any]]) -> list[Any]:
     """Exports of the applications' TypeScript, read or called by app_code.mjs."""
     asked = json.dumps({"root": root, "calls": calls}, ensure_ascii=False)
     return program(["node", str(HERE / "app_code.mjs")], root, asked)
+
+
+class Declared:
+    """A feature declared in a .prompt file (packages/ai-kit): its requests, and the digest its scorecard is for."""
+
+    def __init__(self, message: Message, declaration: str) -> None:
+        self.feature = program(["node", "tools/ai/compile.mjs", declaration], message["root"])
+        self.replace: dict[str, str] = message["replace"]
+        if unknown := self.replace.keys() - self.feature["partials"].keys():
+            raise SystemExit(f"{declaration} has no part {', '.join(sorted(unknown))} to replace")
+
+    def request(
+        self, number: str, items: list[str], variables: Mapping[str, object], max_output_tokens: int
+    ) -> dict[str, Any]:
+        asked = ai_kit.render(self.feature, variables, self.replace)
+        return {
+            "id": number,
+            "items": items,
+            "system": "\n\n".join(message.text.strip() for message in asked.system),
+            "user": asked.input,
+            "schema": ai_kit.output_schema(self.feature, variables),
+            "max_output_tokens": max_output_tokens,
+        }
+
+    def digest(self) -> str:
+        return ai_kit.digest(self.feature, self.replace)
 
 
 def batches(items: list[Any], size: int) -> Iterator[tuple[str, list[Any]]]:

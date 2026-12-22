@@ -74,7 +74,7 @@ async function startIsolate(): Promise<QueueIsolate> {
       ...((await fixture('OpsStatus/mail-hero-ok.json')) as Record<string, unknown>),
       capabilities: ['canary_producer', 'guard', 'op_catalog'],
     };
-    await h.scenario('mail-hero', { status: { value: status } });
+    await h.scenarios({ 'mail-hero': { status: { value: status } } });
     await h.scheduled(new Date(T0));
     const home = await h.queue();
     await storeAgentMode(home, 'allow_t1', T0);

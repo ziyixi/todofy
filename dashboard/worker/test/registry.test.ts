@@ -14,13 +14,12 @@ import {
   operationOf,
   outboundPerRefresh,
   outboundPerTick,
-  registryBody,
-  registryView,
   resourceByMatch,
   viewBodyBudget,
   workerCallsPerTick,
 } from '../src/registry.ts';
 import { PRIVATE_CATALOG_ENTRIES_MAX } from '../src/private-catalog.ts';
+import { registryBody, registryView } from '../src/registry-view.ts';
 import { validateRegistry } from '../src/registry-check.ts';
 import { LINK_ONLY_ENTRY, withLinkOnly } from './v2-fixtures.ts';
 import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
@@ -39,7 +38,7 @@ function contractSignals(): Record<string, string[]> {
     return [...line.replace(/\([^)]*\)/g, '').matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1] as string);
   };
   const every = row('every app');
-  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Money, Todofy');
+  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Money, Traces, Todofy');
   const drills = row('mailsort, Personal MCP, watch');
   const workloads = row('Newsletter, Codex gateway');
   return {
@@ -62,6 +61,7 @@ function contractSignals(): Record<string, string[]> {
     recall: row('recall'),
     'personal-mcp': [...row('Personal MCP'), ...copies, ...drills],
     money: [...row('Money'), ...copies],
+    traces: [...row('Traces'), ...copies],
   };
 }
 
@@ -261,7 +261,7 @@ describe('the registry', () => {
     // a new account before `finalize`, where every namespace does and nothing else.
     const namespaces = REGISTRY.resources.filter((r) => r.kind === 'do').map((r) => r.id);
     const fresh = namespaces.every((id) => !RESOURCE_IDENTITIES[id]);
-    const pending = ['storage-state', 'money-state'].filter((id) => !RESOURCE_IDENTITIES[id]);
+    const pending = ['storage-state', 'money-state', 'traces-state'].filter((id) => !RESOURCE_IDENTITIES[id]);
     const unmatched = REGISTRY.resources.filter((r) => r.match === null).map((r) => r.id);
     expect(unmatched).toEqual(fresh ? namespaces : pending);
     expect(entryOfScript('storage')).toBe('storage');

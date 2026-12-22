@@ -9,7 +9,7 @@ import {
   type ObjectScan,
 } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { ago, MINUTE, ms, num, percent } from './format.ts';
-import { drilled, isFresh, lastWrite, secondCopies, writtenOn, type Model } from './model.ts';
+import { drilled, isCounted, isFresh, lastWrite, secondCopies, writtenOn, type Model } from './model.ts';
 import { reasonOf } from './names.ts';
 
 export interface Standing {
@@ -87,9 +87,16 @@ function pick(code: string): { readonly title: string; readonly hint: string } {
 export function copying(model: Model): Standing {
   const copies = secondCopies(model.overview);
   if (copies.length === 0) return { state: 'unknown', text: '还没有' };
-  const late = copies.filter((copy) => !isFresh(lastWrite(model.history, copy.namespace), model.now)).length;
-  const text = `${copies.length - late} / ${copies.length} 最近一天到齐`;
-  return { state: late === 0 ? 'ok' : 'warn', text };
+  const fresh = copies.filter((copy) => isFresh(lastWrite(model.history, copy.namespace), model.now)).length;
+  if (fresh === copies.length) return { state: 'ok', text: `${fresh} / ${copies.length} 最近一天到齐` };
+  if (isCounted(model.firstCounted, model.now))
+    return { state: 'warn', text: `${fresh} / ${copies.length} 最近一天到齐` };
+  return {
+    state: 'unknown',
+    text: `${fresh} / ${copies.length} 已经记到`,
+    title: '每天的写入刚开始记',
+    hint: '还没记到的，下一次备份后就会出现。',
+  };
 }
 
 const SCAN_STALE = 10 * MINUTE;

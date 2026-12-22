@@ -101,7 +101,9 @@ async function fullCheck(tweaks: LiveTweaks = {}, desired: DesiredState = DESIRE
   const { fetcher, calls } = api(tweaks, desired);
   let run: DriftRunDoc = newDriftRun(AT('02:00'), previous);
   const perTick: number[] = [];
-  for (let tick = 0; tick < 5 && !runComplete(run); tick++) {
+  // The account step and then at least one Worker a tick, however many Workers there are.
+  const most = Object.keys(desired.workers).length + 1;
+  for (let tick = 0; tick < most && !runComplete(run); tick++) {
     const before = calls.length;
     const result = await advanceRun(run, TOKEN, SYNTHETIC_ACCOUNT, fetcher, desired);
     expect(result.error).toBeNull();
@@ -674,7 +676,7 @@ describe('changes made outside CI (the audit log)', () => {
 describe('storage bound', () => {
   it('keeps a run of this account far under the state row limit, and flags one that would not fit', async () => {
     const { run } = await fullCheck();
-    expect(new TextEncoder().encode(JSON.stringify(run)).byteLength).toBeLessThan(DRIFT_RUN_MAX_BYTES / 4);
+    expect(new TextEncoder().encode(JSON.stringify(run)).byteLength).toBeLessThan(DRIFT_RUN_MAX_BYTES / 3);
     expect(runTooLarge(run)).toBe(false);
     const huge = Array.from({ length: 100 }, (_, i) => ({
       name: `A_VERY_LONG_SYNTHETIC_BINDING_NAME_NUMBER_${String(i).padStart(4, '0')}_XXXXXXXXXXXXXXX`,

@@ -151,6 +151,10 @@ export function lastWrite(history: History, namespace: string): number {
 
 export const isFresh = (time: number, now: number): boolean => now - time <= COPY_FRESH;
 
+/** Whether a copy without a record is really missing: each has had its day to be written since the counting began. */
+export const isCounted = (firstCounted: string, now: number): boolean =>
+  firstCounted !== '' && !isFresh(Date.parse(`${firstCounted}T00:00:00Z`), now);
+
 export type Drilled = 'passed' | 'failed' | 'waiting' | 'elsewhere';
 
 const DRILLED: Readonly<Partial<Record<Drill, Drilled>>> = {
@@ -159,7 +163,11 @@ const DRILLED: Readonly<Partial<Record<Drill, Drilled>>> = {
   [Drill.ELSEWHERE]: 'elsewhere',
 };
 
-export const drilled = (copy: BackupCopy): Drilled => DRILLED[copy.drillState] ?? 'waiting';
+/** How the newest drill ended. A new app's drill finds no backup until the first is written: it waits, nothing broke. */
+export function drilled(copy: BackupCopy): Drilled {
+  const first = copy.failureReason === 'no_backup' && copy.lastPassTime === undefined;
+  return first ? 'waiting' : (DRILLED[copy.drillState] ?? 'waiting');
+}
 
 /** The UTC day of a `backups/<job start>/` prefix; empty for another name. */
 export const backupDay = (prefix: string): string => /^backups\/(\d{4}-\d{2}-\d{2})T/.exec(prefix)?.[1] ?? '';

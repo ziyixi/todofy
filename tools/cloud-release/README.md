@@ -61,6 +61,8 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    a missing Worker, so this is what lets a fresh account release in any job order and through binding cycles
    ([rebuild plan](../../docs/rebuild.md#rebuild-plan)). It never touches a Worker the account has, never stands in
    for a Durable Object host, and logs counts only. On an account that has every bound Worker it is one list request.
+   `preflight` takes a Worker that has none of its bindings for such a stand-in: the release is its first one and
+   brings its secrets, whose absence otherwise needs manual recovery.
 5. When `required=true`, download and verify the compiled archive from its successful producer (on `main`, this
    run or the green branch run of the same code tree it reuses, [CI/CD](../../docs/ci-cd.md#checked-artifacts)); a
    repair rebuilds its recorded source with Bazel. A Worker archive is named by the code tree it was built from

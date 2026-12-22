@@ -191,13 +191,13 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     for (const app of ['newsletter', 'codex-gateway']) {
       const vps = new VpsOps(ctx({ app }), env);
       expect((await vps.status()).app).toBe(app);
-      expect(() => vps.setGuard()).toThrow('invalid_input');
+      await expect(vps.setGuard({ level: 'normal', reason: '', until: null })).rejects.toThrow('invalid_input');
     }
     // Only an app Fleet reports for (STATUS_APPS, generated from app.toml), named by the binding.
     for (const props of [undefined, {}, { app: 'fleet' }, { app: 'mail-hero' }, { app: 1 }]) {
-      await expect(new VpsOps(ctx(props), env).status()).rejects.toThrow('invalid_input');
+      await expect(new VpsOps(ctx(props), env).status()).rejects.toThrow('unavailable');
     }
-    expect(() => fleetOps.setGuard()).toThrow('invalid_input');
+    await expect(fleetOps.setGuard({ level: 'normal', reason: '', until: null })).rejects.toThrow('invalid_input');
   });
 });
 

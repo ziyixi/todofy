@@ -12,8 +12,6 @@
  * status's guard and signal, no setGuard while a restore is unfinished, and no shed in a backup or a restore. Synthetic
  * rows only.
  */
-import { build } from 'esbuild';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -22,120 +20,28 @@ import { fromWire } from '@ziyixi/proto/wire-json';
 import { afterEach, expect, it } from 'vitest';
 import { CONTINUE_MS, ERROR_RETRY_MS, KEEP, LATEST, MANIFEST, nextRun, type BackupState } from '../../src/backup.ts';
 import type { RestoreState } from '../../src/restore.ts';
+import { cleanUp, json, ops, startStore, type Dump, type OpsAnswer, type Step } from './harness.ts';
 
 const DAY = 86_400_000;
-const runtimes: Miniflare[] = [];
-afterEach(async () => {
-  await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
-});
+afterEach(cleanUp);
 
-type Answer = { ok: unknown } | { error: string };
-type Step = { state: BackupState | null; due: number; at: number };
-type Dump = Record<string, unknown[]>;
-
+/** The store with Home's calls: a run and a status are read strictly, with the contract's rules. */
 async function start() {
-  const bundle = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: ['test/runtime/test-store.ts'],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    conditions: ['workerd', 'worker', 'browser'],
-    target: 'es2024',
-    external: ['cloudflare:workers', 'node:*'],
-    loader: { '.md': 'text' },
-    write: false,
-    logLevel: 'silent',
-  });
-  const output = bundle.outputFiles[0];
-  if (!output) throw new Error('Missing the test store bundle');
-  const unavailable = () => new Response(null, { status: 503 });
-  const runtime = new Miniflare(
-    convertV4MiniflareOptions({
-      workers: [
-        {
-          name: 'personal-mcp',
-          script: output.text,
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          compatibilityFlags: ['nodejs_compat'],
-          durableObjects: { SUBSCRIPTIONS: { className: 'TestStore', useSQLite: true } },
-          r2Buckets: { BACKUPS: 'personal-mcp-backups' },
-          serviceBindings: {
-            TASKS: unavailable,
-            TODOFY_MAIL: unavailable,
-            RECALL: unavailable,
-            WATCH: unavailable,
-            HOME: unavailable,
-          },
-          bindings: {
-            PUBLIC_HOST: 'mcp.example.org',
-            ACCESS_ISSUER: 'https://test.cloudflareaccess.com',
-            ACCESS_AUDIENCE: 'test',
-            ACCESS_OWNER: 'owner@example.org',
-            CALLBACK_HOSTS: 'receiver.example.org',
-          },
-        },
-        {
-          // Home's side of the binding: the method and its arguments in, the answer or the rejection's message out.
-          name: 'ops-probe',
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          script: `export default { async fetch(request, env) {
-      const { method, args } = await request.json();
-      try { return Response.json({ ok: await env.OPS[method](...args) }); }
-      catch (error) { return Response.json({ error: error instanceof Error ? error.message : String(error) }); }
-    } };`,
-          serviceBindings: { OPS: { name: 'personal-mcp', entrypoint: 'Ops' } },
-        },
-      ],
-    }),
-  );
-  runtimes.push(runtime);
-  await runtime.ready;
-  const bucket = (await runtime.getR2Bucket('BACKUPS')) as unknown as R2Bucket;
-  async function call<T>(object: string, method: string, ...args: unknown[]): Promise<T> {
-    const response = await runtime.dispatchFetch(`https://store.internal/${object}`, {
-      method: 'POST',
-      body: JSON.stringify({ method, args }),
-    });
-    const reply = (await response.json()) as { result: T; error?: string };
-    expect(reply.error, `${object}.${method}`).toBeUndefined();
-    return reply.result;
-  }
-  const probe = await runtime.getWorker('ops-probe');
-  async function ops(method: string, ...args: unknown[]): Promise<Answer> {
-    const response = await probe.fetch('https://ops.internal/', {
-      method: 'POST',
-      body: JSON.stringify({ method, args }),
-    });
-    return (await response.json()) as Answer;
-  }
-  /** A run as Home reads it: strictly, with the contract's rules. */
+  const store = await startStore();
+  const call = (method: string, ...args: unknown[]): Promise<OpsAnswer> => ops(store.runtime, method, ...args);
   async function run(method: 'runOp' | 'getOpRun', arg: unknown): Promise<catalog.OpRun> {
-    const answer = await ops(method, arg);
+    const answer = await call(method, arg);
     if (!('ok' in answer)) throw new Error(`${method} rejected: ${answer.error}`);
     fromWire(OpRunSchema, answer.ok as never, { strict: true });
     return answer.ok as catalog.OpRun;
   }
   async function status(): Promise<wire.OpsStatus> {
-    const answer = await ops('status');
+    const answer = await call('status');
     if (!('ok' in answer)) throw new Error(`status rejected: ${answer.error}`);
     fromWire(OpsStatusSchema, answer.ok as never, { strict: true });
     return answer.ok as wire.OpsStatus;
   }
-  /** Steps the current job from `at` to its end, each step when the previous one said. */
-  async function job(object: string, at: number): Promise<Step[]> {
-    const steps: Step[] = [];
-    for (let index = 0; index < 20; index++) {
-      const step = { ...(await call<Step>(object, 'backupStep', at)), at };
-      steps.push(step);
-      if (!step.state?.job) return steps;
-      at = step.due;
-    }
-    throw new Error('The job did not end');
-  }
-  return { bucket, call, ops, run, status, job };
+  return { ...store, ops: call, run, status };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -150,11 +56,6 @@ const input = (suffix: string, extra: Record<string, unknown> = {}) => ({
 });
 const prefixes = async (bucket: R2Bucket) =>
   (await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
-async function json<T>(bucket: R2Bucket, key: string): Promise<T> {
-  const object = await bucket.get(key);
-  if (!object) throw new Error(`Missing ${key}`);
-  return await object.json<T>();
-}
 
 type Runtime = Awaited<ReturnType<typeof start>>;
 
@@ -263,7 +164,7 @@ it('runs backup_now from queued to succeeded through Ops, idempotent per run_id,
   await expectManualBackup(rt, id, prefix, done?.at ?? 0);
   // The scheduled job that fell due while it ran starts at the next step and keeps both backups.
   await expectScheduledAfter(rt, (done?.at ?? 0) + CONTINUE_MS, [scheduled?.last_key, prefix]);
-}, 120_000);
+});
 
 it('keeps only the newest manual backup, beside the scheduled ones it never counts against', async () => {
   const rt = await start();
@@ -293,7 +194,7 @@ it('keeps only the newest manual backup, beside the scheduled ones it never coun
   // backup and KEEP scheduled ones, its own included.
   const scheduled = (await rt.job('owner', Date.now() + 2000)).at(-1)?.state?.last_key ?? '';
   expect(await prefixes(rt.bucket)).toEqual([...old.slice(-(KEEP - 1)), current, scheduled]);
-}, 60_000);
+});
 
 it('refuses while a job runs and after a recent backup, and a failed run counts toward the day', async () => {
   const rt = await start();
@@ -325,7 +226,7 @@ it('refuses while a job runs and after a recent backup, and a failed run counts 
   expect((await other.status()).signals.map((signal) => signal.code)).toContain('backup_failed');
   await other.call('owner', 'fail', {});
   expect(await other.run('runOp', input('00000023'))).toMatchObject({ state: 'refused', code: 'daily_cap' });
-}, 60_000);
+});
 
 it('refuses a backup_now that arrives while a scheduled job awaits R2, and never overwrites that job', async () => {
   const rt = await start();
@@ -343,7 +244,7 @@ it('refuses a backup_now that arrives while a scheduled job awaits R2, and never
   expect(step.state?.job).not.toHaveProperty('manual');
   expect((await rt.job('owner', step.due)).at(-1)?.state).toMatchObject({ status: 'ok', job: null });
   expect(await rt.run('getOpRun', id)).toMatchObject({ state: 'refused', code: 'busy' });
-}, 60_000);
+});
 
 it('answers no run while a restore is unfinished, and restores the ledger with the store', async () => {
   const rt = await start();
@@ -378,7 +279,7 @@ it('answers no run while a restore is unfinished, and restores the ledger with t
   });
   expect((await rt.call<Dump>('owner', 'dump')).op_runs).toEqual(source.op_runs);
   expect(await rt.run('getOpRun', id)).toEqual(ended);
-}, 60_000);
+});
 
 it('restores the manual backup itself with its own run lost, and a schema version 1 backup without the ledger', async () => {
   const rt = await start();
@@ -419,7 +320,7 @@ it('restores the manual backup itself with its own run lost, and a schema versio
   const legacy = await restore('legacy', scheduled);
   expect(legacy?.verification?.map((item) => item.name)).not.toContain('op_runs');
   expect(await rt.call('legacy', 'exec', 'SELECT count(*) AS n FROM op_runs')).toEqual([{ n: 0 }]);
-}, 60_000);
+});
 
 /** Steps the store (a backup step, then a verification's) until the run `id` ended: the run. */
 async function verified(rt: Awaited<ReturnType<typeof start>>, id: string): Promise<catalog.OpRun> {
@@ -465,7 +366,7 @@ it('verifies the newest backup through Ops, part by part from the Alarm, and the
   });
   expect(status.signals.map((signal) => signal.code)).not.toContain('backup_verify_failed');
   expect(await rt.run('runOp', verify('0000a004'))).toMatchObject({ state: 'refused', code: 'daily_cap' });
-}, 60_000);
+});
 
 it('fails a verification that finds a changed part, and reports the problem by its code', async () => {
   const rt = await start();
@@ -488,7 +389,7 @@ it('fails a verification that finds a changed part, and reports the problem by i
     severity: 'warning',
     metrics: { sha256_mismatch: 1 },
   });
-}, 60_000);
+});
 
 it("keeps Home's shed through setGuard within ops-v1's bound, reports it, and leaves it out of every backup and restore", async () => {
   const rt = await start();
@@ -546,4 +447,4 @@ it("keeps Home's shed through setGuard within ops-v1's bound, reports it, and le
     ok: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
   });
   expect((await rt.status()).signals.map((signal) => signal.code)).not.toContain('guard_shed');
-}, 60_000);
+});

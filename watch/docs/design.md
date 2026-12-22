@@ -1,7 +1,7 @@
 # The watch app: design
 
 The owner's web watches: a page, a feed or a JSON API checked on a schedule, a deterministic pipeline that decides
-whether a difference meets an ordinary watch rule, and saved evidence for Dots to judge against a Work goal.
+whether a difference meets an ordinary watch rule, and saved evidence for the assistant to judge against a Work goal.
 One Worker `watch`, one SQLite Durable Object `WatchState`, a private evidence R2 bucket and a Chinese mobile-first
 UI. Production bindings and limits are declared in `wrangler.toml`; the default design uses Workers Free.
 
@@ -11,7 +11,7 @@ UI. Production bindings and limits are declared in `wrangler.toml`; the default 
 - Pages that render on the server, RSS/Atom/JSON feeds, JSON APIs and data embedded in pages (JSON-LD, Next.js).
   Pages that need JavaScript or screenshots use the metered browser renderer (§4).
 - The ordinary AI judge is disabled. Confirmed-rule notifications create a daily digest or urgent Tasks through
-  the create-only `TaskInbox`; private Work monitoring instead exposes evidence for Dots to judge. Ops reports counts
+  the create-only `TaskInbox`; private Work monitoring instead exposes evidence for the assistant to judge. Ops reports counts
   and codes to Home.
 - Never: logging a watched URL, page text or a diff; fetching a site faster than the etiquette allows (a redirect's
   target included); working around a bot challenge; fetching the owner's own hosts or Workers.
@@ -143,6 +143,8 @@ Etiquette (`worker/src/etiquette.ts`, `obtain.ts`, `fetcher.ts`, `scheduler.ts`)
   host, no `http:` unless allowed).
 - A body over 2 MiB is abandoned (`TOO_LARGE`); each request has a 15 s timer that covers it and its body and is
   always cleared.
+- Each call of a bucket is waited for 30 seconds at most (`BUCKET_WAIT_MS`), so a silent one never holds the alarm: a
+  check whose evidence cannot be saved goes on without it, and a backup's step is tried again like any failed one.
 - Per alarm: at most 40 external requests (a check starts only with 12 left per check in flight: 6 for the page and
   its redirects, 6 for robots.txt files; so three concurrent checks never overrun the 50 subrequests of an
   invocation), at most 24 MiB of bodies (the parse is what costs CPU), at most 8 minutes of wall time, three hosts at
@@ -411,10 +413,11 @@ it): the scheduler then takes only the owner's own checks, changes no watch, and
 
 The `WatchApi` entrypoint serves the same generated WatchUiService through a service binding whose `access` prop
 must be `read` or `read-write`. It forwards into WatchState; it does not add a fetcher, store or scheduler. The
-public forwarding path strips the private marker, and the transcoder refuses `PollWatchEvents` without it.
+public forwarding path strips the private marker, and the transcoder refuses `PollWatchEvents` without it. A picked
+block is answered here without its fingerprint, which only Watch can read.
 
 The optional `Watch.intent` is at most 200 characters. It is deliberately absent from `readHash` and `checkHash`:
-changing the work goal does not reset the deterministic comparison. Dots can read and judge the candidate against
+changing the work goal does not reset the deterministic comparison. The assistant can read and judge the candidate against
 the current work goal, recording relevance and reasons in the work log. The Worker still decides only its existing
 rules and confirmation. A semantic decision never alters baseline, ignored lines or `Change.classifier`.
 
@@ -466,7 +469,7 @@ they are counted (`record_start_time`).
 A private feed page reads its sequence, retention floor and at most 101 indexed events (one extra for `has_more`);
 an idle poll reads at most four rows and writes none. Frozen context adds at most 8 KiB per side without another row.
 The 2026-10-22 local work-monitoring checks passed the existing CPU and row budgets; that record is not a production
-or Dots acceptance result. Current acceptance runs the complete Bazel facade. Original per-path local measurements remain in the
+or the assistant's acceptance result. Current acceptance runs the complete Bazel facade. Original per-path local measurements remain in the
 [fixed historical design](https://github.com/ziyixi/todofy/blob/288e5ef7/watch/docs/design.md); they are not current budgets.
 
 ## 9. The UI
@@ -534,6 +537,8 @@ All hermetic: synthetic content only, the only network is loopback, clocks are i
   policy (the own names), JSONPath, feeds, JSON-LD, markdown, numbers, charsets (GBK), the health gate, snapshots,
   settings and hashes, the fetch with a stub (redirects, the hop gate, caps, per-request timers), the browser ledger,
   the dev rewrite.
+- Faults (`//watch/faults:check`, [service kit](../../docs/service-kit.md#tests-with-faults)): the production bundle with its
+  real alarms while a site, the evidence or the backup bucket, Tasks, Storage or Home never answers; the other checks go on.
 - Workerd (`//watch:check`): Miniflare runs the bundled Worker with a real SQLite WatchState; every request it
   makes goes to `test/fake-sites.ts` through the outbound service, a proxy Worker that streams each body as it is read
   (`test/runtime/fake-net.ts`: a body written ahead of a busy WatchState into Miniflare's loopback connection crawled
@@ -565,7 +570,7 @@ SQLite's `evidence_snapshots` indexes immutable text object addresses and conten
 `EVIDENCE_STORE` (`watch-evidence`) holds bounded JSON documents and JPEGs. Image hashes reuse exact image bytes;
 a capture compared equal reuses the latest ready snapshot. The comparison is the title and Markdown after the default
 masks, with link and image query strings removed, plus the image bytes; capture time, URI, links and metadata are
-stored but not compared, so per-request tokens never wake a Dot. A changed text or image creates a candidate even when
+stored but not compared, so per-request tokens never wake the assistant. A changed text or image creates a candidate even when
 an ordinary rule would suppress it. The private feed returns only those candidates and health, never the ordinary rule
 confirmations (Tasks' outbox). Notifications carry refs only; the paired snapshots are read through the authenticated
 API, not refetched from today's page.
@@ -579,6 +584,6 @@ reading refs may expire; existing frozen short text context remains. `GetSnapsho
 unavailable/expired evidence explicitly and do not reconstruct an old page from a new request.
 
 MCP `watch_read` returns one Unicode-safe Markdown window plus metadata; `watch_view` returns the saved
-JPEG as real MCP image content. Dots judges relevance, records its decision in Work and decides subsequent action.
+JPEG as real MCP image content. The assistant judges relevance, records its decision in Work and decides subsequent action.
 The UI lazily reads current and before/after evidence in existing watch/change details. Historical records without
 capture refs remain readable using their original frozen context.

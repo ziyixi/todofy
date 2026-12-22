@@ -3,8 +3,8 @@
 Access Managed OAuth protects the existing private ChatGPT App and the owner's [Claude](#claude) custom connector.
 Which assistant uses them can change at any time: [Changing the assistant](assistant-switch.md).
 Keep the App identity and account connection; application publication and plugin/tool-catalog refresh are separate
-operations. Current tools are defined by the Worker, with usage rules in
-[the skill](../plugin/skills/personal-cloud/SKILL.md).
+operations. Current tools are defined by the Worker and by the apps' own tables
+([an app's tools](../../tools/assistant/README.md)), with usage rules in [the skill](../plugin/skills/personal-cloud/SKILL.md).
 
 ## Setup and publication
 
@@ -26,10 +26,9 @@ Claude's hosted apps (web, Desktop, mobile) add the same `/mcp` URL as a custom 
 registration endpoint and no Client ID Metadata Document, so Claude registers through DCR with its one documented
 callback, `https://claude.ai/api/mcp/auth_callback`, which the Access app allows exactly. Claude Code uses that
 connector through the owner's claude.ai account; the Access app allows no loopback client. Claude does not subscribe
-to MCP events: it sees Work reports and source changes only when it reads them. Its skill is
-[`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md), the same as any client's, uploaded to the owner's claude.ai
-account. The connector's tools are set to always allow, so that skill's write-authorization section carries the
-owner's confirmation rules. Re-upload it after a change.
+to MCP events: it sees Work reports and source changes only when it reads them. Its skill is the one `assistant_setup`
+serves, the same as any client's, kept in the owner's claude.ai account. The connector's tools are set to always allow, so that skill's write-authorization section carries the
+owner's confirmation rules. After a change `assistant_check` names the old copy, and it is saved again.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
