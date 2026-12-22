@@ -7,7 +7,7 @@ unified (§4), the API (§5) with each app's values (§5.4), and how the package
 rolled out (§6–§9). Section numbers are referenced from the apps' code and docs; keep them.
 
 Implementation lives in `src/`, with synthetic JWT, mutation and header cases in `test/`. The claim and dev-bypass
-rules of §2 are also stated in Lean ([access-admission-v1](../../contracts/access-admission-v1/README.md)), whose
+rules of §2 are also stated in Lean ([access-admission-v2](../../contracts/access-admission-v2/README.md)), whose
 exported cases `test/admission-contract.test.ts` runs. Application adapters own
 their failure mappings and production acceptance.
 
@@ -36,8 +36,7 @@ their failure mappings and production acceptance.
   `RSASSA-PKCS1-v1_5`/`SHA-256` with usage `verify`, and HMAC keys never touch the JWT path, so there
   is no algorithm confusion. `kid` is a required non-empty string; any `crit` member is refused.
 - **Keys.** Fetched only from `<issuer>/cdn-cgi/access/certs`, with the issuer pinned to
-  `https://<team>.cloudflareaccess.com` (a loopback issuer only when the app enables it for local
-  development). `redirect: 'manual'`, 5 s timeout, 200 and JSON required; body ≤ 1,000,000
+  `https://<team>.cloudflareaccess.com`. `redirect: 'manual'`, 5 s timeout, 200 and JSON required; body ≤ 1,000,000
   characters; at most the first 16 JWKs; RSA modulus ≥ 2048 bits; JWK filters and a duplicated `kid`
   dropped (#11, #12). No stale fallback and no negative caching.
 - **Claims.** `iss` exact; `aud` equal or contained (with `audienceMatch: 'exact'`, the only member);
@@ -51,8 +50,8 @@ their failure mappings and production acceptance.
   characters, policy numbers in range. The one policy without an owner is machine-only: no owner, no
   aliases and at least one listed service token; it accepts only those tokens (a hostname only machines
   reach, such as a backup endpoint behind a service-token Access policy).
-- **Dev bypass** never applies to a request carrying `cf-ray` or to a hostname other than
-  `localhost`, `127.0.0.1`, `[::1]` or `*.localhost`.
+- **Dev bypass** applies only to an `http:` request for `localhost`, `127.0.0.1` or `[::1]` without `cf-ray`. With the
+  flag on, every other request is refused and its token is not read.
 - **Owner mutations.** Authenticate the Access JWT first. Before reading the body, require an exact
   nonempty `Origin` from the app's allow-list, a nonempty `X-CSRF-Token` header (at most 1024 characters),
   and media type `application/json` (charset parameters are allowed). Missing, `null` and foreign
@@ -95,9 +94,9 @@ or token the app issued could tell the difference; **App** = stays in the app.
 | # | Aspect | Mail Hero (before) | Todofy (before) | Verdict and reason |
 | --- | --- | --- | --- | --- |
 | 1 | Email match, canonical owner | exact; case kept | case-insensitive; lowercased | **P** `emailMatch`. Observable, and the owner is persisted (Mail Hero `ui_actions.owner`, every CSRF token) |
-| 2 | Dev bypass rule | `http:` + loopback names; flag elsewhere → 503 | `*.localhost`; flag elsewhere ignored | **P** `devBypass.hosts`, `devBypass.whenNotLocal`; the §2 invariant always holds |
+| 2 | Dev bypass rule | `http:` + loopback names; flag elsewhere → 503 | `*.localhost`; flag elsewhere ignored | **U→Mail Hero** since 2026-12-22, when no app used the other rule any more; `devBypass.hosts` and `devBypass.whenNotLocal` name the one value each |
 | 3 | Bypass principal | `local-development` | lowercased owner | **P** `devBypass.principal` |
-| 4 | Loopback issuer | none | `http://127.0.0.1:<port>` in local dev | **P** `loopbackIssuer` (default false) |
+| 4 | Loopback issuer | none | `http://127.0.0.1:<port>` in local dev | **U→Mail Hero** since 2026-12-22: none, when no app used the parameter any more |
 | 5 | `nbf` leeway | 0 s | 60 s | **P** `nbfLeewaySeconds`: 60 would weaken Mail Hero, 0 could refuse a fresh Todofy token on clock skew |
 | 6 | Future `iat` | accepted | `iat < now + 60` | **U→Todofy**; Access never issues a token ≥ 60 s ahead |
 | 7 | `sub` | presence only | non-empty string | **U→Todofy** |
@@ -152,7 +151,7 @@ from the pinned issuer, not acceptance of any key jose would refuse.
 ```ts
 export type AccessFailure =
   | 'not_configured'        // issuer / audience / owner / aliases / policy numbers invalid (checked before the token)
-  | 'dev_bypass_refused'    // devBypass.enabled, request not local, whenNotLocal === 'refuse'
+  | 'dev_bypass_refused'    // devBypass.enabled, request not local
   | 'missing_token'         // no token, empty, or longer than 16,000 characters
   | 'invalid_token'         // shape, header, signature, unknown kid, claims, not the owner
   | 'keys_unavailable';     // certs: network error, timeout, non-200, body not JSON or too large
@@ -168,9 +167,9 @@ export type AccessResult =
 
 export interface DevBypassPolicy {
   readonly enabled: boolean;                        // the app's own flag rule
-  readonly hosts: 'loopback-http' | 'dot-localhost';
+  readonly hosts: 'loopback-http';
   readonly principal: string;
-  readonly whenNotLocal: 'refuse' | 'verify';
+  readonly whenNotLocal: 'refuse';
 }
 
 export interface AccessPolicy {
@@ -182,7 +181,6 @@ export interface AccessPolicy {
   readonly nbfLeewaySeconds: number;                // integer 0–300
   readonly tokenSource: { readonly emptyHeader: 'missing' | 'use-cookie'; readonly cookie: 'first' | 'last' };
   readonly jwks?: { readonly ttlMs?: number; readonly refreshCooldownMs?: number };  // integers 0–86,400,000
-  readonly loopbackIssuer?: boolean;
   readonly devBypass?: DevBypassPolicy;
   readonly audienceMatch?: 'member' | 'exact';      // default 'member' (#37)
   readonly serviceTokens?: string | undefined;      // comma-separated client IDs, ≤ 8 (#38)
@@ -197,12 +195,10 @@ export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX
 `fetch` defaults to `globalThis.fetch` looked up at call time (tests stub it after import).
 `verify` runs these steps and never throws:
 
-1. **Dev bypass.** If `devBypass.enabled`, no `cf-ray`, and the host rule holds (`loopback-http`:
-   `http:` and hostname `localhost`, `127.0.0.1` or `[::1]`; `dot-localhost`: hostname ends in
-   `.localhost`): `{ok, owner: principal, bypassed: true}`. Enabled but not local: `refuse` →
-   `dev_bypass_refused`, `verify` → continue.
-2. **Config.** Issuer trimmed, trailing `/` stripped, matching `^https://[a-z0-9-]+\.cloudflareaccess\.com$`
-   (or `^http://127\.0\.0\.1:\d{1,5}$` with `loopbackIssuer`); audience trimmed, non-empty; owner and
+1. **Dev bypass.** If `devBypass.enabled`, no `cf-ray`, `http:` and hostname `localhost`, `127.0.0.1` or `[::1]`:
+   `{ok, owner: principal, bypassed: true}`. Enabled but not local: `dev_bypass_refused`.
+2. **Config.** Issuer trimmed, trailing `/` stripped, matching `^https://[a-z0-9-]+\.cloudflareaccess\.com$`;
+   audience trimmed, non-empty; owner and
    each alias e-mail shaped and printable ASCII, except a machine-only policy (empty owner, no aliases, at
    least one service token), which matches no `email`; aliases ≤ 2048 characters (after trim), ≤ 8 after
    split/trim/drop-empty. `case-insensitive` folds owner and aliases with `asciiLowerCase`.
@@ -413,7 +409,7 @@ their release artifacts before publication. Production credentials stay outside 
   1024-bit key, JWK `use: enc`, `alg: RS512`, `key_ops: ['sign']`, duplicate kid, non-object member;
   certs 302/500/non-JSON/throw/timeout → `keys_unavailable`; cache TTL and cooldown; token sources and
   the 16,000-character edge; config fail-closed cases including non-ASCII and the KELVIN SIGN; dev
-  bypass under both host rules, with `cf-ray`, `refuse` vs `verify`; the exact Origin/custom-header/JSON matrix, missing and opaque Origins, legacy-header compatibility,
+  bypass on loopback and everywhere else, with `cf-ray`; the exact Origin/custom-header/JSON matrix, missing and opaque Origins, legacy-header compatibility,
   bodyless mutations and refusal before body consumption;
   headers byte for byte; each failure detail and their order; the re-login's page-load test, redirect, cookies,
   same-host Location, second-refusal page and escaping (`relogin.test.ts`).

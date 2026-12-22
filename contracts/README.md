@@ -20,7 +20,7 @@ IDL and codecs live in [proto](../proto/README.md); shared authentication lives 
 | [mail-events-v1](mail-events-v1/README.md) | Todofy's mail event ledger → the owner's retry and dismiss actions | Todofy |
 | [task-lifecycle-v2](task-lifecycle-v2/README.md) | The Tasks Worker's complete, reopen, delete, undelete and edit → the web app's Undo | Tasks |
 | [mailsort-lifecycle-v1](mailsort-lifecycle-v1/README.md) | Mailsort's pass, Gmail feedback, review answers and undo → one mail's labels and verdict | Mailsort |
-| [access-admission-v1](access-admission-v1/README.md) | The shared Access verifier (edge-auth) → every Worker's owner and service-token admission | Platform |
+| [access-admission-v2](access-admission-v2/README.md) | The shared Access verifier (edge-auth) → every Worker's owner and service-token admission | Platform |
 | [worker-bindings-v1](worker-bindings-v1/README.md) | Every Worker config's service, Durable Object and R2 bindings → the entrypoints that take their caller from the props | Platform |
 
 ## Sources and changes
@@ -57,7 +57,7 @@ Lean contracts ([research-clock-v1](research-clock-v1/README.md), [backup-retent
 [model-budget-v1](model-budget-v1/README.md), [private-name-v1](private-name-v1/README.md),
 [mail-events-v1](mail-events-v1/README.md), [task-lifecycle-v2](task-lifecycle-v2/README.md),
 [mailsort-lifecycle-v1](mailsort-lifecycle-v1/README.md),
-[worker-bindings-v1](worker-bindings-v1/README.md), [access-admission-v1](access-admission-v1/README.md)) state rules
+[worker-bindings-v1](worker-bindings-v1/README.md), [access-admission-v2](access-admission-v2/README.md)) state rules
 and prove what they guarantee in one Lean file; `lean_contract` (`tools/bazel/lean/defs.bzl`) checks the proofs and
 exports cases that each hand-written implementation's test runs. The calendar such a contract reads is external fact,
 sourced in its own file.

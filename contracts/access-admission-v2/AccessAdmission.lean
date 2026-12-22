@@ -9,7 +9,7 @@ whether a request skips the token at all. This file states that decision once an
 1. **The interface** (`admit`, `bypass`): for a policy (match mode, audience mode, `nbf` leeway, who is configured)
    and a correctly signed token's claims (as far as the rules tell them apart), the answer `createAccessVerifier`
    gives: the canonical owner, the service token, `not_configured`, or `invalid_token` with the first check that
-   refused it; for a request with the bypass flag on, whether it is bypassed, refused, or verified. The verifier's
+   refused it; and whether a request is bypassed, refused, or verified, as the bypass flag says. The verifier's
    test mints a token for every exported case and must give the same answer.
 2. **The guarantees**: an admitted token is the right issuer's, for this application (alone, under `exact`), unexpired,
    issued and valid by now, and not a team-wide `org` token (`admitted_claims_hold`, `exact_audience_alone`,
@@ -17,8 +17,8 @@ whether a request skips the token at all. This file states that decision once an
    app's match mode, with a subject (`owner_needs_owner_address`, `non_ascii_never_owner`, `exact_means_exact`); a
    token without an address is admitted only as a service token the app lists (`service_token_listed`); a
    machine-only policy never admits an address (`machine_only_admits_no_address`); a request that came through
-   Cloudflare's edge is never bypassed, and a bypass needs the flag and a local host (`cf_ray_never_bypassed`,
-   `bypass_needs_local`).
+   Cloudflare's edge is never bypassed, a bypass needs the flag and plain-http loopback, and with the flag on nothing
+   else is let near a token (`cf_ray_never_bypassed`, `bypass_needs_local`, `flag_never_verifies`).
 3. **Teeth**: `main` refuses to write the cases unless each broken verifier in `Flaw` answers differently on one.
 
 Not modelled: the token's bytes (header, encoding, signature, keys), which the verifier's own tests cover, and how a
@@ -126,7 +126,7 @@ inductive Flaw where
   | noIssuer | memberUnderExact | expAtNowValid | iatSkewInclusive | nbfNoLeeway | nbfStrict | infiniteOk
   | orgOk | unicodeFold | ciUnderExact | noAliases | subOptional | serviceUnlisted | serviceWithAddress
   | serviceSubAny | audienceFirst | typeFirst | machineOnlyOwner
-  | bypassIgnoresCfRay | bypassAnyScheme | bypassBareLocalhost | bypassRefuseVerifies | bypassVerifyRefuses
+  | bypassIgnoresCfRay | bypassAnyScheme | bypassDotLocalhost | bypassRefuseVerifies
   deriving DecidableEq, Repr
 
 def lax : Option Flaw → Flaw → Bool
@@ -212,16 +212,6 @@ inductive Host where
   | loopbackHttp | loopbackHttps | dotLocalhost | bareDotLocalhost | publicHost
   deriving DecidableEq, Repr
 
-inductive Hosts where
-  | loopbackHttp | dotLocalhost
-  deriving DecidableEq, Repr
-
-structure Bypass where
-  enabled : Bool
-  hosts : Hosts
-  refuse : Bool
-  deriving DecidableEq, Repr
-
 inductive Step where
   | bypassed | refused | verify
   deriving DecidableEq, Repr
@@ -229,19 +219,18 @@ inductive Step where
 def Step.name : Step → String
   | .bypassed => "bypassed" | .refused => "dev_bypass_refused" | .verify => "verify"
 
-/-- `isLocal`: never through Cloudflare's edge (`cf-ray`), and only the hosts the policy names. -/
-def isLocal (b : Option Flaw) (hosts : Hosts) (cfRay : Bool) (h : Host) : Bool :=
+/-- `isLocal`: never through Cloudflare's edge (`cf-ray`), and only plain-http loopback. -/
+def isLocal (b : Option Flaw) (cfRay : Bool) (h : Host) : Bool :=
   (!cfRay || lax b .bypassIgnoresCfRay) &&
-  match hosts with
-  | .loopbackHttp => h == .loopbackHttp || (lax b .bypassAnyScheme && h == .loopbackHttps)
-  | .dotLocalhost => h == .dotLocalhost || (lax b .bypassBareLocalhost && h == .bareDotLocalhost)
+  (h == .loopbackHttp || (lax b .bypassAnyScheme && h == .loopbackHttps) ||
+    (lax b .bypassDotLocalhost && h == .dotLocalhost))
 
 /-- What the verifier does before reading a token: bypass, refuse, or verify the token. -/
-def bypass (b : Option Flaw) (v : Bypass) (cfRay : Bool) (h : Host) : Step :=
-  if !v.enabled then .verify
-  else if isLocal b v.hosts cfRay h then .bypassed
-  else if (v.refuse && !lax b .bypassRefuseVerifies) || (!v.refuse && lax b .bypassVerifyRefuses) then .refused
-  else .verify
+def bypass (b : Option Flaw) (enabled : Bool) (cfRay : Bool) (h : Host) : Step :=
+  if !enabled then .verify
+  else if isLocal b cfRay h then .bypassed
+  else if lax b .bypassRefuseVerifies then .verify
+  else .refused
 
 /-! ## 2. The guarantees -/
 
@@ -457,17 +446,18 @@ theorem machine_only_admits_no_address (p : Policy) (c : Claims) (hm : p.machine
   · rw [hm.1.2] at ha; cases ha
 
 /-- A request that came through Cloudflare's edge is never bypassed. -/
-theorem cf_ray_never_bypassed (v : Bypass) (h : Host) : bypass none v true h ≠ .bypassed := by
-  unfold bypass
-  cases v.enabled <;> simp [isLocal] <;> split <;> simp
+theorem cf_ray_never_bypassed (enabled : Bool) (h : Host) : bypass none enabled true h ≠ .bypassed := by
+  cases enabled <;> cases h <;> decide
 
-/-- A bypass needs the flag, no `cf-ray`, and a host the policy names: plain-http loopback, or a `*.localhost` name. -/
-theorem bypass_needs_local (v : Bypass) (cfRay : Bool) (h : Host) (hb : bypass none v cfRay h = .bypassed) :
-    v.enabled = true ∧ cfRay = false ∧
-      (v.hosts = .loopbackHttp ∧ h = .loopbackHttp ∨ v.hosts = .dotLocalhost ∧ h = .dotLocalhost) := by
-  unfold bypass at hb
-  cases he : v.enabled <;> cases hc : cfRay <;> cases hh : v.hosts <;> cases h <;>
-    simp_all [isLocal] <;> split at hb <;> simp_all
+/-- A bypass needs the flag, no `cf-ray`, and plain-http loopback. -/
+theorem bypass_needs_local (enabled : Bool) (cfRay : Bool) (h : Host)
+    (hb : bypass none enabled cfRay h = .bypassed) : enabled = true ∧ cfRay = false ∧ h = .loopbackHttp := by
+  revert hb
+  cases enabled <;> cases cfRay <;> cases h <;> decide
+
+/-- With the flag on, no token is read: whatever is not bypassed is refused, so a flag set by mistake shows at once. -/
+theorem flag_never_verifies (cfRay : Bool) (h : Host) : bypass none true cfRay h ≠ .verify := by
+  cases cfRay <;> cases h <;> decide
 
 /-! ## 3. The cases -/
 
@@ -564,28 +554,21 @@ def claimCases : List (Policy × Claims) :=
   policies.flatMap (fun p => (if p.configured then variants p ++ pairs else [base, service]).map fun c => (p, c)) ++
     randomCases 400
 
-def bypassCases : List (Bypass × Bool × Host) := Id.run do
-  let mut out := []
-  for enabled in [false, true] do
-    for hosts in [Hosts.loopbackHttp, .dotLocalhost] do
-      for refuse in [false, true] do
-        for cfRay in [false, true] do
-          for h in [Host.loopbackHttp, .loopbackHttps, .dotLocalhost, .bareDotLocalhost, .publicHost] do
-            let v : Bypass := { enabled := enabled, hosts := hosts, refuse := refuse }
-            out := out ++ [(v, cfRay, h)]
-  return out
+def bypassCases : List (Bool × Bool × Host) :=
+  [false, true].flatMap fun enabled => [false, true].flatMap fun cfRay =>
+    [Host.loopbackHttp, .loopbackHttps, .dotLocalhost, .bareDotLocalhost, .publicHost].map fun h => (enabled, cfRay, h)
 
 def Flaw.all : List Flaw :=
   [.noIssuer, .memberUnderExact, .expAtNowValid, .iatSkewInclusive, .nbfNoLeeway, .nbfStrict, .infiniteOk,
    .orgOk, .unicodeFold, .ciUnderExact, .noAliases, .subOptional, .serviceUnlisted, .serviceWithAddress,
    .serviceSubAny, .audienceFirst, .typeFirst, .machineOnlyOwner,
-   .bypassIgnoresCfRay, .bypassAnyScheme, .bypassBareLocalhost, .bypassRefuseVerifies, .bypassVerifyRefuses]
+   .bypassIgnoresCfRay, .bypassAnyScheme, .bypassDotLocalhost, .bypassRefuseVerifies]
 
 def problems : List String := Id.run do
   let mut out := []
   for f in Flaw.all do
     let claimsCaught := claimCases.any fun (p, c) => admit (some f) p c != admit none p c
-    let bypassCaught := bypassCases.any fun (v, r, h) => bypass (some f) v r h != bypass none v r h
+    let bypassCaught := bypassCases.any fun (on, r, h) => bypass (some f) on r h != bypass none on r h
     if !claimsCaught && !bypassCaught then out := out ++ [s!"no case catches the broken verifier {repr f}"]
   return out
 
@@ -642,16 +625,12 @@ def hostName : Host → String
   | .loopbackHttp => "http://localhost" | .loopbackHttps => "https://localhost"
   | .dotLocalhost => "http://app.localhost" | .bareDotLocalhost => "http://.localhost" | .publicHost => "https://public"
 
-def hostsName : Hosts → String | .loopbackHttp => "loopback-http" | .dotLocalhost => "dot-localhost"
-
 def json : String :=
   let claims := claimCases.map fun (p, c) =>
     obj [("policy", policyJson p), ("claims", claimsJson c), ("answer", outcomeJson (admit none p c))]
-  let bypasses := bypassCases.map fun (v, r, h) =>
-    obj [("enabled", bool v.enabled), ("hosts", q (hostsName v.hosts)),
-      ("when_not_local", q (if v.refuse then "refuse" else "verify")), ("cf_ray", bool r), ("host", q (hostName h)),
-      ("answer", q (bypass none v r h).name)]
-  "{\"contract\":\"access-admission-v1\",\"iat_skew\":" ++ toString iatSkew ++ ",\"cases\":[\n" ++
+  let bypasses := bypassCases.map fun (on, r, h) =>
+    obj [("enabled", bool on), ("cf_ray", bool r), ("host", q (hostName h)), ("answer", q (bypass none on r h).name)]
+  "{\"contract\":\"access-admission-v2\",\"iat_skew\":" ++ toString iatSkew ++ ",\"cases\":[\n" ++
     ",\n".intercalate claims ++ "\n],\"bypass\":[\n" ++ ",\n".intercalate bypasses ++ "\n]}\n"
 
 end Cases
@@ -667,7 +646,7 @@ def main (args : List String) : IO UInt32 := do
     | IO.eprintln "usage: AccessAdmission.lean <out.json>"; return 2
   let found := problems
   if !found.isEmpty then
-    for p in found do IO.eprintln s!"access-admission-v1 cases: {p}"
+    for p in found do IO.eprintln s!"access-admission-v2 cases: {p}"
     return 1
   IO.FS.writeFile out json
   return 0

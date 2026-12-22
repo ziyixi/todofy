@@ -110,7 +110,7 @@ source_audit_files(
         "recall-archive-v1/**",
     ],
     deps = [
-        "//contracts/access-admission-v1:source_audit_files",
+        "//contracts/access-admission-v2:source_audit_files",
         "//contracts/backup-retention-v1:source_audit_files",
         "//contracts/mail-events-v1:source_audit_files",
         "//contracts/mailsort-lifecycle-v1:source_audit_files",
@@ -129,7 +129,7 @@ test_suite(
         ":lint",
         ":ops_v1_types_typecheck_test",
         ":ops_v1_validate_test",
-        "//contracts/access-admission-v1:check",
+        "//contracts/access-admission-v2:check",
         "//contracts/backup-retention-v1:check",
         "//contracts/mail-events-v1:check",
         "//contracts/mailsort-lifecycle-v1:check",

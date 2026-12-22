@@ -1,5 +1,5 @@
 /**
- * The Access verifier against contracts/access-admission-v1: on every case Lean exports, a token minted with the
+ * The Access verifier against contracts/access-admission-v2: on every case Lean exports, a token minted with the
  * case's claims (signed by the issuer's key, so only the claims and the policy decide) must get the case's answer, and
  * a request under the case's development-bypass policy must be bypassed, refused or verified as the case says. The
  * cases name addresses, audiences and times abstractly; this file writes them in (an address with a `k`, so the
@@ -41,8 +41,6 @@ interface ClaimCase {
 
 interface BypassCase {
   readonly enabled: boolean;
-  readonly hosts: 'loopback-http' | 'dot-localhost';
-  readonly when_not_local: 'refuse' | 'verify';
   readonly cf_ray: boolean;
   readonly host: string;
   readonly answer: 'bypassed' | 'dev_bypass_refused' | 'verify';
@@ -160,10 +158,10 @@ function answer(result: AccessResult, p: CasePolicy): string {
 }
 
 it('reads the contract', () => {
-  expect(contract.contract).toBe('access-admission-v1');
+  expect(contract.contract).toBe('access-admission-v2');
   expect(contract.iat_skew).toBe(60);
   expect(contract.cases.length).toBeGreaterThan(4000);
-  expect(contract.bypass.length).toBe(80);
+  expect(contract.bypass.length).toBe(20);
 });
 
 it('answers every token as the contract does', { timeout: 300_000 }, async () => {
@@ -188,7 +186,7 @@ it('bypasses, refuses or verifies every request as the contract does', async () 
         aliases: false,
         service_tokens: false,
       }),
-      devBypass: { enabled: c.enabled, hosts: c.hosts, principal: PRINCIPAL, whenNotLocal: c.when_not_local },
+      devBypass: { enabled: c.enabled, hosts: 'loopback-http', principal: PRINCIPAL, whenNotLocal: 'refuse' },
     };
     const result = await verifier.verify(
       get(`${c.host}/api/v1/overview`, c.cf_ray ? { 'cf-ray': '1-SJC' } : {}),
