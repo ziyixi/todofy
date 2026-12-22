@@ -82,8 +82,8 @@ export function flowsOfEntry(reg: Reg, entry: string): FlowDef[] {
 }
 
 /**
- * The hash an attention item links to: a flow's stage, a Worker's usage row, or the page of the app it is about (an
- * entry's tile on 首页 and its details on 应用 both lead there); the tab otherwise. An `ops` target without an entry is
+ * The hash an attention item links to: a flow's stage, a Worker's usage row, or the page of the app it is about; the tab
+ * otherwise. An `ops` target without an entry is
  * Home's own item (its backup, its ticks, the guard): Home's page, which lists it under 信号.
  */
 export function targetHash(reg: Reg, target: Target): string {

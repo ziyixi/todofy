@@ -63,6 +63,22 @@ export function formatQuantity(value: number, unit: QuotaUnit): string {
   }
 }
 
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
+const UNIT_WORDS: Readonly<Record<Exclude<QuotaUnit, 'bytes'>, string>> = {
+  gb_seconds: 'GB·s',
+  rows: '行',
+  requests: '次',
+  operations: '次',
+  milliseconds: 'ms',
+  neurons: 'neurons',
+};
+
+/** Used of an allowance in few characters, e.g. "21.4万 / 100万 次", "6.92 GB / 10 GB". */
+export function formatUsedOf(used: number | null, limit: number, unit: QuotaUnit): string {
+  if (unit === 'bytes') return `${used === null ? '无数据' : formatBytesDecimal(used)} / ${formatBytesDecimal(limit)}`;
+  return `${used === null ? '无数据' : compact.format(used)} / ${compact.format(limit)} ${UNIT_WORDS[unit]}`;
+}
+
 const sameYear = new Intl.DateTimeFormat('zh-CN', {
   month: 'short',
   day: 'numeric',

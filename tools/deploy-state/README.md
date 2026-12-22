@@ -6,6 +6,8 @@ observed state into the orphan branch `deploy-state` of this repository, so both
 can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-state)).
 
 - `state.py`: the job. It reads GitHub's own records only, never Cloudflare or the VPS.
+- `history.py`: the releases of the last two weeks, which `releases.json` alone would forget; `history-seed.json` is
+  where its first record started.
 - `desired.py` and `.github/workflows/deploy.yml`: what production should run ([Desired state](#desired-state)).
 - `rollout.py`: the VPS releases Deploy signed for the VPS release daemon, which pulls them ([The VPS rollout](#the-vps-rollout)).
 - `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, private lane, reconcile, Infra apply and Infra
@@ -18,6 +20,7 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 | File | What |
 | --- | --- |
 | `releases.json` | Per release unit (each Worker release unit of the app manifests, `platform`, `codex-gateway`, `kv-store`): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the parent commit the newest settled run of the [private lane](../../docs/ci-cd.md#private-lane) worked on (its job `Private lane source <commit>`; the lane released every private change up to it, or found none), when it settled and its run; `unverified` (with `run_id`) for a newer lane run still running, deferred behind the private release lock or failed. Without a settled run among the lane's 6 newest that did not skip, the newest successful private release record stands in |
+| `history.json` | The releases of the last 15 days, by the `main` commit they were built from, newest first: when the commit was merged (`merged_at`) and when `main`'s CI finished it (`checked_at`), when each unit's release was verified (`units`) and, for one that failed first, at which attempt (`attempts`). `history.py` adds each release `releases.json` newly names and keeps the file's older ones; a private sub-unit goes by its opaque id. A release replaced before the next record is missing. Home's 发布 page draws its timeline from it |
 | `checks.json` | `main`'s newest CI run that succeeded or failed with each release unit's deploy job conclusion in it (`skipped`: that run did not release it; empty since CI releases nothing, and `desired.json` holds each unit's convergence), a newer CI run on `main` still running, the newest reconcile whose `Require resolved infrastructure drift` job decided after a comparison (a run whose comparison passed over a newer `main` found under its lock compared nothing and is passed over) (its `infrastructure` result, and as `comparison` whether the comparison job itself completed: a failed comparison reached no verdict), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |

@@ -8,6 +8,7 @@ exports_files(
     glob(
         [
             "*.ts",
+            "*.tsx",
             "*.css",
         ],
         allow_empty = True,
@@ -25,9 +26,11 @@ js_library(
         ":inject.ts",
         ":markup.ts",
         ":page.ts",
+        ":react.tsx",
         ":rows.ts",
         ":shell.css",
         ":suite.ts",
+        ":suite-bar.ts",
         ":switcher.ts",
     ],
     types = [
@@ -38,12 +41,17 @@ js_library(
         ":inject.ts",
         ":markup.ts",
         ":page.ts",
+        ":react.tsx",
         ":rows.ts",
         ":suite.ts",
+        ":suite-bar.ts",
         ":switcher.ts",
     ],
     visibility = ["//visibility:public"],
-    deps = ["//packages/ui-shell:node_modules/@ziyixi/ui-tokens"],
+    deps = [
+        "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
+        "//packages/ui-shell:node_modules/react",
+    ],
 )
 
 source_audit_files(
@@ -60,8 +68,10 @@ copied_source_files(
         "inject.ts",
         "markup.ts",
         "page.ts",
+        "react.tsx",
         "rows.ts",
         "suite.ts",
+        "suite-bar.ts",
         "switcher.ts",
     ],
 )

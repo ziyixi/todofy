@@ -388,7 +388,7 @@ describe('the ⋯ actions', () => {
     root.querySelector<HTMLAnchorElement>('a.result-link')?.click();
     await settled();
     expect(window.location.pathname).toBe(`/pages/${ID}`);
-    expect(root.querySelector('.tabs a[aria-current="page"]')?.textContent).toBe('搜索');
+    expect(root.querySelector('.pc-tabs a[aria-current="page"]')?.textContent).toBe('查找');
     buttonNamed(root, '页面操作').click();
     buttonNamed(root, '删除这个页面的记录').click();
     await settled();

@@ -8,7 +8,9 @@ runtime specification.
 | Registry, ownership and source reads | [Current design](design.md#2-configuration-and-observations) |
 | Storage and mutation receipts | [State](design.md#3-state-and-serialization) |
 | Guard, canary and digest | [Scheduled decisions](design.md#5-scheduled-decisions) |
-| Four views, typed API, ETags and budgets | [Owner API and UI](design.md#6-owner-api-and-ui) |
+| Views, typed API, ETags and budgets | [Owner API and UI](design.md#6-owner-api-and-ui) |
+| 总览: the system map, the last fourteen days | [The overview](design.md#22-the-overview) |
+| 发布: the production ledger and the last two weeks | [Releases](design.md#44-production-ledger-for-发布) |
 | Configuration drift and account history | [Configuration drift](design.md#7-configuration-drift) |
 | Reminder dismissal and recovery | [Reminder control](design.md#8-reminder-control) |
 | Personal MCP's cached read | [Private read](design.md#9-private-cached-home-read) |

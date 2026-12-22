@@ -134,7 +134,7 @@ describe('应用', () => {
     const mail = await within(apps).findByRole('link', { name: /^邮件 › 收件，.+：正常，今日收件 37，打开应用$/ });
     expect(mail).toHaveAttribute('href', 'https://mail-hero.ziyixi.science/');
     expect(within(apps).getByRole('link', { name: '详情：邮件 › 收件' })).toHaveAttribute('href', '#/apps/mail-hero');
-    // The same card grid as 首页's at every width; the description is the one extra, two lines at most on a phone (base.css .card-desc).
+    // One card grid at every width; the description is the one extra, two lines at most on a phone (base.css .card-desc).
     expect(within(apps).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow');
     expect(mail.querySelector('.card-desc')).toHaveTextContent(/\S/);
     // Each card says what the app is (the registry's description) and never a made-up green: Storage's is its own status.

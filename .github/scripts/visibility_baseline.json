@@ -29,6 +29,7 @@
     "packages/query-kit": 2,
     "packages/research-datasets": 10,
     "packages/task-dates": 5,
+    "packages/ui-charts": 3,
     "packages/ui-dom": 5,
     "packages/ui-kit": 3,
     "packages/ui-shell": 5,
