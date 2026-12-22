@@ -21,6 +21,22 @@ final class UpdateTimingTests: XCTestCase {
         XCTAssertFalse(UpdateTiming.unused(active: false, idleSeconds: 0, holding: true))
         XCTAssertFalse(UpdateTiming.unused(active: true, idleSeconds: 86_400, holding: true))
     }
+
+    /// Quick edit, a weekly bet or new steps hold a relaunch while they have unsaved text, and only as long as they exist.
+    @MainActor
+    func testUnsavedTextHoldsUntilItIsSavedOrGone() {
+        XCTAssertFalse(UnsavedText.any)
+        let bet = UnsavedText()
+        XCTAssertFalse(UnsavedText.any)
+        bet.held = true
+        XCTAssertTrue(UnsavedText.any)
+        var steps: UnsavedText? = UnsavedText()
+        steps?.held = true
+        bet.held = false
+        XCTAssertTrue(UnsavedText.any)
+        steps = nil
+        XCTAssertFalse(UnsavedText.any)
+    }
 }
 
 /// The app reports the version and build in its bundle, and nothing a release would not carry.
