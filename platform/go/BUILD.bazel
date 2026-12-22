@@ -10,6 +10,7 @@ test_suite(
         "//platform/go/newsletter:newsletter_test",
         "//platform/go/observer:observer_test",
         "//platform/go/ops:ops_test",
+        "//platform/go/reach:reach_test",
         "//platform/go/status:status_test",
         "//platform/go/systemd:systemd_test",
     ],
