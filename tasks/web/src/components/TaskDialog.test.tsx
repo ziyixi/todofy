@@ -864,3 +864,49 @@ it('closing waits for an add that is on its way, and stays with the form when it
   expect(onKeep).not.toHaveBeenCalled();
   expect(save.mock.calls[1]?.[2]).toBe(save.mock.calls[0]?.[2]);
 });
+
+it('keeps the time that is typed on while its first half is placed, and the last answer wins', async () => {
+  const timed = create(TaskSchema, {
+    ...original,
+    dueDate: '2026-12-22',
+    dueDatetime: '2026-12-22T17:30:00Z',
+    dueTimezone: 'America/Los_Angeles',
+    planningFlags: ['task'],
+  });
+  const asked: { text: string; answer: (time: string) => void }[] = [];
+  vi.spyOn(api, 'previewDate').mockImplementation(
+    (request) =>
+      new Promise((resolve) => {
+        asked.push({
+          text: request?.text ?? '',
+          answer: (time) =>
+            resolve({
+              dueDate: '2026-12-22',
+              dueDatetime: `2026-12-22T${time}:00Z`,
+              dueTimezone: 'America/Los_Angeles',
+            } as Awaited<ReturnType<typeof api.previewDate>>),
+        });
+      }),
+  );
+  const save = vi.fn<SaveTask>().mockResolvedValue(timed);
+  editor(save, timed);
+  fireEvent.click(screen.getByRole('button', { name: 'Date' }));
+  // Half past nine is none of the preset times, so its two boxes are open.
+  await screen.findByRole('group', { name: 'Time' });
+  const [hours, minutes] = within(screen.getByRole('group', { name: 'Time' })).getAllByRole<HTMLInputElement>(
+    'textbox',
+  );
+  if (!hours || !minutes) throw new Error('The time has no two boxes');
+  fireEvent.change(hours, { target: { value: '1' } });
+  expect(asked).toEqual([]);
+  fireEvent.change(hours, { target: { value: '14' } });
+  expect(hours.disabled || minutes.disabled).toBe(false);
+  fireEvent.change(minutes, { target: { value: '4' } });
+  fireEvent.change(minutes, { target: { value: '45' } });
+  expect(asked.map(({ text }) => text)).toEqual(['2026-12-22 at 14:30', '2026-12-22 at 14:45']);
+  await settle(() => asked[1]?.answer('22:45'));
+  await settle(() => asked[0]?.answer('22:30'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes', hidden: true }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0]?.[0].dueDatetime).toBe('2026-12-22T22:45:00Z');
+});

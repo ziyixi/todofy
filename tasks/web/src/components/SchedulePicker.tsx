@@ -37,6 +37,7 @@ interface Props {
   /** The typed text has a time that is not kept: shown under the text, with what to do about it. */
   typedTime?: TypedTime;
   time?: string;
+  /** Called again before the last call has settled when more is typed: the host keeps the last one. */
   onTimeChange?: (value: string) => Promise<void>;
   recurrence?: string;
   onRecurrenceChange?: (value: string) => void;
@@ -279,7 +280,17 @@ function TimeSection({
   onTimeChange: (value: string) => Promise<void>;
 }) {
   const [other, setOther] = useState(() => time !== '' && !(DATE_PANEL_TIMES as readonly string[]).includes(time));
-  const off = busy || !value;
+  // The host is busy while it places a time that is being typed: the section stays on, for the minutes after the hours.
+  const [placing, setPlacing] = useState(0);
+  const off = !value || (busy && !placing);
+  async function place(next: string) {
+    setPlacing((count) => count + 1);
+    try {
+      await onTimeChange(next);
+    } finally {
+      setPlacing((count) => count - 1);
+    }
+  }
   return (
     <div className="schedule-section schedule-time" data-off={value ? undefined : ''}>
       <div className="schedule-section-head">
@@ -305,13 +316,13 @@ function TimeSection({
               return;
             }
             setOther(false);
-            void onTimeChange(next);
+            void place(next);
           }}
         />
       </div>
       {other && (
         <div className="schedule-time-other">
-          <TimeField label="Time" value={time} disabled={off} onChange={(next) => void onTimeChange(next)} />
+          <TimeField label="Time" value={time} disabled={off} onChange={(next) => void place(next)} />
           {timeZone && <span className="schedule-zone">{timeZone.replaceAll('_', ' ')}</span>}
         </div>
       )}
@@ -321,7 +332,7 @@ function TimeSection({
           disabled={off}
           onClick={() => {
             setOther(false);
-            void onTimeChange('');
+            void place('');
           }}
         >
           Clear time

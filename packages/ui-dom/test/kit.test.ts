@@ -226,7 +226,7 @@ describe('date field', () => {
 });
 
 describe('time field', () => {
-  it('commits HH:MM once both boxes are valid, steps with arrows and drops half-typed parts on leaving', () => {
+  it('commits HH:MM once both boxes are valid and typed out, steps with arrows and drops no time on leaving', () => {
     const onChange = vi.fn();
     const row = timeField({ label: '时间', value: '09:30', name: 'at', onChange });
     document.body.append(row);
@@ -238,10 +238,15 @@ describe('time field', () => {
     expect(onChange).toHaveBeenLastCalledWith('10:30');
     minutes.value = '7x';
     minutes.dispatchEvent(new Event('input'));
+    // 7 may be the first digit of two, until Enter or leaving the field says it is 07.
+    expect(onChange).toHaveBeenCalledTimes(1);
+    row.querySelector('.pc-time')?.dispatchEvent(new FocusEvent('focusout', { relatedTarget: null }));
     expect(onChange).toHaveBeenLastCalledWith('10:07');
+    expect(minutes.value).toBe('07');
     hours.value = '';
     hours.dispatchEvent(new Event('input'));
     row.querySelector('.pc-time')?.dispatchEvent(new FocusEvent('focusout', { relatedTarget: null }));
+    expect(onChange).toHaveBeenCalledTimes(2);
     expect(hours.value).toBe('10');
     expect(row.querySelector<HTMLInputElement>('input[type="hidden"]')?.value).toBe('10:07');
   });

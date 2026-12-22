@@ -1,4 +1,5 @@
 import {
+  useRef,
   useState,
   type ClipboardEvent,
   type Dispatch,
@@ -111,8 +112,12 @@ function useTaskSchedule({
       setBusy(false);
     }
   }
+  const placing = useRef(0);
+  /** Hours and minutes can each send a time: the last one counts, whichever answer arrives last. */
   async function setSchedule(date: string, time: string) {
+    const turn = ++placing.current;
     if (!date || !time || !executable) {
+      setBusy(false);
       setDraft((current) => ({
         ...current,
         dueDate: date,
@@ -125,6 +130,7 @@ function useTaskSchedule({
     setError('');
     try {
       const result = await scheduledDate(date, time, draft.dueTimezone || timeZone);
+      if (turn !== placing.current) return;
       setDraft((current) => ({
         ...current,
         dueDate: result.dueDate,
@@ -132,9 +138,9 @@ function useTaskSchedule({
         dueTimezone: result.dueTimezone,
       }));
     } catch (reason) {
-      setError(describeError(reason));
+      if (turn === placing.current) setError(describeError(reason));
     } finally {
-      setBusy(false);
+      if (turn === placing.current) setBusy(false);
     }
   }
   const setDate = (value: string) =>
