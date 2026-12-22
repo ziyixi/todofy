@@ -29,6 +29,7 @@ spec:
       containers:
         - name: platform-runtime
           image: platform-release
+          args: [status-daemon]
           ports:
             - containerPort: 8080
           env:
