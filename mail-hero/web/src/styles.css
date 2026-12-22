@@ -1182,6 +1182,15 @@ a:focus-visible {
   font-size: 11px;
   margin-top: 13px;
 }
+.card-note {
+  margin: 14px 0 0;
+  color: var(--pc-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.card-action {
+  margin-top: 16px;
+}
 .settings-form {
   display: flex;
   flex-direction: column;
@@ -1212,6 +1221,7 @@ a:focus-visible {
 }
 .settings-save {
   border-top: 1px solid var(--pc-line);
+  margin-top: 18px;
   padding-top: 16px;
   display: flex;
   justify-content: space-between;
@@ -1529,6 +1539,7 @@ a:focus-visible {
   .settings-side,
   .setup-side {
     display: flex;
+    align-items: stretch;
   }
   .endpoint-detail-head {
     align-items: flex-start;
@@ -1578,15 +1589,12 @@ a:focus-visible {
 }
 .retention-input-row {
   display: flex;
-  align-items: end;
-  gap: 9px;
+  align-items: start;
+  gap: 16px;
   margin: 16px 0;
 }
 .retention-input-row .field {
   flex: 1;
-}
-.retention-input-row .button {
-  margin-bottom: 18px;
 }
 .button:not(:disabled):active {
   transform: translateY(1px);
@@ -1595,6 +1603,7 @@ a:focus-visible {
   display: block;
   width: 100%;
   height: 8px;
+  margin-top: 22px;
   border: 0;
   appearance: none;
   background: var(--pc-hover);
@@ -1617,9 +1626,6 @@ a:focus-visible {
   .retention-input-row {
     align-items: stretch;
     flex-direction: column;
-  }
-  .retention-input-row .button {
-    margin-bottom: 0;
   }
 }
 .diagnostic-actions button strong,

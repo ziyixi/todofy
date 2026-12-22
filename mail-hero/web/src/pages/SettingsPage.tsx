@@ -499,7 +499,7 @@ function StorageUsage({ overview, limitBytes }: { overview: Overview | undefined
         <InfoRow label="桶实际占用">未测量</InfoRow>
         <InfoRow label="账户 R2 用量">未测量，需在 Cloudflare 查看</InfoRow>
       </dl>
-      <p className="muted">
+      <p className="card-note">
         应用容量不是账户账单上限。备份、孤立对象与其他项目也占用 R2 免费额度；逻辑清理不等于物理空间已释放。
       </p>
     </>
@@ -516,7 +516,7 @@ function RunStatus({ savedMode, overview }: { savedMode: Draft['mode']; overview
         <InfoRow label="需要处理">{overview?.failedDeliveryCount ?? '—'} 条</InfoRow>
         <InfoRow label="最近备份">{formatDate(timeOf(overview?.lastBackupTime))}</InfoRow>
       </dl>
-      <Link to="/deliveries" className="text-link">
+      <Link to="/deliveries" className="text-link card-action">
         查看投递记录 <ArrowRight size={15} />
       </Link>
     </Card>
@@ -530,7 +530,9 @@ function Alerts({ overview, refresh }: { overview: Overview | undefined; refresh
         title="提醒"
         detail="容量 70% / 85% / 95%、备份超过 36 小时、积压超过 1 小时、解析失败、投递目标被阻断或暂停、投递已停止，以及策略读取失败只归档未转发。"
       />
-      <p>显示在工作台顶部和此页，也会出现在 Home 的提醒中；Home 只收到状态和计数，不含邮件内容。</p>
+      <p className="card-note">
+        显示在工作台顶部和此页，也会出现在 Home 的提醒中；Home 只收到状态和计数，不含邮件内容。
+      </p>
       {overview?.activeAlerts.map((alert) => (
         <p key={alert.code} className="warning-banner">
           <CircleAlert size={16} />
@@ -538,9 +540,11 @@ function Alerts({ overview, refresh }: { overview: Overview | undefined; refresh
           {isEndpointAlert(alert.code) && <Link to="/endpoints">处理目标</Link>}
         </p>
       ))}
-      <Button variant="quiet" onClick={refresh}>
-        刷新运行状态
-      </Button>
+      <div className="card-action">
+        <Button variant="secondary" onClick={refresh}>
+          刷新运行状态
+        </Button>
+      </div>
     </Card>
   );
 }
