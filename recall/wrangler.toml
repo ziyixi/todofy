@@ -16,8 +16,8 @@
 # not "on": it is deliberately not set below, so they answer 404 and 设置 makes no export token. The archive goes to
 # the owner's Dropbox (connected in 设置, OAuth with PKCE: no Dropbox secret is configured anywhere).
 #
-# The Access applications (the whole host, and the Bypass of the three machine routes) and the bucket are created by
-# infra/ and "Infra apply"; the whole host's AUD is committed below as ACCESS_AUDIENCE (deploy/deploy-vars.mjs refuses a
+# The Access applications (the whole host, and the Bypass of the upload route) and the bucket are created by infra/
+# and "Infra apply"; the whole host's AUD is committed below as ACCESS_AUDIENCE (deploy/deploy-vars.mjs refuses a
 # real deploy without it). No workers.dev, no preview URL.
 #
 # Run wrangler from worker/ (the pinned wrangler lives in worker/node_modules) with --config ../wrangler.toml. Local
