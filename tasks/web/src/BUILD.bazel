@@ -210,6 +210,35 @@ js_library(
 )
 
 js_library(
+    name = "src__task-rows",
+    srcs = [":task-rows.ts"],
+    deps = [
+        ":src__dates",
+        ":src__routes",
+        ":src__task-schedule",
+    ],
+)
+
+js_library(
+    name = "src__list-order",
+    srcs = [":list-order.ts"],
+    deps = [
+        ":src__routes",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useCatalogOrder",
+    srcs = [":useCatalogOrder.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-drag",
+        ":src__task-order",
+    ],
+)
+
+js_library(
     name = "src__expanded-tasks",
     srcs = [":expanded-tasks.ts"],
 )
@@ -304,6 +333,19 @@ js_library(
 )
 
 js_library(
+    name = "src__components__CatalogDrag",
+    srcs = [":components/CatalogDrag.tsx"],
+    deps = [
+        ":src__components__TaskDrag",
+        ":src__task-drag",
+        "//tasks/web:node_modules/@dnd-kit/abstract",
+        "//tasks/web:node_modules/@dnd-kit/collision",
+        "//tasks/web:node_modules/@dnd-kit/dom",
+        "//tasks/web:node_modules/@dnd-kit/react",
+    ],
+)
+
+js_library(
     name = "src__components__Sidebar",
     srcs = [
         ":components/Sidebar.tsx",
@@ -311,9 +353,11 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__CatalogDrag",
         ":src__components__CatalogMenu",
         ":src__components__TaskDrag",
         ":src__routes",
+        ":src__task-drag",
         "//tasks/web:node_modules/@ziyixi/ui-shell",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -346,6 +390,7 @@ js_library(
         ":src__dates",
         ":src__recurrence-controls",
         ":src__task-planning",
+        ":src__task-rows",
         ":src__task-schedule",
         ":src__ui-spec",
         "//tasks/web:node_modules/lucide-react",
@@ -547,19 +592,20 @@ js_library(
     name = "src__components__TaskRow",
     srcs = [":components/TaskRow.tsx"],
     deps = [
-        "//tasks/web:node_modules/react-dom",
-        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__ConfirmCard",
         ":src__components__TaskDrag",
         ":src__components__TaskMenu",
         ":src__components__TaskMetadata",
         ":src__components__TaskQuickEdit",
+        ":src__task-rows",
         ":src__useDeleteConfirmation",
         ":src__useRowSwipe",
         "//tasks/web:node_modules/@base-ui/react",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -593,12 +639,15 @@ js_library(
     srcs = [":components/TaskList.tsx"],
     deps = [
         ":src__api",
+        ":src__components__CatalogDrag",
         ":src__components__GroupDatePicker",
         ":src__components__TaskDrag",
         ":src__components__TaskMenu",
         ":src__components__TaskTreeRow",
         ":src__dates",
+        ":src__task-drag",
         ":src__task-groups",
+        ":src__task-rows",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -669,20 +718,22 @@ js_library(
     name = "src__components__TaskWorkspace",
     srcs = [":components/TaskWorkspace.tsx"],
     deps = [
-        "//tasks/web:node_modules/react-dom",
-        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__CompletedHistory",
         ":src__components__TaskList",
         ":src__components__TaskSelectionBar",
         ":src__components__UpcomingBoard",
         ":src__dates",
+        ":src__list-order",
         ":src__routes",
+        ":src__task-rows",
         ":src__upcoming-layout",
         ":src__useTaskActions",
         ":src__useTaskView",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -1242,13 +1293,15 @@ js_library(
     name = "src__components__CatalogEditor",
     srcs = [":components/CatalogEditor.tsx"],
     deps = [
-        "//tasks/web:node_modules/react-dom",
-        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__ColorPicker",
         ":src__components__ConfirmCard",
         ":src__components__Dialog",
+        ":src__task-rows",
+        ":src__useLatestRead",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -1260,7 +1313,6 @@ js_library(
         ":styles.css",
     ],
     deps = [
-        "//tasks/web:node_modules/react-dom",
         ":src__GoalsPage",
         ":src__GtdPage",
         ":src__MailPage",
@@ -1269,8 +1321,8 @@ js_library(
         ":src__components__CatalogEditor",
         ":src__components__CatalogView",
         ":src__components__ErrorBoundary",
-        ":src__components__PhoneTabBar",
         ":src__components__NotificationsDialog",
+        ":src__components__PhoneTabBar",
         ":src__components__QuickAddSheet",
         ":src__components__Sidebar",
         ":src__components__SidebarResize",
@@ -1279,13 +1331,15 @@ js_library(
         ":src__components__TaskWorkspace",
         ":src__dates",
         ":src__launch",
+        ":src__list-order",
         ":src__outdated",
         ":src__phone",
+        ":src__push",
         ":src__routes",
         ":src__task-drag",
         ":src__task-planning",
         ":src__titlebar",
-        ":src__push",
+        ":src__useCatalogOrder",
         ":src__usePullToRefresh",
         ":src__useReturnRefresh",
         ":src__useTaskActions",
@@ -1295,6 +1349,7 @@ js_library(
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -1911,6 +1966,51 @@ proto_vitest_test(
         ":src__useRowSwipe",
         "//tasks/web:node_modules/react",
         "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__task-rows_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-rows.test.ts"],
+    deps = [
+        ":src__routes",
+        ":src__task-rows",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__task-order_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-order.test.ts"],
+    deps = [
+        ":src__task-order",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__list-order_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":list-order.test.ts"],
+    deps = [
+        ":src__list-order",
+        ":src__routes",
+        "//tasks/web:node_modules/vitest",
+        "//tasks/web:node_modules/@testing-library/react",
     ],
 )
 

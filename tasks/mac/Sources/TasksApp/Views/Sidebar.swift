@@ -146,12 +146,23 @@ struct Sidebar: View {
         AnyView(ForEach(projects(parent: parent), id: \.id) { project in
             let children = depth < 8 && !showArchived ? projects(parent: project.id) : []
             let open = !collapsed.contains(project.id)
+            let siblings = projects(parent: parent)
             item(Route(page: .project, id: project.id), project.title, "",
-                 count: model.count("project", project.id), color: project.color, drop: true,
+                 count: model.count("project", project.id), color: project.color, dragged: true,
                  indent: depth, disclosure: children.isEmpty ? nil : open) {
                     var next = collapsed
                     if open { next.insert(project.id) } else { next.remove(project.id) }
                     collapsedRaw = next.sorted().joined(separator: ",")
+                }
+                // ui: lists/sidebar.reorder
+                .kitDraggableRow(CatalogDrag.payload("project", project.id), enabled: !showArchived && siblings.count > 1) {
+                    Text(project.title).font(.type(.sidebarItem)).foregroundStyle(Palette.fg2).lineLimit(1).padding(.horizontal, 10)
+                }
+                // feature: task.drag.sidebar
+                .kitPlaceDrop(after: { model.landsAfter(.project, $0, at: project.id) }, onto: { dropped in
+                    Task { await model.dropOnCategory(dropped, route: Route(page: .project, id: project.id)) }
+                }) { dragged in
+                    Task { await model.placeCatalog(.project, dragged, at: project.id) }
                 }
                 .onRightClick { CatalogMenu.open(kind: .project, id: project.id) }
             if open, !children.isEmpty { projectRows(parent: project.id, depth: depth + 1) }
@@ -161,11 +172,11 @@ struct Sidebar: View {
     /// One destination: selecting it routes there; Inbox, Today and projects take dropped tasks (TaskCategoryLink).
     @ViewBuilder
     private func item(_ route: Route, _ title: String, _ icon: String, count: Int? = nil, color: String = "",
-                      drop: Bool = false, indent: Int = 0, disclosure: Bool? = nil, small: Bool = false,
+                      drop: Bool = false, dragged: Bool = false, indent: Int = 0, disclosure: Bool? = nil, small: Bool = false,
                       toggle: @escaping () -> Void = {}) -> some View
     {
         let content = SidebarItem(title: title, icon: icon, color: color, count: count, selected: model.route.shows(route),
-                                  indent: indent, disclosure: disclosure, small: small, toggle: toggle) {
+                                  indent: indent, disclosure: disclosure, small: small, dragged: dragged, toggle: toggle) {
             model.route = route
         }
         if drop {
@@ -193,27 +204,37 @@ struct SidebarItem: View {
     var disclosure: Bool?
     /// The footer's smaller rows (the web's sidebar footer links).
     var small = false
+    /// The row drags: a button inside would keep the mouse for itself, so the row's own tap opens it.
+    var dragged = false
     var toggle: () -> Void = {}
     let action: () -> Void
     @State private var hover = false
 
+    private var label: some View {
+        HStack(spacing: 10) {
+            if indent > 0 { Spacer().frame(width: CGFloat(indent) * 14) }
+            mark.frame(width: 18)
+            Text(title).lineLimit(1)
+            Spacer(minLength: 4)
+            if let count, count > 0 {
+                Text("\(count)").font(.type(.sidebarCount)).monospacedDigit()
+                    .foregroundStyle(selected ? Palette.accentFg : Palette.subtle)
+                    .help("\(count) open tasks")
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: action) {
-                HStack(spacing: 10) {
-                    if indent > 0 { Spacer().frame(width: CGFloat(indent) * 14) }
-                    mark.frame(width: 18)
-                    Text(title).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let count, count > 0 {
-                        Text("\(count)").font(.type(.sidebarCount)).monospacedDigit()
-                            .foregroundStyle(selected ? Palette.accentFg : Palette.subtle)
-                            .help("\(count) open tasks")
-                    }
-                }
-                .contentShape(Rectangle())
+            if dragged {
+                label
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default, action)
+            } else {
+                Button(action: action) { label }.buttonStyle(.kitBare)
             }
-            .buttonStyle(.kitBare)
             if let disclosure {
                 Button(action: toggle) {
                     Image(systemName: disclosure ? "chevron.down" : "chevron.right")
