@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-21
+Updated: 2026-12-22
 Area: newsletter, todofy, platform
 Check: owner: check a natural edition
 
@@ -21,5 +21,3 @@ results follow the [configured ISSNs and abstract filter](../newsletter/docs/con
 ## Manifests made from app.toml
 
 - The first daily edition after the release arrives once, and Fleet shows engine, config sync and daily job ready.
-- Port 8765 is no longer used on the host. Once that is on `main`, take it out of `hostPorts` in
-  `platform/k3s/admission/policy.yaml` and out of `RETIRING` in `platform/checks/admission_cases.py` together.

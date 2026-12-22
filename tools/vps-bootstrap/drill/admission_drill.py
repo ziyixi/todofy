@@ -210,9 +210,9 @@ def delivery(kubectl: Kubectl) -> None:
     result = kubectl("create", "--dry-run=client", "-o", "json", "-f", str(ROOT / "platform/k3s/admission/policy.yaml"))
     require(result.returncode == 0, "ADMISSION_DRILL_KUBECTL_FAILED")
     policy = json.loads(result.stdout)
-    ports = [item for item in policy["spec"]["variables"] if item["name"] == "hostPorts"]
-    require(len(ports) == 1 and ports[0]["expression"] != "[]", "ADMISSION_DRILL_POLICY_CHANGED")
-    ports[0]["expression"] = "[]"
+    claims = [item for item in policy["spec"]["variables"] if item["name"] == "claims"]
+    require(len(claims) == 1 and claims[0]["expression"] != "[]", "ADMISSION_DRILL_POLICY_CHANGED")
+    claims[0]["expression"] = "[]"
     result = kubectl(
         "apply",
         "--server-side",

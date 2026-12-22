@@ -72,10 +72,9 @@ spec:
       expression: >-
         ['kv-store-data', 'newsletter-auth', 'newsletter-config', 'newsletter-data', 'observer-state',
         'platform-state']
-    # Loopback only: the former host listeners of Newsletter and of the runtime daemon (RETIRING in
-    # platform/checks/admission_cases.py).
+    # Loopback only. None: every listener is reached inside the cluster.
     - name: hostPorts
-      expression: '[8765, 18765]'
+      expression: '[]'
     # The reviewed Localhost AppArmor profiles a container may run under besides the runtime's default: the observer's.
     - name: appArmorProfiles
       expression: "['personal-cloud-systemd-observer-v1']"
