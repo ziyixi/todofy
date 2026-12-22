@@ -56,7 +56,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Codex gateway | [README](../codex-gateway/README.md) | VPS release through the platform ([platform](../platform/README.md)) |
 | KV store | [README](../kv-store/README.md) | VPS release through the platform ([platform](../platform/README.md)); backups and their second copy through [Storage](../storage/README.md) |
 | Platform runtime | [README](../platform/README.md) | The VPS release daemon and status API it describes |
-| Component kit site | [README](../ui/README.md), [kit](../packages/ui-kit/README.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
+| Component kit site | [README](../ui/README.md), [kit](../packages/ui-kit/README.md), [charts](../packages/ui-charts/README.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 
 Adding or moving a document means updating its incoming links and this guide when relevant.
 Do not archive an entire old design while parts still govern storage, recovery, authorization or a compatibility window.
