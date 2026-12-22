@@ -8,14 +8,14 @@ job then downloads the plan, runs `apply` on its own checkout of the same commit
     python3 tools/bazel/ci/drill_shards.py plan --work "$RUNNER_TEMP/account-drill"
     python3 tools/bazel/ci/drill_shards.py apply --work "$RUNNER_TEMP/account-drill" --plan-sha256 "$PLAN_SHA256"
 
-`plan` groups the queried tests with plan.target_groups, as CI's own plan does (workerd and browser leaves packed into
-their shards by recorded duration, one cache family per group), and refuses a grouping that misses a queried test,
-adds one or names one twice. It writes the rebuild as <work>/drill.patch (`git diff --binary`, new files included) and
-<work>/plan.json with the commit's code tree and the digests of that patch and of changed.txt, and gives the workflow
-the job matrix, `has_work` and the plan's digest. `apply` refuses a plan whose digest is not the plan job's, checks the
-plan's coverage again and that this checkout is the same code tree and clean, applies the patch and requires this
-checkout's changed list and whole diff to have the plan's digests, so every job tests the very tree the plan job
-planned. Each prints one JSON line; a refusal is a fixed code (the labels it names on stderr are public Bazel labels).
+`plan` groups the queried tests with plan.target_groups, as CI's own plan does (workerd, Node and browser leaves
+packed into their shards by recorded duration, one cache family per group), and refuses a grouping that misses a
+queried test, adds one or names one twice. It writes the rebuild as <work>/drill.patch (`git diff --binary`, new files
+included) and <work>/plan.json with the commit's code tree and the digests of that patch and of changed.txt, and gives
+the workflow the job matrix, `has_work` and the plan's digest. `apply` refuses a plan whose digest is not the plan
+job's, checks the plan's coverage again and that this checkout is the same code tree and clean, applies the patch and
+requires this checkout's changed list and whole diff to have the plan's digests, so every job tests the very tree the
+plan job planned. Each prints one JSON line; a refusal is a fixed code (the labels it names on stderr are public Bazel labels).
 """
 
 from __future__ import annotations

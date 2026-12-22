@@ -97,10 +97,10 @@ Building a configuration target never applies infrastructure or changes a runnin
 ## What runs
 
 The Changes job discovers public `:check` facades and tagged release inputs. Fixed Target Determinator compares their
-Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
-browser (up to two shards), workerd (up to four; both balanced by recorded duration), CPU, container and generic
-checks. A small selection takes one shard: another starts for every three minutes of recorded test time. It does not
-run an entire app because one test file changed.
+Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node (up to three
+shards), Python, browser (up to two), workerd (up to four; these and the browser's balanced by recorded duration), CPU,
+container and generic checks. A small selection takes one shard: another starts for every three minutes of recorded
+test time. It does not run an entire app because one test file changed.
 A branch push plans incrementally from the branch's nearest earlier commit (of its last twelve not on `main`) whose run
 passed a group, even when that run ended red or a newer push cancelled it: a leaf that run checked whose inputs are the
 same now does not run again, and every other affected leaf does. Releases, recipes and `main_always` leaves stay whole,
@@ -111,7 +111,8 @@ ancestor=<sha> run=<id> groups=<passed>/<all> green=<sha|none>` or `INCREMENTAL 
 Private Bazel plans the same way from the branch's nearest commit whose run passed its private tests, even when that run
 is red because the pinned private commit was not on the private `main` yet (`PRIVATE_INCREMENTAL ancestor=<sha>`).
 On `main` it drops the leaves that a merged pull request's run already passed on the same inputs, as the `merged` scope
-below does for the public ones (`PRIVATE_MERGED_HEADS commits=<n> heads=<n>`).
+below does for the public ones (`PRIVATE_MERGED_HEADS commits=<n> heads=<n>`), but only for a pull request that left
+`main` at the base or before it: a run plans what changed since its branch left.
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared
