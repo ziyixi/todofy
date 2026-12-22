@@ -9,54 +9,20 @@
  */
 import { fromJsonSchema, type McpServer, type ToolAnnotations } from '@modelcontextprotocol/server';
 import {
-  type Binding,
   type Catalog,
   CatalogSchema,
   Effect,
   type Tool,
   type ToolTable,
 } from '@ziyixi/proto/assistant/tools/v1/tools_pb';
-import { readError, take, urlOf } from '@ziyixi/proto/http-client';
-import { expandTemplate, parseTemplate } from '@ziyixi/proto/http-path';
-import type { JsonObject, JsonValue } from '@ziyixi/proto/protobuf';
+import { encodeWireRequest, readError } from '@ziyixi/proto/http-client';
+import type { JsonObject } from '@ziyixi/proto/protobuf';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import catalogJson from './assistant-catalog.json';
 import { answer, UNTRUSTED } from './source-tools.ts';
 
 /** The skill and the apps' tables, as the build wrote them. */
 export const ASSISTANT_CATALOG: Catalog = fromWire(CatalogSchema, catalogJson, { strict: true }).message;
-
-const isObject = (value: JsonValue | undefined): value is JsonObject =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** A value as it stands in a path or a query. */
-const textOf = (value: JsonValue): string => (typeof value === 'string' ? value : JSON.stringify(value));
-
-/** The set fields of a request as query parameters: a nested field as `a.b`, a list as repeated names. */
-function queryOf(request: JsonObject, prefix = ''): [string, string][] {
-  return Object.entries(request).flatMap(([name, value]): [string, string][] => {
-    if (isObject(value)) return queryOf(value, `${prefix}${name}.`);
-    return (Array.isArray(value) ? value : [value]).map((item) => [prefix + name, textOf(item)]);
-  });
-}
-
-/** A tool's arguments as the HTTP request its method's binding asks for. */
-export function requestOf(binding: Binding, input: JsonObject): { url: string; init: RequestInit } {
-  const rest = structuredClone(input);
-  const template = parseTemplate(binding.path);
-  const values = new Map(
-    template.variables.map(({ fieldPath }) => [fieldPath.join('.'), textOf(take(rest, fieldPath) ?? '')]),
-  );
-  const body = binding.body === '*' ? rest : binding.body === '' ? undefined : (take(rest, [binding.body]) ?? {});
-  if (binding.mask !== '' && isObject(body)) rest[binding.mask] = Object.keys(body).join(',');
-  return {
-    url: urlOf({ path: expandTemplate(template, values), query: binding.body === '*' ? [] : queryOf(rest) }),
-    init: {
-      method: binding.verb,
-      ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
-    },
-  };
-}
 
 function annotationsOf({ effect, repeatable }: Tool): ToolAnnotations {
   return {
@@ -85,8 +51,15 @@ function registerTable(server: McpServer, env: object, { app, tools }: ToolTable
       (input) =>
         answer(source, async () => {
           if (service === undefined) throw new Error(`no binding for ${app}`);
-          const { url, init } = requestOf(binding, input);
-          const response = await service.fetch(new Request(`https://${app}.internal${url}`, init));
+          const { url, body } = encodeWireRequest(binding, input);
+          const response = await service.fetch(
+            new Request(`https://${app}.internal${url}`, {
+              method: binding.verb,
+              ...(body === undefined
+                ? {}
+                : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+            }),
+          );
           if (!response.ok) throw await readError(response);
           return await response.json<Record<string, unknown>>();
         }),

@@ -9,6 +9,7 @@ syntax = "proto3";
 package common.backup.v1;
 
 import "common/backup/v1/backup.proto";
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -46,6 +47,7 @@ service BackupService {
       post: "/api/v1/{name=backupStatus}:restoreBackup"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "name,backup";
   }
 }

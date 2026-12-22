@@ -11,6 +11,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Find declared services / 查询服务声明 | [Service catalog](service-catalog.md) |
 | Build a service, or test one while its dependencies fail / 新建服务与故障测试 | [Service kit](service-kit.md), and [service plugins](service-plugins.md) for features several services share |
 | Change a Cloudflare owner API or cross-app contract / 修改接口 | [proto](../proto/README.md) and [contracts](../contracts/README.md); Newsletter's machine/control contracts stay in its app docs |
+| Let programs use an app / 让程序能用一个应用 | [Programs](../tools/programs/README.md): one build file and three lines in app.toml, no code; [calling it](../api/README.md#call-an-app) |
 | Let the assistant use an app / 给助理加一个应用的工具 | [An app's tools](../tools/assistant/README.md): a table in the app's own directory, no code |
 | Change auth behavior / 修改鉴权 | [edge-auth SPEC](../packages/edge-auth/SPEC.md) |
 | Make a page open at once, or work without a network / 网页打开快、断网也能用 | [Offline shell](../packages/offline-shell/README.md): the service worker, the answers it keeps and what the app adds |
@@ -52,6 +53,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Mailsort | [Design](../mailsort/docs/design.md), [AGENTS](../mailsort/AGENTS.md) | [README](../mailsort/README.md), [verification](../mailsort/docs/verification.md) |
 | Recall | [Design](../recall/docs/design.md), [AGENTS](../recall/AGENTS.md) | [Mobile](../recall/docs/mobile.md), [verification](../recall/docs/verification.md) |
 | Books | [Design](../books/docs/design.md), [AGENTS](../books/AGENTS.md) | [README](../books/README.md), [backup](../books/docs/backup.md) |
+| 程序入口 | [Design](../api/docs/design.md), [AGENTS](../api/AGENTS.md) | [README](../api/README.md), [backup](../api/docs/backup.md) |
 | Piano | [Design](../piano/docs/design.md), [AGENTS](../piano/AGENTS.md) | [README](../piano/README.md), [backup](../piano/docs/backup.md) |
 | Money | [Design](../money/docs/design.md), [AGENTS](../money/AGENTS.md) | [README](../money/README.md) |
 | Model Router | [Design](../model-router/docs/design.md), [AGENTS](../model-router/AGENTS.md) | [Deployment](../model-router/docs/deployment.md), [backup](../model-router/docs/backup.md), [verification](../model-router/docs/verification.md) |

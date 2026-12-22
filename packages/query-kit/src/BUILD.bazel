@@ -5,13 +5,17 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 package(default_visibility = ["//packages/query-kit:__subpackages__"])
 
 exports_files(
-    glob(["*.ts"]),
+    glob([
+        "*.ts",
+        "*.tsx",
+    ]),
     visibility = ["//packages/query-kit:__subpackages__"],
 )
 
 _SOURCES = [
     ":index.ts",
     ":mutation.ts",
+    ":page.tsx",
 ]
 
 js_library(
@@ -21,6 +25,7 @@ js_library(
     deps = [
         "//packages/query-kit:node_modules/@tanstack/react-query",
         "//packages/query-kit:node_modules/react",
+        "//packages/query-kit:node_modules/react-dom",
     ],
 )
 

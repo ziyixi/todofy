@@ -5,6 +5,7 @@ import { FleetUiService } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
 import { Health } from '@ziyixi/proto/ops/v1/ops_pb';
 import { blackhole, expect, expectCall, serviceTest, type RunningService } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 
 const HEALTHY = readFileSync(new URL('../../contracts/fleet-report-v1/fixtures/healthy.json', import.meta.url), 'utf8');
@@ -61,4 +62,5 @@ serviceTest(
 );
 
 loginFaults('https://fleet.example.com/api/v1/fleetStatus');
+programsFaults('FleetApi', FleetUiService, { read: (api) => api.getFleetStatus({ name: 'fleetStatus' }) });
 statusFaults('fleet', []);

@@ -4,6 +4,7 @@ import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { blackhole, expect, expectCall, onCall, reply, serviceTest } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { mailbox } from './gmail.ts';
 
@@ -30,6 +31,15 @@ serviceTest('shows the overview without Todofy’s counts while Todofy is silent
 });
 
 loginFaults('/api/v2/labels', mailbox);
+programsFaults(
+  'MailsortUiApi',
+  MailsortUiService,
+  {
+    read: (api) => api.listLabels({}),
+    change: (api) => api.initializePriorities({ requestId: crypto.randomUUID() }),
+  },
+  mailbox,
+);
 statusFaults('mailsort', [], mailbox);
 backupFaults({
   others: mailbox,

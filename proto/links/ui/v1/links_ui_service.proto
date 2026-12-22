@@ -37,6 +37,7 @@ syntax = "proto3";
 
 package links.ui.v1;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -76,6 +77,7 @@ service LinksUiService {
       post: "/_/api/v1/links"
       body: "link"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "link,link_id";
   }
 
@@ -88,6 +90,7 @@ service LinksUiService {
       patch: "/_/api/v1/{link.name=links/*}"
       body: "link"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "link,update_mask";
   }
 
@@ -98,6 +101,7 @@ service LinksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteLink(DeleteLinkRequest) returns (Link) {
     option (google.api.http) = {delete: "/_/api/v1/{name=links/*}"};
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -110,6 +114,7 @@ service LinksUiService {
       post: "/_/api/v1/{name=links/*}:undelete"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // The link's kept revisions, newest first (AIP-162): the last 20 changes.
@@ -126,6 +131,7 @@ service LinksUiService {
       post: "/_/api/v1/{name=links/*}:rollback"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // Adds links from JSON Lines (one Link per line, as ExportLinks writes them): each valid line becomes a link,
@@ -135,6 +141,7 @@ service LinksUiService {
       post: "/_/api/v1/links:import"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // The live links as JSON Lines (one Link per line, in key order), a page at a time, for a backup or a move.

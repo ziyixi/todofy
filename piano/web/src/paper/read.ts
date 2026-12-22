@@ -40,9 +40,9 @@ class Reading {
     this.broken.catch(() => undefined);
   }
 
-  place(grey: Grey): Promise<PagePlace> {
+  place(grey: Grey, gutter?: number): Promise<PagePlace> {
     const id = this.next++;
-    const ask: ReadAsk = { id, grey };
+    const ask: ReadAsk = { id, grey, gutter };
     const answer = new Promise<PagePlace>((resolve) => {
       this.waiting.set(id, resolve);
       this.worker.postMessage(ask, [grey.data.buffer]);
@@ -74,8 +74,8 @@ export async function readPages(
   const pages = [...known];
   try {
     for (let index = pages.length; index < source.count; index++) {
-      const at = async (pose: Pose, width = WIDTH): Promise<PagePlace> =>
-        reading.place(await greyOf(source, index, width, pose));
+      const at = async (pose: Pose, width = WIDTH, gutter?: number): Promise<PagePlace> =>
+        reading.place(await greyOf(source, index, width, pose), gutter);
       const grey = await greyOf(source, index, WIDTH, { lean: 0 });
       const tone = toneOf(grey.data);
       let place = await reading.place(grey);
@@ -91,10 +91,10 @@ export async function readPages(
       }
       if (Math.abs(place.slope) > LEANS) {
         pose = { ...pose, lean: place.slope };
-        place = await at(pose);
+        place = await at(pose, WIDTH, place.gutter);
       }
       // Two pages side by side are drawn twice as wide: the signs of each are then as large as those of a single one.
-      if (place.gutter !== undefined) place = await at(pose, 2 * WIDTH);
+      if (place.gutter !== undefined) place = await at(pose, 2 * WIDTH, place.gutter);
       // A scan's text was guessed by a program and leans with the page: it is not asked.
       const words = pose.lean === 0 ? await source.words(index, pose.turn) : [];
       const numbers = place.systems.map((system) => numbersAt(system, words));

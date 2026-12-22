@@ -40,6 +40,7 @@ plugin to the apps in this repository whose app.toml names it.
 | `ai` | [`packages/ai-kit`](../packages/ai-kit/README.md) | A model call from one file: prompt, model, output form, test questions |
 | `jobs` | [`packages/go-jobkit`](../packages/go-jobkit/README.md) | Timed and long work of a Go service, which goes on where it stopped |
 | `assistant` | [`tools/assistant`](../tools/assistant/README.md) | Its functions as tools of the owner's assistant |
+| `programs` | [`tools/programs`](../tools/programs/README.md) | Everything its page can do, for programs that the owner gave a key |
 
 ## Write one
 

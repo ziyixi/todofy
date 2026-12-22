@@ -60,14 +60,16 @@ async function authorize(request: Request, route: RouteInfo, ctx: Context): Prom
   if (result === 'failed') throw linksError('CSRF_FAILED');
 }
 
-const api = new HttpTranscoder(LinksUiService, handlers, {
+/** The API behind any of its doors: this one, and another Worker's binding (links-api.ts). */
+export const API_OPTIONS = {
   domain: API_DOMAIN,
   maxBodyBytes: MAX_BODY_BYTES,
-  authorize,
-  localize: (reason) => (isReason(reason) ? { locale: 'zh-CN', message: REASONS[reason].zh } : undefined),
+  localize: (reason: string) => (isReason(reason) ? { locale: 'zh-CN', message: REASONS[reason].zh } : undefined),
   // A bug (api.ts wraps its D1 calls as UNAVAILABLE itself): never answered as retryable.
   onUnexpected: () => linksError('INTERNAL'),
-});
+};
+
+const api = new HttpTranscoder(LinksUiService, handlers, { ...API_OPTIONS, authorize });
 
 // ---- responses ------------------------------------------------------------------------------------------------------
 

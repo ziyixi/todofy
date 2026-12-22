@@ -1,0 +1,16 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# Its rules are tested where they are used: //tools/assistant:check and //tools/programs:check.
+py_library(
+    name = "methods",
+    srcs = ["methods.py"],
+    imports = ["."],
+    visibility = [
+        "//tools/assistant:__pkg__",
+        "//tools/programs:__pkg__",
+    ],
+    deps = ["//proto/tools:schema_generator"],
+)
+
+source_audit_files()

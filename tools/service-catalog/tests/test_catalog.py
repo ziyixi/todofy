@@ -706,9 +706,9 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(catalog.CatalogError):
             catalog.load_catalog(root)
 
-    def test_the_assistants_bindings_come_from_the_apps_that_declare_tools(self):
-        def region(plugin):
-            return catalog.assistant_bindings_region(catalog.load_catalog(self.fixture(DEMO + plugin)))
+    def test_a_front_doors_bindings_come_from_the_apps_that_declare_its_plugin(self):
+        def region(plugin, name="assistant", optional=frozenset()):
+            return catalog.plugin_bindings_region(catalog.load_catalog(self.fixture(DEMO + plugin)), name, optional)
 
         plugin = '[plugins.assistant]\nentrypoint = "DemoApi"\naccess = "read"\n'
         self.assertEqual(region(""), "")
@@ -720,6 +720,11 @@ class CatalogTests(unittest.TestCase):
         for old, new in [('"read"', '"write"'), ("DemoApi", "demo api"), ('access = "read"', ""), ("access", "role")]:
             with self.assertRaises(catalog.CatalogError):
                 region(plugin.replace(old, new))
+        programs = plugin.replace("assistant", "programs") + "personal = true\n"
+        self.assertEqual(region(programs), "")
+        self.assertIn('binding = "PROGRAMS_DEMO"', region(programs, "programs", frozenset({"personal"})))
+        with self.assertRaises(catalog.CatalogError):
+            region(programs, "programs")
 
     def test_a_status_none_declares_why_it_is_not_monitored(self):
         """Not monitored is declared, never a silent default: a reason Home knows and a short Chinese note."""

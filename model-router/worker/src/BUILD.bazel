@@ -8,6 +8,7 @@ worker_sources(
         "//model-router/worker:node_modules/@cfworker/json-schema",
     ],
     plugins = [
+        "//model-router/programs",
         "//packages/backup-kit",
         "//packages/edge-auth",
         "//packages/ops-kit",

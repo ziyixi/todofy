@@ -1,9 +1,11 @@
 /** The Router's batches, page and daily backup while it, Home or R2 fails. */
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
-import { blackhole, callReal, crash, expect, expectCall, replyHttp, serviceTest } from '@ziyixi/service-test';
+import { blackhole, callReal, crash, expect, expectCall, onCall, replyHttp, serviceTest } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
+import { claude } from './providers.ts';
 
 const BATCH = {
   batchId: '3f8e4c1a-6f0b-4d52-9a55-0f6f2f0f7b11',
@@ -40,5 +42,14 @@ serviceTest('shows its page in time while Home is silent', async ({ binding, sta
 });
 
 loginFaults('/api/model/v1/models');
+programsFaults(
+  'ModelsApi',
+  ModelService,
+  {
+    read: (api) => api.listModels({}),
+    change: (api) => api.generate({ model: claude.model, input: 'Are you there?', maxOutputTokens: 1000 }),
+  },
+  (test) => onCall(claude.route(test)).willByDefault(claude.fine),
+);
 statusFaults('model-router', ['DB']);
 backupFaults({ copies: null });

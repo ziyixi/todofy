@@ -4,7 +4,7 @@ import { accessRelogin, createOwnerAppAuth, withPrivateHeaders, constantTimeEqua
 import { statusBody } from '@ziyixi/proto/rpc-status';
 import { extract } from '@ziyixi/tracing';
 import { withCallerNames } from './caller-names.ts';
-import { Code, RpcError } from './errors.ts';
+import { Code, DOMAIN, RpcError } from './errors.ts';
 import { handlePrivateInference } from './engine.ts';
 import { privateCaller } from './catalog.ts';
 import type { Env } from './types.ts';
@@ -14,7 +14,7 @@ const ownerAuth = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null);
 const machinePath =
   /^\/api\/model\/v1\/(models|generations:generate|embeddings:embed|conversations|conversations\/[0-9a-f-]+:(?:close|awaitTurn)|batches|batches\/[0-9a-f-]+(?::cancel)?)$/;
 export function errorResponse(error: RpcError): Response {
-  const response = Response.json(statusBody(error, { domain: 'modelrouter.inference.v1' }), {
+  const response = Response.json(statusBody(error, { domain: DOMAIN }), {
     status: error.httpStatus,
   });
   for (const [name, value] of Object.entries(error.headers)) response.headers.set(name, value);

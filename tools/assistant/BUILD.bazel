@@ -7,7 +7,7 @@ py_library(
     name = "compile_tools_lib",
     srcs = ["compile_tools.py"],
     imports = ["."],
-    deps = ["//proto/tools:schema_generator"],
+    deps = ["//tools/methods"],
 )
 
 # The rules of defs.bzl run it for each app that has a table.

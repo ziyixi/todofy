@@ -12,6 +12,7 @@ import {
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
@@ -63,5 +64,14 @@ linksTest('serves the launcher without the switcher while Home is silent', async
 });
 
 loginFaults('/_/api/v1/links', storage);
+programsFaults(
+  'LinksApi',
+  LinksUiService,
+  {
+    read: (api) => api.listLinks({}),
+    change: (api) => api.createLink({ linkId: 'docs', link: { target: 'https://example.com/docs' } }),
+  },
+  storage,
+);
 statusFaults('links', ['DB'], storage);
 backupFaults();

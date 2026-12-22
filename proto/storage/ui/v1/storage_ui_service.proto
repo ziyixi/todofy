@@ -5,6 +5,7 @@ syntax = "proto3";
 
 package storage.ui.v1;
 
+import "common/effect/v1/effect.proto";
 import "common/wire/v1/wire.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
@@ -59,6 +60,7 @@ service StorageUiService {
       post: "/api/v1/clients"
       body: "client"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "client,request_id";
   }
 
@@ -67,6 +69,7 @@ service StorageUiService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc DeleteClient(DeleteClientRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/{name=clients/*}"};
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 
@@ -76,6 +79,7 @@ service StorageUiService {
       post: "/api/v1/{name=dropbox}:connect"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
   }
 
   // Revoke this app's connection; all Dropbox files remain.
@@ -84,6 +88,7 @@ service StorageUiService {
       post: "/api/v1/{name=dropbox}:disconnect"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
   }
 
   // Start counting every namespace's objects and bytes in the background; starting while a scan runs
@@ -94,6 +99,7 @@ service StorageUiService {
       post: "/api/v1/{name=objectScan}:start"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -106,6 +112,7 @@ service StorageUiService {
       patch: "/api/v1/{quota.name=quota}"
       body: "quota"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "quota,update_mask";
   }
 
@@ -118,6 +125,7 @@ service StorageUiService {
       patch: "/api/v1/{namespace.name=namespaces/*}"
       body: "namespace"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "namespace,update_mask";
   }
 

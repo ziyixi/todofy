@@ -171,15 +171,14 @@ export class Strips {
     const context = await partOf(this.source, index, { box, width, pose: page });
     const { canvas } = context;
     context.setTransform(1, 0, 0, 1, 0, 0);
-    context.fillStyle = `rgb(${String(page.tone.paper)} ${String(page.tone.paper)} ${String(page.tone.paper)})`;
-    for (const other of strange) {
-      const left = (other.left - box.left) * width - 1;
-      const top = (other.top - box.top) * width - 1;
-      context.fillRect(left, top, (other.right - other.left) * width + 2, (other.bottom - other.top) * width + 2);
-    }
     const image = context.getImageData(0, 0, canvas.width, canvas.height);
     toInk(image, page.tone);
     context.putImageData(image, 0, 0);
+    for (const other of strange) {
+      const left = (other.left - box.left) * width - 1;
+      const top = (other.top - box.top) * width - 1;
+      context.clearRect(left, top, (other.right - other.left) * width + 2, (other.bottom - other.top) * width + 2);
+    }
     return canvas;
   }
 

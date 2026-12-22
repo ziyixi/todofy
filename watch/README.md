@@ -38,6 +38,7 @@ HTTP 是默认抓取方式；浏览器模式保存渲染内容与截图，使用
 
 私有 WatchApi 按 binding 的 read/read-write 权限开放。助理能用的方法和字段写在 [`assistant/tools.toml`](assistant/tools.toml)，
 用法写在旁边的 `guide.md`（[做法](../tools/assistant/README.md)）；要同时动工作记录的几个工具仍在 Personal MCP。
+拿到钥匙的程序经[程序入口](../api/README.md)走同一个 WatchApi，页面能做的都能做。
 助理指派的 Watch 可选择 `notify_policy=NONE`：仍记录变化/健康事件，但不创建 Tasks 通知。Intent 和判断关联在 Work；不据此自动改变抓取基线或学习忽略规则。
 
 普通通知只含 owner 命名、触发类型/次数和 Watch 链接，不带页面正文、截图或监视 URL。摘要/紧急通知沿用原有

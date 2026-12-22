@@ -1,0 +1,51 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+load("//proto/bazel:codegen.bzl", "proto_image")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+py_library(
+    name = "compile_programs_lib",
+    srcs = ["compile_programs.py"],
+    imports = ["."],
+    deps = [
+        "//proto/tools:schema_generator",
+        "//tools/methods",
+    ],
+)
+
+# The rules of defs.bzl run it for each app that has the plugin.
+py_binary(
+    name = "compile_programs",
+    srcs = ["compile_programs.py"],
+    legacy_create_init = False,
+    deps = [":compile_programs_lib"],
+)
+
+proto_image(
+    name = "test_image",
+    testonly = True,
+    out = "test.image.json",
+    protos = [
+        "//proto/api/ui/v1:proto",
+        "//proto/common/backup/v1:proto",
+        "//proto/watch/ui/v1:proto",
+    ],
+    sources = [],
+)
+
+unittest_test(
+    name = "compile_programs_test",
+    srcs = ["test_compile_programs.py"],
+    data = [":test.image.json"],
+    imports = ["."],
+    modules = ["test_compile_programs"],
+    deps = [":compile_programs_lib"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":compile_programs_test"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files()

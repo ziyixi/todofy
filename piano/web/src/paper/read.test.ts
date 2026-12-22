@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageOf } from '../test/pieces.ts';
+import type { Grey } from '../sheet/ink.ts';
 import { readPages, type SheetPage } from './read.ts';
 import type { Pose, Source } from './source.ts';
 
 /** How often each page was turned until it stands, and how it was drawn. */
 let lying: number[] = [];
 let drawn: Pose[] = [];
+/** Where two pages are parted on the pictures, how wide each was drawn, and what was said of it to the reader. */
+let gutter: number | undefined;
+let asked: (readonly [number, number | undefined])[] = [];
 
 vi.mock('./source.ts', () => ({
   greyOf: (_: Source, page: number, width: number, pose: Pose) => {
@@ -21,7 +25,8 @@ let clefs = [4, 0];
 
 /** Finds staves on a page that stands and on one on its head, clefs mostly on the first. */
 class Reader extends EventTarget {
-  postMessage({ id, grey }: { id: number; grey: { data: Uint8Array } }): void {
+  postMessage({ id, grey, gutter: known }: { id: number; grey: Grey; gutter?: number }): void {
+    asked.push([grey.w, known]);
     const [stands, turn = 0] = grey.data;
     const { systems, ...place } = pageOf([0.2, 0.6]);
     const many = clefs[stands === 1 ? 0 : 1];
@@ -29,7 +34,8 @@ class Reader extends EventTarget {
       ...system,
       clefs: k === 0 ? Array.from({ length: many ?? 0 }, () => clef) : [],
     }));
-    const data = { id, place: { ...place, systems: stands === 1 || turn === 0 ? found : [] } };
+    const parted = gutter === undefined ? {} : { gutter };
+    const data = { id, place: { ...place, ...parted, systems: stands === 1 || turn === 0 ? found : [] } };
     queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data })));
   }
   terminate(): void {
@@ -50,6 +56,8 @@ const source: Source = {
 
 beforeEach(() => {
   drawn = [];
+  asked = [];
+  gutter = undefined;
   clefs = [4, 0];
   vi.stubGlobal('Worker', Reader);
 });
@@ -80,6 +88,15 @@ describe('reading pages', () => {
     lying = [9];
     const [page] = await readPages(source, [], () => Promise.resolve());
     expect([page?.turn, page?.systems.length, drawn.length]).toEqual([undefined, 2, 4]);
+  });
+  it('draws two pages on one picture twice as wide, and says where they were parted', async () => {
+    lying = [0];
+    gutter = 0.49;
+    await readPages(source, [], () => Promise.resolve());
+    expect(asked).toEqual([
+      [1600, undefined],
+      [3200, 0.49],
+    ]);
   });
   it('goes on behind the pages it knows, and hands over all it has after each', async () => {
     lying = [0, 0, 0];

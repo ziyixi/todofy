@@ -15,6 +15,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { normalizeUrl, pageIdOf } from '../shared/url.ts';
 import { FakeDropbox } from '../worker/test/runtime/fake-dropbox.ts';
@@ -143,4 +144,13 @@ serviceTest('serves the page without the switcher while Home is silent', async (
 });
 
 loginFaults('/api/v1/serviceStatus');
+programsFaults('RecallUiApi', RecallUiService, {
+  read: (api) => api.getServiceStatus({ name: 'serviceStatus' }),
+  change: (api) =>
+    api.updateSettings({
+      settings: { name: 'settings', denylistPatterns: ['bank.example.com'] },
+      updateMask: { paths: ['denylist_patterns'] },
+      requestId: crypto.randomUUID(),
+    }),
+});
 statusFaults('recall', []);

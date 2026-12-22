@@ -15,7 +15,7 @@ export interface Parcel {
 }
 
 /** Counts the ways to read a page: a release that reads better raises it, and every page is read again. */
-export const READING = 2;
+export const READING = 3;
 
 const COVER = { width: 640, height: 170 };
 

@@ -263,6 +263,22 @@ export class Page {
     return page;
   }
 
+  /** The columns of a picture from one to another: a photograph shows a strip of the page beside it, or cuts one off. */
+  part(from: number, to: number): Page {
+    const page = new Page(this.h, to - from);
+    for (let y = 0; y < this.h; y++) page.data.set(this.data.subarray(y * this.w + from, y * this.w + to), y * page.w);
+    return page;
+  }
+
+  /** The same page where only a share of the light falls, from 0 to 1; its ink is not quite black. */
+  under(light: (x: number, y: number) => number): Page {
+    const page = new Page(this.h, this.w);
+    for (let y = 0; y < this.h; y++)
+      for (let x = 0; x < this.w; x++)
+        page.data[y * this.w + x] = (30 + 0.8 * (this.data[y * this.w + x] ?? 255)) * light(x, y);
+    return page;
+  }
+
   /** The same page on grey paper that darkens towards one side, its ink no longer black. */
   shaded(): Page {
     const page = new Page(this.h, this.w);

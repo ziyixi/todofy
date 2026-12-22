@@ -217,9 +217,9 @@ export type CanaryState = Omit<CanaryView, 'id'>;
  */
 // BEGIN service-catalog ops-apps
 // prettier-ignore
-export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publish' | 'newsletter' | 'fleet' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'codex-gateway' | 'model-router' | 'newsletter-console' | 'storage' | 'ui' | 'money' | 'traces' | 'books' | 'piano';
+export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publish' | 'newsletter' | 'fleet' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'codex-gateway' | 'model-router' | 'newsletter-console' | 'storage' | 'ui' | 'money' | 'traces' | 'books' | 'piano' | 'api';
 // prettier-ignore
-export type OpsBinding = 'MAIL_HERO' | 'TODOFY' | 'LINKS' | 'WATCH' | 'NOTION_PUBLISH' | 'NEWSLETTER' | 'FLEET' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'CODEX_GATEWAY' | 'MODEL_ROUTER' | 'NEWSLETTER_CONSOLE' | 'STORAGE' | 'UI' | 'MONEY' | 'TRACES_OPS' | 'BOOKS' | 'PIANO';
+export type OpsBinding = 'MAIL_HERO' | 'TODOFY' | 'LINKS' | 'WATCH' | 'NOTION_PUBLISH' | 'NEWSLETTER' | 'FLEET' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'CODEX_GATEWAY' | 'MODEL_ROUTER' | 'NEWSLETTER_CONSOLE' | 'STORAGE' | 'UI' | 'MONEY' | 'TRACES_OPS' | 'BOOKS' | 'PIANO' | 'API';
 // END service-catalog ops-apps
 
 // ---- transport outside the service --------------------------------------------------------------------------
@@ -315,7 +315,7 @@ export const VIEW_BODY_PER_SOURCE: Readonly<Record<keyof typeof VIEW_BODY_BUDGET
  * not need another's room. What a tick makes is computed from the registry (outboundPerTick() in registry.ts, tested
  * against this bound); MAX_WORKER_CALLS bounds the calls into other Workers.
  */
-export const MAX_OUTBOUND_PER_TICK = 60;
+export const MAX_OUTBOUND_PER_TICK = 64;
 /**
  * Outbound calls one owner refresh may make (tested). The public registry's own refresh is pinned in its test; the rest
  * is room for a private catalog's probes, which join every refresh, and new apps.

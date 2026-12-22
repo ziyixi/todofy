@@ -86,6 +86,32 @@ describe('a page that was photographed', { timeout: 60_000 }, () => {
   });
 });
 
+describe('a system whose lines bend where they begin', { timeout: 60_000 }, () => {
+  it('begins there and not at the bend, though the rest of the page is straight', () => {
+    const page = new Page(1500);
+    for (const top of [160, 560, 960]) {
+      const lines = { tops: [top, top + 11 * page.gap], left: 80, right: 1040 };
+      for (const [k, staff] of lines.tops.entries()) {
+        const sign = k === 0 ? 'G' : 'F';
+        page.staff(staff);
+        page.sign(sign, 95, staff).key(-5, 140, staff, sign);
+      }
+      page.bar(80, lines).notes(lines, 240, 1000).bar(560, lines).bar(1038, lines);
+    }
+    const bent = new Page(1500);
+    for (let x = 0; x < bent.w; x++) {
+      const by = Math.round(28 * Math.min(1.3, Math.max(0, 320 - x) / 240) ** 2);
+      for (let y = 0; y < bent.h; y++) {
+        const from = y < 900 ? y : y - by;
+        bent.data[y * bent.w + x] = page.data[from * bent.w + x] ?? 255;
+      }
+    }
+    const lefts = analyse(bent.grey).systems.map(({ left: at }) => Math.round(at * bent.w));
+    expect(lefts).toHaveLength(3);
+    for (const at of lefts) expect(Math.abs(at - 80)).toBeLessThan(5);
+  });
+});
+
 describe('a page that is straight', { timeout: 60_000 }, () => {
   it('stays what it is, to the point, also where it leans or was scanned with a shadow', () => {
     const plain = new Page(1500).word(300, 300, 20, 34);

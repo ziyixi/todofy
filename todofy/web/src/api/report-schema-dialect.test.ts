@@ -104,5 +104,7 @@ describe('the report text rules in ECMAScript', () => {
       }
       expect(differ).toEqual({ '85': ['alone: true -> false'], feff: ['alone: false -> true'] });
     },
+    // Four texts for each of a million characters: more than the usual 5 s on a busy runner.
+    60_000,
   );
 });

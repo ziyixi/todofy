@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Page } from '../test/page.ts';
 import { analyse, type SystemPlace } from './analyse.ts';
+import { inkOf } from './ink.ts';
+import { aloneOf, sidesOf } from './spread.ts';
 
 /** A system for the piano with notes in its bars, and a repeat that closes at its end when it is `closed`. */
 function piano(page: Page, top: number, bars: readonly number[], closed = false): void {
@@ -57,6 +59,25 @@ describe('two pages side by side', { timeout: 60_000 }, () => {
     expect(halves(left.beside(right, { shadow: 40 }))).toEqual([alone(left), alone(right)]);
   });
 
+  it('may have specks along the fold, and barlines that end beside it', () => {
+    const page = left.beside(right);
+    for (let y = 90; y < page.h - 90; y += 17) page.fill(left.w - 2 + (y % 3), y, left.w + 1 + (y % 3), y + 5);
+    expect(halves(page)).toEqual([alone(left), alone(right)]);
+  });
+
+  it('are parted where an earlier look found the fold when this one shows no paper there', () => {
+    const page = left.beside(right);
+    for (let y = 0; y < page.h; y += 40) page.fill(left.w - 58, y, left.w + 78, y + 6);
+    const ink = inkOf(page.grey);
+    expect(sidesOf(ink, page.gap)).toBeNull();
+    expect(sidesOf(ink, page.gap, 0.5)?.map(({ from, ink: { w } }) => [from, w])).toEqual([
+      [0, left.w],
+      [left.w, right.w],
+    ]);
+    expect(analyse(page.grey).gutter).toBeUndefined();
+    expect(analyse(page.grey, 0.5).gutter).toBe(0.5);
+  });
+
   it('may lie on a dark table that shows above and below them', () => {
     const page = left.beside(right);
     page.fill(0, 0, page.w, 112).fill(0, page.h - 112, page.w, page.h);
@@ -76,6 +97,28 @@ describe('two pages side by side', { timeout: 60_000 }, () => {
       expect(halves(left.beside(other))).toEqual([alone(left), []]);
       expect(halves(other.beside(right))).toEqual([[], alone(right)]);
     }
+  });
+});
+
+describe('one page of an open book, with a strip of the other one beside it', { timeout: 60_000 }, () => {
+  it('is read as if it were alone', () => {
+    for (const shadow of [0, 30])
+      for (const wide of [200, 300, 380]) {
+        const { w } = left;
+        const [before, after] = [
+          left.part(w - wide, w).beside(right, { shadow }),
+          left.beside(right.part(0, wide), { shadow }),
+        ];
+        expect(seen(analyse(before.grey).systems, before.w, wide)).toEqual(alone(right));
+        expect(seen(analyse(after.grey).systems, after.w)).toEqual(alone(left));
+      }
+  });
+
+  it('keeps staves that the edge of the picture cuts off where nothing else is', () => {
+    const page = left.part(0, 900);
+    expect(analyse(page.grey).systems.map(({ staves }) => staves.length)).toEqual([2, 2, 2]);
+    const ink = inkOf(page.grey);
+    expect(aloneOf(ink, left.gap)).toBe(ink);
   });
 });
 

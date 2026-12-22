@@ -31,7 +31,7 @@ export const API_PREFIX = '/api/v2/';
 /** common.backup.v1's BackupService resource, outside the prefix. */
 export const BACKUP_STATUS_PATH = '/api/v1/backupStatus';
 
-const mailsort = (env: Env) => env.MAILSORT.get(env.MAILSORT.idFromName(MAILSORT_OBJECT));
+export const mailsortState = (env: Env) => env.MAILSORT.get(env.MAILSORT.idFromName(MAILSORT_OBJECT));
 
 export const handleRequest = createFrontDoor<Env>({
   service: 'mailsort',
@@ -44,9 +44,9 @@ export const handleRequest = createFrontDoor<Env>({
     prefix: API_PREFIX,
     mixins: [BACKUP_STATUS_PATH],
     maxBodyBytes: MAX_BODY_BYTES,
-    target: mailsort,
+    target: mailsortState,
     requestIdHeader: REQUEST_ID_HEADER,
   },
   assets: (env) => shellAssets(env.ASSETS, env.SHELL),
-  devClock: (env) => (env.DEV_MANUAL_ALARMS === 'true' ? mailsort(env) : null),
+  devClock: (env) => (env.DEV_MANUAL_ALARMS === 'true' ? mailsortState(env) : null),
 });

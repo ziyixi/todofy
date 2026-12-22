@@ -20,8 +20,9 @@ import tomllib
 from pathlib import Path
 
 SECTIONS = {"dependencies", "plugins"}
-# Service bindings catalog.py writes for `[plugins.assistant]` of other apps (tools/assistant/README.md).
-PLUGIN_BINDINGS = "ASSISTANT_"
+# How the service bindings begin that catalog.py writes for a plugin of other apps, by the plugin
+# (tools/assistant/README.md, tools/programs/README.md).
+PLUGIN_BINDINGS = {"assistant": "ASSISTANT_", "programs": "PROGRAMS_"}
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 APP = re.compile(r"[a-z][a-z0-9-]{0,39}")
 SERVICE = re.compile(r"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*\.[A-Z][A-Za-z0-9]*")
@@ -134,7 +135,7 @@ def check_dependencies(sections: dict[str, dict], configs: dict[str, list[dict]]
             _require(item["name"] in bindings, f"{where}.name")
             _require(owners.get(bindings[item["name"]], EXTERNAL) == item["app"], f"{where}.app")
         if configs.get(app) and declared["dependencies"]:
-            written = {name for name in bindings if name.startswith(PLUGIN_BINDINGS)}
+            written = {name for name in bindings if name.startswith(tuple(PLUGIN_BINDINGS.values()))}
             missing = sorted(set(bindings) - written - {item["name"] for item in declared["dependencies"]})
             if missing:
                 raise SectionError(f"{app}.dependencies: undeclared service bindings {missing}")
