@@ -4,7 +4,7 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["dashboard", "personal-mcp", "storage"],
+      "apps": ["dashboard", "money", "personal-mcp", "storage"],
       "source": "packages/backup-kit/src/write.ts",
       "function": "applyRetention",
       "keep": 30,
@@ -125,7 +125,7 @@
     {
       "id": "storage-copy",
       "place": "copy",
-      "apps": ["dashboard", "links", "mailsort", "newsletter", "personal-mcp", "platform", "tasks", "todofy", "watch"],
+      "apps": ["dashboard", "links", "mailsort", "money", "newsletter", "personal-mcp", "platform", "tasks", "todofy", "watch"],
       "source": "storage/worker/src/copy-retention.ts",
       "function": "planRetention",
       "keep": 7,

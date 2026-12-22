@@ -2,7 +2,7 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch, Todofy and Home copy theirs with the shared
+Personal MCP, the links app, Mailsort, Watch, Money, Todofy and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
 shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
 restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
@@ -33,6 +33,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | by storage |
 | `mailsort` | binding `BACKUPS` | `mailsort-copies` | by self |
 | `model-router` | binding `BACKUPS` | one copy by design | by self |
+| `money` | binding `BACKUPS` | `money-copies` | by storage |
 | `newsletter` | job `platform-backup` | by storage | by storage |
 | `personal-mcp` | binding `BACKUPS` | `personal-mcp-copies` | by self |
 | `platform` | job `platform-backup` | by storage | by storage |

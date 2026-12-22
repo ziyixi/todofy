@@ -58,6 +58,7 @@ INTERFACES = {
     "GraphReviewApi": "graph.review.v1.GraphReviewService",
     "HomeApi": "dashboard.mcp.v1.HomeService",
     "Inference": "modelrouter.inference.v1.ModelService",
+    "LedgerFeed": "money.feed.v1.LedgerFeedService",
     "Mail": "todofy.mail.v1.MailService",
     "NotesApi": "notes.v1.NotesService",
     "Ops": "ops.v1.OpsService",

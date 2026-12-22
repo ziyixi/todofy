@@ -1,0 +1,79 @@
+/**
+ * What a range of days must satisfy before the ledger holds it: the checks the hand-over (feed.ts) and the owner's
+ * import (api.ts) share, and the addition that the hand-over's own totals must agree with. No storage, no clock.
+ */
+import { LedgerTransaction_Kind as Kind, type LedgerTotals } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { addDays, dayCount, dayOf, isDay, type DayRange } from './days.ts';
+import { FEED_STALE_MS, LABEL_MAX, MERCHANT_MAX } from './limits.ts';
+
+const KINDS: readonly Kind[] = [Kind.SPENDING, Kind.INCOME, Kind.TRANSFER];
+
+/** A transaction of either API: both messages have these fields. */
+export interface Entry {
+  readonly day: string;
+  readonly merchant: string;
+  readonly amountCents: number;
+  readonly kind: Kind;
+  readonly category: string;
+  readonly parentCategory: string;
+  readonly account: string;
+  readonly pending: boolean;
+  readonly excluded: boolean;
+}
+
+/** Whether a range is one the ledger takes: real days in order, at most `maxDays`, and not past tomorrow (UTC). */
+export function validRange(range: DayRange, maxDays: number, now: number): boolean {
+  if (!isDay(range.start) || !isDay(range.end)) return false;
+  const days = dayCount(range);
+  return days >= 1 && days <= maxDays && range.end <= addDays(dayOf(now), 1);
+}
+
+function filled(text: string, max: number): boolean {
+  return text.trim() !== '' && text.length <= max;
+}
+
+/** What a transaction breaks, or null. */
+export function entryProblem(entry: Entry, range: DayRange): 'invalid' | 'outside' | null {
+  if (
+    !isDay(entry.day) ||
+    !filled(entry.merchant, MERCHANT_MAX) ||
+    !filled(entry.account, LABEL_MAX) ||
+    entry.category.length > LABEL_MAX ||
+    entry.parentCategory.length > LABEL_MAX ||
+    !KINDS.includes(entry.kind)
+  )
+    return 'invalid';
+  return entry.day < range.start || entry.day > range.end ? 'outside' : null;
+}
+
+/** Income (positive) and spending less refunds, in cents. */
+function added(entries: readonly Entry[]): { readonly income: number; readonly spending: number } {
+  let income = 0;
+  let spending = 0;
+  for (const entry of entries) {
+    if (entry.kind === Kind.INCOME) income -= entry.amountCents;
+    if (entry.kind === Kind.SPENDING) spending += entry.amountCents;
+  }
+  return { income, spending };
+}
+
+/**
+ * How the transactions disagree with the source's totals, or null. The source leaves an excluded category out of its
+ * totals in some views and counts it in others, so either reading is accepted, but one reading for both totals.
+ */
+export function totalsProblem(
+  entries: readonly Entry[],
+  totals: Pick<LedgerTotals, 'transactionCount' | 'incomeCents' | 'spendingCents'>,
+): 'count_differs' | 'income_differs' | 'spending_differs' | null {
+  if (entries.length !== totals.transactionCount) return 'count_differs';
+  const readings = [added(entries), added(entries.filter((entry) => !entry.excluded))].filter(
+    (reading) => reading.income === totals.incomeCents,
+  );
+  if (readings.length === 0) return 'income_differs';
+  return readings.some((reading) => reading.spending === totals.spendingCents) ? null : 'spending_differs';
+}
+
+/** Whether the hand-over worked before and is late now. */
+export function feedStale(feedTime: number | null, now: number): boolean {
+  return feedTime !== null && now - feedTime > FEED_STALE_MS;
+}

@@ -124,6 +124,7 @@ flowchart TB
 | 信息 | [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与 Notion 备份 | Cloudflare |
 | 信息 | [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |
 | 信息 | [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
+| 钱 | [money](money/README.md) | 钱的流向 | 钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图 | Cloudflare |
 | 平台 | [codex-gateway](codex-gateway/README.md) | Codex 推理 | VPS Codex 结构化推理服务 | VPS（k3s） |
 | 平台 | [dashboard](dashboard/README.md) | 个人控制台 | 本页面：巡检、用量、金丝雀与摘要 | Cloudflare |
 | 平台 | [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |

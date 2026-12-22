@@ -1,14 +1,23 @@
 /** The Status responses of an owner API from a synthetic domain and reason table. */
 import { describe, expect, it, vi } from 'vitest';
 import { encodePageToken } from '@ziyixi/proto/page-token';
+import { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import { Code, RpcError, parseStatus } from '@ziyixi/proto/rpc-status';
-import { cursorOf, ownerResponse, statusResponses } from '../src/status.ts';
+import { COMMON_REASONS, cursorOf, ownerResponse, statusResponses } from '../src/status.ts';
 
 const TABLE = {
   NOT_FOUND: { code: Code.NOT_FOUND, message: 'no such thing', zh: '找不到' },
   METHOD_NOT_ALLOWED: { code: Code.UNIMPLEMENTED, message: 'no such method', zh: '不支持' },
 } as const;
 const { localize, errorResponse } = statusResponses('synthetic.example.com', TABLE);
+
+describe('COMMON_REASONS', () => {
+  it('holds every common reason with its copy', () => {
+    const declared = Object.keys(CommonReason).filter((name) => !/^\d+$/.test(name) && name !== 'UNSPECIFIED');
+    expect(Object.keys(COMMON_REASONS)).toEqual(declared);
+    for (const { message, zh } of Object.values(COMMON_REASONS)) expect([message, zh]).not.toContain('');
+  });
+});
 
 describe('statusResponses', () => {
   it("localizes the table's reasons only", () => {

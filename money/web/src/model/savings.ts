@@ -1,0 +1,118 @@
+/**
+ * Where the savings went. The bank data mostly shows one side of a transfer, without its other account, so a transfer's
+ * destination is recognised: by its other side when the ledger has it, by its name otherwise. A card payment is no
+ * saving: the card's purchases already count as spending.
+ */
+import type { Row } from './book.ts';
+import { addDays } from './months.ts';
+
+/** A transfer that moved savings: positive into `place`, negative back out of it. */
+export interface Move {
+  readonly row: Row;
+  readonly place: string;
+  readonly cents: number;
+}
+
+/** An account that pays for fewer things than this keeps money, it does not spend it. */
+const EVERYDAY_PAYMENTS = 3;
+/** The two sides of a transfer are dated at most this many days apart. */
+const SIDES_APART = 5;
+
+const CARD_PAYMENT =
+  /\b(?:auto-?pay|payment|pymt|epay|e-payment|crd|credit card|card(?:member)? (?:serv|pay)|thank you)\b|信用卡|还款/i;
+
+/** The words around the name of the other account: how it moved, its reference, the account's last digits. */
+const TRANSFER_WORDS =
+  /\b(?:online|internet|mobile|web|ach|wire|instant|scheduled|recurring|automatic|auto|transfers?|xfer|trnsfr|tfr|deposits?|withdrawals?|contributions?|buy|purchases?|sent|to|from|id|ref|ppd|ccd|des|indn|co)\b|转账|转到|转入|转出|转回|存入|存到|取回|取出|从/gi;
+const REFERENCE = /[#*:]|\b[a-z]*\d[\w-]*\b/gi;
+
+export const UNNAMED = '其他账户';
+
+/** The other account's name as a transfer writes it, or the account of `accounts` it names. */
+export function placeName(merchant: string, accounts: readonly string[] = []): string {
+  const text = merchant.toLowerCase();
+  const known = accounts.filter((account) => text.includes(account.toLowerCase()));
+  const longest = known.sort((a, b) => b.length - a.length)[0];
+  if (longest !== undefined) return longest;
+  const name = merchant.replace(REFERENCE, ' ').replace(TRANSFER_WORDS, ' ').replace(/\s+/g, ' ').trim();
+  return name.replace(/^[-–/.,\s]+|[-–/.,\s]+$/g, '') || UNNAMED;
+}
+
+type Use = 'daily' | 'card' | 'savings';
+
+/** What each account is for, by what the ledger shows of it. */
+export function accountUses(rows: readonly Row[]): Map<string, Use> {
+  const paid = new Map<string, number>();
+  const earned = new Set<string>();
+  for (const row of rows) {
+    if (row.kind === 'spending') paid.set(row.account, (paid.get(row.account) ?? 0) + 1);
+    if (row.kind === 'income') earned.add(row.account);
+  }
+  const uses = new Map<string, Use>();
+  for (const { account } of rows) {
+    if ((paid.get(account) ?? 0) < EVERYDAY_PAYMENTS) uses.set(account, 'savings');
+    else uses.set(account, earned.has(account) ? 'daily' : 'card');
+  }
+  return uses;
+}
+
+/** The arriving side of each transfer that has one in the ledger, by the leaving side. */
+function otherSides(transfers: readonly Row[]): Map<Row, Row> {
+  const arriving = new Map<number, Row[]>();
+  for (const row of transfers) {
+    if (row.cents < 0) arriving.set(-row.cents, [...(arriving.get(-row.cents) ?? []), row]);
+  }
+  const sides = new Map<Row, Row>();
+  for (const row of transfers.filter((each) => each.cents > 0)) {
+    const waiting = arriving.get(row.cents) ?? [];
+    const near = waiting.findIndex(
+      (other) =>
+        other.account !== row.account &&
+        other.day >= addDays(row.day, -SIDES_APART) &&
+        other.day <= addDays(row.day, SIDES_APART),
+    );
+    const other = near < 0 ? undefined : waiting.splice(near, 1)[0];
+    if (other !== undefined) sides.set(row, other);
+  }
+  return sides;
+}
+
+function move(row: Row, place: string, cents: number): Move[] {
+  return [{ row, place, cents }];
+}
+
+/** A transfer only one side of which the ledger has. */
+function lonely(row: Row, use: Use | undefined, accounts: readonly string[]): Move[] {
+  // The side of the savings account itself: it says where the money is.
+  if (use === 'savings') return move(row, row.account, -row.cents);
+  if (use === 'card' || CARD_PAYMENT.test(row.merchant)) return [];
+  return move(row, placeName(row.merchant, accounts), row.cents);
+}
+
+/** Every transfer that put savings somewhere or took them back, in the ledger's order. */
+export function moves(rows: readonly Row[]): Move[] {
+  const uses = accountUses(rows);
+  const keeps = [...uses].filter(([, use]) => use === 'savings').map(([account]) => account);
+  const transfers = rows.filter((row) => row.kind === 'transfer');
+  const sides = otherSides(transfers);
+  const arrived = new Set(sides.values());
+  return transfers.flatMap((row) => {
+    if (arrived.has(row)) return [];
+    const other = sides.get(row);
+    if (other === undefined) return lonely(row, uses.get(row.account), keeps);
+    const [out, into] = [uses.get(row.account), uses.get(other.account)];
+    // From one savings account to another: both change, the savings do not.
+    if (out === 'savings' && into === 'savings')
+      return [...move(row, row.account, -row.cents), ...move(row, other.account, row.cents)];
+    if (into === 'savings') return move(row, other.account, row.cents);
+    if (out === 'savings') return move(row, row.account, -row.cents);
+    return [];
+  });
+}
+
+/** What each place took in over the moves of a range, less what was taken back, the largest first. */
+export function placed(all: readonly Move[]): [string, number][] {
+  const sums = new Map<string, number>();
+  for (const { place, cents } of all) sums.set(place, (sums.get(place) ?? 0) + cents);
+  return [...sums].filter(([, cents]) => cents !== 0).sort((a, b) => b[1] - a[1]);
+}

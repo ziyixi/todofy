@@ -56,6 +56,8 @@ const MAIN_TOOLS = [
   'inbox_add',
   'inbox_list',
   'inbox_resolve',
+  'ledger_replace_days',
+  'ledger_replace_net_worth',
   'mail_collect',
   'mail_dismiss',
   'mail_list',

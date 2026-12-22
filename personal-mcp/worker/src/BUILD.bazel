@@ -119,6 +119,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "ledger",
+    srcs = [":ledger.ts"],
+    deps = [
+        ":contract-tools",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+        "//proto/money/feed/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "content",
     srcs = [":content.ts"],
     deps = [
@@ -316,6 +327,7 @@ ts_source_library(
         ":events",
         ":graph",
         ":graph-review",
+        ":ledger",
         ":newsletter-notes",
         ":notes",
         ":private-actions",
@@ -430,6 +442,7 @@ ts_source_library(
         ":graph",
         ":graph-review",
         ":guard",
+        ":ledger",
         ":newsletter-notes",
         ":notes",
         ":op-runs",
@@ -563,6 +576,7 @@ js_library(
         ":graph-review",
         ":guard",
         ":index",
+        ":ledger",
         ":module_group_15",
         ":newsletter-context",
         ":newsletter-notes",

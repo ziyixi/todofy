@@ -58,6 +58,13 @@ class PersonalMcpIntegration(unittest.TestCase):
                     "entrypoint": "GraphReviewApi",
                     "props": {"source": "personal-mcp"},
                 },
+                # The money app's write-only LedgerFeed: the ledger's daily hand-over, its source only in the props.
+                {
+                    "binding": "MONEY_FEED",
+                    "service": "money",
+                    "entrypoint": "LedgerFeed",
+                    "props": {"source": "personal-mcp"},
+                },
                 {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},
                 # Home's ops entrypoint once per operations connection, its role only in the props
                 # (worker/src/ops-*-tools.ts).

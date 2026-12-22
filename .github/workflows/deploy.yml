@@ -130,6 +130,9 @@ jobs:
       model_router_deploy: ${{ steps.record.outputs.model_router_deploy }}
       model_router_source: ${{ steps.record.outputs.model_router_source }}
       model_router_run: ${{ steps.record.outputs.model_router_run }}
+      money_deploy: ${{ steps.record.outputs.money_deploy }}
+      money_source: ${{ steps.record.outputs.money_source }}
+      money_run: ${{ steps.record.outputs.money_run }}
       newsletter_console_deploy: ${{ steps.record.outputs.newsletter_console_deploy }}
       newsletter_console_source: ${{ steps.record.outputs.newsletter_console_source }}
       newsletter_console_run: ${{ steps.record.outputs.newsletter_console_run }}
@@ -457,7 +460,7 @@ jobs:
 
   personal-mcp-deploy:
     name: personal-mcp deploy
-    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy]
+    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy, money-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -467,6 +470,7 @@ jobs:
       && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.personal_mcp_deploy == 'true' }}
     permissions:
@@ -590,12 +594,39 @@ jobs:
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
       DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
       DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+
+  money-deploy:
+    name: money deploy
+    needs: [record, storage-deploy, ui-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.money_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: money
+      source_sha: ${{ needs.record.outputs.money_source }}
+      artifact_run_id: ${{ needs.record.outputs.money_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
   # END service-catalog controlled-deploys
 
   # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -613,6 +644,7 @@ jobs:
       && (needs.newsletter-console-deploy.result == 'success' || needs.record.outputs.newsletter_console_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.dashboard_deploy == 'true'
       && needs.record.outputs.dashboard_private_pending == 'false' }}

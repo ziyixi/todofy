@@ -29,6 +29,8 @@ bazel build //personal-mcp
   不管 Claude 项目的定时任务、GitHub 工作流和各应用自己的定时。
 - 约定：owner 定过的偏好、决定和在办的事只存一份（`agreement*`），每次改动留版本，每个定时任务开始时拿到。两样都见
   [助理的记录](docs/assistant-records.md)。
+- 交账：助理把财务应用里最近的流水和净资产经 `LedgerFeed`（`money.feed.v1`）交给「钱的流向」（`ledger_replace_days`、
+  `ledger_replace_net_worth`）。只写不读，MCP 自己不留；对不上来源总数的整批不收。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
 
 具体工具与权限以目录及 [Plugin skill](plugin/skills/personal-cloud/SKILL.md)、[Claude skill](claude/skills/personal-cloud/SKILL.md)

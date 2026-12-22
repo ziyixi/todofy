@@ -190,7 +190,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | `work` | 做事 | `tasks` |
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
 | `info` | 信息 | `newsletter`, `newsletter-console`, `recall`, `watch` |
-| `money` | 钱 | — |
+| `money` | 钱 | `money` |
 | `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `ui`, `website` |
 <!-- END service-catalog domain-table -->
 
@@ -346,6 +346,7 @@ profile or state does not need):
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | 2 | — |
 | `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | 4 | — |
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | 3 | — |
+| `money` | owner-app | stateful | binding `BACKUPS` | `money-copies` | by storage | 2 | — |
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
 | `newsletter-console` | owner-app | stateless | — | — | — | 1 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |

@@ -5,6 +5,7 @@ import { registerCloudReads, registerContentTools, type ContentToolEnv } from '.
 import { registerAgentInboxTools, type AgentInboxStore } from './agent-inbox.ts';
 import { registerGraphTools, type GraphToolEnv } from './graph.ts';
 import { registerGraphReviewTools, type GraphReviewToolEnv } from './graph-review.ts';
+import { type LedgerToolEnv, registerLedgerTools } from './ledger.ts';
 import { registerNotesTools, type NotesToolEnv } from './notes.ts';
 import { SOURCE_NAMES } from './events.ts';
 import { registerWorkTools } from './work-tools.ts';
@@ -171,6 +172,7 @@ export function createServer(
     NotesToolEnv &
     GraphToolEnv &
     GraphReviewToolEnv &
+    LedgerToolEnv &
     WatchToolEnv & { EVENTS_FROZEN?: string },
 ): McpServer {
   const capabilities = { tools: {}, events: {} };
@@ -247,6 +249,7 @@ export function createServer(
   registerRunReportTools(server, api.runReports);
   registerAgentInboxTools(server, api.inbox, 'owner');
   registerAssistantRecordTools(server, api);
+  registerLedgerTools(server, env);
   registerDayBrief(server, env, api.actions, undefined, {
     newsletter: api.newsletter,
     reports: api.runReports,

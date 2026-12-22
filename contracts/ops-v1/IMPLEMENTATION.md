@@ -551,7 +551,7 @@ nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilit
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 Unit and real-binding runtime tests cover the adapter.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Todofy, Mail Hero)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
 (binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, Todofy's core included;
@@ -570,7 +570,7 @@ one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`
 `days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
 state) for 60 days before retiring them. Without the binding nothing is reported. The two counters and every warning
 above but Mail Hero's `second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's.
-Tasks, Personal MCP, Mailsort, Watch and the links app take them through `copySignals`, which gives each warning as an
+Tasks, Personal MCP, Mailsort, Watch, Money and the links app take them through `copySignals`, which gives each warning as an
 ops-v1 signal of the app's own WARNING; Mail Hero and Todofy map `copyOps`' warnings to their signals themselves (Home,
 not one of these apps, maps them the same way to its own conditions, source `dashboard`). Each reads only its object's
 copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`;
@@ -654,6 +654,16 @@ there would add an engine request per isolate every half minute while the privat
 by Home's usage instead. Refusals: `invalid_argument` (a target,
 or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused`
 (info, `seconds_left`, `since`), and health now counts only warning and critical signals.
+
+## Money
+
+Sources: `money/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can be
+verified (`access_not_configured`), whether the daily hand-over of the ledger still arrives (`ledger_stale`), an
+unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call
+of the `MoneyState` object. An object that does not answer fails the call, which Home reads as an unreachable app.
+Counters are the backup's (`backup_age_seconds`) and the second copy's (§3l); no capabilities yet. `setGuard` is refused
+with `invalid_input`: only the backup runs in the background. Home binds the entrypoint as `MONEY`. No amount, merchant,
+account or count leaves the app.
 
 ## Checks and compatibility
 

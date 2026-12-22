@@ -1,0 +1,45 @@
+{
+  "name": "money-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The money app's owner UI: where money comes from and goes, why a period cost more, how the net worth changed",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "vite",
+    "typecheck": "bazel test //money/web:typecheck_tests",
+    "lint": "bazel test //money/web:lint",
+    "test": "bazel test //money/web:unit_tests",
+    "build": "bazel build //money/web:bundle",
+    "check": "bazel test //money:check"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "catalog:",
+    "@ziyixi/owner-client": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-charts": "workspace:*",
+    "@ziyixi/ui-kit": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/ui-tokens": "workspace:*",
+    "d3-dsv": "catalog:",
+    "d3-scale": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/d3-dsv": "catalog:",
+    "@types/d3-scale": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

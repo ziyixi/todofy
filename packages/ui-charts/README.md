@@ -43,7 +43,9 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
   in shape and in words.
 - **Narrow pages.** Columns, grids and lines fit a phone; `flow` scrolls sideways under 540 px, `systemMap` under 720.
 - **Motion says something.** Only `systemMap` moves by itself: dots all travel at one speed, closer together where more
-  went along, and none on a line nothing counts, to a broken stop, or for a reader who asked for less motion.
+  went along, and none on a line nothing counts, to a broken stop, or for a reader who asked for less motion. `flow` with
+  `moving` glides to newly chosen amounts and lets small grains run for a few seconds, or along the lit path; it stands
+  still for that reader too.
 - Labels are measured by a rule of thumb (`textWidth`), so a chart needs no canvas and paints the same in a test. Without
   a layout engine it is 720 px wide.
 
