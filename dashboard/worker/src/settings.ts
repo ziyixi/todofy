@@ -5,12 +5,13 @@
  */
 import { PushedSetting, settingsTable, type Published } from '@ziyixi/settings-kit';
 import { within } from '@ziyixi/worker-kit/dependency';
-import { SETTINGS_WAIT_MS } from './dependencies.ts';
 import { withSelftest } from './guardrails/selftest.ts';
 import type { InboxCondition } from './items/project.ts';
 import { parseOpsPolicy, type PolicyState } from './ops-policy.ts';
 import type { RegistryDef } from './registry-types.ts';
 
+/** How long the read may take before a call that the policy in force may refuse; without it the last policy stands. */
+const SETTINGS_WAIT_MS = 5000;
 /** How long HomeState uses what it read. */
 export const SETTINGS_TTL_MS = 60_000;
 /** HomeState's own copy of the last policy it accepted, which a backup leaves out. */

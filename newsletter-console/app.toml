@@ -16,6 +16,9 @@ entry = "newsletter-console"
 role = "每日简报的只读控制台"
 position = 34
 
+[workers.release]
+access_paths = ["/", "/api/v1/overview"]
+
 [[entries]]
 id = "newsletter-console"
 name = "每日简报"

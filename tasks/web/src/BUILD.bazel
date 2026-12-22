@@ -4,7 +4,6 @@ load("//tools/service-kit:web.bzl", "web_sources")
 package(default_visibility = ["//tasks:__subpackages__"])
 
 web_sources(
-    kits = ["planning-ui"],
     protos = [
         "//proto/tasks/ui/v1:ts",
         "//proto/todofy/mail/v1:ts",

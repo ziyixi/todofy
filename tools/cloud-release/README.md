@@ -8,11 +8,10 @@ The static website keeps its own content registry and release workflow.
 ## The shared recipe facade
 
 `//tools/cloud-release:worker_recipe` (tag `recipe:worker`) holds the recipe every Worker release runs: the workflow,
-the setup-bazel, setup-workspace, worker-prepare and worker-deploy actions, `assets-session-retry.sh`, this package's
-release code and rollback (`worker_rollback.py`), the release probes, cf-guard's CLI and the shared `worker-deploy` and `worker-secrets` helpers. No Worker
-release facade depends on it; each names it with `recipe-user:worker`, and Newsletter console is its
-`recipe-canary:worker`. An app's own `release-<app>` action, deploy wrapper and probes stay in its own facade, and a
-test that loads a deploy wrapper lists the shared helper as data instead of the wrapper depending on it.
+the setup-bazel and setup-workspace actions, `assets-session-retry.sh`, this package's release code (`release.py`) and
+rollback (`worker_rollback.py`), the Access probe, cf-guard's CLI and the shared `worker-deploy` and `worker-secrets`
+helpers. No Worker release facade depends on it; each names it with `recipe-user:worker`, and Newsletter console is its
+`recipe-canary:worker`. An app's own deploy wrapper and check stay in its own facade, and a test that loads a deploy wrapper lists the shared helper as data instead of the wrapper depending on it.
 
 When a `main` push changes the recipe, CI really releases only the canary and calls this workflow with `check_only`
 for the other users that are not releasing (`Recipe check (<app>)`): `prepare`, the source checkout and `preflight`
@@ -20,10 +19,37 @@ run, so this commit's `control.py` compares each user's committed configuration 
 downloaded, deployed or recorded. The other Worker deploys wait for those checks. Apart from errors, it fails only on a
 manual reason or, for Model Router, on a missing owner connection (the read-only check every Model Router release
 runs): it passes when the configuration differs in a way a release would update, and it runs none of the shared deploy
-and secret helpers, the prepare and deploy actions' steps, cf-guard, the probes or `assets-session-retry.sh`.
+and secret helpers, `release.py`, cf-guard, the Access probe or `assets-session-retry.sh`.
 A commit trailer `Release-All: true` releases every Worker instead; a recipe change that alters what other Workers
 deploy, or touches a path the canary does not run, needs it in the commit that lands on `main`.
 [CI/CD](../../docs/ci-cd.md#what-runs) has the full rule and examples of those paths.
+
+## What a release runs
+
+No app has release code of its own. [`release.py`](release.py) runs the same steps for each, and
+[`release_unit.py`](release_unit.py) reads what differs from the app's files in the selected source:
+
+| Step | What it does | What it reads |
+| --- | --- | --- |
+| `plan` | The environment's URL, host and account, and the pnpm workspaces to install | `wrangler.toml`, `worker/package.json` |
+| `secrets` | Each Worker's wrapper writes its secrets file, all of them before the first change | The wrapper's `// deploy-vars-inputs secrets:` lines, `tools/cloud-config/secrets/<worker>.json` |
+| `deploy` | A dry run and [cf-guard](../cf-guard/README.md) for every Worker; then, a bound Worker before the one that binds it: D1 migrations, the note for a rollback, `wrangler deploy`, and the read-back (one version at 100 % built from this source, read again after 5, 10, 15, 30 and 30 s, and no pending migration) | `wrangler.toml` (D1, static assets, bindings), the wrapper's `exec` inputs |
+| `check` | Access answers every declared path with its login page, then the app's own check | `[workers.release] access_paths` (`/` when Access guards the whole host), `deploy/check.sh` or `deploy/check.mjs` |
+
+An app that needs more says so in `app.toml`:
+
+```toml
+[[workers]]
+config = "links/wrangler.toml"
+[workers.release]
+access_paths = ["/_", "/_/"]                  # what Access must guard, when it is not the whole host
+remove_hosts = ["old.example.com"]            # hostnames this release may detach (cf-guard)
+take_hosts = ["worker:moved.example.com"]     # or take from another Worker, route or DNS record
+```
+
+Its check is a script beside `wrangler.toml` that gets the Worker's `[vars]` and no secret. Each command gets only the
+credentials it needs: a wrapper the secrets it names, wrangler and cf-guard the deploy token, a check none.
+A new GitHub secret needs a line in the wrapper and in `config/github-secrets.toml`; `catalog.py` then passes it.
 
 ## A Worker released outside the workflow
 
@@ -31,9 +57,9 @@ A private application's Worker is released by its own release script, never by t
 public logs). [`worker_release.py`](worker_release.py) gives such a script the same three steps in one call,
 `release(run, wrangler, bundle=, config=, secrets_file=, variables=)`: cf-guard on the built config, `wrangler deploy`
 of the built bundle with secrets only from a 0600 file and each var (BUILD_SHA required) on the command line, and the
-read-back `production.sh` does (exactly one version at 100 %, whose BUILD_SHA is this source, read again after 5, 10,
-15, 30 and 30 s). It logs and fails with fixed codes only (`WORKER_*`). It is not part of the recipe facade: changing it
-releases no public Worker.
+same read-back as a public release (exactly one version at 100 %, whose BUILD_SHA is this source, read again after 5,
+10, 15, 30 and 30 s). It logs and fails with fixed codes only (`WORKER_*`). `release.py` uses that read-back, so the
+file is part of the recipe facade.
 
 ## Release sequence
 
@@ -74,8 +100,8 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    tree identities rebuilds with that source's own `artifact.py`, whose manifest names the exact release SHA instead.
    CI builds every selected Worker's archive with `artifact.py build-all` in one Bazel invocation; a repair and the
    private lane's Home archive run the source's own one-app `artifact.py build`, so that command line stays the same.
-   Stage the compiled Worker/UI without a publisher build, run the hostname guard,
-   apply the existing app migrations, deploy, and run its production probes. The deploy wrappers
+   Stage the compiled Worker/UI without a publisher build and run `release.py`
+   ([what a release runs](#what-a-release-runs)). The deploy wrappers
    use `BUILD_SOURCE_SHA` for build identity; a repair can therefore build an older app revision
    while the workflow runs from a newer main revision. A Worker this workflow releases with static
    assets deploys through `assets-session-retry.sh`: Cloudflare sometimes fails to open the asset
@@ -90,9 +116,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    (`cloudflare.READBACK_WAITS`; on 12-11 two releases read the old and the new version in turn for more than 30 s) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. Home's evidence also names the private commit
    its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else `RELEASE_PRIVATE_SOURCE_INVALID`);
    completing a saved receipt copies the value it recorded.
-7. When a step after a deploy fails (a probe, `record`, a later Worker's deploy), the last step runs
-   [`worker_rollback.py`](worker_rollback.py) `rollback`: each Worker the release noted just before its deploy
-   (`worker_rollback.py note`: the version it served at 100% and whether a D1 migration was just applied) goes back to
+7. When a step after a deploy fails (a check, `record`, a later Worker's deploy), the last step runs
+   [`worker_rollback.py`](worker_rollback.py): each Worker the release noted just before its deploy
+   (the version it served at 100% and whether a D1 migration was just applied) goes back to
    that version, the last deployed first, and is read until the version serves. A migrated database, no single previous
    version, a previous version that would end a stop the owner's GitHub variable sets (its switches are read with
    `wrangler versions view` and ordered in `SWITCHES`) or a refused rollback keeps that Worker and those deployed
@@ -114,7 +140,11 @@ python3 tools/cloud-release/control.py preflight --app watch \
   --source-sha "$RELEASE_SOURCE" --source-root .release-source
 python3 tools/cloud-release/control.py placeholders --app watch \
   --source-sha "$RELEASE_SOURCE" --source-root .release-source
-# After the app's deployment and production probes succeed:
+python3 tools/cloud-release/release.py plan --app watch --source-root .release-source
+# With the wrapper's secrets in the environment, then with the deploy token:
+python3 tools/cloud-release/release.py secrets --app watch --source-root .release-source
+python3 tools/cloud-release/release.py deploy --app watch --source-root .release-source
+python3 tools/cloud-release/release.py check --app watch --source-root .release-source
 python3 tools/cloud-release/control.py record --app watch \
   --source-sha "$RELEASE_SOURCE" --source-root .release-source
 ```

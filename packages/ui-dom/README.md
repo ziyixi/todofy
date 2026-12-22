@@ -43,10 +43,9 @@ app's `components.ts`.
 
 ## Use
 
-Add `"@ziyixi/ui-dom": "workspace:*"` and `"@ziyixi/ui-kit": "workspace:*"` to the app's `web/package.json`, both to
-its `web_package`'s `npm`, `//<app>/web:node_modules/@ziyixi/ui-dom` to the deps of each source library that imports
-it, and `//<app>/web:node_modules/@ziyixi/ui-kit` to the entry's deps (for kit.css) and to the data of every vitest
-target: vitest resolves ui-dom's import of `@ziyixi/ui-kit/plain` from the app's own `node_modules`.
+Add `"@ziyixi/ui-dom": "workspace:*"` and `"@ziyixi/ui-kit": "workspace:*"` to the app's `web/package.json`; the build
+reads them from there. ui-kit is needed too: its kit.css is the look, and Vitest resolves ui-dom's import of
+`@ziyixi/ui-kit/plain` from the app's own `node_modules`.
 
 Tests choose in the kit's controls as the owner does, with `@ziyixi/ui-dom/testing` (never in production code):
 `kitTrigger(scope, label)`, `shownValue`, `openOptions`, `chooseOption(scope, label, option)`, `chooseDay(scope,

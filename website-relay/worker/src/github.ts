@@ -110,6 +110,9 @@ export function parseRuns(listing: unknown): RunSummary[] {
     })
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id);
 }
+// Runs leave the shared release lock in queue order, so the latest and any active run sit at the
+// top of the listing; ten runs (~110 KiB of JSON) leave room for cancelled queued runs above them.
+export const STATUS_RUN_PAGE = 10;
 /** A request lookup must still find its run after later releases, so it reads the larger page. */
 export const LOOKUP_RUN_PAGE = 50;
 /** Each run is ~11 KiB of JSON; read only as many as the caller can use. */

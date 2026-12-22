@@ -1,6 +1,6 @@
 /** Summaries and reports while the Model Router fails: the production bundle, its real SQLite object, D1 and R2. */
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
-import { expect, expectCall, onCall, serviceTest, waitFor, type RunningService } from '@ziyixi/service-test';
+import { expect, expectCall, onCall, serviceTest, untilUtc, waitFor, type RunningService } from '@ziyixi/service-test';
 import { aiFaultTests, answer, badAnswer, quotaUsedUp } from '@ziyixi/service-test/ai';
 import { dailyPicks } from '../worker/ai/daily-picks.ts';
 import { dailySummary } from '../worker/ai/daily-summary.ts';
@@ -80,7 +80,7 @@ serviceTest('makes both reports of the morning although the model fails at first
   onCall(generate).willByDefault(badAnswer());
   const service = await context.start({ env: { REPORT_PRECOMPUTE_UTC: '12:45' } });
   // At 12:47 the next such morning is almost a day away, and what came in by now would be too old for it.
-  const morning = untilUtc(12, 46);
+  const morning = untilUtc('12:46');
   await summaryOfLastNight(service, Date.now() + morning);
   await pass(service, set, morning);
   await service.logged(/"report":"summary"/u);
@@ -98,10 +98,3 @@ serviceTest('makes both reports of the morning although the model fails at first
   await service.logged(/"notes_archive":\{"outcome":"created"\}/u);
   for (const kind of ['summary', 'recommendation'] as const) expect((await report(service, kind)).status).toBe(200);
 });
-
-/** Milliseconds until this time of the day. */
-function untilUtc(hours: number, minutes: number): number {
-  const now = new Date();
-  const at = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hours, minutes);
-  return at > now.getTime() ? at - now.getTime() : at + 24 * 60 * MINUTE - now.getTime();
-}

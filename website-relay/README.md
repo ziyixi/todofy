@@ -1,6 +1,6 @@
 # Website content sync
 
-The Worker `ziyixi-notion-publish` dispatches `website-release.yml` on `main` once a day at **10:17 UTC**.
+The Worker `ziyixi-notion-publish` dispatches `website-release.yml` on `main` once a day, from **10:17 UTC** on.
 The workflow reads the complete Notion content snapshot and publishes only when its release identity
 changes. Code pushes keep their normal publication path. There are no GitHub schedules or Notion
 buttons, and this Worker holds no Notion credentials.
@@ -12,13 +12,18 @@ CSRF before accepting an immediate sync. Different requests enter the release qu
 another build runs. Home stores each request UUID before dispatch; a repeated or uncertain request
 only looks up its original run and never sends another dispatch.
 
-The relay is written on the [service kit](../docs/service-kit.md) with the plugins `status` and `tracing`. It keeps
-nothing: GitHub's runs and deployments are the record.
+The relay is written on the [service kit](../docs/service-kit.md) with the plugins `status`, `jobs` and
+`tracing`. It keeps nothing: GitHub's runs and deployments are the record.
+
+The day's check is the [job](../docs/jobs.md) `website-sync` in [`app.toml`](app.toml). The Worker looks every hour and
+asks GitHub's record what has happened since 10:17: a finished check, whoever started it, settles the day; a run that is
+queued or running is waited for; after a failure or a lost request the look asks again, up to three runs a day. While
+GitHub cannot be read nothing is asked for, and the next look decides.
 
 ## Configuration
 
-[`wrangler.toml`](wrangler.toml) contains the target repository, workflow and website hostname.
-`triggers.crons` and `DAILY_SYNC_CRON` both use `17 10 * * *`. If changing the daily time, update both.
+[`wrangler.toml`](wrangler.toml) contains the target repository, workflow and website hostname, and the hourly look.
+The daily time is `schedule` in `app.toml`; a new minute also changes the look's, and CI says so.
 The only Worker secret is `GITHUB_DISPATCH_TOKEN`: a fine-grained GitHub token scoped to the target
 repository with **Actions: read and write** and **Deployments: read**. Set credentials through the
 [bootstrap inputs](../tools/cloud-bootstrap/README.md); do not put them in committed configuration.
@@ -27,7 +32,7 @@ repository with **Actions: read and write** and **Deployments: read**. Set crede
 
 The root [sync proto](../proto/website/sync/v1/sync.proto) defines the internal contract:
 
-- `getSyncStatus`: last full check, current task, last verified publication and next daily tick.
+- `getSyncStatus`: last full check, current task, last verified publication and when the next daily check is due.
 - `requestSync`: dispatch fixed release inputs; acceptance requires GitHub's actual run ID.
 - `getSyncRequest`: find a run by the exact UUID in its run name; never dispatch.
 
@@ -46,11 +51,12 @@ lookup reads 50 runs so an older request ID stays findable.
 
 `bazel test //website-relay:check` runs the types, lint, unit tests, deploy guard and bundle size, and the
 [fault tests](faults/website-relay.fault.test.ts): the built Worker while GitHub or the website is silent, fails or
-answers nonsense. A release GitHub may have taken is never asked for twice.
+answers nonsense. A request GitHub may have taken is never sent again: the owner's is only looked up, and the daily look
+asks anew only when GitHub, an hour later, shows no run.
 
 [Deploy](../.github/workflows/deploy.yml) deploys the relay from its desired main commit before Home.
 [Website release](../website/docs/release.md) retains the publication lock, identity verification and rollback.
-Manual Home acceptance and the next natural Cron invocation are separate production checks.
+Manual Home acceptance and the next daily check are separate production checks.
 
 References: [GitHub dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event),
 [GitHub deployments](https://docs.github.com/en/rest/deployments/deployments),

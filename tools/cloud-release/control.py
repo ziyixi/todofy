@@ -45,14 +45,16 @@ MANUAL = {
 }
 # Exact non-secret bindings and variables each Worker (by its name in wrangler.toml) no longer declares while its live
 # version still has them: a normal release removes them, a repair still stops. A change that renames or removes one adds
-# it here, or that Worker's next release stops. Remove an entry in a later change, after a verified release.
-# The three below got the service framework's names on 2026-12-22, and nothing they point at goes: Home's backup bucket
-# is bound as BACKUPS, Todofy's gateway reads PUBLIC_HOST, and Mail Hero's backup time is in its job's declaration.
+# it here, or that Worker's next release stops; retired.py checks it on a branch. Remove an entry in a later change,
+# after a verified release.
+# The names below went on 2026-12-22, and nothing they point at goes: Home's backup bucket is bound as BACKUPS, Todofy's
+# gateway reads PUBLIC_HOST, and the declared jobs hold the times of Mail Hero's backup and the website's daily sync.
 # Secrets never go here: deploy keeps unnamed secrets, so retire those separately before release.
 RETIRED_BINDINGS: dict[str, set[str]] = {
     "home": {"HOME_BACKUPS"},
     "mail-hero": {"NATIVE_BACKUP_AT_UTC"},
     "todofy": {"TODOFY_PUBLIC_HOST"},
+    "ziyixi-notion-publish": {"DAILY_SYNC_CRON"},
 }
 
 
@@ -416,6 +418,17 @@ def never_released(changes: list[dict[str, str]], desired: dict) -> bool:
     return bool(required) and required <= missing
 
 
+def unreleased(github: Api, repository: str, app: str) -> bool:
+    """Whether the application has no verified release yet."""
+    try:
+        last_good(github, repository, app)
+    except ReleaseError as error:
+        if str(error) != "VERIFIED_DEPLOYMENT_MISSING":
+            raise
+        return True
+    return False
+
+
 # The release workflow's test (.github/scripts/test_worker_release_workflow.py) passes the two clients positionally.
 def preflight(  # noqa: PLR0917
     source: Path, app: str, sha: str, repair: bool, cloud: Api, github: Api, check_only: bool = False
@@ -425,6 +438,11 @@ def preflight(  # noqa: PLR0917
     baseline = accepted["payload"] if accepted else None
     if accepted and accepted["sha"] != sha:
         raise ReleaseError("REPAIR_TARGET_CHANGED")
+    if check_only and not repair and unreleased(github, profile["repository"], app):
+        # The recipe's check on `main` finds nothing live to compare with, and the application's storage may not exist
+        # yet. Its own first release checks both; until then it holds back no other application.
+        print(json.dumps({"state": "unreleased", "changes": []}))
+        return False
     actual_resources = verify_resources(cloud, resources, configs)
     if baseline and actual_resources != baseline.get("persistent_resources"):
         raise ReleaseError("PERSISTENT_RESOURCE_IDENTITY_CHANGED")

@@ -10,7 +10,6 @@ import { d1Backup, type BackupClock, type D1Table } from '@ziyixi/backup-kit';
 import { backupHost, type BackupReport } from '@ziyixi/backup-kit/host';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob, type Job } from '@ziyixi/worker-jobs';
-import { limited } from '@ziyixi/worker-kit/dependency';
 import type { OverviewDict } from '../core/owner-ui.ts';
 import type { Env } from '../env.ts';
 import { nowMs } from './util.ts';
@@ -80,9 +79,6 @@ export const BACKUP_TABLES: readonly D1Table[] = [
   { name: 'model_settings', columns: ['id', 'email_model', 'report_model', 'version'], key: ['id'] },
 ];
 
-/** One call of the bucket: a silent one would hold the ledger with it. */
-const BUCKET_WAIT_MS = 30_000;
-
 const iso = (ms: number | null | undefined): string | null => (ms ? new Date(ms).toISOString() : null);
 
 export interface LedgerBackup {
@@ -104,7 +100,7 @@ export function ledgerBackup(
   env: Env,
   putOff: (lastBackupAt: number | null) => number | null,
 ): LedgerBackup {
-  const bucket = env.BACKUPS && limited('R2', env.BACKUPS, BUCKET_WAIT_MS);
+  const bucket = env.BACKUPS;
   const record = () => new ScheduledJob(JOBS['todofy-backup'], storage.kv);
   const heldUntil = (): number => {
     const { active, lastComplete } = job.manualFacts(storage, bucket);

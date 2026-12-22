@@ -126,7 +126,8 @@ message RegistryEntry {
       ]
     }
   ];
-  // The tile's icon (a lucide icon the UI bundles).
+  // The tile's icon (a lucide icon the UI bundles). The list is open: a page opened before a release draws an icon that
+  // came with it as a plain link, instead of refusing the whole list.
   string icon = 5 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -144,6 +145,7 @@ message RegistryEntry {
         "link",
         "eye"
       ]
+      open: true
     }
   ];
   // The tile's accent; each has its tokens in web/src/styles/tokens.css.

@@ -17,7 +17,6 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | --- | --- |
 | `worker/src/index.ts`, `http.ts` | Thin fetch/scheduled handlers; the owner surface is the service kit's `ownerService` ([worker-kit](../../packages/worker-kit/README.md)): login, mutation-header checks and HTTP transcoding |
 | `worker/src/api.ts` | One handler for each rpc of the owner API |
-| `worker/src/dependencies.ts` | How long HomeState waits for its own stores (§2) |
 | `faults/` | The real Worker while what it calls is silent, slow, failing or wrong ([service kit](../../docs/service-kit.md#tests-with-faults)) |
 | `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
@@ -367,8 +366,7 @@ events. Home creates no task in Tasks. The former daily task's fields stay in th
 
 Retired on 2026-12-08 at the owner's request: Home sends no mail. (It mailed the owner when the assistant stopped
 reading the brief, the agent missed its rounds or a critical item went unread for two hours, at most three a day.)
-Home's stopped ticks, unread briefs and critical items show in the brief and on Home only. Each release deletes the
-mail's two secrets from the Worker; they stay declared in `app.toml` until one has.
+Home's stopped ticks, unread briefs and critical items show in the brief and on Home only.
 
 ## 6. Owner API and UI
 

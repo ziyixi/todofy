@@ -9,5 +9,6 @@ worker_faults(
         "//proto/todofy/mail/v1:ts",
     ],
     vars = {"PUBLIC_HOST": "tasks.example.com"},
+    vps = True,
     web = "//tasks/web:bundle",
 )

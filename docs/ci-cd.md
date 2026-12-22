@@ -127,12 +127,12 @@ Newsletter's content and prompt files, so run `bazel query "rdeps(//..., <file l
 documentation change as release-free.
 
 The shared Worker release recipe is a facade of its own, `//tools/cloud-release:worker_recipe` (tag `recipe:worker`):
-`worker-release.yml`, the setup, prepare and deploy actions, the release probes, cf-guard and the shared deploy and
-secret helpers. No Worker release depends on it; each names it with a `recipe-user:worker` tag. When a `main`
+`worker-release.yml`, the setup actions, the release program ([release.py](../tools/cloud-release/release.py)), the
+Access probe, cf-guard and the shared deploy and secret helpers. No Worker release depends on it; each names it with a `recipe-user:worker` tag. When a `main`
 push changes it, only its canary, Newsletter console (`recipe-canary:worker`), is selected to release for it. Every
 other user that is not releasing for its own change runs the recipe's read-only `check_only` preflight in
 `Recipe check (<app>)` after the gate. A commit in the cumulative range whose trailer block holds exactly
-`Release-All: true` selects all 14 Workers instead and runs no check. A dispatch selects what it names and ignores
+`Release-All: true` selects every Worker instead and runs no check. A dispatch selects what it names and ignores
 both. Deploy releases what a run selected only once the run succeeded.
 
 A failed or cancelled check fails the run, so Deploy folds nothing from it, the canary included, and the next `main`
@@ -142,21 +142,21 @@ holds it until a later run on `main` succeeds.
 
 The check is narrow. It proves that each user's `prepare` and `preflight` still pass under the changed recipe and that
 no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a release
-would update. For Model Router it also runs the read-only owner-connection check every Model Router release runs, and a
-missing connection fails it. It runs none of the shared deploy and secret helpers, the prepare and deploy actions'
-steps, cf-guard, the release probes or `assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it
+would update. An application still without a verified release passes unread: nothing of it is live, and its storage may
+not exist yet. For Model Router it also runs the read-only owner-connection check every Model Router release runs, and a
+missing connection fails it. It runs none of the shared deploy and secret helpers, `release.py`, cf-guard, the Access
+probe or `assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it
 changes what the other Workers deploy (a var or secret the shared helpers produce, a deploy flag), or when it touches
 code or a branch the canary does not run. The canary injects only `BUILD_SHA`, names its owner, uses only the `strict`
 guard, deploys static assets and declares no D1 or Durable Object migrations, so it leaves out, among others: D1
 migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy without static assets (Personal MCP,
-Storage), `production: 'false'` and the private catalog step (Home), no Access paths (Personal MCP),
-the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
+Storage), the private catalog step (Home), no Access paths (Website relay), the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
 Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` secrets (Mailsort, Recall), a toggle var
 (Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, a Worker without an owner (`owner: false`, Todofy's core)
 and a release of two Workers (Todofy). When unsure, add the trailer. Without it those Workers keep their previous deployment until they
 next release for a change of their own. A repair is no substitute: it runs only for a Worker that drifted, and it
-combines the last verified source's helpers, cf-guard and probes with current `main`'s workflow, actions, `control.py`
-and `assets-session-retry.sh`, so it would apply a changed action step or deploy flag to old source. Put the trailer in
+combines the last verified source's helpers, cf-guard and probes with current `main`'s workflow, `release.py`,
+`control.py` and `assets-session-retry.sh`, so it would apply a changed step or deploy flag to old source. Put the trailer in
 the trailer block of the commit that lands on `main`: for a squash merge that is the squash commit's message, and a
 trailer that only a branch commit carried is not certain to survive the squash.
 
@@ -164,6 +164,11 @@ On branch pushes, never on `main` or a dispatch, the Changes job also runs `tool
 handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed
 that names another branch (deleting or archiving one is allowed). It reads only the fetched `origin/*` refs, with no
 token or extra permission, so another branch's state can fail a branch run but never a deploy.
+
+The same pushes run `tools/cloud-release/retired.py`: a release stops at a live binding or variable nobody declares, so a
+change that renames or removes one lists the old name for that Worker in `RETIRED_BINDINGS`
+(`tools/cloud-release/control.py`). The step compares every Worker's declared names with the base commit's and names each
+one left out. The entry goes in a later change, once every release of that Worker has dropped the name.
 
 The Changes job also holds the platform namespace's [workload admission policy](../platform/k3s/admission/README.md)
 to the workloads of the commit it compares with: `bazel run //platform/checks:admission_history -- "$BASE"` renders
@@ -965,34 +970,33 @@ each that releases in the run having to succeed first, and holds for a pending p
 hand-written job (`ci_jobs.HAND_KEPT` says why). The VPS services' jobs come from their `app.toml`
 ([vps_jobs.py](../tools/service-catalog/vps_jobs.py)): `<app>-image` in `ci.yml` publishes the tested image and
 `<app>-deploy` in `deploy.yml` releases it, after the releases `[deployment]` names in `after`; `vps_jobs.HAND_KEPT`
-says which deploy jobs are still hand-written, and why. The
-recipe's step that runs a unit's own release action is generated the same way (`worker-release.yml` regions
-`release-steps` and `release-url`), from the inputs that action declares; a unit without an action of its own gets the
-standard one, which `catalog.py` writes from the app's files
-([service catalog](service-catalog.md#generated-outputs-and-consumers)). Every release unit, as generated:
+says which deploy jobs are still hand-written, and why. Which
+GitHub secrets each job passes, and which the recipe hands to the step that writes the secrets files, is generated the
+same way from the apps' deploy wrappers (`worker-release.yml` regions `release-secrets` and `release-secret-env`).
+Every release unit, as generated:
 
 <!-- BEGIN service-catalog release-table -->
-| Release unit | Deploy job | Waits for | Release action |
-| --- | --- | --- | --- |
-| `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
-| `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
-| `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
-| `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
-| `website-relay` | `website-relay-deploy`, generated | `ui` | standard, generated |
-| `website` | hand-written: a static site published by the website repository's workflow | `ui` | — (its own workflow) |
-| `fleet` | `fleet-deploy`, generated | `ui` | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
-| `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
-| `recall` | `recall-deploy`, generated | `ui` | [`release-recall`](../.github/actions/release-recall/action.yml) |
-| `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
-| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
-| `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
-| `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `newsletter` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
-| `storage` | `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
-| `ui` | `ui-deploy`, generated | — | standard, generated |
-| `money` | `money-deploy`, generated | `storage`, `ui` | standard, generated |
-| `traces` | `traces-deploy`, generated | `storage`, `ui` | [`release-traces`](../.github/actions/release-traces/action.yml) |
-| `books` | `books-deploy`, generated | `storage`, `ui` | [`release-books`](../.github/actions/release-books/action.yml) |
+| Release unit | Deploy job | Waits for |
+| --- | --- | --- |
+| `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` |
+| `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books` |
+| `links` | `links-deploy`, generated | `storage`, `ui` |
+| `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` |
+| `website-relay` | `website-relay-deploy`, generated | `ui` |
+| `website` | hand-written: a static site published by the website repository's workflow | `ui` |
+| `fleet` | `fleet-deploy`, generated | `ui` |
+| `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` |
+| `recall` | `recall-deploy`, generated | `ui` |
+| `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` |
+| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` |
+| `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` |
+| `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `newsletter` |
+| `storage` | `storage-deploy`, generated | `ui` |
+| `ui` | `ui-deploy`, generated | — |
+| `money` | `money-deploy`, generated | `storage`, `ui` |
+| `traces` | `traces-deploy`, generated | `storage`, `ui` |
+| `books` | `books-deploy`, generated | `storage`, `ui` |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
 `KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.
@@ -1003,11 +1007,14 @@ verifies provider identities. With `check_only` it stops after that comparison (
 owner-connection check), which is what a recipe check runs. Drift repair uses the last verified source and the same
 recipe; it can rebuild that fixed source with Bazel without relying on an old Actions artifact still being retained.
 
-Each app's `release-<app>` action writes and removes its own secrets file and runs only the probes that app alone has.
-The steps the apps share (workspace install and config read in `worker-prepare`; dry run, hostname
-guard, migrations and deploy, version and Access probes in `worker-deploy`) take the app's differences as literal
-inputs. Todofy's action deploys its two Workers with the same `worker-deploy`, the core before the gateway, and the four
-VPS images share `publish-image`.
+One program releases every app ([release.py](../tools/cloud-release/README.md#what-a-release-runs)): it writes the
+secrets files, validates every Worker of the app before the first one changes, applies the D1 migrations, deploys and
+reads production back. What differs is read from the app's own files
+([release_unit.py](../tools/cloud-release/release_unit.py)): its `wrangler.toml`, the inputs its deploy wrapper names,
+an optional `[workers.release]` in `app.toml` (what Access must guard, hostnames that may move) and its own check
+`deploy/check.sh` or `check.mjs`. An app with two Workers, such as Todofy, releases the bound one first. The recipe
+names an app only for a step no other app has: Home's private registration, Model Router's owner connections and the
+trace store's destination. The four VPS images share `publish-image`.
 
 Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
 inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the
@@ -1031,8 +1038,8 @@ lock ([A newer main under the lock](#a-newer-main-under-the-lock)).
 ### Rollback
 
 Green CI does not prove a release works in production, so every Worker release checks it after the deploy: the one
-version at 100% is this commit's (`tools/deploy-probes/production.sh`), Access answers anonymous requests, the app's own
-probes pass and `control.py record` verifies the provider identities. When any of those, or a later deploy of the same
+version at 100% is this commit's and no D1 migration is pending, Access answers anonymous requests, the app's own check
+passes and `control.py record` verifies the provider identities. When any of those, or a later deploy of the same
 release, fails, the recipe's last step puts the Workers back
 ([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes the
 version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed first,

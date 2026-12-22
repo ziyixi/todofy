@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
+import { nextCheck } from '../src/daily.ts';
 import type { Env } from '../src/env.ts';
 import { getSyncRequest, requestSync } from '../src/request.ts';
-import { getSyncStatus, nextCheck, opsStatus } from '../src/status.ts';
+import { getSyncStatus, opsStatus } from '../src/status.ts';
 import { check, githubAnswer, identity, release, requestId, run, type Evidence } from './evidence.ts';
 
 const env: Env = {
   GITHUB_REPOSITORY: 'owner/site',
   RELEASE_WORKFLOW: 'website-release.yml',
   CANONICAL_HOST: 'www.example.test',
-  DAILY_SYNC_CRON: '17 10 * * *',
   GITHUB_DISPATCH_TOKEN: 'synthetic-token',
 };
 const now = new Date('2026-10-04T12:00:00.000Z');
@@ -122,8 +122,8 @@ describe('actual sync evidence', () => {
     expect(status.signals.find((s) => s.code === 'website_sync_stale')?.since).toBe('2026-10-02T10:18:00Z');
   });
   it('returns next daily UTC time without a daylight-saving offset', () => {
-    expect(nextCheck(env, now)).toBe('2026-10-05T10:17:00.000Z');
-    expect(nextCheck(env, new Date('2026-11-02T08:00:00Z'))).toBe('2026-11-02T10:17:00.000Z');
+    expect(nextCheck(now)).toBe('2026-10-05T10:17:00.000Z');
+    expect(nextCheck(new Date('2026-11-02T08:00:00Z'))).toBe('2026-11-02T10:17:00.000Z');
   });
 });
 describe('subrequest budget', () => {

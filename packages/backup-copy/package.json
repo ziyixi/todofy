@@ -8,6 +8,9 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts"
   },
+  "dependencies": {
+    "@ziyixi/worker-kit": "workspace:*"
+  },
   "scripts": {
     "typecheck": "bazel test //packages/backup-copy:typecheck_tests",
     "test": "bazel test //packages/backup-copy:unit_tests",

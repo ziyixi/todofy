@@ -147,7 +147,6 @@ def worker_app(checks = [], web = None, operations_test = None, canary = False, 
         srcs = [
             ":" + app,
             ":declaration",
-            "//.github/actions:release-" + app + "/action.yml",
         ] + ["//" + worker + "/deploy:source_deploy_vars_mjs" for worker in workers] + release,
         tags = ["artifact://" + app + ":" + app, "recipe-user:worker", "release:worker:" + app] + (["recipe-canary:worker"] if canary else []),
         visibility = public,
@@ -328,14 +327,14 @@ def worker_tests(vitest, data = {}, npm = [], alone = []):
     native.test_suite(name = "check", tests = unit_tests + runtime_tests)
     _export_sources(app)
 
-def worker_deploy(data = {}, deps = [], checks = [], steps = [], worker_name = None):
-    """`<app>/deploy/`: the wrapper a release runs (deploy-vars.mjs), the tests of the configuration and the bundle guard.
+def worker_deploy(data = {}, deps = [], checks = [], worker_name = None):
+    """`<app>/deploy/`: the wrapper a release runs (deploy-vars.mjs), the app's own check of its public address afterwards
+    (check.sh or check.mjs, if there is one), the tests of the configuration and the bundle guard.
 
     Args:
       data: a test file's further inputs, by its path here.
       deps: what the wrapper imports beside the shared recipe.
       checks: the tests of what else is here (a program that is not JavaScript).
-      steps: the other scripts the release's action runs from here (`check-access.mjs`).
       worker_name: the Worker's name, when it is not the directory's.
     """
     app = _app()
@@ -349,7 +348,7 @@ def worker_deploy(data = {}, deps = [], checks = [], steps = [], worker_name = N
         name = "source_deploy_vars_mjs",
         srcs = ["deploy-vars.mjs"],
         visibility = own + ["//tools/cloud-config:__pkg__", "//tools/cloud-config/tests:__pkg__"],
-        data = steps,
+        data = native.glob(["check.sh", "check.mjs"], allow_empty = True),
         deps = deps + ["//tools/cloud-config/secrets:" + (worker_name or app)],
     )
     bundle_size_test(name = "bundle_size_test", bundle = "//" + app + ":worker_bundle", app = app)

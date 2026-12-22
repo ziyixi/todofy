@@ -129,7 +129,7 @@ class WorkerReleaseTest(unittest.TestCase):
             self.assertEqual(sleeps, [])
 
     def test_reads_again_after_a_failed_read(self):
-        """Right after a deploy a read can fail outright (production.sh): it is read again like a mismatch, and only the
+        """Right after a deploy a read can fail outright: it is read again like a mismatch, and only the
         last failure refuses, with its own code and nothing of the command's message."""
         failed = RuntimeError("Command failed: account 0123")
         sleeps = []

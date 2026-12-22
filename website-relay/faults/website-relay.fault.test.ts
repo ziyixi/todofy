@@ -1,6 +1,6 @@
 /**
  * The relay while GitHub or the website fails: the production bundle, asked as Home asks it and woken by its cron
- * trigger. A release GitHub may have taken is never asked for twice. Every answer is invented.
+ * trigger. A request GitHub may have taken is never sent again. Every answer is invented.
  */
 import { Health } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as sync from '@ziyixi/proto/website/sync/v1/sync_wire';
@@ -21,7 +21,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { status, statusFaults } from '@ziyixi/service-test/status';
-import { githubAnswer, identity, requestId, run, type Evidence } from '../worker/test/evidence.ts';
+import { check, githubAnswer, identity, requestId, run, type Evidence } from '../worker/test/evidence.ts';
 
 const GITHUB = 'https://api.github.com';
 const SITE = 'https://www.example.test';
@@ -70,12 +70,28 @@ async function startSilent(test: ServiceTestContext) {
   return { ...hosts, service };
 }
 
+/** The hourly looks from the day's check on, at 10:17, 11:17 and so forth. */
+const lookAt = (service: RunningService, hour: number) =>
+  service.cron('17 * * * *', new Date(Date.UTC(2026, 9, 5, hour, 17)));
+
 serviceTest('asks for one release a day, with the fixed inputs', async (test) => {
+  const day: { runs: unknown[]; checks?: unknown[] } = { runs: [run()] };
+  published(test, day);
   const dispatch = dispatches(test);
   expectCall(dispatch).willOnce(reply<RawRequest, RawReply>(json({ workflow_run_id: 123 })));
   const service = await test.start();
-  expect(await service.cron('17 10 * * *')).toBe('ok');
+  expect(await lookAt(service, 9)).toBe('ok');
+  await service.logged(/"relay":"daily_sync","state":"done"/u);
+  expect(await lookAt(service, 10)).toBe('ok');
   await service.logged(/"relay":"daily_sync","state":"accepted","run_id":"123","error_code":null/u);
+  const times = { created_at: '2026-10-05T10:17:02Z', updated_at: '2026-10-05T10:20:00Z' };
+  day.runs = [run(123, { ...times, status: 'in_progress', conclusion: null }), run()];
+  expect(await lookAt(service, 11)).toBe('ok');
+  await service.logged(/"relay":"daily_sync","state":"under_way"/u);
+  day.runs = [run(123, times), run()];
+  day.checks = [check(123, { checked_at: '2026-10-05T10:18:00Z' }), check()];
+  expect(await lookAt(service, 12)).toBe('ok');
+  await service.logged(/"relay":"daily_sync","state":"done"/u, 2);
   const { input } = await dispatch.called();
   expect(input.headers).toMatchObject({ authorization: 'Bearer synthetic-token' });
   expect(JSON.parse(Buffer.from(input.body).toString())).toMatchObject({
@@ -99,11 +115,24 @@ for (const [how, action] of Object.entries(LOST)) {
   });
 }
 
-serviceTest('ends the daily request too when GitHub never answers it', async (test) => {
+serviceTest('asks anew an hour after a lost daily request, once GitHub shows no run of it', async (test) => {
   const { service } = await startSilent(test);
-  expectCall(dispatches(test)).times(1).willOnce(blackhole());
-  expect(await service.cron('17 10 * * *')).toBe('ok');
+  expectCall(dispatches(test))
+    .times(2)
+    .willOnce(blackhole())
+    .willOnce(reply<RawRequest, RawReply>(json({ workflow_run_id: 124 })));
+  expect(await lookAt(service, 10)).toBe('ok');
   await service.logged(/"state":"unconfirmed","run_id":null,"error_code":"github_dispatch_unconfirmed"/u);
+  expect(await lookAt(service, 11)).toBe('ok');
+  await service.logged(/"state":"accepted","run_id":"124"/u);
+});
+
+serviceTest('asks for no daily check while GitHub cannot say whether there was one', async (test) => {
+  const { reads, service } = await startSilent(test);
+  expectCall(dispatches(test)).times(0);
+  expectCall(reads).willRepeatedly(replyHttp(500));
+  expect(await lookAt(service, 10)).toBe('ok');
+  await service.logged(/"state":"unreadable","run_id":null,"error_code":"github_unavailable"/u);
 });
 
 serviceTest('looks for a request without sending it again while GitHub is silent', async (test) => {

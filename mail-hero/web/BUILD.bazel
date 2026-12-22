@@ -1,6 +1,5 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//mail-hero/web:vite/package_json.bzl", vite = "bin")
-load("//tools/bazel:js.bzl", "workspace_runtime_links")
 load("//tools/bazel:web.bzl", "web_package")
 load("//tools/bazel/browser:defs.bzl", "ui_check")
 
@@ -9,47 +8,9 @@ package(default_visibility = ["//mail-hero:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 web_package(
-    app = "mail-hero",
-    deps = [
-        "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
-    ],
-    npm = [
-        "@tanstack/react-query",
-        "@vitejs/plugin-react",
-        "@ziyixi/ui-charts",
-        "@ziyixi/ui-kit",
-        "lucide-react",
-        "react",
-        "react-dom",
-        "react-router",
-    ],
-    postbuild = "//mail-hero/web/scripts:js-budget.mjs",
-    protos = [
-        "//proto/common/errors/v1:ts",
-        "//proto/mailhero/ui/v2:ts",
-        "//proto/ts:filter",
-        "//proto/ts:http-client",
-        "//proto/ts:http-transcoder",
-        "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
-        "//proto/ts:rpc-status",
-    ],
+    links_elsewhere = True,
     resolve_json_module = None,
-    script_tests = True,
-    types_npm = [
-        "@testing-library/react",
-        "@types/react",
-        "@types/react-dom",
-    ],
     vite = vite.vite_binary,
-)
-
-# The charts' own packages (D3), for the tests that import a page.
-workspace_runtime_links(
-    name = "ui_charts_links",
-    src = "//packages/ui-charts:pkg",
-    exclude = ["@ziyixi/ui-kit"],
 )
 
 # The built UI in Chromium with a synthetic API (ui_check.json): axe, sideways scroll, errors (rule UI).

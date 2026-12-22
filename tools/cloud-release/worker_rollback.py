@@ -1,18 +1,18 @@
 """Put a release's Workers back on the versions they served before it when a check after the deploy fails.
 
-Before each Worker deploy, the release notes the Worker in the release's ledger file (`note`, run in the Worker's
-directory): its name, that directory in the release source, its Wrangler config, the one version it serves at 100%
-and whether this release applied a D1 migration just before. When any later step of the release job fails (the
-identity check, the Access probe, an app's own probe, the provider identities), the release workflow's last step runs
-`rollback`: the noted Workers, the last deployed first, go back to their previous versions through `wrangler rollback`,
-and each is read again until that version serves 100%. A Worker is left on the new version when this release migrated
-its D1 database (the old code may not read the new schema, so it is fixed forward), when it served no single version
-before (a first deploy, or a split deployment), when its previous version was deployed with an owner's switch that
-allows more than the GitHub variable does now (a version keeps the variables it was deployed with, so going back would
-end the owner's pause) or when Cloudflare refuses the rollback (a Durable Object class change); every Worker deployed
-before it then stays too, since the deploy order is the order the Workers may depend on each other. A Worker that
-still serves its previous version (its deploy never went through) needs nothing; Cloudflare can keep answering with
-that version for a while after a deploy that did go through, so only the same answer after every wait counts.
+Before each Worker deploy, the release (release.py) notes the Worker in its ledger file (`note`): its name, its code's
+directory in the release source, its Wrangler config, the one version it serves at 100% and whether this release applied
+a D1 migration just before. When any later step of the release job fails (the identity check, the Access probe, an app's
+own check, the provider identities), the release workflow's last step runs this file: the noted Workers, the last
+deployed first, go back to their previous versions through `wrangler rollback`, and each is read again until that
+version serves 100%. A Worker is left on the new version when this release migrated its D1 database (the old code may
+not read the new schema, so it is fixed forward), when it served no single version before (a first deploy, or a split
+deployment), when its previous version was deployed with an owner's switch that allows more than the GitHub variable
+does now (a version keeps the variables it was deployed with, so going back would end the owner's pause) or when
+Cloudflare refuses the rollback (a Durable Object class change); every Worker deployed before it then stays too, since
+the deploy order is the order the Workers may depend on each other. A Worker that still serves its previous version (its
+deploy never went through) needs nothing; Cloudflare can keep answering with that version for a while after a deploy
+that did go through, so only the same answer after every wait counts.
 
 Wrangler's answers name the token's account, so they are parsed and never printed; only version ids, Worker names and
 fixed codes are: WORKER_PREVIOUS, WORKER_ROLLED_BACK, WORKER_ROLLBACK_SKIPPED, WORKER_ROLLBACK_FAILED and
@@ -38,7 +38,7 @@ VERSION = re.compile(r"[a-zA-Z0-9-]{1,64}")
 DIRECTORY = re.compile(r"[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)*")
 CONFIG = re.compile(r"(?:\.\./)?(?:[a-z0-9][a-z0-9-]*/)*wrangler\.toml")
 # Cloudflare can still answer with the version it served before a deploy or a rollback, for a few seconds or, once, in
-# turn with the new one for more than 30 s (tools/deploy-probes/production.sh).
+# turn with the new one for more than 30 s (worker_release.READ_BACK_WAITS).
 WAITS = (5, 10, 15, 30, 30)
 MESSAGE = "Automatic rollback: a check after the release failed"
 # The owner's switches (GitHub variables <APP>_<name> that the deploy wrappers inject), each value from the one that
@@ -248,24 +248,10 @@ def roll_back_all(
 
 def main(argv: Sequence[str] | None = None, run: Run = run_wrangler) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    commands = parser.add_subparsers(dest="command", required=True)
-    noted = commands.add_parser("note", help="read the version this directory's Worker serves and note it")
-    noted.add_argument("--ledger", type=Path, required=True)
-    noted.add_argument("--worker", required=True)
-    noted.add_argument("--directory", required=True, help="this directory, relative to the release source")
-    noted.add_argument("--config", required=True, help="the Worker's Wrangler config, relative to this directory")
-    noted.add_argument("--migrated", choices=("0", "1"), required=True)
-    back = commands.add_parser("rollback", help="put the noted Workers back on their previous versions")
-    back.add_argument("--ledger", type=Path, required=True)
-    back.add_argument("--root", type=Path, required=True, help="the release source")
+    parser.add_argument("--ledger", type=Path, required=True, help="what the release noted before each deploy")
+    parser.add_argument("--root", type=Path, required=True, help="the release source")
     args = parser.parse_args(argv)
     try:
-        if args.command == "note":
-            if not CONFIG.fullmatch(args.config):
-                raise RollbackError("ROLLBACK_NOTE_INVALID")
-            previous = serving(Path.cwd(), args.config, run)
-            print(note(args.ledger, Released(args.worker, args.directory, args.config, previous, args.migrated == "1")))
-            return 0
         lines, settled = roll_back_all(args.ledger, args.root, run)
     except RollbackError as error:
         print(f"::error::{error}", file=sys.stderr)

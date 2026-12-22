@@ -15,28 +15,23 @@ as placeholders on a fresh account), and Home binds every app, so it releases la
 jobs in HAND_KEPT are written in deploy.yml outside the regions, for the reason each names. A job passes the recipe only
 the secrets its unit's release reads (release_secrets), never `secrets: inherit`, and says what each permission is for.
 
-It also writes the shared release recipe's call of each unit's own action, `.github/actions/release-<unit>`, into
-`.github/workflows/worker-release.yml` (regions `release-url`, the deployment's URL, and `release-steps`, one step per
-unit). Each input the action declares gets the GitHub secret of the same name in upper snake case, apart from
-RELEASE_INPUTS and an input `<name>-file`, which names the file `<name>.json` the recipe writes for it. The recipe
-declares every secret a unit's release reads (region `release-secrets`), so a caller can name them one by one.
-
-A unit with no action file, or one whose action starts with GENERATED_ACTION, gets the standard action
-(standard_action): prepare the release workspace, write the secrets file from the owner's identity and the Worker's
-secrets map, deploy and verify through worker-deploy, remove the file. Every value comes from the app's own files, so a
-new app needs no action of its own; an action written by hand (no such first line) stays as it is.
+The recipe itself is one release for every application (tools/cloud-release/release.py, which reads what differs from
+the application's own files). Of it, only the secrets are generated: the ones it declares, every one a unit's release
+reads, so that a caller can name them one by one (region `release-secrets`), and the same ones handed to the step that
+writes the Workers' secrets files (region `release-secret-env`). Both come from the applications' deploy wrappers
+(release_unit.secret_inputs).
 """
 
 from __future__ import annotations
 
 import graphlib
-import json
-import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloud-release"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from catalog import Catalog, CatalogError, worker_secret_specs
+import release_unit
+from catalog import Catalog, CatalogError
 from rebuild_order import edges, plan
 
 # Release units whose job is not the plain Worker release: why each stays outside the generated regions.
@@ -228,11 +223,9 @@ def home_region(catalog: Catalog) -> str:
 
 
 def release_table_region(catalog: Catalog) -> str:
-    """docs/ci-cd.md's table of the Worker release units: each one's Deploy job, the units it waits for and its
-    action."""
+    """docs/ci-cd.md's table of the Worker release units: each one's Deploy job and the units it waits for."""
     after = waits(catalog)
-    standard = set(standard_units(catalog))
-    rows = ["| Release unit | Deploy job | Waits for | Release action |", "| --- | --- | --- | --- |"]
+    rows = ["| Release unit | Deploy job | Waits for |", "| --- | --- | --- |"]
     for unit in units(catalog):
         if unit == HOME:
             job = f"`{unit}-deploy`, generated; left to the private lane while its private source is pending"
@@ -241,13 +234,7 @@ def release_table_region(catalog: Catalog) -> str:
         else:
             job = f"`{unit}-deploy`, generated"
         waited = ", ".join(f"`{other}`" for other in after[unit]) or "—"
-        if unit == WEBSITE:
-            action = "— (its own workflow)"
-        elif unit in standard:
-            action = "standard, generated"
-        else:
-            action = f"[`release-{unit}`](../{action_path(unit)})"
-        rows.append(f"| `{unit}` | {job} | {waited} | {action} |")
+        rows.append(f"| `{unit}` | {job} | {waited} |")
     return "\n".join(rows)
 
 
@@ -255,20 +242,23 @@ def release_table_region(catalog: Catalog) -> str:
 PERMISSIONS = """      contents: read # check out the released source
       actions: read # download the Worker archive CI built
       deployments: write # the production environment records the release"""
-# The secrets the recipe reads outside the units' own actions: the deploy token (preflight, placeholders, the record),
-# and for Home only the key that checks out the private source its registration is generated from.
+# The secrets the recipe reads for more than the Workers' secrets files: the deploy token, and for Home only the key
+# that checks out the private source its registration is generated from.
 RECIPE_SECRETS = ("CF_DEPLOY_TOKEN",)
 HOME_SECRETS = ("TODOFY_PRIVATE_SSH_KEY",)
-SECRET = re.compile(r"\$\{\{ secrets\.([A-Z][A-Z0-9_]*) \}\}")
+
+
+def worker_secrets(catalog: Catalog, unit: str) -> list[str]:
+    """The GitHub secrets the unit's deploy wrappers build its Workers' secrets files from."""
+    try:
+        return release_unit.github_secrets(catalog.root, unit)
+    except release_unit.UnitError as error:
+        raise CatalogError(str(error)) from None
 
 
 def release_secrets(catalog: Catalog, unit: str) -> list[str]:
-    """The GitHub secrets a unit's release reads: the recipe's own, and the one behind each input of its action."""
-    inputs, _ = release_action(catalog.root, unit, action_text(catalog, unit))
-    names = {*RECIPE_SECRETS, *(HOME_SECRETS if unit == HOME else ())}
-    for name in inputs:
-        names.update(SECRET.findall(release_input(name)))
-    return sorted(names)
+    """Every GitHub secret a unit's release reads."""
+    return sorted({*RECIPE_SECRETS, *(HOME_SECRETS if unit == HOME else ()), *worker_secrets(catalog, unit)})
 
 
 def secrets_block(catalog: Catalog, unit: str) -> str:
@@ -285,198 +275,8 @@ def recipe_secrets_region(catalog: Catalog) -> str:
     return "\n".join(["    secrets:", *(f"      {name}:\n        required: false" for name in names)])
 
 
-# The inputs of a unit's release action that no GitHub secret of the same name holds.
-RELEASE_INPUTS = {
-    "required": "${{ steps.preflight.outputs.required }}",
-    "cf-api-token": "${{ secrets.CF_DEPLOY_TOKEN }}",
-}
-INPUT = re.compile(r"[a-z][a-z0-9-]*")
-
-
-def action_path(unit: str) -> str:
-    return f".github/actions/release-{unit}/action.yml"
-
-
-def release_action(root: Path, unit: str, text: str | None = None) -> tuple[list[str], bool]:
-    """The inputs a unit's release action declares, in order, and whether it outputs the deployment's URL (from `text`,
-    the action as catalog.py writes it, or else the file)."""
-    if text is None:
-        path = root / action_path(unit)
-        if not path.is_file():
-            raise CatalogError(f"release unit {unit} has no action {action_path(unit)}")
-        text = path.read_text()
-    sections = dict(re.findall(r"^([a-z]+):\n((?:(?: .*)?\n)*)", text, re.MULTILINE))
-    inputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("inputs", ""), re.MULTILINE)
-    if "required" not in inputs or any(not INPUT.fullmatch(name) for name in inputs):
-        raise CatalogError(f"release-{unit} inputs: lowercase names, one of them `required`")
-    outputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("outputs", ""), re.MULTILINE)
-    return inputs, "url" in outputs
-
-
-def release_input(name: str) -> str:
-    if name in RELEASE_INPUTS:
-        return RELEASE_INPUTS[name]
-    if name.endswith("-file"):
-        return f"${{{{ runner.temp }}}}/{name.removesuffix('-file')}.json"
-    return f"${{{{ secrets.{name.upper().replace('-', '_')} }}}}"
-
-
-def step_id(unit: str) -> str:
-    return unit.replace("-", "_")
-
-
-def release_steps_region(catalog: Catalog) -> str:
-    """worker-release.yml's step that runs one unit's own release action, for every unit the recipe publishes."""
-    steps = []
-    for unit in released_units(catalog):
-        inputs, _ = release_action(catalog.root, unit, action_text(catalog, unit))
-        lines = [
-            f"      - name: Release {unit}",
-            f"        id: {step_id(unit)}",
-            f"        if: inputs.app == '{unit}' && steps.preflight.outputs.required == 'true'",
-            f"        uses: ./.github/actions/release-{unit}",
-            "        with:",
-            *(
-                f"          {name}: {release_input(name)}"
-                for name in ["required", *(i for i in inputs if i != "required")]
-            ),
-        ]
-        steps.append("\n".join(lines))
-    return "\n".join(steps)
-
-
-def release_url_region(catalog: Catalog) -> str:
-    """The release environment's URL: the one unit release step that ran and outputs it."""
-    urls = [
-        f"steps.{step_id(unit)}.outputs.url"
-        for unit in released_units(catalog)
-        if release_action(catalog.root, unit, action_text(catalog, unit))[1]
-    ]
-    return "      url: ${{ " + " || ".join(urls) + " }}"
-
-
-# The first line of an action catalog.py writes. Remove it to keep the action by hand from then on.
-GENERATED_ACTION = "# Generated by tools/service-catalog/catalog.py (ci_jobs.standard_action) from the app's own files."
-
-
-def standard_units(catalog: Catalog) -> list[str]:
-    """The released units whose action catalog.py writes: no action file yet, or one it wrote."""
-    result = []
-    for unit in released_units(catalog):
-        path = catalog.root / action_path(unit)
-        if not path.is_file() or path.read_text().startswith(GENERATED_ACTION + "\n"):
-            result.append(unit)
-    return result
-
-
-def action_text(catalog: Catalog, unit: str) -> str | None:
-    """The unit's action as catalog.py writes it, or None for an action kept by hand."""
-    return standard_action(catalog, unit) if unit in standard_units(catalog) else None
-
-
-def standard_action(catalog: Catalog, unit: str) -> str:
-    """The standard release action of a unit with one Worker at `<app>/wrangler.toml`, `worker/` and
-    `deploy/deploy-vars.mjs`, whose owner, if it has a login, is Home's (ACCESS_OWNER from Home's identity secrets) and
-    whose Access application, if any, gates the whole host. The release checks that Access answers once the Worker
-    records the application's AUD (ACCESS_AUDIENCE in its wrangler.toml): before "Infra apply" creates the application
-    there is nothing to answer, and the Worker refuses every owner request. worker-deploy's literal inputs come from
-    the app's files, as .github/scripts/test_composite_actions.py checks for every action that calls it."""
-
-    def refuse(reason: str) -> CatalogError:
-        return CatalogError(
-            f"release unit {unit}: {reason}, so it needs its own {action_path(unit)} (no first line GENERATED_ACTION)"
-        )
-
-    workers = [worker for worker in catalog.workers if worker["app"] == unit]
-    if len(workers) != 1 or workers[0]["config"] != f"{unit}/wrangler.toml":
-        raise refuse("the standard action releases one Worker whose config is <app>/wrangler.toml")
-    script, app = workers[0]["script"], catalog.root / unit
-    if not (app / "worker").is_dir() or not (app / "deploy/deploy-vars.mjs").is_file():
-        raise refuse("the standard action runs worker/ and deploy/deploy-vars.mjs")
-    spec = worker_secret_specs(catalog.root)[script]
-    prefix = script.upper().replace("-", "_")
-    environment = {spec["github_secret"]: spec["github_secret"].lower().replace("_", "-")}
-    if "ACCESS_OWNER" in spec["required"]:
-        environment = {
-            f"{prefix}_ACCESS_OWNER": "dashboard-access-owner",
-            f"{prefix}_ACCESS_OWNER_ALIASES": "dashboard-access-owner-aliases",
-            **environment,
-        }
-    rules = [rule for rule in catalog.access if rule["kind"] == "owner" and rule["worker"] == script]
-    if any(rule["paths"] != [""] for rule in rules):
-        raise refuse("the standard action checks a whole-host Access application only")
-    packages = []
-    for directory in ("worker", "web"):
-        manifest = app / directory / "package.json"
-        if manifest.is_file():
-            packages.append(json.loads(manifest.read_text())["name"] + "...")
-    config = catalog.configs[script]
-    access = bool(rules) and "ACCESS_AUDIENCE" in config.get("vars", {})
-    host = "PUBLIC_HOST" in config.get("vars", {})
-    flag = {True: "'true'", False: "'false'"}
-    none = "''"
-    inputs = sorted({"cf-api-token", "required", *environment.values()})
-    lines = [
-        GENERATED_ACTION,
-        f"name: release-{unit}",
-        f'description: "release-{unit}; called by the repository workflow."',
-        "inputs:",
-        *(
-            line
-            for name in inputs
-            for line in (
-                f"  {name}:",
-                f'    description: "{name.replace("-", " ")}"',
-                "    required: false",
-                "    default: ''",
-            )
-        ),
-        *(
-            ("outputs:", "  url:", '    description: "url"', "    value: ${{ steps.config.outputs.url }}")
-            if host
-            else ()
-        ),
-        "runs:",
-        "  using: composite",
-        "  steps:",
-        "    - name: Prepare the release workspace",
-        "      id: config",
-        "      if: inputs.required == 'true'",
-        "      uses: ./.github/actions/worker-prepare",
-        "      with:",
-        f"        app: {unit}",
-        f"        filters: '{' '.join(packages)}'",
-        "    - name: Write the Worker secrets file",
-        "      if: inputs.required == 'true'",
-        f"      working-directory: .release-source/{unit}/worker",
-        "      env:",
-        *(f"        {name}: ${{{{ inputs.{source} }}}}" for name, source in environment.items()),
-        "      shell: bash -e {0}",
-        f'      run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/{script}-secrets.json"',
-        "    - name: Deploy and verify the Worker",
-        "      if: inputs.required == 'true'",
-        "      uses: ./.github/actions/worker-deploy",
-        "      with:",
-        f"        app: {unit}",
-        f"        worker: {script}",
-        "        worker-directory: worker",
-        "        tools-directory: deploy",
-        f"        d1: {flag[bool(config.get('d1_databases'))]}",
-        f"        assets: {flag['assets' in config]}",
-        "        production: 'true'",
-        f"        access-paths: {'/' if access else none}",
-        "        cf-api-token: ${{ inputs.cf-api-token }}",
-        f"        host: {'${{ steps.config.outputs.host }}' if host else none}",
-        f"        access-issuer: {'${{ steps.config.outputs.access_issuer }}' if host else none}",
-        "    - name: Remove the secrets file",
-        "      if: always() && inputs.required == 'true'",
-        f"      working-directory: .release-source/{unit}",
-        "      shell: bash -e {0}",
-        f'      run: rm -f "$RUNNER_TEMP/{script}-secrets.json"',
-    ]
-    return "\n".join(lines) + "\n"
-
-
-def action_files(catalog: Catalog) -> dict[str, str]:
-    """The standard actions catalog.py writes."""
-    return {action_path(unit): standard_action(catalog, unit) for unit in standard_units(catalog)}
+def recipe_secret_env_region(catalog: Catalog) -> str:
+    """The environment of worker-release.yml's step that writes the secrets files: every secret a wrapper reads, by its
+    own name. A caller passes only its unit's, so the others are empty, and each wrapper gets only those it names."""
+    names = sorted({name for unit in released_units(catalog) for name in worker_secrets(catalog, unit)})
+    return "\n".join(f"          {name}: ${{{{ secrets.{name} }}}}" for name in names)

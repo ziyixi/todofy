@@ -27,6 +27,7 @@ export {
   type Newest,
   type SourceObject,
 } from './copy.ts';
+export { limitedBucket } from './limits.ts';
 export { evidenceSource, familyParts, isCount, isRecord, manifestJson, partObjects } from './manifest.ts';
 export {
   COPY_FAILURES,

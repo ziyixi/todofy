@@ -10,8 +10,8 @@ js_library(
     srcs = ["bundle-size.mjs"],
 )
 
-# The framework-free UIs' dist check (Links, Mailsort, Recall, Watch build_checks); apart from :library, which Worker
-# release graphs read, so a change here re-releases only those UIs.
+# The check of every built web UI (web_package); apart from :library, which Worker release graphs read, so a change here
+# builds only the UIs again.
 js_library(
     name = "finish_dist",
     srcs = ["finish-dist.mjs"],

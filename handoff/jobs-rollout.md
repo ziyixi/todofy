@@ -3,17 +3,11 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-22
-Area: kv-store, jobs, platform
-Check: owner: both KV store jobs end with state done, then each service moves with all its plugins
+Area: jobs, platform, website-relay
+Check: owner: none; an agent checks each release below live, then deletes the one-time code
 
 Rules, declaration and order are in [docs/jobs.md](../docs/jobs.md). A service moves with all its jobs in one change, which
-also deletes its old code. The daily mail goes last, outside 05:00–07:30 Pacific.
-
-## After the KV store's release
-
-- Within an hour: `kv-store-flush` in Fleet is ready and its look's log line says `"state":"done"` or `"nothing_owed"`.
-- Next slot 11:35 UTC: `kv-store-backup` is ready, Storage's `kv_backup_age_hours` starts again from 0, and the look's
-  log line says `"state":"done"`. A first look earlier in the day owes nothing older than 12 hours.
+also deletes its old code. The KV store's two jobs are live and checked. The daily mail goes last, outside 05:00–07:30 Pacific.
 
 ## After the release of the ten Workers' backups
 
@@ -52,12 +46,16 @@ first look finds the day's snapshot complete and counts it, so none is taken aga
 04:17 UTC a snapshot starts as before: `backup_age_seconds` starts again from 0 within the half hour, then
 `second_copy_at_ms` moves. A snapshot that fails is tried once more an hour later, which it was not before.
 
+## After the release of the website relay's job
+
+The relay asks GitHub every hour at :17 whether the day's check has run since 10:17 UTC, and starts one only when it has
+not. The first look after the release finds the day's check and starts nothing; the next day starts one run at 10:17 UTC,
+and Home's website card shows that check's time. More than one `cron` run a day means a failed one was repeated.
+
 ## Remaining
 
 1. Recall archives all the time and Fleet stores nothing of its own, so neither has a job to move.
-2. Every scheduled job declared where it is, its code reading the time from the declaration, and a catalog check for
-   clock triggers without one.
-3. Home's page of all jobs (next run, last result, late, waiting for what) from `common.jobs.v1`, which nothing serves
+2. Home's page of all jobs (next run, last result, late, waiting for what) from `common.jobs.v1`, which nothing serves
    yet.
-4. The rest of the order in docs/jobs.md, one service per change; `Wait`, and `once_per` in the Go package, with the
+3. The rest of the order in docs/jobs.md, one service per change; `Wait`, and `once_per` in the Go package, with the
    first job there that needs them. The daily mail declares its day already.

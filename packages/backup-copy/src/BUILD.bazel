@@ -21,6 +21,7 @@ js_library(
     srcs = glob(["*.ts"]),
     types = glob(["*.ts"]),
     visibility = ["//visibility:public"],
+    deps = ["//packages/worker-kit:lib"],
 )
 
 source_audit_files(

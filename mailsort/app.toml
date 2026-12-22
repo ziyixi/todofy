@@ -21,6 +21,9 @@ entry = "mailsort"
 role = "Gmail 分拣与 UI"
 position = 12
 
+[workers.release]
+access_paths = ["/", "/api/v1/labels", "/settings"]
+
 [[entries]]
 id = "mailsort"
 name = "邮件 › 分拣"

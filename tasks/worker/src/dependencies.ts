@@ -1,15 +1,13 @@
 /**
- * How long Tasks waits for what it calls (docs/service-kit.md). A database, a bucket or a push service that never
- * answers would hold a request, or the jobs object's alarm and every reminder with it, until the platform ends it. The
- * limits of other services are app.toml's `[[dependencies]]`.
+ * How long Tasks waits for what it calls (docs/service-kit.md). A database or a push service that never answers would
+ * hold a request, or the jobs object's alarm and every reminder with it, until the platform ends it. The limits of other
+ * services are app.toml's `[[dependencies]]`, and the backup's are the plugin's.
  */
 import { limited, outbound, within, type Upstream } from '@ziyixi/worker-kit/dependency';
 import type { Env } from './env.ts';
 
 /** One statement or batch. Its write may still be stored: the caller sends the same request_id again. */
 export const D1_WAIT_MS = 15_000;
-/** One call of the backup bucket; a step that failed is tried again. */
-export const BUCKET_WAIT_MS = 30_000;
 /** One read of Ops.status(): Home hears what is wrong before it stops waiting. */
 export const STATUS_WAIT_MS = 5000;
 /** One push to a device. */
@@ -42,11 +40,7 @@ function limitedDatabase(db: D1Database): D1Database {
 
 /** The bindings with their limits; every entry point of the Worker starts from these. */
 export function withLimits(env: Env): Env {
-  return {
-    ...env,
-    DB: limitedDatabase(env.DB),
-    ...(env.BACKUPS && { BACKUPS: limited('R2', env.BACKUPS, BUCKET_WAIT_MS) }),
-  };
+  return { ...env, DB: limitedDatabase(env.DB) };
 }
 
 /** Todofy's Mail entry: a read is asked twice, a write once. */

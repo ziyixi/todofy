@@ -65,7 +65,7 @@ dozen pieces of code each work out for themselves when something is due. Sorted 
 | **By the clock** | daily backups, the daily mail, monthly drills | `schedule` and `time_zone` |
 | **After something** | the second copy after its backup, a weekly run once the week's data is complete, a drill after a release | a condition, see below |
 | **By hand** | a button on Home, `job <id> --now` | nothing: every job can be asked for one more run |
-| *Not a job: a poll* | Home's half-hourly tick, a loop that looks for new rows every minute | nothing. A missed one is made good by the next, so nothing is owed and there is no slot to record |
+| *Not a job: a poll* | Home's half-hourly tick, a loop that looks for new rows every minute | `[platform.polls]` with the reason ([Clocks](service-catalog.md#clocks)). A missed one is made good by the next, so nothing is owed and there is no slot to record |
 | *Not a job: an item's own time* | a mail's next delivery try, a watched page's next check, a reminder | nothing. It is a row of the application's data, and its queue decides |
 
 Four rules follow from how these fail today:
@@ -163,8 +163,9 @@ Each move is one change with its own crash test, and only where a job gains some
 for its own sake. A job has moved when its own retries, locks and catch-up are deleted, in the same change or the next.
 
 1. The KV store: the daily backup, then the hourly delta.
-2. Every other scheduled job is declared where it is, without moving: its code takes the time from the declaration, and
-   the catalog finds a clock trigger that no declaration names. That makes the page on Home complete.
+2. Every other scheduled job is declared where it is, without moving: its code takes the time from the declaration.
+   Done: the catalog refuses a clock trigger that is neither a job's look nor a named poll
+   ([Clocks](service-catalog.md#clocks)). That makes the page on Home complete.
 3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`. The
    platform's daily backup ([job.go](../platform/go/backup/job.go)) is on it.
 4. The daily mail keeps its own engine, which already resumes. Its slots are declared (`once_per = "day"`) and its

@@ -14,7 +14,8 @@
   "dependencies": {
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
-    "@ziyixi/tracing": "workspace:*"
+    "@ziyixi/tracing": "workspace:*",
+    "@ziyixi/worker-jobs": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

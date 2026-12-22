@@ -13,6 +13,7 @@ import {
   type DrillPace,
   type DrillScratch,
   type DrillState,
+  limitedBucket,
   partLines,
   readParts,
   RESTORE_CONTINUE_MS,
@@ -77,7 +78,7 @@ export class DrillTable implements DrillScratch {
   async drillStart(): Promise<string | null> {
     const prefix = this.backup.backupStatus(this.storage, this.env.BACKUPS).facts?.last_key;
     if (!prefix) return 'backup_not_found';
-    const parts = await readParts(this.env.BACKUPS, prefix, this.backup.format, this.backup.families);
+    const parts = await readParts(limitedBucket(this.env.BACKUPS), prefix, this.backup.format, this.backup.families);
     if (typeof parts === 'string') return parts;
     const live = await this.env.DB.prepare(
       "SELECT sql FROM sqlite_master WHERE type='table' AND name='requests'",
@@ -139,7 +140,7 @@ export class DrillTable implements DrillScratch {
 
   /** One part, checked and written back, in one transaction with the scratch's progress: a repeated step adds no row. */
   private async load(scratch: Scratch, part: CheckedPart): Promise<void> {
-    const lines = await partLines(this.env.BACKUPS, part);
+    const lines = await partLines(limitedBucket(this.env.BACKUPS), part);
     const family = part.key.startsWith(`${scratch.backup}${BODIES}/`) ? BODIES : REQUESTS.name;
     const loaded = { ...scratch.loaded, [family]: (scratch.loaded[family] ?? 0) + lines.length };
     this.storage.transactionSync(() => {

@@ -9,4 +9,5 @@ worker_faults(
         "EVENTS_FROZEN": "",
         "PUBLIC_HOST": "mcp.example.org",
     },
+    vps = True,
 )

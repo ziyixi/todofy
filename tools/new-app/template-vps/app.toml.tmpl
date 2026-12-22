@@ -2,7 +2,8 @@ version = 1
 id = "{{app}}"
 domain = "{{domain}}"
 target = "vps"
-image = "ghcr.io/{{repository}}-{{app}}"
+# Its images live in the platform's package, under tags of their own (docs/service-kit.md "Releasing to the VPS").
+image = "ghcr.io/{{repository}}-platform"
 
 # Made by tools/new_app.py. Every cross-cutting feature reads this file (docs/service-catalog.md): Home's entry, its
 # image and release ([deployment]), and the platform completeness check ([platform]). Edit it here; `python3

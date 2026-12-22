@@ -142,6 +142,9 @@ where = "volume:observer-state"
 loss = "rebuildable"
 max_gb = 0.0625
 
+[platform.polls]
+platform-observer = "每五分钟看一次服务器当前的状态，漏一次由下一次补上"
+
 [platform.backup]
 job = "platform-backup"
 

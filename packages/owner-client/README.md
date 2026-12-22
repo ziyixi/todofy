@@ -25,9 +25,8 @@ its own list helpers and the views. Nothing here retries an authorization failur
 
 ## Users
 
-The native web UIs of Mailsort, Recall, Links and Watch. A web root links it with `web_package(kits = ["owner-client"])`
-(the package is copied next to the app, so `@ziyixi/proto` resolves to the app's own proto package); its unit tests link
-it with `workspace_link`.
+The web UIs that name it in their `package.json`: Links, Mailsort, Money, Recall, Storage and Watch. `web_package` and
+`web_sources` then copy it next to the app, so `@ziyixi/proto` resolves to the app's own proto package.
 
 ## Checks
 

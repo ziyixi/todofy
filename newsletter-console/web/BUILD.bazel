@@ -1,6 +1,5 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//newsletter-console/web:vite/package_json.bzl", vite = "bin")
-load("//tools/bazel:js.bzl", "workspace_runtime_links")
 load("//tools/bazel:web.bzl", "web_package")
 load("//tools/bazel/browser:defs.bzl", "ui_check")
 
@@ -9,44 +8,9 @@ package(default_visibility = ["//newsletter-console:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 web_package(
-    app = "newsletter-console",
     bundle_deps = ["//newsletter-console/deploy:public-navigation"],
-    deps = [
-        "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
-        "//:node_modules/vitest",
-    ],
-    npm = [
-        "@tanstack/react-query",
-        "@vitejs/plugin-react",
-        "@ziyixi/ui-charts",
-        "@ziyixi/ui-kit",
-        "react",
-        "react-dom",
-    ],
-    postbuild = "//newsletter-console/web/scripts:js-budget.mjs",
-    protos = [
-        "//proto/newsletter/ui/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-    ],
-    types_npm = [
-        "@testing-library/dom",
-        "@testing-library/jest-dom",
-        "@testing-library/react",
-        "@types/node",
-        "@types/react",
-        "@types/react-dom",
-    ],
+    links_elsewhere = True,
     vite = vite.vite_binary,
-)
-
-# The charts' own packages (D3), for the tests that import a page.
-workspace_runtime_links(
-    name = "ui_charts_links",
-    src = "//packages/ui-charts:pkg",
-    exclude = ["@ziyixi/ui-kit"],
 )
 
 # The built UI in Chromium with a synthetic API (ui_check.json): axe, sideways scroll, errors (rule UI).

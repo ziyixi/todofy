@@ -35,8 +35,19 @@ binding = "NOTION_PUBLISH"
 guard = false
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.jobs]
 [plugins.status]
 [plugins.tracing]
+
+# The scheduled work and its clock (docs/jobs.md). GitHub's runs are its record, so the relay still keeps nothing.
+[[jobs]]
+id = "website-sync"
+title = "网站内容检查"
+schedule = "17 10 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 1
+give_up_hours = 22
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It keeps nothing: what it reports is
 # GitHub's own record of the runs and releases.

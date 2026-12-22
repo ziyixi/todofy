@@ -510,6 +510,21 @@ class DriftAcceptance(unittest.TestCase):
                 self.assert_readonly(fixture)
                 self.assertEqual(len(fixture.deployments), 1)
 
+    def test_the_recipe_check_passes_over_an_application_without_a_verified_release(self):
+        """Its storage comes with a later infrastructure apply, and `main` must not stay red until then."""
+        fixture = self.fixture()
+        fixture.values = {path: value for path, value in fixture.values.items() if "/r2/buckets/" not in path}
+        for state in ("failure", "success"):
+            fixture.statuses[1] = [{"state": state}]
+            with self.subTest(newest=state), patch("cloudflare.time.sleep"):
+                if state == "failure":
+                    checked = self.check(fixture, repair=False, check_only=True)
+                    self.assertEqual(checked, (False, {"state": "unreleased", "changes": []}))
+                # Its own first release still needs the storage, and so does the check of a released one.
+                with self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_404"):
+                    self.check(fixture, repair=False, check_only=state == "success")
+        self.assert_readonly(fixture)
+
     def test_a_worker_requires_its_own_manifest(self):
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -858,6 +873,7 @@ class DriftAcceptance(unittest.TestCase):
                 "home": {"HOME_BACKUPS"},
                 "mail-hero": {"NATIVE_BACKUP_AT_UTC"},
                 "todofy": {"TODOFY_PUBLIC_HOST"},
+                "ziyixi-notion-publish": {"DAILY_SYNC_CRON"},
             },
         )
         declared = {}
@@ -874,6 +890,12 @@ class DriftAcceptance(unittest.TestCase):
             ("dashboard", "home", "BACKUPS", {"name": "HOME_BACKUPS", "type": "r2_bucket", "bucket_name": "old"}),
             ("todofy", "todofy", "PUBLIC_HOST", {"name": "TODOFY_PUBLIC_HOST", "type": "plain_text", "text": "old"}),
             ("mail-hero", "mail-hero", None, {"name": "NATIVE_BACKUP_AT_UTC", "type": "plain_text", "text": "old"}),
+            (
+                "website-relay",
+                "ziyixi-notion-publish",
+                None,
+                {"name": "DAILY_SYNC_CRON", "type": "plain_text", "text": "old"},
+            ),
         ):
             with self.subTest(script=script):
                 fixture = self.fixture(app)

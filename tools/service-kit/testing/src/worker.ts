@@ -11,6 +11,7 @@ import { convertV4MiniflareOptions, Miniflare, type V4WorkerOptions } from 'mini
 import { applyMigrations } from '../../../worker-test/worker-test.mts';
 import type { BindingKind, BindingMocks } from './binding-mock.ts';
 import type { StartOptions } from './process.ts';
+import { AHEAD_MS } from './time-of-day.ts';
 
 /** How the Worker is started (`worker_service` in defs.bzl writes it). */
 export interface WorkerLaunch {
@@ -207,7 +208,7 @@ export function shimSetup(launch: WorkerLaunch, options: StartOptions, clockOffs
     kinds: bindingKinds(readWranglerOptions(launch)),
     objects: Object.fromEntries(Object.entries(durableObjects).map(([name, { className }]) => [className, name])),
     timeScale: options.timeScale ?? 1,
-    clockOffsetMs,
+    clockOffsetMs: AHEAD_MS + clockOffsetMs,
   };
 }
 
@@ -344,7 +345,10 @@ export class WorkerService implements WorkerProgram {
     this.#clockOffsetMs += ms;
     for (const { name } of this.#launches) {
       const known = this.#objects.get(name) ?? [];
-      const moved = await this.#drive({ binding: `CONTROL_${name}` }, 'moveClock', [this.#clockOffsetMs, known]);
+      const moved = await this.#drive({ binding: `CONTROL_${name}` }, 'moveClock', [
+        AHEAD_MS + this.#clockOffsetMs,
+        known,
+      ]);
       this.#objects.set(name, moved as string[]);
     }
   }

@@ -1,5 +1,10 @@
 /** The Vitest configuration of every `service_test` (../defs.bzl): the test files, the service, and where imports lead. */
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+/** SERVICE_TEST_TIME (src/time-of-day.ts) moves a Worker's clock; a VPS program reads the machine's own. */
+const testTime = (launch) =>
+  JSON.parse(readFileSync(launch, 'utf8')).kind === 'worker' ? (process.env.SERVICE_TEST_TIME ?? '') : '';
 
 export function serviceTests({ service, tests }) {
   const at = (path) => resolve(process.cwd(), path);
@@ -20,7 +25,8 @@ export function serviceTests({ service, tests }) {
     },
     test: {
       include: tests,
-      env: { SERVICE_TEST_LAUNCH: at(service) },
+      env: service === '' ? {} : { SERVICE_TEST_LAUNCH: at(service), SERVICE_TEST_TIME: testTime(at(service)) },
+      setupFiles: [at('tools/service-kit/testing/src/time-of-day.ts')],
       // Real time, not a bound on the service: a full CI run keeps every core busy, and a wait may take 20 s of it.
       testTimeout: 60_000,
       // Each test has its own service, ports and data, so the tests of a file run side by side.

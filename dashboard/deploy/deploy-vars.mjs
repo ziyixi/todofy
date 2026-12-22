@@ -18,12 +18,13 @@
 // token.
 //
 // .github/scripts/test_wrangler_configs.py reads the next lines: every CI step that runs `exec` or `secrets`
-// must set each input of that mode (Actions sets GITHUB_* itself). The secrets step also gets CF_API_TOKEN,
-// optionally, only to warn when it is reused as the analytics token (it is never written).
+// must set each input of that mode (Actions sets GITHUB_* itself). CF_DEPLOY_TOKEN, the deploy token, is there only to
+// warn when it is reused as the analytics token; it is never written.
 // deploy-vars-inputs exec: DASHBOARD_CANARY_ENABLED DASHBOARD_PASSKEY_REGISTRATION_UNTIL DASHBOARD_PASSKEY_RECOVERY
 // deploy-vars-inputs exec: GITHUB_SHA
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
 // deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN DASHBOARD_GITHUB_ACTIONS_TOKEN DASHBOARD_OPS_FIX_GRANT_KEY
+// deploy-vars-inputs secrets: CF_DEPLOY_TOKEN
 import { BUILD_SHA, SettingError, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 import { fitsWorkerSecret } from './worker-secret-size.mjs';
 
@@ -55,11 +56,11 @@ export function passkeyRecovery(value) {
   throw new SettingError('DASHBOARD_PASSKEY_RECOVERY');
 }
 
-/** Whether the analytics token is the deploy token (CF_API_TOKEN, passed to the secrets step only for this
+/** Whether the analytics token is the deploy token (CF_DEPLOY_TOKEN, passed to the secrets step only for this
  * comparison): a broad token would then sit in an internet-facing Worker. The run gets a warning; values are
  * never printed. */
 export function deployTokenReused(env) {
-  const deploy = typeof env.CF_API_TOKEN === 'string' ? env.CF_API_TOKEN.trim() : '';
+  const deploy = typeof env.CF_DEPLOY_TOKEN === 'string' ? env.CF_DEPLOY_TOKEN.trim() : '';
   const token = typeof env.DASHBOARD_CF_ANALYTICS_TOKEN === 'string' ? env.DASHBOARD_CF_ANALYTICS_TOKEN.trim() : '';
   return deploy !== '' && deploy === token;
 }
@@ -96,7 +97,7 @@ const deploy = workerDeploy(import.meta.url, {
   notes: (env) =>
     deployTokenReused(env)
       ? [
-          '::warning title=Broad analytics token::DASHBOARD_CF_ANALYTICS_TOKEN is the deploy token CF_API_TOKEN; replace it with an "Account Analytics: Read" token (dashboard/docs/setup.md §4).',
+          '::warning title=Broad analytics token::DASHBOARD_CF_ANALYTICS_TOKEN is the deploy token CF_DEPLOY_TOKEN; replace it with an "Account Analytics: Read" token (dashboard/docs/setup.md §4).',
         ]
       : [],
 });

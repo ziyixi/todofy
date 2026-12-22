@@ -13,7 +13,6 @@ filegroup(
         "//:rebuild_doc",
         "//:registration_files",
         "//:service_catalog_doc",
-        "//.github/actions:action_files",
         "//.github/scripts:drift_desired.py",
         "//.github/workflows:files",
         "//config:files",

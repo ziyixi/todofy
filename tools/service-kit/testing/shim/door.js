@@ -84,6 +84,9 @@ const TASKS = {
     const statement = env[binding].prepare(query).bind(...params);
     return (await statement.all()).results;
   },
+  exec: async ({ binding, query }, env) => {
+    await env[binding].exec(query);
+  },
 };
 
 /** The handlers of the entry module, with the test's own way in. */

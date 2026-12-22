@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import worker_rollback
-from worker_rollback import Released, RollbackError, main, note, read_ledger, roll_back_all, serving_version
+from worker_rollback import Released, RollbackError, main, note, read_ledger, roll_back_all, serving, serving_version
 
 OLD = "11111111-aaaa-4bbb-8ccc-000000000001"
 NEW = "22222222-aaaa-4bbb-8ccc-000000000002"
@@ -38,14 +38,12 @@ class Cloudflare:
         refuse: Sequence[str] = (),
         stuck: Sequence[str] = (),
         *,
-        anywhere: str = "",
         variables: Mapping[str, str] | None = None,
     ) -> None:
         self.serving = dict(serving)
         self.lagging: dict[str, list[str]] = {}  # what a Worker's next status reads answer instead
         self.unreadable = 0  # how many `versions view` calls fail first
         self.variables = {"BUILD_SHA": "a" * 40, **(variables or {})}  # the previous version's
-        self.anywhere = anywhere  # the version any other directory serves (`note` reads the current one)
         self.refuse = set(refuse)
         self.stuck = set(stuck)
         self.calls: list[tuple[str, tuple[str, ...]]] = []
@@ -56,7 +54,7 @@ class Cloudflare:
         if arguments[:2] == ["deployments", "status"]:
             if self.lagging.get(name):
                 return status((self.lagging[name].pop(0), 100))
-            return status((self.serving.get(name, self.anywhere), 100))
+            return status((self.serving[name], 100))
         if arguments[:2] == ["versions", "view"]:
             self.unreadable -= 1
             bindings = [{"name": key, "type": "plain_text", "text": value} for key, value in self.variables.items()]
@@ -259,29 +257,22 @@ class RollbackTests(unittest.TestCase):
     def test_no_ledger_means_the_release_deployed_nothing(self) -> None:
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            code = main(["rollback", "--ledger", str(self.ledger), "--root", str(self.root)], Cloudflare({}))
+            code = main(["--ledger", str(self.ledger), "--root", str(self.root)], Cloudflare({}))
         self.assertEqual(code, 0)
         self.assertIn("WORKER_ROLLBACK_NONE", output.getvalue())
 
-    def test_note_reads_the_serving_version_and_prints_only_codes_and_ids(self) -> None:
-        output = io.StringIO()
-        cloud = Cloudflare({}, anywhere=OLD)
-        arguments = ["note", "--ledger", str(self.ledger), "--worker", "home", "--directory", "dashboard/worker"]
-        with contextlib.redirect_stdout(output):
-            code = main([*arguments, "--config", "../wrangler.toml", "--migrated", "0"], cloud)
-        self.assertEqual(code, 0)
-        self.assertEqual(output.getvalue(), f"WORKER_PREVIOUS home version={OLD} migrated=no\n")
-        self.assertNotIn("example.com", output.getvalue())
-        self.assertEqual(
-            read_ledger(self.ledger), [Released("home", "dashboard/worker", "../wrangler.toml", OLD, False)]
-        )
+    def test_a_note_holds_the_serving_version_and_prints_only_codes_and_ids(self) -> None:
+        previous = serving(self.root / "dashboard/worker", "../wrangler.toml", Cloudflare({"dashboard": OLD}))
+        home = Released("home", "dashboard/worker", "../wrangler.toml", previous, migrated=False)
+        self.assertEqual(note(self.ledger, home), f"WORKER_PREVIOUS home version={OLD} migrated=no")
+        self.assertEqual(read_ledger(self.ledger), [home])
 
     def test_the_command_line_exits_one_when_a_rollback_failed(self) -> None:
         self.noted(Released("watch", "watch/worker", "../wrangler.toml", OLD, migrated=False))
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = main(
-                ["rollback", "--ledger", str(self.ledger), "--root", str(self.root)],
+                ["--ledger", str(self.ledger), "--root", str(self.root)],
                 Cloudflare({"watch": NEW}, refuse=["watch"]),
             )
         self.assertEqual(code, 1)
@@ -304,7 +295,7 @@ class RollbackTests(unittest.TestCase):
                     read_ledger(self.ledger)
         error = io.StringIO()
         with contextlib.redirect_stderr(error):
-            code = main(["rollback", "--ledger", str(self.ledger), "--root", str(self.root)], Cloudflare({}))
+            code = main(["--ledger", str(self.ledger), "--root", str(self.root)], Cloudflare({}))
         self.assertEqual(code, 2)
         self.assertIn("ROLLBACK_LEDGER_INVALID", error.getvalue())
 

@@ -16,6 +16,9 @@ entry = "mail-hero"
 role = "收件、投递与 UI"
 position = 1
 
+[workers.release]
+access_paths = ["/", "/api/v2/messages"]
+
 [[entries]]
 id = "mail-hero"
 name = "邮件 › 收件"

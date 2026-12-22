@@ -13,6 +13,7 @@ import {
   onCall,
   reply,
   serviceTest,
+  untilUtc,
   type Action,
   type BindingCall,
   type Dependency,
@@ -112,6 +113,8 @@ serviceTest('ends a round in which nothing answers, within its budget of calls',
     timeScale: 0.02,
     env: { CF_ANALYTICS_TOKEN: token, GITHUB_ACTIONS_TOKEN: token },
   });
+  // From 16:00 on everything a round may do is due: the day's canaries, and the day's look at the configuration.
+  await service.advanceClock(untilUtc('16:00'));
   const calls = () => [workers, outside].map((mocks) => mocks.reduce((sum, mock) => sum + mock.calls.length, 0));
   let [others = 0, internet = 0] = calls();
   for (const turn of [1, 2, 3]) {
@@ -143,13 +146,15 @@ serviceTest('says in time that the assistant’s records and the requests are aw
   for (const name of ['ASSISTANT_RECORDS', 'TRACES']) expectCall(context.binding(name)).willRepeatedly(blackhole());
   const service = await context.start({ timeScale: 0.05 });
   const home = service.client(DashboardUiService);
-  for (const page of [
-    home.getSchedulesView({ name: 'schedulesView' }),
-    home.getAgreementsView({ name: 'agreementsView' }),
-    home.getRequestCounts({ name: 'requestCounts' }),
-    home.listRequests({}),
-  ])
-    await expect(page).rejects.toMatchObject({ status: { reason: 'UNAVAILABLE' } });
+  // Expected all at once: a page refused before its turn would be a rejection nobody handles.
+  await Promise.all(
+    [
+      home.getSchedulesView({ name: 'schedulesView' }),
+      home.getAgreementsView({ name: 'agreementsView' }),
+      home.getRequestCounts({ name: 'requestCounts' }),
+      home.listRequests({}),
+    ].map((page) => expect(page).rejects.toMatchObject({ status: { reason: 'UNAVAILABLE' } })),
+  );
   expect((await home.getHomeView({ name: 'homeView' })).name).toBe('homeView');
 });
 

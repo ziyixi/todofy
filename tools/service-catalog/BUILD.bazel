@@ -21,6 +21,7 @@ py_library(
         ":scheduled_jobs",
         ":vps_release",
         "//tools/cloud-config:cloud_profile",
+        "//tools/cloud-release:release_unit",
     ],
 )
 

@@ -155,19 +155,21 @@ export async function migrationStatements(dir: string): Promise<string[]> {
 
 /** A D1 database, as much of it as applying migrations uses. */
 export interface MigrationTarget {
-  prepare(query: string): { bind(...values: unknown[]): { run(): Promise<unknown> }; run(): Promise<unknown> };
+  /** Runs statements of one line each. */
+  exec(query: string): Promise<unknown>;
 }
 
-/** Applies the migrations under `dir` to `db` and records them in `d1_migrations`, as wrangler does (a backup reads it). */
+/**
+ * Applies the migrations under `dir` to `db` and records them in `d1_migrations`, as wrangler does (a backup reads it).
+ * All in one call: a call takes as long as many statements, and every test with a database of its own waits for them.
+ */
 export async function applyMigrations(db: MigrationTarget, dir: string): Promise<void> {
-  await db
-    .prepare(
-      'CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)',
-    )
-    .run();
-  for (const statement of await migrationStatements(dir)) await db.prepare(statement).run();
-  for (const file of await migrationFiles(dir))
-    await db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(file).run();
+  const statements = [
+    'CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)',
+    ...(await migrationStatements(dir)),
+    ...(await migrationFiles(dir)).map((file) => `INSERT INTO d1_migrations(name) VALUES('${file}')`),
+  ];
+  await db.exec(statements.map((statement) => statement.replaceAll('\n', ' ')).join('\n'));
 }
 
 /** Something that reaches a Worker by name (Miniflare). */

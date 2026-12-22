@@ -1,22 +1,12 @@
 # Deployment probes
 
-Shared, read-only checks called by each application's own production job. They do
-not deploy, follow redirects, or print Cloudflare response bodies or credentials.
+A shared, read-only check the [release](../cloud-release/README.md#what-a-release-runs) runs for each application. It
+does not deploy, follow redirects, or print Cloudflare response bodies or credentials.
 
 ```sh
-# From the app's worker directory; omit DB for an app without D1.
-bash ../../tools/deploy-probes/production.sh links ../wrangler.toml DB
-# From the repository root; issuer and host come from the committed config.
+# Issuer and host come from the committed config.
 bash tools/deploy-probes/access.sh / /api/v1/homeView
 ```
-
-`production.sh` needs Bash, jq, the app's installed Wrangler, `GITHUB_SHA` and
-`CLOUDFLARE_API_TOKEN`. It requires one deployed version at 100%, exactly one
-matching BUILD_SHA, and no pending D1 migration when a binding is supplied. For a
-few seconds after a deploy Cloudflare can still answer with the version it served
-before, or fail to read the one it now serves, so a BUILD_SHA mismatch or a failed
-read is read again after 5, 10, 15, 30 and 30 s before it fails (on 12-11 two releases read
-the old and the new version in turn for more than the first 30 s).
 
 `access.sh` needs Bash, curl, `ACCESS_ISSUER` and `PUBLIC_HOST`. Only the Access
 login redirect for that exact host passes. Network failures, answers curl could not
@@ -25,11 +15,9 @@ times; anonymous 2xx, wrong redirects and other responses fail immediately. A na
 runner's resolver does not know yet, as on an app's first release, is looked up at a
 public resolver the next time.
 
-The workflow integration and adverse-response tests run through the repository Bazel check facade:
+An application's own check of its public address (Links' public redirects, for example) is its `deploy/check.sh` or
+`deploy/check.mjs`. The adverse-response tests of both run through the repository Bazel check facade:
 
 ```sh
 bazel test //.github/scripts:check
 ```
-
-App jobs retain their own tokens, gates, concurrency groups, and special checks
-(Links' public redirects).

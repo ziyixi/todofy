@@ -4,27 +4,22 @@ import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { WebsiteSyncStatusSchema } from '@ziyixi/proto/website/sync/v1/sync_pb';
 import type { WebsiteSyncAttempt, WebsiteSyncStatus } from '@ziyixi/proto/website/sync/v1/sync_wire';
+import { nextCheck } from './daily.ts';
 import type { Env } from './env.ts';
 import {
   ACTIVE_STATUSES,
   githubJson,
-  id,
   jsonOf,
   listRuns,
   object,
   runUrl,
+  STATUS_RUN_PAGE,
   utc,
   WAIT_MS,
   type RunSummary,
 } from './github.ts';
+import { buildIdentity, deployments, receipts, SHA, VERSION, type Receipt } from './receipts.ts';
 
-interface Receipt {
-  deploymentId: number;
-  runId: number;
-  attempt: number;
-  checkedAt: string | null;
-  decision: 'changed' | 'unchanged' | 'not_checked';
-}
 /** A receipt with its deployment's latest status, which only a displayed run needs. */
 interface SettledReceipt extends Receipt {
   state: string;
@@ -36,11 +31,6 @@ interface Release {
   runId: string;
   verifiedAt: string;
 }
-// Runs leave the shared release lock in queue order, so the latest and any active run sit at the
-// top of the listing; ten runs (~110 KiB of JSON) leave room for cancelled queued runs above them.
-const STATUS_RUN_PAGE = 10;
-const SHA = /^[0-9a-f]{40}$/;
-const VERSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODES = new Set([
   'sync_deploying',
   'sync_unchanged',
@@ -54,25 +44,6 @@ const CODES = new Set([
   'sync_receipt_failed',
 ]);
 
-export function nextCheck(env: Env, now: Date): string {
-  const match = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(env.DAILY_SYNC_CRON);
-  if (!match || Number(match[1]) > 59 || Number(match[2]) > 23) throw new Error('invalid_configuration');
-  const next = new Date(now);
-  next.setUTCHours(Number(match[2]), Number(match[1]), 0, 0);
-  if (next.getTime() <= now.getTime()) next.setUTCDate(next.getUTCDate() + 1);
-  return next.toISOString();
-}
-async function deployments(
-  env: Env,
-  task: string,
-  environment: string,
-  limit: number,
-  signal: AbortSignal,
-): Promise<(Record<string, unknown> & { id: number })[]> {
-  const rows = await githubJson(env, `/deployments?task=${task}&environment=${environment}&per_page=${limit}`, signal);
-  if (!Array.isArray(rows) || rows.length > limit) throw new Error('github_response_invalid');
-  return rows.map(object).filter((row): row is Record<string, unknown> & { id: number } => !!row && id(row.id));
-}
 async function latestState(env: Env, deploymentId: number, signal: AbortSignal): Promise<Record<string, unknown>> {
   const states = await githubJson(env, `/deployments/${deploymentId}/statuses?per_page=1`, signal);
   if (!Array.isArray(states)) throw new Error('github_response_invalid');
@@ -92,58 +63,6 @@ async function latestReleaseState(
     return rows.find((row) => row.state !== 'inactive') ?? first;
   }
   return first;
-}
-function buildIdentity(value: unknown): Record<string, unknown> | null {
-  const identity = object(value);
-  return identity &&
-    typeof identity.codeSha === 'string' &&
-    SHA.test(identity.codeSha) &&
-    typeof identity.contentHash === 'string' &&
-    /^[0-9a-f]{64}$/.test(identity.contentHash) &&
-    typeof identity.configHash === 'string' &&
-    /^[0-9a-f]{64}$/.test(identity.configHash) &&
-    Number.isSafeInteger(identity.schemaVersion) &&
-    Number(identity.schemaVersion) > 0
-    ? identity
-    : null;
-}
-/** Validates every recent payload (fail closed) without fetching a status per receipt. */
-async function receipts(env: Env, signal: AbortSignal): Promise<Receipt[]> {
-  const rows = await deployments(env, 'website-content-sync', 'website-content-sync', 25, signal);
-  const valid = rows.flatMap((row): Receipt[] => {
-    const payload = object(row.payload);
-    if (
-      !payload ||
-      payload.task !== 'website-content-sync' ||
-      payload.schema_version !== 1 ||
-      !id(payload.run_id) ||
-      !id(payload.run_attempt)
-    )
-      return [];
-    const checkedAt = utc(payload.checked_at) ? payload.checked_at : null;
-    const decision = payload.decision;
-    if (decision !== 'changed' && decision !== 'unchanged' && decision !== 'not_checked') return [];
-    if (
-      decision === 'not_checked'
-        ? payload.checked_at !== null || payload.identity !== null
-        : !checkedAt || !buildIdentity(payload.identity)
-    )
-      throw new Error('github_response_invalid');
-    if (typeof payload.request_id !== 'string' || (payload.request_id !== '' && !VERSION.test(payload.request_id)))
-      throw new Error('github_response_invalid');
-    return [
-      {
-        deploymentId: row.id,
-        runId: payload.run_id,
-        attempt: payload.run_attempt,
-        checkedAt,
-        decision,
-      },
-    ];
-  });
-  if (new Set(valid.map((row) => `${row.runId}:${row.attempt}`)).size !== valid.length)
-    throw new Error('github_response_invalid');
-  return valid;
 }
 /** Reads one receipt's latest deployment status; an unknown description is a missing receipt. */
 async function settle(env: Env, receipt: Receipt, signal: AbortSignal): Promise<SettledReceipt> {
@@ -243,7 +162,7 @@ async function observeWebsite(env: Env, release: Release, signal: AbortSignal): 
 }
 /** One bounded observation: a green workflow cannot stand in for a missing content receipt. */
 export async function getSyncStatus(env: Env, now = new Date()): Promise<WebsiteSyncStatus> {
-  const base = { observed_at: now.toISOString(), next_check_at: nextCheck(env, now) };
+  const base = { observed_at: now.toISOString(), next_check_at: nextCheck(now) };
   if (!env.GITHUB_DISPATCH_TOKEN) return { ...base, error_code: 'not_configured' };
   try {
     const signal = AbortSignal.timeout(WAIT_MS);

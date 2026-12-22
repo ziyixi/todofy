@@ -6,7 +6,7 @@ import '@ziyixi/tracing/worker';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as sync from '@ziyixi/proto/website/sync/v1/sync_wire';
-import { step } from '@ziyixi/tracing';
+import { lookDaily } from './daily.ts';
 import type { Env } from './env.ts';
 import { getSyncRequest, requestSync } from './request.ts';
 import { getSyncStatus, opsStatus } from './status.ts';
@@ -20,7 +20,7 @@ export class WebsiteSync extends WorkerEntrypoint<Env> implements sync.WebsiteSy
   }
 
   requestSync(input: sync.RequestSyncRequest): Promise<sync.WebsiteSyncRequestResult> {
-    return step('sync.request', [input.request_id], () => requestSync(this.env, input));
+    return requestSync(this.env, input);
   }
 
   getSyncRequest(input: sync.GetSyncRequestRequest): Promise<sync.WebsiteSyncRequestResult> {
@@ -30,11 +30,7 @@ export class WebsiteSync extends WorkerEntrypoint<Env> implements sync.WebsiteSy
 
 export default {
   fetch: () => new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } }),
-  async scheduled(_controller, env) {
-    const request_id = crypto.randomUUID();
-    const { state, run_id, error_code } = await step('sync.request', [request_id], () =>
-      requestSync(env, { request_id }, 'cron'),
-    );
-    console.log(JSON.stringify({ relay: 'daily_sync', state, run_id: run_id ?? null, error_code: error_code ?? null }));
+  async scheduled(controller, env) {
+    console.log(JSON.stringify({ relay: 'daily_sync', ...(await lookDaily(env, controller.scheduledTime)) }));
   },
 } satisfies ExportedHandler<Env>;

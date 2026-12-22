@@ -29,8 +29,8 @@ DO_KEYS = {
 # Seconds between the reads of a deployment that does not match yet. For a few seconds after a deploy, Cloudflare can
 # still answer with the version it served before (12-10: six releases failed 2 s after a good deploy and passed on the
 # next run), or answer a read of the Worker or its resources with 404 (12-10: Home's receipt, 2 s after a good deploy),
-# so a mismatch or a 404 is read again before it fails the release. The waits match production.sh's (12-11: two releases
-# read the old and the new version in turn for more than 30 s).
+# so a mismatch or a 404 is read again before it fails the release. The waits are those of worker_release.py (12-11: two
+# releases read the old and the new version in turn for more than 30 s).
 READBACK_WAITS = (5, 10, 15, 30, 30)
 INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 

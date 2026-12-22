@@ -35,7 +35,7 @@ export const DRIFT_CATEGORIES: readonly DriftCategoryName[] = wireEnum(DriftCate
 export const QUOTA_RESOURCES: readonly QuotaResourceName[] = wireEnum(QuotaResourceSchema, QuotaResource).names;
 
 /** The icons a registry entry may name (the UI bundles exactly these). */
-export const ICON_KEYS = fieldRules(RegistryEntrySchema.field.icon).allowed as readonly IconKey[];
+export const ICON_KEYS: readonly IconKey[] = fieldRules(RegistryEntrySchema.field.icon).allowed;
 
 /**
  * Tile accents; each has its tokens in web/src/styles (≥ 3:1 non-text contrast). Rose sits next to the

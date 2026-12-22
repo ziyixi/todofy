@@ -136,13 +136,13 @@ Each web UI also has a browser check, `ui_check()` (`tools/bazel/browser/defs.bz
 1440 px and 390 px, with no serious axe violation, sideways scroll, error or unanswered request
 (`tools/bazel/browser/README.md`).
 
-A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
-packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
-`application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,
-`<app>/web/scripts`' `build_checks`, `lint_sources` and `source_audit_files`). Converting a package leaves every bundle
-action's inputs unchanged. Tasks' web root keeps its own shape (browser tests, planning UI links). A UI's
-`tsconfig.json` may extend `tools/config/tsconfig.web.json` (plain Vite) or `tsconfig.web-react.json` (React);
-`web_package` gives both to the type check (`:web_config`) and the lint.
+A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`). It takes the
+npm packages from the UI's `package.json` and the proto libraries from its sources (`web_sources`), so nothing is listed
+twice, and reads `<app>/web/src`'s `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and
+`unit_tests`. Every build ends with the same check (`tools/bundle-size/finish-dist.mjs`): the size guard, no inline or
+foreign script, and no address of another site unless the UI says `links_elsewhere`. Tasks' web root keeps its own shape
+(browser tests, planning UI links). A UI's `tsconfig.json` may extend `tools/config/tsconfig.web.json` (plain Vite) or
+`tsconfig.web-react.json` (React); `web_package` gives both to the type check (`:web_config`) and the lint.
 
 Visibility follows the same ownership. Each app's packages default to `//<app>:__subpackages__`; a target that other
 packages need grants exactly those (`//packages:__subpackages__`, `//<app>:__subpackages__`, `:__pkg__`).

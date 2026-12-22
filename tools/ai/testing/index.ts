@@ -129,7 +129,7 @@ export function aiFaultTests<F extends Feature, S>(feature: F, use: AiUse<F, S>)
     'leaves the rest of the service alone while the Router is silent',
     async ({ start, limits }, generate, set) => {
       onCall(generate).willByDefault(blackhole());
-      const service = await start({ timeScale: 0.02 });
+      const service = await start({ timeScale: 0.005 });
       await trigger(service, set);
       await generate.called();
       await unharmed(service, set);

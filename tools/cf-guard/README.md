@@ -12,7 +12,8 @@ non-empty category replaces what is live (verified in wrangler 4.142's `publish-
 - An **empty** category is left alone.
 
 So a stale `wrangler.toml` detaches live hostnames on the next deploy, and a version rollback does not bring
-them back. Every deploy job runs this guard on its configs before the first production change:
+them back. Every release runs this guard on its configs before the first production change
+([release.py](../cloud-release/release.py)):
 
 ```sh
 node tools/cf-guard/cf-guard.mjs --config mail-hero/wrangler.toml
@@ -30,13 +31,14 @@ For each config and each non-empty category it reads the live state and fails (e
 Exit 2 is a usage or API error (missing token, HTTP error). A config without routes needs no token and sends
 no request.
 
-**Intentional changes.** Set the exact hostnames or patterns (space- or comma-separated) on the job's guard
-step, in the same commit that edits `wrangler.toml`, and clear them again afterwards:
+**Intentional changes.** Name the exact hostnames or patterns in the Worker's `[workers.release]` table of `app.toml`,
+in the same commit that edits `wrangler.toml`, and take them out again afterwards. The release hands them to the guard
+as space-separated variables:
 
-- `CF_GUARD_ALLOW_REMOVE`: removals to allow. The allow list is committed and printed, so it publishes the
+- `remove_hosts` (`CF_GUARD_ALLOW_REMOVE`): removals to allow. The allow list is committed and printed, so it publishes the
   name: to drop a hostname that is not in the repository, detach it by hand in the Cloudflare dashboard
   instead (the next deploy then passes without naming it).
-- `CF_GUARD_ALLOW_CONFLICT`: conflicts to allow (after checking the record or the other Worker by hand), each
+- `take_hosts` (`CF_GUARD_ALLOW_CONFLICT`): conflicts to allow (after checking the record or the other Worker by hand), each
   as `<kind>:<name>` exactly as the `CONFLICT` line prints it: `worker:<host>` (take another Worker's Custom
   Domain), `dns:<host>` (an existing DNS record of a new hostname) or `route:<pattern>` (another script's zone
   route). An allowance covers only its own kind, so allowing a DNS record never also allows taking the
