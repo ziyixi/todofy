@@ -13,7 +13,6 @@ import {
   NOW,
   publicJwk,
   rsaPair,
-  TODOFY_OWNER,
   todofyPolicy,
   withToken,
   type CertsFetch,
@@ -43,18 +42,15 @@ afterEach(() => {
 });
 
 const OK_MH = { ok: true, owner: MAIL_HERO_OWNER, bypassed: false } as const;
-const OK_TF = { ok: true, owner: TODOFY_OWNER, bypassed: false } as const;
 /** A refusal with this failure, whatever its detail. */
 const failure = (name: string): unknown => expect.objectContaining({ ok: false, failure: name });
 
 /** A token for the given app's owner, signed by the issuer's key with kid key-1. */
-async function jwt(email: string, claims: Record<string, unknown> = {}): Promise<string> {
-  return mintJwt({ key: issuerKey, header: {}, claims: { email, ...claims } });
+async function jwt(email: string): Promise<string> {
+  return mintJwt({ key: issuerKey, header: {}, claims: { email } });
 }
 
 const mh = async (token: string, policy: AccessPolicy = mailHeroPolicy()): Promise<AccessResult> =>
-  verifier.verify(withToken(token), policy);
-const tf = async (token: string, policy: AccessPolicy = todofyPolicy()): Promise<AccessResult> =>
   verifier.verify(withToken(token), policy);
 
 describe('configuration (fail closed)', () => {
@@ -66,7 +62,12 @@ describe('configuration (fail closed)', () => {
     ['uppercase issuer', { issuer: 'https://Team-Name.cloudflareaccess.com' }],
     ['issuer with a path', { issuer: `${ISSUER}/x` }],
     ['issuer with a port', { issuer: `${ISSUER}:443` }],
-    ['loopback issuer without the flag', { issuer: 'http://127.0.0.1:9000' }],
+    ['loopback issuer', { issuer: 'http://127.0.0.1:9000' }],
+    [
+      'loopback issuer, also when a policy asks for it',
+      { issuer: 'http://127.0.0.1:9000', loopbackIssuer: true } as object,
+    ],
+    ['loopback issuer over https', { issuer: 'https://127.0.0.1:9000' }],
     ['no audience', { audience: undefined }],
     ['blank audience', { audience: '  ' }],
     ['no owner', { owner: undefined }],
@@ -125,29 +126,6 @@ describe('configuration (fail closed)', () => {
     expect(await mh(await jwt(MAIL_HERO_OWNER), mailHeroPolicy({ aliases: '' }))).toEqual(OK_MH);
   });
 
-  it('accepts a loopback issuer only when the app allows it', async () => {
-    const loopback = 'http://127.0.0.1:9000';
-    const allowed = todofyPolicy({ issuer: loopback }, { localDev: true, loopback: true });
-    expect(await tf(await jwt(TODOFY_OWNER, { iss: loopback }), allowed)).toEqual(OK_TF);
-    expect(certs).toHaveBeenLastCalledWith(`${loopback}/cdn-cgi/access/certs`, expect.anything());
-    expect(
-      await tf(await jwt(TODOFY_OWNER, { iss: loopback }), todofyPolicy({ issuer: loopback }, { localDev: true })),
-    ).toEqual(failure('not_configured'));
-    for (const issuer of [
-      'http://localhost:9000',
-      'http://127.0.0.1',
-      'http://127.0.0.1:123456',
-      'https://127.0.0.1:9000',
-      'http://127.0.0.2:9000',
-    ]) {
-      expect(await tf(await jwt(TODOFY_OWNER, { iss: issuer }), { ...allowed, issuer }), issuer).toEqual(
-        failure('not_configured'),
-      );
-    }
-    // The Cloudflare issuer still works when the loopback issuer is allowed.
-    expect(await tf(await jwt(TODOFY_OWNER), { ...allowed, issuer: ISSUER })).toEqual(OK_TF);
-  });
-
   it('never throws, even for a nonsensical policy', async () => {
     expect(await verifier.verify(get('https://x.example/'), null as never)).toEqual(failure('not_configured'));
     expect(await verifier.verify(get('https://x.example/'), { ...mailHeroPolicy(), issuer: 7 as never })).toEqual(
@@ -202,49 +180,23 @@ describe('dev bypass', () => {
     }
   });
 
-  it('bypasses Todofy only for a *.localhost host without cf-ray, and otherwise verifies normally', async () => {
-    const policy = todofyPolicy({}, { localDev: true, bypass: true });
-    for (const url of ['https://todofy.localhost/', 'http://todofy.localhost:8787/api/v1/overview']) {
-      expect(await verifier.verify(get(url), policy), url).toEqual({ ok: true, owner: TODOFY_OWNER, bypassed: true });
+  it('reads no other host rule and no other answer from a policy without types', async () => {
+    const bypass = { enabled: true, hosts: 'loopback-http', principal: 'dev', whenNotLocal: 'refuse' } as const;
+    for (const hosts of ['dot-localhost', 'anything', undefined]) {
+      const policy = mailHeroPolicy({ devBypass: { ...bypass, hosts: hosts as never } });
+      for (const url of ['http://localhost/', 'http://app.localhost/', 'https://app.localhost/'])
+        expect(await verifier.verify(get(url), policy), `${String(hosts)} ${url}`).toEqual(
+          failure('dev_bypass_refused'),
+        );
     }
-    const through = [
-      get('https://todofy.localhost/', { 'cf-ray': '8f1c2d3e4f5a6b7c-SJC' }),
-      get('https://todofy.example.com/'),
-      get('http://localhost/'),
-      get('http://127.0.0.1/'),
-      get('https://evil-localhost/'),
-      get('https://todofy.localhost.evil.example/'),
-    ];
-    for (const request of through)
-      expect(await verifier.verify(request, policy), request.url).toEqual(failure('missing_token'));
-    const token = await jwt(TODOFY_OWNER);
-    expect(
-      await verifier.verify(get('https://todofy.example.com/', { 'cf-access-jwt-assertion': token }), policy),
-    ).toEqual(OK_TF);
-    // Under 'verify', an edge request with the flag set still needs a valid configuration.
-    expect(
-      await verifier.verify(get('https://todofy.localhost/', { 'cf-ray': 'x' }), { ...policy, audience: undefined }),
-    ).toEqual(failure('not_configured'));
-  });
-
-  it('keeps the package invariant whatever host rule the app picks', async () => {
-    for (const hosts of ['loopback-http', 'dot-localhost'] as const) {
-      const policy = mailHeroPolicy({ devBypass: { enabled: true, hosts, principal: 'dev', whenNotLocal: 'verify' } });
-      for (const url of ['https://mail.example.org/', 'http://mail.example.org/', 'https://127.0.0.1.example/']) {
-        expect(await verifier.verify(get(url), policy), `${hosts} ${url}`).toEqual(failure('missing_token'));
-      }
-    }
-    const unknown = mailHeroPolicy({
-      devBypass: { enabled: true, hosts: 'anything' as never, principal: 'dev', whenNotLocal: 'refuse' },
-    });
-    expect(await verifier.verify(get('http://localhost/'), unknown)).toEqual(failure('dev_bypass_refused'));
+    // With the flag on outside loopback, not even the owner's own token is read.
+    const verify = mailHeroPolicy({ devBypass: { ...bypass, whenNotLocal: 'verify' as never } });
+    expect(await mh(await jwt(MAIL_HERO_OWNER), verify)).toEqual(failure('dev_bypass_refused'));
   });
 
   it('never bypasses when the app’s flag is off', async () => {
     expect(await verifier.verify(get('http://localhost:8787/'), mailHeroPolicy())).toEqual(failure('missing_token'));
-    expect(await verifier.verify(get('https://todofy.localhost/'), todofyPolicy({}, { localDev: true }))).toEqual(
-      failure('missing_token'),
-    );
+    expect(await verifier.verify(get('http://localhost:8787/'), todofyPolicy())).toEqual(failure('missing_token'));
   });
 
   it('refuses a principal that is not a string', async () => {

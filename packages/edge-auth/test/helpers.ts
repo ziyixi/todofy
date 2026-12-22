@@ -116,27 +116,16 @@ export function mailHeroPolicy(overrides: Overrides = {}, env: { DEV_AUTH_BYPASS
 }
 
 /** Todofy's adapter (SPEC.md §5.4); its test env writes the owner and aliases in mixed case. */
-export function todofyPolicy(
-  overrides: Overrides = {},
-  env: { localDev?: boolean; bypass?: boolean; loopback?: boolean } = {},
-): AccessPolicy {
-  const owner = ' Owner@Example.com ';
+export function todofyPolicy(overrides: Overrides = {}): AccessPolicy {
   return {
     issuer: `${ISSUER}/`,
     audience: AUDIENCE,
-    owner,
+    owner: ' Owner@Example.com ',
     aliases: `${TODOFY_ALIAS.toUpperCase()}, other.login@example.org`,
     emailMatch: 'case-insensitive',
     nbfLeewaySeconds: 60,
     tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
     jwks: { ttlMs: 3_600_000, refreshCooldownMs: 60_000 },
-    loopbackIssuer: env.localDev === true && env.loopback === true,
-    devBypass: {
-      enabled: env.localDev === true && env.bypass === true,
-      hosts: 'dot-localhost',
-      principal: owner.trim().toLowerCase(),
-      whenNotLocal: 'verify',
-    },
     ...overrides,
   };
 }
