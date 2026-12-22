@@ -192,6 +192,10 @@ it changes no answer. In a Worker it leaves the first second of every limit alon
 for a dependency that does answer: at 0.02 a limit of 25 s ends after 1.5 s. The test itself waits 5 s for an answer. In
 a VPS program it shortens the declared limits as a whole.
 
+A test must pass at any time of the day. `bazel test --test_env=SERVICE_TEST_TIME=23:58 //…/faults:fault_test` runs a
+Worker's tests as if it were that time (UTC) for the test and the service alike. Try the minutes around midnight and
+around every time of the day the service itself knows, such as the one of a daily report.
+
 `service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
 comes in over another Worker's service binding, with the `props` that binding carries, and `service.call({ entrypoint:
 'Ops' }, 'status')` calls one method of an entrypoint. `service.receiveMail({ from, to, raw })` hands it a mail as Email

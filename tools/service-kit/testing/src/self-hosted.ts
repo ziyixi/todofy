@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
 import { applyMigrations } from '../../../worker-test/worker-test.mts';
 import type { StartOptions } from './process.ts';
+import { AHEAD_MS } from './time-of-day.ts';
 import {
   addresses,
   modulesOf,
@@ -144,7 +145,7 @@ export class SelfHostedWorker implements WorkerProgram {
   async advanceClock(ms: number): Promise<void> {
     this.#clockOffsetMs += ms;
     const control = { entrypoint: 'ServiceTestControl' };
-    this.#objects = (await this.call(control, 'moveClock', this.#clockOffsetMs, this.#objects)) as string[];
+    this.#objects = (await this.call(control, 'moveClock', AHEAD_MS + this.#clockOffsetMs, this.#objects)) as string[];
   }
 
   async sql(binding: string, query: string, ...params: unknown[]): Promise<Record<string, unknown>[]> {
