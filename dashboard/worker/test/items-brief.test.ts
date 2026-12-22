@@ -753,6 +753,9 @@ describe("the fix runs' work", () => {
         item({ number: 2, state: 'fixed_pending_verify' }),
         item({ number: 7, state: 'approved_pending_fix' }),
         item({ number: 8, state: 'approved_pending_fix', ...SECURITY }),
+        // Its problem went away before a fix run took it: Home closes it. A security item's still waits for its fix.
+        item({ number: 9, state: 'approved_pending_fix', active: false }),
+        item({ number: 10, state: 'approved_pending_fix', active: false, ...SECURITY }),
       ],
       fix_runs: { next_at: NOW + HOUR, takes: [] },
       fix_events: [
@@ -791,7 +794,7 @@ describe("the fix runs' work", () => {
         fix(5, 'merged', SECURITY),
       ],
       omitted: 0,
-      waiting: 2,
+      waiting: 3,
       next_run_at: iso(NOW + HOUR),
     });
     // Nothing the fix runs did is a reason to speak by itself: a merge or a failure is, through the activity counts.

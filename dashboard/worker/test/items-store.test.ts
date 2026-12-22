@@ -764,7 +764,7 @@ describe('HomeState', () => {
     expect(policyItem()).toMatchObject({ state: 'new', active: 0 });
   });
 
-  it('closes a recovered item only after a full brief read since it opened, a security item too, never a returned one or without a policy', async () => {
+  it('closes a recovered item only after a full brief read since it opened, a security item too, never a returned one, one a fix run holds or without a policy', async () => {
     const policy = await parseOpsPolicy(POLICY_RAW, REGISTRY);
     const critical = { critical_at: NOW + 5 };
     const token = { code: 'oauth_token_expired' };
@@ -773,7 +773,8 @@ describe('HomeState', () => {
       state: 'in_progress',
       owner_note: { text: 'Synthetic note.', at: NOW + 1, relayed: true },
     } as const;
-    const cases: [string, typeof policy | null, number | null, Partial<Item>, boolean][] = [
+    const approved = { state: 'approved_pending_fix' } as const;
+    const cases: [string, typeof policy | null, number | null, Partial<Item>, boolean, number?][] = [
       ['without a policy', null, NOW + 1, {}, false],
       ['never read', policy, null, {}, false],
       ['read as it opened', policy, NOW, {}, false],
@@ -786,9 +787,17 @@ describe('HomeState', () => {
       ['a security code read as it opened', policy, NOW, token, false],
       ['returned with a note', policy, NOW + 9, { ...returned, state_at: NOW + 1 }, false],
       ['moved on since the note', policy, NOW + 9, { ...returned, state_at: NOW + 2 }, true],
+      // An approved fix is no longer wanted once its problem is gone, but the owner's for a security gap still is.
+      ['approved', policy, NOW + 1, approved, true],
+      ['approved, of a security code', policy, NOW + 1, { ...approved, ...token }, false],
+      ['approved, and a fix run holds it', policy, NOW + 1, approved, false, 1],
+      ['approved, and a fix run holds another', policy, NOW + 1, approved, true, 2],
+      ['a fix run looks at it', policy, NOW + 1, { state: 'needs_owner' }, false, 1],
     ];
-    for (const [name, rules, read, fields, closes] of cases)
-      expect(recoveredClosable(rules, read, item({ opened_at: NOW, state_at: NOW, ...fields })), name).toBe(closes);
+    for (const [name, rules, read, fields, closes, held] of cases) {
+      const recovered = item({ number: 1, opened_at: NOW, state_at: NOW, ...fields });
+      expect(recoveredClosable(rules, read, recovered, new Set(held === undefined ? [] : [held])), name).toBe(closes);
+    }
   });
 
   it('closes its own recovered item in a tick once it stayed away and a full brief read came after it opened', async () => {
@@ -812,6 +821,21 @@ describe('HomeState', () => {
     fullRead(store);
     await home(store, undefined, POLICY_RAW).tick(recovery + RECOVERED_CLOSE_MS + 30 * 60_000);
     expect(own(store)).toMatchObject({ state: 'closed', active: 0, reason: 'recovered' });
+    // An approved fix no longer wanted closes too, but not while a fix run holds the item: its report is to come.
+    const approved = await cleared();
+    fullRead(approved);
+    const later = recovery + RECOVERED_CLOSE_MS;
+    approved.storage.sql.exec("UPDATE ops_items SET state = 'approved_pending_fix' WHERE code = ?", OUT_OF_WINDOW_CODE);
+    approved.storage.sql.exec(
+      `INSERT INTO ops_fix_locks SELECT number, 'f-1', 'synthetic', ?, ?, 'approval-1', 0 FROM ops_items WHERE code = ?`,
+      later - 1,
+      later + 1,
+      OUT_OF_WINDOW_CODE,
+    );
+    await home(approved, undefined, POLICY_RAW).tick(later);
+    expect(own(approved)).toMatchObject({ state: 'approved_pending_fix' });
+    await home(approved, undefined, POLICY_RAW).tick(later + 30 * 60_000);
+    expect(own(approved)).toMatchObject({ state: 'closed', reason: 'recovered' });
     // Without a policy, nor one HomeState kept, nothing closes.
     const other = await cleared();
     fullRead(other);

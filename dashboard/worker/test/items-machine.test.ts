@@ -88,6 +88,7 @@ describe('the diagram', () => {
       'in_progress -recovered/system-> closed',
       'needs_owner -recovered/system-> closed',
       'fixed_pending_verify -recovered/system-> closed',
+      'approved_pending_fix -recovered/system-> closed',
     ]);
   });
 
@@ -467,7 +468,13 @@ describe("the agent's verdicts and Home's own events", () => {
   });
 
   it('closes an item as recovered only once its condition recovered, keeping its plan and approval as a record', () => {
-    for (const state of ['new', 'in_progress', 'needs_owner', 'fixed_pending_verify'] as const) {
+    for (const state of [
+      'new',
+      'in_progress',
+      'needs_owner',
+      'approved_pending_fix',
+      'fixed_pending_verify',
+    ] as const) {
       expect(judge(at(state, { active: true }), EVENTS.recovered, 'system', NOW), state).toEqual({
         ok: false,
         code: 'condition_present',
@@ -477,7 +484,7 @@ describe("the agent's verdicts and Home's own events", () => {
         changes: { state: 'closed', state_at: NOW, reason: 'recovered' },
       });
     }
-    for (const state of ['approved_pending_fix', 'shelved', 'harmless', 'closed'] as const) {
+    for (const state of ['shelved', 'harmless', 'closed'] as const) {
       expect(judge(at(state), EVENTS.recovered, 'system', NOW), state).toEqual({
         ok: false,
         code: 'invalid_transition',

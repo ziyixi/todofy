@@ -55,6 +55,7 @@ PLATFORM = "platform"
 INTERFACES = {
     "AssistantRecords": "assistant.records.v1.AssistantRecordsService",
     "BooksApi": "books.ui.v1.BooksUiService",
+    "FleetApi": "fleet.ui.v1.FleetUiService",
     "GraphQueryApi": "graph.query.v1.GraphQueryService",
     "GraphReviewApi": "graph.review.v1.GraphReviewService",
     "HomeApi": "dashboard.mcp.v1.HomeService",
@@ -69,6 +70,7 @@ INTERFACES = {
     "OpsAgentApi": "dashboard.ops.v1.OpsAgentService",
     "OpsReportApi": "dashboard.ops.v1.OpsReportService",
     "RecallApi": "recall.ui.v1.RecallUiService",
+    "StorageApi": "storage.ui.v1.StorageUiService",
     "TaskInbox": "tasks.inbox.v1.TaskInboxService",
     "TasksApi": "tasks.ui.v1.TasksUiService",
     "TracesApi": "traces.query.v2.TracesQueryService",

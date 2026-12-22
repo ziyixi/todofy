@@ -150,21 +150,39 @@ const UNREADABLE: Readonly<Record<string, Action>> = {
   fails: replyHttp(500),
   'answers with a page': garbage(),
 };
-for (const provider of ['reads', 'site'] as const) {
-  for (const [how, action] of Object.entries(UNREADABLE)) {
-    serviceTest(
-      `tells Home that it knows nothing while ${provider === 'reads' ? 'GitHub' : 'the website'} ${how}`,
-      async (test) => {
-        const { service, ...hosts } = await startSilent(test);
-        expectCall(hosts[provider]).willRepeatedly(action);
-        expect(await inTime(status(service))).toMatchObject({
-          health: Health.DOWN,
-          signals: [{ code: 'website_sync_provider_unavailable' }],
-        });
-      },
-    );
-  }
+for (const [how, action] of Object.entries(UNREADABLE)) {
+  serviceTest(`tells Home that it knows nothing while GitHub ${how}, which is no fault of its token`, async (test) => {
+    const { reads, service } = await startSilent(test);
+    expectCall(reads).willRepeatedly(action);
+    const cause = how === 'answers with a page' ? 'github_response_invalid' : 'github_unavailable';
+    expect(await inTime(status(service))).toMatchObject({
+      health: Health.DOWN,
+      signals: [{ code: 'website_sync_unobserved', metrics: { [`reason_${cause}`]: 1 } }],
+    });
+  });
+
+  serviceTest(`still tells Home what GitHub's record says while the website ${how}`, async (test) => {
+    const { site, service } = await startSilent(test);
+    expectCall(site).willRepeatedly(action);
+    // The evidence is of October, so the check is old as well.
+    expect(await inTime(status(service))).toMatchObject({
+      health: Health.DEGRADED,
+      signals: [
+        { code: 'website_sync_stale' },
+        { code: 'website_sync_unobserved', metrics: { reason_website_observation_failed: 1 } },
+      ],
+    });
+  });
 }
+
+serviceTest('names a refused token by a code of its own', async (test) => {
+  const { reads, service } = await startSilent(test);
+  expectCall(reads).willRepeatedly(replyHttp(401));
+  expect(await inTime(status(service))).toMatchObject({
+    health: Health.DOWN,
+    signals: [{ code: 'website_sync_provider_unavailable', metrics: { reason_github_permission_denied: 1 } }],
+  });
+});
 
 serviceTest('shows Home a failed release, and the last one that was published', async (test) => {
   published(test, {

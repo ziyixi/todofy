@@ -75,6 +75,7 @@ import { refusedPolicyConditions, SETTING_REFUSED_CODE } from './settings.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import type { Item, Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
+import { securityClass } from './guardrails/gate-base.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { RENEWAL_CODE, renewalConditions } from './connection-renewal.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
@@ -112,12 +113,19 @@ export type WebsiteSyncOutcome =
  * Whether Home may close `item` once its condition recovered and stayed away (items/project.ts): never without a valid
  * policy, never one the owner returned with a note for a new diagnosis (it waits for the round), and only once a full
  * brief read came after it opened or turned critical; a security item as any other, so that none waits on the owner
- * for a problem that went away by itself. The brief names no item whose condition recovered (items/brief.ts), so that
- * read does not show it to the owner: it only keeps even an incident of the night on Home's pages, quietly, until the
- * owner's next report has come.
+ * for a problem that went away by itself, except a security item's approved fix (items/schema.ts fixOutlived); and never
+ * one a fix run holds (`held`), whose report is still to come. The brief names no item whose condition recovered
+ * (items/brief.ts), so that read does not show it to the owner: it only keeps even an incident of the night on Home's
+ * pages, quietly, until the owner's next report has come.
  */
-export function recoveredClosable(policy: OpsPolicy | null, lastFull: number | null, item: Item): boolean {
-  if (policy === null) return false;
+export function recoveredClosable(
+  policy: OpsPolicy | null,
+  lastFull: number | null,
+  item: Item,
+  held: ReadonlySet<number>,
+): boolean {
+  if (policy === null || held.has(item.number)) return false;
+  if (item.state === 'approved_pending_fix' && securityClass(policy, item)) return false;
   if (item.owner_note !== null && item.owner_note.at >= item.state_at) return false;
   return lastFull !== null && lastFull > Math.max(item.opened_at, item.critical_at ?? 0);
 }
@@ -801,7 +809,7 @@ export abstract class HomeTick extends HomeOverview {
    * with the same present conditions), the policy's once a valid policy is loaded, the guardrails' by Home's own state
    * (guardrails/conditions.ts), a Newsletter batch's once a fresh status shows none of its own records left (the strip's
    * rule keeps a batch for its dismissal, attention-state.ts newsletterBatchCleared). An item whose condition recovered
-   * and stayed away is closed (project.ts), a security item excepted. It writes nothing the strip or readHome read; a
+   * and stayed away is closed (project.ts; recoveredClosable). It writes nothing the strip or readHome read; a
    * failure writes nothing and the digest goes on. A condition without an open item opens it once the policy's number
    * of later ticks saw it too (`tick`: whether a tick runs this projection).
    */
@@ -823,7 +831,8 @@ export abstract class HomeTick extends HomeOverview {
               : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
     const policy = this.policyState?.policy ?? null;
     const lastFull = this.inbox.lastFullRead();
-    const closable = (item: Item): boolean => recoveredClosable(policy, lastFull, item);
+    const held = this.guardrails.leases.locked(now);
+    const closable = (item: Item): boolean => recoveredClosable(policy, lastFull, item, held);
     try {
       const result = projectItems(this.inbox, items, now, recovered, { closable, tick });
       if (result.created + result.reopened + result.unavailable + result.recovered + result.held > 0)

@@ -4,10 +4,22 @@ import {
   RequestSyncRequestSchema,
   WebsiteSyncStatusSchema,
 } from '@ziyixi/proto/website/sync/v1/sync_pb';
-import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from './api-types.ts';
+import type { OpsStatus, WebsiteSyncRequestResult, WebsiteSyncStatus } from './api-types.ts';
 import type { Env } from './env.ts';
 import { callOps, conform, type OpsCall } from './ops-client.ts';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+
+/** The relay's two signals of what it could not observe: the token's faults, and the causes that pass by themselves. */
+const UNREAD_CODES: ReadonlySet<string> = new Set(['website_sync_provider_unavailable', 'website_sync_unobserved']);
+
+/**
+ * The code of a status with which the relay says that GitHub, its only record, was not read: nothing is known of the
+ * website's sync then, so its `down` is no app that is down. Null for any other status.
+ */
+export function unreadRelay(status: OpsStatus): string | null {
+  if (status.app !== 'notion-publish' || status.health !== 'down') return null;
+  return status.signals.find((signal) => UNREAD_CODES.has(signal.code))?.code ?? null;
+}
 
 export async function callWebsiteRequest(
   env: Env,

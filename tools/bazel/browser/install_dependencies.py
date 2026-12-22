@@ -26,6 +26,9 @@ ARCHIVES = Path("/var/cache/apt/archives")
 # Where apt-get records each command, and the names of the last one's packages beside the kept ones.
 HISTORY = Path("/var/log/apt/history.log")
 REQUIRED = "required.txt"
+# apt with no package source. With the runner's sources, apt takes a package they list from the mirror even when its
+# file is on the command line: 21 of Chromium's 23 MB came from there.
+OFFLINE = ("-o", "Dir::Etc::sourcelist=/dev/null", "-o", "Dir::Etc::sourceparts=/dev/null")
 
 
 def unused_sources(directory: Path = SOURCES) -> list[Path]:
@@ -80,8 +83,9 @@ def install_kept(directory: Path) -> bool:
     required = directory / REQUIRED
     if not kept or not required.is_file():
         return False
-    # Every package is a local file: apt needs no package list, and a set that is not complete is refused as a whole.
-    done = subprocess.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", *kept], check=False)
+    # Every package is a local file, and a set that is not complete is refused as a whole.
+    install = ["sudo", "apt-get", *OFFLINE, "install", "-y", "--no-install-recommends", *kept]
+    done = subprocess.run(install, check=False)
     names = required.read_text().split()
     whole = done.returncode == 0 and set(names) <= installed(names)
     print(f"BROWSER_PACKAGES {'installed' if whole else 'refused'}={len(kept)}", flush=True)

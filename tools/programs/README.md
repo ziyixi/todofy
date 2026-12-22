@@ -27,11 +27,11 @@ every method its page calls can then be called by a program the owner gave a key
 3. An app without such an entrypoint gets one of [`apiEntrypoint`](../../packages/worker-kit/README.md): Watch hands the
    request to its Durable Object ([`watch/worker/src/index.ts`](../../watch/worker/src/index.ts)), Links to its transcoder
    ([`links-api.ts`](../../links/worker/src/links-api.ts)). It has no address, and the binding is its credential.
+   Name its proto service in `INTERFACES` of [`domains.py`](../service-catalog/domains.py).
 4. Beside each method that changes something, [what it does](../../proto/README.md#what-a-method-does). The build names the
    ones that do not say.
 5. `python3 tools/service-catalog/catalog.py`, which writes the entry's binding into `api/wrangler.toml`, then
    `python3 .github/scripts/drift_desired.py`, which tells Home to expect it.
-
 6. In the app's fault tests, the plugin's ready one: `programsFaults('WatchApi', WatchUiService, { read, change })` of
    `@ziyixi/service-test/programs`.
 

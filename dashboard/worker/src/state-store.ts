@@ -317,7 +317,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   protected readonly passkeys: Passkeys;
 
   /** The guardrails Home's pages and OpsAgentApi's calls share; the passkeys ask them whether a purpose can act now. */
-  private readonly guardrails: Guardrails;
+  protected readonly guardrails: Guardrails;
 
   /** Home's pages of the inbox (ops-home.ts), on the same guardrails as OpsAgentApi's calls. */
   protected readonly home: OpsHome;

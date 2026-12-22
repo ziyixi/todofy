@@ -11,16 +11,21 @@ Updated: 2026-12-22
   `app.toml`. The build refuses a page that calls anything a program cannot.
 - The app `api` (程序入口): a page where the owner gives a program a key and what it may do, and the addresses programs
   call. Rate limits, repeatable changes, a record of calls without content, backup, second copy, drill, status for Home.
-- Watch and Links are open to it. No key exists yet.
+- Watch, Links, Storage and Fleet are open to it. No key exists yet. Storage's credentials, its connection to Dropbox and
+  its cleanup switch stay on its page.
+- `POST /mcp` of the same address and key: the methods as four tools for coding agents (find, describe, read, change). A
+  key that may only read does not see the fourth.
 
 ## Verified on this machine
 
-- Unit, runtime and fault tests of `api`, `links` and `watch`, the page at two widths, the plugin's compiler.
+- Unit, runtime and fault tests of `api`, `links`, `watch`, `storage` and `fleet`, the page at two widths, the plugin's
+  compiler.
 
 ## Not here yet
 
 - Uploads and downloads that are no methods, so Books, Piano and Mail Hero cannot join yet.
-- The same calls as tools for coding agents (MCP), and the other applications.
+- The other applications. Model Router keeps what its callers sent, mail included: a coding agent's key gets its
+  counters by the method, never the whole application.
 
 ## After merging
 

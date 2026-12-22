@@ -28,8 +28,12 @@ const ERROR_GUIDANCE: Record<string, string> = {
   sync_bootstrap_required: '网站尚未完成首次初始化。请按重建手册完成网站初始化，再立即同步。',
   github_permission_denied: 'GitHub 权限不足。请核对网站同步凭据的 Actions 读写和 Deployments 读取权限，然后重试。',
   github_unavailable: '暂时无法读取 GitHub。请检查 GitHub 与发布凭据，恢复后刷新控制台。',
+  github_rate_limited: 'GitHub 暂时限制了读取次数，稍后会自己恢复。',
   github_response_invalid: 'GitHub 返回的同步记录无法识别。请查看 Actions，并核对同步回执格式。',
   github_dispatch_failed: 'GitHub 没有接受同步请求。请核对仓库、工作流和发布凭据后重试。',
+  website_observation_failed: '暂时读不到网站当前的版本，无法核对它是不是最近一次发布的内容。下方的同步记录是最新的。',
+  website_identity_mismatch:
+    '网站当前显示的版本与最近一次发布对不上，而且没有发布在进行。请打开最近一次发布的 Actions，核对线上版本。',
   not_configured: '网站同步凭据尚未配置。请按重建手册设置发布凭据后重试。',
   invalid_configuration: '网站同步配置无效。请核对仓库、工作流和每日检查时间后重新发布。',
 };
@@ -75,7 +79,11 @@ function RequestNotice({ request }: { request: WebsiteSyncRequestResult }) {
 function ObservationNotice({ status, now }: { status: WebsiteSyncStatus | undefined; now: Date }) {
   if (status === undefined)
     return <Notice tone="neutral">还没有读取到内容同步记录。网站可访问不代表内容已检查。</Notice>;
-  if (status.error_code || now.getTime() - Date.parse(status.observed_at) > OBSERVATION_STALE_MS) {
+  const old = now.getTime() - Date.parse(status.observed_at) > OBSERVATION_STALE_MS;
+  // The records were read: only the website itself was not seen to serve the last release.
+  if (!old && status.error_code?.startsWith('website_') === true)
+    return <Notice tone="warn">{errorGuidance(status.error_code, '无法核对网站当前的版本。')}</Notice>;
+  if (status.error_code || old) {
     const retained = status.last_check || status.last_publish || status.latest_attempt;
     return (
       <Notice tone="warn">
