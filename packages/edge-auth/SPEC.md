@@ -272,9 +272,10 @@ Each app's adapter is the only place these values live: Mail Hero
 application) the links app verifies only a request that carries a token, and reads every failure there as anonymous;
 under `/_/` it maps the failures as the table below says. The watch app verifies every path but `/health` (its whole
 host is behind Access), checks CSRF in its fetch handler and forwards the owner API to its Durable Object. The
-Newsletter console (`newsletter-console/worker/src/http.ts`, read-only, so no CSRF) uses the dashboard's values with the
-verifier's default key cache, verifies every path of its host, and answers `not_configured`, `dev_bypass_refused` and
-`keys_unavailable` 503 `UNAVAILABLE` and the two token failures 401 `UNAUTHORIZED`, as google.rpc.Status bodies.
+Newsletter console (`newsletter-console/worker/src/http.ts`, read-only, so no CSRF) and the component gallery
+(`ui/worker/src/http.ts`, no API) use the dashboard's values and verify every path of their hosts. They answer
+`not_configured`, `dev_bypass_refused` and `keys_unavailable` 503 and the two token failures 401, the console as
+google.rpc.Status bodies (`UNAVAILABLE`, `UNAUTHORIZED`), the gallery as plain text.
 
 | Parameter | Mail Hero | Todofy gateway | Dashboard `home` | Links `links` | Watch `watch` |
 | --- | --- | --- | --- | --- | --- |
@@ -328,11 +329,13 @@ Each adapter retains its own development principal, Origin list, route gates and
 
 The dashboard's parameters are also the owner-app preset (`src/owner-app.ts`): `ownerAppPolicy(settings)` builds the
 policy from the app's own `ACCESS_*` and `DEV_AUTH_BYPASS` variables, `ownerAppOrigins(publicHost, url, bypassed)` the
-Origin list, and `createOwnerAppAuth(publicHost)` both checks with one verifier per isolate. The dashboard, the links
-app, the watch app, Tasks, Mailsort and Recall use it; an adapter whose values differ (Mail Hero, Todofy, Personal MCP,
-the Newsletter console's default key cache) keeps its own policy, and every adapter keeps its own error mapping
-(Mailsort, Watch and Recall map failures through the shared owner-app front door, `packages/worker-kit`, into their
-own reason tables, and answer them with its Status response built from those tables).
+Origin list, and `createOwnerAppAuth(publicHost)` both checks with one verifier per isolate, plus `configured(env)`:
+whether the settings can verify an owner at all, for the app's Ops status, answered without a network call. The
+dashboard, the links app, the watch app, Tasks, Mailsort, Recall, Fleet, Model Router, the Newsletter console and the
+component gallery use it. An adapter whose values differ (Mail Hero, Todofy, Personal MCP) keeps its own policy, Storage
+still writes the same values by hand, and every adapter keeps its own error mapping (Mailsort, Watch and Recall map
+failures through the shared owner-app front door, `packages/worker-kit`, into their own reason tables, and answer them
+with its Status response built from those tables).
 
 ### 5.5 Bounds and edge cases
 

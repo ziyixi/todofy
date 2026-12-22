@@ -39,6 +39,7 @@ test_suite(
     tests = [
         ":answers_test",
         ":credentials_test",
+        ":entrypoint_test",
         ":jobs_test",
         ":ledger_test",
         ":operations_test",

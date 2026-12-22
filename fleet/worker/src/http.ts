@@ -1,6 +1,6 @@
 /** Owner HTTP surface: authenticate first, then the shared, read-only IDL transcoder. */
 import { withShellApps } from '@ziyixi/ui-shell/inject';
-import { accessRelogin, createAccessVerifier, withPrivateHeaders, STRICT_CSP } from '@ziyixi/edge-auth';
+import { accessRelogin, createOwnerAppAuth, withPrivateHeaders, STRICT_CSP } from '@ziyixi/edge-auth';
 import {
   FleetUiService,
   SummarizeNodeMetricsRequest_Range as Range,
@@ -18,7 +18,8 @@ interface OwnerContext {
   readonly env: Env;
   readonly at: number;
 }
-const verifier = createAccessVerifier();
+/** The owner checks (edge-auth's owner-app preset), with one verifier per isolate. */
+const owner = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null);
 function error(code: Code, reason: string): RpcError {
   return new RpcError(code, reason, 'Fleet request failed.');
 }
@@ -118,21 +119,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (url.pathname === REPORT_PATH) {
     return withPrivateHeaders(await handleReceipt(request, env, at));
   }
-  const auth = await verifier.verify(request, {
-    issuer: env.ACCESS_ISSUER,
-    audience: env.ACCESS_AUDIENCE,
-    owner: env.ACCESS_OWNER,
-    aliases: env.ACCESS_OWNER_ALIASES,
-    emailMatch: 'case-insensitive',
-    nbfLeewaySeconds: 60,
-    tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
-    devBypass: {
-      enabled: env.DEV_AUTH_BYPASS === 'true',
-      hosts: 'loopback-http',
-      principal: env.ACCESS_OWNER ?? '',
-      whenNotLocal: 'refuse',
-    },
-  });
+  const auth = await owner.authenticate(request, env);
   if (!auth.ok) {
     // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
     const relogin = accessRelogin(request, auth, 'fleet-request');

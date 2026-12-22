@@ -2,8 +2,8 @@
  * runOp's and getOpRun's answers on an app's `Ops` entrypoint (contracts/ops-v1 "Operation runs"): the input read
  * strictly in the Worker before the object that keeps the ledger is reached, the run as the ledger answers it, and every
  * rejection one of the contract's codes (`not_found` for a run getOpRun does not know). Two shapes, as the apps' objects
- * answer: one throws its rejection (`answerRunOp`, `answerGetOpRun`), the other answers an OpRunOutcome (`runOutcome`
- * and `readOutcome` in the object, `answerOutcome` in the entrypoint), whose failure is `unavailable` whatever it says.
+ * answer: one throws its rejection, the other answers an OpRunOutcome (`runOutcome` and `readOutcome` in the object).
+ * The declared entrypoint (entrypoint.ts) takes both.
  */
 import {
   InvalidInput,
@@ -63,27 +63,4 @@ export function readOutcome(runId: unknown, read: (runId: string) => OpRun | nul
   }
   const run = read(id);
   return run === null ? { error: 'not_found' } : { ok: run };
-}
-
-/**
- * runOp or getOpRun on an `Ops` entrypoint over an object that answers an OpRunOutcome: `parse` reads the input
- * strictly before the object is reached (an input the contract refuses rejects with `invalid_input`, any other failure
- * with `unavailable`); the object failing (a reset, a bug) is `unavailable`, never its message; its outcome's error is
- * the rejection (the code crosses RPC as the message).
- */
-export async function answerOutcome(parse: () => unknown, call: () => Promise<OpRunOutcome>): Promise<OpRun> {
-  try {
-    parse();
-  } catch (error) {
-    // eslint-disable-next-line preserve-caught-error -- only the code crosses the binding; the cause may hold SQL or URLs
-    throw new Error(error instanceof InvalidInput ? 'invalid_input' : 'unavailable');
-  }
-  let result: OpRunOutcome;
-  try {
-    result = await call();
-  } catch {
-    throw new Error('unavailable');
-  }
-  if ('error' in result) throw new Error(result.error);
-  return result.ok;
 }

@@ -199,7 +199,9 @@ PRIVATE_JOB_CODES = (
     "store_busy",
     "copy_unreadable",
     "edgar_unreadable",
-    "kv_unconfigured",
+    "insights_failed",
+    "insights_refused",
+    "insights_unavailable",
     "model_unusable",
     "notes_unavailable",
     "replica_unavailable",
@@ -220,13 +222,13 @@ JOB_CODES = tuple(dict.fromkeys((*FAILURE_CODES, *PRIVATE_JOB_CODES, *OPERATION_
 # A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
 # oidc_client, oidc_secret, owner and service_tokens are the checks of the edge configuration before any Secret is
 # written; each fails alone, so a run names the value that is wrong without showing it. A failed backup job adds
-# job_<code>, the fixed code it logged (no_reason when it logged none); one still running when the release stops waiting
-# adds job_still_<phase> (uploading, copying, pruning, retiring, downloading) or job_still_running. repo_key is the
-# check of the data repository key a new disk must not make again; restore is the release's restore job, run before any
-# snapshot; archive_layout is the gateway moving earlier archive notebooks into the one archive notebook, right after
-# it; replica is the run that fills a gateway's read-only query copy after a release; weekly is the weekly run a release
-# starts again, and does not wait for, when its last scheduled turn failed; structure is the long run a release starts
-# last and does not wait for.
+# job_<code>, the fixed code it logged (no_reason when it logged none); one still running when the release stops
+# waiting adds job_still_<phase> (uploading, copying, pruning, retiring, downloading) or job_still_running. repo_key
+# is the check of the data repository key a new disk must not make again; image is the publishing of the jobs' image;
+# restore is the release's restore job, run before any snapshot; archive_layout is the gateway moving earlier archive
+# notebooks into the one archive notebook, right after it; replica is the run that fills a gateway's read-only query
+# copy after a release; weekly is the weekly run a release starts again, and does not wait for, when its last
+# scheduled turn failed; structure is the long run a release starts last and does not wait for.
 STEPS = frozenset(
     {
         *("job_" + code for code in JOB_CODES),
@@ -238,6 +240,7 @@ STEPS = frozenset(
         "service_tokens",
         "tunnel_token",
         "repo_key",
+        "image",
         "namespace",
         "secrets",
         "apply",

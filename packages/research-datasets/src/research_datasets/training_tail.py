@@ -117,6 +117,7 @@ def write_prospective_tail_shards(
     tail_x: pd.DataFrame,
     tail_labels: pd.DataFrame,
     tail_missing: Mapping[str, np.ndarray],
+    macro_row: np.ndarray,
     tier1_columns: Sequence[str],
     out_dir: Path,
 ) -> dict[str, Any]:
@@ -173,6 +174,8 @@ def write_prospective_tail_shards(
         "next_session": next_day.isoformat(),
         "include_final_session": True,
         "n_rows": len(tail_anc),
+        # The forecast has a later decision than the last row in the immutable historical store.
+        "macro_row": [float(value) if np.isfinite(value) else None for value in macro_row],
         "artifacts": {
             "anchors": anc_entry,
             "x_tier1": x_entry,
@@ -216,6 +219,12 @@ def load_server_prospective_tail(
         return None
     if tail.get("next_session") != clocks.day(next_session).isoformat():
         return None
+    if "macro_row" not in tail:
+        # Earlier tails may have been evaluated on the last frozen morning.
+        return None
+    row = tail["macro_row"]
+    if not isinstance(row, list) or len(row) != len(meta["macro_columns"]):
+        raise DatasetError("TRAINING_BUNDLE_TAIL_MISMATCH", "Prospective macro row does not match the frozen columns.")
     arts = tail.get("artifacts")
     if not isinstance(arts, Mapping) or not all(isinstance(arts.get(k), Mapping) for k in _TAIL_ARTIFACT_KEYS):
         return None

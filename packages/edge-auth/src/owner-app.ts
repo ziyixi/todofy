@@ -66,11 +66,20 @@ export interface OwnerAppAuth<E extends OwnerAppSettings> {
   readonly policy: (env: E) => AccessPolicy;
   /** The owner of a request, or why not (the app maps the failure to its answer). */
   readonly authenticate: (request: Request, env: E) => Promise<OwnerAuthentication>;
+  /**
+   * Whether an owner request can be verified at all (an app's Ops status reports it): only complete settings answer a
+   * request without a login `missing_token`. Incomplete ones are `not_configured`, and a dev bypass outside loopback
+   * `dev_bypass_refused`; either refuses every owner request. No network, and it never throws.
+   */
+  readonly configured: (env: E) => Promise<boolean>;
   /** The origins a mutation may come from. */
   readonly allowedOrigins: (env: E, url: URL, bypassed: boolean) => string[];
   /** An allowed Origin, the custom header and JSON media type, checked before the body is read. */
   readonly checkCsrf: (request: Request, env: E, bypassed: boolean) => Promise<'ok' | 'failed'>;
 }
+
+/** A request from nowhere, without a login: the verifier answers it from the settings alone. */
+const NO_LOGIN = 'https://owner-app.invalid/';
 
 /** The owner checks of an app whose public host `publicHost` reads from its settings (null when it has none). */
 export function createOwnerAppAuth<E extends OwnerAppSettings>(publicHost: (env: E) => string | null): OwnerAppAuth<E> {
@@ -79,6 +88,10 @@ export function createOwnerAppAuth<E extends OwnerAppSettings>(publicHost: (env:
     ownerAppOrigins(publicHost(env), url, bypassed);
   return {
     policy: ownerAppPolicy,
+    configured: async (env) => {
+      const result = await verifier.verify(new Request(NO_LOGIN), ownerAppPolicy(env));
+      return !result.ok && result.failure === 'missing_token';
+    },
     authenticate: async (request, env) => {
       const result = await verifier.verify(request, ownerAppPolicy(env));
       return result.ok
