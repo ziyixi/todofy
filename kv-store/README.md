@@ -49,7 +49,8 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
   - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
     and rebuilds `kv_fts` in `<data-dir>/.tmp-restore`; the finished file becomes `kv.db` as the last step, so an
     interrupted restore starts over instead of being served without its deltas. The changelog numbers new writes after
-    the restored ones. Until `kv.db` exists `job` fails instead of creating an empty one.
+    the restored ones, and a value that was put but that no row named is forgotten, since no copy holds it: its owner
+    puts it again. Until `kv.db` exists `job` fails instead of creating an empty one.
 
 - **Request tracing ([go-tracing](../packages/go-tracing/README.md))**: requests, calls to `Storage` and backup runs are
   sent to `TRACES_ORIGIN` as names, times and statuses, never a key or a namespace; the trace store being away changes
