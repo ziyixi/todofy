@@ -17,6 +17,7 @@ Archived: 2026-12-22
 - `packages/ui-charts`: a name that is too long is cut at the end of a word.
 - Storage's status names one counter for each app whose backup it drills, and ops-v1 allows 32 in all: the two sums that
   only repeated them went, which makes room for 18 apps. Memory is the 17th.
+- The private pin moves to a commit whose ops policy knows the status code `memory_unread`; it merges just before this.
 - [How an assistant finds the memory](../../../memory/docs/experiment.md): ten ways compared on invented memories.
 
 ## Evidence
