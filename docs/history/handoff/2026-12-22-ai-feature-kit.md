@@ -17,8 +17,6 @@ Archived: 2026-12-22
 - An exam asks a declared feature with its own declaration (`Declared` in `tools/evals/adapter.py`).
 - Dotprompt brings `yaml`, which Vite would take as its optional peer, and with it every app's packages and release would
   change. `pnpm-workspace.yaml` leaves it out, so only Mailsort is rebuilt and released.
-- The private pointer moves to the change that gives a private application's model batches their names before they go
-  out, the other half of [named batches](2026-12-22-batch-submission-id.md).
 - The fault tests found one fault: a Router that never answers held a sorting pass for ever. No call waits longer now than
   the model's own limit and ten seconds, and it counts as an outage, which charges no mail.
 
