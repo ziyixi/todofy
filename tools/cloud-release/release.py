@@ -8,7 +8,8 @@ secrets  each Worker's wrapper writes `$RUNNER_TEMP/<worker>-secrets.json` from 
          before the first change, so a missing or invalid value stops the release while production is as it was;
 deploy   every Worker is validated (a dry run and tools/cf-guard) before the first one changes. Then each, a Worker
          after those it binds: apply its D1 migrations, note the version it serves for a rollback (worker_rollback.py),
-         deploy, and read back that production serves this source's build and no migration is pending;
+         deploy, delete its retired secrets (control.RETIRED_SECRETS), and read back that production serves this
+         source's build and no migration is pending;
 check    Access answers every declared path with its login page, then the application's own deploy/check.sh or .mjs.
 
 The scripts of the application, its wrapper and the Access probe are the selected source's. Each command gets only the
@@ -29,6 +30,7 @@ from pathlib import Path
 
 import worker_rollback
 from api import ReleaseError
+from control import RETIRED_SECRETS
 from release_unit import UnitError, Worker, github_secret_names, workers
 from worker_release import verify_build
 
@@ -143,8 +145,26 @@ class Release:
         # wrangler opens an asset upload session only once: the helper repeats only a deploy that ended there.
         again = ["bash", str(TOOLS / "assets-session-retry.sh")] if worker.assets else []
         run([*again, *self.deploy_command(worker)], directory, trusted)
+        self.retire_secrets(worker, trusted)
         announce(worker, "Check that production runs this commit")
         self.read_back(worker, trusted)
+
+    def retire_secrets(self, worker: Worker, trusted: Mapping[str, str]) -> None:
+        """A deploy keeps the secrets it does not name, so the retired ones leave the Worker here, in one call that
+        changes nothing once they are gone. Nothing reads them: a refused call leaves them for the next release."""
+        names = RETIRED_SECRETS.get(worker.name, ())
+        if not names:
+            return
+        announce(worker, "Delete the retired secrets")
+        listing = self.scratch / f"{worker.name}-retired.json"
+        listing.write_text(json.dumps(dict.fromkeys(names)))
+        try:
+            bulk = [*WRANGLER, "secret", "bulk", str(listing), "--config", CONFIG]
+            output(bulk, self.code(worker), trusted, quiet=True)
+        except ReleaseError:
+            print(f"::warning::RETIRED_SECRETS_KEPT {worker.name}", flush=True)
+        else:
+            print(f"The Worker {worker.name} holds none of:", *names, flush=True)
 
     def read_back(self, worker: Worker, trusted: Mapping[str, str]) -> None:
         directory = self.code(worker)

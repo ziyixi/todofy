@@ -33,7 +33,7 @@ No app has release code of its own. [`release.py`](release.py) runs the same ste
 | --- | --- | --- |
 | `plan` | The environment's URL, host and account, and the pnpm workspaces to install | `wrangler.toml`, `worker/package.json` |
 | `secrets` | Each Worker's wrapper writes its secrets file, all of them before the first change | The wrapper's `// deploy-vars-inputs secrets:` lines, `tools/cloud-config/secrets/<worker>.json` |
-| `deploy` | A dry run and [cf-guard](../cf-guard/README.md) for every Worker; then, a bound Worker before the one that binds it: D1 migrations, the note for a rollback, `wrangler deploy`, and the read-back (one version at 100 % built from this source, read again after 5, 10, 15, 30 and 30 s, and no pending migration) | `wrangler.toml` (D1, static assets, bindings), the wrapper's `exec` inputs |
+| `deploy` | A dry run and [cf-guard](../cf-guard/README.md) for every Worker; then, a bound Worker before the one that binds it: D1 migrations, the note for a rollback, `wrangler deploy`, the deletion of its retired secrets, and the read-back (one version at 100 % built from this source, read again after 5, 10, 15, 30 and 30 s, and no pending migration) | `wrangler.toml` (D1, static assets, bindings), the wrapper's `exec` inputs |
 | `check` | Access answers every declared path with its login page, then the app's own check | `[workers.release] access_paths` (`/` when Access guards the whole host), `deploy/check.sh` or `deploy/check.mjs` |
 
 An app that needs more says so in `app.toml`:
@@ -50,6 +50,11 @@ take_hosts = ["worker:moved.example.com"]     # or take from another Worker, rou
 Its check is a script beside `wrangler.toml` that gets the Worker's `[vars]` and no secret. Each command gets only the
 credentials it needs: a wrapper the secrets it names, wrangler and cf-guard the deploy token, a check none.
 A new GitHub secret needs a line in the wrapper and in `config/github-secrets.toml`; `catalog.py` then passes it.
+
+A deploy keeps the secrets it does not name. A change that gives one up lists it for its Worker in `RETIRED_SECRETS`
+(`control.py`): that Worker's next release deletes it from the Worker, by name and only there. A refused deletion is the
+warning `RETIRED_SECRETS_KEPT` and is tried again by the release after it; until it is gone, Home reports the binding as
+drift. The preflight prints `RETIRED_SECRETS_GONE` once the Worker holds the name no more, and the entry goes then.
 
 ## A Worker released outside the workflow
 

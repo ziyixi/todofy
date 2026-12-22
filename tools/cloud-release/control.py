@@ -47,13 +47,11 @@ MANUAL = {
 # version still has them: a normal release removes them, a repair still stops. A change that renames or removes one adds
 # it here, or that Worker's next release stops; retired.py checks it on a branch. Remove an entry in a later change,
 # after a verified release.
-# Secrets never go here: deploy keeps unnamed secrets, so retire those separately before release.
-RETIRED_BINDINGS: dict[str, set[str]] = {
-    # The retired operations channel to the VPS.
-    "home": {"PLATFORM_OPS_ORIGIN"},
-}
+# Secrets never go here: a deploy keeps the secrets it does not name; RETIRED_SECRETS removes those.
+RETIRED_BINDINGS: dict[str, set[str]] = {}
 # Secrets no code reads any more that a Worker may still hold: allowed live, never required, in no secret manifest. The
-# preflight names the ones its Worker no longer holds (RETIRED_SECRETS_GONE); remove those here.
+# Worker's next release deletes them (release.py), and a later preflight names the ones it no longer holds
+# (RETIRED_SECRETS_GONE); remove those here.
 RETIRED_SECRETS: dict[str, tuple[str, ...]] = {
     # The retired operations channel to the VPS.
     "home": ("PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET"),

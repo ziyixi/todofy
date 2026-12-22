@@ -82,6 +82,7 @@ py_library(
     imports = ["."],
     deps = [
         ":api",
+        ":control",
         ":release_unit",
         ":worker_release",
         ":worker_rollback",
