@@ -1,79 +1,21 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:js.bzl", "copied_source_files", "ts_source_library")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/service-kit:worker.bzl", "worker_sources")
 
 package(default_visibility = ["//storage:__subpackages__"])
 
-exports_files(glob(["**"], exclude = SOURCE_AUDIT_EXCLUDES), visibility = ["//storage:__subpackages__"])
-
 # The monthly drill's exclusions, which the platform completeness check reads (tools/service-catalog/completeness.py).
-filegroup(name = "drill_exclusions", srcs = ["drill.ts"], visibility = ["//tools/service-catalog/tests:__pkg__"])
+filegroup(
+    name = "drill_exclusions",
+    srcs = ["drill.ts"],
+    visibility = ["//tools/service-catalog/tests:__pkg__"],
+)
 
-copied_source_files(name = "types_srcs", srcs = glob(["*.ts"]))
-copied_source_files(name = "application_sources_srcs", srcs = glob(["*.ts"]))
-copied_source_files(name = "lint_sources", srcs = glob(["*.ts"]))
-
-ts_source_library(name = "env", srcs = [":env.ts"], deps = ["//proto/storage/objects/v1:ts", "//proto/ts:wire-json"])
-ts_source_library(name = "errors", srcs = [":errors.ts"], deps = [":env", "//proto/ts:rpc-status"])
-ts_source_library(name = "keys", srcs = [":keys.ts"], deps = [":errors", "//packages/edge-auth:lib", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
-ts_source_library(name = "access", srcs = [":access.ts"], deps = [":errors", ":store", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
-ts_source_library(name = "store", srcs = [":store.ts"], deps = [":env", ":errors", "//proto/storage/objects/v1:ts", "//proto/ts:rpc-status"])
-ts_source_library(name = "usage", srcs = [":usage.ts"], deps = [":store", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
-ts_source_library(name = "write_queue", srcs = [":write-queue.ts"], deps = [":errors", "//proto/ts:rpc-status"])
-ts_source_library(name = "dropbox", srcs = [":dropbox.ts"], deps = [":env", ":errors", ":keys", ":store", ":write_queue", "//packages/edge-auth:lib", "//proto/ts:rpc-status"])
-ts_source_library(name = "objects", srcs = [":objects.ts"], deps = [
-    ":access", ":dropbox", ":env", ":errors", ":keys", ":store", ":write_queue", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
-    "//proto/ts:protobuf", "//proto/ts:rpc-status", "//proto/ts:wire-json",
-])
-ts_source_library(name = "batch", srcs = [":batch.ts"], deps = [
-    ":access", ":dropbox", ":env", ":errors", ":keys", ":objects", ":store", ":write_queue", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
-    "//proto/ts:protobuf", "//proto/ts:rpc-status", "//proto/ts:wire-json",
-])
-ts_source_library(name = "scan", srcs = [":scan.ts"], deps = [":dropbox", ":errors", ":keys", ":store", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
-ts_source_library(name = "schedule", srcs = [":schedule.ts"])
-ts_source_library(name = "backup", srcs = [":backup.ts"], deps = ["//packages/backup-kit:lib", "//proto/ops/v1:ts"])
-ts_source_library(name = "restore", srcs = [":restore.ts"], deps = [":backup", "//packages/backup-kit:lib"])
-ts_source_library(name = "quota", srcs = [":quota.ts"], deps = [":errors", ":scan", ":store", ":usage", "//proto/ts:rpc-status"])
-ts_source_library(name = "cleanup", srcs = [":cleanup.ts"], deps = [
-    ":dropbox", ":errors", ":keys", ":objects", ":op_runs", ":quota", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
-    "//proto/ts:rpc-status", "//proto/ts:wire-json",
-])
-ts_source_library(name = "op_runs", srcs = [":op-runs.ts"], deps = ["//packages/ops-kit:lib"])
-ts_source_library(name = "drill", srcs = [":drill.ts"], deps = [":drill_snapshot", ":dropbox", ":keys", ":kv_backup", "//proto/ops/v1:ts", "//proto/ts:rpc-status"])
-ts_source_library(name = "drill_snapshot", srcs = [":drill-snapshot.ts"], deps = [":dropbox", ":keys", "//proto/ts:rpc-status"])
-ts_source_library(name = "ops_status", srcs = [":ops-status.ts"], deps = [
-    ":backup", ":code_backup", ":copy_retention", ":drill", ":dropbox", ":kv_backup", ":kv_copy", ":quota", ":refusals", ":vps_backup", ":vps_copy", "//proto/ops/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json",
-])
-ts_source_library(name = "vps_backup", srcs = [":vps-backup.ts"], deps = [":keys", ":store", ":usage", "//proto/ops/v1:ts", "//proto/storage/ui/v1:ts"])
-ts_source_library(name = "code_backup", srcs = [":code-backup.ts"], deps = [":store", ":vps_backup", "//proto/ops/v1:ts"])
-ts_source_library(name = "kv_backup", srcs = [":kv-backup.ts"], deps = [":store", ":vps_backup", "//proto/ops/v1:ts"])
-ts_source_library(name = "vps_copy", srcs = [":vps-copy.ts"], deps = [":drill", ":keys", ":vps_backup", "//proto/ops/v1:ts"])
-ts_source_library(name = "copy_retention", srcs = [":copy-retention.ts"], deps = [":cleanup", ":drill", ":dropbox", ":keys", ":objects", ":write_days", "//proto/ops/v1:ts", "//proto/ts:rpc-status"])
-ts_source_library(name = "fixed_clients", srcs = [":fixed-clients.ts"], deps = [":code_backup", ":kv_backup", ":vps_backup"])
-ts_source_library(name = "write_days", srcs = [":write-days.ts"], deps = [":store", ":usage"])
-ts_source_library(name = "copies", srcs = [":copies.ts"], deps = [":code_backup", ":drill", ":kv_backup", ":vps_backup", "//packages/backup-kit:lib"])
-ts_source_library(name = "code_retention", srcs = [":code-retention.ts"], deps = [":cleanup", ":code_backup", ":copy_retention", ":drill", ":keys", "//proto/ts:rpc-status"])
-ts_source_library(name = "kv_copy", srcs = [":kv-copy.ts"], deps = [":cleanup", ":drill", ":dropbox", ":keys", ":kv_backup", ":objects", ":quota", ":vps_copy", "//proto/ops/v1:ts"])
-ts_source_library(name = "owner", srcs = [":owner.ts", ":owner-history.ts"], deps = [
-    ":access", ":backup", ":cleanup", ":copies", ":dropbox", ":env", ":errors", ":fixed_clients", ":keys", ":quota", ":restore", ":scan", ":store", ":usage", ":write_days",
-    "//proto/storage/ui/v1:ts",
-    "//proto/ts:field-mask", "//proto/ts:http-transcoder", "//proto/ts:page-token", "//proto/ts:protobuf", "//proto/ts:protobuf-wkt",
-    "//proto/ts:rpc-status", "//proto/ts:wire-json",
-])
-ts_source_library(name = "state", srcs = [":state.ts"], deps = [
-    ":access", ":backup", ":backup_callers", ":batch", ":cleanup", ":code_backup", ":code_retention", ":copies", ":copy_retention", ":drill", ":dropbox", ":env", ":errors", ":fixed_clients", ":keys", ":kv_backup", ":kv_copy", ":objects", ":op_runs", ":ops_status", ":owner", ":quota", ":refusals", ":restore",
-    ":scan", ":schedule", ":store", ":usage", ":vps_backup", ":vps_copy", ":write_days", ":write_queue", "//proto/ops/catalog/v1:ts", "//proto/ops/v1:ts", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
-    "//packages/ops-kit:lib", "//proto/ts:http-transcoder", "//proto/ts:rpc-status", "//proto/ts:wire-json",
-])
-ts_source_library(name = "ops", srcs = [":ops.ts"], deps = [":env", ":op_runs", ":ops_status", ":state", "//packages/ops-kit:lib", "//proto/ops/catalog/v1:ts", "//proto/ops/v1:ts"])
-ts_source_library(name = "backup_callers", srcs = [":backup-callers.ts"], deps = ["//proto/storage/ui/v1:ts", "//proto/ts:wire-json"])
-ts_source_library(name = "backup_objects", srcs = [":backup-objects.ts"], deps = [":backup_callers", ":env", ":state"])
-ts_source_library(name = "refusals", srcs = [":refusals.ts"], deps = ["//proto/ops/v1:ts"])
-ts_source_library(name = "machine_gate", srcs = [":machine-gate.ts"], deps = [":env", ":errors", ":keys", "//proto/ts:rpc-status"])
-ts_source_library(name = "http", srcs = [":http.ts"], deps = [":env", ":errors", ":machine_gate", "//packages/edge-auth:lib", "//proto/ts:rpc-status"])
-ts_source_library(name = "index", srcs = [":index.ts"], deps = [":backup_objects", ":env", ":http", ":ops", ":state"])
-
-js_library(name = "lib", deps = [":index"])
-js_library(name = "entry_metadata", srcs = [":index.ts"])
-js_library(name = "env_metadata", srcs = [":env.ts"])
-source_audit_files(exclude = SOURCE_AUDIT_EXCLUDES, patterns = ["**"])
+worker_sources(
+    plugins = [
+        "//packages/edge-auth",
+        "//packages/ops-kit",
+    ],
+    protos = [
+        "//proto/storage/objects/v1:ts",
+        "//proto/storage/ui/v1:ts",
+    ],
+)

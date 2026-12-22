@@ -96,6 +96,8 @@ export interface StatusRead {
   readonly signals: readonly SignalFacts[];
   /** Which warnings and critical signals say the app itself is not well; every one of them without this. */
   readonly degrades?: (signal: SignalFacts) => boolean;
+  /** The app refuses every request now (its maintenance mode): its health is down, whatever its signals say. */
+  readonly down?: boolean;
   readonly counters: Readonly<Record<string, number>>;
   /** When the last complete backup finished, an ops-v1 timestamp; none or null before one. */
   readonly lastBackupAt?: string | null | undefined;
@@ -113,10 +115,16 @@ export function joinParts(...parts: readonly StatusPart[]): Pick<StatusRead, 'si
   };
 }
 
+function healthOf({ down, degrades, signals }: StatusRead): Health {
+  if (down === true) return Health.DOWN;
+  const unwell = signals.some((signal) => signal.severity !== Severity.INFO && (degrades?.(signal) ?? true));
+  return unwell ? Health.DEGRADED : Health.OK;
+}
+
 /**
  * status() in wire JSON: what `read` reads from the store, its health degraded when a signal is a warning or
- * critical (info leaves it ok). When `read` throws, or its answer breaks the contract, the status is down with
- * `status_unavailable` (critical), the known modes and a normal guard.
+ * critical (info leaves it ok), down when the app says so itself. When `read` throws, or its answer breaks the
+ * contract, the status is down with `status_unavailable` (critical), the known modes and a normal guard.
  */
 export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.OpsStatus {
   const url = uiUrl(frame.host, frame.uiPath);
@@ -134,9 +142,7 @@ export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.Op
       OpsStatusSchema,
       create(OpsStatusSchema, {
         ...base,
-        health: signals.some((s) => s.severity !== Severity.INFO && (found.degrades?.(s) ?? true))
-          ? Health.DEGRADED
-          : Health.OK,
+        health: healthOf(found),
         modes: { ...found.modes },
         guard: found.guard ?? { level: GuardLevel.NORMAL },
         signals: signals

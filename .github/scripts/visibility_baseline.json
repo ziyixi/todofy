@@ -39,7 +39,6 @@
     "platform": 1,
     "proto": 47,
     "recall": 3,
-    "storage": 4,
     "tasks": 4,
     "tools": 1,
     "tools/backup-restore": 3,

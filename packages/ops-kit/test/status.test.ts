@@ -132,6 +132,17 @@ describe('writeStatus', () => {
     expect(joinParts()).toEqual({ signals: [], counters: {}, lastBackupAt: undefined });
   });
 
+  it('is down while the app refuses every request, and still says what it read', () => {
+    const status = writeStatus(FRAME, () => ({
+      modes: { maintenance: true },
+      down: true,
+      signals: [statusSignal('maintenance_mode', Severity.CRITICAL, {})],
+      counters: { synthetic_count: 4 },
+    }));
+    fromWire(OpsStatusSchema, status as never, { strict: true });
+    expect(status).toMatchObject({ health: 'down', modes: { maintenance: true }, counters: { synthetic_count: 4 } });
+  });
+
   it('is ok with information only, and leaves out a URL the contract refuses and a backup never made', () => {
     const status = writeStatus({ ...FRAME, host: 'bad host' }, () => ({
       modes: { maintenance: false },

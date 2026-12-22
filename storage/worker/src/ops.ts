@@ -1,15 +1,10 @@
-/** contracts/ops-v1 (proto/ops/v1/ops.proto): the named entrypoint `Ops` that Home reaches through a service binding
- * (`service = "storage"`, `entrypoint = "Ops"`). No public route leads here: only a Worker deployed in the same Cloudflare
- * account can bind it, and only Home does (its `STORAGE` binding). Its methods are the generated OpsService of
- * ops_wire.ts and, with capability `op_catalog`, OpCatalogService of op_catalog_wire.ts (proto/ops/catalog/v1; wire JSON
- * in and out). StorageState answers each (state.ts): the status from its own facts (ops-status.ts) and the runs from its
- * ledger (op-runs.ts). Storage has no deferrable background work: setGuard is refused. */
-import { WorkerEntrypoint } from 'cloudflare:workers';
-import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { answerGetOpRun, answerRunOp } from '@ziyixi/ops-kit';
+/**
+ * contracts/ops-v1 for Storage: the entrypoint `Ops`, which only Home binds. StorageState answers it: the status from
+ * its own facts (ops-status.ts), the runs of ops.catalog.v1 from its ledger (op-runs.ts). Storage has no deferrable
+ * background work, so it keeps no guard.
+ */
+import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { STATE_NAME, type Env } from './env.ts';
-import { buildOpsStatus } from './ops-status.ts';
 import type { StorageState } from './state.ts';
 
 function state(env: Env): DurableObjectStub<StorageState> {
@@ -17,21 +12,10 @@ function state(env: Env): DurableObjectStub<StorageState> {
   return namespace.get(namespace.idFromName(STATE_NAME));
 }
 
-export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
-  async status(): Promise<wire.OpsStatus> {
-    try {
-      return await state(this.env).opsStatus();
-    } catch {
-      return buildOpsStatus();
-    }
-  }
-  setGuard(): Promise<wire.GuardState> {
-    return Promise.reject(new Error('invalid_input'));
-  }
-  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return answerRunOp(input, async () => await state(this.env).runOp(input));
-  }
-  getOpRun(runId: string): Promise<catalog.OpRun> {
-    return answerGetOpRun(runId, async (id) => await state(this.env).getOpRun(id));
-  }
-}
+export const Ops = opsEntrypoint<Env>({
+  status: (env) => state(env).opsStatus(),
+  runs: {
+    runOp: (env, input) => state(env).runOp(input),
+    getOpRun: (env, runId) => state(env).getOpRun(runId),
+  },
+});
