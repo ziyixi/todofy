@@ -84,8 +84,8 @@ async function gate(about, real, signal) {
   switch (decision.do) {
     case 'real': {
       const value = await real();
-      // The test ends the process on hearing this, so the service never sees the value.
-      if (decision.thenCrash) await ask({ ...call, done: true });
+      // The test ends the process on hearing this, or never answers: the service does not see the value.
+      if (decision.then !== undefined) await ask({ ...call, then: decision.then });
       return value;
     }
     case 'reply':

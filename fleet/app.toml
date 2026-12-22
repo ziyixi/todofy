@@ -53,7 +53,6 @@ app_only_signals = [
   "disk_high",
   "memory_high",
   "deployment_pending",
-  "ops_channel_invalid",
   "host_component_outdated",
   "workload_unready",
   "workload_job_failed",

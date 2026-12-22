@@ -142,7 +142,7 @@ export abstract class HomeViews extends HomeStore {
       privateWorkflows: this.privateWorkflowChecks(),
       usageHistory: this.todaysForecast(now),
       drill: drillRecord(this.ctx.storage.kv),
-      vault: { copy: vaultCopy(this.env.VAULT_FINGERPRINTS), home: this.homeCredentials },
+      vaultCopy: vaultCopy(this.env.VAULT_FINGERPRINTS),
       capabilityWatch: refreshWatch ? this.refreshCapabilityWatch(stored, { ...probed, ...apps }, now) : stored,
       capabilityReports: this.capabilities,
     });

@@ -27,7 +27,6 @@ WEBSITE_LEGACY_REPOSITORY = "optional legacy website repository compatibility va
 [app_secrets]
 "fleet:REPORT_HMAC_KEY_PREVIOUS" = "optional temporary rotation-window secret for Fleet report HMAC rollover"
 "home:GITHUB_ACTIONS_TOKEN" = "optional owner-created fine-grained GitHub token (Actions read + public Contents read)"
-"home:PLATFORM_OPS_TOKEN" = "generated on the VPS platform-settings side and reused from vps.platform_env during adopt"
 "mail-hero:ACCESS_CLIENT_ID" = "optional Access service token client ID for external webhook caller"
 "mail-hero:ACCESS_CLIENT_SECRET" = "optional Access service token client secret for external webhook caller"
 "model-router:ANTHROPIC_ADMIN_KEY" = "optional Anthropic organization admin key for invoice reconciliation"

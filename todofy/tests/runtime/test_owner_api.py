@@ -130,8 +130,39 @@ def test_the_days_count_every_event_by_state(api_worker: Worker) -> None:
             assert sum(counts.get(f"{state}_count", 0) for counts in active) == 1
 
 
+def test_the_hours_of_a_short_stretch_replace_its_days(api_worker: Worker) -> None:
+    def at(seconds: int) -> str:
+        return _stamp(seconds).strip('"')
+
+    stretch = {"hours_start_time": at(NOW - 8 * HOUR), "hours_end_time": at(NOW + HOUR)}
+    response = api_worker.owner.get("/api/v1/mailEvents:summarize", params=stretch)
+    assert assert_message(response, pb.SummarizeMailEventsResponse) == {
+        "hours": [
+            {"start_time": at(NOW - 8 * HOUR), "active_counts": {}, "complete_count": 1},
+            {"start_time": at(NOW - 7 * HOUR), "active_counts": {"summarized_count": 1}},
+            {
+                "start_time": at(NOW - HOUR),
+                "active_counts": {"pending_count": 1, "todo_unknown_count": 1, "failed_summary_count": 1},
+            },
+        ]
+    }
+
+
 @pytest.mark.parametrize("query", ["time_zone=Mars%2FBase", "time_zone=" + "A" * 65, "filter=state%20%3D%20COMPLETE"])
 def test_invalid_day_queries_get_bad_request(api_worker: Worker, query: str) -> None:
+    assert_status(api_worker.owner.get(f"/api/v1/mailEvents:summarize?{query}"), 400, "BAD_REQUEST")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "hours_start_time=2026-09-28T00:00:00Z",
+        "hours_end_time=2026-09-28T00:00:00Z",
+        "hours_start_time=2026-09-28T00:00:00Z&hours_end_time=2026-09-28T00:00:00Z",
+        "hours_start_time=2026-09-28T00:00:00Z&hours_end_time=2026-09-30T02:00:01Z",
+    ],
+)
+def test_hours_need_both_ends_of_a_stretch_of_two_days(api_worker: Worker, query: str) -> None:
     assert_status(api_worker.owner.get(f"/api/v1/mailEvents:summarize?{query}"), 400, "BAD_REQUEST")
 
 

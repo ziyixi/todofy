@@ -26,7 +26,7 @@ const HOUR = 3_600_000;
 // The backup's layout and the restore's gap, pinned here (src/backup.ts, src/restore.ts run in workerd, not in this
 // Node suite): bump the schema version with any change of the tables below, or of the ones a backup leaves out.
 const FORMAT = 'home-backup-v1';
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const LATEST = 'latest.json';
 const MANIFEST = 'manifest.json';
 const ATTENTION_SEQUENCE_GAP = 1_000_000;
@@ -154,7 +154,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(manifest).toMatchObject({
     format: FORMAT,
     schema_version: SCHEMA_VERSION,
-    excluded: { tables: ['ops_tokens', 'platform_ops_key', 'passkey_challenges', 'passkeys'] },
+    excluded: { tables: ['ops_tokens', 'passkey_challenges', 'passkeys'] },
   });
   // HomeState's tables, all of them.
   expect(manifest.tables.map((table) => [table.name, table.columns])).toEqual([

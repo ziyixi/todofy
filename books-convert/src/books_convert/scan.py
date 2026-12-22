@@ -9,7 +9,7 @@ import re
 import statistics
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 
 import pymupdf
@@ -21,6 +21,7 @@ from books_convert.cut import Ink
 from books_convert.flow import BULLETS, MARK, Outline, after_mark
 from books_convert.letters import key, plain
 from books_convert.model import Block, Box, Cell, is_cjk
+from books_convert.place import Piece, Stand, deal
 from books_convert.stitch import head_levels, stitch
 from books_convert.styles import Joiner, escape, strip
 from books_convert.survey import Survey, numbers_in, sampled
@@ -39,6 +40,14 @@ _BODY = 10.0
 _ACROSS = 45
 # Lines longer than this were cut by the page's edge, shorter ones by the writer.
 _CUT_AT = {False: 45, True: 20}
+# The signs of a formula have so much more ink than the letters of a text.
+_HEAVY = 1.15
+# A page with so many letters says how much ink one has.
+_ENOUGH = 100
+# The kinds of a piece that begin at the margin, or away from it.
+_STANDS = {Kind.TEXT: Stand.MARGIN, Kind.FORMULA: Stand.INSIDE}
+# What is shown as it was printed.
+_CUT = (Kind.TABLE, Kind.FORMULA, Kind.PICTURE)
 # A page's opening is looked for on the page before by its first letters, and no chance when this many are there.
 _OPENING, _NO_CHANCE = 8, 12
 
@@ -96,6 +105,19 @@ def markup(text: str) -> str:
     return out + "".join(f"</{name}>" for name in reversed(opened))
 
 
+def _size(said: pb.PageBlock) -> int:
+    """About how much is printed for a piece, in letters of the body type: a Chinese character has the ink of three."""
+    letters = [c for c in strip(said.text) if not c.isspace() and c not in "(){}|"]
+    count = len(letters) + 2 * sum(map(is_cjk, letters))
+    return round(count * _HEAVY) if said.kind == Kind.FORMULA else count
+
+
+def _alike(one: Box, other: Box) -> float:
+    """How much of the height of two boxes is the same."""
+    both = min(one[3], other[3]) - max(one[1], other[1])
+    return max(0.0, both) / max(max(one[3], other[3]) - min(one[1], other[1]), 0.01)
+
+
 @dataclass(slots=True)
 class _Pages:
     """Makes the blocks of one page after another."""
@@ -104,6 +126,8 @@ class _Pages:
     joiner: Joiner
     pictures: list[Picture]
     _ink: tuple[int, Ink] | None = None
+    # How many dark pixels a letter had on the pages so far.
+    _letter: list[float] = field(default_factory=list)
 
     def ink(self, number: int) -> Ink:
         """What is dark on a page; its pieces ask for it one after another."""
@@ -134,6 +158,64 @@ class _Pages:
         width, height = page.rect.width, page.rect.height
         return (left * width, top * height, right * width, bottom * height)
 
+    def _per_letter(self, dark: float, letters: int, *, alone: bool) -> float | None:
+        """How many dark pixels a letter has: what this page says if many letters and nothing else are on it, unless it
+        is far from those before it, for the model may have left out half of it; else what those say."""
+        usual = statistics.median(self._letter) if self._letter else None
+        if letters < _ENOUGH or not alone:
+            return usual
+        own = max(dark / letters, 1)
+        self._letter.append(own)
+        return own if usual is None or 0.7 < own / usual < 1.4 else usual
+
+    def _dealt(self, number: int, said: pb.PageReading, areas: list[Box | None]) -> list[Box | None] | None:
+        """Where each piece stands if all of them follow each other down the page; None where they do not."""
+        ink = self.ink(number)
+        rows, seen = ink.rows(), [area and ink.seen(area) for area in areas]
+        sizes = [_size(piece) for piece in said.blocks]
+        alone = all(piece.kind != Kind.PICTURE for piece in said.blocks)
+        letter = self._per_letter(sum(row.dark for row in rows), sum(sizes), alone=alone)
+        if letter is None:
+            return None
+        pieces = [
+            Piece(size, _STANDS.get(piece.kind, Stand.ANYWHERE), spot, piece.kind == Kind.PICTURE)
+            for piece, size, spot in zip(said.blocks, sizes, seen, strict=True)
+        ]
+        dealt = deal(rows, pieces, letter)
+        if dealt is None:
+            return None
+        out: list[Box | None] = []
+        for n, spot in enumerate(dealt):
+            beside = n > 0 and dealt[n - 1] is None and said.blocks[n - 1].kind == Kind.TEXT
+            out.append(spot and ink.between(rows[spot[0]], rows[spot[1] - 1], beside=beside))
+        return out
+
+    def _cuts(self, number: int, said: pb.PageReading) -> list[Box | None]:
+        """What to cut out of a page for each of its pieces; None for one whose words are shown."""
+        if not any(piece.kind in _CUT for piece in said.blocks):
+            return [None] * len(said.blocks)
+        areas = [self._area(number, piece) for piece in said.blocks]
+        ink, dealt = self.ink(number), self._dealt(number, said, areas)
+        out: list[Box | None] = []
+        for n, (piece, area) in enumerate(zip(said.blocks, areas, strict=True)):
+            cut, least = None, 0.3
+            own = dealt[n] if dealt else None
+            if piece.kind == Kind.FORMULA and area is not None:
+                cut, letters = ink.formula(area)
+                size, least = len("".join(strip(piece.text).split())), 0.6
+                # Where so much more or less is printed than the formula says, the model gave the wrong place.
+                if not 0.2 * size <= letters <= 2 * size + 15:
+                    cut = None
+            elif piece.kind in _CUT and area is not None:
+                cut = ink.figure(area)
+            if own is not None and piece.kind in _CUT and (cut is None or _alike(cut, own) < least):
+                cut = own
+            elif piece.kind == Kind.FORMULA and own is None and dealt and cut:
+                # Its words are shown where another piece stands in its place.
+                cut = None if any(_alike(cut, other) >= least for other in dealt if other) else cut
+            out.append(cut)
+        return out
+
     def _lines(self, text: str) -> str:
         """A paragraph; its line breaks stay where the writer made them, not the page's edge."""
         lines = [line.strip() for line in text.split("\n") if line.strip()]
@@ -159,41 +241,36 @@ class _Pages:
         block.kind, block.x = "li", 20.0 * max(1, min(level, 6))
         return block
 
-    def _table(self, number: int, said: pb.PageBlock) -> Block:
+    def _table(self, number: int, said: pb.PageBlock, area: Box | None) -> Block:
         """A table whose rows have the same cells; any other is shown as it was printed."""
         rows = [[markup(cell.strip()) for cell in line.split(" | ")] for line in said.text.split("\n") if line.strip()]
         widths = {len(row) for row in rows}
         if len(rows) > 1 and len(widths) == 1 and widths != {1}:
             cells = [[Cell(cell, head=k == 0) for cell in row] for k, row in enumerate(rows)]
             return Block("table", number, 0, rows=cells)
-        area = self._area(number, said)
         if area is not None:
-            return self.crop("fig", number, self.ink(number).figure(area), plain(strip(said.text.replace("\n", " "))))
+            return self.crop("fig", number, area, plain(strip(said.text.replace("\n", " "))))
         return Block("p", number, 0, html="<br>".join(" ".join(row) for row in rows), x=_BODY, size=_BODY)
 
-    def _formula(self, number: int, said: pb.PageBlock) -> Block:
-        words = plain(strip(said.text.replace("\n", " "))).strip()
-        area, letters = self._area(number, said), 0.0
-        if area is not None:
-            area, letters = self.ink(number).formula(area)
-        # Where so much more is printed than the formula says, the model gave the wrong place: its words are right.
-        if area is None or letters > 2 * len("".join(words.split())) + 15:
+    def _formula(self, number: int, said: pb.PageBlock, area: Box | None) -> Block:
+        if area is None:
             return Block("p", number, 0, html=markup(said.text.replace("\n", " ")), x=_BODY, size=_BODY)
         # The number is printed inside the picture already.
+        words = plain(strip(said.text.replace("\n", " "))).strip()
         return self.crop("math", number, area, _NUMBERED.sub("", words))
 
-    def block(self, number: int, said: pb.PageBlock) -> Block | None:
-        """One piece of a page; None for what belongs to the page and not to the book."""
-        area = self._area(number, said) if said.kind == Kind.PICTURE else None
+    def block(self, number: int, said: pb.PageBlock, area: Box | None) -> Block | None:
+        """One piece of a page, cut out of `area` if it is shown as it was printed; None for what belongs to the page
+        and not to the book."""
         html = markup(said.text).strip()
         match said.kind:
             case Kind.PICTURE:
                 words = plain(strip(html).replace("\n", " "))
-                return area and self.crop("fig", number, self.ink(number).figure(area), words)
+                return area and self.crop("fig", number, area, words)
             case Kind.TABLE if html:
-                return self._table(number, said)
+                return self._table(number, said, area)
             case Kind.FORMULA if html:
-                return self._formula(number, said)
+                return self._formula(number, said, area)
             case Kind.CODE if html:
                 lines = markup(said.text.expandtabs(4)).strip("\n").split("\n")
                 return Block("code", number, 0, code=[escape(strip(line)) for line in lines])
@@ -215,8 +292,8 @@ class _Pages:
     def blocks(self, number: int, said: pb.PageReading) -> list[Block]:
         """A page's pieces in reading order."""
         out: list[Block] = []
-        for piece in said.blocks:
-            block = self.block(number, piece)
+        for piece, area in zip(said.blocks, self._cuts(number, said), strict=True):
+            block = self.block(number, piece, area)
             if block is None:
                 continue
             block.y, block.top = len(out), not out

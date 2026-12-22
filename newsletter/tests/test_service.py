@@ -412,8 +412,6 @@ def test_http_surface_matches_shared_proto(settings):
         ("POST", "/internal/deployment/drain/{action}"),
         ("GET", "/internal/monitoring/status"),
         ("GET", "/internal/monitoring/daily-run"),
-        ("POST", "/internal/ops/notion/reconcile"),
-        ("POST", "/internal/ops/notion/retry"),
     }
     service = editorial_pb2.DESCRIPTOR.services_by_name["NewsletterService"]
     assert {method.name for method in service.methods} == set(

@@ -2,8 +2,16 @@
  * The ledger's readers behind the owner API, inside the coordinator.
  */
 import { offsetModifier, zoneFormat, zoneSegments } from '@ziyixi/proto/time-zone';
-import { DAY } from '../core/backoff.ts';
-import type { EventDayDict, EventFilter, EventSummaryDict, LegacyTextDict, OverviewDict } from '../core/owner-ui.ts';
+import { DAY, HOUR } from '../core/backoff.ts';
+import type {
+  EventDayDict,
+  EventFilter,
+  EventHourDict,
+  EventSummaryDict,
+  LegacyTextDict,
+  OverviewDict,
+  SecondsRange,
+} from '../core/owner-ui.ts';
 import { rfc3339 } from '../core/render.ts';
 import { ACTIVE_STATES } from '../core/sql/index.ts';
 import * as views from '../core/sql/views.ts';
@@ -181,6 +189,20 @@ export async function eventDays(
     days.set(day, entry);
   }
   return { start: timestamp(start), days: [...days.values()] };
+}
+
+/** The events each hour of `range` received, counted from its start, oldest first. */
+export async function eventHours(env: Env, { from, until }: SecondsRange): Promise<readonly EventHourDict[]> {
+  const { results } = await env.DB.prepare(views.EVENT_HOURS.sql)
+    .bind(from, sourceId(env), from, until)
+    .all<{ hour: number; state: string; n: number }>();
+  const hours = new Map<number, { start: string; counts: Record<string, number> }>();
+  for (const { hour, state, n } of results) {
+    const entry = hours.get(hour) ?? { start: timestamp(from + hour * HOUR), counts: {} };
+    entry.counts[state] = n;
+    hours.set(hour, entry);
+  }
+  return [...hours.values()];
 }
 
 export async function legacyTextData(env: Env, key: string): Promise<LegacyTextDict | null> {

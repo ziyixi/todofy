@@ -53,11 +53,6 @@ def allowed_keys(root: Path) -> dict[str, list[str]]:
             "NEWSLETTER_SEND_TOKEN",
             "NEWSLETTER_TIME_ZONE",
         ],
-        # The operations channel's settings are optional (platform/go/ops/commands.go).
-        "platform": [
-            "PLATFORM_OPS_PUBLIC_KEYS",
-            "PLATFORM_OPS_TOKEN",
-        ],
         "controlled": sorted(CONTROLLED),
     }
 

@@ -11,6 +11,8 @@ import type { JsonObject } from '@ziyixi/proto/protobuf';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { readCapped } from '@ziyixi/proto/read-capped';
 import { step } from '@ziyixi/tracing';
+import { limitedD1 } from '@ziyixi/worker-kit/d1';
+import { DependencyTimeout } from '@ziyixi/worker-kit/dependency';
 import { mailSummary } from '../../ai/mail-summary.ts';
 import { ApiError } from '../core/api-errors.ts';
 import {
@@ -62,6 +64,10 @@ export const TICK_RETRY = 10 * MINUTE;
 export const CANARY_MAX_ATTEMPTS = 3;
 export const RETENTION_CONTINUE = MINUTE;
 export const USAGE_KEEP_DAYS = 7;
+/** D1 ends a query itself after 30 s. One that is silent for longer would hold the only alarm, and every mail with it. */
+const D1_WAIT_MS = 30_000;
+/** The mail D1 fell silent about, in the object's own storage until recoverInterrupted has seen it. */
+const UNCONFIRMED = 'unconfirmed_summary';
 
 const CANARY_TRANSIENT: ReadonlySet<string> = new Set([Code.SUMMARY_FAILED, Code.LLM_QUOTA]);
 const NEWSLETTER_KINDS = new Set([reports.SUMMARY, reports.RECOMMENDATION]);
@@ -125,7 +131,7 @@ export class TodofyCore extends DurableObject<Env> {
   woken = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
+    super(ctx, { ...env, DB: limitedD1(env.DB, D1_WAIT_MS) });
     this.sql = ctx.storage.sql;
     for (const statement of [
       ...DO_SCHEMA,
@@ -136,7 +142,7 @@ export class TodofyCore extends DurableObject<Env> {
     ]) {
       this.sql.exec(statement);
     }
-    this.backup = ledgerBackup(ctx.storage, env, (last) => ops.backupDeferUntil(this.sql, nowMs(), last));
+    this.backup = ledgerBackup(ctx.storage, this.env, (last) => ops.backupDeferUntil(this.sql, nowMs(), last));
   }
 
   // ---- RPC methods (the gateway's COORDINATOR binding) ----
@@ -302,7 +308,8 @@ export class TodofyCore extends DurableObject<Env> {
     });
     logFields({ ingest: stored, event_id: event.eventId, canary: event.canaryRunId !== null });
     if (stored === ledger.Stored.CONFLICT) return failed(409, ApiError.EVENT_CONFLICT);
-    if (stored === ledger.Stored.NEW) await this.wake();
+    // Also for a mail that is here already: the first delivery may have been stored without an answer from D1.
+    await this.wake();
     return NO_CONTENT;
   }
 
@@ -669,7 +676,12 @@ export class TodofyCore extends DurableObject<Env> {
     const now = nowS();
     await this.armWatchdog();
     this.settleInterruptedSummaries();
-    await ledger.recoverInterrupted(env.DB, now, opCatalog.currentOpEvent(this.asOpCatalogCore()));
+    const unconfirmed = storage.kv.get<string>(UNCONFIRMED) ?? null;
+    await ledger.recoverInterrupted(env.DB, now, {
+      held: opCatalog.currentOpEvent(this.asOpCatalogCore()),
+      unconfirmed,
+    });
+    if (unconfirmed !== null) storage.kv.delete(UNCONFIRMED);
     if (this.backup.jobDue() <= nowMs()) await this.backup.step();
     if (this.backup.holdsLedger()) {
       await storage.setAlarm(this.backup.jobDue());
@@ -732,7 +744,16 @@ export class TodofyCore extends DurableObject<Env> {
   }
 
   async summarizeEvent(row: ledger.EventRow, now: number, attempt: opCatalog.Attempt | null): Promise<void> {
-    await step('mail.summarize', [row.eventId], () => this.summarize(row, now, attempt));
+    try {
+      await step('mail.summarize', [row.eventId], () => this.summarize(row, now, attempt));
+    } catch (error) {
+      // Its last write may be stored, now or later, or lost. The version tells which when the mail is taken up again.
+      if (error instanceof DependencyTimeout) {
+        this.ctx.storage.kv.put(UNCONFIRMED, row.eventId);
+        logFields({ summary: 'unconfirmed', event_id: row.eventId });
+      }
+      throw error;
+    }
   }
 
   private async summarize(row: ledger.EventRow, now: number, attempt: opCatalog.Attempt | null): Promise<void> {
@@ -793,9 +814,9 @@ export class TodofyCore extends DurableObject<Env> {
         attempt?.end('skipped');
         return;
       }
+      const selected = (await getModelSettings(this.env)).emailModel;
       used = reserved;
       started = nowMs();
-      const selected = (await getModelSettings(this.env)).emailModel;
       result = await model.generate(this.env, mailSummary, {
         vars,
         model: selected,

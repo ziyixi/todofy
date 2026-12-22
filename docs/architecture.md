@@ -81,9 +81,7 @@ again; the pages of mail, money, tasks, browsing and watched sites keep none.
 
 Fleet's owner API is read-only. Machine interfaces have their own narrow authentication; they never inherit owner
 permissions implicitly. Personal MCP uses the official managed-OAuth MCP handler and native private app clients.
-Platform accepts frozen typed workload/image/release identities, not commands, YAML, arbitrary paths or URLs.
-Beside releases it accepts only Home-signed, single-use requests for a closed list of operation ids with bounded
-parameters (`platform.ops.v1`), under its own credential; each one calls the application's own internal route.
+Platform only answers what runs: it accepts no command, YAML, path or URL, and starts nothing.
 
 Golden bytes and legacy fixtures prove compatibility with persisted events and restored data; they are not obsolete
 because routes moved to proto. The [dated old-client windows](history.md#owner-api-compatibility) closed on 2026-12-11. Historical
@@ -111,9 +109,8 @@ conclusions of an allowlist of this repository's workflows on `main` (ids, codes
 scheduled observation, canary/digest, usage and drift work; the edge Worker forwards pre-encoded views with the existing
 caching rules.
 Home may forward an operation of the catalog to its app, as its guardrails accept it (the ops agent's T1 run, the
-owner's approval or command): a Cloudflare app's through that app's Ops entrypoint, a VPS app's (Newsletter's) through
-the platform runtime's signed `platform.ops.v1` method, whose key HomeState holds and no backup does. The app performs
-the operation itself, and Home keeps only the run's codes, numbers and ids, never business content.
+owner's approval or command), through that app's Ops entrypoint; the VPS apps have no operation. The app performs the
+operation itself, and Home keeps only the run's codes, numbers and ids, never business content.
 
 It never reads app D1/R2, private configuration or business bodies. Fleet projects VPS/Newsletter/Codex status,
 the platform runtime's releases included; Home does not SSH to the VPS. An entry with no status of its own declares
@@ -150,7 +147,7 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Personal MCP | Work continuation, private app tools and event subscriptions in one DO. Bounded references/deliveries, no source-content database or server model. Callback acceptance is not the assistant's completion. One assistant is in charge at a time, and [any of them can take over](../personal-mcp/docs/assistant-switch.md). |
 | Newsletter | Independent persistent VPS workflow, own SQLite and frozen send ledger; copies go to the owner's notes. Models through Router, external legacy engine proto remains locked. |
 | Newsletter console | Read-only Worker/UI over the engine's owner-authenticated bounded listener; no storage or execution controls. |
-| Platform | Typed status API of the VPS services (what runs, from which commit, built and started for which release) and a separate signed, whitelisted operations method for the VPS applications. It changes no cluster object; [Flux](../platform/flux/README.md) applies releases. |
+| Platform | Typed status API of the VPS services (what runs, from which commit, built and started for which release). It changes no cluster object; [Flux](../platform/flux/README.md) applies releases. |
 | KV store | Shared VPS SQLite key-value, content-addressed blob and FTS5 service. Each Bearer token maps to one namespace; the public listener checks its own Access service token first, the in-cluster one serves jobs. Create-only deduplicated backups through Storage (`kv-copies`). |
 | Traces | The spans every service sends, kept in one SQLite DO for two weeks and as one archived file a day for a year. An allow-list keeps names, times, states and opaque IDs, never a URL, a query or content. No caller waits for it. |
 | Fleet | Read-only owner view of bounded signed observations, histories and release provenance; never proxies deployment commands. |

@@ -1,8 +1,7 @@
 # VPS runtime · VPS 运行层
 
 [Flux](flux/README.md) releases every service here, and K3s itself, from what Deploy published. This runtime reports what
-the cluster runs (`platform.runtime.v1`) and carries the owner's signed operations (`platform.ops.v1`); it changes no
-Kubernetes object.
+the cluster runs (`platform.runtime.v1`); it changes no Kubernetes object.
 
 Build and check from the repository root:
 
@@ -33,11 +32,10 @@ Deploy waits for them before it records the release. Flux keeps trying a release
 | Directory | Responsibility |
 | --- | --- |
 | `go/cmd/platform/` | The image's one program, on the [service framework](../docs/service-kit.md): `status-daemon`, `observer`, `observer-systemd`, `job platform-backup`, `restore`, `rebuild`, `reach`, `trace-token` |
-| `go/ops/` | The [signed operations channel](go/ops/README.md) and its SQLite ledger |
 | `go/status/` | The [status API](go/status/README.md): what the configured workloads run |
 | `go/observer/`, `go/systemd/` | The observer CronJob: read-only observations and signed receipts ([observer](../fleet/docs/observer.md), [host boundary](systemd/README.md)) |
-| `go/backup/` | The daily `platform-backup` job: SQLite snapshots of Newsletter and the platform's ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `platform restore`, which the installer runs on a new disk |
-| `go/kube/`, `go/newsletter/` | The read-only Kubernetes client, and Newsletter's monitoring and operations routes |
+| `go/backup/` | The daily `platform-backup` job: SQLite snapshots of Newsletter's database into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `platform restore`, which the installer runs on a new disk |
+| `go/kube/`, `go/newsletter/` | The read-only Kubernetes client, and Newsletter's monitoring routes |
 | `go/reach/` | What the installer asks of the Pod network from inside the daemon's container: the API server, the cluster's DNS and each fixed resolver |
 | `faults/` | Fault tests of the real program: Kubernetes, Newsletter, Fleet and Storage hang or answer with nonsense, the disk is full, the process is killed, the trace store is silent |
 | `k3s/` | One Kustomize directory per service, the K3s upgrade ([k3s/platform/host-upgrade](k3s/platform/host-upgrade/k3s.yaml)), volumes, least-privilege bootstrap resources and the namespace's [workload admission policy](k3s/admission/README.md) |
@@ -54,7 +52,7 @@ tested image tar; releases name registry digests. The runtime, the observer, the
 Tunnel connector are the platform's release. No application executable or Python dependency is installed on the host. If
 k3s stops, Fleet marks observations stale or missing rather than guessing unit states.
 
-Each report, backup and operation, and each request to the status API, is one trace in the
+Each report and backup, and each request to the status API, is one trace in the
 [trace store](../traces/README.md) ([`packages/go-tracing`](../packages/go-tracing/README.md)). The daemon never holds the
 Fleet report key: an init container of its Pod makes the store's token from it, in memory.
 

@@ -16,7 +16,7 @@ export type Action<I = never, O = never> =
   | { readonly do: 'http'; readonly status: number; readonly body: string | Uint8Array; readonly headers: HeaderMap }
   | { readonly do: 'fail'; readonly message: string }
   | { readonly do: 'act'; readonly decide: OfInput<I, Action<I, O>> }
-  | { readonly do: 'blackhole' }
+  | { readonly do: 'blackhole'; readonly then?: Action<I, O> }
   | { readonly do: 'reset' }
   | { readonly do: 'real' }
   | { readonly do: 'delay'; readonly ms: number; readonly then: Action<I, O> }
@@ -45,9 +45,14 @@ export function replyHttp(status: number, body: string | Uint8Array = '', header
   return { do: 'http', status, body, headers };
 }
 
-/** Takes the request and never answers: the connection stays open until the caller gives up. */
-export function blackhole(): Action {
-  return { do: 'blackhole' };
+/**
+ * Takes the request and never answers: the connection stays open until the caller gives up. With `after`, the dependency
+ * does what that reply does and only its answer is missing: a write that was stored although the service gave up on it.
+ */
+export function blackhole(): Action;
+export function blackhole<I, O>(options: { readonly after: Action<I, O> }): Action<I, O>;
+export function blackhole(options?: { readonly after: Action }): Action {
+  return options === undefined ? { do: 'blackhole' } : { do: 'blackhole', then: options.after };
 }
 
 /** Closes the connection without an answer (over HTTP: a TCP reset). */

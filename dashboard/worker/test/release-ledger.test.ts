@@ -156,7 +156,7 @@ const VARIABLES = {
   variables: {
     VPS_DEPLOY_ENABLED: { scope: 'repository', value: 'true', state: 'match' },
     TODOFY_PROCESSING_PAUSED: { scope: 'repository', value: 'true', state: 'drift', expected: 'false' },
-    PLATFORM_OPS_PUBLIC_KEYS: { scope: 'repository', sha256: 'ab'.repeat(32), state: 'match' },
+    PUBLIC_KEYS_EXAMPLE: { scope: 'repository', sha256: 'ab'.repeat(32), state: 'match' },
     ODD_VALUE: { scope: 'repository', value: 'has spaces and /slashes', state: 'match' },
     'lower-case': { scope: 'repository', value: 'x', state: 'match' },
   },
@@ -369,12 +369,12 @@ describe('what is kept of the files', () => {
     const variables = parseVariables(VARIABLES);
     expect(Object.keys(variables ?? {})).toEqual([
       'ODD_VALUE',
-      'PLATFORM_OPS_PUBLIC_KEYS',
+      'PUBLIC_KEYS_EXAMPLE',
       'TODOFY_PROCESSING_PAUSED',
       'VPS_DEPLOY_ENABLED',
     ]);
     expect(variables?.ODD_VALUE?.value).toBeNull();
-    expect(variables?.PLATFORM_OPS_PUBLIC_KEYS).toEqual({
+    expect(variables?.PUBLIC_KEYS_EXAMPLE).toEqual({
       drift: false,
       value: null,
       expected: null,

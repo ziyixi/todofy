@@ -28,7 +28,6 @@ type Services struct {
 var variables = map[string]string{
 	"kubernetes": "KUBERNETES_API_ORIGIN",
 	"newsletter": "NEWSLETTER_ORIGIN",
-	"operations": "NEWSLETTER_OPS_ORIGIN",
 	"services":   "SERVICES_ORIGIN",
 	"runtime":    "PLATFORM_RUNTIME_ORIGIN",
 	"fleet":      "FLEET_REPORT_URL",

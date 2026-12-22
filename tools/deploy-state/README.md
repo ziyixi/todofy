@@ -130,7 +130,7 @@ every Deploy release reads what to run.
   - A VPS unit gets `<unit>_image`, its pinned image (`DEPLOY_IMAGE_UNPINNED <unit>` releases nothing while it is
     missing), and `platform` also `platform_gitlink`, the private commit its source pins, for the observer access and
     tunnel secret that precede it. Deploy hands the release to Flux ([flux-release](../flux-release/README.md)), each
-    unit by itself. While `VPS_DEPLOY_ENABLED` (for `kv-store` also `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record
+    unit by itself. While `VPS_DEPLOY_ENABLED` is not `true`, the record
     prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
   - The website gets only the flag: Deploy asks for a Website release unless one is queued or running.
   - The private application gets only the flag too: Deploy starts the private lane on `main` (job `Start the private

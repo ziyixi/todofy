@@ -124,7 +124,6 @@ const SIGNALS: Readonly<Record<string, string>> = {
   newsletter_config_stale: 'Newsletter 配置检查延迟',
   newsletter_config_pinned: 'Newsletter 配置使用固定版本',
   newsletter_config_unobserved: 'Newsletter 配置尚未观测',
-  ops_channel_invalid: 'VPS 运维通道配置无效',
   deployment_pending: 'VPS 发布尚未就绪',
   workload_unready: 'VPS 有服务未就绪',
   workload_job_failed: 'VPS 定时任务或新版本送达失败',

@@ -3,14 +3,19 @@
  */
 import { FilterError, instantOf, parseFilter, restrictionsBy, type Restriction } from '@ziyixi/proto/field-filter';
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
-import { timestampFromDate, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import { timestampFromDate, timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import {
   RecommendationReportSchema,
   SummaryReportSchema,
   type RecommendationReport,
   type SummaryReport,
 } from '@ziyixi/proto/todofy/report/v1/report_pb';
-import { MailEventDaySchema, MetricDaySchema, type MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_pb';
+import {
+  MailEventDaySchema,
+  MailEventHourSchema,
+  MetricDaySchema,
+  type MetricDay,
+} from '@ziyixi/proto/todofy/ui/v1/history_pb';
 import {
   EventErrorCode,
   EventErrorCodeSchema,
@@ -43,6 +48,7 @@ import {
 } from '@ziyixi/proto/todofy/ui/v1/status_pb';
 import {
   SummarizeMailEventsResponseSchema,
+  type SummarizeMailEventsRequest,
   type SummarizeMailEventsResponse,
 } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 import { fromWire, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
@@ -382,6 +388,43 @@ export function mailEventDays(start: string | null, days: readonly EventDayDict[
         completeCount: counts['complete'] ?? 0,
         ignoredCount: counts['ignored'] ?? 0,
         attentionCount: attention,
+      }),
+    ),
+  });
+}
+
+/** A stretch of time in epoch seconds, its end left out. */
+export interface SecondsRange {
+  readonly from: number;
+  readonly until: number;
+}
+
+/** The longest stretch counted by the hour: two local days, and what a clock change may add to them. */
+const HOURS_MAX_SECONDS = 50 * 3600;
+
+/** The stretch whose hours a summary was asked for; null when it was asked for the days. */
+export function hoursAsked({ hoursStartTime, hoursEndTime }: SummarizeMailEventsRequest): SecondsRange | null {
+  if (hoursStartTime === undefined && hoursEndTime === undefined) return null;
+  if (hoursStartTime === undefined || hoursEndTime === undefined) throw new UiError(Reason.BAD_REQUEST);
+  const [from, until] = [timestampMs(hoursStartTime) / 1000, timestampMs(hoursEndTime) / 1000];
+  if (!(until > from && until - from <= HOURS_MAX_SECONDS)) throw new UiError(Reason.BAD_REQUEST);
+  return { from, until };
+}
+
+/** The events one hour received: when it began, and how many are in each state. */
+export interface EventHourDict {
+  readonly start: string;
+  readonly counts: Readonly<Record<string, number>>;
+}
+
+export function mailEventHours(hours: readonly EventHourDict[]): SummarizeMailEventsResponse {
+  return create(SummarizeMailEventsResponseSchema, {
+    hours: hours.map(({ start, counts }) =>
+      create(MailEventHourSchema, {
+        startTime: timestampFromDate(new Date(start)),
+        activeCounts: activeCounts(counts),
+        completeCount: counts['complete'] ?? 0,
+        ignoredCount: counts['ignored'] ?? 0,
       }),
     ),
   });

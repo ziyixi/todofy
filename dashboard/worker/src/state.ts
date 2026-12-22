@@ -55,20 +55,18 @@ import type { JobOverview } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wir
 import { NO_META, NO_USAGE, type MetaDoc, type UsageDoc } from './docs.ts';
 import { ownerOverride, type GuardOverrideDoc } from './guard.ts';
 import { withBreakdownResources } from './discovery.ts';
-import {
-  hashProof,
-  type AssertionInput,
-  type CreationOptions,
-  type PasskeyOutcome,
-  type PasskeyPurpose,
-  type PasskeyRefusal,
-  type PasskeyStatusView,
-  type PasskeyView,
-  type ProofCheck,
-  type ProofRefusal,
-  type ProofView,
-  type RegistrationInput,
-  type RequestOptions,
+import type {
+  AssertionInput,
+  CreationOptions,
+  PasskeyOutcome,
+  PasskeyPurpose,
+  PasskeyRefusal,
+  PasskeyStatusView,
+  PasskeyView,
+  ProofRefusal,
+  ProofView,
+  RegistrationInput,
+  RequestOptions,
 } from './passkeys.ts';
 import { pruneGuardrails } from './guardrails/conditions.ts';
 import { OpsCalls, type OpsMethod, type OpsRole } from './ops-calls.ts';
@@ -145,19 +143,6 @@ export type AttentionMutationOutcome =
 
 export type RestoreBackupOutcome =
   { readonly ok: true; readonly status: BackupStatus } | { readonly ok: false; readonly code: RestoreRefusal };
-
-/** GetPlatformOpsKey's answer (dashboard.ui.v1 PlatformOpsKey): the public part only. */
-export interface PlatformOpsKeyView {
-  readonly name: 'platformOpsKey';
-  readonly key_id: string;
-  readonly public_key: string;
-  readonly created_at: string;
-}
-
-/** RotatePlatformOpsKey's answer: the new key, or why none (a passkey proof's refusal, a request_id another method used). */
-export type RotatePlatformOpsKeyOutcome =
-  | { readonly ok: true; readonly key: PlatformOpsKeyView }
-  | { readonly ok: false; readonly code: ProofRefusal | 'passkey_required' | 'request_id_reused' };
 
 /** The passkey RPCs' answers (passkeys.ts): the wire JSON of the method's output, or a closed refusal code. */
 export type StartRegistrationOutcome = PasskeyOutcome<{ readonly options: CreationOptions }>;
@@ -863,61 +848,6 @@ export class HomeState extends HomeTick {
       now,
       buildSha(this.env),
     );
-  }
-
-  // ---- the key of the VPS operations method (platform-ops-key.ts) ---------------------------------------------
-
-  /**
-   * GetPlatformOpsKey: the key's id and public key, for the owner to install on the VPS; the first read makes the key
-   * (WebCrypto). Its private part never leaves this object.
-   */
-  platformOpsKey(at: number | null = null): Promise<PlatformOpsKeyView> {
-    return this.serialize(async (): Promise<PlatformOpsKeyView> => {
-      this.refuseWhileRestoring();
-      const key = await this.platformKey.current(at ?? Date.now());
-      return {
-        name: 'platformOpsKey',
-        key_id: key.key_id,
-        public_key: key.public_key,
-        created_at: iso(key.created_at),
-      };
-    });
-  }
-
-  /**
-   * RotatePlatformOpsKey: a new key in place of the stored one, only with a proof of the owner's passkey for replacing
-   * exactly that key (purpose `rotate_platform_ops_key` with its id), spent in the key's own transaction. A repeated
-   * request_id answers the key the first request made.
-   */
-  rotatePlatformOpsKey(
-    proof: string | undefined,
-    requestId: string,
-    at: number | null = null,
-  ): Promise<RotatePlatformOpsKeyOutcome> {
-    return this.serialize(async (): Promise<RotatePlatformOpsKeyOutcome> => {
-      this.refuseWhileRestoring();
-      const now = at ?? Date.now();
-      const replay = this.replay(requestId, 'rotate_platform_ops_key', now);
-      if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
-      if (replay !== null) return { ok: true, key: replay as PlatformOpsKeyView };
-      const hash = proof === undefined ? null : await hashProof(proof);
-      const rotated = await this.platformKey.rotate((keyId): ProofCheck | 'passkey_required' => {
-        if (proof === undefined) return 'passkey_required';
-        return hash === null
-          ? 'proof_unknown'
-          : this.passkeys.consumeProof(hash, { kind: 'rotate_platform_ops_key', key_id: keyId }, now);
-      }, now);
-      if (!rotated.ok) return rotated;
-      const key: PlatformOpsKeyView = {
-        name: 'platformOpsKey',
-        key_id: rotated.key.key_id,
-        public_key: rotated.key.public_key,
-        created_at: iso(rotated.key.created_at),
-      };
-      this.remember(requestId, 'rotate_platform_ops_key', key, now);
-      console.log(JSON.stringify({ event: 'platform_ops_key_rotated', key_id: key.key_id }));
-      return { ok: true, key };
-    });
   }
 
   /**

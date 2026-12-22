@@ -21,6 +21,7 @@ import {
   type EventState,
   type MailEvent,
   type MailEventDay,
+  type MailEventHour,
   type SummarizeMailEventsResponse,
 } from '../api/types';
 import { EVENT_ERRORS, EVENT_STATE_ORDER, EVENT_STATES } from './labels';
@@ -44,8 +45,8 @@ export function eventFilter(choice: EventChoice, span: Span | null): string {
   return [kind, ...time].filter(Boolean).join(' AND ');
 }
 
-/** How many events of a day are in `state`. */
-function countOf({ activeCounts, completeCount, ignoredCount }: MailEventDay, state: EventState): number {
+/** How many events of a day or an hour are in `state`. */
+function countOf({ activeCounts, completeCount, ignoredCount }: MailEventDay | MailEventHour, state: EventState) {
   const counts: Record<EventState, number | undefined> = {
     pending: activeCounts?.pendingCount,
     summarizing: activeCounts?.summarizingCount,
@@ -82,24 +83,19 @@ function binsOf(answer: Answer, now: number, series: readonly SeriesName[], valu
   return dayBins({ start: start === null ? null : Date.parse(start), now, days, series });
 }
 
+const grouped = (counts: MailEventDay | MailEventHour) =>
+  GROUPS.map(({ states }) => states.reduce((sum, state) => sum + countOf(counts, state), 0));
+
 export function eventBins(answer: Answer, now: number): HistoryBins {
-  return binsOf(answer, now, NAMES, (day) =>
-    GROUPS.map(({ states }) => states.reduce((sum, state) => sum + countOf(day, state), 0)),
-  );
+  return binsOf(answer, now, NAMES, grouped);
 }
 
 const receivedAt = (event: MailEvent) => Date.parse(iso(event.receiveTime) ?? '');
 
-/** The hours of a short stretch, from its events. */
-export function eventHours(span: Span, events: readonly MailEvent[]): HistoryBins {
-  return hourBins(
-    span,
-    NAMES,
-    events.map((event) => {
-      const state = eventStates.name(event.state);
-      return [receivedAt(event), GROUPS.findIndex(({ states }) => state !== null && states.includes(state))];
-    }),
-  );
+/** The hours of a short stretch. */
+export function eventHours(answer: SummarizeMailEventsResponse, span: Span): HistoryBins {
+  const hours = answer.hours.map((hour) => ({ at: Date.parse(iso(hour.startTime) ?? ''), values: grouped(hour) }));
+  return hourBins(span, NAMES, hours);
 }
 
 /** What the chosen time holds, for the line of facts: the parts that are there at all. */

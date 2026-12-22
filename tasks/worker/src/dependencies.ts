@@ -3,7 +3,8 @@
  * hold a request, or the jobs object's alarm and every reminder with it, until the platform ends it. The limits of other
  * services are app.toml's `[[dependencies]]`, and the backup's are the plugin's.
  */
-import { limited, outbound, within, type Upstream } from '@ziyixi/worker-kit/dependency';
+import { limitedD1 } from '@ziyixi/worker-kit/d1';
+import { outbound, type Upstream } from '@ziyixi/worker-kit/dependency';
 import type { Env } from './env.ts';
 
 /** One statement or batch. Its write may still be stored: the caller sends the same request_id again. */
@@ -13,34 +14,9 @@ export const STATUS_WAIT_MS = 5000;
 /** One push to a device. */
 export const PUSH_WAIT_MS = 5000;
 
-/** A batch takes the statements D1 made, not the ones that carry the limit. */
-const made = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
-function limitedStatement(statement: D1PreparedStatement): D1PreparedStatement {
-  const calls = limited('D1', statement, D1_WAIT_MS);
-  const result = new Proxy(calls, {
-    get: (target, name): unknown =>
-      name === 'bind'
-        ? (...values: unknown[]) => limitedStatement(statement.bind(...values))
-        : Reflect.get(target, name),
-  });
-  made.set(result, statement);
-  return result;
-}
-function limitedDatabase(db: D1Database): D1Database {
-  return new Proxy(db, {
-    get(target, name): unknown {
-      if (name === 'prepare') return (sql: string) => limitedStatement(db.prepare(sql));
-      if (name === 'batch')
-        return (statements: D1PreparedStatement[]) =>
-          within('D1', D1_WAIT_MS, db.batch(statements.map((statement) => made.get(statement) ?? statement)));
-      return Reflect.get(target, name);
-    },
-  });
-}
-
 /** The bindings with their limits; every entry point of the Worker starts from these. */
 export function withLimits(env: Env): Env {
-  return { ...env, DB: limitedDatabase(env.DB) };
+  return { ...env, DB: limitedD1(env.DB, D1_WAIT_MS) };
 }
 
 /** Todofy's Mail entry: a read is asked twice, a write once. */

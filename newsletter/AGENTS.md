@@ -14,8 +14,7 @@
 不自动重放。部署使用 [持久排空合同](docs/deployment-drain.md)：新业务 admission
 与活动登记原子核对 gate；freeze 需同时核对活动与实际 submitting 账本。
 取消的本机活动在旧进程存活期间不能伪装为已经结束；restart recovery 只在独占锁下。
-内部部署 JSON 接口只用既有 send 机器身份，不扩展跨应用 RPC；只多两条已停用的运维路由
-（[存档](docs/archive.md#已停用的两个运维操作)），以独立的 ops 机器身份调用，只回答未启用。投递相关的未知状态永不自动处理。
+内部部署 JSON 接口只用既有 send 机器身份，不扩展跨应用 RPC。投递相关的未知状态永不自动处理。
 唯一的 owner 例外是[控制台](docs/console.md)的只读监听：
 独立端口、只读 SQLite 快照、只认控制台 Access 应用的 owner 断言，不写、不运行、不发送、不重试，也不取锁或登记部署活动。
 

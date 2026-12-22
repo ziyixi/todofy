@@ -1477,7 +1477,6 @@ class ApplyCommand(InfraTestCase):
                 "kv_store_bootstrap",
                 "personal_mcp_automation_bootstrap",
                 "personal_mcp_ops_bootstrap",
-                "platform_ops_bootstrap",
                 "tasks_mac_bootstrap",
             ],
         )

@@ -8,7 +8,7 @@ image = "ghcr.io/ziyixi/todofy-platform"
 [[entries]]
 id = "platform-runtime"
 name = "平台运行时"
-description = "运行状态 API 与运维通道；由 Fleet 展示状态"
+description = "运行状态 API；由 Fleet 展示状态"
 group = "hidden"
 icon = "server"
 accent = "slate"
@@ -40,17 +40,6 @@ via = "http"
 name = "NEWSLETTER_ORIGIN"
 attempt_ms = 10000
 deadline_ms = 10000
-attempts = 1
-
-# Both of the channel's operations only answer that they are off (newsletter/src/newsletter/ops_api.py).
-[[dependencies]]
-id = "newsletter_ops"
-app = "newsletter"
-no_proto = "the engine's machine API is versioned JSON (newsletter/README.md)"
-via = "http"
-name = "NEWSLETTER_OPS_ORIGIN"
-attempt_ms = 180000
-deadline_ms = 180000
 attempts = 1
 
 # Every other VPS service the daemon reports on: {deployment} in the variable stands for the service's own Deployment.
@@ -123,14 +112,15 @@ give_up_hours = 12
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
 [platform]
 profile = "vps-service"
-state = "stateful"
+state = "stateless"
+note = "只存每日备份的进度和观测上报的序号，丢了下次运行即重建"
 
 [[platform.data]]
-name = "VPS 发布状态"
-kind = "table"
+name = "VPS 备份任务进度"
+kind = "files"
 where = "volume:platform-state"
-loss = "irreplaceable"
-# The backup job keeps its unfinished copy of each database here, the Newsletter's too (newsletter/app.toml).
+loss = "rebuildable"
+# The backup job keeps its unfinished copy of Newsletter's database here (newsletter/app.toml).
 max_gb = 21
 
 [[platform.data]]
@@ -142,12 +132,3 @@ max_gb = 0.0625
 
 [platform.polls]
 platform-observer = "每五分钟看一次服务器当前的状态，漏一次由下一次补上"
-
-[platform.backup]
-job = "platform-backup"
-
-[platform.second_copy]
-by = "storage"                 # Storage copies each daily backup from vps-copies into its R2 bucket
-
-[platform.restore_drill]
-by = "storage"

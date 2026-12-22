@@ -16,6 +16,12 @@ export interface ValueAxis {
   readonly format: (value: number) => string;
 }
 
+/** Where the value lines stand: on whole numbers only when every value is one, so 1 letter has no line at half a letter. */
+export function valueTicks(y: { ticks(count: number): number[] }, values: readonly number[]): readonly number[] {
+  const ticks = y.ticks(3);
+  return values.every(Number.isInteger) ? ticks.filter(Number.isInteger) : ticks;
+}
+
 /** Hairlines across the plot, each named on its left. */
 export function valueLines(svg: SVGElement, { ticks, y, left, right, format }: ValueAxis): void {
   for (const tick of ticks) {

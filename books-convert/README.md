@@ -33,6 +33,7 @@ and the service has them read. Nothing of a book is logged.
 | `book.py`, `survey.py`, `stitch.py` | What is true of the whole book: its text size, running heads, chapters, text that goes on over a page |
 | `page.py`, `columns.py`, `flow.py` | One page: columns and reading order, then headings, paragraphs, lists and notes |
 | `scan.py` | A scanned book: its pages as pictures, and what a model read off them as blocks |
+| `cut.py`, `place.py` | Where a figure or a formula ends on a scanned page, by its ink; which rows of the page each piece stands in |
 | `tables.py`, `code.py`, `formulas.py`, `shapes.py` | What is not running text. A formula and a figure become a picture, with the formula's letters beside it for the search |
 | `read.py`, `glyphs.py`, `letters.py`, `styles.py` | What the file says about its letters, put right |
 

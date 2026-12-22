@@ -6,9 +6,11 @@ import { pathToFileURL } from 'node:url';
 // holds a path separator or a dot.
 const WORKER_NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const specs = new Map();
-// Retired secrets older maps may still hold, by Worker: dropped before the map is checked, never uploaded. The core's
-// are the provider key and what it needed to file tasks; the website relay's are the Notion inputs it no longer reads.
+// Retired secrets older maps may still hold, by the Worker whose map it is: dropped before the map is checked, never
+// uploaded. The core's are the provider key and what it needed to file tasks; the website relay's are the Notion inputs
+// it no longer reads; Home's are its credentials for the retired operations channel to the VPS.
 const RETIRED = {
+  home: ['PLATFORM_OPS_ACCESS_CLIENT_ID', 'PLATFORM_OPS_ACCESS_CLIENT_SECRET', 'PLATFORM_OPS_TOKEN'],
   'todofy-core': [
     'GEMINI_API_KEY',
     'TODOIST_API_KEY',
@@ -69,12 +71,15 @@ function suppliedSecrets(worker, spec, raw, SettingError) {
   } catch {
     throw new SettingError(spec.github_secret);
   }
-  if (KEYLESS.includes(spec.identity_from ?? worker) && isRecord(parsed)) delete parsed.CSRF_SIGNING_KEY;
-  if (spec.identity_from) parsed = borrowedSecrets(spec, parsed, SettingError);
-  if (Object.hasOwn(RETIRED, worker) && isRecord(parsed)) {
-    parsed = Object.fromEntries(Object.entries(parsed).filter(([name]) => !RETIRED[worker].includes(name)));
+  const holder = spec.identity_from ?? worker;
+  if (isRecord(parsed)) {
+    const dropped = [
+      ...(KEYLESS.includes(holder) ? ['CSRF_SIGNING_KEY'] : []),
+      ...(Object.hasOwn(RETIRED, holder) ? RETIRED[holder] : []),
+    ];
+    parsed = Object.fromEntries(Object.entries(parsed).filter(([name]) => !dropped.includes(name)));
   }
-  return parsed;
+  return spec.identity_from ? borrowedSecrets(spec, parsed, SettingError) : parsed;
 }
 
 /**

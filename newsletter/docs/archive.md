@@ -79,9 +79,3 @@ live 采集只在存档打开时放行。`NEWSLETTER_NOTION_ARCHIVE_PRIVATE` 只
 - 归档是单向镜像：在笔记里改了的文档会在 Newsletter 内容变化时被覆盖；在笔记里删掉的文档不再重建。
 - 正文超过 19 万字符时在块边界截断并注明；图片超过 1.5 MiB 时只留正文。
 - 送到没有、何时送到、为什么没送成，看控制台的备份页（[控制台](console.md)），它读的是引擎自己的记录，不访问思源。
-
-## 已停用的两个运维操作
-
-部署守护进程的运维通道（`platform.ops.v1`，见[部署说明](../../platform/go/ops/README.md#operations-channel)）还登记着两个
-Newsletter 操作：`newsletter_notion_reconcile` 和 `newsletter_notion_retry`。它们原本核对结果未知的 Notion 写入，现在凭独立的
-`NEWSLETTER_OPS_TOKEN` 调用时只回答 409 `notion_disabled`，不读也不改任何记录；凭据不对或未配置时一律 401。

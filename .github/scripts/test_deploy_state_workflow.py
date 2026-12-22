@@ -244,10 +244,9 @@ class DeployWorkflow(unittest.TestCase):
             plan["run"], 'python3 tools/deploy-state/desired.py --publish --github-output "$GITHUB_OUTPUT"'
         )
         self.assertEqual(self.step("read")["run"], "python3 tools/deploy-state/desired.py")
-        # The only variables: the VPS switches, by name, in the record step (desired.py VPS_SWITCHES).
-        switches = {"VPS_DEPLOY_ENABLED", "KV_STORE_DEPLOY_ENABLED"}
-        self.assertEqual(set(re.findall(r"vars\.([A-Z0-9_]+)", self.text)), switches)
-        self.assertEqual({name: plan["env"][name] for name in switches}, {n: f"${{{{ vars.{n} }}}}" for n in switches})
+        # The only variable: the VPS switch, by name, in the record step (desired.py VPS_SWITCH).
+        self.assertEqual(set(re.findall(r"vars\.([A-Z0-9_]+)", self.text)), {"VPS_DEPLOY_ENABLED"})
+        self.assertEqual(plan["env"]["VPS_DEPLOY_ENABLED"], "${{ vars.VPS_DEPLOY_ENABLED }}")
         self.assertNotIn("toJSON", self.text)
         for job in (record, read):
             self.assertNotIn("secrets.", str(job))
