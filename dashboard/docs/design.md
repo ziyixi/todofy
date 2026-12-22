@@ -794,7 +794,9 @@ lock maximum with its own id and token: every handout of the day takes one, repo
 its report), but one that gave the item back to the owner, as do a merge reported that day by an earlier handout and an
 earlier lock still out. An approval whose handouts twice ended without any report is void instead: the item returns to
 the owner with its plan (`reports_missing` in the audit). `ops_fix_report` is taken with the lock of the item's last
-handout, while it holds or after it ended while no newer one was taken, whatever the window or the mode: merged (its
+handout, while it holds or after it ended while no newer one was taken, and while the item is still in the state it was
+handed out in (`item_changed` otherwise; a new etag that only the signal's own numbers caused does not matter), whatever
+the window or the mode: merged (its
 commit recorded in the audit; the item waits for its verification), a CI failure (counted per approval across runs; the
 policy's last one voids the approval and returns the item to the owner with the new diagnosis, or with the plan it had
 when the report brings none Home takes, `plan_kept`, so the item is never handed out again under that approval) or
