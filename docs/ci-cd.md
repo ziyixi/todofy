@@ -228,10 +228,11 @@ pass, and the service keeps its last good values when a published one is refused
 A branch push that changes only files in these directories takes the settings lane
 ([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,
 plans nothing, and `CI gate` asks for no other job. A BUILD file, a link, an executable or any file elsewhere, a
-handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. The lane
-uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run after the merge checks
-everything the values reach. To add a group, add its directory and target to `LANES`, and both with its workflow to
-this table; the full plan runs the same target through the application's `check`.
+handoff file included, means the usual plan, so such a branch keeps its record in the pull request instead. An
+unattended fix run's branch gets the usual plan as well, since the fix-run gate ([Private checks](#private-checks))
+guards settings too. The lane uploads no `bazel-plan-<tree>`, so main never takes its run for a full one: main's own run
+after the merge checks everything the values reach. To add a group, add its directory and target to `LANES`, and both
+with its workflow to this table; the full plan runs the same target through the application's `check`.
 
 A new format waits for its release. Each workflow first has the version that production runs, which `deploy-state`
 names, read the value; one it cannot read is published once the release that can is live: Deploy state records it and

@@ -8,9 +8,10 @@ the plan of the whole graph, nor the private checks, nor any archive (docs/ci-cd
     python3 tools/bazel/ci/settings_lane.py --github-output <file>
 
 It compares HEAD with its merge base with main and appends `targets=<labels>`, or `targets=` for the usual plan, and
-prints one line: `SETTINGS_LANE targets=<labels>` or `SETTINGS_LANE none reason=<not_branch|no_base|no_change|
-other_files>`. Only a branch push takes the lane. A lane run uploads no plan, so main never takes it for a run of the
-whole plan: main's own run after the merge checks everything the change reaches.
+prints one line: `SETTINGS_LANE targets=<labels>` or `SETTINGS_LANE none reason=<not_branch|no_base|fix_run|no_change|
+other_files>`. Only a branch push takes the lane, and never an unattended fix run's: the private fix-run gate judges
+which files such a branch may change, settings among them. A lane run uploads no plan, so main never takes it for a run
+of the whole plan: main's own run after the merge checks everything the change reaches.
 
 Runs with the runner's own Python: standard library only.
 """
@@ -31,6 +32,10 @@ LANES = {
 }
 # A regular file, or none: a link or an executable is no setting.
 MODES = {"000000", "100644"}
+# What makes a branch a fix run's (the private gate's own rule, ops/fix_gate.py `applies`): its name, or this trailer on
+# a commit since the merge base.
+FIX_BRANCHES = ("refs/heads/claude/ops-fix-", "refs/heads/codex/ops-fix-")
+FIX_TRAILER = "Ops-Fix-Item:"
 
 
 def git(root: Path, *args: str) -> str | None:
@@ -50,10 +55,14 @@ def decide(root: Path, environment: Mapping[str, str]) -> tuple[list[str], str]:
     """The targets a settings-only branch push needs, or none and why it takes the usual plan."""
     if environment.get("GITHUB_EVENT_NAME") != "push" or environment.get("GITHUB_REF") == "refs/heads/main":
         return [], "not_branch"
-    base = git(root, "merge-base", "origin/main", "HEAD")
-    changes = git(root, "diff", "--raw", "--no-renames", "-z", base.strip(), "HEAD") if base else None
-    if changes is None:
+    base = (git(root, "merge-base", "origin/main", "HEAD") or "").strip()
+    messages = git(root, "log", "--format=%B", f"{base}..HEAD") if base else None
+    changes = git(root, "diff", "--raw", "--no-renames", "-z", base, "HEAD") if base else None
+    if messages is None or changes is None:
         return [], "no_base"
+    trailer = any(line.strip().startswith(FIX_TRAILER) for line in messages.splitlines())
+    if trailer or environment.get("GITHUB_REF", "").startswith(FIX_BRANCHES):
+        return [], "fix_run"
     fields = changes.split("\0")[:-1]
     if not fields:
         return [], "no_change"
