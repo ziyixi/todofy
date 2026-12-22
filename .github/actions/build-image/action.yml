@@ -1,0 +1,27 @@
+name: build-image
+description: "Build one VPS service's stamped image, check its source identity and save it; Bazel's container test probes it."
+inputs:
+  service:
+    description: "the app (its app.toml says target = \"vps\")"
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-bazel
+    - name: Build the stamped image, check its installed identity and save it
+      env:
+        IMAGE_SERVICE: ${{ inputs.service }}
+      working-directory: .
+      shell: bash -e {0}
+      run: |
+        python3 tools/container-release/build.py --service "$IMAGE_SERVICE" --sha "$GITHUB_SHA"
+        tested_image=$(docker image inspect --format '{{.Id}}' "$IMAGE_SERVICE-ci:$GITHUB_SHA")
+        python3 tools/container-release/image.py save --image "$tested_image" --sha "$GITHUB_SHA" \
+          --directory "$RUNNER_TEMP/$IMAGE_SERVICE-image"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.service }}-image-${{ github.sha }}
+        path: ${{ runner.temp }}/${{ inputs.service }}-image/
+        if-no-files-found: error
+        retention-days: 1
+        compression-level: 6

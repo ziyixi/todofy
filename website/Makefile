@@ -33,7 +33,7 @@ help:
 	  'make serve-export  Build out/ and serve it as production does (wrangler dev, port 4173)' \
 	  'make check    Run formatting, lint, type checks, and unit tests' \
 	  'Preview URL: http://localhost:3000 (override with PORT=3001)' \
-	  'Deploys run only in GitHub Actions (docs/release.md); the relay deploys from CI too.'
+	  'Deploys run only in GitHub Actions (docs/release.md).'
 
 check-runtime:
 	@set -eu; \

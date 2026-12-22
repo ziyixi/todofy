@@ -14,6 +14,8 @@ import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// Whole characters: a chunk may end inside one.
+process.stdin.setEncoding('utf8');
 let text = '';
 for await (const part of process.stdin) text += part;
 const { root, calls } = JSON.parse(text, (_name, value) => (Array.isArray(value?.$set) ? new Set(value.$set) : value));

@@ -68,13 +68,10 @@ def _service_check_impl(ctx):
     arguments = ctx.actions.args()
     arguments.add(ctx.file.app)
     inputs = [ctx.file.app] + ctx.files.needs
-    if ctx.file.config:
-        arguments.add("--wrangler", ctx.file.config)
-        inputs.append(ctx.file.config)
-    if ctx.attr.bundle:
-        bundle = [file for file in ctx.files.bundle if file.is_directory][0]
-        arguments.add(bundle.path + "/index.js", format = "--bundle=%s")
-        inputs.append(bundle)
+    bundles = [file for file in ctx.files.bundles if file.is_directory]
+    arguments.add_all(ctx.files.configs, before_each = "--wrangler")
+    arguments.add_all([bundle.path + "/index.js" for bundle in bundles], before_each = "--bundle")
+    inputs.extend(ctx.files.configs + bundles)
     arguments.add_all(ctx.files.needs, before_each = "--needs")
     arguments.add("--out", out)
     ctx.actions.run(
@@ -89,14 +86,32 @@ def _service_check_impl(ctx):
     # No file of its own, so whatever depends on it stays the same; Bazel still runs the check for each of them.
     return [DefaultInfo(files = depset()), OutputGroupInfo(_validation = depset([out]))]
 
-service_check = rule(
+_service_check = rule(
     implementation = _service_check_impl,
     attrs = {
-        "bundle": attr.label(doc = "A Worker's :worker_bundle, whose exports are checked."),
         "app": attr.label(allow_single_file = [".toml"], mandatory = True),
-        "config": attr.label(allow_single_file = [".toml"], doc = "A Worker's wrangler.toml."),
+        "bundles": attr.label_list(doc = "The :worker_bundle of each of the app's Workers, whose exports are checked."),
+        "configs": attr.label_list(allow_files = [".toml"], doc = "The wrangler.toml of each of the app's Workers."),
         "needs": attr.label_list(allow_files = True, doc = "The `:<plugin>_needs` of each plugin."),
         "_check": attr.label(default = Label("//tools/service-catalog:service_check"), executable = True, cfg = "exec"),
     },
     doc = "Fails the build of whatever depends on it when app.toml leaves out what the app or one of its plugins needs.",
 )
+
+def service_check(name, bundle = None, config = None, bundles = [], configs = [], **kwargs):
+    """Fails the build of whatever depends on it when app.toml leaves out what the app or one of its plugins needs.
+
+    Args:
+      name: the target's name.
+      bundle: the :worker_bundle of an app with one Worker.
+      config: the wrangler.toml of an app with one Worker.
+      bundles: the :worker_bundle of each of the app's Workers.
+      configs: the wrangler.toml of each of the app's Workers.
+      **kwargs: `app`, `needs` and the common attributes.
+    """
+    _service_check(
+        name = name,
+        bundles = bundles + ([bundle] if bundle else []),
+        configs = configs + ([config] if config else []),
+        **kwargs
+    )

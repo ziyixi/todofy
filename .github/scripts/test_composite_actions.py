@@ -88,7 +88,7 @@ class CompositeActions(unittest.TestCase):
                 "cancel-in-progress": "false",
             },
         )
-        self.assertEqual(job["timeout-minutes"], "${{ inputs.app == 'website-relay' && 10 || 15 }}")
+        self.assertEqual(job["timeout-minutes"], "15")
         self.assertEqual(job["environment"]["name"], "production")
         sequence = job["steps"]
         preflight = next(i for i, step in enumerate(sequence) if step.get("id") == "preflight")
@@ -237,7 +237,6 @@ class CompositeActions(unittest.TestCase):
             "worker",
             "worker-directory",
             "tools-directory",
-            "bundle-size",
             "d1",
             "assets",
             "production",
@@ -251,44 +250,53 @@ class CompositeActions(unittest.TestCase):
         found = {}
         for path in sorted((ROOT / ".github/actions").glob("release-*/action.yml")):
             for step in workflow_data(path)["runs"]["steps"]:
+                unit = path.parent.name.removeprefix("release-")
                 if step.get("uses") == "./.github/actions/worker-prepare":
-                    self.assertEqual(step["with"]["app"], path.parent.name.removeprefix("release-"))
+                    self.assertEqual(step["with"]["app"].split("/")[0], unit)
                 if step.get("uses") != "./.github/actions/worker-deploy":
                     continue
                 values = step["with"]
                 app = values["app"]
                 found[app] = values
                 with self.subTest(app=app):
-                    self.assertEqual(path.parent.name, "release-" + app)
+                    # `todofy/gateway` is the second Worker of the app `todofy`, in a directory of its own.
+                    self.assertEqual(app.split("/")[0], unit)
                     for name in literal:
                         self.assertNotIn("${{", values[name])
-                    for name in ("bundle-size", "d1", "assets", "production"):
+                    for name in ("d1", "assets", "production"):
                         self.assertIn(values[name], {"true", "false"})
                     config = tomllib.loads((ROOT / app / "wrangler.toml").read_text())
                     tools = ROOT / app / values["tools-directory"]
                     self.assertEqual(values["worker"], config["name"])
                     self.assertTrue((ROOT / app / values["worker-directory"]).is_dir())
                     self.assertTrue((tools / "deploy-vars.mjs").is_file())
-                    self.assertEqual(values["bundle-size"] == "true", (tools / "bundle-size.mjs").is_file())
                     self.assertEqual(values["d1"] == "true", bool(config.get("d1_databases")))
                     self.assertEqual(values["assets"] == "true", "assets" in config)
                     self.assertTrue(values["cf-api-token"].startswith("${{ inputs."))
-                    self.assertEqual(values["host"], "${{ steps.config.outputs.host }}")
-                    self.assertEqual(values["access-issuer"], "${{ steps.config.outputs.access_issuer }}")
-        # Todofy's two Workers and the website relay keep their own recipes.
+                    # A Worker other Workers call through a binding only has no host to probe.
+                    public = "PUBLIC_HOST" in config["vars"]
+                    self.assertEqual(values["host"], "${{ steps.config.outputs.host }}" if public else "")
+                    issuer = "${{ steps.config.outputs.access_issuer }}" if public else ""
+                    self.assertEqual(values["access-issuer"], issuer)
+        manifests = [tomllib.loads(path.read_text()) for path in sorted(ROOT.glob("*/app.toml"))]
+        units = {
+            path.parent.name.removeprefix("release-")
+            for path in (ROOT / ".github/actions").glob("release-*/action.yml")
+        }
+        # Every Worker of every unit, Todofy's two among them.
         self.assertEqual(
-            set(found),
+            {values["worker"] for values in found.values()},
             {
-                path.parent.name.removeprefix("release-")
-                for path in (ROOT / ".github/actions").glob("release-*/action.yml")
-            }
-            - {"todofy", "website-relay"},
+                tomllib.loads((ROOT / worker["config"]).read_text())["name"]
+                for manifest in manifests
+                if manifest["id"] in units
+                for worker in manifest["workers"]
+            },
         )
         # Home is the one without a production-version step, Personal MCP the one with its own Access check, and an app
         # whose Access application "Infra apply" has not created yet (none declared, or no ACCESS_AUDIENCE recorded)
         # has none to check (ci_jobs.standard_action).
         self.assertEqual({app for app, values in found.items() if values["production"] != "true"}, {"dashboard"})
-        manifests = [tomllib.loads(path.read_text()) for path in sorted(ROOT.glob("*/app.toml"))]
         recorded = {
             values["worker"]
             for app, values in found.items()
@@ -327,9 +335,34 @@ class CompositeActions(unittest.TestCase):
         self.assertEqual(recipe[check]["if"], "steps.preflight.outputs.required == 'true'")
         # The archive stages its tools beside the compiled Worker (.compiled/tools/, tools/bazel/cloudflare.bzl).
         build = build_text("dashboard")
-        self.assertIn('":private_catalog_cli"', build.split("worker_artifact(", 1)[1].split("\n)\n", 1)[0])
+        self.assertIn('":private_catalog_cli",', build.split("worker_app(", 1)[1].split("\n)\n", 1)[0])
         self.assertIn('outs = ["tools/" + program + ".mjs"]', build)
         self.assertIn('"private-catalog",', build)
+
+    def test_home_checks_the_ops_policy_it_deploys_before_the_deploy(self):
+        """A compiled ops policy Home's parser or registry refuses fails the release: the step runs the bundle the
+        archive carries on the secrets file, after the private registration it checks against is attached and before
+        wrangler."""
+        recipe = yaml.load(
+            "steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1], Loader=yaml.BaseLoader
+        )["steps"]
+        runs = [step.get("run", "") for step in recipe]
+        catalogue = runs.index(
+            'node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$PRIVATE_CATALOG_FILE"'
+        )
+        policy = runs.index(
+            'node ../.compiled/tools/ops-policy.mjs "$RUNNER_TEMP/home-secrets.json" "$OPS_POLICY_FILE"'
+        )
+        wrangler = [index for index, run in enumerate(runs) if "wrangler " in run]
+        self.assertLess(catalogue, policy)
+        self.assertLess(policy, wrangler[0])
+        self.assertEqual(recipe[policy]["working-directory"], ".release-source/dashboard/worker")
+        self.assertEqual(recipe[policy]["env"], {"OPS_POLICY_FILE": "${{ runner.temp }}/ops-policy.json"})
+        self.assertEqual(recipe[policy]["if"], "steps.preflight.outputs.required == 'true'")
+        build = build_text("dashboard")
+        self.assertIn('":ops_policy_cli",', build.split("worker_app(", 1)[1].split("\n)\n", 1)[0])
+        self.assertIn('outs = ["tools/" + program + ".mjs"]', build)
+        self.assertIn('"ops-policy",', build)
 
     def test_each_worker_release_declares_every_action_it_runs(self):
         """A change to an action a release runs selects that release, or the shared recipe it names: each release-<app>
@@ -518,12 +551,10 @@ class CompositeActions(unittest.TestCase):
 
     def test_image_publication_uses_the_checked_artifact_run(self):
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
-        for job_name, service in (
-            ("newsletter-image", "newsletter"),
-            ("platform-image", "platform"),
-            ("codex-gateway-image", "codex-gateway"),
-            ("kv-store-image", "kv-store"),
-        ):
+        services = sorted(path.parent.name for path in ROOT.glob("platform/k3s/*/release.properties"))
+        self.assertIn("newsletter", services)
+        for service in services:
+            job_name = f"{service}-image"
             job = ci[job_name]
             self.assertEqual(job["outputs"]["image"], "${{ steps.publish.outputs.image }}")
             publish = next(step for step in job["steps"] if step.get("id") == "publish")
@@ -534,12 +565,10 @@ class CompositeActions(unittest.TestCase):
                 publish["with"]["artifact-run-id"],
                 "${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}",
             )
-            # The tested artifact of this service, published by the image tool's choice of the same name.
+            # The tested artifact of this service, published under the same name.
             block = expand_actions(jobs((ROOT / ".github/workflows/ci.yml").read_text())[job_name])
             self.assertIn(f"name: {service}-image-${{{{ github.sha }}}}", block)
             self.assertIn(f"IMAGE_SERVICE: {service}", block)
-        image = (ROOT / "tools/container-release/image.py").read_text()
-        self.assertIn('choices=("newsletter", "platform", "codex-gateway", "kv-store")', image)
 
     def test_worker_smokes_declare_the_built_ui_and_run_in_workerd_group(self):
         # The Worker's root package declares its smoke test through worker_package (tools/bazel/worker.bzl), itself or

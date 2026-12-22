@@ -928,14 +928,14 @@
    "outputs_source": "log",
    "files": [
     "tasks/worker/jobs.ts",
-    "website/relay/index.ts"
+    "website-relay/worker/src/index.ts"
    ],
    "files_truncated": false,
    "release_tops": [
     "HANDOFF.md",
     "private",
     "tasks",
-    "website"
+    "website-relay"
    ],
    "gitlink": "0000000000000004",
    "parent_gitlink": "0000000000000004",
@@ -1138,7 +1138,7 @@
    "outputs_source": "log",
    "files": [
     "tasks/worker/jobs.ts",
-    "website/relay/index.ts"
+    "website-relay/worker/src/index.ts"
    ],
    "files_truncated": false,
    "release_tops": null,

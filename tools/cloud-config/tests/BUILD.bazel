@@ -58,8 +58,8 @@ tsx.tsx_test(
         "//tools/cloud-config:worker-secrets",
         "//tools/cloud-config/secrets:all_workers",
         "//watch/deploy:source_deploy_vars_mjs",
-        "//website/relay:config",
-        "//website/relay/deploy:vars",
+        "//website-relay:config",
+        "//website-relay/deploy:source_deploy_vars_mjs",
     ],
 )
 
@@ -74,8 +74,8 @@ tsx.tsx_test(
         "//tools/cloud-config:worker-deploy",
         "//tools/cloud-config:worker-secrets",
         "//tools/cloud-config/secrets:all_workers",
-        "//website/relay:config",
-        "//website/relay/deploy:vars",
+        "//website-relay:config",
+        "//website-relay/deploy:source_deploy_vars_mjs",
     ],
 )
 

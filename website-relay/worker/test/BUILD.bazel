@@ -1,0 +1,6 @@
+load("@npm//website-relay/worker:vitest/package_json.bzl", vitest = "bin")
+load("//tools/service-kit:worker.bzl", "worker_tests")
+
+package(default_visibility = ["//website-relay:__subpackages__"])
+
+worker_tests(vitest = vitest.vitest_test)

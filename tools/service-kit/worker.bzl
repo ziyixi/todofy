@@ -8,11 +8,14 @@ release need, from the files that are there and the workspace packages its packa
     <app>/deploy/BUILD.bazel       worker_deploy()
     <app>/faults/BUILD.bazel       worker_faults(protos = ["//proto/links/ui/v1:ts"], d1 = "DB")
 
+An app whose work takes two Workers released together keeps the second in a directory of its own, with the same files
+below it (todofy/gateway/): `worker_part` is its BUILD.bazel, and the app names it in `worker_app(parts = [...])`.
+
 What an app adds is an argument; what every app needs is not one, so a new app cannot leave it out: the release target
 CI/CD publishes, the bundle guard, the configuration tests, the lint, the type checks and the audit files.
 """
 
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm//:defs.bzl", "npm_link_targets")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
@@ -21,6 +24,7 @@ load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_sou
 load("//tools/bazel:worker.bzl", "WORKER_PROTOS", "kit_link", "worker_package")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("//tools/bundle-size:defs.bzl", "bundle_size_test")
 load("//tools/service-kit:defs.bzl", "service_test", "worker_service")
 load("//tools/service-kit:plugin.bzl", "plugin_part", "service_check", "use_plugins")
 
@@ -28,7 +32,16 @@ load("//tools/service-kit:plugin.bzl", "plugin_part", "service_check", "use_plug
 _STYLES = ["ui-kit", "ui-tokens"]
 
 def _app():
-    return native.package_name().split("/")[0]
+    """The Worker's directory: the app's, or that of the app's second Worker (`todofy/gateway`)."""
+    parts = native.package_name().split("/")
+    for index, part in enumerate(parts):
+        if part in ["deploy", "faults", "worker"]:
+            return "/".join(parts[:index])
+    return native.package_name()
+
+def _own(app):
+    """The app's own packages, whichever of its Workers `app` is."""
+    return ["//" + app.split("/")[0] + ":__subpackages__"]
 
 def _worker(app):
     return "//" + app + "/worker"
@@ -48,11 +61,56 @@ def _inputs(data, tests):
 def _export_sources(app, deps = []):
     native.exports_files(
         native.glob(["**"], exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES),
-        visibility = ["//" + app + ":__subpackages__"],
+        visibility = _own(app),
     )
     source_audit_files(deps = deps, exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES, patterns = ["**"])
 
-def worker_app(checks = [], web = None, operations_test = None, canary = False, release = [], tools = []):
+def _worker_root(name, visibility, manifest = [], web = None, tools = [], parts = [], files_only = False):
+    """A Worker's configuration, its bundle and what of them a release takes, in the Worker's own directory."""
+    app = _app()
+    own = _own(app)
+    migrations = native.glob(["migrations/*.sql"], allow_empty = True)
+
+    native.exports_files(manifest + ["wrangler.toml"], visibility = own)
+    # What reads the app's configuration also gets its second Worker's; the release takes each Worker's own.
+    js_library(
+        name = "config",
+        srcs = manifest + ["wrangler.toml"] + migrations,
+        data = [part + ":config" for part in parts],
+        visibility = visibility,
+    )
+    native.filegroup(name = "migrations", srcs = migrations, visibility = own)
+    if native.glob(["wrangler.test.toml"], allow_empty = True):
+        js_library(name = "test_config", srcs = ["wrangler.test.toml"], visibility = own)
+    worker_artifact(
+        name = name,
+        srcs = _links(app) + [
+            ":config",
+            _worker(app) + ":application_sources",
+            _worker(app) + ":proto_types_link",
+            _worker(app) + "/src:lib",
+        ] + ([web] if web else []),
+        bundle_visibility = own,
+        directory = app.partition("/")[2],
+        files_only = files_only,
+        parts = [part + ":release_files" for part in parts],
+        tool = _worker(app) + ":wrangler",
+        tools = tools,
+        visibility = visibility,
+        web = web,
+    )
+
+def _checks(app):
+    return ["//" + app + "/deploy:check", _worker(app) + ":check", _worker(app) + "/src:plugin_check"]
+
+def _audited(app, checks):
+    """The audit files of the packages whose checks an app or a second Worker lists."""
+    return [
+        part.split(":")[0] + ":source_audit_files"
+        for part in ["//" + app + "/deploy:check", _worker(app) + ":check"] + checks
+    ]
+
+def worker_app(checks = [], web = None, operations_test = None, canary = False, release = [], tools = [], parts = []):
     """`<app>/`: the bundle, the release archive and target, the app's checks and its configuration.
 
     Args:
@@ -62,27 +120,16 @@ def worker_app(checks = [], web = None, operations_test = None, canary = False, 
       canary: whether this Worker is the one released when only the shared release recipe changes (docs/ci-cd.md).
       release: what else the release job runs from this app's directory.
       tools: programs built for the release job, which travel in the release archive (`tools/ops-policy.mjs`).
+      parts: the app's second Worker (`//todofy/gateway`, a worker_part), checked, declared and released with this one.
     """
     app = _app()
     public = ["//visibility:public"]
-    own = ["//" + app + ":__subpackages__"]
-    migrations = native.glob(["migrations/*.sql"], allow_empty = True)
+    workers = [app] + [part.removeprefix("//") for part in parts]
 
-    native.exports_files(["app.toml", "wrangler.toml"], visibility = own)
-    js_library(name = "config", srcs = ["app.toml", "wrangler.toml"] + migrations, visibility = public)
-    native.filegroup(name = "migrations", srcs = migrations, visibility = own)
-    if native.glob(["wrangler.test.toml"], allow_empty = True):
-        js_library(name = "test_config", srcs = ["wrangler.test.toml"], visibility = own)
-    worker_artifact(
+    _worker_root(
         name = app,
-        srcs = _links(app) + [
-            ":config",
-            _worker(app) + ":application_sources",
-            _worker(app) + ":proto_types_link",
-            _worker(app) + "/src:lib",
-        ] + ([web] if web else []),
-        bundle_visibility = own,
-        tool = _worker(app) + ":wrangler",
+        manifest = ["app.toml"],
+        parts = parts,
         tools = tools,
         visibility = public,
         web = web,
@@ -90,9 +137,9 @@ def worker_app(checks = [], web = None, operations_test = None, canary = False, 
     service_check(
         name = "declaration",
         app = "app.toml",
-        bundle = ":worker_bundle",
-        config = "wrangler.toml",
-        needs = [_worker(app) + "/src:plugin_needs"],
+        bundles = ["//" + worker + ":worker_bundle" for worker in workers],
+        configs = ["//" + worker + ":wrangler.toml" for worker in workers],
+        needs = [_worker(worker) + "/src:plugin_needs" for worker in workers],
     )
     build_test(name = "declaration_test", targets = [":declaration"])
     native.filegroup(
@@ -101,8 +148,7 @@ def worker_app(checks = [], web = None, operations_test = None, canary = False, 
             ":" + app,
             ":declaration",
             "//.github/actions:release-" + app + "/action.yml",
-            "//" + app + "/deploy:source_deploy_vars_mjs",
-        ] + release,
+        ] + ["//" + worker + "/deploy:source_deploy_vars_mjs" for worker in workers] + release,
         tags = ["artifact://" + app + ":" + app, "recipe-user:worker", "release:worker:" + app] + (["recipe-canary:worker"] if canary else []),
         visibility = public,
     )
@@ -110,16 +156,27 @@ def worker_app(checks = [], web = None, operations_test = None, canary = False, 
         native.filegroup(name = "operations_test", srcs = [operations_test], visibility = ["//tools/service-catalog:__subpackages__"])
     native.test_suite(
         name = "check",
-        tests = [":declaration_test", "//" + app + "/deploy:check", _worker(app) + ":check", _worker(app) + "/src:plugin_check"] + checks,
+        tests = [":declaration_test"] + _checks(app) + [part + ":check" for part in parts] + checks,
         visibility = public,
     )
     source_audit_files(
         patterns = ["*", "docs/**", "migrations/**"],
-        deps = [
-            part.split(":")[0] + ":source_audit_files"
-            for part in ["//" + app + "/deploy:check", _worker(app) + ":check"] + checks
-        ],
+        deps = _audited(app, checks) + [part + ":source_audit_files" for part in parts],
     )
+
+def worker_part(checks = [], web = None):
+    """`<app>/<part>/`: the app's second Worker, which the app's `worker_app(parts = ...)` releases with its first. It has a
+    wrangler.toml, worker/, deploy/ and faults/ of its own; app.toml and the release target stay the app's.
+
+    Args:
+      checks: the checks of what else is here (its fault tests).
+      web: the web UI's bundle, when this Worker serves it.
+    """
+    app = _app()
+    own = _own(app)
+    _worker_root(name = "release_files", files_only = True, visibility = own, web = web)
+    native.test_suite(name = "check", tests = _checks(app) + checks, visibility = own)
+    source_audit_files(patterns = ["*"], deps = _audited(app, checks))
 
 def worker_code(wrangler, **kwargs):
     """`<app>/worker/`: worker_package (tools/bazel/worker.bzl) with the workspace packages package.json names."""
@@ -282,7 +339,7 @@ def worker_deploy(data = {}, deps = [], checks = [], steps = [], worker_name = N
     """
     app = _app()
     worker = _worker(app)
-    own = ["//" + app + ":__subpackages__"]
+    own = _own(app)
 
     # The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
     # //tools/cloud-release:worker_recipe, which the release names by its recipe-user:worker tag. Tests that load the
@@ -294,14 +351,7 @@ def worker_deploy(data = {}, deps = [], checks = [], steps = [], worker_name = N
         data = steps,
         deps = deps + ["//tools/cloud-config/secrets:" + (worker_name or app)],
     )
-    js_library(name = "source_bundle_size_mjs", srcs = ["bundle-size.mjs"], deps = ["//tools/bundle-size:library"])
-    js_test(
-        name = "bundle_size_test",
-        args = ["$(rootpath //" + app + ":worker_bundle)"],
-        data = [":source_bundle_size_mjs", "//" + app + ":worker_bundle"],
-        entry_point = "bundle-size.mjs",
-        preserve_symlinks_main = False,
-    )
+    bundle_size_test(name = "bundle_size_test", bundle = "//" + app + ":worker_bundle", app = app)
     tests = [":bundle_size_test", ":lint"] + checks
     for test in native.glob(["test/*.test.mjs"], allow_empty = True):
         name = test.removeprefix("test/").removesuffix(".test.mjs") + "_test"
@@ -327,7 +377,7 @@ def worker_deploy(data = {}, deps = [], checks = [], steps = [], worker_name = N
     source_audit_files(patterns = ["*", "test/**"])
     scripts_lint()
 
-def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], data = [], vps = False, worker_name = None):
+def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], data = [], vps = False, worker_name = None, beside = []):
     """`<app>/faults/`: the running Worker with its dependencies mocked, tested by `*.fault.test.ts`.
 
     Args:
@@ -339,13 +389,15 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], dat
       data: further files the tests read (a contract's fixtures).
       vps: run every test a second time with workerd serving the Worker by itself, as it would on the VPS.
       worker_name: the Worker's name, when it is not the directory's.
+      beside: the `:service` of the app's other Worker, which this one binds: the tests run both as they are released.
     """
     app = _app()
     runs = {"service": False} | ({"service_vps": True} if vps else {})
     for name, self_hosted in runs.items():
         worker_service(
             name = name,
-            app = "//" + app + ":app.toml",
+            app = "//" + app.split("/")[0] + ":app.toml",
+            beside = beside,
             bundle = "//" + app + ":worker_bundle",
             config = "//" + app + ":wrangler.toml",
             migrations = {"//" + app + ":migrations": d1} if d1 else {},

@@ -2,6 +2,7 @@
  * The ops-v1 surface inside TodofyCore (contracts/ops-v1; core/ops.ts has the rules).
  */
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
+import { within } from '@ziyixi/worker-kit/dependency';
 import { DAY } from '../core/backoff.ts';
 import { MAX_CARRYOVER_DAYS } from '../core/carryover.ts';
 import * as core from '../core/ops.ts';
@@ -21,6 +22,8 @@ export const DO_SCHEMA = [
 ] as const;
 
 export const STATUS_STATEMENTS = 5;
+/** Home waits 10 s for a status: a silent D1 is told in time, as a failing one is. */
+const STATUS_D1_MS = 5000;
 
 export function readPause(store: SqlStorage, nowMs: number): readonly [number, number] | null {
   const rows = store.exec("SELECT until, since FROM ops_pause WHERE op = 'pause_processing'").toArray();
@@ -155,13 +158,14 @@ export async function readOpsStatus(
   const db = env.DB;
   const source = sourceId(env);
   const store = coordinator.sql;
-  const [counts, attention, received, due, carried] = await db.batch<Record<string, unknown>>([
+  const read = db.batch<Record<string, unknown>>([
     db.prepare(views.ACTIVE_COUNTS.sql).bind(source),
     db.prepare(views.ATTENTION_COUNT.sql).bind(source, now - ATTENTION_AGE_SECONDS),
     db.prepare(views.RECEIVED_SINCE.sql).bind(source, now - DAY),
     db.prepare(views.OLDEST_DUE.sql).bind(now),
     db.prepare(mailboxSql.PENDING_BETWEEN.sql).bind(now - MAX_CARRYOVER_DAYS * DAY, now - DAY),
   ]);
+  const [counts, attention, received, due, carried] = await within('d1', STATUS_D1_MS, read);
   const usage = coordinator.usageFacts(now);
   const backupState = backupStatusFacts(env, store, now);
   const oldestRaw = due?.results[0]?.['at'];

@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import NoReturn
 
 import scheduled_jobs
+import vps_release
 
 REPO = (
     Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
@@ -31,7 +32,7 @@ from cloud_profile import (  # noqa: E402
     ProfileError,
     connection_key,
     connection_vars,
-    image_repositories,
+    image_repository,
     load_profile,
     worker_secret_specs,
 )
@@ -543,7 +544,9 @@ def platform_block(data: dict, app: str) -> dict | None:
         note = chinese(note, OPT_OUT_NOTE_MAX, f"{field} note")
     capabilities = {name: capability(raw[name], name, app) for name in CAPABILITIES if name in raw}
     stores = data_stores(raw["data"], f"{field}.data") if "data" in raw else None
-    vps = vps_block(raw.get("vps"), stores, raw["profile"], f"{field}.vps")
+    # An app whose manifests are made from its [deployment] has a workload, with a volume or without.
+    declared = [] if stores is None and "deployment" in data else stores
+    vps = vps_block(raw.get("vps"), declared, raw["profile"], f"{field}.vps")
     only = raw.get("cloudflare_only", {})
     require((isinstance(only, dict) and data["target"] == "cloudflare") or not only, f"{field}.cloudflare_only")
     held = raw.get("held_credentials", [])
@@ -632,6 +635,7 @@ MANIFEST_FIELDS = {
     "operations",
     "operations_test",
     "jobs",
+    "deployment",
     "platform",
     *SECTIONS,
 }
@@ -648,7 +652,6 @@ WORKER_FIELDS = {
     "release_secrets",
     "derived_secrets",
     "identity_from",
-    "release",
 }
 ENTRY_FIELDS = {
     "id",
@@ -708,12 +711,11 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
         profile = load_profile(root)
     except ProfileError as error:
         raise CatalogError(str(error)) from error
-    images = image_repositories(profile)
     manifests = sorted(root.glob("*/app.toml"))
     require(bool(manifests), "manifests")
     state = _Loading(root, profile, bootstrap)
     for manifest in manifests:
-        app, data = _manifest(manifest, images, bootstrap=bootstrap)
+        app, data = _manifest(manifest, profile, bootstrap=bootstrap)
         state.apps[app] = data
         state.platform[app] = platform_block(data, app)
         for raw in data.get("workers", []):
@@ -751,7 +753,7 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     )
 
 
-def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, dict]:
+def _manifest(manifest: Path, profile: dict, *, bootstrap: bool) -> tuple[str, dict]:
     """One app.toml's own fields: its id is its directory, and its target decides its image or Workers."""
     require(not manifest.is_symlink() and not manifest.parent.is_symlink(), "manifest path")
     app = manifest.parent.name
@@ -766,14 +768,15 @@ def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, di
     if data["target"] == "vps":
         require(not data.get("workers") and not data.get("access"), f"{app}.vps resources")
         if bootstrap:
-            data = {**data, "image": images.get(app)}
+            data = {**data, "image": image_repository(profile, app)}
         else:
-            require(data.get("image") == images.get(app), f"{app}.image")
+            require(data.get("image") == image_repository(profile, app), f"{app}.image")
     else:
         require("image" not in data and bool(data.get("workers")), f"{app}.workers")
     require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
     try:
         rows = scheduled_jobs.declared(data, app)
+        vps_release.deployment(data, app)
     except ValueError as error:
         raise CatalogError(f"Invalid service catalog field: {error}") from error
     for job in rows:
@@ -782,12 +785,9 @@ def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, di
 
 
 def _load_worker(state: _Loading, app: str, raw: object) -> None:
-    """One `[[workers]]` row: its config, release unit, position and hosts, recorded in `state`."""
+    """One `[[workers]]` row: its config, position and hosts, recorded in `state`."""
     worker = fields(raw, WORKER_FIELDS, {"config", "hosts", "entry", "role", "position"}, f"{app}.worker")
     _worker_secret_lists(worker, app)
-    # A Worker releases with its application unless it names its own release unit (the website's relay).
-    release = identifier(worker.get("release", app), f"{app}.worker release")
-    require(release == app or not (state.root / release / "app.toml").exists(), f"{app}.worker release")
     config_path = file_path(state.root, worker["config"], app, f"{app}.config")
     require(config_path.name == "wrangler.toml" and worker["config"] not in state.paths, f"{app}.config")
     config = read_toml(config_path)
@@ -827,7 +827,6 @@ def _load_worker(state: _Loading, app: str, raw: object) -> None:
             "role": text(worker["role"], f"{app}.worker role"),
             "position": position,
             "app": app,
-            "release": release,
             "hosts": hosts,
         }
     )
@@ -1080,9 +1079,6 @@ def _check_coverage(state: _Loading) -> None:
         shed == {e["id"] for e in entries if e["status"]["type"] == "ops_v1" and e["status"]["guard"] is True},
         "guard operation coverage",
     )
-    units: dict[str, str] = {}
-    for worker in state.workers:
-        require(units.setdefault(worker["release"], worker["app"]) == worker["app"], "release unit ownership")
 
 
 def _check_worker_coverage(state: _Loading, worker: dict) -> None:
@@ -1326,7 +1322,7 @@ VAULT_REPORTED = ("worker_secret", "do_state")
 MAX_VAULT_CREDENTIALS = 16
 # Apps that hold vaulted credentials but report none, each with its reason; they hold no region.
 VAULT_REPORT_EXEMPT = {
-    "website": "of the shared code the website uses only proto/ (.github/scripts/test_shared_code.py SHARED_FOR)",
+    "website-relay": "the offline copy still files its token under the website, where Home would call it stale",
 }
 
 
@@ -1504,6 +1500,19 @@ def app_table_region(catalog: Catalog) -> str:
         where = "VPS（k3s）" if profile == "vps-service" else "Cloudflare"
         name, description = (cell(first["name"]), cell(first["description"])) if first else ("—", "—")
         rows.append(f"| {DOMAINS[manifest['domain']]} | [{app}]({app}/README.md) | {name} | {description} | {where} |")
+    return "\n".join(rows)
+
+
+def agent_index_region(catalog: Catalog, document: str) -> str:
+    """AGENTS.md's row for every public app: what to read first and what it is. A row that is there stays as it is
+    written; a new app gets one from its app.toml, and a removed app loses its own."""
+    row = re.compile(r"^\| ([a-z0-9-]+)(?:（[^|]*）)? \| \[.*\|$", re.MULTILINE)
+    written = {match[1]: match[0] for match in row.finditer(document)}
+    entries = {entry["id"]: entry for entry in catalog.entries}
+    rows = ["| 应用 | 先读 | 是什么 |", "| --- | --- | --- |"]
+    for app, manifest in sorted(catalog.apps.items()):
+        first = entries[manifest["entries"][0]["id"]]["description"] if manifest.get("entries") else "—"
+        rows.append(written.get(app, f"| {app} | [README]({app}/README.md) | {cell(first)} |"))
     return "\n".join(rows)
 
 
@@ -1851,6 +1860,43 @@ def vps_apps_region(catalog: Catalog) -> str:
     return "\n".join(rows)
 
 
+def _origin(catalog: Catalog, app: str, dependency: dict) -> str:
+    """The address of a service another one on the VPS calls: its public host, or its name inside the cluster."""
+    called = dependency["app"]
+    hosts = [worker["hosts"][0] for worker in catalog.workers if worker["app"] == called and worker["hosts"]]
+    if hosts:
+        return f"https://{hosts[0]}"
+    deployment = catalog.apps.get(called, {}).get("deployment")
+    if deployment is None:
+        fail(f"{app}.dependencies.{dependency['id']} address")
+    return f"http://{called}:{next(iter(deployment['ports'].values()))}"
+
+
+def vps_release_files(catalog: Catalog) -> dict[str, str]:
+    """The manifests and the Flux release of every app with a `[deployment]` (vps_release.py)."""
+    files: dict[str, str] = {}
+    for app, data in sorted(catalog.apps.items()):
+        declared = vps_release.deployment(data, app)
+        if declared is None:
+            continue
+        volumes = ((catalog.platform[app] or {}).get("vps") or {"volumes": []})["volumes"]
+        require(len(volumes) == len(declared["data"]), f"{app}.deployment.data (one for each volume)")
+        # An address outside these apps is the app's own to write in `[deployment.env]`.
+        called = [item for item in data.get("dependencies", []) if item["via"] == "http" and item["app"] != "external"]
+        release = vps_release.Release(
+            app=app,
+            image=data["image"],
+            declared=declared,
+            jobs=scheduled_jobs.declared(data, app),
+            volume=volumes[0] if volumes else None,
+            origins={item["name"]: _origin(catalog, app, item) for item in called},
+            repository=load_profile(catalog.root)["repository"],
+        )
+        files |= {f"platform/k3s/{app}/{name}": text for name, text in vps_release.manifests(release).items()}
+        files[f"platform/flux/releases/{app}.yaml"] = vps_release.flux_release(release)
+    return files
+
+
 def generated_files(catalog: Catalog) -> dict[str, str]:
     registry_path = "dashboard/worker/src/registry.ts"
     registry = (catalog.root / registry_path).read_text()
@@ -1892,7 +1938,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     limits = replace_region(
         (catalog.root / limits_path).read_text(), "store-limits", store_limits_region(catalog), "  //"
     )
-    import ci_jobs  # here, not at the top: it imports this module
+    import ci_jobs  # here, not at the top: both import this module
+    import vps_jobs
 
     ci_path = ".github/workflows/ci.yml"
     ci = replace_region(
@@ -1901,6 +1948,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         ci_jobs.artifact_uploads_region(catalog),
         "      #",
     )
+    ci = replace_region(ci, "vps-image-outputs", vps_jobs.image_outputs_region(catalog), "      #")
+    ci = replace_region(ci, "vps-images", vps_jobs.images_region(catalog), "  #")
     deploy_path = ".github/workflows/deploy.yml"
     deploy = replace_region(
         (catalog.root / deploy_path).read_text(),
@@ -1910,6 +1959,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     )
     deploy = replace_region(deploy, "controlled-deploys", ci_jobs.controlled_jobs_region(catalog), "  #")
     deploy = replace_region(deploy, "home-deploy", ci_jobs.home_region(catalog), "  #")
+    deploy = replace_region(deploy, "vps-outputs", vps_jobs.outputs_region(catalog), "      #")
+    deploy = replace_region(deploy, "vps-deploys", vps_jobs.deploys_region(catalog), "  #")
     lane_path = ".github/workflows/private-deploy.yml"
     lane = replace_region(
         (catalog.root / lane_path).read_text(),
@@ -1949,11 +2000,18 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         **ci_jobs.action_files(catalog),
         **operation_table_files(catalog),
         **vault_credentials_files(catalog),
+        **vps_release_files(catalog),
     }
 
 
 # The documents generated_docs writes regions of.
-GENERATED_DOCS = ("README.md", "docs/backup-second-copies.md", "docs/ci-cd.md", "docs/service-catalog.md")
+GENERATED_DOCS = (
+    "AGENTS.md",
+    "README.md",
+    "docs/backup-second-copies.md",
+    "docs/ci-cd.md",
+    "docs/service-catalog.md",
+)
 
 
 def generated_docs(catalog: Catalog) -> dict[str, str]:
@@ -1962,6 +2020,7 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
     import ci_jobs  # here, not at the top: it imports this module
 
     regions = {
+        "AGENTS.md": {"agent-index": agent_index_region(catalog, (catalog.root / "AGENTS.md").read_text())},
         "README.md": {"app-table": app_table_region(catalog)},
         "docs/backup-second-copies.md": {"second-copy-table": second_copy_table_region(catalog)},
         "docs/ci-cd.md": {"release-table": ci_jobs.release_table_region(catalog)},
@@ -1980,11 +2039,19 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
 
 
 # The lists outside the apps' directories that name every app (docs/service-catalog.md "Generated outputs"): the pnpm
-# workspace's app packages, the audit roots and the catalog tests' data, each kept around its region by hand for the
-# members that are not apps. They are checked where the files are (a checkout, the audit staging of
-# //.github/scripts:generated_config_test), not in the catalog tests' runfiles, which hold no BUILD file and not every
-# package.json; test_dependency_workspaces and test_audit_sources still compare the whole lists with the tracked files.
-REGISTRATION_FILES = ("pnpm-workspace.yaml", "BUILD.bazel", "tools/BUILD.bazel")
+# workspace's app packages, the audit roots, the catalog tests' data, the services Flux releases, the generated files
+# among those releases and the workloads the status API reports, each kept by hand for the members that are not apps.
+# They are checked where the files are (a checkout, the audit staging of //.github/scripts:generated_config_test), not
+# in the catalog tests' runfiles, which hold no BUILD file and not every package.json; test_dependency_workspaces and
+# test_audit_sources still compare the whole lists with the tracked files.
+REGISTRATION_FILES = (
+    "pnpm-workspace.yaml",
+    "BUILD.bazel",
+    "tools/BUILD.bazel",
+    "tools/flux-release/BUILD.bazel",
+    "platform/flux/releases/kustomization.yaml",
+    "platform/k3s/platform/runtime.json",
+)
 # An app's target in the catalog tests' data is its `config`, unless named here (the platform's holds no app.toml).
 TEST_DATA_TARGETS = {"platform": "static_deployment_inputs"}
 # Directories no package.json of an app's workspace is under.
@@ -2002,8 +2069,31 @@ def app_packages(catalog: Catalog) -> list[str]:
     return sorted(found)
 
 
+def on_vps(catalog: Catalog, app: str) -> bool:
+    return catalog.apps[app]["target"] == "vps"
+
+
+def observed_workloads(catalog: Catalog, runtime: dict) -> str:
+    """What the platform's status API reports: Deploy waits there until the released service runs. A service with a
+    `[deployment]` says on its own /healthz which release it is; the other rows are kept by hand."""
+    declared = {
+        app: {
+            "workload_key": app,
+            "deployment": app,
+            "container": app,
+            "release_configmap": f"{app}-release",
+            "adapter": "service",
+        }
+        for app in catalog.apps
+        if "deployment" in catalog.apps[app]
+    }
+    kept = {row["workload_key"]: row for row in runtime["workloads"] if row["adapter"] != "service"}
+    rows = [row for _, row in sorted({**kept, **declared}.items())]
+    return json.dumps({**runtime, "workloads": rows}, ensure_ascii=False, indent=2) + "\n"
+
+
 def registration_files(catalog: Catalog) -> dict[str, str]:
-    workspace, build, tools = REGISTRATION_FILES
+    workspace, build, tools, flux, releases, runtime = REGISTRATION_FILES
     apps = sorted(catalog.apps)
     targets = [f"//{app}:{TEST_DATA_TARGETS.get(app, 'config')}" for app in apps]
     return {
@@ -2022,9 +2112,26 @@ def registration_files(catalog: Catalog) -> dict[str, str]:
         tools: replace_region(
             (catalog.root / tools).read_text(),
             "app-test-data",
-            "APP_TEST_DATA = [\n" + "".join(f'    "{target}",\n' for target in targets) + "]",
+            "APP_TEST_DATA = [\n"
+            + "".join(f'    "{target}",\n' for target in targets)
+            + "]\n\nVPS_APPS = [\n"
+            + "".join(f'    "//{app}",\n' for app in apps if on_vps(catalog, app))
+            + "]",
             "#",
         ),
+        flux: replace_region(
+            (catalog.root / flux).read_text(),
+            "released-services",
+            "_RELEASED = [\n" + "".join(f'    "{app}",\n' for app in apps if on_vps(catalog, app)) + "]",
+            "#",
+        ),
+        releases: replace_region(
+            (catalog.root / releases).read_text(),
+            "flux-releases",
+            "\n".join(f"  - {app}.yaml" for app in apps if "deployment" in catalog.apps[app]),
+            "  #",
+        ),
+        runtime: observed_workloads(catalog, json.loads((catalog.root / runtime).read_text())),
     }
 
 

@@ -1,15 +1,16 @@
 """Acceptance of tools/new_app.py: a new app is its own directory plus files the generators write.
 
 On a staged copy of the files the generators read and write (audit_workspace.stage), make the app `demo` (or the next
-free name), then:
+free name), a Worker or a VPS service (`--target`), then:
 
 - new_app.py itself changes nothing outside the app's directory, before or after it runs the generators, so every
   other changed file is a generator's output, written from that directory alone;
-- the release action, the CI release job, Home's binding and the registration lists name the app;
+- its release (a Worker's action and job, a VPS service's image job, manifests and Flux release), Home's part of it and
+  the registration lists name the app;
 - every check of those outputs passes (cloud-config, service catalog, inventory, rebuild plan, drift desired state,
   platform completeness).
 
-Usage (Bazel): test_new_app.py <staged file>...
+Usage (Bazel): test_new_app.py --target cloudflare|vps <staged file>...
 """
 
 from __future__ import annotations
@@ -27,20 +28,38 @@ from audit_workspace import stage
 # The trial app's id: `demo`, or the next free one while a trial of that name is committed.
 NAMES = ("demo", "demo-2", "demo-3")
 # Outputs a new app must reach: if a generator stops writing one of them, the app would miss that platform feature.
-EXPECTED = (
-    ".github/actions/release-{app}/action.yml",
-    ".github/workflows/ci.yml",
-    ".github/workflows/deploy.yml",
-    ".github/workflows/personal-cloud-reconcile.yml",
-    ".github/workflows/worker-release.yml",
-    "BUILD.bazel",
-    "dashboard/worker/src/registry.ts",
-    "dashboard/wrangler.toml",
-    "packages/ui-shell/src/apps.ts",
-    "pnpm-workspace.yaml",
-    "tools/BUILD.bazel",
-    "tools/cloud-config/secrets/{app}.json",
-)
+EXPECTED = {
+    "cloudflare": (
+        ".github/actions/release-{app}/action.yml",
+        ".github/workflows/ci.yml",
+        ".github/workflows/deploy.yml",
+        ".github/workflows/personal-cloud-reconcile.yml",
+        ".github/workflows/worker-release.yml",
+        "AGENTS.md",
+        "BUILD.bazel",
+        "dashboard/worker/src/registry.ts",
+        "dashboard/wrangler.toml",
+        "packages/ui-shell/src/apps.ts",
+        "pnpm-workspace.yaml",
+        "tools/BUILD.bazel",
+        "tools/cloud-config/secrets/{app}.json",
+    ),
+    "vps": (
+        ".github/workflows/ci.yml",
+        ".github/workflows/deploy.yml",
+        "AGENTS.md",
+        "BUILD.bazel",
+        "dashboard/worker/src/registry.ts",
+        "platform/flux/releases/kustomization.yaml",
+        "platform/flux/releases/{app}.yaml",
+        "platform/k3s/platform/runtime.json",
+        "platform/k3s/{app}/kustomization.yaml",
+        "platform/k3s/{app}/release.properties",
+        "platform/k3s/{app}/{app}.yaml",
+        "tools/BUILD.bazel",
+        "tools/flux-release/BUILD.bazel",
+    ),
+}
 CHECKS = (
     ["tools/cloud-config/generate.py", "--check"],
     ["tools/service-catalog/catalog.py", "--check"],
@@ -85,7 +104,7 @@ def check(root: Path, command: list[str]) -> str | None:
     return f"{' '.join(command)} failed:\n{result.stdout}{result.stderr}" if result.returncode else None
 
 
-def main(files: list[str]) -> int:
+def main(target: str, files: list[str]) -> int:
     manifest = Path(os.environ["TEST_TMPDIR"]) / "files.json"
     manifest.write_text(json.dumps(files))
     root = stage(str(manifest))
@@ -102,15 +121,15 @@ def main(files: list[str]) -> int:
     states = []
     generators = new_app.regenerate
 
-    def regenerate(target: Path, lock: bool) -> None:
-        states.append(snapshot(target))
-        generators(target, lock)
-        states.append(snapshot(target))
+    def regenerate(staged: Path, lock: bool) -> None:
+        states.append(snapshot(staged))
+        generators(staged, lock)
+        states.append(snapshot(staged))
 
     new_app.regenerate = regenerate
     before = snapshot(root)
     arguments = ["--name", "示例", "--description", "tools/new_app.py 的示例应用", "--domain", "work", "--no-lock"]
-    if new_app.main([app, *arguments], root=root):
+    if new_app.main([app, *arguments, "--target", target], root=root):
         return 1
     after = snapshot(root)
     written, generated = states
@@ -127,7 +146,7 @@ def main(files: list[str]) -> int:
     if removed:
         problems.append(f"new_app.py removed {removed}")
     outside = [path for path in changed(before, after) if not path.startswith(app + "/")]
-    expected = [path.format(app=app) for path in EXPECTED]
+    expected = [path.format(app=app) for path in EXPECTED[target]]
     problems += [f"{path} is not among the changed files" for path in expected if path not in outside]
     with ThreadPoolExecutor(2) as pool:
         problems += filter(None, pool.map(lambda command: check(root, command), CHECKS))
@@ -139,4 +158,6 @@ def main(files: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    if sys.argv[1] != "--target":
+        raise SystemExit("usage: test_new_app.py --target cloudflare|vps <staged file>...")
+    raise SystemExit(main(sys.argv[2], sys.argv[3:]))

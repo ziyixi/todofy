@@ -97,17 +97,6 @@ func loadPolicy() (*auth.TokenPolicy, error) {
 	return nil, errors.New("KV_TOKEN_POLICY_FILE, KV_TOKEN_POLICY_JSON, or (KV_DERIVED_NAMESPACES + FLEET_REPORT_HMAC_KEY) is required")
 }
 
-func runIdentity() error {
-	path := auth.ResolveBuildInfoPath()
-	raw, err := os.ReadFile(path)
-	if err == nil {
-		_, err = os.Stdout.Write(raw)
-		return err
-	}
-	_, err = os.Stdout.WriteString(`{"source_sha":null}` + "\n")
-	return err
-}
-
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	dataDirFlag := fs.String("data-dir", "", "KV data directory")
@@ -191,32 +180,11 @@ func writeResultJSON(result map[string]any) error {
 	return err
 }
 
-// run returns the process's exit code: a job says with it whether it is on time, any other command only that it failed.
-func run(argv []string) (int, error) {
-	if len(argv) == 0 {
-		return 1, errors.New("usage: kv-store <serve|job|restore|identity|probe>")
-	}
-	switch argv[0] {
-	case "identity":
-		return 0, runIdentity()
-	case "serve":
-		return 0, runServe(argv[1:])
-	case "job":
-		return runJob(argv[1:])
-	case "restore":
-		return 0, runRestore(argv[1:])
-	case "probe":
-		return 0, runProbe()
-	default:
-		return 1, fmt.Errorf("unknown command: %s", argv[0])
-	}
-}
-
 func main() {
-	code, err := run(os.Args[1:])
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		code = 1
-	}
-	os.Exit(code)
+	goservice.Main(goservice.Commands{
+		"serve":   goservice.Command(runServe),
+		"job":     runJob,
+		"restore": goservice.Command(runRestore),
+		"probe":   goservice.Command(runProbe),
+	})
 }

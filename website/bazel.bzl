@@ -1,8 +1,6 @@
 """Website browser checks on the declared empty and synthetic fixture exports."""
 
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_test")
-load("//tools/bazel:js.bzl", "copied_source_files")
-load("//tools/bazel/audit:sources.bzl", "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 
 def _browser_setup_impl(ctx):
     browser = ctx.toolchains["//tools/bazel/browser:toolchain_type"].browser
@@ -94,7 +92,7 @@ _browser_setup = rule(
 def website_browser_test(name, specs, mode, site):
     """Run these specs against one export: one `wrangler dev` and one browser for all of them."""
     paths = ["tests/e2e/" + spec.removeprefix(":") for spec in specs]
-    _browser_setup(name = name + "_setup", site = site, mode = mode, specs = paths, wrangler = "//website/relay:wrangler")
+    _browser_setup(name = name + "_setup", site = site, mode = mode, specs = paths, wrangler = "//website:wrangler")
     js_test(
         name = name,
         entry_point = ":" + name + "_setup",
@@ -110,7 +108,7 @@ def website_browser_test(name, specs, mode, site):
             "//website:typescript_config",
             "//website/content:browser_inputs",
             "//website/content:site_config",
-            "//website/relay:wrangler",
+            "//website:wrangler",
             "//website/src/lib/content:publication-state",
             "//website/tests/support:deployment_contract",
         ] + (["//website:prepare_empty"] if mode == "empty" else []),
@@ -171,28 +169,3 @@ def website_deployment_verifier(name):
         patch_node_fs = False,
         visibility = ["//website:__pkg__"],
     )
-
-def website_sources(children = [], application_excludes = None):
-    """Keep source and audit coverage explicit across Website package boundaries."""
-    source_excludes = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES + ["BUILD.bazel"]
-    copied_source_files(
-        name = "files",
-        srcs = native.glob(["**"], allow_empty = True, exclude = source_excludes) + [child + ":files" for child in children],
-    )
-    copied_source_files(
-        name = "audit_sources",
-        srcs = native.glob(["**"], allow_empty = True, exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES) + [child + ":audit_sources" for child in children],
-    )
-    native.filegroup(
-        name = "source_audit_files",
-        srcs = native.glob(["**"], allow_empty = True, exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES) + [child + ":source_audit_files" for child in children],
-    )
-    copied_source_files(
-        name = "lint_sources",
-        srcs = native.glob(["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.mjs"], allow_empty = True, exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES) + [child + ":lint_sources" for child in children],
-    )
-    if application_excludes != None:
-        copied_source_files(
-            name = "application_files",
-            srcs = native.glob(["**"], allow_empty = True, exclude = source_excludes + application_excludes) + [child + ":application_files" for child in children],
-        )

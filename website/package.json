@@ -23,10 +23,7 @@
     "test": "bazel test //website:unit_tests",
     "check": "bazel test //website:check",
     "images:prepare": "node --import tsx scripts/images/prepare.ts",
-    "release": "node --import tsx scripts/release/cli.ts",
-    "postinstall": "node ../proto/tools/ensure.mjs",
-    "predev": "node ../proto/tools/ensure.mjs",
-    "prestart": "node ../proto/tools/ensure.mjs"
+    "release": "node --import tsx scripts/release/cli.ts"
   },
   "dependencies": {
     "@notionhq/client": "catalog:",
@@ -38,8 +35,7 @@
     "react-photoswipe-gallery": "catalog:",
     "sharp": "catalog:",
     "shiki": "catalog:",
-    "zod": "catalog:",
-    "@ziyixi/proto": "workspace:*"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

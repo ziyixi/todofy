@@ -9,11 +9,8 @@ unittest_test(
     name = "test_prepare_release",
     srcs = ["test_prepare_release.py"],
     data = [
-        "//platform:codex_gateway_manifests",
         "//platform:flux_manifests",
-        "//platform:kv_store_manifests",
-        "//platform:newsletter_manifests",
-        "//platform:platform_manifests",
+        "//platform:released_manifests",
         "//tools/bazel/python:test_cli_bin",
     ],
     env = {

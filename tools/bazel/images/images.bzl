@@ -19,7 +19,7 @@ python_runtime_tree = rule(
     implementation = _runtime_tree_impl,
     attrs = {
         "base": attr.label(allow_single_file = True, mandatory = True),
-        "service": attr.string(values = ["codex-gateway", "kv-store", "newsletter", "platform"], mandatory = True),
+        "service": attr.string(values = ["codex-gateway", "newsletter", "platform"], mandatory = True),
         "_tool": attr.label(default = Label("//tools/bazel/images:runtime_tree"), executable = True, cfg = "exec"),
     },
 )
@@ -29,6 +29,8 @@ def _image_identity_impl(ctx):
     labels = ctx.actions.declare_file(ctx.label.name + ".labels")
     args = ctx.actions.args()
     args.add("--status", ctx.info_file)
+    if hasattr(ctx.attr, "app"):
+        args.add("--app", ctx.attr.app)
     inputs = [ctx.info_file]
     if ctx.file.profile:
         args.add("--profile", ctx.file.profile)
@@ -59,12 +61,13 @@ gateway_image_identity = rule(
     },
 )
 
-kv_store_image_identity = rule(
+service_image_identity = rule(
     implementation = _image_identity_impl,
     attrs = {
+        "app": attr.string(mandatory = True),
         "profile": attr.label(allow_single_file = True, mandatory = True),
         "resources": attr.label(allow_single_file = True, mandatory = True),
-        "_tool": attr.label(default = Label("//tools/bazel/images:kv_store_identity"), executable = True, cfg = "exec"),
+        "_tool": attr.label(default = Label("//tools/bazel/images:service_identity"), executable = True, cfg = "exec"),
     },
 )
 

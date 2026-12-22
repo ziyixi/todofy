@@ -1,3 +1,4 @@
+# Generated from kv-store/app.toml by tools/service-catalog/catalog.py; do not edit.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18,13 +19,12 @@ spec:
         app: kv-store
         fleet.ziyixi.science/workload: kv-store
     spec:
-      automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
-        fsGroup: 10001
         supplementalGroupsPolicy: Strict
         seccompProfile:
           type: RuntimeDefault
@@ -32,7 +32,8 @@ spec:
         - name: restore
           image: kv-store-release
           imagePullPolicy: IfNotPresent
-          args: [restore]
+          args:
+            - restore
           env:
             - name: KV_DATA_DIR
               value: /data/kv-store
@@ -40,61 +41,12 @@ spec:
               value: /tmp
             - name: SQLITE_TMPDIR
               value: /tmp
-            - name: KV_STORAGE_ORIGIN
-              value: https://storage.ziyixi.science
-            - name: FLEET_REPORT_HMAC_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: fleet-observer-settings
-                  key: FLEET_REPORT_HMAC_KEY
-            - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
-              valueFrom:
-                secretKeyRef:
-                  name: fleet-observer-settings
-                  key: FLEET_REPORT_HMAC_KEY_PREVIOUS
-                  optional: true
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
-          resources:
-            requests:
-              cpu: 50m
-              memory: 128Mi
-            limits:
-              cpu: 500m
-              memory: 512Mi
-          volumeMounts:
-            - name: data
-              mountPath: /data/kv-store
-            - name: tmp
-              mountPath: /tmp
-      containers:
-        - name: kv-store
-          image: kv-store-release
-          imagePullPolicy: IfNotPresent
-          args: [serve]
-          ports:
-            - name: http-public
-              containerPort: 8080
-            - name: http-internal
-              containerPort: 8081
-          env:
-            - name: KV_DATA_DIR
-              value: /data/kv-store
-            - name: TMPDIR
-              value: /tmp
-            - name: SQLITE_TMPDIR
-              value: /tmp
+            - name: KV_DERIVED_NAMESPACES
+              value: "private-archive,default"
             - name: KV_STORAGE_ORIGIN
               value: https://storage.ziyixi.science
             - name: TRACES_ORIGIN
               value: https://traces.ziyixi.science
-            - name: KV_STORE_RELEASE_REQUEST_ID
-              value: pending
-            - name: KV_DERIVED_NAMESPACES
-              value: private-archive,default
             - name: FLEET_REPORT_HMAC_KEY
               valueFrom:
                 secretKeyRef:
@@ -114,16 +66,83 @@ spec:
                   optional: true
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
             capabilities:
-              drop: [ALL]
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
           resources:
             requests:
-              cpu: 100m
-              memory: 256Mi
+              cpu: "50m"
+              memory: "128Mi"
             limits:
-              cpu: '1'
-              memory: 1Gi
+              cpu: "500m"
+              memory: "512Mi"
+          volumeMounts:
+            - name: data
+              mountPath: /data/kv-store
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: kv-store
+          image: kv-store-release
+          imagePullPolicy: IfNotPresent
+          args:
+            - serve
+          env:
+            - name: KV_DATA_DIR
+              value: /data/kv-store
+            - name: TMPDIR
+              value: /tmp
+            - name: SQLITE_TMPDIR
+              value: /tmp
+            - name: KV_DERIVED_NAMESPACES
+              value: "private-archive,default"
+            - name: KV_STORAGE_ORIGIN
+              value: https://storage.ziyixi.science
+            - name: TRACES_ORIGIN
+              value: https://traces.ziyixi.science
+            - name: KV_STORE_RELEASE_REQUEST_ID
+              value: pending
+            - name: FLEET_REPORT_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY
+            - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                  optional: true
+            - name: KV_TOKEN_POLICY_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: kv-store-settings
+                  key: KV_TOKEN_POLICY_JSON
+                  optional: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          volumeMounts:
+            - name: data
+              mountPath: /data/kv-store
+            - name: tmp
+              mountPath: /tmp
+          ports:
+            - name: http-public
+              containerPort: 8080
+            - name: http-internal
+              containerPort: 8081
           readinessProbe:
             httpGet:
               path: /healthz
@@ -135,18 +154,13 @@ spec:
               port: 8080
             periodSeconds: 30
             failureThreshold: 5
-          volumeMounts:
-            - name: data
-              mountPath: /data/kv-store
-            - name: tmp
-              mountPath: /tmp
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: kv-store-data
         - name: tmp
           emptyDir:
-            sizeLimit: 64Mi
+            sizeLimit: "64Mi"
 ---
 apiVersion: v1
 kind: Service
@@ -166,103 +180,12 @@ spec:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: kv-store-flush
-  labels:
-    fleet.ziyixi.science/workload: kv-store-flush
-    app.kubernetes.io/part-of: kv-store
-spec:
-  # Two looks an hour at an hourly job (kv-store/app.toml [[jobs]]): the second finishes what the first one could not.
-  schedule: '17,47 * * * *'
-  timeZone: Etc/UTC
-  suspend: false
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 1800
-  successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 1
-  jobTemplate:
-    spec:
-      activeDeadlineSeconds: 1200
-      backoffLimit: 0
-      ttlSecondsAfterFinished: 86400
-      template:
-        metadata:
-          labels:
-            app: kv-store-flush
-            fleet.ziyixi.science/workload: kv-store-flush
-        spec:
-          automountServiceAccountToken: false
-          restartPolicy: Never
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 10001
-            runAsGroup: 10001
-            fsGroup: 10001
-            supplementalGroupsPolicy: Strict
-            seccompProfile:
-              type: RuntimeDefault
-          containers:
-            - name: flush
-              image: kv-store-release
-              imagePullPolicy: IfNotPresent
-              args: [job, kv-store-flush]
-              env:
-                - name: KV_DATA_DIR
-                  value: /data/kv-store
-                - name: TMPDIR
-                  value: /tmp
-                - name: SQLITE_TMPDIR
-                  value: /tmp
-                - name: KV_STORAGE_ORIGIN
-                  value: https://storage.ziyixi.science
-                - name: TRACES_ORIGIN
-                  value: https://traces.ziyixi.science
-                - name: FLEET_REPORT_HMAC_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: fleet-observer-settings
-                      key: FLEET_REPORT_HMAC_KEY
-                - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
-                  valueFrom:
-                    secretKeyRef:
-                      name: fleet-observer-settings
-                      key: FLEET_REPORT_HMAC_KEY_PREVIOUS
-                      optional: true
-              securityContext:
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop: [ALL]
-              resources:
-                requests:
-                  cpu: 50m
-                  memory: 128Mi
-                limits:
-                  cpu: 500m
-                  memory: 512Mi
-              volumeMounts:
-                - name: data
-                  mountPath: /data/kv-store
-                - name: tmp
-                  mountPath: /tmp
-          volumes:
-            - name: data
-              persistentVolumeClaim:
-                claimName: kv-store-data
-            - name: tmp
-              emptyDir:
-                sizeLimit: 64Mi
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
   name: kv-store-backup
   labels:
     fleet.ziyixi.science/workload: kv-store-backup
     app.kubernetes.io/part-of: kv-store
 spec:
-  # Hourly looks at a daily job: when a copy is due, how long a run may take and when it is given up is in
-  # kv-store/app.toml [[jobs]]. A run ends itself at its 30 minutes; the limit here is for one that does not.
-  schedule: '35 * * * *'
+  schedule: "35 * * * *"
   timeZone: Etc/UTC
   suspend: false
   concurrencyPolicy: Forbid
@@ -271,7 +194,7 @@ spec:
   failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
-      activeDeadlineSeconds: 2100
+      activeDeadlineSeconds: 1980
       backoffLimit: 0
       ttlSecondsAfterFinished: 86400
       template:
@@ -281,20 +204,21 @@ spec:
             fleet.ziyixi.science/workload: kv-store-backup
         spec:
           automountServiceAccountToken: false
-          restartPolicy: Never
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
             runAsGroup: 10001
-            fsGroup: 10001
             supplementalGroupsPolicy: Strict
             seccompProfile:
               type: RuntimeDefault
+          restartPolicy: Never
           containers:
             - name: backup
               image: kv-store-release
               imagePullPolicy: IfNotPresent
-              args: [job, kv-store-backup]
+              args:
+                - job
+                - kv-store-backup
               env:
                 - name: KV_DATA_DIR
                   value: /data/kv-store
@@ -302,6 +226,8 @@ spec:
                   value: /tmp
                 - name: SQLITE_TMPDIR
                   value: /tmp
+                - name: KV_DERIVED_NAMESPACES
+                  value: "private-archive,default"
                 - name: KV_STORAGE_ORIGIN
                   value: https://storage.ziyixi.science
                 - name: TRACES_ORIGIN
@@ -317,18 +243,25 @@ spec:
                       name: fleet-observer-settings
                       key: FLEET_REPORT_HMAC_KEY_PREVIOUS
                       optional: true
+                - name: KV_TOKEN_POLICY_JSON
+                  valueFrom:
+                    secretKeyRef:
+                      name: kv-store-settings
+                      key: KV_TOKEN_POLICY_JSON
+                      optional: true
               securityContext:
                 allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
                 capabilities:
-                  drop: [ALL]
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
               resources:
                 requests:
-                  cpu: 50m
-                  memory: 128Mi
+                  cpu: "50m"
+                  memory: "128Mi"
                 limits:
-                  cpu: 500m
-                  memory: 512Mi
+                  cpu: "500m"
+                  memory: "512Mi"
               volumeMounts:
                 - name: data
                   mountPath: /data/kv-store
@@ -340,4 +273,102 @@ spec:
                 claimName: kv-store-data
             - name: tmp
               emptyDir:
-                sizeLimit: 64Mi
+                sizeLimit: "64Mi"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kv-store-flush
+  labels:
+    fleet.ziyixi.science/workload: kv-store-flush
+    app.kubernetes.io/part-of: kv-store
+spec:
+  schedule: "17,47 * * * *"
+  timeZone: Etc/UTC
+  suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1260
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: kv-store-flush
+            fleet.ziyixi.science/workload: kv-store-flush
+        spec:
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            supplementalGroupsPolicy: Strict
+            seccompProfile:
+              type: RuntimeDefault
+          restartPolicy: Never
+          containers:
+            - name: flush
+              image: kv-store-release
+              imagePullPolicy: IfNotPresent
+              args:
+                - job
+                - kv-store-flush
+              env:
+                - name: KV_DATA_DIR
+                  value: /data/kv-store
+                - name: TMPDIR
+                  value: /tmp
+                - name: SQLITE_TMPDIR
+                  value: /tmp
+                - name: KV_DERIVED_NAMESPACES
+                  value: "private-archive,default"
+                - name: KV_STORAGE_ORIGIN
+                  value: https://storage.ziyixi.science
+                - name: TRACES_ORIGIN
+                  value: https://traces.ziyixi.science
+                - name: FLEET_REPORT_HMAC_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: fleet-observer-settings
+                      key: FLEET_REPORT_HMAC_KEY
+                - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                  valueFrom:
+                    secretKeyRef:
+                      name: fleet-observer-settings
+                      key: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                      optional: true
+                - name: KV_TOKEN_POLICY_JSON
+                  valueFrom:
+                    secretKeyRef:
+                      name: kv-store-settings
+                      key: KV_TOKEN_POLICY_JSON
+                      optional: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "128Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"
+              volumeMounts:
+                - name: data
+                  mountPath: /data/kv-store
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: kv-store-data
+            - name: tmp
+              emptyDir:
+                sizeLimit: "64Mi"

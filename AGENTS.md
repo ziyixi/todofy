@@ -25,6 +25,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 各应用目录有 AGENTS.md 就读它，没有就读它的 README；下文“应用入口与补充约束”另列各应用的设计与运行文档。
 
+<!-- BEGIN service-catalog agent-index -->
 | 应用 | 先读 | 是什么 |
 | --- | --- | --- |
 | codex-gateway | [README](codex-gateway/README.md) | VPS 上的 Codex 结构化推理服务 |
@@ -48,6 +49,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | ui | [README](ui/README.md) | 组件库展示站 |
 | watch | [AGENTS](watch/AGENTS.md) | 网页、订阅与接口的变化收件箱 |
 | website | [README](website/README.md) | 个人网站，内容来自 Notion |
+| website-relay | [README](website-relay/README.md) | 每天和按需请求网站检查内容并发布 |
+<!-- END service-catalog agent-index -->
 
 ## 接手与授权
 
@@ -260,7 +263,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   金丝雀 Newsletter console，其余使用者先跑只读 check-only 预检，其他 Worker 部署等全部预检通过；提交 trailer 精确为
   `Release-All: true` 时改为发布全部 Worker。预检不运行共享部署/密钥脚本、动作步骤和探针，
   配置有可由发布更新的差异也照样通过（需人工处理的差异仍失败，Model Router 另跑只读的 owner 连接检查）：
-  配方变更若改变其他 Worker 的部署内容，或触及金丝雀不走的路径（D1 迁移、无静态资源、Todofy 与 Website relay 等，见
+  配方变更若改变其他 Worker 的部署内容，或触及金丝雀不走的路径（D1 迁移、无静态资源、一次发布两个 Worker 等，见
   [CI/CD](docs/ci-cd.md#what-runs)），必须带该 trailer，且写在落到 `main` 的提交（squash 合并即 squash 提交信息）的
   trailer 块里。更新 reachability 时同步守卫。Tasks 等待 Todofy；Watch 与 Home 等待 Tasks（Home 也等待其绑定的其他 Ops 服务）。
   Worker 配置变更前运行 hostname guard；显式、精确审核主机移除/接管，不覆盖其他 Worker 或 DNS。

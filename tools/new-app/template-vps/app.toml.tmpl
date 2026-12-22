@@ -1,0 +1,41 @@
+version = 1
+id = "{{app}}"
+domain = "{{domain}}"
+target = "vps"
+image = "ghcr.io/{{repository}}-{{app}}"
+
+# Made by tools/new_app.py. Every cross-cutting feature reads this file (docs/service-catalog.md): Home's entry, its
+# image and release ([deployment]), and the platform completeness check ([platform]). Edit it here; `python3
+# tools/service-catalog/catalog.py` then rewrites what follows from it.
+[[entries]]
+id = "{{app}}"
+name = "{{name}}"
+description = "{{description}}"
+group = "hidden"
+icon = "{{icon}}"
+accent = "{{accent}}"
+access = false
+app_only_signals = []
+order = {{entry_order}}
+position = {{entry_position}}
+[entries.status]
+type = "none"
+reason = "via_fleet"
+note = "运行状态由服务器监控上报"
+
+# How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests, its Flux release and its release
+# jobs are made from this.
+[deployment]
+args = ["serve"]
+ports = { http = 8080 }
+stop_seconds = 30
+cpu = ["50m", "500m"]
+memory = ["64Mi", "256Mi"]
+tmp = "16Mi"
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds no data yet: once it has a
+# volume, declare it in [[platform.data]], and [platform.backup], [platform.second_copy] and [platform.restore_drill]
+# (or why not).
+[platform]
+profile = "vps-service"
+state = "stateless"

@@ -332,7 +332,7 @@ class ReconcileWorkflow(unittest.TestCase):
         # The Worker release units: the catalog's, without the assets-only website and its own release workflow.
         workers = {}
         for worker in load_catalog(REPO).workers:
-            workers.setdefault(worker["release"], []).append(worker["config"])
+            workers.setdefault(worker["app"], []).append(worker["config"])
         workers.pop("website")
         self.assertEqual(sorted(apps), sorted(workers))
         # Both lists are generated (tools/service-catalog/ci_jobs.py reconcile_region): a new Worker joins both.

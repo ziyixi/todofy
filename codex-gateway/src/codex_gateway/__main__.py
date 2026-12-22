@@ -13,7 +13,7 @@ from codex_gateway.app import create_app
 from codex_gateway.modelrouter import ModelExecutor
 
 # A conversation lives only in this process, so a stop waits for the open ones. The Pod's grace period
-# (platform/k3s/codex-gateway/codex-gateway.yaml) covers this wait and one longest turn after it.
+# (codex-gateway/app.toml, stop_seconds) covers this wait and one longest turn after it.
 DRAIN_SECONDS = 1800
 
 
@@ -34,7 +34,8 @@ class Server(uvicorn.Server):
 
 
 def serve(app: FastAPI, executor: ModelExecutor) -> None:
-    server = Server(uvicorn.Config(app, host="0.0.0.0", port=8080, access_log=False), executor)
+    port = int(os.environ.get("CODEX_GATEWAY_PORT", "8080"))
+    server = Server(uvicorn.Config(app, host="0.0.0.0", port=port, access_log=False), executor)
     server.run()
     if not server.started:
         sys.exit(1)

@@ -516,42 +516,6 @@ class CatalogTests(unittest.TestCase):
             (root / directory / "wrangler.toml").write_text('name = "not-production"')
         self.assertEqual(catalog.load_catalog(root).worker_configs(), {"demo": "demo/wrangler.toml"})
 
-    def test_a_worker_releases_with_its_app_unless_it_names_its_own_unit(self):
-        self.assertEqual([worker["release"] for worker in catalog.load_catalog(self.fixture()).workers], ["demo"])
-        own = DEMO.replace("position = 1\n[[entries]]", 'position = 1\nrelease = "demo-relay"\n[[entries]]', 1)
-        self.assertEqual(
-            [worker["release"] for worker in catalog.load_catalog(self.fixture(own)).workers], ["demo-relay"]
-        )
-        root = self.fixture(
-            DEMO.replace("position = 1\n[[entries]]", 'position = 1\nrelease = "other"\n[[entries]]', 1)
-        )
-        (root / "other").mkdir()
-        (root / "other/app.toml").write_text("")
-        for invalid in (
-            root,
-            self.fixture(DEMO.replace("position = 1\n[[entries]]", 'position = 1\nrelease = "Demo"\n[[entries]]', 1)),
-        ):
-            with self.subTest(root=invalid), self.assertRaisesRegex(catalog.CatalogError, "demo.worker release"):
-                catalog.load_catalog(invalid)
-
-    def test_a_release_unit_belongs_to_one_app(self):
-        root = self.fixture()
-        second = (
-            DEMO.replace("demo", "second").replace("position = 1", "position = 2").replace("order = 1", "order = 2")
-        )
-        (root / "second").mkdir()
-        (root / "second/app.toml").write_text(second)
-        (root / "second/wrangler.toml").write_text(CONFIG.replace("demo", "second"))
-        self.assertEqual([worker["release"] for worker in catalog.load_catalog(root).workers], ["demo", "second"])
-        (root / "demo/app.toml").write_text(
-            DEMO.replace("position = 1\n[[entries]]", 'position = 1\nrelease = "shared"\n[[entries]]', 1)
-        )
-        (root / "second/app.toml").write_text(
-            second.replace("position = 2\n[[entries]]", 'position = 2\nrelease = "shared"\n[[entries]]', 1)
-        )
-        with self.assertRaisesRegex(catalog.CatalogError, "release unit ownership"):
-            catalog.load_catalog(root)
-
     def test_manifest_symlink_is_refused(self):
         root = self.fixture()
         manifest = root / "demo/app.toml"
@@ -1188,7 +1152,7 @@ guard = false
 def release_graph(**bindings: list[str]) -> SimpleNamespace:
     """A catalog-shaped stand-in: one Worker per release unit, each binding the units it names (service bindings)."""
     return SimpleNamespace(
-        workers=[{"script": unit, "release": unit} for unit in bindings],
+        workers=[{"script": unit, "app": unit} for unit in bindings],
         configs={
             unit: {
                 "services": [{"binding": callee.upper(), "service": callee, "entrypoint": "Api"} for callee in callees]
@@ -1343,9 +1307,10 @@ class CiJobsTests(unittest.TestCase):
             shutil.copyfile(catalog.REPO / config, root / config)
         for path in (
             *(f"{app}/worker/package.json" for app in ("links", "model-router", "newsletter-console", "watch")),
+            "website-relay/worker/package.json",
+            "website-relay/deploy/deploy-vars.mjs",
             "links/deploy/deploy-vars.mjs",
             "newsletter-console/deploy/deploy-vars.mjs",
-            "watch/deploy/bundle-size.mjs",
             "watch/deploy/deploy-vars.mjs",
             "watch/web/package.json",
         ):
@@ -1370,7 +1335,6 @@ class CiJobsTests(unittest.TestCase):
             "        filters: 'watch-worker... watch-web...'",
             "        WATCH_ACCESS_OWNER: ${{ inputs.dashboard-access-owner }}",
             "        WATCH_WORKER_SECRETS: ${{ inputs.watch-worker-secrets }}",
-            "        bundle-size: 'true'",
             "        d1: 'false'",
             "        assets: 'true'",
             "        access-paths: /",
@@ -1385,6 +1349,14 @@ class CiJobsTests(unittest.TestCase):
         pending = {**loaded.configs, "watch": {**loaded.configs["watch"], "vars": {}}}
         watch = ci_jobs.standard_action(dataclasses.replace(loaded, configs=pending), "watch")
         self.assertIn("\n        access-paths: ''\n", watch)
+        # A Worker without an owner login takes no identity, and one without a public host has no address to probe.
+        relay = ci_jobs.standard_action(loaded, "website-relay")
+        self.assertEqual(
+            ci_jobs.release_action(root, "website-relay", relay),
+            (["cf-api-token", "required", "website-relay-worker-secrets"], False),
+        )
+        self.assertNotIn("ACCESS_OWNER", relay)
+        self.assertIn("\n        host: ''\n        access-issuer: ''\n", relay)
         for unit, reason in (
             ("todofy", "one Worker"),
             # Its wrapper is not among the files copied above.
@@ -1402,7 +1374,8 @@ class CiJobsTests(unittest.TestCase):
         self.assertIn("tasks", ci_jobs.standard_units(loaded))
 
     def test_the_registration_lists_name_each_app(self):
-        """The workspace, audit roots and tests' data list every app's directory; the rest of each file stays."""
+        """The workspace, audit roots and tests' data list every app's directory, and the Flux releases the VPS
+        services'; the rest of each file stays."""
         loaded = public()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1410,11 +1383,19 @@ class CiJobsTests(unittest.TestCase):
                 ("pnpm-workspace.yaml", "app-packages", "  #"),
                 ("BUILD.bazel", "app-roots", "#"),
                 ("tools/BUILD.bazel", "app-test-data", "#"),
+                ("tools/flux-release/BUILD.bazel", "released-services", "#"),
+                ("platform/flux/releases/kustomization.yaml", "flux-releases", "  #"),
             ):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(
                     f"kept\n{prefix} BEGIN service-catalog {name}\nstale\n{prefix} END service-catalog {name}\n"
                 )
+            manual = {"workload_key": "newsletter", "adapter": "newsletter"}
+            gone = {"workload_key": "gone", "adapter": "service"}
+            (root / "platform/k3s/platform").mkdir(parents=True)
+            (root / "platform/k3s/platform/runtime.json").write_text(
+                json.dumps({"version": 1, "workloads": [manual, gone]})
+            )
             for package in ("watch/worker", "watch/web", "todofy", "watch/worker/node_modules/x", "watch/.cache"):
                 (root / package).mkdir(parents=True, exist_ok=True)
                 (root / package / "package.json").write_text("{}")
@@ -1430,6 +1411,31 @@ class CiJobsTests(unittest.TestCase):
             '    "//platform:static_deployment_inputs",\n    "//recall:config",\n', outputs["tools/BUILD.bazel"]
         )
         self.assertTrue(outputs["tools/BUILD.bazel"].startswith("kept\n"))
+        released = [app for app in apps if loaded.apps[app]["target"] == "vps"]
+        self.assertLessEqual({"kv-store", "platform"}, set(released))
+        self.assertIn(
+            "_RELEASED = [\n" + "".join(f'    "{app}",\n' for app in released) + "]\n",
+            outputs["tools/flux-release/BUILD.bazel"],
+        )
+        generated = [app for app in released if "deployment" in loaded.apps[app]]
+        self.assertIn("kv-store", generated)
+        self.assertIn(
+            "flux-releases\n" + "".join(f"  - {app}.yaml\n" for app in generated) + "  # END",
+            outputs["platform/flux/releases/kustomization.yaml"],
+        )
+        observed = json.loads(outputs["platform/k3s/platform/runtime.json"])["workloads"]
+        self.assertEqual([row["workload_key"] for row in observed], sorted([*generated, "newsletter"]))
+        self.assertIn(manual, observed)
+
+    def test_the_agent_index_keeps_what_is_written_and_adds_a_new_app(self):
+        """A row in AGENTS.md is worded by hand; an app without one gets it from its app.toml."""
+        loaded = public()
+        written = "| links | [AGENTS](links/AGENTS.md) | 手写的说明 |"
+        rows = catalog.agent_index_region(loaded, written + "\n| gone | [README](gone/README.md) | 已删 |").splitlines()
+        self.assertEqual(len(rows), 2 + len(loaded.apps))
+        self.assertIn(written, rows)
+        self.assertIn("| kv-store | [README](kv-store/README.md) | VPS 共享 KV、Blob 与全文检索存储服务 |", rows)
+        self.assertFalse([row for row in rows if "gone" in row])
 
 
 if __name__ == "__main__":

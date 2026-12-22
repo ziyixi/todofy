@@ -2,7 +2,7 @@
 
 load("@aspect_rules_js//js:defs.bzl", "js_run_binary")
 load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_filegroup", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
 def wrangler_release_outdir(name, bundle, outdir):
@@ -19,12 +19,16 @@ def wrangler_release_outdir(name, bundle, outdir):
         exclude_srcs_patterns = ["README.md"],
     )
 
-def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix = "web/dist", tools = [], args = [], visibility = None, bundle_visibility = None):
+def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix = "web/dist", tools = [], args = [], visibility = None, bundle_visibility = None, directory = "", parts = [], files_only = False):
     """Build the existing Worker/config/UI tarball from explicit application inputs.
 
     `tools` are prebuilt release-step scripts, packaged at their path in this package (for example tools/x.mjs).
+
+    The archive is laid out as the app's directory is. An app with a second Worker names that Worker's files in `parts`:
+    the second Worker's own call, with `files_only`, declares them instead of an archive, under its `directory` there.
     """
     bundle_kwargs = {"visibility": bundle_visibility} if bundle_visibility != None else {}
+    under = directory + "/" if directory else ""
     js_run_binary(
         name = "worker_bundle",
         srcs = srcs,
@@ -45,12 +49,13 @@ def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix
     pkg_files(
         name = "worker_files",
         srcs = [":worker_release_bundle"],
-        prefix = "worker",
+        prefix = under + "worker",
         strip_prefix = strip_prefix.from_pkg("worker_release_bundle"),
     )
     pkg_files(
         name = "config_files",
         srcs = [config],
+        prefix = directory,
         strip_prefix = strip_prefix.from_pkg(),
     )
     files = [":config_files", ":worker_files"]
@@ -58,6 +63,7 @@ def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix
         pkg_files(
             name = "tool_files",
             srcs = tools,
+            prefix = directory,
             strip_prefix = strip_prefix.from_pkg(),
         )
         files.append(":tool_files")
@@ -70,9 +76,12 @@ def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix
         )
         files = [":config_files", ":web_files", ":worker_files"] + ([":tool_files"] if tools else [])
     archive_kwargs = {"visibility": visibility} if visibility != None else {}
+    if files_only:
+        pkg_filegroup(name = name, srcs = files, **archive_kwargs)
+        return
     pkg_tar(
         name = name,
-        srcs = files,
+        srcs = files + parts,
         extension = "tar.gz",
         stamp = 0,
         **archive_kwargs

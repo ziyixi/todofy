@@ -70,8 +70,7 @@ def workloads(text: str) -> tuple[Workload, ...]:
         if not isinstance(value["adapter"], str) or value["adapter"] not in {
             "newsletter",
             "personal-cloud",
-            "codex-gateway",
-            "kv-store",
+            "service",
             "deployment",
         }:
             raise ValueError("invalid_configuration")

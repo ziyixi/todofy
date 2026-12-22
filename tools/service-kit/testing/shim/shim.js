@@ -19,7 +19,9 @@ const realAbortTimeout = AbortSignal.timeout.bind(AbortSignal);
 const realWait = scheduler.wait.bind(scheduler);
 let offset = setup.clockOffsetMs;
 const now = () => RealDate.now() + offset;
-const scaled = (ms) => (ms ?? 0) * setup.timeScale;
+/** Of a wait only what is above this gets shorter: a busy machine misses 0.3 s for an answer that did come. */
+const KEPT_MS = 1000;
+const scaled = (ms = 0) => (ms <= KEPT_MS ? ms : KEPT_MS + (ms - KEPT_MS) * setup.timeScale);
 
 globalThis.Date = class Date extends RealDate {
   constructor(...args) {

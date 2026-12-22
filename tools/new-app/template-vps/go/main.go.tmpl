@@ -1,0 +1,31 @@
+// Command {{app}} is made by tools/new_app.py; its README says what comes next.
+package main
+
+import (
+	"os"
+	"strconv"
+
+	goservice "github.com/{{repository}}/packages/go-service"
+)
+
+func newHandler() *goservice.Mux {
+	// Authorize says who may call it; until it does, every call but /healthz is refused.
+	mux := goservice.NewMux(goservice.Options{Name: "{{app}}", Domain: "{{host}}", MaxBodyBytes: 1 << 20})
+	mux.Health("{{app}}", nil)
+	return mux
+}
+
+func serve([]string) error {
+	port, err := strconv.Atoi(os.Getenv("PORT"))
+	if err != nil {
+		port = 8080
+	}
+	return goservice.Serve(goservice.Listener{Port: port, Handler: newHandler()})
+}
+
+func main() {
+	goservice.Main(goservice.Commands{
+		"serve": goservice.Command(serve),
+		"probe": goservice.Command(func([]string) error { return goservice.Probe(newHandler()) }),
+	})
+}

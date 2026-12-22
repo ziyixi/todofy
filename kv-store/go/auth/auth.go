@@ -19,17 +19,14 @@ import (
 )
 
 const (
-	TokenPrefix           = "kv_"
-	kvBearerInfoPrefix    = "todofy kv-store bearer v1:"
-	PrimaryBuildInfoPath  = "/opt/kv-store/build-info.json"
-	FallbackBuildInfoPath = "/opt/kv-store/app/kv_store/build-info.json"
+	TokenPrefix        = "kv_"
+	kvBearerInfoPrefix = "todofy kv-store bearer v1:"
 )
 
 var (
 	namespacePattern = regexp.MustCompile(`\A[a-z][a-z0-9_-]{0,63}\z`)
 	sha256Pattern    = regexp.MustCompile(`\A[0-9a-f]{64}\z`)
 	reportKeyPattern = regexp.MustCompile(`\A[0-9a-fA-F]{64}\z`)
-	sourceSHAPattern = regexp.MustCompile(`\A[0-9a-f]{40}\z`)
 )
 
 // DeriveNamespaceToken deterministically derives a single-namespace Bearer token (`kv_<64-hex>`) via RFC 5869 HKDF-SHA256.
@@ -242,42 +239,8 @@ func (p *TokenPolicy) AuthenticateBearer(authorization string) (string, *engine.
 	return matched, nil
 }
 
-// ResolveBuildInfoPath locates the baked build-info.json file.
-func ResolveBuildInfoPath() string {
-	if env := strings.TrimSpace(os.Getenv("KV_BUILD_INFO_FILE")); env != "" {
-		return env
-	}
-	if _, err := os.Stat(PrimaryBuildInfoPath); err == nil {
-		return PrimaryBuildInfoPath
-	}
-	return FallbackBuildInfoPath
-}
-
-// BakedSourceSHA reads source_sha from build-info.json, returning "" if absent or malformed.
-func BakedSourceSHA(infoFile string) string {
-	if infoFile == "" {
-		infoFile = ResolveBuildInfoPath()
-	}
-	raw, err := os.ReadFile(infoFile)
-	if err != nil {
-		return ""
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return ""
-	}
-	sha, ok := doc["source_sha"].(string)
-	if !ok || !sourceSHAPattern.MatchString(sha) {
-		return ""
-	}
-	return sha
-}
-
 // BakedAccessVerifier loads the service-token Access verifier from build-info.json.
 func BakedAccessVerifier(infoFile string) (*goaccess.Verifier, *engine.KvError) {
-	if infoFile == "" {
-		infoFile = ResolveBuildInfoPath()
-	}
 	v, ok := goaccess.PolicyVerifier(infoFile, goaccess.CallerService)
 	if !ok {
 		return nil, engine.NewKvError("UNAVAILABLE", "KV_ACCESS_NOT_CONFIGURED", "Public Access policy is not configured")

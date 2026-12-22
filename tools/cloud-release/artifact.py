@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -116,39 +117,22 @@ def stage(app: str, sha: str, directory: Path, source: Path) -> None:
         (manifest == current and isinstance(built_from, str) and OBJECT_ID.fullmatch(built_from)) or manifest == legacy
     ):
         raise ValueError("Worker artifact identity or checksum mismatch")
-    root = source / ("website" if app == "website-relay" else app)
+    root = source / app
     destination = root / ".compiled"
     destination.mkdir(exist_ok=False)
     with tarfile.open(archive) as bundle:
         bundle.extractall(destination, filter="data")
     for config in WORKERS[app]:
         original = source / config
-        relative = original.relative_to(root)
-        packaged = destination / ("config" if app == "todofy" else "") / relative
-        if original.read_bytes() != packaged.read_bytes():
+        directory = original.parent.relative_to(root)
+        if original.read_bytes() != (destination / directory / original.name).read_bytes():
             raise ValueError("The archive configuration differs from the selected source")
-    if app == "todofy":
-        if (destination / "core/python_modules").is_dir():
-            # Legacy Python archive layout (kept for repairs of pre-TypeScript releases).
-            shutil.rmtree(root / "worker")
-            shutil.copytree(
-                destination / "core",
-                root / "worker",
-                ignore=shutil.ignore_patterns("python_modules"),
-            )
-            shutil.copytree(
-                destination / "core/python_modules",
-                root / "python_modules",
-                dirs_exist_ok=True,
-            )
-        gateway = tomllib.loads((root / "gateway/wrangler.toml").read_text())
-        assets = root / "gateway" / gateway["assets"]["directory"]
-        shutil.copytree(destination / "assets", assets, dirs_exist_ok=True)
-    else:
-        root_config = tomllib.loads((source / WORKERS[app][0]).read_text())
-        if assets := root_config.get("assets"):
-            relative = Path(assets["directory"])
-            shutil.copytree(destination / relative, root / relative, dirs_exist_ok=True)
+        if assets := tomllib.loads(original.read_text()).get("assets"):
+            files = Path(os.path.normpath(directory / assets["directory"]))
+            shutil.copytree(destination / files, root / files, dirs_exist_ok=True)
+        # The shared release steps look for a Worker's files beside its own wrangler.toml.
+        if directory.parts:
+            (destination / directory).rename(original.parent / ".compiled")
 
 
 if __name__ == "__main__":

@@ -59,7 +59,8 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     read-only root filesystem, `/opt/kv-store/build-info.json` identity baked in, verified by `kv-store identity` and
     offline `kv-store probe` in `container_test`).
   - Deploy hands each release to Flux, which applies [platform/k3s/kv-store](../platform/k3s/kv-store/kustomization.yaml)
-    ([flux-release](../tools/flux-release/README.md)).
+    ([flux-release](../tools/flux-release/README.md)); `[deployment]` in [app.toml](app.toml) is its source
+    ([guide](../docs/service-kit.md#releasing-to-the-vps)).
 
 ## Verification
 

@@ -3,10 +3,9 @@ load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("@bazel_lib//lib:expand_template.bzl", "expand_template")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//website:tsx/package_json.bzl", tsx = "bin")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("@npm//website:wrangler/package_json.bzl", wrangler = "bin")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//proto/bazel:ts_package.bzl", "proto_package")
-load("//tools/bazel:js.bzl", "copied_source_files", "workspace_package_link")
+load("//tools/bazel:js.bzl", "copied_source_files")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 
 package(default_visibility = ["//website:__subpackages__"])
@@ -31,6 +30,15 @@ exports_files(
 npm_link_all_packages(name = "node_modules")
 
 tsx.tsx_binary(name = "tsx")
+
+# The browser checks serve the exports with it.
+wrangler.wrangler_binary(
+    name = "wrangler",
+    env = {
+        "CI": "true",
+        "WRANGLER_SEND_METRICS": "false",
+    },
+)
 
 js_run_binary(
     name = "prepare_empty",
@@ -178,7 +186,6 @@ filegroup(
     srcs = [
         ":app.toml",
         ":wrangler.toml",
-        "//website/relay:wrangler.toml",
     ],
     visibility = ["//tools:__pkg__"],
 )
@@ -203,57 +210,6 @@ expand_template(
     template = ['{"code_sha":"__CODE_SHA__"}'],
 )
 
-js_run_binary(
-    name = "relay_bundle",
-    srcs = [
-        ":node_modules/wrangler",
-        ":package.json",
-        ":relay_proto_link",
-        "//website/relay:proto_link",
-        "//website/relay:sources",
-        "//website/relay/src:index",
-        "//website/scripts/bazel:build-relay_source",
-    ],
-    args = ["scripts/bazel/build-relay.ts"],
-    chdir = "website",
-    env = {
-        "CI": "true",
-        "WRANGLER_SEND_METRICS": "false",
-    },
-    out_dirs = ["relay_bundle"],
-    tool = ":tsx",
-)
-
-pkg_files(
-    name = "relay_worker_files",
-    srcs = [":relay_bundle"],
-    prefix = "worker",
-    strip_prefix = strip_prefix.from_pkg("relay_bundle"),
-)
-
-pkg_files(
-    name = "relay_config_files",
-    srcs = ["//website/relay:wrangler.toml"],
-    strip_prefix = strip_prefix.from_root("website"),
-)
-
-pkg_tar(
-    name = "relay_artifact",
-    srcs = [
-        ":relay_config_files",
-        ":relay_worker_files",
-    ],
-    extension = "tar.gz",
-    stamp = 0,
-    visibility = ["//visibility:private"],
-)
-
-alias(
-    name = "relay",
-    actual = ":relay_artifact",
-    visibility = ["//visibility:private"],
-)
-
 js_library(
     name = "site_config",
     srcs = [
@@ -273,22 +229,6 @@ filegroup(
     tags = [
         "artifact://website:website",
         "release:website:website",
-    ],
-    visibility = ["//:__pkg__"],
-)
-
-filegroup(
-    name = "relay_release",
-    srcs = [
-        ":relay",
-        "//.github/actions:release-website-relay/action.yml",
-        "//website/relay/deploy:retire-secrets.py",
-        "//website/relay/deploy:vars",
-    ],
-    tags = [
-        "artifact://website:relay",
-        "recipe-user:worker",
-        "release:worker:website-relay",
     ],
     visibility = ["//:__pkg__"],
 )
@@ -369,7 +309,6 @@ source_audit_files(
     ],
     deps = [
         "//website/content:source_audit_files",
-        "//website/relay:source_audit_files",
         "//website/scripts:source_audit_files",
         "//website/src:source_audit_files",
         "//website/tests:source_audit_files",
@@ -476,7 +415,6 @@ copied_source_files(
         allow_empty = True,
     ) + [
         "//website/content:audit_sources",
-        "//website/relay:audit_sources",
         "//website/scripts:audit_sources",
         "//website/src:audit_sources",
         "//website/tests:audit_sources",
@@ -506,15 +444,4 @@ test_suite(
 test_suite(
     name = "format_test",
     tests = ["//website/scripts/bazel:format_test"],
-)
-
-proto_package(
-    name = "relay_proto",
-    deps = ["//website/relay/src:index"],
-)
-
-workspace_package_link(
-    name = "relay_proto_link",
-    src = ":relay_proto",
-    runtime_dependencies = ["@bufbuild/protobuf"],
 )

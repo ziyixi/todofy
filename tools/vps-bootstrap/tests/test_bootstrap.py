@@ -77,7 +77,7 @@ class BootstrapTests(unittest.TestCase):
         releases = config.read_json(self.bundle() / "flux-releases.json")["items"]
         self.assertEqual(
             {item["metadata"]["name"] for item in releases if item["kind"] == "Kustomization"},
-            {"codex-gateway", "k3s", "kv-store", "newsletter", "platform"},
+            {"k3s", *(path.parent.name for path in ROOT.glob("platform/k3s/*/release.properties"))},
         )
         (configured,) = [
             item for item in runtime["items"] if item["metadata"]["name"].startswith("platform-runtime-config")

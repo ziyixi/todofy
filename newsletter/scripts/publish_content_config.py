@@ -48,7 +48,7 @@ LEDGER_BRANCH = "deploy-state"
 LEDGER_FILE = "releases.json"
 # What newsletter.config_cli prints when an engine cannot read a bundle.
 REFUSAL = "CONTENT_CONFIG_INVALID"
-PUBLISH_JOB = "Newsletter image publish"
+PUBLISH_JOB = "newsletter image"
 # GitHub answers a slow read, such as a heavy CI run's job listing, with a
 # transient 5xx. A read is safe to repeat; a write (an ambiguous ref update)
 # is not. Five attempts in all, sleeping these seconds between them: three

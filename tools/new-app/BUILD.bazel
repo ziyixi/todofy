@@ -9,7 +9,7 @@ package(default_visibility = ["//tools:__pkg__"])
 # generators only look for in the apps' sources (test_new_app.py).
 filegroup(
     name = "generator_files",
-    srcs = glob(["template/**"]) + [
+    srcs = glob(["template*/**"]) + [
         "//:rebuild_doc",
         "//:registration_files",
         "//:service_catalog_doc",
@@ -25,12 +25,14 @@ filegroup(
         "//infra:ids.tf",
         "//infra:platform-identity.tf",
         "//packages/ui-tokens/src:lib",
+        "//platform:flux_manifests",
         "//tools:BUILD.bazel",
         "//tools:app_configs",
         "//tools:deploy_wrappers",
         "//tools:new_app.py",
         "//tools/cloud-config:source_audit_files",
         "//tools/cloud-release:source_audit_files",
+        "//tools/flux-release:source_audit_files",
         "//tools/service-catalog:source_audit_files",
         "//tools/service-catalog/tests:catalog_regions",
     ],
@@ -38,24 +40,37 @@ filegroup(
 
 # tools/new_app.py on a staged copy of those files: the new app is its own directory plus files the generators write,
 # and every check of those files passes.
-py_test(
-    name = "new_app_test",
-    size = "medium",
-    srcs = ["test_new_app.py"],
-    args = ["$(rootpaths :generator_files)"],
-    data = [
-        ":generator_files",
-        "//tools/bazel/python:node_binary",
-    ],
-    env = {"BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)"},
-    legacy_create_init = False,
-    main = "test_new_app.py",
-    deps = ["//.github/scripts:audit_workspace"],
-)
+[
+    py_test(
+        name = name,
+        size = "medium",
+        srcs = ["test_new_app.py"],
+        args = [
+            "--target",
+            target,
+            "$(rootpaths :generator_files)",
+        ],
+        data = [
+            ":generator_files",
+            "//tools/bazel/python:node_binary",
+        ],
+        env = {"BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)"},
+        legacy_create_init = False,
+        main = "test_new_app.py",
+        deps = ["//.github/scripts:audit_workspace"],
+    )
+    for name, target in {
+        "new_app_test": "cloudflare",
+        "new_vps_app_test": "vps",
+    }.items()
+]
 
 test_suite(
     name = "check",
-    tests = [":new_app_test"],
+    tests = [
+        ":new_app_test",
+        ":new_vps_app_test",
+    ],
 )
 
 source_audit_files(patterns = ["**"])

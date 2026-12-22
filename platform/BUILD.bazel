@@ -23,7 +23,7 @@ filegroup(
     name = "release",
     srcs = [
         ":platform",
-        "//.github/actions:build-platform/action.yml",
+        "//.github/actions:build-image/action.yml",
         "//.github/actions:publish-image/action.yml",
         "//tools/container-release:release_inputs",
         "//tools/flux-release:platform_deployment_inputs",
@@ -65,27 +65,38 @@ filegroup(
     visibility = [
         "//platform/tests/flux:__pkg__",
         "//tools/flux-release/tests:__pkg__",
+        "//tools/new-app:__pkg__",
         "//tools/vps-bootstrap:__pkg__",
     ],
 )
 
-# The releases Flux applies: Deploy publishes each directory (tools/flux-release).
+# The services Flux releases: Deploy publishes each directory with a file that a release fills in (tools/flux-release).
+_RELEASED = [path.split("/")[1] for path in glob(["k3s/*/release.properties"])]
+
 [
     filegroup(
         name = unit.replace("-", "_") + "_manifests",
         srcs = glob(["k3s/%s/**" % unit]),
-        visibility = [
-            "//platform/tests/flux:__pkg__",
-            "//tools/flux-release:__subpackages__",
-        ],
+        visibility = ["//tools/flux-release:__pkg__"],
     )
-    for unit in [
-        "codex-gateway",
-        "kv-store",
-        "newsletter",
-        "platform",
-    ]
+    for unit in _RELEASED
 ]
+
+filegroup(
+    name = "released_manifests",
+    srcs = [":%s_manifests" % unit.replace("-", "_") for unit in _RELEASED],
+    visibility = ["//tools/flux-release:__subpackages__"],
+)
+
+# Names the released services, for tools that go through all of them.
+filegroup(
+    name = "released_units",
+    srcs = ["k3s/%s/release.properties" % unit for unit in _RELEASED],
+    visibility = [
+        "//tools/flux-release:__pkg__",
+        "//tools/vps-bootstrap/drill:__pkg__",
+    ],
+)
 
 py_package(
     name = "image_dependencies",

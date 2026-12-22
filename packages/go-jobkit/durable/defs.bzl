@@ -35,6 +35,6 @@ def go_service_jobs(name, app, importpath, visibility = None):
     service_plugin(
         name = name,
         needs = {"plugin": "jobs"},
-        proto = "//proto/common/jobs/v1",
+        proto = Label("//proto/common/jobs/v1"),
         visibility = visibility,
     )

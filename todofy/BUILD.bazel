@@ -1,256 +1,34 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_run_binary")
-load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_files", "strip_prefix")
-load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//tools/bazel:cloudflare.bzl", "wrangler_release_outdir")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/service-kit:plugin.bzl", "service_check")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
 package(default_visibility = ["//todofy:__subpackages__"])
 
-filegroup(
-    name = "release",
-    srcs = [
-        ":declaration",
-        ":todofy",
-        "//.github/actions:release-todofy/action.yml",
-        "//todofy/deploy:release_wrapper",
-    ],
-    tags = [
-        "artifact://todofy:todofy",
-        "recipe-user:worker",
-        "release:worker:todofy",
-    ],
-    visibility = ["//:__pkg__"],
-)
-
-filegroup(
-    name = "migrations",
-    srcs = glob(["migrations/*.sql"]),
-)
-
-js_library(
-    name = "core_application_sources",
-    srcs = [
-        "wrangler.toml",
-    ] + glob(["migrations/*.sql"]),
-)
-
-js_run_binary(
-    name = "worker_bundle",
-    srcs = [
-        ":core_application_sources",
-        "//todofy/worker:runtime_test_inputs",
-    ],
-    args = [
-        "deploy",
-        "--dry-run",
-        "--config",
-        "wrangler.toml",
-        "--outdir",
-        "worker_bundle",
-    ],
-    chdir = "todofy",
-    env = {
-        "CI": "true",
-        "WRANGLER_SEND_METRICS": "false",
-    },
-    include_transitive_types = True,
-    include_types = True,
-    out_dirs = ["worker_bundle"],
-    tool = "//todofy/worker:wrangler",
-)
-
-# app.toml against what the core and its plugins need (tools/service-kit); `:release` fails without it.
-service_check(
-    name = "declaration",
-    app = "app.toml",
-    bundle = ":worker_bundle",
-    config = "wrangler.toml",
-    needs = ["//todofy/worker/src:plugin_needs"],
-)
-
-build_test(
-    name = "declaration_test",
-    targets = [":declaration"],
-)
-
-# The release archive leaves out the README.md, dated at build time, that Wrangler writes into each outdir.
-wrangler_release_outdir(
-    name = "core_release_bundle",
-    bundle = ":worker_bundle",
-    outdir = "todofy/worker_bundle",
-)
-
-wrangler_release_outdir(
-    name = "gateway_release_bundle",
-    bundle = "//todofy/gateway:bundle",
-    outdir = "todofy/gateway/gateway_bundle",
-)
-
-pkg_files(
-    name = "core_release_files",
-    srcs = [":core_release_bundle"],
-    prefix = "core",
-    renames = {":core_release_bundle": REMOVE_BASE_DIRECTORY},
-)
-
-pkg_files(
-    name = "gateway_release_files",
-    srcs = [":gateway_release_bundle"],
-    prefix = "gateway",
-    renames = {":gateway_release_bundle": REMOVE_BASE_DIRECTORY},
-)
-
-pkg_files(
-    name = "web_release_files",
-    srcs = ["//todofy/web:bundle"],
-    prefix = "assets",
-    renames = {"//todofy/web:bundle": REMOVE_BASE_DIRECTORY},
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "pyproject.toml",
-        "wrangler.toml",
-        "//todofy/gateway:config",
-    ] + glob(["migrations/*.sql"]),
-    visibility = [
-        "//todofy/deploy:__pkg__",
-        "//todofy/tests/fakes:__pkg__",
-        "//todofy/tools:__pkg__",
-        "//todofy/tools/legacy_migration:__pkg__",
-        "//todofy/worker/test:__pkg__",
-        "//tools:__pkg__",
-    ],
-)
-
-pkg_files(
-    name = "release_config_files",
-    srcs = [":config"],
-    prefix = "config",
-    strip_prefix = strip_prefix.from_root("todofy"),
-)
-
-pkg_tar(
-    name = "todofy",
-    srcs = [
-        ":core_release_files",
-        ":gateway_release_files",
-        ":release_config_files",
-        ":web_release_files",
-    ],
-    extension = "tar.gz",
-    tags = ["manual"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":declaration_test",
-        ":host_python_tests",
-        ":legacy_d1_roundtrip_test",
-        ":ruff_check_test",
-        ":ruff_format_test",
-        ":runtime_tests",
-        ":tests",
-        "//todofy/deploy:check",
+# The core `todofy-core`; its second Worker, the gateway `todofy`, is what the internet and the other apps reach.
+worker_app(
+    checks = [
         "//todofy/faults:check",
-        "//todofy/gateway:check",
         "//todofy/tests:check",
         "//todofy/tools:check",
         "//todofy/web:check",
-        "//todofy/worker:check",
-        "//todofy/worker/src:plugin_check",
     ],
-    visibility = ["//:__pkg__"],
+    operations_test = "//todofy/worker/test:op-catalog-declared.test.ts",
+    parts = ["//todofy/gateway"],
 )
 
-source_audit_files(
-    patterns = [
-        "*",
-        "docs/**",
-        "migrations/**",
-    ],
-    deps = [
-        "//todofy/api:source_audit_files",
-        "//todofy/checks:source_audit_files",
-        "//todofy/deploy:source_audit_files",
-        "//todofy/faults:source_audit_files",
-        "//todofy/gateway:source_audit_files",
-        "//todofy/tests:source_audit_files",
-        "//todofy/tools:source_audit_files",
-        "//todofy/web:source_audit_files",
-        "//todofy/worker:source_audit_files",
-    ],
-)
-
+# Wrangler and workerd for the tests in Python (tests/runtime).
 npm_link_all_packages(name = "node_modules")
+
+exports_files([
+    "conftest.py",
+    "pyproject.toml",
+])
 
 filegroup(
     name = "python_lint_inputs",
     srcs = [
         "pyproject.toml",
-        "//todofy/deploy:python_lint_inputs",
-    ] + [
         "//todofy/api:python_sources",
         "//todofy/tests:python_sources",
         "//todofy/tools:python_sources",
     ],
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
-)
-
-test_suite(
-    name = "host_python_tests",
-    tests = ["//todofy/tests:host_python_tests"],
-)
-
-test_suite(
-    name = "legacy_d1_roundtrip_test",
-    tests = ["//todofy/tools/legacy_migration:legacy_d1_roundtrip_test"],
-)
-
-test_suite(
-    name = "ruff_check_test",
-    tests = ["//todofy/checks:ruff_check_test"],
-)
-
-test_suite(
-    name = "ruff_format_test",
-    tests = ["//todofy/checks:ruff_format_test"],
-)
-
-test_suite(
-    name = "runtime_tests",
-    tests = ["//todofy/tests/runtime:runtime_tests"],
-)
-
-test_suite(
-    name = "tests",
-    tests = ["//todofy/tests/unit:tests"],
-)
-
-exports_files(
-    [
-        "app.toml",
-        "pyproject.toml",
-        "conftest.py",
-        "wrangler.test.toml",
-        "wrangler.toml",
-    ],
-    visibility = ["//todofy:__subpackages__"],
-)
-
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(
-    name = "operations_test",
-    srcs = ["//todofy/worker/test:op-catalog-declared.test.ts"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
 )

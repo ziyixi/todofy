@@ -3,31 +3,26 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//tools/flux-release:__subpackages__"])
 
-# What Flux applies for each service: a change to it releases the service (its app's BUILD.bazel), whose artifact is
-# this directory (README.md).
-filegroup(
-    name = "codex_gateway_deployment_inputs",
-    srcs = ["//platform:codex_gateway_manifests"],
-    visibility = ["//codex-gateway:__pkg__"],
-)
+# The services Flux releases: tools/service-catalog/catalog.py writes them from each app.toml.
+# BEGIN service-catalog released-services
+_RELEASED = [
+    "codex-gateway",
+    "kv-store",
+    "newsletter",
+    "platform",
+]
+# END service-catalog released-services
 
-filegroup(
-    name = "kv_store_deployment_inputs",
-    srcs = ["//platform:kv_store_manifests"],
-    visibility = ["//kv-store:__pkg__"],
-)
-
-filegroup(
-    name = "newsletter_deployment_inputs",
-    srcs = ["//platform:newsletter_manifests"],
-    visibility = ["//newsletter:__pkg__"],
-)
-
-filegroup(
-    name = "platform_deployment_inputs",
-    srcs = ["//platform:platform_manifests"],
-    visibility = ["//platform:__pkg__"],
-)
+# What Flux applies for each: a change to it releases the service (its app's BUILD.bazel), whose artifact is this
+# directory (README.md).
+[
+    filegroup(
+        name = unit.replace("-", "_") + "_deployment_inputs",
+        srcs = ["//platform:%s_manifests" % unit.replace("-", "_")],
+        visibility = ["//%s:__pkg__" % unit],
+    )
+    for unit in _RELEASED
+]
 
 # .github/actions/deploy-flux runs prepare_release.py with the runner's own Python, tools/cloud-release on
 # PYTHONPATH; Bazel only tests it.
@@ -61,7 +56,10 @@ py_library(
 py_library(
     name = "release_identity",
     srcs = ["release_identity.py"],
-    data = ["//config:cloud.toml"],
+    data = [
+        "//config:cloud.toml",
+        "//platform:released_units",
+    ],
     imports = ["."],
     visibility = [
         "//tools/flux-release:__subpackages__",

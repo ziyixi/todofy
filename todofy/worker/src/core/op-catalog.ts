@@ -1,31 +1,20 @@
 /**
  * ops.catalog.v1 rules for Todofy (proto/ops/catalog/v1/op_catalog.proto).
  */
-import { create } from '@ziyixi/proto/protobuf';
 import {
-  GetOpRunRequestSchema,
-  OpRunSchema,
-  RunOpInputSchema,
+  HOUR_MS,
+  pauseRefusal as inputRefusal,
+  untilEffect,
+  type OperationFacts,
   type RunOpInput,
-} from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import type * as catalogWire from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
-import { compact, InvalidInput, parseTimestampMs, timestampMs } from './ops.ts';
+} from '@ziyixi/ops-kit';
 import { EventState, MODEL_FAILURE_CODES } from './vocab.ts';
 
-export const HOUR_MS = 3_600_000;
-export const DAY_MS = 24 * HOUR_MS;
 export const RETRY_STUCK_EVENTS = 'retry_stuck_events';
 export const PAUSE_PROCESSING = 'pause_processing';
 export const PAUSE_MAX_HOURS = 24;
 
-export interface Operation {
-  readonly tier: 'T1' | 'T2';
-  readonly undo: 'idempotent' | 'expires';
-  readonly target: string | null;
-  readonly untilMaxHours: number | null;
-  readonly perUtcDay: number | null;
-  readonly via: readonly string[] | null;
+export interface Operation extends OperationFacts {
   readonly modelMicrousd: number;
 }
 
@@ -51,10 +40,6 @@ export const OPERATION_TABLE: Readonly<Record<string, Operation>> = {
 };
 
 export const MAX_EVENTS = 10;
-export const RUN_RETENTION_MS = 30 * DAY_MS;
-export const REFUSED_RETENTION_MS = DAY_MS;
-export const MAX_RUNS = 1000;
-export const MAX_REFUSED = 1000;
 export const RUN_EXPIRY_MS = 12 * HOUR_MS;
 export const TOKEN_SHARE_PERCENT = 50;
 
@@ -63,32 +48,6 @@ export const RUNNING = 'running';
 export const SUCCEEDED = 'succeeded';
 export const FAILED = 'failed';
 export const REFUSED = 'refused';
-
-export function parseRunInput(value: unknown): RunOpInput {
-  try {
-    return fromWire(RunOpInputSchema, value, { strict: true }).message;
-  } catch (error) {
-    if (error instanceof WireJsonError) throw new InvalidInput();
-    throw error;
-  }
-}
-
-export function parseRunId(value: unknown): string {
-  try {
-    return fromWire(GetOpRunRequestSchema, { run_id: value }, { strict: true }).message.runId;
-  } catch (error) {
-    if (error instanceof WireJsonError) throw new InvalidInput();
-    throw error;
-  }
-}
-
-export function inputKey(request: RunOpInput): string {
-  return compact(toWire(RunOpInputSchema, request));
-}
-
-export function utcDay(ms: number): string {
-  return new Date(Math.floor(ms / 1000) * 1000).toISOString().slice(0, 10);
-}
 
 export function runTokenLimit(budget: number): number {
   return Math.floor((budget * TOKEN_SHARE_PERCENT) / 100);
@@ -117,24 +76,12 @@ export function refusal(request: RunOpInput, facts: RunFacts, stuck: number | nu
   return null;
 }
 
-export function untilMs(request: RunOpInput): number {
-  if (request.until === undefined) throw new InvalidInput();
-  return parseTimestampMs(request.until);
-}
-
 export function pauseRefusal(request: RunOpInput, maintenance: boolean, nowMs: number): string | null {
-  if (request.target !== undefined || request.until === undefined) return 'invalid_argument';
-  if (untilMs(request) > nowMs + PAUSE_MAX_HOURS * HOUR_MS) return 'until_too_far';
-  if (maintenance) return 'maintenance';
-  return null;
+  return inputRefusal(request, PAUSE_MAX_HOURS, nowMs) ?? (maintenance ? 'maintenance' : null);
 }
 
 export function effectUntilMs(op: string, outcome: string | null, key: string, startedMs: number): number | null {
-  if (op !== PAUSE_PROCESSING || outcome !== SUCCEEDED) return null;
-  const parsed = JSON.parse(key) as Record<string, unknown>;
-  if (typeof parsed['until'] !== 'string') return null;
-  const ms = parseTimestampMs(parsed['until']);
-  return ms > startedMs ? ms : null;
+  return op === PAUSE_PROCESSING && outcome === SUCCEEDED ? untilEffect({ input: key, startedAt: startedMs }) : null;
 }
 
 export function retryable(state: string, code: string, canary: boolean): boolean {
@@ -259,31 +206,4 @@ export function verdict(work: Work, cap: number): readonly [string, string | nul
 
 export function activeState(work: Work): string {
   return work.position === 0 && !work.started ? QUEUED : RUNNING;
-}
-
-export interface OpRunAnswerInput {
-  readonly runId: string;
-  readonly op: string;
-  readonly state: string;
-  readonly startedMs: number;
-  readonly code?: string | null;
-  readonly finishedMs?: number | null;
-  readonly effectUntil?: number | null;
-  readonly counters?: Readonly<Record<string, number>>;
-}
-
-export function opRunAnswer(input: OpRunAnswerInput): catalogWire.OpRun {
-  return toWire(
-    OpRunSchema,
-    create(OpRunSchema, {
-      runId: input.runId,
-      op: input.op,
-      state: input.state,
-      ...(input.code == null ? {} : { code: input.code }),
-      startedAt: timestampMs(input.startedMs),
-      ...(input.finishedMs == null ? {} : { finishedAt: timestampMs(input.finishedMs) }),
-      ...(input.effectUntil == null ? {} : { effectUntil: timestampMs(input.effectUntil) }),
-      counters: { ...input.counters },
-    }),
-  );
 }

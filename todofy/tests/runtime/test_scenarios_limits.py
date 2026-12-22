@@ -18,7 +18,7 @@ from tests.runtime.harness import AUTH, HOOKS_HOST, Worker, error_code, mail_eve
 
 LOCKOUT_FAILURES = 20
 MIB = 1 << 20
-OWNER_CAP = 16 << 10  # the gateway's MAX_BODY_BYTES (gateway/src/ui.ts)
+OWNER_CAP = 16 << 10  # the gateway's MAX_BODY_BYTES (gateway/worker/src/owner.ts)
 
 
 @pytest.fixture(scope="module")

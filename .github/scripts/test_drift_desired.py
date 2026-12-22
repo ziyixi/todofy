@@ -6,7 +6,7 @@ wrapper change cannot leave the dashboard's drift check comparing the live accou
 Fix a failure with `python3 .github/scripts/drift_desired.py` (Python 3.11+, Node.js) and commit the JSON.
 
 Like test_wrangler_configs.py it needs Python 3.11+ (tomllib) and is skipped with a message on an older python3
-outside GitHub Actions; it also needs Node.js to import the JavaScript wrappers (always present on the runner).
+outside GitHub Actions; it also needs Node.js to import the wrappers (always present on the runner).
 """
 
 import json
@@ -21,7 +21,7 @@ if sys.version_info < (3, 11) and os.environ.get("GITHUB_ACTIONS") != "true":
         "uv run --locked --only-group ci python -m unittest discover -s .github/scripts"
     )
 if shutil.which("node") is None and os.environ.get("GITHUB_ACTIONS") != "true":
-    raise unittest.SkipTest("test_drift_desired needs Node.js to import the JavaScript deploy-vars wrappers")
+    raise unittest.SkipTest("test_drift_desired needs Node.js to import the deploy-vars wrappers")
 
 import drift_desired
 from build_text import build_text
@@ -84,24 +84,18 @@ class DesiredState(unittest.TestCase):
     def test_each_wrapper_worker_has_its_own_secret_manifest(self):
         """Every Worker a wrapper writes a secrets file for reads its own generated manifest
         (tools/cloud-config/secrets/<worker>.json), and no other Worker has one."""
-        targets = set()
-        for wrapper in drift_desired.WRAPPERS.values():
-            secrets = wrapper["secrets"]
-            targets |= set(secrets.values()) if isinstance(secrets, dict) else {secrets}
         manifests = drift_desired.REPO / "tools" / "cloud-config" / "secrets"
-        self.assertEqual({path.stem for path in manifests.glob("*.json")}, targets)
+        self.assertEqual({path.stem for path in manifests.glob("*.json")}, set(drift_desired.WRAPPERS))
 
     def test_each_wrapper_package_depends_on_its_workers_manifest(self):
         """A Worker's release is selected by a change to its declared secrets only through its deploy library's
         dependency on //tools/cloud-config/secrets:<worker> (deploys run from the release source, so a missing
         dependency would not fail them: the change would just never release). The wrapper's own package must name it.
         """
-        for app, wrapper in drift_desired.WRAPPERS.items():
-            secrets = wrapper["secrets"]
-            text = build_text(os.path.dirname(wrapper["file"]))
-            for worker in sorted(set(secrets.values()) if isinstance(secrets, dict) else {secrets}):
-                with self.subTest(app=app, worker=worker):
-                    self.assertIn(f'"//tools/cloud-config/secrets:{worker}"', text)
+        for worker, wrapper in drift_desired.WRAPPERS.items():
+            with self.subTest(worker=worker):
+                text = build_text(os.path.dirname(wrapper["file"]))
+                self.assertIn(f'"//tools/cloud-config/secrets:{worker}"', text)
 
     def test_personal_values_are_named_for_the_secret_check(self):
         """A personal wrapper value sent with --var would be listed under `personal`; every wrapper now writes its

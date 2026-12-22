@@ -45,7 +45,8 @@ const { output, usage, model } = await ask(env.MODEL_ROUTER, classify, {
 the integer input that holds it. `timeoutMs` is what is left of the caller's own time, when that is less than declared.
 `accept` is for what a format cannot say. `replace`, `model` and `effort` carry the owner's saved choices. `requestFor`
 and `readAnswer` are the two halves, for a batch. `listModels` is what a settings page offers. No call waits longer than
-the model may take and ten seconds: a Router that says nothing is an outage.
+the model may take and ten seconds: a Router that says nothing is an outage. Each request carries the feature's name, so
+the model page shows what the feature costs.
 
 A failure is an `AiError` whose `kind` says what to do:
 
@@ -56,8 +57,8 @@ A failure is an `AiError` whose `kind` says what to do:
 | `timeout`        | count the item's attempts, up to `attempts.timeout` |
 | `infrastructure` | hold everything for `outageWaitMs`, charge no item  |
 
-Python has `ai_kit.render`, `ai_kit.output_schema`, `ai_kit.digest` and `ai_kit.failure_meaning`. `testdata/render.json` and
-`testdata/failures.json` hold both languages to the same results.
+Python has `ai_kit.render`, `ai_kit.output_schema` and `ai_kit.digest`, and `model_router_client.failure_meaning` for the
+table above. `testdata/render.json` and `testdata/failures.json` hold both languages to the same results.
 
 ## Test
 

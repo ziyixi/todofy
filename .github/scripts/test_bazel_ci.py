@@ -1053,7 +1053,7 @@ class BazelCI(unittest.TestCase):
             "artifact_run_url",
         ):
             self.assertEqual(outputs[key], f"${{{{ steps.releases.outputs.{key} }}}}")
-        for name in ("newsletter-image", "platform-image", "codex-gateway-image"):
+        for name in self.image_publishers():
             with self.subTest(job=name):
                 job = str(self.jobs[name])
                 self.assertIn("needs.changes.outputs.image_artifact_run_id || github.run_id", job)
@@ -3431,7 +3431,9 @@ exec "$SYNTHETIC_GIT" "$@"
 
     # The image publishers mint an OIDC token only for their provenance attestation: its job_workflow_ref names
     # ci.yml, which the cluster's identity rules (the reusable private publisher's own ref) never accept.
-    IMAGE_PUBLISHERS = ("newsletter-image", "platform-image", "codex-gateway-image", "kv-store-image")
+    def image_publishers(self) -> list[str]:
+        """CI's image jobs, which tools/service-catalog/vps_jobs.py writes: one per VPS service."""
+        return [name for name in self.jobs if name.endswith("-image")]
 
     def test_cluster_identity_is_available_only_in_the_protected_private_publisher(
         self,
@@ -3450,7 +3452,7 @@ exec "$SYNTHETIC_GIT" "$@"
                     [step["uses"].split("@")[0] for step in job["steps"] if "uses" in step],
                     ["actions/download-artifact", "actions/attest-build-provenance"],
                 )
-            elif name in self.IMAGE_PUBLISHERS:
+            elif name in self.image_publishers():
                 self.assertEqual(
                     job["permissions"],
                     {

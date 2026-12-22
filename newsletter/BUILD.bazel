@@ -13,7 +13,7 @@ filegroup(
     name = "release",
     srcs = [
         ":newsletter",
-        "//.github/actions:build-newsletter/action.yml",
+        "//.github/actions:build-image/action.yml",
         "//.github/actions:publish-image/action.yml",
         "//tools/container-release:release_inputs",
         "//tools/flux-release:newsletter_deployment_inputs",

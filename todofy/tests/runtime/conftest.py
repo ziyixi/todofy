@@ -1,7 +1,7 @@
 """Fixtures for the black-box runtime tests; the machinery lives in harness.py.
 
 Starting a server takes seconds, so a server is started once per pytest process for each configuration several modules
-use (``worker``, ``stack``, ``paused_stack``, ``maintenance_stack``, ``auth_worker``). Each module still begins with
+use (``worker``, ``stack``, ``paused_stack``, ``maintenance_stack``). Each module still begins with
 an empty D1 and the object's first state: ``Worker.reset`` runs after every module that used such a server. A module
 that needs other variables, or leaves something behind that a reset cannot undo, starts its own with ``launch``.
 """
@@ -12,12 +12,10 @@ import pytest
 
 from tests.fakes.model_router_fake import ModelRouterFake
 from tests.runtime.harness import (
-    GATEWAY_AUTH_CONFIG,
     PREVIOUS_WEBHOOK_TOKEN,
     REPORT_PASSWORD,
     REPORT_USER,
     WEBHOOK_TOKEN,
-    AccessIssuer,
     Worker,
     sha256_hex,
     start_gateway,
@@ -105,19 +103,6 @@ def _maintenance_stack(tmp_path_factory: pytest.TempPathFactory, shared_gemini: 
 @pytest.fixture(scope="module")
 def maintenance_stack(_maintenance_stack: OpsStack) -> Iterator[OpsStack]:
     yield from _reset_after(_maintenance_stack)
-
-
-@pytest.fixture(scope="session")
-def access() -> Iterator[AccessIssuer]:
-    issuer = AccessIssuer()
-    yield issuer
-    issuer.server.close()
-
-
-@pytest.fixture(scope="session")
-def auth_worker(tmp_path_factory: pytest.TempPathFactory, access: AccessIssuer) -> Iterator[Worker]:
-    """Real Access checks. No webhook or report digest on purpose: it also proves the 503 not_configured path."""
-    yield from start_gateway(tmp_path_factory.mktemp("auth-worker"), {"ACCESS_ISSUER": access.url}, GATEWAY_AUTH_CONFIG)
 
 
 @pytest.fixture(scope="module")

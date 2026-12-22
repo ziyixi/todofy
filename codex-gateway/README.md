@@ -100,5 +100,7 @@ bazel test //codex-gateway:check
 Tests use a fake SDK, real synthetic RSA-signed JWTs, local JWKS and synthetic processes.
 They cover two turns, web observations, usage gaps/deltas, JSON/SSE, Empty create/close replies, timeouts,
 cancellation and cleanup acknowledgement. They do not log in or call a model.
+[Fault tests](faults/codex-gateway.fault.test.ts) start the whole gateway with a stand-in for Codex that hangs, dies or
+refuses ([how they work](../docs/service-kit.md#tests-with-faults)).
 The image probe runs under `--network none` with synthetic JWTs and a fake executor. Linux CI verifies parent-death
 process cleanup; that test is skipped on other platforms.

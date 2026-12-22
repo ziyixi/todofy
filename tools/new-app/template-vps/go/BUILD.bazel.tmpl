@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//{{app}}:__subpackages__"])
+
+go_library(
+    name = "go_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/{{repository}}/{{app}}/go",
+    deps = ["//packages/go-service"],
+)
+
+go_binary(
+    name = "{{app}}",
+    embed = [":go_lib"],
+    pure = "on",
+    static = "on",
+)
+
+source_audit_files()

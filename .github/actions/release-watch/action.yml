@@ -54,7 +54,6 @@ runs:
         worker: watch
         worker-directory: worker
         tools-directory: deploy
-        bundle-size: 'true'
         d1: 'false'
         assets: 'true'
         production: 'true'

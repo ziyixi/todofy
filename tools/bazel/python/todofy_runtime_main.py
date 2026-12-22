@@ -22,7 +22,7 @@ app = root / "todofy"
 shutil.copytree(source, app, ignore=shutil.ignore_patterns("node_modules", "*.venv"))
 for relative in (
     "todofy/node_modules",
-    "todofy/gateway/node_modules",
+    "todofy/gateway/worker/node_modules",
     "todofy/worker/node_modules",
     "proto",
     "packages",

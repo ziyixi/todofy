@@ -15,7 +15,7 @@ from ..deployment.kubernetes import (
     Client,
     DependencyUnavailable,
 )
-from .adapters import Business, codex_gateway, kv_store, local_process, newsletter
+from .adapters import Business, local_process, newsletter, service
 from .config import Configuration, Workload
 from .evidence import timestamp, workload
 
@@ -142,28 +142,15 @@ class Reader:
                     business = Business()
             elif item.adapter == "personal-cloud":
                 business = local_process(self.process_request_id)
-            elif item.adapter == "codex-gateway":
+            elif item.adapter == "service":
                 try:
-                    business = codex_gateway(
-                        self.transport(
-                            "http://" + item.deployment + ":8080/healthz",
-                            {"Accept": "application/json"},
-                            12288,
-                            self._remaining(deadline),
-                        )
+                    answer = self.transport(
+                        "http://" + item.deployment + ":8080/healthz",
+                        {"Accept": "application/json"},
+                        12288,
+                        self._remaining(deadline),
                     )
-                except ReadError:
-                    business = Business(admission="unsupported")
-            elif item.adapter == "kv-store":
-                try:
-                    business = kv_store(
-                        self.transport(
-                            "http://" + item.deployment + ":8080/healthz",
-                            {"Accept": "application/json"},
-                            12288,
-                            self._remaining(deadline),
-                        )
-                    )
+                    business = service(answer, item.deployment)
                 except ReadError:
                     business = Business(admission="unsupported")
             # Configuration changes during the observation cannot lend their identity to a different physical pod.

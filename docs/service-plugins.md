@@ -20,6 +20,8 @@ import each other: the app passes one's result to the other. The one exception i
    `go_service_declaration`. Code that imports a Go plugin also lists it in its `deps`; a Worker lists the package in
    `package.json`.
 3. The app calls it where it needs it.
+4. The generated lists follow: `pnpm install --lockfile-only`, `python3 tools/service-catalog/catalog.py` and
+   `python3 tools/service-catalog/rebuild_order.py --write`.
 
 Its tests join the app's checks and its fakes the app's fault tests. The release does not build while the build file and
 app.toml name different plugins, or while something the plugin needs is missing; the message says what.
@@ -35,6 +37,9 @@ plugin to the apps in this repository whose app.toml names it.
 | `backup` | [`packages/backup-kit`](../packages/backup-kit/README.md) | A daily backup of its rows into its own bucket, restorable |
 | `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
 | `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求追踪 |
+| `ai` | [`packages/ai-kit`](../packages/ai-kit/README.md) | A model call from one file: prompt, model, output form, test questions |
+| `jobs` | [`packages/go-jobkit`](../packages/go-jobkit/README.md) | Timed and long work of a Go service, which goes on where it stopped |
+| `assistant` | [`tools/assistant`](../tools/assistant/README.md) | Its functions as tools of the owner's assistant |
 
 ## Write one
 

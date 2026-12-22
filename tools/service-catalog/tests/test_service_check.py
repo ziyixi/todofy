@@ -51,36 +51,60 @@ binding = "ROUTER"
 service = "model-router"
 entrypoint = "Models"
 """
+WITH_TASKS = tomllib.loads(CONFIG + '[[services]]\nbinding = "TASKS"\nservice = "tasks"\n')
 BUNDLE = "export {\n  Notes as Ops,\n  handler as default\n};\n"
 AI = {"plugin": "ai", "dependencies": [{"app": "model-router", "attempt_ms": 130000, "attempts": 1}]}
 
 
 def problems(*needs: dict, manifest: str = MANIFEST) -> list[str]:
-    return check(tomllib.loads(manifest), tomllib.loads(CONFIG), BUNDLE, list(needs))
+    return check(tomllib.loads(manifest), [tomllib.loads(CONFIG)], [BUNDLE], list(needs))
 
 
 class Platform(unittest.TestCase):
     def test_a_store_the_worker_binds_is_declared(self):
         config = tomllib.loads(CONFIG + '[[d1_databases]]\nbinding = "DB"\ndatabase_name = "notes"\n')
-        refused = check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])
+        refused = check(tomllib.loads(MANIFEST), [config], [BUNDLE], [AI])
         self.assertEqual(
             [problem.split()[0] for problem in refused], ["PLATFORM_STATE_NOTE_MISSING", "PLATFORM_DATA_MISSING"]
         )
 
+    def test_a_job_on_the_vps_may_fill_the_backup_bucket(self):
+        config = tomllib.loads(CONFIG + '[[r2_buckets]]\nbinding = "BACKUPS"\nbucket_name = "notes-backups"\n')
+        manifest = MANIFEST.replace('state = "stateless"', 'state = "stateful"') + (
+            '[platform.backup]\njob = "notes-snapshot"\n'
+            '[platform.second_copy]\nnamespace = "notes-copies"\n'
+            '[platform.restore_drill]\nby = "self"\njob = "notes-drill"\n'
+            '[[platform.data]]\nname = "备份"\nkind = "files"\nwhere = "r2:BACKUPS"\nloss = "rebuildable"\nmax_gb = 1\n'
+        )
+        undeclared = [
+            [item for item in check(tomllib.loads(text), config, BUNDLE, [AI]) if "PLATFORM_UNDECLARED" in item]
+            for text in (manifest, manifest + '[platform.vps]\nnamespace = "notes"\n')
+        ]
+        self.assertEqual([len(found) for found in undeclared], [1, 0])
+
     def test_a_feature_only_cloudflare_has_is_named_with_what_replaces_it(self):
         config = tomllib.loads(CONFIG + '[browser]\nbinding = "BROWSER"\n')
         named = MANIFEST + '[platform.cloudflare_only]\nbrowser = "VPS 上另跑一个浏览器服务"\n'
-        self.assertIn("browser 只有 Cloudflare 有", check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])[0])
-        self.assertEqual(check(tomllib.loads(named), config, BUNDLE, [AI]), [])
+        self.assertIn("browser 只有 Cloudflare 有", check(tomllib.loads(MANIFEST), [config], [BUNDLE], [AI])[0])
+        self.assertEqual(check(tomllib.loads(named), [config], [BUNDLE], [AI]), [])
         self.assertIn("应用没有用 browser", problems(AI, manifest=named)[0])
 
     def test_a_call_to_another_service_is_a_dependency(self):
-        config = tomllib.loads(CONFIG + '[[services]]\nbinding = "TASKS"\nservice = "tasks"\n')
-        self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), config, BUNDLE, [AI])[0])
-        config["services"] = [{"binding": "ASSISTANT_WATCH", "service": "watch"}]
-        self.assertFalse(
-            any("ASSISTANT_WATCH" in problem for problem in check(tomllib.loads(MANIFEST), config, BUNDLE, [AI]))
+        self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), [WITH_TASKS], [BUNDLE], [AI])[0])
+        of_a_plugin = {**WITH_TASKS, "services": [{"binding": "ASSISTANT_WATCH", "service": "watch"}]}
+        found = check(tomllib.loads(MANIFEST), [of_a_plugin], [BUNDLE], [AI])
+        self.assertFalse(any("ASSISTANT_WATCH" in problem for problem in found))
+
+    def test_what_one_of_two_workers_has_the_app_has(self):
+        core = tomllib.loads('name = "notes-core"\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "notes"\n')
+        needs = {"plugin": "ai", "exports": ["Ops"], "resources": [{"kind": "database", "name": "DB"}]}
+        found = check(
+            tomllib.loads(MANIFEST), [tomllib.loads(CONFIG), core], [BUNDLE, "export {\n  Core\n};\n"], [needs]
         )
+        self.assertEqual(
+            {problem.split()[0] for problem in found}, {"PLATFORM_STATE_NOTE_MISSING", "PLATFORM_DATA_MISSING"}
+        )
+        self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), [core, WITH_TASKS], [BUNDLE], [AI])[-1])
 
 
 class Needs(unittest.TestCase):

@@ -36,7 +36,9 @@ runs:
         import tomllib
         with open("wrangler.toml", "rb") as file:
             variables = tomllib.load(file)["vars"]
-        print("url=https://" + variables["PUBLIC_HOST"])
-        print("host=" + variables["PUBLIC_HOST"])
-        print("access_issuer=" + variables["ACCESS_ISSUER"])
+        # A Worker other Workers call through a binding only has no host, and one without an owner login no issuer.
+        host = variables.get("PUBLIC_HOST", "")
+        print("url=" + (host and "https://" + host))
+        print("host=" + host)
+        print("access_issuer=" + variables.get("ACCESS_ISSUER", ""))
         EOF

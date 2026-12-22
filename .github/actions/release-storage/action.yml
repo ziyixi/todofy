@@ -62,7 +62,6 @@ runs:
         worker: storage
         worker-directory: worker
         tools-directory: deploy
-        bundle-size: 'true'
         d1: 'false'
         assets: 'true'
         production: 'true'

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from personal_cloud.status_daemon.adapters import Business, codex_gateway, newsletter
+from personal_cloud.status_daemon.adapters import Business, newsletter, service
 from personal_cloud.status_daemon.config import Workload, configuration
 from personal_cloud.status_daemon.evidence import workload
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
@@ -334,15 +334,16 @@ class Config(unittest.TestCase):
             configuration('{"version":1,"version":1}')
 
 
-class CodexGatewayAdapterTests(unittest.TestCase):
+class ServiceAdapterTests(unittest.TestCase):
     def test_gateway_identity_is_independent_of_configmap_claims(self):
-        value = codex_gateway(
+        value = service(
             {
                 "service": "codex-gateway",
                 "status": "ok",
                 "source_sha": "a" * 40,
                 "release_request_id": "e72013ab-1338-4928-8cec-d853ed778167",
-            }
+            },
+            "codex-gateway",
         )
         self.assertEqual(value.health, "healthy")
         self.assertEqual(value.admission, "unsupported")
@@ -352,14 +353,15 @@ class CodexGatewayAdapterTests(unittest.TestCase):
     def test_gateway_invalid_login_is_degraded_health_on_a_released_process(self):
         for state, health in (("invalid", "degraded"), ("ok", "healthy"), ("unknown", "healthy"), (None, "healthy")):
             with self.subTest(state=state):
-                value = codex_gateway(
+                value = service(
                     {
                         "service": "codex-gateway",
                         "status": "ok",
                         "source_sha": "a" * 40,
                         "release_request_id": "e72013ab-1338-4928-8cec-d853ed778167",
                         **({} if state is None else {"login_state": state}),
-                    }
+                    },
+                    "codex-gateway",
                 )
                 self.assertEqual(value.health, health)
                 self.assertTrue(value.worker_healthy)
@@ -368,13 +370,14 @@ class CodexGatewayAdapterTests(unittest.TestCase):
     def test_gateway_health_without_valid_build_or_request_cannot_verify_a_release(
         self,
     ):
-        value = codex_gateway(
+        value = service(
             {
                 "service": "codex-gateway",
                 "status": "ok",
                 "source_sha": "dev",
                 "release_request_id": "pending",
-            }
+            },
+            "codex-gateway",
         )
         self.assertIsNone(value.source_sha)
         self.assertIsNone(value.request_id)
@@ -386,15 +389,16 @@ class CodexGatewayAdapterTests(unittest.TestCase):
             {"service": "codex-gateway", "status": "failed"},
         ):
             with self.subTest(response=response):
-                self.assertEqual(codex_gateway(response).health, "unknown")
+                self.assertEqual(service(response, "codex-gateway").health, "unknown")
 
     def test_older_gateway_usage_fields_are_ignored_and_never_reported(self):
-        business = codex_gateway(
+        business = service(
             {
                 "service": "codex-gateway",
                 "status": "ok",
                 "inference_status": {"request_count": 3, "active_count": 1},
-            }
+            },
+            "codex-gateway",
         )
         self.assertEqual(business.health, "healthy")
         self.assertIsNone(business.active_count)

@@ -97,19 +97,21 @@ jobs:
       failed: ${{ steps.record.outputs.failed }}
       # The VPS units (desired.py release_plan): whether each releases, from which commit and with which image, and the
       # private commit the platform unit's cluster operations run from.
-      platform_deploy: ${{ steps.record.outputs.platform_deploy }}
-      platform_source: ${{ steps.record.outputs.platform_source }}
       platform_gitlink: ${{ steps.record.outputs.platform_gitlink }}
-      platform_image: ${{ steps.record.outputs.platform_image }}
-      newsletter_deploy: ${{ steps.record.outputs.newsletter_deploy }}
-      newsletter_source: ${{ steps.record.outputs.newsletter_source }}
-      newsletter_image: ${{ steps.record.outputs.newsletter_image }}
+      # BEGIN service-catalog vps-outputs
       codex_gateway_deploy: ${{ steps.record.outputs.codex_gateway_deploy }}
       codex_gateway_source: ${{ steps.record.outputs.codex_gateway_source }}
       codex_gateway_image: ${{ steps.record.outputs.codex_gateway_image }}
       kv_store_deploy: ${{ steps.record.outputs.kv_store_deploy }}
       kv_store_source: ${{ steps.record.outputs.kv_store_source }}
       kv_store_image: ${{ steps.record.outputs.kv_store_image }}
+      newsletter_deploy: ${{ steps.record.outputs.newsletter_deploy }}
+      newsletter_source: ${{ steps.record.outputs.newsletter_source }}
+      newsletter_image: ${{ steps.record.outputs.newsletter_image }}
+      platform_deploy: ${{ steps.record.outputs.platform_deploy }}
+      platform_source: ${{ steps.record.outputs.platform_source }}
+      platform_image: ${{ steps.record.outputs.platform_image }}
+      # END service-catalog vps-outputs
       # BEGIN service-catalog controlled-outputs
       dashboard_deploy: ${{ steps.record.outputs.dashboard_deploy }}
       dashboard_source: ${{ steps.record.outputs.dashboard_source }}
@@ -771,7 +773,7 @@ jobs:
   # The runtime's status API answers for every VPS release, and its release also carries the cluster's tunnel, the daily
   # backup and K3s's own upgrade (platform/k3s/platform/).
   platform-deploy:
-    name: Platform deploy
+    name: platform deploy
     needs: [record, fleet-deploy, model-router-deploy, observer-access, services-tunnel-secret]
     if: >-
       ${{ !cancelled()
@@ -810,7 +812,7 @@ jobs:
 
   # The old engine may take half an hour to finish its step before the new one starts.
   newsletter-deploy:
-    name: Newsletter deploy
+    name: newsletter deploy
     needs: [record, model-router-deploy]
     if: >-
       ${{ !cancelled()
@@ -844,8 +846,10 @@ jobs:
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
 
+  # The other VPS services, from their app.toml (tools/service-catalog/vps_jobs.py).
+  # BEGIN service-catalog vps-deploys
   codex-gateway-deploy:
-    name: Codex gateway deploy
+    name: codex-gateway deploy
     needs: [record, fleet-deploy]
     if: >-
       ${{ !cancelled()
@@ -870,7 +874,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Release the independent inference service
+      - name: Release codex-gateway
         uses: ./.github/actions/deploy-flux
         with:
           unit: codex-gateway
@@ -880,7 +884,7 @@ jobs:
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
 
   kv-store-deploy:
-    name: KV store deploy
+    name: kv-store deploy
     needs: [record, fleet-deploy]
     if: >-
       ${{ !cancelled()
@@ -905,7 +909,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Release the independent KV store service
+      - name: Release kv-store
         uses: ./.github/actions/deploy-flux
         with:
           unit: kv-store
@@ -913,6 +917,7 @@ jobs:
           image: ${{ needs.record.outputs.kv_store_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+  # END service-catalog vps-deploys
 
   # The static website: its own workflow builds and publishes main's site and writes its receipt, so this job only asks
   # for a release, and not while one is already queued or running (a slow one would otherwise be asked again each run).

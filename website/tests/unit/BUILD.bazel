@@ -1,5 +1,5 @@
 load("@npm//website:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "proto_vitest_test")
+load("//tools/bazel:js.bzl", "vitest_test")
 load("//website:sources.bzl", "website_sources")
 
 package(default_visibility = ["//website:__subpackages__"])
@@ -13,7 +13,7 @@ exports_files(
 )
 
 # The files share most of src/lib/content and always rerun together, so they run in one Vitest process.
-proto_vitest_test(
+vitest_test(
     name = "unit_test",
     # Several unit tests share a CI runner. (A `cpu:` tag would also mark the copies of the sources, which the lint and
     # type targets make too, as different actions.)
@@ -23,32 +23,6 @@ proto_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-dom",
         "//tools/cf-guard:cli",
-        "//website:node_modules/wrangler",
-        "//website:package_metadata",
-        "//website:playwright_config",
-        "//website:public_config",
-        "//website:vitest_config",
-        "//website/content:data",
-        "//website/relay/src:env_ts_source",
-        "//website/relay/src:github_ts_source",
-        "//website/relay/src:index_ts_source",
-        "//website/relay/src:request_ts_source",
-        "//website/relay/src:status_ts_source",
-        "//website/src/styles:article_css",
-        "//website/src/styles:site_css",
-        "//website/tests/fixtures:notion-blocks_json_source",
-        "//website/tests/fixtures:notion-pages_json_source",
-        "//website/tests/support:deployment_contract",
-    ],
-    patch_node_fs = False,
-    project = "website",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":" + file for file in glob(["*.test.ts"])],
-    deps = [
-        "//proto/ops/v1:ts",
-        "//proto/ts:wire-json",
-        "//proto/website/sync/v1:ts",
         "//website:node_modules/@notionhq/client",
         "//website:node_modules/@playwright/test",
         "//website:node_modules/katex",
@@ -61,7 +35,13 @@ proto_vitest_test(
         "//website:node_modules/shiki",
         "//website:node_modules/smol-toml",
         "//website:node_modules/vitest",
+        "//website:node_modules/wrangler",
         "//website:node_modules/zod",
+        "//website:package_metadata",
+        "//website:playwright_config",
+        "//website:public_config",
+        "//website:vitest_config",
+        "//website/content:data",
         "//website/content:site_config",
         "//website/scripts/bazel:snapshot",
         "//website/scripts/bazel:source-identity",
@@ -119,8 +99,17 @@ proto_vitest_test(
         "//website/src/lib/content:validate",
         "//website/src/lib/content:video-embed",
         "//website/src/lib/images:config",
+        "//website/src/styles:article_css",
+        "//website/src/styles:site_css",
+        "//website/tests/fixtures:notion-blocks_json_source",
+        "//website/tests/fixtures:notion-pages_json_source",
         "//website/tests/support:deployment_contract",
     ],
+    patch_node_fs = False,
+    project = "website",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":" + file for file in glob(["*.test.ts"])],
 )
 
 test_suite(

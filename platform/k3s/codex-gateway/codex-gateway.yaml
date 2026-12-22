@@ -1,3 +1,4 @@
+# Generated from codex-gateway/app.toml by tools/service-catalog/catalog.py; do not edit.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18,9 +19,8 @@ spec:
         app: codex-gateway
         fleet.ziyixi.science/workload: codex-gateway
     spec:
-      automountServiceAccountToken: false
-      # The gateway's wait for open conversations (codex_gateway/__main__.py), then one longest turn.
       terminationGracePeriodSeconds: 2700
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -32,8 +32,6 @@ spec:
         - name: codex-gateway
           image: codex-gateway-release
           imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 8080
           env:
             - name: CODEX_HOME
               value: /var/lib/newsletter-auth
@@ -42,14 +40,21 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
-              drop: [ALL]
+              drop:
+                - ALL
           resources:
             requests:
-              cpu: 100m
-              memory: 256Mi
+              cpu: "100m"
+              memory: "256Mi"
             limits:
-              cpu: '2'
-              memory: 2Gi
+              cpu: "2"
+              memory: "2Gi"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/newsletter-auth
+          ports:
+            - name: http
+              containerPort: 8080
           readinessProbe:
             httpGet:
               path: /healthz
@@ -61,11 +66,8 @@ spec:
               port: 8080
             periodSeconds: 30
             failureThreshold: 5
-          volumeMounts:
-            - name: auth
-              mountPath: /var/lib/newsletter-auth
       volumes:
-        - name: auth
+        - name: data
           persistentVolumeClaim:
             claimName: newsletter-auth
 ---

@@ -1,9 +1,30 @@
 """Wire transport tests with no network or provider implementation."""
 
 import json
+import os
 import unittest
+from pathlib import Path
 
 import model_router_client as models
+
+
+class FailureTests(unittest.IsolatedAsyncioTestCase):
+    def test_every_failure_means_what_the_shared_table_says(self):
+        table = Path(os.environ["AI_KIT_TESTDATA"], "failures.json").read_text(encoding="utf-8")
+        for reason, rpc_code, kind, code in json.loads(table):
+            with self.subTest(reason=reason, rpc_code=rpc_code):
+                self.assertEqual(models.failure_meaning(reason, rpc_code), (kind, code))
+
+    async def test_a_refusal_keeps_the_reason_the_router_gave(self):
+        error = {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [{"reason": "CALLER_SPEND_LIMIT"}]}
+
+        async def transport(call):
+            return models.HttpResult(429, json.dumps({"error": error}).encode())
+
+        with self.assertRaises(models.ModelRouterError) as refused:
+            await models.ModelClient(transport).list_models()
+        self.assertEqual(refused.exception.meaning, ("configuration", "spend_limit"))
+        self.assertEqual(models.ModelRouterError("UNAVAILABLE").meaning, ("infrastructure", "unavailable"))
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):

@@ -1,0 +1,14 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//website-relay:__subpackages__"])
+
+worker_faults(
+    fakes = ["//website-relay/worker/test:test_support"],
+    protos = ["//proto/website/sync/v1:ts"],
+    vars = {
+        "CANONICAL_HOST": "www.example.test",
+        "GITHUB_DISPATCH_TOKEN": "synthetic-token",
+        "GITHUB_REPOSITORY": "owner/site",
+    },
+    vps = True,
+)

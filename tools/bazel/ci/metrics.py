@@ -56,6 +56,14 @@ REQUEST_TIMEOUT = 120
 COMPARE_FILE_LIMIT = 300
 FULL_FLEET = 13
 
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/cloud-config"))
+from cloud_profile import vps_services  # noqa: E402
+
+# The VPS services' image and deploy jobs, under their names since 2026-12-22 and the ones older runs have.
+VPS_NAMES = "|".join(["Newsletter", "Platform", "Codex gateway", "KV store", *vps_services(ROOT)])
+IMAGE_JOB = re.compile(rf"^(Newsletter image publish|({VPS_NAMES}) image)$")
+
 # Ordered: the first matching rule names a job's category. Skipped matrices keep their template names.
 JOB_RULES = [
     (re.compile(pattern), category)
@@ -78,8 +86,7 @@ JOB_RULES = [
         (
             (
                 r"^(Observer workload access( / .*)?|Data-plane tunnel secret sync( / .*)?"
-                r"|Newsletter image publish|(Platform|Codex gateway|KV store) image|VPS bootstrap bundle"
-                r"|(Newsletter|Platform|Codex gateway|KV store) deploy)$"
+                rf"|Newsletter image publish|({VPS_NAMES}) (image|deploy)|VPS bootstrap bundle)$"
             ),
             "vps",
         ),
@@ -110,7 +117,6 @@ PRIVATE_TEST_STEP = "Build and test private targets"
 VERIFIED_SKIP_STEP = "Check the compiled ops policy with Home's parser and registry"
 VERIFIED_SKIP_STEPS = frozenset({VERIFIED_SKIP_STEP, "Check the private Workers' bindings of Home"})
 AGGREGATORS = frozenset({GATE, PRIVATE_AGGREGATE})
-IMAGE_JOBS = frozenset({"Newsletter image publish", "Platform image", "Codex gateway image", "KV store image"})
 EXTENSION_JOB = "Recall extension release"
 # A deploy job's release only: a recipe check calls the same recipe ("Recipe check (app) / app production release").
 WORKER_RELEASE_JOB = re.compile(r"^.+ deploy / [a-z][a-z-]* production release$")
@@ -194,10 +200,6 @@ def pin_class(files: Iterable[str] | None) -> str | None:
     if all(name.endswith(".md") for name in rest):
         return "pin+md"
     return "pin+code"
-
-
-def app_dir(app: str) -> str:
-    return "website" if app == "website-relay" else app
 
 
 def selected_apps(outputs: dict[str, str]) -> list[str]:
@@ -461,7 +463,7 @@ def compute_releases(main: list[dict]) -> dict:
             for app in selected_apps(outputs):
                 total += 1
                 by_app[app][0] += 1
-                if app_dir(app) not in tops:
+                if app not in tops:
                     foreign += 1
                     by_app[app][1] += 1
         for job in executed(run.get("jobs") or []):
@@ -471,7 +473,7 @@ def compute_releases(main: list[dict]) -> dict:
                     RELEASE_STEP.match(step["name"]) and step.get("conclusion") == "success"
                     for step in job.get("steps", [])
                 )
-            images += job["name"] in IMAGE_JOBS
+            images += IMAGE_JOB.match(job["name"]) is not None
             extensions += job["name"] == EXTENSION_JOB
     return {
         "app_releases": total,

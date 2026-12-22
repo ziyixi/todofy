@@ -119,7 +119,7 @@ serviceTest('serves files while R2 refuses its own backup, says so, and backs up
 serviceTest('serves the page without the private apps while Home is silent', async ({ binding, start }) => {
   expectCall(binding('SHELL')).willRepeatedly(blackhole());
   const service = await start({ timeScale: 0.02 });
-  const page = await service.fetch('/', { signal: AbortSignal.timeout(2000) });
+  const page = await service.fetch('/', { signal: AbortSignal.timeout(5000) });
   expect([page.status, page.headers.get('content-type')]).toEqual([200, 'text/html; charset=utf-8']);
 });
 

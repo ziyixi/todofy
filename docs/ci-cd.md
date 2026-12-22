@@ -90,8 +90,8 @@ Each application root BUILD exposes:
 - `//tasks:config`: committed deployment configuration and migrations.
 - `//tasks:release`: the archive and the actual scripts/workflow used to publish it.
 
-The same convention applies to the other applications. Recall has independent Worker and extension release inputs;
-Website separates its prepared-content export from the relay Worker. Shared packages expose libraries and checks.
+The same convention applies to the other applications. Recall has independent Worker and extension release inputs.
+Shared packages expose libraries and checks.
 Building a configuration target never applies infrastructure or changes a running service.
 
 ## What runs
@@ -113,7 +113,7 @@ below does for the public ones (`PRIVATE_MERGED_HEADS commits=<n> heads=<n>`).
 
 Release targets include their production code, assets, static configuration and the publication scripts they use.
 A test-only change does not publish the app. A deployment-script change selects its actual users, except the shared
-Worker release recipe below. Independent units, including Recall's ZIP and Website's relay, remain separate. There is
+Worker release recipe below. Independent units, such as Recall's ZIP, remain separate. There is
 no second path-to-application dependency map.
 Markdown is not an input of the whole-repository audit (`//:repository_audit_files`). Every package's `.md` files go
 to its `doc_audit_files` instead, and `//:repository_doc_files` feeds only `//.github/scripts:docs_test`. That test
@@ -149,11 +149,11 @@ changes what the other Workers deploy (a var or secret the shared helpers produc
 code or a branch the canary does not run. The canary injects only `BUILD_SHA`, names its owner, uses only the `strict`
 guard, deploys static assets and declares no D1 or Durable Object migrations, so it leaves out, among others: D1
 migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy without static assets (Personal MCP,
-Storage), `production: 'false'` and the private catalog step (Home), no bundle-size check or no Access paths (Personal MCP),
+Storage), `production: 'false'` and the private catalog step (Home), no Access paths (Personal MCP),
 the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
 Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` secrets (Mailsort, Recall), a toggle var
-(Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, and the Todofy and Website relay release actions, which use
-neither shared action. When unsure, add the trailer. Without it those Workers keep their previous deployment until they
+(Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, a Worker without an owner (`owner: false`, Todofy's core)
+and a release of two Workers (Todofy). When unsure, add the trailer. Without it those Workers keep their previous deployment until they
 next release for a change of their own. A repair is no substitute: it runs only for a Worker that drifted, and it
 combines the last verified source's helpers, cf-guard and probes with current `main`'s workflow, actions, `control.py`
 and `assets-session-retry.sh`, so it would apply a changed action step or deploy flag to old source. Put the trailer in
@@ -960,8 +960,11 @@ a placeholder) does not order. The plain Worker release jobs are generated from 
 ([ci_jobs.py](../tools/service-catalog/ci_jobs.py)) into `deploy.yml` (regions `controlled-deploys` and
 `controlled-outputs`), with the VPS releases no binding names (`ci_jobs.VPS_WAITS`). A new app's job appears when
 `catalog.py` runs. Home's job is generated too (`deploy.yml` region `home-deploy`): it waits for every unit it binds,
-each that releases in the run having to succeed first, and holds for a pending private release. The website and the
-VPS releases keep hand-written jobs (`ci_jobs.HAND_KEPT` says why for the website). The
+each that releases in the run having to succeed first, and holds for a pending private release. The website keeps a
+hand-written job (`ci_jobs.HAND_KEPT` says why). The VPS services' jobs come from their `app.toml`
+([vps_jobs.py](../tools/service-catalog/vps_jobs.py)): `<app>-image` in `ci.yml` publishes the tested image and
+`<app>-deploy` in `deploy.yml` releases it, after the releases `[deployment]` names in `after`; `vps_jobs.HAND_KEPT`
+says which deploy jobs are still hand-written, and why. The
 recipe's step that runs a unit's own release action is generated the same way (`worker-release.yml` regions
 `release-steps` and `release-url`), from the inputs that action declares; a unit without an action of its own gets the
 standard one, which `catalog.py` writes from the app's files
@@ -975,7 +978,7 @@ standard one, which `catalog.py` writes from the app's files
 | `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
 | `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
 | `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
-| `website-relay` | `website-relay-deploy`, generated | `ui` | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
+| `website-relay` | `website-relay-deploy`, generated | `ui` | standard, generated |
 | `website` | hand-written: a static site published by the website repository's workflow | `ui` | — (its own workflow) |
 | `fleet` | `fleet-deploy`, generated | `ui` | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
 | `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
@@ -999,10 +1002,10 @@ owner-connection check), which is what a recipe check runs. Drift repair uses th
 recipe; it can rebuild that fixed source with Bazel without relying on an old Actions artifact still being retained.
 
 Each app's `release-<app>` action writes and removes its own secrets file and runs only the probes that app alone has.
-The steps the apps share (workspace install and config read in `worker-prepare`; dry run and bundle-size check, hostname
+The steps the apps share (workspace install and config read in `worker-prepare`; dry run, hostname
 guard, migrations and deploy, version and Access probes in `worker-deploy`) take the app's differences as literal
-inputs. Todofy's two Workers and the website relay keep their own recipes, and the four VPS images share
-`publish-image`.
+inputs. Todofy's action deploys its two Workers with the same `worker-deploy`, the core before the gateway, and the four
+VPS images share `publish-image`.
 
 Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
 inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the

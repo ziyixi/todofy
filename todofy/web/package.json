@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Todofy owner UI, served by the Worker from ../uiassets/dist.",
+  "description": "Todofy owner UI, served by the gateway.",
   "scripts": {
     "postinstall": "node ../../proto/tools/ensure.mjs",
     "predev": "node ../../proto/tools/ensure.mjs",
