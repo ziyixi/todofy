@@ -28,4 +28,4 @@ take the new step.
 ## After release
 
 - Home's release log says `The Worker home holds none of:` with the three names, and Home's drift item closes by itself.
-- What is left: `handoff/vps-operations-leftovers.md`.
+- The rest is done too: [the last steps](2026-12-22-vps-operations-leftovers.md).
