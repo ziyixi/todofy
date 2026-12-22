@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-22T15:17:09Z", "merged_at": "2026-12-22T15:07:30Z", "source": "1acd7ae88de25a73c80e62626f0cd1af92616470", "units": {"private": "2026-12-22T15:25:30Z"}},
 {"checked_at": "2026-12-22T15:08:36Z", "merged_at": "2026-12-22T15:07:22Z", "source": "a65b7edbea63dec21a9db5412a92ea34afad7a9d", "units": {"private": "2026-12-22T15:18:25Z"}},
 {"checked_at": "2026-12-22T14:53:42Z", "merged_at": "2026-12-22T14:46:07Z", "source": "50a03752036ca123d697e4b31f0dcd7889db9985", "units": {"mailsort": "2026-12-22T15:06:07Z", "private": "2026-12-22T15:07:03Z", "tasks": "2026-12-22T15:06:12Z", "watch": "2026-12-22T15:07:17Z"}},
 {"checked_at": "2026-12-22T14:47:21Z", "merged_at": "2026-12-22T14:37:07Z", "source": "3d28a429ba0103fa137ff496fd3126838136b4f6", "units": {"books": "2026-12-22T14:52:15Z", "books-convert": "2026-12-22T14:53:30Z", "dashboard": "2026-12-22T14:53:23Z", "kv-store": "2026-12-22T14:52:59Z", "platform": "2026-12-22T15:04:32Z"}},
