@@ -65,6 +65,7 @@ INTERFACES = {
     "Mail": "todofy.mail.v1.MailService",
     "MailIntake": "mailhero.intake.v1.MailIntakeService",
     "MailTiers": "mailsort.tiers.v1.MailTiersService",
+    "ModelsApi": "modelrouter.inference.v1.ModelService",
     "NotesApi": "notes.v1.NotesService",
     "Ops": "ops.v1.OpsService",
     "OpsAgentApi": "dashboard.ops.v1.OpsAgentService",

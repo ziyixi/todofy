@@ -3,6 +3,7 @@ syntax = "proto3";
 
 package modelrouter.inference.v1;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -33,6 +34,7 @@ service ModelService {
       post: "/api/model/v1/generations:generate"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SPEND;
     option (google.api.method_signature) = "model,input";
   }
   // Returns vectors in input order.
@@ -46,6 +48,7 @@ service ModelService {
       post: "/api/model/v1/embeddings:embed"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SPEND;
     option (google.api.method_signature) = "model,inputs";
   }
   // Opens the bounded Codex context used by Newsletter.
@@ -60,6 +63,7 @@ service ModelService {
       post: "/api/model/v1/conversations"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name,model";
   }
   // Acknowledges only after the execution context has been cleaned up.
@@ -72,6 +76,7 @@ service ModelService {
       post: "/api/model/v1/{name=conversations/*}:close"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
   // Returns a batch context's submitted turn: its final result, or pending while the provider still runs it.
@@ -84,6 +89,7 @@ service ModelService {
       post: "/api/model/v1/{name=conversations/*}:awaitTurn"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
   // Submits standalone generations as one provider batch at half the token price, for the private callers only. It
@@ -97,6 +103,7 @@ service ModelService {
       post: "/api/model/v1/batches"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SPEND;
     option (google.api.method_signature) = "entries";
   }
   // Returns a batch: running, or done with every entry's result. Repeatable while the provider keeps the results.
@@ -116,6 +123,7 @@ service ModelService {
       post: "/api/model/v1/{name=batches/*}:cancel"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 }

@@ -74,6 +74,12 @@ entrypoint = "LinksApi"
 props = { access = "read-write" }
 
 [[services]]
+binding = "PROGRAMS_MODEL_ROUTER"
+service = "model-router"
+entrypoint = "ModelsApi"
+props = { access = "read-write" }
+
+[[services]]
 binding = "PROGRAMS_STORAGE"
 service = "storage"
 entrypoint = "StorageApi"

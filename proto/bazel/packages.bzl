@@ -29,7 +29,7 @@ API_PACKAGES = {
         imports = ["common/effect/v1", "common/wire/v1"],
         wire = True,
     ),
-    "common/effect/v1": _api(files = ["effect"]),
+    "common/effect/v1": _api(files = ["effect"], python = True),
     "common/errors/v1": _api(files = ["errors"], python = True),
     "common/jobs/v1": _api(
         files = ["jobs"],
@@ -110,7 +110,12 @@ API_PACKAGES = {
         ],
         imports = ["modelrouter/inference/v1"],
     ),
-    "modelrouter/inference/v1": _api(files = ["console", "inference"], wire = True, python = True),
+    "modelrouter/inference/v1": _api(
+        files = ["console", "inference"],
+        imports = ["common/effect/v1"],
+        wire = True,
+        python = True,
+    ),
     "money/feed/v1": _api(files = ["ledger_feed"], imports = ["common/wire/v1"], wire = True),
     "money/ui/v1": _api(files = ["errors", "ledger", "money_ui_service"], imports = ["money/feed/v1"]),
     "newsletter/ui/v1": _api(
