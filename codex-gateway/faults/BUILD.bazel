@@ -22,11 +22,13 @@ py_binary(
     ],
 )
 
+# Its spans are sent, as in production, where `[deployment.prepare]` writes the token.
 vps_service(
     name = "service",
     app = "//codex-gateway:app.toml",
     binary = ":gateway",
     data_dir = "CODEX_HOME",
+    env = {"TRACES_TOKEN": "trc_synthetic"},
     ports = {"http": "CODEX_GATEWAY_PORT"},
     protos = ["//proto/modelrouter/inference/v1:ts"],
 )
@@ -34,6 +36,7 @@ vps_service(
 service_test(
     name = "fault_test",
     srcs = ["codex-gateway.fault.test.ts"],
+    fakes = ["//tools/traces/testing"],
     service = ":service",
 )
 

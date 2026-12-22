@@ -54,6 +54,12 @@ WIDER = {
         },
     },
 }
+# A command that holds a key and leaves the service what it makes of it.
+PREPARE = {
+    "command": ["python", "-m", "demo.token"],
+    "secrets": {"DEMO_ROOT_KEY": "demo-root?"},
+    "files": {"DEMO_TOKEN_FILE": "demo-token"},
+}
 
 
 def release(jobs: tuple[dict, ...] = (JOB,), **changes: object) -> releases.Release:
@@ -100,6 +106,10 @@ class VpsReleaseTests(unittest.TestCase):
         self.refused("secrets_from", secrets_from=["Demo Settings"])
         self.refused("programs.sync fields", programs={"sync": {"args": ["run"]}})
         self.refused("programs.sync fields", programs={"sync": {**WIDER["programs"]["sync"], "ports": {"http": 8080}}})
+        self.refused("prepare fields", prepare={"command": ["demo"]})
+        self.refused("prepare.files", prepare={**PREPARE, "files": {}})
+        self.refused("prepare.files", prepare={**PREPARE, "files": {"DEMO_TOKEN_FILE": "../etc"}})
+        self.refused("prepare.secrets", prepare={**PREPARE, "secrets": {"DEMO_ROOT_KEY": "Demo Root"}})
         self.refused("env", env={"DEMO_MODE": 1})
         self.refused("secrets", secrets={"DEMO_KEY": "Demo Settings"})
 
@@ -113,9 +123,14 @@ class VpsReleaseTests(unittest.TestCase):
         self.assertTrue(releases.mounted(release(data={}).declared, []))
 
     def test_every_pod_is_hardened_whatever_is_declared(self):
-        for changes in ({}, {"writable_root": True, "tmp": "1Gi"}, WIDER):
-            made = workloads(release(**changes))
-            self.assertLessEqual({"demo", "demo-backup"}, set(made))
+        for jobs, changes in (
+            ((JOB,), {}),
+            ((JOB,), {"writable_root": True, "tmp": "1Gi"}),
+            ((JOB,), WIDER),
+            ((MAIL,), {**WIDER, "prepare": PREPARE}),
+        ):
+            made = workloads(release(jobs=jobs, **changes))
+            self.assertLessEqual({"demo", jobs[0]["id"]}, set(made))
             for name, item in made.items():
                 spec = item["spec"]["jobTemplate"]["spec"] if item["kind"] == "CronJob" else item["spec"]
                 pod = spec["template"]["spec"]
@@ -180,6 +195,26 @@ class VpsReleaseTests(unittest.TestCase):
         programs = WIDER["programs"] | {"mail": {**WIDER["programs"]["mail"], "before": ["wait"]}}
         with self.assertRaisesRegex(ValueError, "programs.mail.before"):
             releases.manifests(release(jobs=(MAIL,), **{**WIDER, "programs": programs}))
+
+    def test_only_the_command_that_prepares_holds_its_secret(self):
+        made = releases.manifests(release(jobs=(MAIL,), **WIDER, prepare=PREPARE))
+        self.assertEqual(made["demo.yaml"].count("DEMO_ROOT_KEY"), 2)  # one variable and its key
+        pod = workloads(release(jobs=(MAIL,), **WIDER, prepare=PREPARE))["demo"]["spec"]["template"]["spec"]
+        prepare, restore = pod["initContainers"]
+        self.assertEqual((prepare["command"], restore["args"]), (["python", "-m", "demo.token"], ["restore"]))
+        path = {"name": "DEMO_TOKEN_FILE", "value": "/run/prepared/demo-token"}
+        reference = {"name": "demo-root", "key": "DEMO_ROOT_KEY", "optional": True}
+        self.assertEqual(prepare["env"], [path, {"name": "DEMO_ROOT_KEY", "valueFrom": {"secretKeyRef": reference}}])
+        self.assertNotIn("envFrom", prepare)
+        self.assertEqual(prepare["volumeMounts"], [{"name": "prepared", "mountPath": "/run/prepared"}])
+        for container in (restore, *pod["containers"]):
+            self.assertIn(path, container["env"])
+            self.assertIn({**prepare["volumeMounts"][0], "readOnly": True}, container["volumeMounts"])
+        self.assertIn({"name": "prepared", "emptyDir": {"medium": "Memory", "sizeLimit": "1Mi"}}, pod["volumes"])
+        images, _ = yaml.safe_load(made["kustomization.yaml"])["replacements"]
+        self.assertIn("spec.template.spec.initContainers.*.image", images["targets"][0]["fieldPaths"])
+        with self.assertRaisesRegex(ValueError, "prepare with the job backup"):
+            releases.manifests(release(prepare=PREPARE))
 
     def test_the_service_starts_and_stops_in_its_own_time(self):
         (plain,) = workloads(release())["demo"]["spec"]["template"]["spec"]["containers"]

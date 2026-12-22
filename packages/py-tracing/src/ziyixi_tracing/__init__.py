@@ -5,16 +5,18 @@ a span leaves the process as the few fields export.py names, and a store that is
 service nothing.
 
     stop = start("codex-gateway")                  # once, in main
-    app = Traced(app)                              # an ASGI application's requests
+    app = Traced(app, stop)                        # an ASGI application's requests, and the last spans on its way out
     with call("storage") as attempt: ...           # one attempt of a call to another service
     with step("backup.upload", [backup_id]): ...   # a step of a piece of work
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
+import threading
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -29,7 +31,7 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from ziyixi_tracing.export import HTTP_STATUS, STEP, WORK, JsonExporter
 
-__all__ = ["Attempt", "Traced", "call", "start", "step"]
+__all__ = ["App", "Attempt", "Traced", "call", "start", "step"]
 
 type Scope = MutableMapping[str, Any]
 type Receive = Callable[[], Awaitable[MutableMapping[str, Any]]]
@@ -37,7 +39,7 @@ type Send = Callable[[MutableMapping[str, Any]], Awaitable[None]]
 type App = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 # What a stopping process waits for its last spans.
-STOP_GRACE_MS = 3_000
+STOP_GRACE_SECONDS = 3.0
 SERVER_ERROR = 500
 STEP_NAME = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 # An opaque ID. Anything else, an address or a title above all, is left out.
@@ -68,7 +70,7 @@ def start(
     """Record the process's spans under the service's name; the returned function sends the last of them.
 
     The deployment names the store in TRACES_ORIGIN and the exporters' token in TRACES_TOKEN, or the file
-    TRACES_TOKEN_FILE names. Without both nothing is recorded. `exporter` is a test's.
+    TRACES_TOKEN_FILE names (exporter_token.py). Without both nothing is recorded. `exporter` is a test's.
     """
     global _provider
     origin, token = environ.get("TRACES_ORIGIN"), _secret("TRACES_TOKEN", environ)
@@ -80,15 +82,16 @@ def start(
     # silence is a signal of its own (contracts/ops-v1, Traces).
     logging.getLogger("opentelemetry").setLevel(logging.CRITICAL)
     provider = TracerProvider(resource=Resource({"service.name": service}), shutdown_on_exit=False)
-    processor = BatchSpanProcessor(exporter)
-    provider.add_span_processor(processor)
+    provider.add_span_processor(BatchSpanProcessor(exporter))
     _provider = provider
 
     def stop() -> None:
         global _provider
         _provider = None
-        processor.force_flush(STOP_GRACE_MS)
-        provider.shutdown()
+        # The SDK's own limits are longer than a stop may take, and its flush has none at all.
+        last = threading.Thread(target=provider.shutdown, daemon=True)
+        last.start()
+        last.join(STOP_GRACE_SECONDS)
 
     return stop
 
@@ -96,13 +99,18 @@ def start(
 class Traced:
     """An ASGI application whose requests are recorded under their route, in the caller's trace when it sent one.
 
-    The health page is left out: the cluster asks for it every few seconds.
+    The health page is left out: the cluster asks for it every few seconds. `stop` is what start() returned; it is
+    called once the application has shut down, because uvicorn then ends the process by the signal it was sent.
     """
 
-    def __init__(self, app: App) -> None:
+    def __init__(self, app: App, stop: Callable[[], None] | None = None) -> None:
         self._app = app
+        self._stop = stop
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan" and self._stop is not None:
+            await self._app(scope, receive, self._then_stop(send, self._stop))
+            return
         if scope["type"] != "http" or scope["path"] == "/healthz":
             await self._app(scope, receive, send)
             return
@@ -122,6 +130,15 @@ class Traced:
                 route = getattr(scope.get("route"), "path", None)
                 if isinstance(route, str):
                     span.update_name(f"{scope['method']} {route}")
+
+    @staticmethod
+    def _then_stop(send: Send, stop: Callable[[], None]) -> Send:
+        async def said(message: MutableMapping[str, Any]) -> None:
+            if message["type"].startswith("lifespan.shutdown."):
+                await asyncio.to_thread(stop)
+            await send(message)
+
+        return said
 
 
 @contextmanager

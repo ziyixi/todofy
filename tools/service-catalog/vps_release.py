@@ -25,7 +25,10 @@ PROGRAM_REQUIRED = {"cpu", "memory"}
 PROGRAM_FIELDS = PROGRAM_REQUIRED | {"command", "args", "before", "data", "env", "secrets", "secrets_from"}
 REQUIRED = PROGRAM_REQUIRED | {"ports", "stop_seconds"}
 FIELDS = PROGRAM_FIELDS | REQUIRED | {"stop", "start_seconds", "tmp", "writable_root", "programs"}
-FIELDS |= {"after"}  # read by vps_jobs.py: the releases that go first
+FIELDS |= {"prepare", "after"}  # `after`, the releases that go first, is read by vps_jobs.py
+PREPARE_FIELDS = {"command", "secrets", "files"}
+# Where the service reads what `[deployment.prepare]` wrote: in memory, and gone with the Pod.
+PREPARED: dict = {"name": "prepared", "mountPath": "/run/prepared"}
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 VARIABLE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 SECRET = re.compile(r"([a-z][a-z0-9-]{0,62})(\??)")
@@ -118,6 +121,21 @@ def _program(raw: dict, where: str) -> dict:
     }
 
 
+def _prepare(raw: object, where: str) -> dict | None:
+    """What runs before the service with secrets of its own, and the files it leaves, each by its variable's name."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != PREPARE_FIELDS:
+        raise DeploymentError(f"{where} fields")
+    secrets, files = (_table(raw[name], VARIABLE, f"{where}.{name}") for name in ("secrets", "files"))
+    _texts(list(secrets.values()), SECRET, f"{where}.secrets")
+    _texts(list(files.values()), NAME, f"{where}.files")
+    _require(bool(files), f"{where}.files")
+    command = _texts(raw["command"], ARGUMENT, f"{where}.command")
+    paths = {name: f"{PREPARED['mountPath']}/{file}" for name, file in files.items()}
+    return {"command": command, "secrets": secrets, "files": paths}
+
+
 def _programs(raw: object, where: str) -> dict[str, dict]:
     programs = {}
     for name, item in _table(raw, NAME, where).items():
@@ -153,6 +171,7 @@ def deployment(manifest: dict, app: str) -> dict | None:
         "tmp": tmp,
         "writable_root": raw.get("writable_root", False),
         "programs": _programs(raw.get("programs", {}), f"{where}.programs"),
+        "prepare": _prepare(raw.get("prepare"), f"{where}.prepare"),
     }
 
 
@@ -203,6 +222,15 @@ def _request_variable(app: str) -> str:
     return f"{app.upper().replace('-', '_')}_RELEASE_REQUEST_ID"
 
 
+def _variables(values: dict[str, str], secrets: dict[str, str]) -> list[dict]:
+    rows: list[dict] = [{"name": name, "value": value} for name, value in values.items()]
+    for name, source in secrets.items():
+        secret = source.removesuffix("?")
+        reference = {"name": secret, "key": name} | ({"optional": True} if source != secret else {})
+        rows.append({"name": name, "valueFrom": {"secretKeyRef": reference}})
+    return rows
+
+
 def _environment(release: Release, program: dict, *, service: bool) -> list[dict]:
     values = {name: mount.path for name, mount in program["data"].items()}
     if release.declared["tmp"] is not None:
@@ -210,14 +238,10 @@ def _environment(release: Release, program: dict, *, service: bool) -> list[dict
     values |= program["env"]
     if program is release.declared:
         values |= release.origins
+        values |= program["prepare"]["files"] if program["prepare"] else {}
     if service:
         values[_request_variable(release.app)] = "pending"
-    rows: list[dict] = [{"name": name, "value": value} for name, value in values.items()]
-    for name, source in program["secrets"].items():
-        secret = source.removesuffix("?")
-        reference = {"name": secret, "key": name} | ({"optional": True} if source != secret else {})
-        rows.append({"name": name, "valueFrom": {"secretKeyRef": reference}})
-    return rows
+    return _variables(values, program["secrets"])
 
 
 def _resources(program: dict) -> dict:
@@ -225,6 +249,11 @@ def _resources(program: dict) -> dict:
         name: {"cpu": program["cpu"][index], "memory": program["memory"][index]}
         for index, name in enumerate(("requests", "limits"))
     }
+
+
+def _security(declared: dict) -> dict:
+    security: dict = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
+    return security if declared["writable_root"] else security | {"readOnlyRootFilesystem": True}
 
 
 def _container(release: Release, name: str, program: dict, args: list[str], resources: dict) -> dict:
@@ -235,9 +264,7 @@ def _container(release: Release, name: str, program: dict, args: list[str], reso
         for mount in program["data"].values()
     ]
     mounts += [{"name": "tmp", "mountPath": "/tmp"}] if declared["tmp"] is not None else []
-    security: dict = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
-    if not declared["writable_root"]:
-        security["readOnlyRootFilesystem"] = True
+    mounts += [PREPARED | {"readOnly": True}] if program is declared and declared["prepare"] else []
     secrets = [{"secretRef": {"name": secret}} for secret in program["secrets_from"]]
     return {
         "name": name,
@@ -247,9 +274,23 @@ def _container(release: Release, name: str, program: dict, args: list[str], reso
         **({"args": args} if args else {}),
         **({"envFrom": secrets} if secrets else {}),
         "env": _environment(release, program, service=name == release.app),
-        "securityContext": security,
+        "securityContext": _security(declared),
         "resources": resources,
         **({"volumeMounts": mounts} if mounts else {}),
+    }
+
+
+def _prepare_container(release: Release, prepare: dict) -> dict:
+    """The one container that holds the secrets of `[deployment.prepare]`; the service sees only the files it writes."""
+    return {
+        "name": "prepare",
+        "image": f"{release.app}-release",
+        "imagePullPolicy": "IfNotPresent",
+        "command": prepare["command"],
+        "env": _variables(prepare["files"], prepare["secrets"]),
+        "securityContext": _security(release.declared),
+        "resources": JOB_RESOURCES,
+        "volumeMounts": [PREPARED],
     }
 
 
@@ -268,6 +309,8 @@ def _pod(release: Release, program: dict, containers: dict) -> dict:
     ]
     if tmp is not None:
         volumes.append({"name": "tmp", "emptyDir": {"sizeLimit": tmp}})
+    if program is release.declared and program["prepare"]:
+        volumes.append({"name": PREPARED["name"], "emptyDir": {"medium": "Memory", "sizeLimit": "1Mi"}})
     return {
         "automountServiceAccountToken": False,
         "securityContext": security,
@@ -288,11 +331,11 @@ def _template(name: str, pod: dict) -> dict:
 
 
 def _deployment(release: Release, name: str, program: dict, main: dict, *, first: dict, stop: dict) -> dict:
-    """`main` running all the time, once, after the program's one-shot command, which has the resources `first`."""
-    before = program["before"]
-    containers = {"containers": [main]}
-    if before:
-        containers = {"initContainers": [_container(release, before[0], program, before, first)]} | containers
+    """`main` running all the time, once, after the program's one-shot commands; `first` is what `before` may use."""
+    before, prepare = program["before"], program.get("prepare")
+    commands = [_prepare_container(release, prepare)] if prepare else []
+    commands += [_container(release, before[0], program, before, first)] if before else []
+    containers = ({"initContainers": commands} if commands else {}) | {"containers": [main]}
     return {
         "apiVersion": "apps/v1",
         "kind": "Deployment",
@@ -360,6 +403,7 @@ def _cron_job(release: Release, job: dict) -> dict:
     own = release.declared["programs"].get(name)
     _require(own is None or not own["before"], f"{release.app}.deployment.programs.{name}.before")
     if own is None:
+        _require(release.declared["prepare"] is None, f"{release.app}.deployment.prepare with the job {name}")
         container = _container(release, name, release.declared, ["job", job["id"]], JOB_RESOURCES)
     else:
         container = _container(release, name, own, own["args"], _resources(own))
@@ -394,7 +438,8 @@ def _kustomization(release: Release) -> dict:
     pod = "spec.template.spec"
     images = []
     for name, program in {app: release.declared, **_workers(release)}.items():
-        kinds = ["initContainers", "containers"] if program["before"] else ["containers"]
+        first = program["before"] or program.get("prepare")
+        kinds = ["initContainers", "containers"] if first else ["containers"]
         paths = [f"{pod}.{kind}.*.image" for kind in kinds]
         images.append({"select": {"kind": "Deployment", "name": name}, "fieldPaths": paths})
     if release.jobs:

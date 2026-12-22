@@ -23,6 +23,7 @@ from ziyixi_proto.modelrouter.inference.v1.inference_pb import (
     ModelError,
 )
 from ziyixi_proto.rpc_status import RpcError
+from ziyixi_tracing import step
 
 from codex_gateway.model_events import TurnEvents, UnsupportedToolError
 from codex_gateway.runtime import (
@@ -112,6 +113,11 @@ class ExecutionContext:
     cleanup_lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 
 
+def _work(context: ExecutionContext) -> list[str]:
+    """The conversation's ID, which puts the traces of its turns together."""
+    return [context.options.name.removeprefix("conversations/")]
+
+
 @dataclasses.dataclass
 class LoginRecord:
     """What this process's own calls showed of the subscription login; nothing here calls the CLI."""
@@ -190,6 +196,10 @@ class ModelExecutor:
         )
 
     async def _open(self, context: ExecutionContext, home: pathlib.Path) -> None:
+        with step("codex.start", _work(context)):
+            await self._start(context, home)
+
+    async def _start(self, context: ExecutionContext, home: pathlib.Path) -> None:
         sdk = self.sdk
         if sdk is None:
             import openai_codex
@@ -352,9 +362,10 @@ class ModelExecutor:
                     turn_options["effort"] = ReasoningEffort(options.effort)
                 if options.output_schema_json:
                     turn_options["output_schema"] = json.loads(options.output_schema_json)
-                context.turn = await context.thread.turn(request.input, **turn_options)
-                context.turns += 1
-                output = await events.collect(context.turn)
+                with step("codex.turn", _work(context)):
+                    context.turn = await context.thread.turn(request.input, **turn_options)
+                    context.turns += 1
+                    output = await events.collect(context.turn)
                 if len(output.encode()) > MAX_GENERATION_OUTPUT_BYTES:
                     error = ModelError(
                         code=13,

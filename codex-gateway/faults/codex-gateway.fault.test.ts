@@ -5,6 +5,7 @@ import {
   blackhole,
   eventually,
   expect,
+  expectCall,
   onCall,
   reply,
   serviceTest,
@@ -13,10 +14,12 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
+import { fakeTraces } from '@ziyixi/service-test/traces';
 
 const ISSUER = 'https://synthetic.cloudflareaccess.com';
 const CODEX = 'https://codex.example.com';
 const MODEL = 'gpt-6.2-sol';
+const TRACE = '0af7651916cd43dd8448eb211c80319c';
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
 const encoded = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -29,8 +32,8 @@ function assertion(): string {
   return `${signed}.${createSign('RSA-SHA256').update(signed).sign(privateKey, 'base64url')}`;
 }
 
-const models = (service: RunningService) =>
-  service.client(ModelService, { headers: { 'cf-access-jwt-assertion': assertion() } });
+const models = (service: RunningService, headers: Record<string, string> = {}) =>
+  service.client(ModelService, { headers: { 'cf-access-jwt-assertion': assertion(), ...headers } });
 const json = (value: unknown): RawReply => ({ body: JSON.stringify(value) });
 const said = (value: unknown) => reply<unknown, RawReply>(json(value));
 
@@ -66,7 +69,7 @@ const refused = (codexErrorInfo: unknown) => ({
 });
 
 /** A signed-in Codex that answers every turn; a test changes what it says. */
-function codex({ mockHost }: ServiceTestContext) {
+function codex({ mockHost, mockRoute }: ServiceTestContext) {
   onCall(mockHost(ISSUER, 'GET', '/cdn-cgi/access/certs')).willByDefault(
     said({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'RS256', use: 'sig' }] }),
   );
@@ -104,7 +107,7 @@ function codex({ mockHost }: ServiceTestContext) {
   says('turn/interrupt', {});
   const turn = rpc('turn/start');
   onCall(turn).willByDefault(said(answered('fine')));
-  return { rpc, turn };
+  return { turn, traces: fakeTraces(mockRoute) };
 }
 
 const generate = (service: RunningService, timeoutMs = 20_000): Promise<Generation> =>
@@ -204,6 +207,35 @@ serviceTest('told to stop, it finishes the open conversation first', async (cont
   await client.closeConversation({ name });
   // uvicorn passes the signal on once it is done.
   expect(await stopped).toMatchObject({ signal: 'SIGTERM' });
+});
+
+serviceTest('the turns of a conversation are steps of the calls that asked for them', async (context) => {
+  const { traces } = codex(context);
+  const service = await context.start();
+  const client = models(service, { traceparent: `00-${TRACE}-b7ad6b7169203331-01` });
+  const id = randomUUID();
+  await client.createConversation({ name: `conversations/${id}`, model: MODEL });
+  await client.generate({ conversation: `conversations/${id}`, input: 'Synthetic input' });
+  await client.closeConversation({ name: `conversations/${id}` });
+  await service.stop();
+
+  const inside = (name: string) => {
+    const span = traces.spans.find((found) => found.name === name);
+    return traces.spans.find(({ spanId }) => spanId === span?.parentSpanId);
+  };
+  expect(inside('codex.start')?.name).toMatch(/^POST\..*conversations/);
+  expect(inside('codex.turn')?.name).toMatch(/^POST\..*generate/);
+  expect(new Set(traces.spans.map(({ traceId }) => traceId))).toEqual(new Set([TRACE]));
+  expect(traces.bodies.join('')).toContain(id);
+  expect(traces.bodies.join('')).not.toMatch(/Synthetic input|fine|gpt/);
+});
+
+serviceTest('a trace store that never answers costs neither a turn nor the stop', async (context) => {
+  const { traces } = codex(context);
+  expectCall(traces.exports).willRepeatedly(blackhole());
+  const service = await context.start();
+  expect(await generate(service)).toMatchObject({ output: 'fine' });
+  expect((await service.stop()).tookMs).toBeLessThan(6000);
 });
 
 serviceTest('killed, it leaves no Codex behind', async (context) => {

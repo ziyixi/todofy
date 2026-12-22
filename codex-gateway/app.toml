@@ -32,6 +32,19 @@ provider = "fleet"
 binding = "CODEX_GATEWAY"
 guard = false
 
+# Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
+[[dependencies]]
+id = "traces"
+app = "traces"
+service = "opentelemetry.proto.collector.trace.v1.TraceService"
+via = "http"
+name = "TRACES_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[plugins.tracing]
+
 # How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests and its Flux release are made from
 # this. A stop waits for the open conversations (codex_gateway/__main__.py), then for one longest turn. Codex itself
 # writes outside its home, so the root file system stays writable.
@@ -43,6 +56,12 @@ cpu = ["100m", "2"]
 memory = ["256Mi", "2Gi"]
 data = { CODEX_HOME = "/var/lib/newsletter-auth" }
 writable_root = true
+
+# The trace store's token comes from the Fleet report key, which this service must not hold.
+[deployment.prepare]
+command = ["python", "-m", "ziyixi_tracing.exporter_token"]
+secrets = { FLEET_REPORT_HMAC_KEY = "fleet-observer-settings?" }
+files = { TRACES_TOKEN_FILE = "traces-token" }
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.

@@ -8,6 +8,7 @@ py_library(
     srcs = [
         "__init__.py",
         "export.py",
+        "exporter_token.py",
     ],
     data = ["py.typed"],
     imports = [".."],

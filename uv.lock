@@ -1942,6 +1942,7 @@ dependencies = [
     { name = "uvicorn" },
     { name = "ziyixi-access" },
     { name = "ziyixi-proto" },
+    { name = "ziyixi-tracing" },
 ]
 
 [package.dev-dependencies]
@@ -1959,6 +1960,7 @@ requires-dist = [
     { name = "uvicorn" },
     { name = "ziyixi-access", directory = "packages/py-access" },
     { name = "ziyixi-proto", directory = "proto/python" },
+    { name = "ziyixi-tracing", directory = "packages/py-tracing" },
 ]
 
 [package.metadata.requires-dev]
