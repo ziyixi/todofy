@@ -15,6 +15,8 @@ Archived: 2026-12-22
 - `tools/assistant`: a tool can say that it is wanted from the start of a conversation (`upfront`) and that it only
   touches the owner's own records (`own_records`).
 - `packages/ui-charts`: a name that is too long is cut at the end of a word.
+- Storage's status names one counter for each app whose backup it drills, and ops-v1 allows 32 in all: the two sums that
+  only repeated them went, which makes room for 18 apps. Memory is the 17th.
 - [How an assistant finds the memory](../../../memory/docs/experiment.md): ten ways compared on invented memories.
 
 ## Evidence
