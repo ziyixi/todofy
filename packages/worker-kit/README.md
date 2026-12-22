@@ -23,8 +23,9 @@ to let another Worker of the account, such as the owner's assistant's ([tools/as
 call its API over a binding: "read" in the binding's `props.access` opens every GET, "read-write" every method.
 
 `@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
-declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `ownerApi`
-answers their `DependencyTimeout` as UNAVAILABLE.
+declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `limitedD1`
+(`@ziyixi/worker-kit/d1`) is a database whose statements and batches all have the limit. `ownerApi` answers their
+`DependencyTimeout` as UNAVAILABLE.
 
 `@ziyixi/worker-kit/file-parts` (`src/file-parts.ts`): the owner's files, which a page sends in parts with their SHA-256
 and a private bucket keeps a part an object. `putPart` checks a part and puts it into the bucket between two calls to the

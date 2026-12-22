@@ -142,6 +142,19 @@ Mail ingestion freezes event identity/bytes; retries do not reinterpret them. Su
 explicitly deletes them. Converted/deleted mail leaves its event ledger for deduplication. A crash recovers an
 interrupted summary according to the existing bounded state machine, not a blind external side-effect replay.
 
+The core waits 30 s for an answer of D1, so that a silent database does not hold the alarm that does all the work. A
+write it gave up on may be stored all the same, even later, and the core treats it as unknown:
+
+- A delivery is answered 503 and Mail Hero sends it again. The same `event_id` is the same mail, and the second delivery
+  starts the work also when the first one was stored.
+- A step of a summary changes only the row version it read. When the mail is taken up again, at the latest by the cron
+  ten minutes later, a stored end is the end and the model is not asked again; a step that arrives after the mail moved
+  on changes nothing.
+- The silence is D1's fault and not the mail's: it does not count as one of the three crashes after which a mail is
+  given up. Only an answer that was not stored is asked of the model a second time.
+
+`todofy/faults/service.fault.test.ts` lets D1 store each of these writes and stay silent.
+
 The private R2 backup contains D1 data, not provider keys or DO runtime context. Restore into a new empty database,
 verify it and change bindings under maintenance using [setup/recovery](cloudflare-setup.md#7-backups-and-restore).
 

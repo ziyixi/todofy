@@ -82,7 +82,7 @@ const BODY_LIMIT = 64 * 1024 * 1024;
 const utf8 = new TextEncoder();
 export const bytesOf = (body: string | Uint8Array): Uint8Array => (typeof body === 'string' ? utf8.encode(body) : body);
 
-/** The action at the end of delay, cut and crash. */
+/** The action at the end of delay, cut, blackhole and crash. */
 export function last(action: AnyAction): AnyAction {
   return 'then' in action && action.then !== undefined ? last(action.then) : action;
 }
@@ -326,7 +326,7 @@ export class HttpFake {
     cut?: number,
   ): Promise<void> {
     switch (action.do) {
-      case 'blackhole':
+      case 'blackhole': // Like a crash's: `decide` has already done what `after` asks for.
         return;
       case 'reset':
         response.socket?.resetAndDestroy();
