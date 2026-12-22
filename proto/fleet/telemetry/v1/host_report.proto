@@ -120,7 +120,7 @@ message HostReport {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // Root filesystem percentage, null if unknown.
+  // Used percentage of the fuller of the root and K3s filesystems, null if unknown.
   optional double disk_used_percent = 10 [(common.wire.v1.field) = {
     minimum: 0
     maximum: 100

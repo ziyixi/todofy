@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   deadlineState,
   deadlineStatus,
@@ -31,6 +31,13 @@ const task = (id: string, value: Partial<PlanningTask> = {}): PlanningTask => ({
   ...value,
 });
 const on = (days: number) => addDays(TODAY, days);
+// A date in another year than the clock's is shown with its year.
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse(`${TODAY}T12:00:00Z`), toFake: ['Date'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 it("gives each task with a deadline the first matching state, from Todofy's flags", () => {
   const states = [

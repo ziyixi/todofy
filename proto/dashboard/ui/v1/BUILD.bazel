@@ -6,6 +6,7 @@ package(default_visibility = ["//visibility:public"])
 proto_library(
     name = "proto",
     srcs = [
+        "assistant_view.proto",
         "attention.proto",
         "canary.proto",
         "cloudflare_view.proto",
@@ -21,6 +22,7 @@ proto_library(
     ],
     strip_import_prefix = "/proto",
     deps = [
+        "//proto/assistant/records/v1:proto",
         "//proto/common/backup/v1:proto",
         "//proto/common/wire/v1:proto",
         "//proto/ops/v1:proto",
@@ -39,6 +41,7 @@ alias(
 )
 
 exports_files([
+    "assistant_view.proto",
     "attention.proto",
     "canary.proto",
     "cloudflare_view.proto",

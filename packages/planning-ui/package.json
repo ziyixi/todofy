@@ -16,6 +16,7 @@
     "./announce": "./src/announce.ts",
     "./QuickTasks": "./src/QuickTasks.tsx",
     "./review-lanes": "./src/review-lanes.ts",
+    "./today": "./src/today.ts",
     "./i18n": "./src/i18n.ts",
     "./focus.css": "./src/focus.css",
     "./BetText": "./src/BetText.tsx",

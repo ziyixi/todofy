@@ -131,6 +131,7 @@ js_library(
 copied_source_files(
     name = "types_srcs",
     srcs = [
+        "assistant-records.test.ts",
         "attention-rollup.test.ts",
         "attention-state.test.ts",
         "backup.test.ts",
@@ -193,6 +194,7 @@ copied_source_files(
         "ops-golden.test.ts",
         "ops-home.test.ts",
         "ops-policy.test.ts",
+        "ops-policy-explained.test.ts",
         "ops-policy-fixture.ts",
         "fixtures/ops-policy.json",
         "passkey-authenticator.ts",
@@ -668,6 +670,33 @@ workspace_link(
 )
 
 proto_vitest_test(
+    name = "assistant-records_test",
+    config = "//dashboard/worker:test_config",
+    data = [
+        ":backup_copy_link",
+        ":backup_kit_link",
+        ":ops_kit_link",
+        ":ui_shell_link",
+        ":cloudflare-workers.ts",
+        ":wire-conformance.ts",
+        "//dashboard/worker:node_modules/vitest",
+        "//dashboard/worker:package_json",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":assistant-records.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api",
+        "//dashboard/worker/src:module_group_18",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
     name = "http_test",
     config = "//dashboard/worker:test_config",
     data = [
@@ -1055,7 +1084,10 @@ proto_vitest_test(
     project = "dashboard/worker",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [":ops-policy.test.ts"],
+    tests = [
+        ":ops-policy.test.ts",
+        ":ops-policy-explained.test.ts",
+    ],
     deps = [
         "//dashboard/worker/src:items/brief",
         "//dashboard/worker/src:items/schema",

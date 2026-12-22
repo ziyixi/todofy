@@ -9,6 +9,7 @@ import { addDays, displayedTitle, effectiveArea, formattedMinutes, taskIndex } f
 import { unplannedDue, unplannedText } from './deadlines';
 import { dragHandle, dragInstructions, spokenDrags, type SpokenName } from './drag-announcements';
 import { FocusBlock, focusTitle, type FocusBlockProps } from './FocusBlock';
+import { FocusDue } from './FocusDue';
 import { FocusHero } from './FocusHero';
 import type { RecordWrite } from './FocusEntries';
 import { areaColor, outcomeForTask } from './planning-outcomes';
@@ -385,14 +386,7 @@ function FocusDay(props: DayProps) {
           {steps}
         </FocusDragArea>
       )}
-      {queue.length === 0 && (
-        <section className="plus-focus-empty">
-          <p>
-            {isToday ? (language === 'zh' ? '今天还没有安排步骤。' : 'No steps planned for today.') : text.noStepsDay}
-          </p>
-          {openPlan}
-        </section>
-      )}
+      {queue.length === 0 && <EmptyDay {...props} isToday={isToday} openPlan={openPlan} />}
       {showCompleted && day.completedTaskIds.length > 0 && (
         // Never inside the queue: completed steps are not reordered or started.
         <FocusSection className="plus-focus-done" heading={text.completed}>
@@ -410,6 +404,35 @@ function FocusDay(props: DayProps) {
         </FocusSection>
       )}
     </>
+  );
+}
+
+/** A day without steps: on today with the tasks due today, each one click from the queue. */
+function EmptyDay({
+  plan,
+  language,
+  busy,
+  run,
+  actions: { planToday },
+  editTask,
+  isToday,
+  openPlan,
+}: DayProps & { isToday: boolean; openPlan: ReactNode }) {
+  const nothing = language === 'zh' ? '今天还没有安排步骤。' : 'No steps planned for today.';
+  return (
+    <section className="plus-focus-empty">
+      <p>{isToday ? nothing : words(language).noStepsDay}</p>
+      {isToday && planToday && (
+        <FocusDue
+          plan={plan}
+          language={language}
+          busy={busy}
+          onOpen={editTask}
+          onAdd={(task, openChildren) => void run(() => planToday(task, openChildren))}
+        />
+      )}
+      {openPlan}
+    </section>
   );
 }
 

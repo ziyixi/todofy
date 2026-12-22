@@ -124,3 +124,16 @@ test('renders estimated_quota_units and handles CodeBlock clipboard copy success
   await user.click(copyInputButton);
   expect(await screen.findByText('无法复制，请选择文本后复制。')).toBeInTheDocument();
 });
+
+test('says that the cost of a call without usage is a reserved estimate', async () => {
+  const api = mockApi({
+    getRequest: vi.fn().mockResolvedValue({
+      ...record,
+      state: 'cancelled',
+      generation: { ...generation, usage: { billing_kind: 'api', estimated_cost_microusd: 60130 } },
+    }),
+  });
+  renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={vi.fn()} />);
+  expect(await screen.findByText(/费用是按预留上限的估算，不是实际用量/)).toBeInTheDocument();
+  expect(screen.getByText('US$0.060130 API 估算')).toBeInTheDocument();
+});

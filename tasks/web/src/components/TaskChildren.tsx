@@ -24,6 +24,8 @@ interface TaskChildrenProps {
   onOpen: (id: string) => void;
   onDelete: (task: Task) => Promise<void>;
   onComplete: (task: Task) => Promise<string | undefined>;
+  /** Puts a step into today's Focus; the notice says so. */
+  onDoToday: (task: Task) => void;
 }
 
 /**
@@ -270,6 +272,7 @@ function ChildGroup({
   onAdd,
   onOpen,
   onComplete,
+  onDoToday,
   onDelete,
   confirmation,
   composer,
@@ -284,6 +287,7 @@ function ChildGroup({
   onAdd: (trigger: HTMLButtonElement) => void;
   onOpen: (child: Task) => void;
   onComplete: (child: Task) => void;
+  onDoToday: (child: Task) => void;
   onDelete: (child: Task) => void;
   /** The delete confirmation, under the child it asks about. */
   confirmation: (child: Task) => ReactNode;
@@ -317,6 +321,7 @@ function ChildGroup({
           today={today}
           onOpen={() => onOpen(child)}
           onComplete={() => onComplete(child)}
+          onDoToday={() => onDoToday(child)}
           onDelete={() => onDelete(child)}
           confirmation={confirmation(child)}
         />
@@ -377,6 +382,7 @@ export function TaskChildren(props: TaskChildrenProps) {
             }}
             onOpen={(child) => props.onOpen(child.id)}
             onComplete={(child) => void actions.finish(child)}
+            onDoToday={props.onDoToday}
             onDelete={(child) => setDeleting(child.id)}
             confirmation={(child) =>
               deleting === child.id && (

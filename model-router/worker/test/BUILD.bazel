@@ -47,9 +47,11 @@ copied_source_files(
         "runtime-callers.test.ts",
         "runtime-entry.ts",
         "runtime-harness.ts",
+        "runtime-left-calls.test.ts",
         "runtime-ops-catalog.test.ts",
         "runtime-spend.test.ts",
         "schema.test.ts",
+        "settings.test.ts",
     ],
 )
 
@@ -90,8 +92,7 @@ proto_vitest_test(
     ],
 )
 
-# budget.ts's admission rule against contracts/model-budget-v1's cases (built by Lean, so Linux x86-64 only), and
-# budget.json against the callers the Router admits.
+# budget.ts's admission rule against contracts/model-budget-v1's cases (built by Lean, so Linux x86-64 only).
 proto_vitest_test(
     name = "budget_test",
     config = "//model-router/worker:test_config",
@@ -243,7 +244,11 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":private-holds.test.ts"],
-    deps = ["//model-router/worker/src:private-holds"],
+    deps = [
+        "//model-router/worker/src:private-holds",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:protobuf",
+    ],
 )
 
 proto_vitest_test(
@@ -369,6 +374,22 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "runtime_left_calls_test",
+    config = "//model-router/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":runtime-left-calls.test.ts"],
+    deps = [
+        "//model-router/worker/src:lib",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:rpc-status",
+    ],
+)
+
+proto_vitest_test(
     name = "runtime_spend_test",
     config = "//model-router/worker:test_config",
     data = COMMON_TEST_DATA,
@@ -403,6 +424,29 @@ proto_vitest_test(
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:rpc-status",
+    ],
+)
+
+# The committed settings against the Worker's own reader; part of //model-router:settings_check.
+proto_vitest_test(
+    name = "settings_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        "//model-router/migrations:0010_settings.sql_data",
+        "//model-router/settings:budget",
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+        "//model-router/worker:runtime_model_router_client_link",
+        "//model-router/worker:runtime_ops_kit_link",
+        "//model-router/worker:runtime_ui_shell_link",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":settings.test.ts"],
+    deps = [
+        "//model-router/worker/src:module_group_2",
+        "//model-router/worker/src:settings",
     ],
 )
 

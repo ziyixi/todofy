@@ -182,18 +182,20 @@ have it. So to show the space:
 
 ## Object scan
 
-Dropbox has no folder size, so 扫描对象 starts `StartObjectScan`: a read-only, recursive listing of `/namespaces` in the
-Durable Object's alarm. Each run lists at most 40 pages of about 1,000 entries, or one minute, and sets the next run a
-second later: with a token refresh, 41 of the 50 subrequests an invocation may make. Start it while applications are
-idle: it lists through the same Dropbox app they use and runs in the same Durable Object. A page is about 450 KiB of
-JSON, read in full within 30 seconds and up to 4 MiB because Dropbox's limit is approximate; a 40-page run measured
-about 50 ms of CPU locally, far inside a Durable Object invocation's 30 seconds. Each page's totals are written with
-its continuation, so an interrupted run repeats at most one page. A rate limit, an outage or a page that breaks off,
-stalls or cannot be read waits for its Retry-After, up to five minutes, or 30 seconds, at most three times in a row;
-any other refusal ends the scan with its reason, and a continuation Dropbox reset ends it with `CURSOR_INVALID`.
-Listing refusals are not recorded as provider errors. A scan stops after 1,000 pages, about a million objects. Nothing
-is written, moved or deleted, and nothing repeats a scan on a schedule: the owner starts one, or Home through the Ops
-operation `scan_sizes`, at most once a UTC day. A successful scan sets the namespace totals of the quota.
+Dropbox has no folder size, so the object scan (扫描对象, `StartObjectScan`, starts one at once) is a read-only, recursive
+listing of `/namespaces` in the Durable Object's alarm. Each run lists at most 40 pages of about 1,000 entries, or one
+minute, and sets the next run a second later: with a token refresh, 41 of the 50 subrequests an invocation may make.
+Start it while applications are idle: it lists through the same Dropbox app they use and runs in the same Durable
+Object. A page is about 450 KiB of JSON, read in full within 30 seconds and up to 4 MiB because Dropbox's limit is
+approximate; a 40-page run measured about 50 ms of CPU locally, far inside a Durable Object invocation's 30 seconds.
+Each page's totals are written with its continuation, so an interrupted run repeats at most one page. A rate limit, an
+outage or a page that breaks off, stalls or cannot be read waits for its Retry-After, up to five minutes, or 30
+seconds, at most three times in a row; any other refusal ends the scan with its reason, and a continuation Dropbox
+reset ends it with `CURSOR_INVALID`. Listing refusals are not recorded as provider errors. A scan stops after 1,000
+pages, about a million objects. Nothing is written, moved or deleted. A successful scan sets the namespace totals of
+the quota. While Dropbox is connected the scan repeats by itself six days after the totals were last set, an hour
+after a new connection when none ever did, and 12 hours after one that failed, so `scan_stale` means that the repeated
+scans failed. The owner, or Home through the Ops operation `scan_sizes` at most once a UTC day, can start one sooner.
 
 The overview carries the newest scan. Per namespace it counts the objects, their bytes and those whose current
 revision Dropbox wrote in the seven days before the scan started (`server_modified`), with the eight largest top-level

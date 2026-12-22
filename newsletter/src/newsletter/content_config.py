@@ -166,7 +166,7 @@ def _editorial(text: str) -> dict[str, int]:
     if any(type(value) is not int for value in result.values()):
         raise ContentConfigError()
     if not (
-        1 <= result["max_public_items"] <= 8
+        1 <= result["max_public_items"] <= contracts.MAX_SECTIONS
         and 0 <= result["max_research_items"] <= result["max_public_items"]
         and 0 <= result["max_deep"] <= min(2, result["max_public_items"])
         and 0 <= result["max_research_candidates"] <= 60

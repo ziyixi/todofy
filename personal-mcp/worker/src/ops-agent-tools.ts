@@ -4,11 +4,13 @@
  * other binding (ops-tools.ts). Reads need no lease; the round's writes carry its lease id and token from ops_checkin,
  * a fix run's report its lock from ops_fix_list. `ops_run` only asks Home for the T1 operation or the T2 proposal of the
  * rule that applies to an item: Home checks it against the owner's policy and its caps, and the app runs what Home
- * starts. This file holds every registration of this connection; ops-server.ts only composes it.
+ * starts. The assistant's schedule registry learns from ops_checkin alone that a round ran and how it ended
+ * (schedule-tools.ts). This file holds every registration of this connection; ops-server.ts only composes it.
  */
 import type { McpServer } from '@modelcontextprotocol/server';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import { AGENT_WRITE, DATA, dispatch, READ, requestOf, SERVED } from './ops-tools.ts';
+import { type AssistantRecordStores, roundReported } from './schedule-tools.ts';
 import { answer } from './source-tools.ts';
 
 export interface OpsAgentToolEnv {
@@ -52,7 +54,7 @@ const INPUTS = {
   reportFix: requestOf('reportFix'),
 };
 
-export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): void {
+export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, records?: AssistantRecordStores): void {
   const home = env.HOME_OPS_AGENT;
   const call = (method: keyof W.OpsAgentService) => (input: unknown) =>
     answer('OPS', () => dispatch(home, method, input));
@@ -67,7 +69,12 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
       inputSchema: checkin,
       annotations: AGENT_WRITE,
     },
-    call('checkin'),
+    (input) =>
+      answer('OPS', async () => {
+        const reply = await dispatch(home, 'checkin', input);
+        roundReported(records, input, reply, Date.now());
+        return reply;
+      }),
   );
 
   server.registerTool(
@@ -140,7 +147,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
     {
       title: 'List approved fixes',
       description:
-        "For a fix run only: list the approved code changes (the owner's, or Home's own by the policy), each with its approved scope and locked to this run (lock_id and token for ops_fix_report), and under explain the items waiting for the owner that Home may not approve itself, each locked so the run may report them explained (never any other result, and never a code change for them), and under suggestions the ops rounds' suggestions no run took yet, each handed out once for the run to pass to the owner's Claude project. It takes no round lease and answers only in a fix-run window. " +
+        "For a fix run only: list the approved code changes (the owner's, or Home's own by the policy), each with its approved scope and locked to this run (lock_id and token for ops_fix_report), and under explain the items waiting for the owner that Home may not approve itself, each locked so the run may report them explained (never any other result, and never a code change for them), and under suggestions the ops rounds' suggestions no run took yet, each handed out once for the run to pass to the owner's Claude project. Each fix and each item to explain carries its signal as Home last looked (active: whether it is still there, last_seen, its evidence now): judge by it, since a plan may describe an earlier cause. It takes no round lease and answers only in a fix-run window. " +
         DATA,
       inputSchema: INPUTS.readFixes,
       annotations: AGENT_WRITE,

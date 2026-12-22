@@ -40,7 +40,8 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. It
 has no D1 database; its one R2 bucket, `home-backups` (`HOME_BACKUPS`), holds HomeState's own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
-creates tasks. The website relay has a separate WebsiteSync contract. Fleet projects VPS observations; Home does not
+creates tasks. The website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords
+(§6.1). Fleet projects VPS observations; Home does not
 command a VPS or use business APIs to infer success.
 
 Static host, issuer, audience, account and schedule configuration belongs to Wrangler. The existing deployment
@@ -354,6 +355,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
+| The assistant's records | GetSchedulesView and GetAgreementsView: one call each to Personal MCP, no object call, nothing kept (§6.1) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -422,6 +424,18 @@ is read in Model Router. Home exposes their observation metadata and navigation,
 API/body/read and CPU budgets are executable assertions in `worker/src/api-types.ts`, `idl.ts` and
 unit/workerd suites. Ordinary and retained-decision stress cases have different regression budgets; neither is a
 universal platform limit. Over-budget logging contains counts, never the response body.
+
+### 6.1 The assistant's records
+
+The owner's assistant keeps its schedule registry and the owner's agreements in Personal MCP
+([what they are](../../personal-mcp/docs/assistant-records.md)). Home shows both and owns neither:
+[`assistant-records.ts`](../worker/src/assistant-records.ts) reads the `AssistantRecords` entrypoint
+(`assistant.records.v1`, binding `ASSISTANT_RECORDS`) once for each GetSchedulesView or GetAgreementsView and answers
+what it said, read with the contract's rules. No tick reads them, HomeState and its backup hold none of it, and no item
+or alert comes from a missed run: the registry makes those up by itself. Without an answer the method is UNAVAILABLE.
+
+Only the assistant's own scheduled tasks are in that registry. Workflows, jobs and crons stay with this Worker's own
+sources (§4), and neither starts, checks or makes up the other's.
 
 ## 7. Configuration drift
 
@@ -750,9 +764,10 @@ their own; §11; its sources are named like the rules') and, per harmless rule, 
 Home finds itself (`applicableRule`): the first of the item's signal's rules, its own source's before the any-app ones
 (which cover the public registry's apps only: a private catalog's entry or a reserved app keeps its own rules, so its
 items reach the owner unless the private policy names them),
-whose conditions all hold on the item's metrics (a missing metric fails) and, when it names explaining codes (only a
-harmless rule may: Home refuses a policy where another does), one of them is an open item of the same source; that rule
-must be harmless, `rule_mismatch` otherwise. And the brief's stale-tick and unread thresholds, its speak lists, and the
+whose conditions all hold on the item's metrics (a missing metric fails) and, when it names explaining items (only a
+harmless rule may: Home refuses a policy where another does), one of them is open: an item of the same source
+(`explained_by`) or of another one (`explained_by_others`), so one failure that two apps report is one item to handle;
+that rule must be harmless, `rule_mismatch` otherwise. And the brief's stale-tick and unread thresholds, its speak lists, and the
 security class of an item, which comes from its rules (any rule marked `security` makes it one) and falls back to the
 code's name only where no rule covers it. The digest's `tick_stale` and the strip keep their public thresholds.
 
@@ -782,7 +797,9 @@ and opens `agent_missing` at the policy's number, while the agent is not off. Th
 ended one outlive the audit retention, so an agent gone longer than it stays missing.
 
 **Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it hands
-out the approved code changes not locked, with their files, at most the day's merges left, each locked for the policy's
+out the approved code changes not locked, with their files and the item's signal as Home last looked (`signal`: whether
+it is still there, when Home last saw it, its evidence now, since the plan may describe a cause that is gone; the items
+under `explain` carry it too), at most the day's merges left, each locked for the policy's
 lock maximum with its own id and token: every handout of the day takes one, reported or not (a merge may land without
 its report), but one that gave the item back to the owner, as do a merge reported that day by an earlier handout and an
 earlier lock still out. An approval whose handouts twice ended without any report is void instead: the item returns to

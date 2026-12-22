@@ -1,8 +1,9 @@
-import { CalendarDays, ChevronRight, Repeat2, Tag, Timer } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, Repeat2, Tag, Timer } from 'lucide-react';
 import type { Catalog, Task } from '../api';
 import { dateLabel } from '../dates';
 import { repeatLabel } from '../recurrence-controls';
 import { planningDraft, TASK_OPTIONS } from '../task-planning';
+import { completedLabel, namesDate, type RowPlace } from '../task-rows';
 import { scheduledTime } from '../task-schedule';
 import { dateTone, minutesLabel, TONE_COLOR } from '../ui-spec';
 import './task-metadata.css';
@@ -38,8 +39,15 @@ function propertyText(task: Task, today: string) {
 }
 
 // ui: lists/row.date
-/** The date in its tone (ui-spec dateTone: overdue, today, tomorrow, else quiet), with a timed task's time on 24 hours. */
-function DueDate({ task, due, today, timeZone }: { task: Task; due: string; today: string; timeZone: string }) {
+/**
+ * The date in its tone (ui-spec dateTone: overdue, today, tomorrow, else quiet), with a timed task's time on 24 hours.
+ * A task due today on Today shows only its time.
+ */
+function DueDate({ task, today, timeZone, place }: { task: Task; today: string; timeZone: string; place?: RowPlace }) {
+  const due = task.dueDate || task.dueDatetime.slice(0, 10);
+  const day = namesDate(due, today, place) ? dateLabel(due, today) : '';
+  const time = scheduledTime(task.dueDatetime, task.dueTimezone || timeZone);
+  if (!due || !(day || time)) return null;
   const tone = dateTone(due, today, 'row', task.completed);
   return (
     <span
@@ -49,15 +57,35 @@ function DueDate({ task, due, today, timeZone }: { task: Task; due: string; toda
       data-due={task.dueDatetime ? 'timed' : 'date'}
     >
       <CalendarDays size={12} />
-      {dateLabel(due, today)}
-      {task.dueDatetime && ` ${scheduledTime(task.dueDatetime, task.dueTimezone || timeZone)}`}
+      {[day, time].filter(Boolean).join(' ')}
     </span>
   );
 }
 
+// ui: lists/row.completed
+/** When a task on the Completed page was done. */
+function CompletedTime({ task, today, timeZone }: { task: Task; today: string; timeZone: string }) {
+  const label = completedLabel(task, timeZone, today);
+  return label ? (
+    <span title={`Completed ${label}`}>
+      <Check size={12} />
+      {label}
+    </span>
+  ) : null;
+}
+
 // ui: lists/row.meta
-export function TaskMetadata({ task, catalog, today }: { task: Task; catalog: Catalog; today: string }) {
-  const due = task.dueDate || task.dueDatetime.slice(0, 10);
+export function TaskMetadata({
+  task,
+  catalog,
+  today,
+  place,
+}: {
+  task: Task;
+  catalog: Catalog;
+  today: string;
+  place?: RowPlace;
+}) {
   const text = propertyText(task, today);
   const labels = task.labelIds.flatMap((id) => {
     const label = catalog.labels.find((value) => value.id === id);
@@ -65,7 +93,8 @@ export function TaskMetadata({ task, catalog, today }: { task: Task; catalog: Ca
   });
   return (
     <span className="task-meta">
-      {due && <DueDate task={task} due={due} today={today} timeZone={catalog.timeZone} />}
+      {place?.page === 'completed' && <CompletedTime task={task} today={today} timeZone={catalog.timeZone} />}
+      <DueDate task={task} today={today} timeZone={catalog.timeZone} place={place} />
       {task.recurrence && (
         <span title={task.recurrence}>
           <Repeat2 size={12} />

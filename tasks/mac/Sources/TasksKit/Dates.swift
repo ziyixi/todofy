@@ -91,6 +91,10 @@ public enum TaskDates {
     /// The clock time of an RFC 3339 instant in `timeZone`, "HH:mm" (scheduledTime).
     public static func clock(_ datetime: String, _ timeZone: String) -> String {
         guard !datetime.isEmpty, let date = parseInstant(datetime) else { return "" }
+        return clock(date, timeZone)
+    }
+
+    public static func clock(_ date: Date, _ timeZone: String) -> String {
         let parts = calendar(timeZone).dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }

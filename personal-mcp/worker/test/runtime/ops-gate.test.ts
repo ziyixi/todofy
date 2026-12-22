@@ -35,6 +35,10 @@ const AUTOMATION_TOKEN = 'synthetic-automation-client.access';
 const MAIN_TOOLS = [
   'action_notice_confirm',
   'action_notice_get',
+  'agreement_retire',
+  'agreement_set',
+  'agreements_list',
+  'agreements_review',
   'cloud_app_status',
   'cloud_status',
   'connection_status',
@@ -70,6 +74,10 @@ const MAIN_TOOLS = [
   'recall_search',
   'recall_view',
   'run_report',
+  'schedule_finish',
+  'schedule_list',
+  'schedule_start',
+  'schedule_sync',
   'send_test_event',
   'tasks_add_steps',
   'tasks_complete',
@@ -120,8 +128,11 @@ const AUTOMATION_TOOLS = [
   'inbox_resolve',
   'run_report',
 ];
-/** The owner's operations tools, exactly: Duet's brief, item, decision and command, and Home's self-test reset. */
-const OWNER_TOOLS = ['ops_brief', 'ops_command', 'ops_decide', 'ops_item_get', 'ops_selftest'];
+/**
+ * The owner's operations tools, exactly: the brief, item, decision and command, Home's self-test reset, and the end of
+ * the brief's scheduled run.
+ */
+const OWNER_TOOLS = ['ops_brief', 'ops_command', 'ops_decide', 'ops_item_get', 'ops_selftest', 'schedule_finish'];
 /** Each connection's tools, exactly. */
 const TOOLS: Record<Role, string[]> = { main: MAIN_TOOLS, ops_agent: AGENT_TOOLS, ops_owner: OWNER_TOOLS };
 /** The binding of Home's OpsAgentApi each operations connection calls, with the props Home takes its role from. */
@@ -188,6 +199,16 @@ beforeAll(async () => {
             return Response.json({ throws: homeThrows });
           },
         },
+      },
+      {
+        // Home's read of the assistant's records, through a real binding to their entrypoint.
+        name: 'records-probe',
+        modules: true,
+        compatibilityDate: COMPATIBILITY_DATE,
+        script: `export default { async fetch(request, env) {
+        return Response.json(await env.RECORDS[new URL(request.url).pathname.slice(1)]({}));
+      } };`,
+        serviceBindings: { RECORDS: { name: 'personal-mcp', entrypoint: 'AssistantRecords' } },
       },
     ],
   });
@@ -480,4 +501,38 @@ it('automation service token on main sees only the narrow maintenance toolset an
   const ownerToken = await login(AUDIENCES.main);
   const approved = await callTool('main', ownerToken, 'inbox_resolve', { id, status: 'approved' });
   expect((approved.result?.structuredContent as { item: { status: string } }).item.status).toBe('approved');
+});
+
+it("serves Home the assistant's records, with a round recorded from its check-in on another connection", async () => {
+  const owner = await login(AUDIENCES.main);
+  const task = {
+    trigger_id: 'trig_round',
+    name: 'Synthetic round',
+    cron: `0 ${String(new Date().getUTCHours())} * * *`,
+    enabled: true,
+    task: 'round',
+    evidence: 'ops_round',
+    valid_minutes: 1440,
+  };
+  const brief = { ...task, trigger_id: 'trig_brief', name: 'Synthetic brief', task: 'brief', evidence: 'ops_brief' };
+  await callTool('main', owner, 'schedule_sync', { channel: 'chan_synthetic', tasks: [task, brief] });
+  const rule = { key: 'rule', title: 'Synthetic', subject: 'Synthetic', kind: 'decision', text: 'Synthetic rule.' };
+  await callTool('main', owner, 'agreement_set', rule);
+  await callTool('ops_agent', await login(AUDIENCES.ops_agent), 'ops_checkin', { action: 'start' });
+  // The brief's task starts and ends its run on the one connection it uses.
+  const ownerOps = await login(AUDIENCES.ops_owner);
+  const read = await callTool('ops_owner', ownerOps, 'ops_brief', { mode: 'full' });
+  expect(read.result?.structuredContent).toMatchObject({ schedule: { task: 'brief', go: true } });
+  await callTool('ops_owner', ownerOps, 'schedule_finish', { task: 'brief', outcome: 'done' });
+  const probe = await mf.getWorker('records-probe');
+  const records = async (method: string) => (await probe.fetch(`https://records.internal/${method}`)).json();
+  expect(await records('readSchedules')).toMatchObject({
+    tasks: [
+      { task: 'brief', runs: [{ state: 'done' }] },
+      { task: 'round', runs: [{ state: 'running' }] },
+    ],
+  });
+  expect(await records('readAgreements')).toMatchObject({
+    agreements: [{ key: 'rule', state: 'in_force', versions: [{ text: 'Synthetic rule.' }] }],
+  });
 });

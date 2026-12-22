@@ -564,6 +564,7 @@ function listView() {
     tasks: [],
     setTasks: vi.fn(),
     nextPage: '',
+    completedMatches: 0,
     loading: false,
     error: '',
     setError: vi.fn(),

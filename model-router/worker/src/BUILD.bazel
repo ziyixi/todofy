@@ -16,7 +16,6 @@ copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
         "backup.ts",
-        "budget.json",
         "budget.ts",
         "catalog.ts",
         "engine.ts",
@@ -37,6 +36,7 @@ copied_source_files(
         "providers/usage.ts",
         "providers/workers-ai.ts",
         "schema.ts",
+        "settings.ts",
         "store.ts",
         "types.ts",
     ],
@@ -90,7 +90,6 @@ ts_source_library(
 ts_source_library(
     name = "module_group_2",
     srcs = [
-        ":budget.json",
         ":budget.ts",
         ":catalog.ts",
         ":providers/pricing.ts",
@@ -116,11 +115,21 @@ alias(
 )
 
 ts_source_library(
+    name = "settings",
+    srcs = [":settings.ts"],
+    deps = [
+        ":errors",
+        ":module_group_2",
+    ],
+)
+
+ts_source_library(
     name = "store",
     srcs = [":store.ts"],
     deps = [
         ":errors",
         ":module_group_2",
+        ":settings",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
@@ -218,7 +227,10 @@ ts_source_library(
 ts_source_library(
     name = "private-holds",
     srcs = [":private-holds.ts"],
-    deps = [":module_group_2"],
+    deps = [
+        ":module_group_2",
+        "//proto/modelrouter/inference/v1:ts",
+    ],
 )
 
 ts_source_library(
@@ -350,6 +362,7 @@ js_library(
         ":providers_usage",
         ":providers_workers-ai",
         ":schema",
+        ":settings",
         ":store",
     ],
 )

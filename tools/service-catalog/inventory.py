@@ -75,7 +75,7 @@ def expected(root: Path = REPO) -> dict[str, list[str]]:
             result["do"].append(identities["durable_objects"][key])
     extras = read_toml(root / "config/account-resources.toml")
     require(
-        set(extras) == {"version", "r2"}
+        set(extras) - {"d1"} == {"version", "r2"}
         and type(extras["version"]) is int
         and extras["version"] == 1
         and isinstance(extras["r2"], list)
@@ -100,7 +100,24 @@ def expected(root: Path = REPO) -> dict[str, list[str]]:
         require(item["name"] not in registered_buckets, "duplicate account resource ownership")
         registered_buckets.add(item["name"])
         result["r2"].append(item["name"])
+    unrecorded = extras.get("d1", [])
+    require(
+        isinstance(unrecorded, list)
+        and all(
+            isinstance(item, dict)
+            and set(item) == {"name", "entry", "management"}
+            and item["entry"] in entries
+            and item["management"] == "infra"
+            for item in unrecorded
+        ),
+        "account database awaiting its id",
+    )
     return {kind: sorted(set(names)) for kind, names in result.items()}
+
+
+def unrecorded_databases(root: Path = REPO) -> frozenset[str]:
+    """The databases infra/ declares whose id is not recorded yet: the account may hold them or not."""
+    return frozenset(item["name"] for item in read_toml(root / "config/account-resources.toml").get("d1", []))
 
 
 def pending(root: Path = REPO) -> dict[str, list[str]]:
@@ -225,7 +242,9 @@ def compare(
     ]
 
 
-def observe(api: Api, account: str, pending_scripts: Collection[str] = frozenset()) -> dict[str, list[str]]:
+def observe(
+    api: Api, account: str, pending_scripts: Collection[str] = frozenset(), unrecorded: Collection[str] = frozenset()
+) -> dict[str, list[str]]:
     base = "/accounts/" + account
     paths = {
         "workers": ("/workers/scripts", "id"),
@@ -267,11 +286,12 @@ def observe(api: Api, account: str, pending_scripts: Collection[str] = frozenset
             "account inventory response: " + kind,
         )
         require(len({row[key] for row in rows}) == len(rows), "duplicate account inventory: " + kind)
-        # A FIRST_DEPLOY_PENDING Worker's namespace has no registered id yet.
+        # A FIRST_DEPLOY_PENDING Worker's namespace and an unrecorded database have no registered id yet.
         result[kind] = sorted(
             row[key]
             for row in rows
             if not (kind == "do" and isinstance(row.get("script"), str) and row["script"] in pending_scripts)
+            and not (kind == "d1" and isinstance(row.get("name"), str) and row["name"] in unrecorded)
         )
     return result
 
@@ -299,7 +319,7 @@ def main() -> int:
             resources = load_resources(REPO)
             api = Api("cloudflare", os.environ.get("CLOUDFLARE_API_TOKEN", ""))
             allowed = pending()
-            observed = observe(api, resources["account_id"], frozenset(allowed["workers"]))
+            observed = observe(api, resources["account_id"], frozenset(allowed["workers"]), unrecorded_databases())
             changes = compare(wanted, observed, allowed)
             configuration = configuration_changes(api, resources["account_id"], resources["zone_id"], attachment)
             # Public logs contain counts only. Exact identities are already shown in the owner's Dashboard.

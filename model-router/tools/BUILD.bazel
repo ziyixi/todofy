@@ -58,12 +58,28 @@ tsx.tsx_test(
     ],
 )
 
+tsx.tsx_test(
+    name = "push_settings_test",
+    args = [
+        "--test",
+        "test/push-settings.test.mjs",
+    ],
+    chdir = "model-router/tools",
+    data = [
+        "push-settings.ts",
+        "test/push-settings.test.mjs",
+        "//model-router/worker:package_metadata",
+        "//model-router/worker/src:module_group_2",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":bundle_size_test",
         ":deploy-vars_test",
         ":lint",
+        ":push_settings_test",
         ":restore_types_typecheck_test",
         ":test_connections",
     ],

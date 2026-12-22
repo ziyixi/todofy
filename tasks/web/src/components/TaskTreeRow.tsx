@@ -215,6 +215,7 @@ export function TaskTreeRow({
                 onSelect={row.onSelect}
                 onOpen={() => row.onOpen(step.id)}
                 onComplete={() => row.onComplete(step)}
+                onDoToday={row.menuActions && (() => void row.menuActions?.doToday(step))}
                 onDelete={deleteChild ? (requestId) => deleteChild(step, requestId) : undefined}
               />
             ))}
