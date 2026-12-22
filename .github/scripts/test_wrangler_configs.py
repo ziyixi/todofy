@@ -1754,7 +1754,7 @@ class Workflow(unittest.TestCase):
             with self.subTest(job=job_name):
                 self.assertIn("ui-deploy", needs(block))
                 self.assertIn(
-                    "(needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')",
+                    "(needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')",
                     block,
                 )
 

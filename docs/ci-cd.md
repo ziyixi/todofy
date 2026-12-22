@@ -917,8 +917,10 @@ separate files and carry the other's over, so neither erases the other.
 
 With the controller on, Deploy then releases each unit that is `due` or `unknown`. A release that failed is `failed`
 until its backoff ends (1, 2, 4 … hours after the failed run, at most a day; [Rollback](#rollback)), then due again; a
-newer desired commit releases at once. CI releases nothing: it builds each selected Worker's archive and publishes each selected VPS image, and a
-failed check (a recipe check included) fails the run, so Deploy folds none of it.
+newer desired commit releases at once. The units that wait for a failed one wait out its backoff with it, unless a hold
+in `config/deploy.toml` keeps it where it runs. CI releases nothing: it builds each selected Worker's archive and
+publishes each selected VPS image, and a failed check (a recipe check included) fails the run, so Deploy folds none of
+it.
 
 - A Worker (`ui` first, which every other Worker waits for) runs the shared Worker recipe forward only, from the desired
   commit and the archive CI built for that commit's tree, after the units it binds; Model Router also waits for the

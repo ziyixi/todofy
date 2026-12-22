@@ -1465,7 +1465,7 @@ class CiJobsTests(unittest.TestCase):
         job = ci_jobs.deploy_job(catalog.load_catalog(), "tasks", ["storage"], name="tasks deploy")
         self.assertIn("needs: [record, storage-deploy]", job)
         self.assertIn(
-            "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')", job
+            "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')", job
         )
         self.assertIn("needs.record.outputs.tasks_deploy == 'true' }}", job)
         self.assertNotIn("worker-recipe-check", job)
