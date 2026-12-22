@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What a program can do with an app, taken from the app's protos and written as api.catalog.v1 (README.md).
 
-    compile_programs.py table --app app.toml --package watch.ui.v1 ... --image image.json --out o.json --needs n.json
+    compile_programs.py table --app app.toml --package watch.ui.v1[=Method,...] ... --image image.json --out o.json
+                              --needs n.json
     compile_programs.py join --table o.json ... --out catalog.json
     compile_programs.py page --table o.json --stamp ok SOURCE ...
 
@@ -46,10 +47,10 @@ EMPTY = ".google.protobuf.Empty"
 SERVICE_IMPORT = re.compile(r"import\s+(?!type\b)\{([^}]*)\}\s*from\s*'@ziyixi/proto/([a-z0-9_/]+)/\w+_pb'")
 SERVICE_NAME = re.compile(r"(?<![\w.])(?<!type )(\w+Service)\b")
 # An address of the app itself that a page's source asks for: one it hands to a request, and one that no route of a page
-# has (`href="/watches/x"` is a page, `/files/x` never is).
+# has (`href="/watches/x"` is a page, `/files/x` never is). A comment's `/api/v1/*` is no address.
 OWN_ADDRESS = re.compile(
     r"\b(?:fetch|assign|open|EventSource|WebSocket|sendBeacon)\(\s*(?P<q>['\"`])(?P<sent>/[^'\"`]*)(?P=q)"
-    r"|['\"`](?P<file>/(?:(?:_/)?api|attachments|download|files|originals|raw|upload)/[^'\"`]*)['\"`]"
+    r"|['\"`](?P<file>/(?:(?:_/)?api|attachments|download|files|originals|raw|upload)/[^'\"`*]*)['\"`]"
 )
 EXPRESSION = re.compile(r"\$\{[^}]*\}")
 
@@ -89,14 +90,16 @@ def comments_of(file: dict[str, Any], service: int) -> dict[int, str]:
     }
 
 
-def compiled_package(image: dict[str, Any], package: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """A package's methods, and the schemas of what they take and answer."""
+def compiled_package(image: dict[str, Any], named: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """A package's methods, or those of them named after a `=`, and the schemas of what they take and answer."""
+    package, _, listed = named.partition("=")
+    only = set(listed.split(",")) if listed else None
     definitions = Definitions(image, package)
     methods = []
     for full, (file, service, place) in services(image, package).items():
         comments = comments_of(file, place)
         for index, method in enumerate(service.get("method", [])):
-            if HTTP not in method.get("options", {}):
+            if HTTP not in method.get("options", {}) or (only is not None and method["name"] not in only):
                 continue
             request_name = definitions.names[method["inputType"]]
             request = definitions.types[request_name][1]
@@ -118,6 +121,9 @@ def compiled_package(image: dict[str, Any], package: str) -> tuple[list[dict[str
             )
     if not methods:
         raise MethodsError(f"{package} has no method with a google.api.http binding")
+    missing = (only or set()) - {item["method"].rpartition(".")[2] for item in methods}
+    if missing:
+        raise MethodsError(f"{package} has no method {', '.join(sorted(missing))}")
     return methods, definitions.written
 
 
@@ -139,7 +145,8 @@ def compiled_table(manifest: dict[str, Any], packages: list[str], image: dict[st
         listed, written = compiled_package(image, package)
         methods += listed
         schemas.update(written)
-    changing = [item["method"] for item in methods if item["effect"] not in ("read", "page_only")]
+    # The access "read" opens GETs only, so one that only reads and is a POST needs the other too.
+    changing = [item["method"] for item in methods if item["verb"] != "GET" and item["effect"] != "page_only"]
     check_access(plugin, changing, PLUGIN)
     routes = [(item["verb"], item["path"]) for item in methods]
     if len(set(routes)) != len(routes):

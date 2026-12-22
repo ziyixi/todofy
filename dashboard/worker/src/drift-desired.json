@@ -91,6 +91,16 @@
           "source": "config"
         },
         {
+          "name": "PROGRAMS_TASKS",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "PROGRAMS_TODOFY",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PROGRAMS_WATCH",
           "type": "service",
           "source": "config"

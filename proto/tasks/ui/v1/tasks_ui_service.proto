@@ -20,6 +20,7 @@ syntax = "proto3";
 
 package tasks.ui.v1;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -71,6 +72,7 @@ service TasksUiService {
       post: "/api/tasks/v1/tasks"
       body: "task"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "task,task_id";
   }
   // Update a task.
@@ -81,6 +83,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{task.name=tasks/*}"
       body: "task"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "task,update_mask";
   }
   // Delete a task.
@@ -88,6 +91,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteTask(DeleteTaskRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=tasks/*}"};
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
   // Restores a deleted task with everything its delete removed: the descendants, Focus queue rows and dependencies
@@ -99,6 +103,7 @@ service TasksUiService {
       post: "/api/tasks/v1/{name=tasks/*}:undelete"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // Create a project.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -108,6 +113,7 @@ service TasksUiService {
       post: "/api/tasks/v1/projects"
       body: "project"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "project,project_id";
   }
   // Update a project.
@@ -118,6 +124,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{project.name=projects/*}"
       body: "project"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "project,update_mask";
   }
   // Delete a project.
@@ -125,6 +132,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteProject(DeleteProjectRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=projects/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
   // Create a section.
@@ -135,6 +143,7 @@ service TasksUiService {
       post: "/api/tasks/v1/sections"
       body: "section"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "section,section_id";
   }
   // Update a section.
@@ -145,6 +154,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{section.name=sections/*}"
       body: "section"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "section,update_mask";
   }
   // Delete a section.
@@ -152,6 +162,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteSection(DeleteSectionRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=sections/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
   // Create a label.
@@ -162,6 +173,7 @@ service TasksUiService {
       post: "/api/tasks/v1/labels"
       body: "label"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "label,label_id";
   }
   // Update a label.
@@ -172,6 +184,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{label.name=labels/*}"
       body: "label"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "label,update_mask";
   }
   // Delete a label.
@@ -179,6 +192,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteLabel(DeleteLabelRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=labels/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
   // Create a savedfilter.
@@ -189,6 +203,7 @@ service TasksUiService {
       post: "/api/tasks/v1/filters"
       body: "saved_filter"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "saved_filter,saved_filter_id";
   }
   // Update a savedfilter.
@@ -199,6 +214,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{saved_filter.name=filters/*}"
       body: "saved_filter"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "saved_filter,update_mask";
   }
   // Delete a savedfilter.
@@ -206,6 +222,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteSavedFilter(DeleteSavedFilterRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=filters/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
   // Completes a task and its descendants. A recurring task records one occurrence, advances its dates and
@@ -219,6 +236,7 @@ service TasksUiService {
       post: "/api/tasks/v1/{name=tasks/*}:complete"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // Reopens the task and its completed ancestors; historical completion records remain available. Their Focus queue
   // rows marked done by that completion are open again.
@@ -229,6 +247,7 @@ service TasksUiService {
       post: "/api/tasks/v1/{name=tasks/*}:reopen"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // Copies the task and its active descendants below the original; at most 100 tasks and 32 levels.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -238,6 +257,7 @@ service TasksUiService {
       post: "/api/tasks/v1/{name=tasks/*}:duplicate"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // Atomically changes only the listed tasks' positions, at most 100, and with lane_order one Review lane's order,
   // under one request receipt. Answers the repositioned tasks with their new etags.
@@ -246,6 +266,7 @@ service TasksUiService {
       post: "/api/tasks/v1/tasks:reorder"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // A bounded incremental feed. Catalog changes tell readers to refresh GetCatalog.
   rpc ListChanges(ListChangesRequest) returns (ListChangesResponse) {
@@ -261,6 +282,7 @@ service TasksUiService {
       post: "/api/tasks/v1/dates:previewDate"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_READ;
   }
   // Every day of a range of 1 to 7 days, even an empty one, with the records counted on them, every task either
   // names and Tasks' today. A day holds at most 20 queued steps and 30 records, so the answer is bounded. No range
@@ -277,6 +299,7 @@ service TasksUiService {
       post: "/api/tasks/v1/focusDays:moveStep"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // The one Focus timer.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -292,6 +315,7 @@ service TasksUiService {
       post: "/api/tasks/v1/{name=focusTimer}:command"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // Adds time by hand.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -301,6 +325,7 @@ service TasksUiService {
       post: "/api/tasks/v1/focusEntries"
       body: "focus_entry"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "focus_entry";
   }
   // Changes a record's minutes.
@@ -311,6 +336,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{focus_entry.name=focusEntries/*}"
       body: "focus_entry"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "focus_entry,update_mask";
   }
   // Deletes a record.
@@ -318,6 +344,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteFocusEntry(DeleteFocusEntryRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=focusEntries/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
   // The planning week: its Bets, the arranged Review lanes and next week's choices, in one batch.
@@ -336,6 +363,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{weekly_bet.name=weeklyBets/*}"
       body: "weekly_bet"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "weekly_bet,update_mask";
   }
   // The annual Objectives and concise Key Results; progress history is not read.
@@ -360,6 +388,7 @@ service TasksUiService {
       post: "/api/tasks/v1/objectives"
       body: "objective"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "objective,objective_id";
   }
   // Updates or archives an Objective without changing its results or progress.
@@ -370,6 +399,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{objective.name=objectives/*}"
       body: "objective"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "objective,update_mask";
   }
   // Creates an annual Key Result, at most 100 in one year.
@@ -380,6 +410,7 @@ service TasksUiService {
       post: "/api/tasks/v1/keyResults"
       body: "key_result"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "key_result,key_result_id";
   }
   // Updates a Key Result, its current focus or its manually maintained milestones.
@@ -390,6 +421,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{key_result.name=keyResults/*}"
       body: "key_result"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "key_result,update_mask";
   }
   // A Key Result's progress notes, newest first, with bounded keyset pagination.
@@ -404,6 +436,7 @@ service TasksUiService {
       post: "/api/tasks/v1/goalProgress"
       body: "goal_progress"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "goal_progress";
   }
   // Edits a progress note without moving it to another result.
@@ -414,6 +447,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{goal_progress.name=goalProgress/*}"
       body: "goal_progress"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "goal_progress,update_mask";
   }
   // Soft-deletes a progress note; a replay of its request remains safe.
@@ -421,6 +455,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteGoalProgress(DeleteGoalProgressRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=goalProgress/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name,etag";
   }
   // Turns a mail still awaiting a decision into an Inbox task, on the owner's explicit action: the mail's subject,
@@ -439,6 +474,7 @@ service TasksUiService {
       post: "/api/tasks/v1/mailItems:convert"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // The owner's mail categories.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -455,6 +491,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{mail_categories.name=mailCategories}"
       body: "mail_categories"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "mail_categories,update_mask";
   }
   // One week's review, with the mail still awaiting a decision.
@@ -486,6 +523,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{reminder_settings.name=reminderSettings}"
       body: "reminder_settings"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "reminder_settings,update_mask";
   }
   // Every device that receives pushes, at most 10, newest first.
@@ -501,6 +539,7 @@ service TasksUiService {
       post: "/api/tasks/v1/pushDevices"
       body: "push_device"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "push_device";
   }
   // Stops pushes to a device and forgets its subscription.
@@ -508,6 +547,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeletePushDevice(DeletePushDeviceRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/tasks/v1/{name=pushDevices/*}"};
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
   // Sends one test push to a device and answers it with the outcome: last_push_time, or last_error. A push service
@@ -519,6 +559,7 @@ service TasksUiService {
       post: "/api/tasks/v1/{name=pushDevices/*}:test"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SEND;
   }
   // The Mac app reports the version it runs, about every half hour. Tasks compares it with the newest release of the
   // app's update feed, which it reads at most hourly, and reports an app that keeps running behind to Home
@@ -530,6 +571,7 @@ service TasksUiService {
       patch: "/api/tasks/v1/{mac_app.name=macApp}"
       body: "mac_app"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "mac_app,update_mask";
   }
 }

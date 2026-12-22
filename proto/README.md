@@ -388,7 +388,8 @@ mocks of their tests. Use these before writing another.
 ### What a method does
 
 Whoever gives a program a key, or the assistant a tool, has to know what one call can do. A method that reads says it with
-its verb: `get`, or `idempotency_level = NO_SIDE_EFFECTS`. Every other method of an app that has the plugin
+its verb: `get`, or `idempotency_level = NO_SIDE_EFFECTS`; a `POST` published without that option, which buf then keeps as
+it is, says `EFFECT_READ`. Every other method of an app that has the plugin
 [`programs`](../tools/programs/README.md) or [`assistant`](../tools/assistant/README.md) says it beside itself, with the
 worst that one call can do; the build of either refuses one that does not:
 

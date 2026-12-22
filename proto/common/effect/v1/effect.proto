@@ -32,7 +32,8 @@ extend google.protobuf.MethodOptions {
 enum Effect {
   // Not said: a GET or NO_SIDE_EFFECTS method reads; any other is refused by the builds that read this.
   EFFECT_UNSPECIFIED = 0;
-  // Changes nothing. What a GET or NO_SIDE_EFFECTS method is to a reader of this option; never written beside a method.
+  // Changes nothing. What a GET or NO_SIDE_EFFECTS method is to a reader of this option, so neither writes it. A POST that
+  // reads and was published without an `idempotency_level`, which cannot change any more, says it with this.
   EFFECT_READ = 1;
   // Adds or changes something of the owner's own that can be changed back; a deletion with a bin is one.
   EFFECT_CHANGE = 2;

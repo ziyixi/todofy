@@ -41,7 +41,7 @@ describe('the catalog', () => {
     expect(methods.length).toBeGreaterThan(20);
     for (const { app, method } of methods) {
       expect(method.effect).not.toBe(Effect.UNSPECIFIED);
-      expect(method.verb === 'GET').toBe(method.effect === Effect.READ);
+      if (method.verb === 'GET') expect([Effect.READ, Effect.PAGE_ONLY]).toContain(method.effect);
       expect(app).not.toBe('api');
     }
   });

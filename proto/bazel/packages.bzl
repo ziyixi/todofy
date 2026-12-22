@@ -171,12 +171,15 @@ API_PACKAGES = {
         ],
     ),
     "tasks/inbox/v1": _api(files = ["task_inbox"], imports = ["common/wire/v1"], wire = True),
-    "tasks/ui/v1": _api(files = ["focus", "goals", "gtd", "mail", "plan", "task", "tasks_ui_service"]),
-    "todofy/mail/v1": _api(files = ["mail_service"], python = True),
+    "tasks/ui/v1": _api(
+        files = ["focus", "goals", "gtd", "mail", "plan", "task", "tasks_ui_service"],
+        imports = ["common/effect/v1"],
+    ),
+    "todofy/mail/v1": _api(files = ["mail_service"], imports = ["common/effect/v1"], python = True),
     "todofy/report/v1": _api(files = ["report"], imports = ["common/wire/v1"], wire = True, python = True),
     "todofy/ui/v1": _api(
         files = ["errors", "history", "mail_event", "reports", "status", "todofy_ui_service"],
-        imports = ["modelrouter/inference/v1", "todofy/report/v1"],
+        imports = ["common/effect/v1", "modelrouter/inference/v1", "todofy/report/v1"],
         wire = True,
         python = True,
     ),

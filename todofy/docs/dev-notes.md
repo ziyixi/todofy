@@ -45,7 +45,7 @@ The local login bypass holds on the loopback only, so open <http://localhost:878
 
 | Directory/module | Responsibility |
 | --- | --- |
-| `gateway/worker/src/` | Host routing, the owner app on the kit's `ownerService` (`owner.ts`, `ui.ts`), the machine routes (`hooks.ts`), the entrypoints `Ops` and `Mail`, cron, and every call of the core within its limit (`coordinator.ts`) |
+| `gateway/worker/src/` | Host routing, the owner app on the kit's `ownerService` (`owner.ts`, `ui.ts`), the machine routes (`hooks.ts`), the entrypoints `Ops`, `Mail` and `TodofyUiApi` (the page's API, for [programs](../../tools/programs/README.md)), cron, and every call of the core within its limit (`coordinator.ts`) |
 | `worker/src/core/` | Host-testable pure TypeScript rules, vocabulary, validation and SQL definitions |
 | `worker/src/runtime/coordinator.ts` | The only ledger writer; alarms, budgets, summary work and periodic ticks |
 | `worker/src/runtime/ledger.ts` | Frozen events, compare-and-set transitions and owner request receipts |
@@ -59,7 +59,7 @@ The local login bypass holds on the loopback only, so open <http://localhost:878
 | `worker/test`, `tests/unit`, `tests/fakes`, `tests/runtime` | Vitest core/SQL/contract tests, schema parity tests, loopback providers and real paired workerd scenarios |
 
 `worker/src/runtime/api.ts` holds the ledger readers behind `owner-ui`. The gateway's current public
-entrypoints are `Ops` and `Mail`. Historical column names mentioning Todoist remain data identities, not an active
+entrypoints are `Ops`, `Mail` and `TodofyUiApi`. Historical column names mentioning Todoist remain data identities, not an active
 integration. Do not rename stored identities during build or doc cleanup.
 
 ## 3. Core Worker rules

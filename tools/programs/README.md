@@ -14,6 +14,9 @@ every method its page calls can then be called by a program the owner gave a key
    programs_api(protos = ["//proto/watch/ui/v1", "//proto/common/backup/v1"])
    ```
 
+   A page that also asks another app through its own Worker, as Tasks does for the mails, names that app's package with
+   the methods the Worker passes on: `only = {"//proto/todofy/mail/v1": ["ListMailItems", …]}`.
+
 2. In `<app>/app.toml`, which entrypoint answers the calls and with what access:
 
    ```toml

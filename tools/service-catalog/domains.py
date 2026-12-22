@@ -78,6 +78,7 @@ INTERFACES = {
     "StorageApi": "storage.ui.v1.StorageUiService",
     "TaskInbox": "tasks.inbox.v1.TaskInboxService",
     "TasksApi": "tasks.ui.v1.TasksUiService",
+    "TodofyUiApi": "todofy.ui.v1.TodofyUiService",
     "TracesApi": "traces.query.v2.TracesQueryService",
     "VpsOps": "ops.v1.OpsService",
     "WatchApi": "watch.ui.v1.WatchUiService",

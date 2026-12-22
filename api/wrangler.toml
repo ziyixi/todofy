@@ -104,6 +104,18 @@ entrypoint = "StorageApi"
 props = { access = "read-write" }
 
 [[services]]
+binding = "PROGRAMS_TASKS"
+service = "tasks"
+entrypoint = "TasksApi"
+props = { access = "read-write" }
+
+[[services]]
+binding = "PROGRAMS_TODOFY"
+service = "todofy"
+entrypoint = "TodofyUiApi"
+props = { access = "read-write" }
+
+[[services]]
 binding = "PROGRAMS_WATCH"
 service = "watch"
 entrypoint = "WatchApi"

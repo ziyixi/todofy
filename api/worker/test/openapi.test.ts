@@ -6,6 +6,7 @@ import { openApi } from '../src/openapi.ts';
 
 interface Operation {
   readonly operationId: string;
+  readonly 'x-effect': string;
   readonly parameters: readonly { readonly name: string; readonly in: string; readonly required: boolean }[];
   readonly requestBody?: { readonly content: { readonly 'application/json': { readonly schema: object } } };
 }
@@ -28,10 +29,10 @@ describe.each(CATALOG.apps.map((app) => [app.app, app] as const))('the document 
   it('has every method once, with each part of its address', () => {
     expect(operations).toHaveLength(app.methods.length);
     expect(new Set(operations.map(({ operation }) => operation.operationId)).size).toBe(app.methods.length);
-    for (const { path, verb, operation } of operations) {
+    for (const { path, operation } of operations) {
       const inPath = [...path.matchAll(/\{(\w+)\}/g)].map(([, name]) => name);
       expect(names(operation, 'path')).toEqual(inPath);
-      expect(names(operation, 'header')).toEqual(verb === 'get' ? [] : ['Idempotency-Key']);
+      expect(names(operation, 'header')).toEqual(operation['x-effect'] === 'read' ? [] : ['Idempotency-Key']);
       expect(names(operation, 'query')).not.toContain('request_id');
     }
   });
