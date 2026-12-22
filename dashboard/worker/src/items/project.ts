@@ -15,11 +15,11 @@
  * - A new identity is a `new` item, first seen at its first sighting. At ITEMS_MAX rows the oldest recovered item closed
  *   before the attempt window makes room; without one the condition waits for a later run (counted `unavailable`).
  * - A present condition refreshes the item's evidence and marks it active; a changed signature (the strip's own:
- *   attention-state.ts) is written with a new etag, and a rise to critical sets critical_at (the brief's new critical
- *   item), as the return of a critical condition does whose open item had recovered. Nothing is written for a condition
- *   that did not change, but its last_seen every SEEN_STEP_MS. A closed item opens again when its signature changed or
- *   its condition had recovered since; a harmless one when its signature changed or its verdict expired. The attempts
- *   stay with the item.
+ *   attention-state.ts; or another job among the failed ones, jobJoined) is written with a new etag, and a rise to
+ *   critical sets critical_at (the brief's new critical item), as the return of a critical condition does whose open
+ *   item had recovered. Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A
+ *   closed item opens again when its signature changed or its condition had recovered since; a harmless one when its
+ *   signature changed or its verdict expired. The attempts stay with the item.
  * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
  * - A shelved item whose shelving ended returns to needs_owner, and one whose condition rose to critical does at once:
@@ -152,6 +152,25 @@ function expectations(store: ItemStore, now: number): Map<string, { readonly num
   return expected;
 }
 
+/** A metric of `workload_job_failed` that names a failed job, with or without why its last run ended (fleet-report-v1). */
+const FAILED_JOB = /^job_(.+?)(?:_(?:oom_killed|deadline_exceeded|evicted|error))?$/;
+
+/** The failed jobs an item's evidence names, without the reasons: only `workload_job_failed` names any. */
+function failedJobs(code: string, evidence: Evidence): string[] {
+  if (code !== 'workload_job_failed') return [];
+  return Object.keys(evidence.metrics).flatMap((name) => FAILED_JOB.exec(name)?.[1] ?? []);
+}
+
+/**
+ * Whether a job failed that the item's evidence, as the last projection left it, does not name. One item holds every
+ * failed job of an app, so a verdict on one job must not hide another that fails later. A job that recovers, or whose
+ * failure only gives another reason, joins nothing.
+ */
+function jobJoined(item: Item, evidence: Evidence): boolean {
+  const known = failedJobs(item.code, item.evidence);
+  return failedJobs(item.code, evidence).some((job) => !known.includes(job));
+}
+
 /** Whether a condition seen again reopens its item: closed and changed or recovered, or harmless and changed or out of time. */
 function reopens(item: Item, changed: boolean, now: number): boolean {
   return (
@@ -176,7 +195,7 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
   const { store, now } = run;
   const wanted = signature(signed(condition));
   const evidence = evidenceOf(condition);
-  const changed = found.signature !== wanted;
+  const changed = found.signature !== wanted || jobJoined(found, evidence);
   const reopen = reopens(found, changed, now);
   const item = moved(run, found, reopen, condition.severity);
   const update: ItemUpdate = {
