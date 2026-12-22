@@ -33,8 +33,9 @@ bazel build //personal-mcp
   `ledger_replace_net_worth`）。只写不读，MCP 自己不留；对不上来源总数的整批不收。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
 
-- 换助理：任何一家的助理都能接手。`assistant_setup` 把技能、任务和步骤交给新助理，`assistant_check` 说还差什么，
-  `assistant_take_over` 由主人一句话生效，之后原来那位的定时任务会自己停下。见[换一位助理](docs/assistant-switch.md)。
+- 换助理：任何一家的助理都能接手。`assistant_setup` 把技能、闹钟和步骤交给新助理，`assistant_check` 说还差什么；它的
+  定时里只有几个闹钟，到点用 `schedule_next` 领该做的那一件。换之前每件任务先试跑，`assistant_take_over` 由主人一句话
+  生效，只转试跑成功的，原来那位的同一件会自己停下。见[换一位助理](docs/assistant-switch.md)。
 
 - 应用自己的工具：一个工具只是调用某个应用的一个方法时，由那个应用在自己目录里写一张表（`<应用>/assistant/tools.toml`），
   构建时按它的 proto 核对，这里不写代码，见[应用给助理的工具](../tools/assistant/README.md)。目前是 Watch 的四个。

@@ -91,6 +91,17 @@ it('holds nobody back until one assistant is in charge, then only one that is ce
   expect(store.mayRun('new-one')).toBe(true);
 });
 
+it('stops only an assistant that is certainly not the owner of the task', () => {
+  const store = new AssistantStore(createTestWorkStorage());
+  expect(store.holdsBack(null, 'chatgpt')).toBe(false);
+  expect(store.holdsBack('claude', 'claude')).toBe(false);
+  expect(store.holdsBack('claude', 'chatgpt')).toBe(true);
+  for (const who of [null, 'new-one']) expect(store.holdsBack('claude', who)).toBe(false);
+  // One that was in charge before is known, whatever its name says.
+  store.takeOver('new-one', NOW);
+  expect(store.holdsBack('claude', 'new-one')).toBe(true);
+});
+
 it('hands over and back, with nothing left running twice', () => {
   const store = new AssistantStore(createTestWorkStorage());
   store.takeOver('claude', NOW);

@@ -8,8 +8,8 @@ import { type AssistantRecordStores, registerScheduleFinish } from './schedule-t
  * The tool registry of each operations connection (connections.ts), kept apart from the main connection's (server.ts),
  * so that no tool of one connection is listed or called on another. It only composes: the agent's connection gets the
  * tools of ops-agent-tools.ts, the owner's those of ops-owner-tools.ts, each reaching only Home's ops entrypoint through
- * its own binding. Neither connection serves events. `records` notes that the ops round or the brief's task ran; the
- * brief's task ends its run with `schedule_finish` here, because this is the only connection it uses.
+ * its own binding. Neither connection serves events. `records` notes that the ops round or the brief's task ran; each of
+ * the two tasks uses its own connection alone, so `schedule_finish` is on both.
  */
 export const OPS_SERVER_NAMES = {
   ops_agent: 'personal-cloud-ops',
@@ -23,9 +23,7 @@ export function createOpsServer(
 ): McpServer {
   const server = new McpServer({ name: OPS_SERVER_NAMES[role], version: '0.1.0' }, { capabilities: { tools: {} } });
   if (role === 'ops_agent') registerOpsAgentTools(server, env, records);
-  else {
-    registerOpsOwnerTools(server, env, records);
-    if (records !== undefined) registerScheduleFinish(server, records);
-  }
+  else registerOpsOwnerTools(server, env, records);
+  if (records !== undefined) registerScheduleFinish(server, records, role);
   return server;
 }

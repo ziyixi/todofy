@@ -18,20 +18,21 @@ by Home. None of them is registered, started or made up from here, nor the other
 ## How a run goes
 
 1. `schedule_start(task)` is a run's first call. The answer has `go` (false when this run is done, under way or too
-   late, or [another assistant is in charge](assistant-switch.md): the run stops and says nothing), `work` (the owner's
+   late, or the task is [another assistant's](assistant-switch.md): the run stops and says nothing), `work` (the owner's
    text of what the task does, null while the prompt itself says it), `owed`, `sync_due`, the `agreements` in force and
    `instructions`, which say what to do with all of it. The instructions are served, so changing them needs a deploy
    and no new prompt.
-2. The run fires each `owed` run once by its `trigger_id` and goes on with its own work. An assistant whose scheduler
-   cannot start a task at once does one of them itself after its own work, from that run's `work`.
+2. The run fires each `owed` run once by its `trigger_id` and goes on with its own work.
 3. `schedule_finish(task, outcome, code?)` is the last call, also when there was nothing to say.
+
+An assistant whose scheduler is only [an alarm](assistant-switch.md#alarms) calls `schedule_next` instead of the first
+two: it is handed its due and owed tasks one by one.
 
 Three tasks are recorded by the server itself, from a call only they make, whatever their prompt says: the morning's
 full `day_brief`, the ops round's `ops_checkin` (its start and its end; a check-in Home refuses records nothing) and
 the full `ops_brief`. The first and the last answer the start's fields as `schedule`; the ops round is handed no owed
-run, because its window on Home is short. The brief's task uses the owner's operations connection alone, so
-`schedule_finish` is there too. Who else reads a full brief is told to ignore the field. Recording never
-fails the call it comes from.
+run, because its window on Home is short. Both operations tasks use their own connection alone, so `schedule_finish` is
+on each. Who else reads a full brief is told to ignore the field. Recording never fails the call it comes from.
 
 ## How a missed run is made up
 
@@ -63,10 +64,12 @@ then on, one the list leaves out is stopped. The assistant calls it after it cre
 a start answers `sync_due` (a week since the last one). `schedule_list` reads the registry. At most 40 tasks; runs are
 kept for 120 days.
 
-A task's key is its own, not an assistant's. `assistant` is a short code for whose scheduler holds its trigger now, or
-null when that is not known, which stops nothing. Another assistant takes a task over by listing the same key with a
-trigger of its own: the row follows it, and its past runs and rule stay. Only the assistant in charge may report the
-list, so the last one's cannot stop or take back a task.
+`schedule_set(task, …)` changes one task where the registry is the only schedule: a new one, another time, another rule,
+or a stop.
+
+A task's key is its own, not an assistant's. `assistant` is a short code for whose it is now, or null when that is not
+known, which stops nothing. `assistant_take_over` moves it, and its past runs and rule stay. Only the assistant in charge
+may report a list, so the last one's cannot stop or take back a task.
 
 ## Agreements
 
@@ -89,4 +92,4 @@ may do.
 Home reads both through the `AssistantRecords` entrypoint (`assistant.records.v1`,
 [`records_service.proto`](../../proto/assistant/records/v1/records_service.proto)): the runs of the last 28 days, and
 every agreement with its versions. The entrypoint only reads. The tables are in the backup (since schema 10;
-`task_texts` and `assistant_terms` since 12).
+`task_texts` and `assistant_terms` since 12, `task_trials` since 13).

@@ -75,14 +75,14 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'Start or end the ops round',
       description:
-        "Start the ops round (action start) or end it (action end, with the round's lease_id and token and its outcome: ok, or the failure's code; and at most three suggestions, what the round saw but may not change itself, which Home hands to the next fix run for the owner's Claude project). Home grants one lease at a time and only inside the round's window; a start outside it is refused and lowers the agent mode; code other_assistant means another assistant is in charge now, so the round ends at once and says nothing. Every other write of the round carries the lease_id and token; a lease that expires ends the round as failed. " +
+        "Start the ops round (action start) or end it (action end, with the round's lease_id and token and its outcome: ok, or the failure's code; and at most three suggestions, what the round saw but may not change itself, which Home hands to the next fix run for the owner's Claude project). Home grants one lease at a time and only inside the round's window; a start outside it is refused and lowers the agent mode; code other_assistant means the round is another assistant's now, or that you only try it, so the round ends at once and says nothing. Every other write of the round carries the lease_id and token; a lease that expires ends the round as failed. " +
         DATA,
       inputSchema: checkin,
       annotations: AGENT_WRITE,
     },
     (input, ctx) =>
       answer('OPS', async () => {
-        if (roundHeldBack(records, input, assistantOf(ctx))) return HELD_BACK;
+        if (roundHeldBack(records, input, assistantOf(ctx), Date.now())) return HELD_BACK;
         const reply = await dispatch(home, 'checkin', input);
         roundReported(records, input, reply, Date.now());
         return reply;

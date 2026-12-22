@@ -83,6 +83,8 @@ const MAIN_TOOLS = [
   'run_report',
   'schedule_finish',
   'schedule_list',
+  'schedule_next',
+  'schedule_set',
   'schedule_start',
   'schedule_sync',
   'schedule_text_get',
@@ -108,7 +110,7 @@ const MAIN_TOOLS = [
   'work_list',
   'work_report',
 ].sort();
-/** The operations agent's tools, exactly: the ops round's, the fix runs' and Home's self-test reset. */
+/** The operations agent's tools, exactly: the ops round's and its end, the fix runs' and Home's self-test reset. */
 const AGENT_TOOLS = [
   'ops_checkin',
   'ops_fix_list',
@@ -119,6 +121,7 @@ const AGENT_TOOLS = [
   'ops_overview',
   'ops_run',
   'ops_selftest',
+  'schedule_finish',
 ];
 /** The narrow maintenance tool surface for AUTOMATION_ACCESS_SERVICE_TOKENS callers on main. */
 const AUTOMATION_TOOLS = [

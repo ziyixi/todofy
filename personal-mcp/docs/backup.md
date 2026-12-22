@@ -18,9 +18,9 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
   `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private
   action and newsletter tables, the scheduled runs' reports `run_reports`, the assistant's schedule registry
-  (`scheduled_tasks`, `scheduled_runs`, `task_texts`), which assistant is in charge (`assistant_terms`) and the owner's
-  agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
-  `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
+  (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`), which assistant is in charge (`assistant_terms`)
+  and the owner's agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every
+  KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
   run is a row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each
   callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
   [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not

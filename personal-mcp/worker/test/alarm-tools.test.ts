@@ -1,0 +1,214 @@
+import { expect, it } from 'vitest';
+import { nextFor, registerAlarmTools, ROUND_TRIAL } from '../src/alarm-tools.ts';
+import { alarmsFor } from '../src/alarms.ts';
+import { parseSchedule } from '../src/cron.ts';
+import { registerOpsAgentTools } from '../src/ops-agent-tools.ts';
+import { OTHER_ASSISTANT, registerScheduleFinish, runStarted } from '../src/schedule-tools.ts';
+import type { Evidence } from '../src/schedules.ts';
+import { TRIAL_AGAIN_MS } from '../src/trials.ts';
+import { createToolCaller, listTools } from './harness.ts';
+import { OPS_ANSWERS } from './ops-answers.ts';
+import { createTestRecords } from './records.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** A Tuesday, 07:00 in the tasks' zone. */
+const START = Date.parse('2026-12-22T15:00:00Z');
+const zone = (cron: string) => `CRON_TZ=America/Los_Angeles ${cron}`;
+
+const listed = (task: string, cron: string, evidence: Evidence = 'checkin', valid_minutes = 720) => ({
+  trigger_id: `trig_${task}`,
+  name: `Synthetic ${task}`,
+  cron: zone(cron),
+  enabled: true,
+  task,
+  evidence,
+  valid_minutes,
+});
+const TASKS = [
+  listed('morning', '30 7 * * *', 'day_brief'),
+  listed('money', '30 7 * * *', 'checkin', 1440),
+  listed('round', '33 10,21 * * *', 'ops_round', 40),
+  listed('week', '52 19 * * 0'),
+];
+
+function setup() {
+  const records = createTestRecords();
+  records.schedules.sync('old', TASKS, START, 'claude');
+  for (const { task } of TASKS) records.texts.set(task, `Synthetic ${task} work.`, 'claude', START);
+  const next = (now: number) => nextFor(records, 'chatgpt', now) as { task: string | null; instructions: string };
+  const done = (task: string, now: number) => records.schedules.finish(task, 'done', null, now);
+  return { records, next, done };
+}
+
+/** `chatgpt` tries every task at `now` and takes them over. */
+function handOver(records: ReturnType<typeof createTestRecords>, now: number) {
+  for (const { task } of TASKS) {
+    records.trials.begin(task, 'chatgpt', now);
+    records.trials.finish(task, 'chatgpt', 'done', null, now);
+  }
+  const tasks = TASKS.map(({ task }) => task);
+  records.schedules.hand(tasks, 'chatgpt', now);
+}
+
+it('needs one alarm for the tasks of one time, on the days they come', () => {
+  const tasks = (crons: Record<string, string>) =>
+    Object.entries(crons).map(([task, cron]) => ({ task, schedule: parseSchedule(cron) ?? expect.fail(cron) }));
+  const wanted = {
+    morning: zone('30 7 * * *'),
+    first: zone('30 7 1 * *'),
+    round: zone('33 10,21 * * *'),
+    shop: zone('52 19 * * 3'),
+    week: zone('47 19 * * 0'),
+  };
+  const at = { time_zone: 'America/Los_Angeles' };
+  expect(alarmsFor(tasks(wanted), START)).toEqual([
+    { ...at, time: '07:30', days: 'daily', tasks: ['first', 'morning'] },
+    { ...at, time: '10:33', days: 'daily', tasks: ['round'] },
+    { ...at, time: '19:52', days: ['Sun', 'Wed'], tasks: ['shop', 'week'] },
+    { ...at, time: '21:33', days: 'daily', tasks: ['round'] },
+  ]);
+  // Two zones share no alarm, and one that comes on no fixed weekday needs every day.
+  expect(alarmsFor(tasks({ a: zone('0 8 1 * *'), b: 'CRON_TZ=UTC 0 8 * * 1-5' }), START)).toMatchObject([
+    { time_zone: 'America/Los_Angeles', time: '08:00', days: 'daily' },
+    { time_zone: 'UTC', time: '08:00', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] },
+  ]);
+});
+
+it('hands out what is due, the most urgent first, each once, and a missed one with the next alarm', () => {
+  const { records, next, done } = setup();
+  handOver(records, START);
+  expect(next(START)).toMatchObject({ task: null });
+  // The scheduler may be a few minutes early. Of two tasks of one time, the one that expires first goes first.
+  const morning = START + 26 * MINUTE;
+  expect(next(morning)).toMatchObject({ task: 'morning', trial: false, work: 'Synthetic morning work.' });
+  done('morning', morning + MINUTE);
+  // The money task is not taken: its alarm was cut off. The next alarm does the round first, then it.
+  const late = START + 3 * HOUR + 34 * MINUTE;
+  expect(next(late)).toMatchObject({ task: 'round', due_at: '2026-12-22T18:33:00.000Z' });
+  done('round', late + 5 * MINUTE);
+  expect(next(late + 5 * MINUTE)).toMatchObject({ task: 'money', due_at: '2026-12-22T15:30:00.000Z' });
+  // One that is under way is not handed out twice, and one that fell silent is, once more.
+  expect(next(late + 6 * MINUTE)).toMatchObject({ task: null });
+  expect(next(late + 2 * HOUR)).toMatchObject({ task: 'money' });
+  expect(records.schedules.view(late + 4 * HOUR).tasks.find(({ task }) => task === 'money')?.runs).toMatchObject([
+    { state: 'unfinished', starts: 2, made_up: true },
+  ]);
+  expect(next(late + 4 * HOUR)).toMatchObject({ task: null });
+});
+
+it('tries what is not its own yet beside the assistant that does it, and asks the owner once when all went well', () => {
+  const { records, next, done } = setup();
+  // The one that does the work reports as ever; the trial of the same task neither stops it nor counts as its run.
+  expect(runStarted(records, 'day_brief', START + 30 * MINUTE, 'claude')).toMatchObject({ go: true });
+  done('morning', START + 32 * MINUTE);
+  const at = START + HOUR;
+  const tried: (string | null)[] = [];
+  for (let index = 0; index < TASKS.length; index++) {
+    const trial = next(at + index * MINUTE);
+    expect(trial).toMatchObject({ trial: true, due_at: null });
+    tried.push(trial.task);
+    if (trial.task === 'morning') {
+      expect(runStarted(records, 'day_brief', at, 'chatgpt')).toMatchObject({ go: true, reason: 'trial', owed: [] });
+      expect(runStarted(records, 'day_brief', at, 'claude')).toMatchObject({ go: false, reason: 'done' });
+    }
+    if (trial.task === 'round') expect(trial).toMatchObject({ work: ROUND_TRIAL });
+    // The last one needs somebody to click: it is tried again by a later alarm, not by this one.
+    const ok = index < TASKS.length - 1;
+    records.trials.finish(trial.task ?? '', 'chatgpt', ok ? 'done' : 'failed', ok ? null : 'needs_approval', at);
+  }
+  expect([...tried].sort()).toEqual(['money', 'morning', 'round', 'week']);
+  expect(next(at + 10 * MINUTE)).toMatchObject({ task: null });
+  expect(next(at + 10 * MINUTE).instructions).not.toContain('要现在换过来吗');
+  const again = at + TRIAL_AGAIN_MS + 10 * MINUTE;
+  expect(next(again)).toMatchObject({ task: tried.at(-1), trial: true });
+  records.trials.finish(tried.at(-1) ?? '', 'chatgpt', 'done', null, again);
+  expect(next(again + MINUTE).instructions).toContain('要现在换过来吗');
+  expect(next(again + 5 * HOUR).instructions).not.toContain('要现在换过来吗');
+  // Nothing of this is in the registry, and nothing is anybody else's yet.
+  expect(records.schedules.registered(again).map(({ assistant }) => assistant)).toEqual(Array(4).fill('claude'));
+});
+
+it('keeps a trial of the ops round away from Home, and takes its end only where the round writes', async () => {
+  const { records } = setup();
+  const now = Date.now();
+  records.trials.begin('round', 'chatgpt', now);
+  let checkins = 0;
+  const home = {
+    checkin: () => {
+      checkins++;
+      return Promise.resolve(OPS_ANSWERS.checkin);
+    },
+  } as never;
+  const ops = createToolCaller(
+    'ops',
+    (server) => {
+      registerOpsAgentTools(server, { HOME_OPS_AGENT: home }, records);
+      registerScheduleFinish(server, records, 'ops_agent');
+    },
+    'openai-mcp',
+  );
+  const main = createToolCaller(
+    'main',
+    (server) => {
+      registerScheduleFinish(server, records, 'main');
+    },
+    'openai-mcp',
+  );
+  expect((await ops('ops_checkin', { action: 'start' })).result?.structuredContent).toMatchObject({
+    ok: false,
+    code: OTHER_ASSISTANT,
+  });
+  expect(checkins).toBe(0);
+  const end = { task: 'round', outcome: 'done' };
+  expect((await main('schedule_finish', end)).result?.structuredContent).toMatchObject({
+    recorded: false,
+    use: 'ops_agent',
+  });
+  expect((await ops('schedule_finish', end)).result?.structuredContent).toMatchObject({ recorded: true, trial: true });
+  expect(records.trials.of('chatgpt', now).get('round')?.state).toBe('passed');
+});
+
+it('changes the registry as the only schedule there is, and says which alarms it needs', async () => {
+  const { records } = setup();
+  const as = (client: string) => {
+    const call = createToolCaller(
+      'alarms',
+      (server) => {
+        registerAlarmTools(server, records, () => START);
+      },
+      client,
+    );
+    return async (input: Record<string, unknown>) => (await call('schedule_set', input)).result?.structuredContent;
+  };
+  const [old, next] = [as('claude-ai'), as('openai-mcp')];
+  // Only the assistant whose task it is changes it.
+  expect(await next({ task: 'money', cron: zone('0 9 * * *') })).toBeUndefined();
+  expect(await old({ task: 'money', cron: zone('0 9 * * *') })).toMatchObject({
+    created: false,
+    next_at: '2026-12-22T17:00:00.000Z',
+    alarms: [{ time: '07:30' }, { time: '09:00', tasks: ['money'] }, { time: '10:33' }, { time: '19:52' }, {}],
+  });
+  expect(await old({ task: 'round', enabled: false })).toMatchObject({ next_at: null });
+  expect(records.schedules.registered(START).find(({ task }) => task === 'round')).toMatchObject({
+    enabled: false,
+    evidence: 'ops_round',
+    valid_minutes: 40,
+  });
+  // A new one is watched from now on, and is its maker's.
+  expect(await next({ task: 'new' })).toBeUndefined();
+  expect(await next({ task: 'new', name: 'Synthetic new', cron: 'every day' })).toBeUndefined();
+  const made = await next({ task: 'new', name: 'Synthetic new', cron: zone('0 8 * * *') });
+  expect(made).toMatchObject({ created: true, next_at: '2026-12-22T16:00:00.000Z' });
+  expect(nextFor(records, 'chatgpt', START + HOUR)).toMatchObject({ task: 'new', trial: false, work: null });
+});
+
+it('marks both alarm tools as writes', async () => {
+  const tools = await listTools('alarms', (server) => {
+    registerAlarmTools(server, createTestRecords());
+  });
+  expect(tools.map((tool) => [tool.name, tool.annotations?.readOnlyHint])).toEqual([
+    ['schedule_next', false],
+    ['schedule_set', false],
+  ]);
+});

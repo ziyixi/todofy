@@ -35,8 +35,9 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * 11: which assistant runs a scheduled task, `scheduled_tasks.assistant` (schedules.ts).
  * 12: which assistant is in charge, `assistant_terms` (assistants.ts), and what each scheduled task does, `task_texts`
  *     (task-texts.ts).
+ * 13: which scheduled tasks an assistant has tried, `task_trials` (trials.ts).
  */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 export const RESTORE_KEY = 'restore';
 /** The last backup verification and the one running (@ziyixi/backup-kit). */
 export const VERIFY_KEY = 'verify';
