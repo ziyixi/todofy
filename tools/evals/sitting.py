@@ -140,9 +140,24 @@ def by_claude(asked: dict[str, Any]) -> Reply:
     return Reply(text, {"cost_usd": 0, "tokens": answer.get("usage", {}).get("output_tokens")})
 
 
+def _login() -> str:
+    """The owner's login of the Model Router, which `cloudflared access login` keeps on this machine for a day."""
+    done = subprocess.run(
+        ["cloudflared", "access", "token", f"--app={ROUTER}"], capture_output=True, text=True, check=False
+    )
+    token = done.stdout.strip()
+    if done.returncode or token.count(".") != 2:
+        raise ExamError(f"not signed in to the Model Router: run `cloudflared access login {ROUTER}`")
+    return token
+
+
 def by_api(asked: dict[str, Any]) -> Reply:
     """One reply from the paid API through the Model Router, as the owner's console: `cloudflared access login` of the
-    Router comes first. The Router holds the provider's key, the console's monthly cap and the record of the call."""
+    Router comes first. The Router holds the provider's key, the console's monthly cap and the record of the call.
+
+    Access lets everyone through to this path, since the applications call it too, and the Router looks at the login
+    itself, in the browser's cookie; so `cloudflared access curl`, which signs in at Access, is refused here. The cookie
+    goes to curl on its input, never as an argument that other programs can see."""
     body: dict[str, Any] = {
         "model": asked["model"],
         "input": asked["user"],
@@ -153,18 +168,21 @@ def by_api(asked: dict[str, Any]) -> Reply:
     }
     if asked.get("schema"):
         body["output_schema_json"] = json.dumps(asked["schema"], ensure_ascii=False)
-    command = ["cloudflared", "access", "curl", f"{ROUTER}/api/model/v1/generations:generate", "-sS", "-X", "POST"]
+    command = ["curl", "-sS", "-X", "POST", f"{ROUTER}/api/model/v1/generations:generate", "-H", "@-"]
     for header in (f"origin: {ROUTER}", "x-csrf-token: 1", "content-type: application/json"):
         command += ["-H", header]
-    done = subprocess.run(
-        [*command, "--data-binary", "@-"],
-        input=json.dumps(body, ensure_ascii=False),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=REPLY_SECONDS,
-        check=False,
-    )
+    with tempfile.TemporaryDirectory() as private:
+        sent = Path(private) / "body.json"
+        sent.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+        done = subprocess.run(
+            [*command, "--data-binary", f"@{sent}"],
+            input=f"cookie: CF_Authorization={_login()}\n",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=REPLY_SECONDS,
+            check=False,
+        )
     answer = _json(done, "the Model Router")
     if "output" not in answer:
         raise ExamError(f"the Model Router refused: {json.dumps(answer)[:300]}")
