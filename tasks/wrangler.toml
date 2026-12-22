@@ -2,7 +2,7 @@
 name = "tasks"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-12-16"
+compatibility_date = "2026-09-08"
 workers_dev = false
 preview_urls = false
 routes = [{ pattern = "tasks.ziyixi.science", custom_domain = true }]

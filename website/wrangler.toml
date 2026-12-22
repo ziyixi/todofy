@@ -6,7 +6,7 @@
 name = "ziyixi-website"
 # The one Cloudflare account; not a secret (the Worker names and hosts are public anyway).
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
-compatibility_date = "2026-12-16"
+compatibility_date = "2026-09-25"
 # No *.workers.dev copy of the site and no public per-version preview URLs: releases are verified
 # with `wrangler dev` before upload and on the live hostname after deploy.
 workers_dev = false

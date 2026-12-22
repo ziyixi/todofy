@@ -189,7 +189,7 @@ function settingsAnswer(script: string, worker: DesiredWorker | undefined, tweak
   );
   return envelope({
     bindings,
-    compatibility_date: '2026-12-16',
+    compatibility_date: '2026-09-08',
     compatibility_flags: [],
     usage_model: 'standard',
     tags: [],

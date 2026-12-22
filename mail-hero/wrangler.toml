@@ -21,7 +21,7 @@
 name = "mail-hero"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-12-16"
+compatibility_date = "2026-09-07"
 workers_dev = false
 preview_urls = false
 # The owner UI's custom domain (Cloudflare Access app); vars.PUBLIC_HOST names the same host.

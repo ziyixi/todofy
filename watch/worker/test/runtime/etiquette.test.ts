@@ -650,7 +650,7 @@ async function withReader<T>(
           name: 'reader',
           modules: true,
           script: FAKE_NET_READER,
-          compatibilityDate: '2026-12-16',
+          compatibilityDate: '2026-09-08',
           outboundService: 'fake-net',
           serviceBindings: {
             CONTROL: async (request: Request) => {

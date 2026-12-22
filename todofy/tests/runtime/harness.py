@@ -579,7 +579,7 @@ def attach_model_router(document: dict[str, Any], state: Path, variables: dict[s
             {
                 "name": "todofy-model-router-test-bridge",
                 "main": str(script),
-                "compatibility_date": "2026-12-16",
+                "compatibility_date": "2026-09-08",
                 "vars": {"TEST_ROUTER_ORIGIN": variables.get("MODEL_ROUTER_FAKE_ORIGIN", "http://127.0.0.1:9")},
             }
         )
