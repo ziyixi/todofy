@@ -105,7 +105,7 @@ test_suite(
         ":smoke_http_test",
         ":tests",
         ":wheel_smoke_test",
-        "//newsletter/faults:fault_test",
+        "//newsletter/faults:check",
         "//tools/container-release:build_identity_test",
     ],
     visibility = ["//:__pkg__"],
