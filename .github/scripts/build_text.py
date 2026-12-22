@@ -28,7 +28,7 @@ def _declared(macro: str, app: str, lists: dict[str, str]) -> str:
     """The macro's statements for this app, with the lists the call passes in the place of their parameters."""
     body = _bodies()[macro].replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
     for parameter, value in lists.items():
-        body = re.sub(rf"(?<=[=+] ){parameter}\b", lambda _, value=value: value, body)
+        body = re.sub(rf"(?<=[=+] ){parameter}\b", value, body)
     return body.replace('" + app + "', app).replace('" + app', f'{app}"').replace("= app,", f'= "{app}",')
 
 
