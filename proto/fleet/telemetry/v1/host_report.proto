@@ -70,11 +70,6 @@ option (common.wire.v1.formats) = {
   pattern: "[a-z][a-z0-9_]{0,39}"
   description: "Fixed run or step error code, never exception text."
 };
-option (common.wire.v1.formats) = {
-  name: "ArmField"
-  pattern: "[a-z_]{1,32}"
-  description: "Host arm configuration field name not verified on the host."
-};
 // One bounded, content-free observation, not proof of business success.
 message HostReport {
   // Always fleet-report-v1.
@@ -160,10 +155,8 @@ message HostReport {
   optional WorkloadInventory workload_inventory = 18;
   // The pinned host components against the observer image's pins; absent from older observers and without pins.
   repeated HostComponent host_components = 19 [(common.wire.v1.field).max_items = 2];
-  // Host converge agent status read from root's status directory; absent from older observers or when unmounted.
-  optional HostConvergeObservation host_converge = 20;
-  reserved 12, 13;
-  reserved "desired_sha", "deployment_ready";
+  reserved 12, 13, 20;
+  reserved "desired_sha", "deployment_ready", "host_converge";
 }
 // Bounded readiness observation of workloads that opt into monitoring through deployment metadata.
 message WorkloadInventory {
@@ -446,12 +439,12 @@ message WorkloadUsage {
 }
 // One pinned host component's state against the pin; never a path, a version list or file contents.
 message HostComponent {
-  // k3s (the node's kubelet version) or cloudflared (the platform connector's binary against the pinned build).
+  // k3s: the node's kubelet version. cloudflared was the host's own connector, which is gone.
   string component = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "HostComponentName"
   ];
-  // current (the pin or newer), outdated (older than the pin, or another connector build) or unknown (unreadable).
+  // current (the pin or newer), outdated (older than the pin) or unknown (unreadable).
   string state = 2 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -462,137 +455,6 @@ message HostComponent {
       ]
     }
   ];
-}
-// Content-free host converge observation from root's status directory (contracts/host-converge-v1).
-message HostConvergeObservation {
-  // Whether root's marker `status/protocol` (`host-converge-v1\n`) is present.
-  bool armed = 1 [(google.api.field_behavior) = REQUIRED];
-  // Root's latest converge answer (`status/status.json`), without its echo nonce; absent before the first run.
-  // (-- api-linter: core::0215::foreign-type-reference=disabled
-  //     aip.dev/not-precedent: directly embeds the shared versioned host-agent contract instead of a duplicate DTO. --)
-  optional platform.runtime.v1.HostAgentStatus agent = 2;
-  // Root's latest arm report (`status/arm.json`); absent before the first arm.
-  optional HostArmStatus arm = 3;
-  // Root's latest refused arm report (`status/arm-refusal.json`); absent when no arm refusal is recorded.
-  optional HostArmRefusal arm_refusal = 4;
-}
-// Root's `status/arm.json` (contracts/host-converge-v1 "Arm").
-message HostArmStatus {
-  // Whether this was the host's first arm or a repair arm.
-  string mode = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "first",
-        "repair"
-      ]
-    }
-  ];
-  // Bundle trust policy epoch.
-  int32 epoch = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 1
-  ];
-  // Bundle sequence on main's first-parent chain.
-  int32 sequence = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 1
-  ];
-  // Bundle source commit.
-  string source_sha = 4 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Sha"
-  ];
-  // Effective floor epoch after arming.
-  int32 floor_epoch = 5 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 1
-  ];
-  // Effective floor sequence after arming.
-  int32 floor_sequence = 6 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 1
-  ];
-  // Lockout codes cleared by this arm, if any.
-  repeated string cleared = 7 [(common.wire.v1.field) = {
-    max_items: 3
-    unique: true
-    allowed: [
-      "CONVERGE_ROLLBACK_INCOMPLETE",
-      "HOST_STATE_INVALID",
-      "STAGE_MISSING"
-    ]
-  }];
-  // Configuration fields that could not be verified on the host.
-  repeated string unverified = 8 [(common.wire.v1.field) = {
-    max_items: 16
-    unique: true
-    format: "ArmField"
-  }];
-  // When root wrote the arm report.
-  google.protobuf.Timestamp update_time = 9 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-}
-// Root's `status/arm-refusal.json` (contracts/host-converge-v1 "Arm"), without file contents.
-message HostArmRefusal {
-  // Fixed arm refusal code.
-  string code = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "ARM_BASELINE_UNKNOWN",
-        "ARM_BOOTSTRAP_STATE_INVALID",
-        "ARM_COMPLETION_MARKER_INVALID",
-        "ARM_CONFIG_MISMATCH",
-        "ARM_CONVERGE_STATE_PRESENT",
-        "ARM_NODE_ADDRESS_REVIEW_REQUIRED",
-        "ARM_NODE_MISMATCH",
-        "ARM_OS_UNSUPPORTED"
-      ]
-    }
-  ];
-  // Bundle sequence that was refused.
-  int32 sequence = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).minimum = 1
-  ];
-  // Bundle source commit that was refused.
-  string source_sha = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Sha"
-  ];
-  // Refused host files (categories and public digests only).
-  repeated HostArmRefusalItem refused = 4 [(common.wire.v1.field).max_items = 16];
-  // When root wrote the refusal report.
-  google.protobuf.Timestamp update_time = 5 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-}
-// One refused host file entry in `status/arm-refusal.json`.
-message HostArmRefusalItem {
-  // Fixed host file category.
-  string category = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "agent_binary",
-        "connector_copy",
-        "k3s_binary",
-        "k3s_config",
-        "k3s_unit",
-        "legacy_unit",
-        "observer_profile",
-        "slot_unit",
-        "upgrade_path_unit",
-        "upgrade_service_unit"
-      ]
-    }
-  ];
-  // SHA-256 for public rendered/pinned files; omitted when private or unreadable.
-  optional string sha256 = 2 [(common.wire.v1.field).format = "ConfigDigest"];
 }
 // A daemon's observed state. Logs and unit file contents are excluded.
 message Daemon {

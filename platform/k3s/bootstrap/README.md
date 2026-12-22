@@ -7,15 +7,14 @@ receive Kubernetes credentials or apply these RBAC, volume or Secret resources.
 
 | Identity | Scope | Permissions |
 | --- | --- | --- |
-| `platform-controller` | configured namespace | Deployments, CronJobs, Services and ConfigMaps get/list/create/patch/update; Pods get/list |
+| `platform-controller` | configured namespace | Deployments, ConfigMaps and Pods get/list |
 | `platform-observer` | configured namespace | Deployments and Pods get/list; pod metrics (`metrics.k8s.io`) list |
 | `platform-observer` | all namespaces | Deployments, Pods and pod metrics (`metrics.k8s.io`) list only |
 | `platform-observer` | cluster | Nodes get/list only |
 
 Neither identity can read Secrets, create tokens, exec into Pods, change RBAC, delete resources,
 or edit other namespaces. Pod observations let the daemon verify actual imageIDs; declared targets
-alone do not prove a release. The daemon writes no workload any more; `platform-controller`'s write verbs go with the
-change that removes the last release interfaces. RBAC does not independently restrict the names of objects created.
+alone do not prove a release. Flux's own identities write the workloads ([Flux](../../flux/README.md)).
 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) documents this boundary.
 
 The foundation also carries the namespace's [workload admission policy](../admission/README.md), bound to the

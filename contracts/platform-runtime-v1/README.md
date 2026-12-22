@@ -12,9 +12,7 @@ and TypeScript types are the application contract; do not maintain competing dic
 | `ListWorkloads` | `GET /api/v1/workloads?page_size=16` | `ListWorkloadsResponse` |
 | `GetWorkload` | `GET /api/v1/workloads/{workload_key}` | `WorkloadStatus` |
 
-The IDL still declares `CreateRelease`, `GetRelease`, `ResumeRelease`, `SetHostIntent`, `StartHostConverge` and
-`GetNodeStatus`'s `host` view. [Flux](../../platform/flux/README.md) releases the workloads now: the daemon serves none of
-them, nothing calls them, and a later change removes them.
+[Flux](../../platform/flux/README.md) releases the workloads; this API only reports what runs.
 
 Read-only node/workload observations are restricted to the private node/observer path. The API never accepts shell
 commands, YAML, paths, URLs, namespaces, provider object names, mutable tags or image repositories. Configuration maps
@@ -24,7 +22,7 @@ Unknown resources return standard `google.rpc.Status`/`NOT_FOUND`; malformed nam
 hostname/IP, raw provider objects, credentials, logs and exception messages. Node snapshots contain at most
 sixteen unique workloads sorted by key. List pagination never enumerates beyond configuration.
 
-Fleet is a read-only consumer, not an alternative deployment surface. `NodeStatus.current_release` is always absent.
+Fleet is a read-only consumer, not an alternative deployment surface.
 `NodeStatus.ops_channel` is `invalid` when the daemon refused its operations settings at startup and serves
 with that channel off; it is absent otherwise.
 
@@ -74,5 +72,3 @@ Domain reasons come from [`ErrorReason`](../../proto/platform/runtime/v1/errors.
 | Reason | Google code | Meaning |
 | --- | --- | --- |
 | `WORKLOAD_NOT_FOUND` | `NOT_FOUND` | The stable alias is not configured; no provider discovery follows |
-
-The other reasons belong to the retired release methods.

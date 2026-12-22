@@ -22,9 +22,8 @@ Status. Unknown workload aliases and invalid queries fail before provider reads.
   Automatic OpenAPI and documentation routes are disabled; shared protobuf bindings remain the sole API
   schema.
 
-The server listens on container port 8080. Status reads require the private ClusterIP transport, the host's loopback
-port 18765, or Cloudflare Access on the runtime host: Deploy and the reconcile read it there without a kubeconfig, SSH
-key or Kubernetes token. The operations prefix `/api/ops/` has its own credential and handler
+The server listens on container port 8080. Status reads require the private ClusterIP transport or Cloudflare Access on
+the runtime host: Deploy and the reconcile read it there without a kubeconfig, SSH key or Kubernetes token. The operations prefix `/api/ops/` has its own credential and handler
 ([operations channel](../deployment/README.md#operations-channel)), which authorizes a request before FastAPI consumes
 its body stream. Bodies are bounded to 16 KiB and five seconds; the shared JSON decoder runs only after authentication.
 

@@ -236,18 +236,6 @@ describe('labels', () => {
     for (const entry of REGISTRY.entries) {
       for (const code of entry.app_only_signals) expect(signalLabel(code), `${entry.id} ${code}`).not.toBe(code);
     }
-    expect(signalLabel('daemon_cloudflared_platform_failed')).toBe('系统服务 cloudflared_platform 失败');
-    for (const code of ['host_converge_locked', 'host_converge_failed', 'host_converge_blocked', 'host_arm_refused']) {
-      expect(guide(code, 'fleet').next, code).toContain('服务器');
-    }
-    for (const metric of [
-      'host_converge_armed',
-      'host_converge_sequence',
-      'host_converge_retry_streak',
-      'retry_streak',
-    ]) {
-      expect(isKnownCounter(metric), metric).toBe(true);
-    }
   });
 
   it('labels every code in the contract fixtures', () => {

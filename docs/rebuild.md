@@ -168,6 +168,7 @@ KV store 另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false�
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)和 Flux；已经在运行的主机由
 Private administration 的 `k3s-apply` 依次应用 `platform/flux/controllers` 与 `platform/flux/releases`，主机上没有任何步骤。
+私有应用装好后，再应用一次 `private/k3s/flux`：Flux 从私有仓库直接取它们的设置。
 
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。
 
@@ -240,7 +241,7 @@ Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较�
 已安装的主机没有另一套恢复程序：
 
 - **集群里的对象被删或被改：** 不用操作，Flux 下一轮放回。Flux 自己的对象丢了，用 Private administration 的 `k3s-apply` 重新应用
-  `platform/flux/controllers` 与 `platform/flux/releases`。
+  `platform/flux/controllers`、`platform/flux/releases` 与 `private/k3s/flux`。
 - **K3s 升级：** 由 K3s 官方升级镜像在集群里完成（[K3s](../platform/flux/README.md#k3s)），没有自动回退，坏版本由下一个补丁版替换。
 - **主机没有响应：** 先在 VPS 商的控制台重启；K3s 随系统启动，服务从自己的 PVC 继续。
 - **磁盘丢失或系统损坏：** 换一台全新的 Ubuntu，重做[第 5 步](#5-一次性安装-vps)。安装器在任何服务启动前从 Storage 里最新的

@@ -101,7 +101,6 @@ source_audit_files(
     patterns = [
         "*",
         "fleet-report-v1/**",
-        "host-converge-v1/**",
         "mail-received-v1/**",
         "newsletter-ui-v1/**",
         "ops-v1/**",

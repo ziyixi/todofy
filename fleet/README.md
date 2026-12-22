@@ -111,5 +111,5 @@ observer 读到上次运行为何结束时名字带上原因、值是退出码�
 `ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
 主机上的 k3s 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报 `current`/`outdated`/`unknown`），服务器（Fleet）的
 状态出现 `host_component_outdated`（警告）。k3s 由[官方升级镜像](../platform/flux/README.md#k3s)随平台发布升级，升级后下一轮报告即消失，
-Fleet 从不自动升级。旧 observer 报告里的主机 agent 状态（`host_converge_*`、`host_arm_refused`）仍能显示，新的 observer 不再发送。
+Fleet 从不自动升级。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。
