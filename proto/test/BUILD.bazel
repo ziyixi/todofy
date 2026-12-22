@@ -573,6 +573,7 @@ test_suite(
         ":page_token_test",
         ":platform_ops_test",
         ":platform_runtime_test",
+        ":read_capped_test",
         ":recall_archive_test",
         ":rpc_status_test",
         ":wire_enum_test",
