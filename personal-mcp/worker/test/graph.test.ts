@@ -6,8 +6,10 @@ import type {
   ListRecentLinksRequest,
   ResolveEntityRequest,
 } from '@ziyixi/proto/graph/query/v1/graph_query_service_wire';
+import { ListEntityLinksRequestSchema } from '@ziyixi/proto/graph/query/v1/graph_query_service_pb';
 import { expect, it } from 'vitest';
-import { registerGraphTools } from '../src/graph.ts';
+import { contractAnswer, request } from '../src/contract-tools.ts';
+import { PREDICATES, registerGraphTools } from '../src/graph.ts';
 import { createToolCaller, listTools } from './harness.ts';
 
 const ACME = `o${'1'.repeat(31)}`;
@@ -190,6 +192,26 @@ it('passes technologies, places and the general relations through', async () => 
     ['resolveEntity', undefined],
     ['listEntityLinks', ['acquires', 'located_in']],
   ]);
+});
+
+it('asks for every relation at once', async () => {
+  const client = tools({
+    listEntityLinks: { replica: REPLICA, edges: [], next_page_token: '', entity: entity(ACME, 'Synthetic Acme') },
+  });
+  const links = await client.call('graph_links', { entity_id: ACME, predicates: [...PREDICATES] });
+  expect(links.result?.structuredContent).toMatchObject({ edges: [] });
+  expect(client.seen).toEqual([['listEntityLinks', expect.objectContaining({ predicates: [...PREDICATES] })]]);
+});
+
+it('calls a request the contract refuses invalid input, not an unavailable source', async () => {
+  const refusals = { invalid_input: { code: 'INVALID_INPUT', message: 'fixed' } };
+  const fallback = { code: 'UNAVAILABLE', message: 'later' };
+  const refused = await contractAnswer(
+    () => Promise.resolve({ ...request(ListEntityLinksRequestSchema, { entity_id: 'not an id' }) }),
+    refusals,
+    fallback,
+  );
+  expect(refused.structuredContent).toEqual({ error: refusals.invalid_input });
 });
 
 it('passes on whether a refuted link ended, and when', async () => {

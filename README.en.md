@@ -16,7 +16,7 @@ flowchart TB
     Web["Web UI / PWA"]
     Mac["Tasks Native Mac App"]
     Ext["Chrome / Orion Extension"]
-    Agent["Claude / Duet · ChatGPT Dots"]
+    Agent["Personal assistant (replaceable: Claude Duet, ChatGPT Dot, ...)"]
   end
 
   subgraph Edge["Cloudflare Everyday Apps (Workers / DO / D1 / R2)"]
@@ -101,7 +101,7 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
    - **Browsing & monitoring**: [Recall](recall/README.md) captures browsing timelines, full-text search, and screenshots via Chrome and Orion extensions, moving hot blobs out of R2 only after confirmed Dropbox archiving. [Watch](watch/README.md) deterministically monitors pages, feeds, and JSON endpoints, storing evidence for review and sending prompt-injection-safe task notifications.
    - **Publishing & launcher**: [Website](website/README.md) exports a purely static personal site from Notion; [Links](links/README.md) runs a zero-write, anti-enumeration short link redirector and owner launcher.
 3. **AI agents ([Personal MCP](personal-mcp/README.md))**
-   - Managed OAuth MCP connects Claude (including Duet, the morning brief) and ChatGPT's Dots to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let Duet read and act on Home's operations inbox within policy guardrails.
+   - Managed OAuth MCP connects the personal assistant, which can be [changed at any time](personal-mcp/docs/assistant-switch.md) (today Claude's Duet), to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let it read and act on Home's operations inbox within policy guardrails.
 4. **Control plane, budgets & resilience**
    - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, gating sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
 

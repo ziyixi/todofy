@@ -39,6 +39,14 @@ export function Calendar({ value, onChange, min, max, today = dayOf(new Date()),
     follow.current = true;
     setFocused(next);
   };
+  const outside = (day: string) => day.slice(0, 7) !== month;
+  const choose = (day: string) => {
+    if (!allowed(day)) return;
+    // The month of a day outside the shown one is turned to by its click, never by its press: a grid redrawn under
+    // the pointer takes the pressed day away before the click.
+    if (outside(day)) move(day);
+    onChange(day);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, day: string) => {
     const next = stepDay(event.key, day);
     if (next === null) return;
@@ -94,17 +102,17 @@ export function Calendar({ value, onChange, min, max, today = dayOf(new Date()),
                 key={day}
                 className="pc-calendar-day"
                 data-day={day}
-                data-outside={day.slice(0, 7) === month ? undefined : ''}
+                data-outside={outside(day) ? '' : undefined}
                 aria-label={dayWords(words, day, '')}
                 aria-selected={day === value}
                 aria-current={day === today ? 'date' : undefined}
                 aria-disabled={allowed(day) ? undefined : true}
                 tabIndex={day === focused ? 0 : -1}
-                onFocus={() => setFocused(day)}
-                onKeyDown={(event) => onKeyDown(event, day)}
-                onClick={() => {
-                  if (allowed(day)) onChange(day);
+                onFocus={() => {
+                  if (!outside(day)) setFocused(day);
                 }}
+                onKeyDown={(event) => onKeyDown(event, day)}
+                onClick={() => choose(day)}
               >
                 {Number(day.slice(8))}
               </button>
@@ -265,28 +273,48 @@ function two(value: number): string {
   return String(value).padStart(2, '0');
 }
 
+/** The HH:MM two typed parts make, '' when both are empty, or null while they make no time. */
+function typedTime(parts: { hours: string; minutes: string }): string | null {
+  if (parts.hours === '' && parts.minutes === '') return '';
+  const h = Number(parts.hours);
+  const m = Number(parts.minutes);
+  const valid = /^\d{1,2}$/.test(parts.hours) && /^\d{1,2}$/.test(parts.minutes) && h < 24 && m < 60;
+  return valid ? `${two(h)}:${two(m)}` : null;
+}
+
 /**
  * A time of day in 24-hour HH:MM, typed into the kit's field (never the browser's time picker): hours and minutes are
- * two small boxes; ArrowUp/ArrowDown step them, and a value only reaches `onChange` once both parts are valid.
+ * two small boxes; ArrowUp/ArrowDown step them. A value only reaches `onChange` once both parts are valid and the one
+ * being typed is finished: it has two digits, or Enter or leaving the field ends it (9 is 09), so the 3 of 30 is
+ * never taken for 03.
  */
 export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) {
   const words = useKitWords();
   const id = useId();
   const [hours = '', minutes = ''] = value ? value.split(':') : [];
-  const [draft, setDraft] = useState<{ hours: string; minutes: string } | null>(null);
-  const shown = draft ?? { hours, minutes };
-  const commit = (next: { hours: string; minutes: string }) => {
-    setDraft(next);
-    const h = Number(next.hours);
-    const m = Number(next.minutes);
-    const valid = /^\d{1,2}$/.test(next.hours) && /^\d{1,2}$/.test(next.minutes) && h < 24 && m < 60;
-    if (valid) onChange(`${two(h)}:${two(m)}`);
-    if (next.hours === '' && next.minutes === '') onChange('');
+  /** What is typed; `half` while its last part has one digit and `onChange` has not heard of it. */
+  const [draft, setDraft] = useState<{ hours: string; minutes: string; half: boolean } | null>(null);
+  const shown = { hours: draft?.hours ?? hours, minutes: draft?.minutes ?? minutes };
+  const commit = (next: { hours: string; minutes: string }, half: boolean) => {
+    setDraft({ ...next, half });
+    const time = half ? null : typedTime(next);
+    if (time !== null) onChange(time);
+  };
+  const type = (part: 'hours' | 'minutes', text: string) => {
+    const digits = text.replace(/\D/g, '');
+    commit({ ...shown, [part]: digits }, digits.length === 1);
+  };
+  /** Enter, or the focus leaving both boxes, ends a part of one digit. */
+  const finish = () => {
+    if (!draft?.half) return;
+    const time = typedTime(draft);
+    setDraft({ ...draft, half: false });
+    if (time !== null && time !== value) onChange(time);
   };
   const step = (part: 'hours' | 'minutes', by: number) => {
     const limit = part === 'hours' ? 24 : 60;
     const current = Number(shown[part] || 0);
-    commit({ ...shown, [part]: two((current + by + limit) % limit) });
+    commit({ ...shown, [part]: two((current + by + limit) % limit) }, false);
   };
   const box = (part: 'hours' | 'minutes', name: string) => (
     <input
@@ -299,8 +327,9 @@ export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) 
       aria-label={`${label}${words.colon}${name}`}
       value={shown[part]}
       disabled={disabled}
-      onChange={(event) => commit({ ...shown, [part]: event.currentTarget.value.replace(/\D/g, '') })}
+      onChange={(event) => type(part, event.currentTarget.value)}
       onKeyDown={(event) => {
+        if (event.key === 'Enter') finish();
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
         event.preventDefault();
         step(part, event.key === 'ArrowUp' ? 1 : -1);
@@ -317,8 +346,10 @@ export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) 
         role="group"
         aria-label={label}
         onBlur={(event) => {
-          // Half-typed parts are dropped once the focus leaves both boxes (not when it moves from hours to minutes).
-          if (!event.currentTarget.contains(event.relatedTarget)) setDraft(null);
+          // Once the focus leaves both boxes (not when it moves from hours to minutes), parts that make no time go.
+          if (event.currentTarget.contains(event.relatedTarget)) return;
+          finish();
+          setDraft(null);
         }}
       >
         {box('hours', words.hours)}

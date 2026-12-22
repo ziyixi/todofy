@@ -58,6 +58,7 @@ import type { RunState } from './guardrails/schema.ts';
 import { isSelftestOp } from './guardrails/selftest.ts';
 import { INCIDENT_NAMES, type IncidentName } from './guardrails/switches.ts';
 import type { PolicyState } from './ops-policy.ts';
+import { sourcesOf } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
 import type { ProofRefusal } from './passkeys.ts';
 import { DAY_MS, iso, isoOrNull, parseTimestamp } from './time.ts';
@@ -333,13 +334,21 @@ export class OpsHome {
     } satisfies W.OpsInbox);
   }
 
-  /** ListOpsItems: a page by number, of the open items or those in `state`; the token is the last item's number. */
-  list(state: string | undefined, pageSize: number, pageToken: string): HomeAnswer<W.ListOpsItemsResponse> {
+  /**
+   * ListOpsItems: a page by number, of the open items or those in `state`, of one group's apps when `domain` names it;
+   * the token is the last item's number.
+   */
+  list(
+    { state, domain }: { readonly state: string | undefined; readonly domain: string | undefined },
+    pageSize: number,
+    pageToken: string,
+  ): HomeAnswer<W.ListOpsItemsResponse> {
     const limit = pageSize <= 0 || pageSize > PAGE_MAX ? PAGE_MAX : pageSize;
     const after = pageToken === '' ? 0 : parseItemId(pageToken);
     if (after === null) return refusal('invalid_input');
     const found = this.deps.inbox.list({
       ...(state === undefined ? {} : { state: state as Item['state'] }),
+      ...(domain === undefined ? {} : { apps: sourcesOf(this.deps.registry, domain) }),
       after,
       limit,
     });

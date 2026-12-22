@@ -27,10 +27,11 @@ flowchart LR
   Router --> Gemini[Gemini API]
   Router --> WorkersAI[Workers AI]
   Router --> Codex[Subscribed Codex gateway on VPS]
-  Dots <-->|OAuth MCP and signed events| MCP[Personal MCP]
+  Assistant[Personal assistant, any vendor] <-->|OAuth MCP| MCP[Personal MCP]
   MCP -->|private app APIs| Tasks
   MCP --> Recall
   MCP --> Watch
+  MCP -->|days of the ledger| Money[Money]
   MCP --> Home
   Notion -->|validated content snapshot| Website[Static website]
   Relay[Website relay] -->|daily / owner dispatch| Actions[GitHub Actions]
@@ -39,6 +40,10 @@ flowchart LR
   Observer[Observer] -->|bounded signed report| Fleet
   Fleet -->|status projections| Home
 ```
+
+The apps form five [domains](service-catalog.md#domains): work, mail, info, money and platform. The platform serves the
+other four and does not depend on them; between two domains there are only proto interfaces, never each other's storage
+(rule ISOLATION, `tools/service-catalog/domains.py`).
 
 Each app owns its storage and behavior. Apps do not import another app's implementation, configuration or test tools.
 Cross-app traffic uses declared proto APIs/events/service bindings. Only these directories provide shared code:
@@ -124,12 +129,13 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Todofy | Thin TS gateway and private TS DO, the ledger's only writer. Model Router calls, retained summaries and machine reports; no task creation. Daily D1 backups, the newest also in Dropbox through `BackupObjects` over JS RPC. |
 | Tasks | Native task/planning store and PWA, bounded private APIs, TaskJobs scheduling and its own backup. |
 | Links | Public/private short links and owner launcher. Anonymous resolve is one primary-key read, zero writes/logs, 302/no-store; no enumeration. Independent backup Alarm. |
-| Watch | SQLite DO and private evidence R2, no model judgment. Stored rendered/text/screenshot evidence goes to Dots. Notifications contain only permitted metadata, never watched text/URL. |
+| Watch | SQLite DO and private evidence R2, no model judgment. Stored rendered/text/screenshot evidence goes to the assistant. Notifications contain only permitted metadata, never watched text/URL. |
 | Mailsort | Existing Gmail grant, own labels/Inbox only, one maintained prompt through Router. No mark-read/send/delete. Bounded recent intake, modes/write ledger and independent backups. |
 | Recall | Multi-device extension intake, visit/index state and retained text/screenshots. Files leave Cloudflare only after confirmed Dropbox archive. Machine tokens are route-scoped digests. |
+| Money | The owner's ledger in one SQLite DO, handed over by the assistant through Personal MCP a range of days at a time and kept only when the source's totals agree. Fetches nothing; Home sees states and backup times, no number about money. Own daily backup. |
 | Storage | Shared HTTP object access to a separate Dropbox App folder. Application credentials select a fixed namespace; content streams and conditional writes preserve independent consumers. Dropbox authorization belongs only to Storage. Existing Recall archives remain independent. Objects leave only through a deletion manifest, by rule and only in a namespace under rolling retention (Storage's own plan or the owning app's; no Home approval), into a 14-day namespace trash; never by age. Apps keep the second copy of their newest backup there through the create-only `BackupObjects` binding, each in the namespace its props name, which starts at tier A. |
 | Model Router | Unified model API, supplier connections, usage/estimates, D1 metadata and retained private R2 bodies. Apps retain their prompts, budgets and workflows. |
-| Personal MCP | Work continuation, private app tools and event subscriptions in one DO. Bounded references/deliveries, no source-content database or server model. Callback acceptance is not Dot completion. |
+| Personal MCP | Work continuation, private app tools and event subscriptions in one DO. Bounded references/deliveries, no source-content database or server model. Callback acceptance is not the assistant's completion. One assistant is in charge at a time, and [any of them can take over](../personal-mcp/docs/assistant-switch.md). |
 | Newsletter | Independent persistent VPS workflow, own SQLite and frozen send ledger; Notion is async backup. Models through Router, external legacy engine proto remains locked. |
 | Newsletter console | Read-only Worker/UI over the engine's owner-authenticated bounded listener; no storage or execution controls. |
 | Platform | Typed status API of the VPS services (what runs, from which commit, built and started for which release) and a separate signed, whitelisted operations method for the VPS applications. It changes no cluster object; [Flux](../platform/flux/README.md) applies releases. |

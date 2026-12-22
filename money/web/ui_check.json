@@ -1,0 +1,1023 @@
+{
+  "origin": "https://money.test",
+  "now": "2026-12-21T18:00:00Z",
+  "pages": [
+    {
+      "name": "home",
+      "path": "/",
+      "heading": "钱的流向"
+    }
+  ],
+  "api": {
+    "GET /api/v1/ledger": {
+      "status": 200,
+      "body": {
+        "name": "ledger",
+        "start_day": "2025-09-01",
+        "end_day": "2026-12-21",
+        "transaction_count": 110,
+        "feed_time": "2026-12-21T16:21:30Z"
+      }
+    },
+    "GET /api/v1/transactions:search?start_day=2025-01-01&end_day=2026-12-31": {
+      "status": 200,
+      "body": {
+        "transactions": [
+          {
+            "day": "2025-09-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-09-02",
+            "merchant": "打车",
+            "amount_cents": 2704,
+            "kind": "spending",
+            "category": "打车",
+            "parent_category": "出行",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-09-04",
+            "merchant": "周末仓储店",
+            "amount_cents": 6583,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-09-05",
+            "merchant": "车险",
+            "amount_cents": 12538,
+            "kind": "spending",
+            "category": "保险",
+            "parent_category": "保险和订阅",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-09-06",
+            "merchant": "网上商城",
+            "amount_cents": 9330,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-09-09",
+            "merchant": "寿司吧",
+            "amount_cents": 4977,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-09-12",
+            "merchant": "宽带",
+            "amount_cents": 6000,
+            "kind": "spending",
+            "category": "水电网",
+            "parent_category": "住",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-09-12",
+            "merchant": "药房",
+            "amount_cents": 6688,
+            "kind": "spending",
+            "category": "其他",
+            "parent_category": "健康和其他",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-09-15",
+            "merchant": "公司工资",
+            "amount_cents": -326000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-09-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-09-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-09-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-09-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-10-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-10-02",
+            "merchant": "食堂外卖",
+            "amount_cents": 5621,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-10-04",
+            "merchant": "日用杂货店",
+            "amount_cents": 10514,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-10-05",
+            "merchant": "车险",
+            "amount_cents": 12538,
+            "kind": "spending",
+            "category": "保险",
+            "parent_category": "保险和订阅",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-10-07",
+            "merchant": "理发店",
+            "amount_cents": 2723,
+            "kind": "spending",
+            "category": "其他",
+            "parent_category": "健康和其他",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-10-09",
+            "merchant": "周末仓储店",
+            "amount_cents": 7805,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-10-10",
+            "merchant": "山里民宿",
+            "amount_cents": 30000,
+            "kind": "spending",
+            "category": "住宿",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2025-10-12",
+            "merchant": "宽带",
+            "amount_cents": 6000,
+            "kind": "spending",
+            "category": "水电网",
+            "parent_category": "住",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-10-13",
+            "merchant": "打车",
+            "amount_cents": 3526,
+            "kind": "spending",
+            "category": "打车",
+            "parent_category": "出行",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-10-15",
+            "merchant": "公司工资",
+            "amount_cents": -326000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-10-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-10-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-10-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-10-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-11-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-11-01",
+            "merchant": "网上商城",
+            "amount_cents": 7535,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-11-03",
+            "merchant": "寿司吧",
+            "amount_cents": 3596,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-11-05",
+            "merchant": "车险",
+            "amount_cents": 12538,
+            "kind": "spending",
+            "category": "保险",
+            "parent_category": "保险和订阅",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-11-12",
+            "merchant": "宽带",
+            "amount_cents": 6000,
+            "kind": "spending",
+            "category": "水电网",
+            "parent_category": "住",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-11-13",
+            "merchant": "周末仓储店",
+            "amount_cents": 3835,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-11-13",
+            "merchant": "打车",
+            "amount_cents": 2537,
+            "kind": "spending",
+            "category": "打车",
+            "parent_category": "出行",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-11-15",
+            "merchant": "公司工资",
+            "amount_cents": -326000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-11-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-11-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-11-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-11-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-11-28",
+            "merchant": "网上商城",
+            "amount_cents": 21000,
+            "kind": "spending",
+            "category": "数码",
+            "parent_category": "买东西",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2025-11-29",
+            "merchant": "药房",
+            "amount_cents": 8117,
+            "kind": "spending",
+            "category": "其他",
+            "parent_category": "健康和其他",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-12-01",
+            "merchant": "公寓房租",
+            "amount_cents": 235000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-12-04",
+            "merchant": "拉面馆",
+            "amount_cents": 5744,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-12-04",
+            "merchant": "打车",
+            "amount_cents": 1943,
+            "kind": "spending",
+            "category": "打车",
+            "parent_category": "出行",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-12-05",
+            "merchant": "车险",
+            "amount_cents": 12538,
+            "kind": "spending",
+            "category": "保险",
+            "parent_category": "保险和订阅",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-12-05",
+            "merchant": "周末仓储店",
+            "amount_cents": 7022,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-12-05",
+            "merchant": "日用杂货店",
+            "amount_cents": 8854,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-12-06",
+            "merchant": "航空公司",
+            "amount_cents": 43000,
+            "kind": "spending",
+            "category": "机票",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2025-12-12",
+            "merchant": "宽带",
+            "amount_cents": 6000,
+            "kind": "spending",
+            "category": "水电网",
+            "parent_category": "住",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-12-15",
+            "merchant": "公司工资",
+            "amount_cents": -326000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-12-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-12-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-12-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2025-12-20",
+            "merchant": "理发店",
+            "amount_cents": 3955,
+            "kind": "spending",
+            "category": "其他",
+            "parent_category": "健康和其他",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2025-12-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-09-01",
+            "merchant": "公寓房租",
+            "amount_cents": 245000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-09-01",
+            "merchant": "食堂外卖",
+            "amount_cents": 6321,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-09-03",
+            "merchant": "街角超市",
+            "amount_cents": 10515,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-09-05",
+            "merchant": "车险",
+            "amount_cents": 13154,
+            "kind": "spending",
+            "category": "保险",
+            "parent_category": "保险和订阅",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-09-05",
+            "merchant": "打车",
+            "amount_cents": 1503,
+            "kind": "spending",
+            "category": "打车",
+            "parent_category": "出行",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-09-12",
+            "merchant": "宽带",
+            "amount_cents": 6000,
+            "kind": "spending",
+            "category": "水电网",
+            "parent_category": "住",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-09-15",
+            "merchant": "公司工资",
+            "amount_cents": -342000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-09-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-09-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-09-17",
+            "merchant": "药房",
+            "amount_cents": 6894,
+            "kind": "spending",
+            "category": "其他",
+            "parent_category": "健康和其他",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-09-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-09-19",
+            "merchant": "手机店",
+            "amount_cents": 89900,
+            "kind": "spending",
+            "category": "数码",
+            "parent_category": "买东西",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-09-21",
+            "merchant": "日用杂货店",
+            "amount_cents": 3228,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-09-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-10-01",
+            "merchant": "公寓房租",
+            "amount_cents": 245000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-10-01",
+            "merchant": "食堂外卖",
+            "amount_cents": 4482,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-10-04",
+            "merchant": "周末仓储店",
+            "amount_cents": 11513,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-10-05",
+            "merchant": "车险",
+            "amount_cents": 13154,
+            "kind": "spending",
+            "category": "保险",
+            "parent_category": "保险和订阅",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-10-06",
+            "merchant": "日用杂货店",
+            "amount_cents": 10645,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-10-06",
+            "merchant": "替朋友垫付",
+            "amount_cents": 21000,
+            "kind": "spending",
+            "category": "其他",
+            "parent_category": "健康和其他",
+            "account": "日常信用卡",
+            "excluded": true
+          },
+          {
+            "day": "2026-10-12",
+            "merchant": "宽带",
+            "amount_cents": 6000,
+            "kind": "spending",
+            "category": "水电网",
+            "parent_category": "住",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-10-15",
+            "merchant": "公司工资",
+            "amount_cents": -342000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-10-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-10-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-10-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-10-24",
+            "merchant": "打车",
+            "amount_cents": 2745,
+            "kind": "spending",
+            "category": "打车",
+            "parent_category": "出行",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-10-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-11-01",
+            "merchant": "公寓房租",
+            "amount_cents": 245000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-11-01",
+            "merchant": "拉面馆",
+            "amount_cents": 2230,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-11-01",
+            "merchant": "打车",
+            "amount_cents": 3411,
+            "kind": "spending",
+            "category": "打车",
+            "parent_category": "出行",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-11-05",
+            "merchant": "车险",
+            "amount_cents": 13154,
+            "kind": "spending",
+            "category": "保险",
+            "parent_category": "保险和订阅",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-11-05",
+            "merchant": "周末仓储店",
+            "amount_cents": 11026,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-11-12",
+            "merchant": "宽带",
+            "amount_cents": 6000,
+            "kind": "spending",
+            "category": "水电网",
+            "parent_category": "住",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-11-15",
+            "merchant": "公司工资",
+            "amount_cents": -342000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-11-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-11-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-11-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-11-24",
+            "merchant": "礼物",
+            "amount_cents": 7709,
+            "kind": "spending",
+            "category": "其他",
+            "parent_category": "健康和其他",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-11-25",
+            "merchant": "信用卡还款",
+            "amount_cents": 180000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-11-25",
+            "merchant": "日用杂货店",
+            "amount_cents": 5820,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-11-27",
+            "merchant": "耳机店",
+            "amount_cents": 24900,
+            "kind": "spending",
+            "category": "数码",
+            "parent_category": "买东西",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-12-01",
+            "merchant": "公寓房租",
+            "amount_cents": 245000,
+            "kind": "spending",
+            "category": "房租",
+            "parent_category": "住",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-12-02",
+            "merchant": "川菜馆",
+            "amount_cents": 2495,
+            "kind": "spending",
+            "category": "外食",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-12-03",
+            "merchant": "亚洲超市",
+            "amount_cents": 5405,
+            "kind": "spending",
+            "category": "买菜",
+            "parent_category": "吃",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-12-04",
+            "merchant": "航空公司",
+            "amount_cents": 48000,
+            "kind": "spending",
+            "category": "机票",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          },
+          {
+            "day": "2026-12-05",
+            "merchant": "车险",
+            "amount_cents": 13154,
+            "kind": "spending",
+            "category": "保险",
+            "parent_category": "保险和订阅",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-12-12",
+            "merchant": "宽带",
+            "amount_cents": 6000,
+            "kind": "spending",
+            "category": "水电网",
+            "parent_category": "住",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-12-12",
+            "merchant": "服装店",
+            "amount_cents": 2126,
+            "kind": "spending",
+            "category": "衣服日用",
+            "parent_category": "买东西",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-12-13",
+            "merchant": "打车",
+            "amount_cents": 1593,
+            "kind": "spending",
+            "category": "打车",
+            "parent_category": "出行",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-12-15",
+            "merchant": "公司工资",
+            "amount_cents": -342000,
+            "kind": "income",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-12-16",
+            "merchant": "转到券商账户",
+            "amount_cents": 60000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-12-17",
+            "merchant": "转到养老账户",
+            "amount_cents": 40000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-12-17",
+            "merchant": "礼物",
+            "amount_cents": 5955,
+            "kind": "spending",
+            "category": "其他",
+            "parent_category": "健康和其他",
+            "account": "日常信用卡"
+          },
+          {
+            "day": "2026-12-18",
+            "merchant": "转到应急存款",
+            "amount_cents": 15000,
+            "kind": "transfer",
+            "account": "活期账户"
+          },
+          {
+            "day": "2026-12-19",
+            "merchant": "滑雪小屋",
+            "amount_cents": 42000,
+            "kind": "spending",
+            "category": "住宿",
+            "parent_category": "旅行",
+            "account": "旅行信用卡"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/ledger:queryNetWorth?start_day=2025-12-01&end_day=2026-12-31": {
+      "status": 200,
+      "body": {
+        "net_worth_days": [
+          {
+            "day": "2025-12-31",
+            "assets_cents": 14013602,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-01-31",
+            "assets_cents": 14738319,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-02-28",
+            "assets_cents": 14848237,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-03-31",
+            "assets_cents": 15536647,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-04-30",
+            "assets_cents": 16115672,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-05-31",
+            "assets_cents": 16773442,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-06-30",
+            "assets_cents": 16720232,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-07-31",
+            "assets_cents": 17362283,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-08-31",
+            "assets_cents": 17402063,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-09-30",
+            "assets_cents": 18280977,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-10-31",
+            "assets_cents": 19089830,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-11-30",
+            "assets_cents": 19014240,
+            "debts_cents": 214000
+          },
+          {
+            "day": "2026-12-21",
+            "assets_cents": 19065381,
+            "debts_cents": 214000
+          }
+        ]
+      }
+    },
+    "GET /api/v1/backupStatus": {
+      "status": 200,
+      "body": {
+        "name": "backupStatus",
+        "state": "succeeded",
+        "last_backup_time": "2026-12-21T09:10:00Z"
+      }
+    }
+  }
+}

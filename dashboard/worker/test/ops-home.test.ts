@@ -327,14 +327,30 @@ describe('the items', () => {
     const { h, home } = await setUp();
     const items = Array.from({ length: 3 }, (_, n) => newItem(h, 'synthetic_slow', { object: `plan-${String(n)}` }));
     h.items.update(items[1] as Item, { state: 'closed' });
-    const page = value(home.list(undefined, 1, ''));
+    const open = { state: undefined, domain: undefined };
+    const page = value(home.list(open, 1, ''));
     expect(page.ops_items.map((entry) => entry.name)).toEqual([`opsItems/${items[0]?.id ?? ''}`]);
     expect(page.next_page_token).toBe(items[0]?.id);
-    expect(value(home.list(undefined, 0, page.next_page_token)).ops_items.map((entry) => entry.name)).toEqual([
+    expect(value(home.list(open, 0, page.next_page_token)).ops_items.map((entry) => entry.name)).toEqual([
       `opsItems/${items[2]?.id ?? ''}`,
     ]);
-    expect(value(home.list('closed', 50, '')).ops_items.map((entry) => entry.state)).toEqual(['closed']);
-    expect(home.list(undefined, 10, 'not-a-token')).toEqual({ ok: false, code: 'invalid_input', proof: false });
+    expect(value(home.list({ ...open, state: 'closed' }, 50, '')).ops_items.map((entry) => entry.state)).toEqual([
+      'closed',
+    ]);
+    expect(home.list(open, 10, 'not-a-token')).toEqual({ ok: false, code: 'invalid_input', proof: false });
+  });
+
+  it('pages one group’s items: its apps’, and the account’s and Home’s own under the platform', async () => {
+    const { h, home } = await setUp();
+    const at = (source: string) => newItem(h, 'synthetic_slow', { app: source, object: source }).id;
+    const [mail, tasks, account] = [at('mail-hero'), at('tasks'), at('cloudflare')];
+    const names = (domain: string, state?: string) =>
+      value(home.list({ state, domain }, 50, '')).ops_items.map((entry) => entry.name);
+    expect(names('mail')).toEqual([`opsItems/${mail}`]);
+    expect(names('work')).toEqual([`opsItems/${tasks}`]);
+    expect(names('platform')).toEqual([`opsItems/${account}`]);
+    expect(names('money')).toEqual([]);
+    expect(names('mail', 'closed')).toEqual([]);
   });
 
   it('shows one item in full with its plan, history and the decisions open to the owner', async () => {

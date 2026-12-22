@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import { Plus } from 'lucide-react';
 import { ProgressBar, Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Task } from '../api';
@@ -10,13 +19,15 @@ import './task-children.css';
 import { TaskDragProvider } from './TaskDrag';
 import { TaskChildRow } from './TaskChildRow';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
+import { useRetriedWrite } from '../useRetriedWrite';
+import { writeChild, type ChildDraft, type ChildForm, type ChildKind } from '../useChildDraft';
 import { DeleteChoice } from './DeleteChoice';
-
-type ChildKind = 'task' | 'step';
 
 interface TaskChildrenProps {
   task: Task;
   timeZone: string;
+  /** The line of a new child, which the dialog adds before it saves or closes. */
+  draft: ChildDraft;
   busy: boolean;
   onBusy: (value: boolean) => void;
   onError: (message: string) => void;
@@ -55,10 +66,11 @@ function useChildList(task: Task, onError: (message: string) => void) {
 function useChildActions(
   props: TaskChildrenProps,
   list: ReturnType<typeof useChildList>,
-  local: { draft: ChildDraft; setDeleting: Dispatch<SetStateAction<string>> },
+  local: { onAdded: () => void; setDeleting: Dispatch<SetStateAction<string>> },
 ) {
-  const { task, busy, onBusy, onError, onChanged } = props;
-  const { draft, setDeleting } = local;
+  const { task, draft, busy, onBusy, onError, onChanged } = props;
+  const { onAdded, setDeleting } = local;
+  const retried = useRetriedWrite<ChildForm, Task>();
   const { children, setChildren, page, setPage, loading } = list;
   /** Runs `write` with the dialog busy and its error cleared first (unless `quiet`); a failure is reported. */
   async function guarded<T>(write: () => Promise<T>, failed: T, quiet = false): Promise<T> {
@@ -73,28 +85,20 @@ function useChildActions(
       onBusy(false);
     }
   }
+  /** Answers whether the typed child is added. */
   async function add() {
-    const { adding, title, minutes, requestId } = draft;
-    if (!adding || !title.trim() || busy || loading) return;
-    await guarded(async () => {
-      const child = await api.createTask({
-        requestId,
-        taskId: requestId,
-        task: {
-          title: title.trim(),
-          parentId: task.id,
-          projectId: task.projectId,
-          sectionId: task.sectionId,
-          priority: 4,
-          kind: adding,
-          durationMinutes: adding === 'step' ? minutes : 0,
-        },
-      });
+    const { adding: kind, title, minutes } = draft;
+    if (!kind || !title.trim()) return true;
+    return guarded(async () => {
+      const child = await retried.write({ title, kind, minutes }, undefined, (form, landed, requestId) =>
+        writeChild(task, form, landed, requestId),
+      );
       setChildren((current) => [...current, child]);
       draft.setTitle('');
-      draft.setRequestId(crypto.randomUUID());
+      onAdded();
       onChanged();
-    }, undefined);
+      return true;
+    }, false);
   }
   async function finish(child: Task) {
     await guarded(async () => {
@@ -162,17 +166,6 @@ function useChildActions(
   return { add, finish, remove, more, reorder };
 }
 
-/** The new child's line: its kind while adding, title, step estimate and the request ID a retry reuses. */
-interface ChildDraft {
-  adding: ChildKind | null;
-  title: string;
-  setTitle: Dispatch<SetStateAction<string>>;
-  minutes: number;
-  setMinutes: Dispatch<SetStateAction<number>>;
-  requestId: string;
-  setRequestId: Dispatch<SetStateAction<string>>;
-}
-
 /** The line that adds a step (with its estimate) or a subtask; Enter adds, Escape closes it. */
 function ChildComposer({
   kind,
@@ -204,7 +197,7 @@ function ChildComposer({
           disabled={busy}
           onChange={(event) => draft.setTitle(event.target.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Escape') {
               event.preventDefault();
               event.stopPropagation();
@@ -333,26 +326,24 @@ function ChildGroup({
 
 // feature: task.children
 export function TaskChildren(props: TaskChildrenProps) {
-  const { task, timeZone, busy, onError } = props;
+  const { task, timeZone, draft, busy, onError } = props;
+  const { adding, setAdding } = draft;
   const today = todayDate(new Date(), timeZone || undefined);
   const list = useChildList(task, onError);
   const { children, page, loading } = list;
-  const [adding, setAdding] = useState<ChildKind | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const addTrigger = useRef<HTMLButtonElement | null>(null);
-  const [title, setTitle] = useState('');
-  const [minutes, setMinutes] = useState(30);
-  const [requestId, setRequestId] = useState<string>(() => crypto.randomUUID());
-  const draft: ChildDraft = { adding, title, setTitle, minutes, setMinutes, requestId, setRequestId };
+  const [added, setAdded] = useState(0);
   const [deleting, setDeleting] = useState('');
   const { confirmButton, onKeyDown: confirmKeys } = useDeleteConfirmation(Boolean(deleting), busy, () =>
     setDeleting(''),
   );
-  // A successful add renews requestId; return to the re-enabled composer for the next item.
+  // After a successful add, return to the re-enabled composer for the next item.
   useEffect(() => {
     if (adding) input.current?.focus();
-  }, [adding, requestId]);
-  const actions = useChildActions(props, list, { draft, setDeleting });
+  }, [adding, added]);
+  const actions = useChildActions(props, list, { onAdded: () => setAdded((count) => count + 1), setDeleting });
+  useImperativeHandle(draft.add, () => actions.add);
   return (
     <TaskDragProvider
       onError={onError}
@@ -417,7 +408,9 @@ export function TaskChildren(props: TaskChildrenProps) {
                     setAdding(null);
                     addTrigger.current?.focus();
                   }}
-                  add={() => void actions.add()}
+                  add={() => {
+                    if (!busy && !loading) void actions.add();
+                  }}
                 />
               )
             }

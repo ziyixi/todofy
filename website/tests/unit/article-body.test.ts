@@ -343,6 +343,35 @@ describe("article body markup", () => {
     expect(html).toContain("<hr/>");
   });
 
+  it("continues an interrupted numbered list and keeps line breaks inside a paragraph", () => {
+    const step = (id: string, startIndex?: number): ContentBlock => ({
+      id,
+      type: "listItem",
+      style: "numbered",
+      ...(startIndex === undefined ? {} : { startIndex }),
+      richText: [{ text: id }],
+      children: [],
+    });
+    const html = renderBlocks([
+      step("first"),
+      {
+        id: "lines",
+        type: "paragraph",
+        richText: [{ text: "line one\nline two\n", bold: true }, { text: "line three" }],
+        children: [],
+      },
+      step("second", 2),
+      step("third"),
+    ]);
+    expect(html).toContain("<ol><li><span>first</span></li></ol>");
+    expect(html).toContain(
+      '<ol start="2"><li><span>second</span></li><li><span>third</span></li></ol>',
+    );
+    expect(html).toContain(
+      "<p><span><strong>line one<br/>line two<br/></strong></span><span>line three</span></p>",
+    );
+  });
+
   it("highlights supported code languages with Shiki and falls back for unknown ones", async () => {
     const html = await renderAsyncBlocks([
       {

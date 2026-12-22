@@ -37,8 +37,7 @@ import k3s_files
 import node_address
 from runner import SYSTEMCTL, command
 
-# mypy takes the repository's config/ directory for this module.
-from config import BootstrapError, checksum, read_json, require  # type: ignore[attr-defined]
+from config import BootstrapError, checksum, read_json, require
 
 ROOT = Path(__file__).resolve().parents[3]
 # The release the machine starts from: older than the pin, by one minor at most (Kubernetes skips none). Move it when

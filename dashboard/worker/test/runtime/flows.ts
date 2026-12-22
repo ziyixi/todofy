@@ -12,9 +12,6 @@
  * the registration window the harness keeps open unless a test binds another.
  */
 import { expect } from 'vitest';
-import personalMcpOk from '../fixtures/personal-mcp-ok.json';
-import modelRouterOk from '../fixtures/model-router-ok.json';
-import storageOk from '../fixtures/storage-ok.json';
 import type { GuardState, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { CanaryRun, OverallLevel, Usage, ViewId } from '../../src/api-types.ts';
 import type { AppDetail, CloudflareView, OpsView } from '../../src/api-types.ts';
@@ -25,7 +22,7 @@ import { SyntheticAuthenticator } from '../passkey-authenticator.ts';
 import { graphqlBody, type SyntheticUsage } from '../graphql-fixture.ts';
 import { contractErrors, type ContractName } from '../contract.ts';
 import { expectWire, VIEW_SCHEMAS } from '../wire-conformance.ts';
-import { fixture, perStubApp, startHarness, SYNTHETIC_BINDINGS, type Harness, type StubApp } from './harness.ts';
+import { defaults, perStubApp, startHarness, SYNTHETIC_BINDINGS, type Harness, type StubApp } from './harness.ts';
 
 export const GRAPHQL = 'https://api.cloudflare.com/client/v4/graphql';
 /**
@@ -358,17 +355,9 @@ export async function startFlows(
   return flows;
 }
 
-/** A status built from the app's `-ok` fixture with `patch`, checked with the contract's rules before use. */
+/** The healthy status the app's stub answers (harness.ts) with `patch`, checked with the contract's rules before use. */
 export async function status(app: StubApp, patch: Partial<OpsStatus> = {}): Promise<OpsStatus> {
-  const base = (
-    app === 'model-router'
-      ? modelRouterOk
-      : app === 'personal-mcp'
-        ? personalMcpOk
-        : app === 'storage'
-          ? storageOk
-          : await fixture(`OpsStatus/${app}-ok.json`)
-  ) as OpsStatus;
+  const base = (await defaults(app)).status as OpsStatus;
   const value = { ...base, ...patch };
   expect(contractErrors('OpsStatus', value)).toEqual([]);
   return value;

@@ -270,6 +270,7 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
       id: 'demo-ops',
       name: 'Demo',
       description: '合成私人服务',
+      domain: 'platform',
       group: 'services',
       icon: 'server',
       accent: 'teal',

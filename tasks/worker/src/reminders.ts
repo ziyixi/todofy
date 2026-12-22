@@ -5,7 +5,8 @@
  * storage, not D1: none of them is task content a backup must keep. Without a device nothing reads D1. A wake that
  * has due work reads D1 once (one batch of three statements) and pushes to at most PUSH_BUDGET endpoints; more due tasks
  * than fit go out as one grouped push. Task mutations clear the cached next time (remindersChanged in jobs.ts), so an
- * edited time is pushed on time. A push service that no longer knows a subscription (404, 410) deletes its device.
+ * edited time is pushed on time, also one saved while a wake is still pushing. A push service that no longer knows a
+ * subscription (404, 410) deletes its device.
  */
 import { addDays, localDate } from '@ziyixi/task-dates';
 import { accountZone, type Env } from './env.ts';
@@ -325,6 +326,8 @@ export async function runReminders(env: Env, kv: ReminderKv, now: number): Promi
   const lead = settings.timedLeadMinutes * MINUTE;
   const from = Math.max(kv.get(CURSOR_KEY) ?? now, now - LATE_MS);
   const summary = summaryPlan(kv, settings, now, zone);
+  // A write while this wake reads or pushes deletes the key again (remindersChanged): what was read may be stale then.
+  kv.put(NEXT_KEY, now);
   let facts;
   try {
     facts = await readFacts(env.DB, { lead, from, now, zone });
@@ -340,6 +343,7 @@ export async function runReminders(env: Env, kv: ReminderKv, now: number): Promi
   const pushes = await deliver(env, kv, sends, now);
   kv.put(CURSOR_KEY, now);
   if (summary.settle) kv.put(SUMMARY_KEY, summary.today);
+  if (kv.get(NEXT_KEY) === undefined) return { next: now, pushes };
   const timedNext = settings.timed && facts.next !== null ? facts.next : now + 7 * DAY;
   const next = Math.min(summary.next, timedNext);
   kv.put(NEXT_KEY, next);

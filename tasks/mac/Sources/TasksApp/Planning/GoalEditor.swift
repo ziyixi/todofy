@@ -26,7 +26,8 @@ struct GoalEditorPanel: View {
     @State private var milestones: [TasksApi.KeyResultMilestone]
     @State private var error = ""
     @State private var busy = false
-    @State private var requestId = TasksConnection.requestId()
+    @State private var retriedObjective = RetriedWrite<TasksApi.Objective, TasksApi.Objective>()
+    @State private var retriedResult = RetriedWrite<TasksApi.KeyResult, TasksApi.KeyResult>()
 
     /// The drafts start from the request as the panel is made, not in onAppear: the number and select fields inside
     /// take their first value before an onAppear runs (rule MAC-APPEAR-STATE).
@@ -191,41 +192,24 @@ struct GoalEditorPanel: View {
 
     private func save() async {
         busy = true
+        error = ""
         defer { busy = false }
         do {
             switch request.kind {
             case .objective:
-                if let current = request.objective {
-                    _ = try await app.api.updateObjective(.with {
-                        $0.objective = objective; $0.etag = current.etag; $0.requestId = requestId
-                        $0.updateMask = ["title", "description", "source_url", "archived"]
-                    })
-                } else {
-                    _ = try await app.api.createObjective(.with { $0.objective = objective; $0.requestId = requestId; $0.objectiveId = requestId })
+                _ = try await retriedObjective.write(objective, over: request.objective) { form, original, requestId in
+                    try await writeObjective(form, over: original, requestId: requestId)
                 }
             case .keyResult:
                 result.milestones = milestones
-                if let current = request.keyResult {
-                    _ = try await app.api.updateKeyResult(.with {
-                        $0.keyResult = result; $0.etag = current.etag; $0.requestId = requestId
-                        $0.updateMask = ["title", "objective_id", "kind", "floor_text", "target_text", "notes", "milestones", "source_url", "archived"]
-                    })
-                } else {
-                    _ = try await app.api.createKeyResult(.with { $0.keyResult = result; $0.requestId = requestId; $0.keyResultId = requestId })
+                _ = try await retriedResult.write(result, over: request.keyResult) { form, original, requestId in
+                    try await writeResult(form, over: original, requestId: requestId)
                 }
             case .focus:
                 guard let current = request.keyResult else { return }
-                _ = try await app.api.updateKeyResult(.with {
-                    $0.keyResult = .with {
-                        $0.name = current.name
-                        $0.focusStartMonth = result.focusStartMonth
-                        $0.focusEndMonth = result.focusEndMonth
-                        $0.focusText = result.focusText
-                    }
-                    $0.etag = current.etag
-                    $0.requestId = requestId
-                    $0.updateMask = ["focus_start_month", "focus_end_month", "focus_text"]
-                })
+                _ = try await retriedResult.write(result, over: current) { form, original, requestId in
+                    try await writeFocus(form, over: original ?? current, requestId: requestId)
+                }
             }
             Overlays.shared.dismissSheet()
             await saved()
@@ -233,12 +217,67 @@ struct GoalEditorPanel: View {
             self.error = describeError(error)
         }
     }
+
+    /// Adds the objective, or writes it over `original`: the one that was opened, or that a try with a lost answer
+    /// turned out to have added.
+    private func writeObjective(_ form: TasksApi.Objective, over original: TasksApi.Objective?, requestId: String)
+        async throws -> TasksApi.Objective
+    {
+        guard let original else {
+            return try await app.api.createObjective(.with { $0.objective = form; $0.requestId = requestId; $0.objectiveId = requestId })
+        }
+        var body = form
+        body.name = original.name
+        body.etag = original.etag
+        return try await app.api.updateObjective(.with {
+            $0.objective = body; $0.etag = original.etag; $0.requestId = requestId
+            $0.updateMask = ["title", "description", "source_url", "archived"]
+        })
+    }
+
+    /// The same for a key result.
+    private func writeResult(_ form: TasksApi.KeyResult, over original: TasksApi.KeyResult?, requestId: String)
+        async throws -> TasksApi.KeyResult
+    {
+        guard let original else {
+            return try await app.api.createKeyResult(.with { $0.keyResult = form; $0.requestId = requestId; $0.keyResultId = requestId })
+        }
+        var body = form
+        body.name = original.name
+        body.etag = original.etag
+        return try await app.api.updateKeyResult(.with {
+            $0.keyResult = body; $0.etag = original.etag; $0.requestId = requestId
+            $0.updateMask = ["title", "objective_id", "kind", "floor_text", "target_text", "notes", "milestones", "source_url", "archived"]
+        })
+    }
+
+    /// Writes only the current focus of the key result.
+    private func writeFocus(_ form: TasksApi.KeyResult, over original: TasksApi.KeyResult, requestId: String)
+        async throws -> TasksApi.KeyResult
+    {
+        try await app.api.updateKeyResult(.with {
+            $0.keyResult = .with {
+                $0.name = original.name
+                $0.focusStartMonth = form.focusStartMonth
+                $0.focusEndMonth = form.focusEndMonth
+                $0.focusText = form.focusText
+            }
+            $0.etag = original.etag
+            $0.requestId = requestId
+            $0.updateMask = ["focus_start_month", "focus_end_month", "focus_text"]
+        })
+    }
 }
 
 // ui: goals/notes
 /// Record or edit a progress note (the web's ProgressEditor), as its dialog over the window: Progress note, Evidence
 /// link (optional), Cancel and Save progress. Only the note and its evidence are written.
 struct ProgressEditorPanel: View {
+    private struct Draft: Equatable, Sendable {
+        var note: String
+        var evidenceUrl: String
+    }
+
     @Environment(AppModel.self) private var app
     let keyResultId: String
     let entry: TasksApi.GoalProgress?
@@ -247,7 +286,7 @@ struct ProgressEditorPanel: View {
     @State private var evidence: String
     @State private var busy = false
     @State private var error = ""
-    @State private var requestId = TasksConnection.requestId()
+    @State private var retried = RetriedWrite<Draft, TasksApi.GoalProgress>()
 
     init(keyResultId: String, entry: TasksApi.GoalProgress?, saved: @escaping (TasksApi.GoalProgress) -> Void) {
         self.keyResultId = keyResultId
@@ -286,34 +325,40 @@ struct ProgressEditorPanel: View {
         busy = true
         error = ""
         defer { busy = false }
-        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let form = Draft(note: note.trimmingCharacters(in: .whitespacesAndNewlines), evidenceUrl: evidence)
         do {
-            let result: TasksApi.GoalProgress
-            if let entry {
-                result = try await app.api.updateGoalProgress(.with {
-                    $0.goalProgress = .with {
-                        $0.name = entry.name
-                        $0.note = text
-                        $0.evidenceUrl = evidence
-                    }
-                    $0.updateMask = ["note", "evidence_url"]
-                    $0.etag = entry.etag
-                    $0.requestId = requestId
-                })
-            } else {
-                result = try await app.api.createGoalProgress(.with {
-                    $0.requestId = requestId
-                    $0.goalProgress = .with {
-                        $0.keyResultId = keyResultId
-                        $0.note = text
-                        $0.evidenceUrl = evidence
-                    }
-                })
+            let result = try await retried.write(form, over: entry) { form, original, requestId in
+                try await write(form, over: original, requestId: requestId)
             }
             saved(result)
             Overlays.shared.dismissSheet()
         } catch {
             self.error = describeError(error)
         }
+    }
+
+    /// Records the note, or writes it over `original`: the one that was opened, or that a try with a lost answer turned
+    /// out to have recorded.
+    private func write(_ form: Draft, over original: TasksApi.GoalProgress?, requestId: String) async throws -> TasksApi.GoalProgress {
+        guard let original else {
+            return try await app.api.createGoalProgress(.with {
+                $0.requestId = requestId
+                $0.goalProgress = .with {
+                    $0.keyResultId = keyResultId
+                    $0.note = form.note
+                    $0.evidenceUrl = form.evidenceUrl
+                }
+            })
+        }
+        return try await app.api.updateGoalProgress(.with {
+            $0.goalProgress = .with {
+                $0.name = original.name
+                $0.note = form.note
+                $0.evidenceUrl = form.evidenceUrl
+            }
+            $0.updateMask = ["note", "evidence_url"]
+            $0.etag = original.etag
+            $0.requestId = requestId
+        })
     }
 }

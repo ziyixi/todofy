@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import {
   startHarness,
@@ -168,6 +168,39 @@ it('tolerates D1 write errors on private-app without dropping responses and roll
     await harness.dispose();
   }
 }, 30000);
+
+it('writes the last buffered private calls to D1 without a later call', async () => {
+  const harness = await startHarness();
+  try {
+    const client = harness.forCaller('private-app');
+    // An isolate's first eight calls are rows of their own; the others wait in memory for their hourly row.
+    for (let i = 0; i < 9; i += 1) {
+      const answer = await client.generate({ model: api, input: `Synthetic call ${i}`, maxOutputTokens: 128 });
+      expect(answer.error).toBeUndefined();
+    }
+    harness.openaiReplies.push({ status: 400, body: { error: { code: 'invalid_request' } } });
+    expect(
+      (await client.generate({ model: api, input: 'Synthetic refused call', maxOutputTokens: 128 })).error,
+    ).toBeDefined();
+    const rows = async () =>
+      (
+        await harness.db
+          .prepare(
+            "SELECT state, count(*) AS calls, sum(json_extract(generation_json,'$.generation.usage.estimated_cost_microusd')) AS cost FROM requests GROUP BY state ORDER BY state",
+          )
+          .all()
+      ).results;
+    expect(await rows()).toEqual([{ state: 'succeeded', calls: 8, cost: 8 * 662 }]);
+    await vi.waitFor(async () => {
+      expect(await rows()).toEqual([
+        { state: 'failed', calls: 1, cost: 0 },
+        { state: 'succeeded', calls: 9, cost: 9 * 662 },
+      ]);
+    }, 20_000);
+  } finally {
+    await harness.dispose();
+  }
+}, 40_000);
 
 describe('Claude research contexts', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
@@ -720,6 +753,47 @@ describe('private batches', () => {
         });
       }
       expect(harness.calls.filter((call) => call.path === '/v1/messages/batches')).toHaveLength(1);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
+
+  it('answers a repeated submission under one batch ID with the first batch, submitted and reserved once', async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      const client = harness.forCaller('private-jobs');
+      const batchId = crypto.randomUUID();
+      const name = `batches/${batchId}`;
+      const entries = [entry('e-1'), entry('e-2')];
+      await expect(client.getBatch({ name })).rejects.toMatchObject({ status: { reason: 'BATCH_NOT_FOUND' } });
+      const created = await client.createBatch({ entries, batchId });
+      expect(created.name).toBe(name);
+      expect(await client.createBatch({ entries, batchId })).toEqual(created);
+      expect(harness.calls.map((call) => call.path)).toEqual(['/v1/messages/batches']);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(1);
+
+      const refused = { status: { status: 'ALREADY_EXISTS', reason: 'BATCH_EXISTS' } };
+      await expect(client.createBatch({ entries: [entry('e-1')], batchId })).rejects.toMatchObject(refused);
+      await expect(harness.forCaller('private-app').createBatch({ entries, batchId })).rejects.toMatchObject(refused);
+      await expect(client.createBatch({ entries, batchId: 'not-a-uuid' })).rejects.toMatchObject({
+        status: { reason: 'INVALID_RESOURCE' },
+      });
+      expect((await client.getBatch({ name })).done).toBe(true);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
+
+  it('stops the second of two submissions under one batch ID that ran at the same time', async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      const client = harness.forCaller('private-jobs');
+      const request = { entries: [entry('e-1')], batchId: crypto.randomUUID() };
+      const answers = await Promise.allSettled([client.createBatch(request), client.createBatch(request)]);
+      expect(answers.some(({ status }) => status === 'fulfilled')).toBe(true);
+      const submitted = harness.calls.filter((call) => call.path === '/v1/messages/batches').length;
+      expect(harness.claudeBatch.cancelled).toHaveLength(submitted - 1);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM batches').first('n')).toBe(1);
     } finally {
       await harness.dispose();
     }

@@ -178,6 +178,12 @@ export class TaskJobs extends DurableObject<Env> {
     if (alarm === null || alarm > now) await this.ctx.storage.setAlarm(now);
   }
 
+  /** Arms the wake's next Alarm, unless a call during the wake armed an earlier one (getAlarm() sees only those). */
+  private async sleepUntil(time: number): Promise<void> {
+    const armed = await this.ctx.storage.getAlarm();
+    await this.ctx.storage.setAlarm(armed === null ? time : Math.min(armed, time));
+  }
+
   override async alarm(): Promise<void> {
     const now = Date.now();
     const settled = (work: Promise<number>) => work.catch(() => now + RETRY_MS);
@@ -190,7 +196,7 @@ export class TaskJobs extends DurableObject<Env> {
       pushes: 0,
     }));
     if (reminders.pushes > 0) {
-      await this.ctx.storage.setAlarm(Math.min(jobs, reminders.next, now + 1000));
+      await this.sleepUntil(Math.min(jobs, reminders.next, now + 1000));
       return;
     }
     const backup = await settled(runBackup(this.env, this.ctx.storage, now));
@@ -198,6 +204,6 @@ export class TaskJobs extends DurableObject<Env> {
     const verify = await settled(runVerify(this.env, this.ctx.storage, now, running));
     // The second copy (second-copy.ts) reads R2 and calls Storage, never D1, and waits while a backup job runs too.
     const copy = await settled(runSecondCopy(this.env, this.ctx.storage.kv, now, running));
-    await this.ctx.storage.setAlarm(Math.min(jobs, reminders.next, backup, verify, copy));
+    await this.sleepUntil(Math.min(jobs, reminders.next, backup, verify, copy));
   }
 }

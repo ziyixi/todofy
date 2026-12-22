@@ -5,6 +5,7 @@
  * test/ops-catalog.test.ts holds it to that order.
  */
 export function serial(): <T>(work: () => Promise<T>) => Promise<T> {
+  // eslint-disable-next-line house/no-shared-promise -- only the LinksBackup object calls this, and its requests share one context
   let turn: Promise<void> = Promise.resolve();
   return <T>(work: () => Promise<T>): Promise<T> => {
     const result = turn.then(work);

@@ -625,8 +625,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   },
 
   async listOpsItems(request, ctx) {
+    const only = { state: request.state, domain: request.domain };
     const result = await callHome(
-      () => home(ctx.env).opsItems(request.state, request.pageSize, request.pageToken) as Promise<HomeAnswer<unknown>>,
+      () => home(ctx.env).opsItems(only, request.pageSize, request.pageToken) as Promise<HomeAnswer<unknown>>,
     );
     return opsAnswer(ListOpsItemsResponseSchema, result);
   },

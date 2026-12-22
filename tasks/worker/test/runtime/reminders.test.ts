@@ -205,6 +205,28 @@ test('an edited time is read again after remindersChanged', async () => {
   }
 });
 
+test('a task saved while a push is on its way is read again, not at the time cached before it', async () => {
+  addDevice();
+  await runReminders(env(), kv, NOW);
+  const at = Date.parse('2026-10-21T14:30:00Z');
+  const push = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    await insert('racing', timed('2026-10-21T14:40:00.000Z')).run();
+    remindersChanged(kv);
+    return push(url, init);
+  });
+  try {
+    expect(await runReminders(env(), kv, at)).toEqual({ next: at, pushes: 1 });
+    vi.stubGlobal('fetch', push);
+    const next = Date.parse('2026-10-21T14:40:00Z');
+    expect(await runReminders(env(), kv, at + 1000)).toEqual({ next, pushes: 0 });
+    expect(await runReminders(env(), kv, next)).toMatchObject({ pushes: 1 });
+    expect(sent.map((item) => item.message.title)).toEqual(['Synthetic r1', 'Synthetic racing']);
+  } finally {
+    await harness.db.prepare("DELETE FROM tasks WHERE id='racing'").run();
+  }
+});
+
 test("the morning summary counts Today's tasks once, at the set hour", async () => {
   addDevice();
   writeSettings(kv, { ...DEFAULT_SETTINGS, timed: false });

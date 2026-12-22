@@ -16,10 +16,12 @@ import {
   op,
   ownerMutationHeaders,
   probeCaller,
+  readAtOnce,
   reasonOf,
   rejection,
   workerBundler,
   type Build,
+  type WorkerAnswer,
 } from '../worker-test.mts';
 
 function fakeBuild(): { build: Build; calls: Record<string, unknown>[] } {
@@ -206,4 +208,30 @@ test("the row meter counts D1's rows read and written: all, run, first and batch
   assert.equal(await prepared('SELECT 333').bind(1).first('id'), 10);
   await db.batch([db.prepare('SELECT 12'), db.prepare('SELECT 123')] as never);
   assert.deepEqual(metrics, { statements: 6, rowsRead: 8 + 8 + 9 + 10 + 9 + 10, rowsWritten: 6 });
+});
+
+test('an answer is read before it is handed on, with its status, headers and cookies', async () => {
+  let read = 0;
+  const source = (status: number, body: string | null): Promise<WorkerAnswer> => {
+    const response = new Response(body, { status, statusText: 'Synthetic', headers: { 'x-kept': 'yes' } });
+    response.headers.append('set-cookie', 'a=1');
+    response.headers.append('set-cookie', 'b=2');
+    const bytes = response.arrayBuffer.bind(response);
+    return Promise.resolve(
+      Object.assign(response, {
+        arrayBuffer: () => {
+          read += 1;
+          return bytes();
+        },
+      }),
+    );
+  };
+  const answer = await readAtOnce(source(409, '{"code":10}'));
+  assert.equal(read, 1);
+  assert.deepEqual([answer.status, answer.statusText, answer.headers.get('x-kept')], [409, 'Synthetic', 'yes']);
+  assert.deepEqual(answer.headers.getSetCookie(), ['a=1', 'b=2']);
+  assert.deepEqual(await answer.json(), { code: 10 });
+  // A status that allows no body has none to read.
+  for (const status of [204, 205, 304]) assert.equal((await readAtOnce(source(status, null))).body, null);
+  assert.equal(read, 1);
 });

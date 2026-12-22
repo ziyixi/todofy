@@ -1,0 +1,159 @@
+/**
+ * workerd harness: bundles src/index.ts with esbuild and runs it in Miniflare as the Worker "money" with a real SQLite
+ * MoneyState, next to "probe", which calls the named entrypoints over service bindings as Personal MCP and Home do. The
+ * owner is signed in over loopback http by the dev bypass. With `backups` the object also has its bucket, a fake of
+ * Storage's BackupObjects and the two calls of test-worker.ts. Every transaction is invented, and there is no network.
+ */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { FAKE_BACKUP_OBJECTS_SCRIPT, type FakeState } from '@ziyixi/backup-copy/testing';
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
+import { createHttpClient, type HttpCall, type HttpClient } from '@ziyixi/proto/http-client';
+import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
+import type * as feed from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
+import { MoneyUiService } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
+import { build } from 'esbuild';
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import {
+  COMPATIBILITY_DATE,
+  logCapture,
+  ownerMutationHeaders,
+  probeCaller,
+  workerBundler,
+} from '../../../../tools/worker-test/worker-test.mts';
+
+export { reasonOf, rejection } from '../../../../tools/worker-test/worker-test.mts';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const ORIGIN = 'http://127.0.0.1';
+const workerBundle = workerBundler(build, ROOT);
+
+export interface Harness {
+  readonly logs: string[];
+  readonly api: HttpClient<ShapeOf<typeof MoneyUiService>>;
+  readonly backupApi: HttpClient<ShapeOf<typeof BackupService>>;
+  /** The hand-over as Personal MCP makes it; `other` is a binding whose props name another source. */
+  replace(input: unknown, other?: boolean): Promise<feed.ReplaceLedgerDaysResponse>;
+  replaceNetWorth(input: unknown): Promise<feed.ReplaceNetWorthDaysResponse>;
+  opsStatus(): Promise<Record<string, unknown>>;
+  /** With `backups`: test-worker.ts's calls, what the second copy holds, and a backup's first part deleted. */
+  startBackup(): Promise<void>;
+  loseEverything(): Promise<void>;
+  copies(): Promise<FakeState>;
+  dropPart(backup: string): Promise<void>;
+  dispose(): Promise<void>;
+}
+
+export async function startHarness({ backups = false } = {}): Promise<Harness> {
+  const temp = await mkdtemp(join(tmpdir(), 'money-runtime-'));
+  const { logs, handleStructuredLogs } = logCapture();
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      handleStructuredLogs,
+      host: '127.0.0.1',
+      port: 0,
+      resourcePersistencePath: temp,
+      workers: [
+        {
+          name: 'money',
+          modules: true,
+          script: await workerBundle(backups ? 'test/runtime/test-worker.ts' : 'src/index.ts'),
+          compatibilityDate: COMPATIBILITY_DATE,
+          durableObjects: { MONEY: { className: 'MoneyState', useSQLite: true } },
+          ...(backups
+            ? {
+                r2Buckets: { BACKUPS: 'money-backups' },
+                serviceBindings: {
+                  BACKUP_COPIES: {
+                    name: 'storage',
+                    entrypoint: 'BackupObjects',
+                    props: { app: 'money', namespace: 'money-copies' },
+                  },
+                },
+              }
+            : {}),
+          bindings: {
+            PUBLIC_HOST: 'money.example.com',
+            ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
+            ACCESS_AUDIENCE: 'b'.repeat(64),
+            ACCESS_OWNER: 'owner@example.com',
+            BUILD_SHA: 'test',
+            DEV_AUTH_BYPASS: 'true',
+          },
+          outboundService: () => new Response('no network in tests', { status: 599 }),
+        },
+        {
+          name: 'probe',
+          modules: true,
+          compatibilityDate: COMPATIBILITY_DATE,
+          serviceBindings: {
+            OPS: { name: 'money', entrypoint: 'Ops' },
+            FEED: { name: 'money', entrypoint: 'LedgerFeed', props: { source: 'personal-mcp' } },
+            OTHER: { name: 'money', entrypoint: 'LedgerFeed', props: { source: 'another-app' } },
+          },
+          durableObjects: { MONEY: { className: 'MoneyState', scriptName: 'money', useSQLite: true } },
+          script: `export default { async fetch(request, env) {
+            const { op, args } = await request.json()
+            try {
+              if (op === 'replace') return Response.json({ ok: await env.FEED.replaceLedgerDays(args[0]) })
+              if (op === 'other') return Response.json({ ok: await env.OTHER.replaceLedgerDays(args[0]) })
+              if (op === 'worth') return Response.json({ ok: await env.FEED.replaceNetWorthDays(args[0]) })
+              if (op === 'object') return Response.json({ ok: (await env.MONEY.get(env.MONEY.idFromName('money-v1'))[args[0]]()) ?? null })
+              if (op === 'ops') return Response.json({ ok: await env.OPS.status() })
+              return Response.json({ error: 'unknown op' })
+            } catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
+          } }`,
+        },
+        ...(backups
+          ? [
+              {
+                name: 'storage',
+                modules: true,
+                compatibilityDate: COMPATIBILITY_DATE,
+                script: FAKE_BACKUP_OBJECTS_SCRIPT,
+              },
+            ]
+          : []),
+      ],
+    }),
+  );
+  await mf.ready;
+  const probe = probeCaller(mf, 'probe');
+  const send = (call: HttpCall) =>
+    mf.dispatchFetch(`${ORIGIN}${call.url}`, {
+      method: call.httpMethod,
+      headers: {
+        ...(call.httpMethod === 'GET' ? {} : ownerMutationHeaders(ORIGIN)),
+        ...(call.body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(call.body === undefined ? {} : { body: call.body }),
+    }) as unknown as Promise<Response>;
+  return {
+    logs,
+    api: createHttpClient(MoneyUiService, send),
+    backupApi: createHttpClient(BackupService, send),
+    replace: async (input, other = false) =>
+      (await probe(other ? 'other' : 'replace', [input])) as feed.ReplaceLedgerDaysResponse,
+    replaceNetWorth: async (input) => (await probe('worth', [input])) as feed.ReplaceNetWorthDaysResponse,
+    opsStatus: async () => (await probe('ops', [])) as Record<string, unknown>,
+    startBackup: async () => {
+      await probe('object', ['startBackup']);
+    },
+    loseEverything: async () => {
+      await probe('object', ['loseEverything']);
+    },
+    copies: async () =>
+      (await (await (await mf.getWorker('storage')).fetch('http://storage/state')).json()) as FakeState,
+    dropPart: async (backup) => {
+      const bucket = await mf.getR2Bucket('BACKUPS', 'money');
+      const part = (await bucket.list({ prefix: `${backup}tables/` })).objects[0];
+      if (part !== undefined) await bucket.delete(part.key);
+    },
+    async dispose() {
+      await mf.dispose();
+      await rm(temp, { recursive: true, force: true });
+    },
+  };
+}

@@ -83,17 +83,22 @@ def worker_secret_values(
 
 
 def store_production(
-    repository: str, secrets: dict[str, str], run: Callable[..., subprocess.CompletedProcess] = subprocess.run
+    repository: str,
+    secrets: dict[str, str],
+    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    *,
+    keep: frozenset[str] = frozenset(),
 ) -> list[str]:
     """Each secret config/github-secrets.toml names into its 1Password item, then a Secrets sync copies them to GitHub
     (tools/github-secrets; no code here writes a GitHub secret [规则 SECRETS]). Values reach `op` only on stdin.
-    Answers the names the manifest does not list: they stay in the private file only."""
+    An item already there for a name in `keep` stays as it is. Answers the names the manifest does not list: they stay
+    in the private file only."""
     if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None:
         raise BootstrapError("GITHUB_REPOSITORY_INVALID")
     for name, value in sorted(secrets.items()):
         if re.fullmatch(r"[A-Z][A-Z0-9_]+", name) is None or not isinstance(value, str) or "\x00" in value:
             raise BootstrapError("GITHUB_SECRET_INVALID")
     try:
-        return store(secrets, repository, run)
+        return store(secrets, repository, run, keep=keep)
     except SecretsError as error:
         raise BootstrapError(f"GITHUB_SECRET_STORE_FAILED_{error}") from None

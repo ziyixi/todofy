@@ -1,9 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { healthy, oneWarning, type Scenario } from '../test/fixtures';
+import { healthy, NOW, oneWarning, type Scenario } from '../test/fixtures';
 import { freezeClock, renderApp, serve } from '../test/harness';
 import { itemSummary, opsInbox } from '../test/ops-fixtures';
 import { systemOverview } from '../test/overview-fixtures';
+import { schedulesView } from '../test/records-fixtures';
 
 async function showOverview(scenario: Scenario) {
   freezeClock();
@@ -53,6 +54,14 @@ describe('总览', () => {
     expect(window_).toHaveTextContent('无法连接');
   });
 
+  it('puts the apps of a group together in the fourteen days, the groups in the owner’s order', async () => {
+    await showOverview(healthy());
+    const days = region('最近 14 天');
+    await waitFor(() => expect(days.querySelectorAll('.pc-chart-group').length).toBeGreaterThan(0));
+    const names = [...days.querySelectorAll('.pc-chart-group')].map((node) => node.textContent);
+    expect(names).toEqual(['做事', '邮件', '信息', '钱', '平台'].filter((name) => names.includes(name)));
+  });
+
   it('opens a day of an app from the fourteen, and goes back to all of them in the same window', async () => {
     await showOverview(healthy());
     const user = userEvent.setup();
@@ -67,7 +76,7 @@ describe('总览', () => {
     expect(within(window_).queryByRole('button', { name: '看全部 14 天' })).toBeNull();
   });
 
-  it('has the cost, the allowances, the releases and the backups beside it, each leading to its page', async () => {
+  it('has the cost, the allowances, the releases, the backups and the schedule beside it, each leading to its page', async () => {
     await showOverview(healthy());
     expect(region('本月模型费用')).toHaveTextContent('$58');
     expect(region('本月模型费用')).toHaveTextContent('Claude $50');
@@ -75,12 +84,29 @@ describe('总览', () => {
     await waitFor(() => expect(within(allowances).getAllByRole('listitem')).toHaveLength(4));
     await waitFor(() => expect(region('发布')).toHaveTextContent('2 次，今天'));
     await waitFor(() => expect(region('备份')).toHaveTextContent(/在一天之内/));
+    await waitFor(() => expect(region('定时任务')).toHaveTextContent(/\d+ \/ \d+ 次，今天/));
     for (const [name, link, href] of [
       ['Cloudflare 额度', '用量', '#/usage'],
       ['发布', '发布', '#/releases'],
       ['备份', '备份', '#/backups'],
+      ['定时任务', '定时任务', '#/schedules'],
     ] as const)
       expect(within(region(name)).getByRole('link', { name: link })).toHaveAttribute('href', href);
+  });
+
+  it('says of the scheduled tasks only what is known', async () => {
+    const usual = schedulesView(NOW.valueOf());
+    const tasks = usual.registry.tasks.map((task) => ({ ...task, watched_since: null, last_done_at: null, runs: [] }));
+    const silent = { ...usual, registry: { ...usual.registry, tasks } };
+    await showOverview({ ...healthy(), schedules: silent });
+    await waitFor(() => expect(region('定时任务')).toHaveTextContent('还没有任务报到过'));
+    expect(within(region('定时任务')).queryByText(/漏/)).toBeNull();
+  });
+
+  it('does not take a registry it cannot read for an empty one', async () => {
+    await showOverview({ ...healthy(), schedules: null });
+    await waitFor(() => expect(region('定时任务')).toHaveTextContent('读不到登记'));
+    expect(region('定时任务')).toHaveTextContent('—');
   });
 
   it('shows trouble as the state of the app it is in, and lists nothing to do', async () => {

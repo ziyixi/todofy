@@ -62,7 +62,12 @@ export type ToolCallResponse = {
   error?: { code: number; message: string };
 };
 
-export function createToolCaller(name: string, register: (server: McpServer) => void) {
+/** Calls the tools `register` lists; `client` is the name the caller's client gives itself, null for none. */
+export function createToolCaller(
+  name: string,
+  register: (server: McpServer) => void,
+  client: string | null = 'synthetic',
+) {
   const handler = createMcpHandler(
     () => {
       const server = new McpServer({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
@@ -93,7 +98,7 @@ export function createToolCaller(name: string, register: (server: McpServer) => 
             _meta: {
               'io.modelcontextprotocol/protocolVersion': '2026-07-28',
               'io.modelcontextprotocol/clientCapabilities': {},
-              'io.modelcontextprotocol/clientInfo': { name: 'synthetic', version: '1' },
+              ...(client === null ? {} : { 'io.modelcontextprotocol/clientInfo': { name: client, version: '1' } }),
             },
           },
         }),

@@ -15,13 +15,13 @@ describe('ShellApps', () => {
   it('answers the rows of the registration, in the shape the switcher reads', async () => {
     const registration = JSON.stringify({
       ...fixture,
-      switcher: [{ entry: 'demo-one', group: 'research', order: 3 }],
+      switcher: [{ entry: 'demo-one', order: 3 }],
     });
     const rows = [
       {
         id: 'demo-one',
         name: '演示one',
-        group: 'research',
+        group: 'money',
         icon: 'database',
         hue: 'blue',
         host: 'demo-one',
@@ -37,7 +37,7 @@ describe('ShellApps', () => {
 
   it('throws for an invalid registration instead of answering no rows', () => {
     expect(() => shell(env('{')).privateApps()).toThrow();
-    const unknownPage = JSON.stringify({ ...fixture, switcher: [{ entry: 'nope', group: 'research', order: 1 }] });
+    const unknownPage = JSON.stringify({ ...fixture, switcher: [{ entry: 'nope', order: 1 }] });
     expect(() => shell(env(unknownPage)).privateApps()).toThrow();
   });
 });

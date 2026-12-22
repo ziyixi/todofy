@@ -4,17 +4,26 @@
  */
 import { SERIES_ORDER, type Colour, type ColumnSeries } from '@ziyixi/ui-charts';
 import type { UsageConsumer, UsageDay, WorkerRow } from '../../../worker/src/api-types.ts';
-import { nameOf, type Reg } from './registry';
+import { domainOf, nameOf, type Reg } from './registry';
 
 /** How many consumers get a colour of their own; the others are one, 其他. */
 const NAMED = 6;
 export const OTHERS = '其他';
 
-export function consumerName(reg: Reg, consumer: Pick<UsageConsumer, 'app' | 'name'>): string {
+/** What the page adds the requests up by: each app, or each of the owner's groups of apps. */
+export type By = 'app' | 'domain';
+/** The Workers the registry does not know, when adding up by group. */
+export const UNGROUPED = '未登记';
+
+export function consumerName(reg: Reg, consumer: Pick<UsageConsumer, 'app' | 'name'>, by: By = 'app'): string {
+  if (by === 'domain') return domainOf(reg, consumer.app)?.name ?? UNGROUPED;
   return consumer.app !== null ? nameOf(reg, consumer.app) : (consumer.name ?? '—');
 }
 
-/** An app's requests today, over all its Workers; a Worker the registry does not know stands for itself. */
+/**
+ * An app's requests today, over all its Workers; a Worker the registry does not know stands for itself. By group:
+ * a group's, over all its apps' (`entry` is then null).
+ */
 export interface AppRequests {
   readonly name: string;
   readonly entry: string | null;
@@ -22,16 +31,16 @@ export interface AppRequests {
   readonly workers: readonly WorkerRow[];
 }
 
-export function requestsByApp(reg: Reg, workers: readonly WorkerRow[]): AppRequests[] {
+export function requestsBy(reg: Reg, workers: readonly WorkerRow[], by: By = 'app'): AppRequests[] {
   const found = new Map<string, WorkerRow[]>();
   for (const worker of workers) {
-    const key = worker.entry === null ? worker.script : nameOf(reg, worker.entry);
+    const key = consumerName(reg, { app: worker.entry, name: worker.script }, by);
     found.set(key, [...(found.get(key) ?? []), worker]);
   }
   return [...found]
     .map(([name, rows]) => ({
       name,
-      entry: rows[0]?.entry ?? null,
+      entry: by === 'app' ? (rows[0]?.entry ?? null) : null,
       requests: rows.reduce((sum, row) => sum + row.requests, 0),
       workers: rows.toSorted((a, b) => b.requests - a.requests),
     }))
@@ -43,10 +52,15 @@ export function requestsByApp(reg: Reg, workers: readonly WorkerRow[]): AppReque
  * The colour of every name on the page: the ones that used the most over the days shown come first, then today's, so an
  * app keeps its colour in both charts.
  */
-export function coloursOf(reg: Reg, days: readonly UsageDay[], today: readonly AppRequests[]): Map<string, Colour> {
+export function coloursOf(
+  reg: Reg,
+  days: readonly UsageDay[],
+  today: readonly AppRequests[],
+  by: By = 'app',
+): Map<string, Colour> {
   const totals = new Map<string, number>();
   for (const consumer of days.flatMap((day) => day.top)) {
-    const name = consumerName(reg, consumer);
+    const name = consumerName(reg, consumer, by);
     totals.set(name, (totals.get(name) ?? 0) + consumer.value);
   }
   const names = [...totals].sort((a, b) => b[1] - a[1]).map(([name]) => name);
@@ -54,13 +68,24 @@ export function coloursOf(reg: Reg, days: readonly UsageDay[], today: readonly A
   return new Map(all.slice(0, NAMED).map((name, index) => [name, SERIES_ORDER[index] ?? 'neutral']));
 }
 
+/** What each name used on a day. */
+function amounts(reg: Reg, day: UsageDay, by: By): Map<string, number> {
+  const found = new Map<string, number>();
+  for (const consumer of day.top) {
+    const name = consumerName(reg, consumer, by);
+    found.set(name, (found.get(name) ?? 0) + consumer.value);
+  }
+  return found;
+}
+
 /** Each day's use by consumer: a series per coloured name, and the rest of the day as 其他. */
 export function seriesByConsumer(
   reg: Reg,
   days: readonly UsageDay[],
   colours: ReadonlyMap<string, Colour>,
+  by: By = 'app',
 ): ColumnSeries[] {
-  const byDay = days.map((day) => new Map(day.top.map((consumer) => [consumerName(reg, consumer), consumer.value])));
+  const byDay = days.map((day) => amounts(reg, day, by));
   const named = [...colours].map(([name, colour]) => ({
     name,
     colour,

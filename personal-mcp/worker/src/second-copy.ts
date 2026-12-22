@@ -8,7 +8,7 @@
  * backup.ts's STATE_KEYS: no backup holds it and no restore writes it. Without the binding nothing is copied and Ops
  * hears nothing.
  *
- * Before its first copy the store checks the namespace once for a copy its bucket lacks (the package's pull-back,
+ * Before its first copy the store checks the namespace for a copy its bucket lacks (the package's pull-back,
  * docs/backup.md "Second copy"): on a new account it puts the newest complete copy back into the empty bucket, for the
  * owner's restore to find. The check's state is the KV key `second_copy_pull`, also one of STATE_KEYS.
  */

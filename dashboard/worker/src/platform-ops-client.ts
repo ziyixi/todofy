@@ -25,7 +25,7 @@
 import { OperationSchema, RunOperationRequestSchema } from '@ziyixi/proto/platform/ops/v1/ops_command_service_pb';
 import type * as platform from '@ziyixi/proto/platform/ops/v1/ops_command_service_wire';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import { fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { conformWire, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { boundedText } from './github-actions.ts';
 import type { OperationDef, RegistryDef } from './registry-types.ts';
 
@@ -196,7 +196,7 @@ export async function signedRequest(
 /** An Operation as this client keeps it (the IDL's rules, a lenient read: unknown fields dropped, a newer state kept). */
 function conformed(value: unknown): platform.Operation | null {
   try {
-    return toWire(OperationSchema, fromWire(OperationSchema, value).message, { lenient: true });
+    return conformWire(OperationSchema, value);
   } catch (error) {
     if (error instanceof WireJsonError) return null;
     throw error;

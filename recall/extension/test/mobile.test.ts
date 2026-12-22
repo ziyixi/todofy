@@ -213,6 +213,18 @@ describe('Orion iPhone foreground capture', () => {
     expect(await lastError.get(h.ctx.chrome)).toBeNull();
   });
 
+  it('keeps the text without a screenshot while a frame of another origin is in sight', async () => {
+    const h = await phone();
+    h.browser.screenshot = 'data:image/png;base64,synthetic';
+    const { script } = h.browser;
+    h.browser.script = (target) => ({ ...(script(target) as object), unreadFrame: true });
+    await reconcile(h.ctx, T0);
+    const job = await captureDue(h.ctx, T0 + 10 * SECOND);
+    if (job !== null) await storeCapture(h.ctx, job, await readTab(h.ctx, job), T0 + 10 * SECOND);
+    expect(await queuedDocuments(h.ctx)).toMatchObject([{ text: 'A synthetic article.' }]);
+    expect(h.browser.screenshotCalls).toBe(0);
+  });
+
   it('retains recent visible focus across a sessionless background recreation, but not a hidden page or long gap', async () => {
     const h = await phone();
     delete (h.browser.api.storage as unknown as Record<string, unknown>)['session'];

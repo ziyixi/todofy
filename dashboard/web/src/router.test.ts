@@ -1,18 +1,22 @@
 import { canonicalHash, LEGACY_ANCHORS, parseHash, routeHash, TAB_VIEW } from './router';
 
 describe('hash routes', () => {
-  it('parses the seven tabs and their pages', () => {
+  it('parses the pages and what they open', () => {
     expect(parseHash('')).toEqual({ view: 'home' });
     expect(parseHash('#/')).toEqual({ view: 'home' });
     expect(parseHash('#/items')).toEqual({ view: 'items' });
     expect(parseHash('#/items/M-17')).toEqual({ view: 'items', item: 'M-17' });
     expect(parseHash('#/items/state/needs_owner')).toEqual({ view: 'items', state: 'needs_owner' });
+    expect(parseHash('#/items/group/mail')).toEqual({ view: 'items', domain: 'mail' });
+    expect(parseHash('#/items/group/mail/state/closed')).toEqual({ view: 'items', domain: 'mail', state: 'closed' });
     expect(parseHash('#/apps')).toEqual({ view: 'apps' });
     expect(parseHash('#/apps/mail-hero')).toEqual({ view: 'apps', app: 'mail-hero' });
     expect(parseHash('#/usage')).toEqual({ view: 'usage' });
     expect(parseHash('#/usage/worker/todofy-core')).toEqual({ view: 'usage', script: 'todofy-core' });
     expect(parseHash('#/backups')).toEqual({ view: 'backups' });
     expect(parseHash('#/releases')).toEqual({ view: 'releases' });
+    expect(parseHash('#/schedules')).toEqual({ view: 'schedules' });
+    expect(parseHash('#/agreements')).toEqual({ view: 'agreements' });
     expect(parseHash('#/flows')).toEqual({ view: 'flows' });
     expect(parseHash('#/flows/mail-to-task')).toEqual({ view: 'flows', flow: 'mail-to-task' });
     expect(parseHash('#/flows/mail-to-task/ingest')).toEqual({ view: 'flows', flow: 'mail-to-task', stage: 'ingest' });
@@ -31,6 +35,8 @@ describe('hash routes', () => {
     expect(parseHash('#/items/17')).toEqual({ view: 'items' });
     expect(parseHash('#/items/M-0')).toEqual({ view: 'items' });
     expect(parseHash('#/items/state/pending')).toEqual({ view: 'items' });
+    expect(parseHash('#/items/group/daily')).toEqual({ view: 'items' });
+    expect(parseHash('#/items/group/mail/state/pending')).toEqual({ view: 'items', domain: 'mail' });
   });
 
   it('reads the earlier routes as the new ones and names their canonical hash', () => {
@@ -64,12 +70,16 @@ describe('hash routes', () => {
       '#/items',
       '#/items/M-17',
       '#/items/state/shelved',
+      '#/items/group/platform',
+      '#/items/group/platform/state/shelved',
       '#/apps',
       '#/apps/home',
       '#/usage',
       '#/usage/worker/home',
       '#/backups',
       '#/releases',
+      '#/schedules',
+      '#/agreements',
       '#/flows',
       '#/flows/daily-newsletter',
       '#/flows/daily-newsletter/fetch',
@@ -86,6 +96,8 @@ describe('hash routes', () => {
       releases: 'home',
       usage: 'cloudflare',
       backups: 'ops',
+      schedules: 'home',
+      agreements: 'home',
       flows: 'flows',
     });
   });

@@ -24,7 +24,7 @@ from ..deployment.kubernetes import Client, DependencyUnavailable
 from .discovery import MAX_JOBS, TIMESTAMP, discover
 from .host_components import host_components
 from .metrics import WORKLOAD_KEY, host_disk_percent, host_memory, node_metrics
-from .newsletter_outcomes import configuration, outcomes
+from .newsletter_outcomes import configuration, daily_run, outcomes
 from .provenance import source_sha
 from .systemd_snapshot import configured_daemons, legacy_daemons
 from .systemd_snapshot import read as systemd_snapshot
@@ -140,6 +140,19 @@ def runtime_status(env: dict[str, str]) -> dict[str, object] | None:
         return None
 
 
+def newsletter_daily_run(token: str) -> dict[str, object] | None:
+    """How the newest scheduled run ended; an engine without the route, or any failure, leaves it out."""
+    try:
+        status, value = _request(
+            "http://newsletter:8080/internal/monitoring/daily-run",
+            headers={"Authorization": f"Bearer {token}"},
+            limit=1024,
+        )
+    except ObserverError:
+        return None
+    return daily_run(status, value)
+
+
 def newsletter(env: dict[str, str]) -> dict[str, object]:
     unknown: dict[str, object] = {
         "state": "unavailable",
@@ -193,6 +206,9 @@ def newsletter(env: dict[str, str]) -> dict[str, object]:
             config = configuration(value.get("config_sync"))
             if config is not None:
                 extra["config_sync"] = config
+            run = newsletter_daily_run(token)
+            if run is not None:
+                extra["daily_run"] = run
         return {
             **extra,
             "state": "healthy" if value["worker_healthy"] else "unavailable",

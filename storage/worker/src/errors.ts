@@ -5,6 +5,20 @@ export function failure(code: Code, reason: string, httpStatus?: number): RpcErr
   return new RpcError(code, reason, 'Storage request failed.', httpStatus === undefined ? {} : { httpStatus });
 }
 
+/** A provider rate limit's answer: the caller may send the same request again after `retryAfter` seconds. */
+const RATE_LIMITED = [Code.UNAVAILABLE, 'UNAVAILABLE', 'Storage provider is temporarily unavailable.'] as const;
+
+export function rateLimited(retryAfter: string): RpcError {
+  return new RpcError(...RATE_LIMITED, { httpStatus: 429, headers: { 'retry-after': retryAfter } });
+}
+
+/** A write the queue refused before Dropbox saw its commit (write-queue.ts): nothing of it is stored. */
+export class WriteRefused extends RpcError {
+  constructor(seconds: number) {
+    super(...RATE_LIMITED, { httpStatus: 429, headers: { 'retry-after': String(seconds) } });
+  }
+}
+
 export function badRequest(): never {
   throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
 }

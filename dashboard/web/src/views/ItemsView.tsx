@@ -2,7 +2,7 @@ import { DateField, Segmented, dayOf, shiftDay } from '@ziyixi/ui-kit';
 import { ChevronLeft, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import { api, toApiError, type ItemState } from '../api/client';
+import { api, toApiError, type ItemsShown } from '../api/client';
 import { useOpsItem, useOpsItems, type useOpsInbox } from '../api/queries';
 import {
   ActivityTimeline,
@@ -49,14 +49,14 @@ import {
   VERIFY,
   VIA,
 } from '../lib/ops-labels';
-import { nameOf, sourceHash, type Reg } from '../lib/registry';
+import { domainsOf, nameOf, sourceHash, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 
 type InboxQuery = ReturnType<typeof useOpsInbox>;
 
 /**
  * 事项 `#/items` (docs/design.md "Home's pages"; DESIGN 4.3, 4.10): how the agent stands, what waits for the owner when
- * something does, and the inbox's items as cards, narrowed by state; beside them the two switches and what the agent did
+ * something does, and the inbox's items as cards, narrowed by state and by group; beside them the two switches and what the agent did
  * lately. One item in full at
  * `#/items/M-17` with the owner's decisions. Everything an agent wrote is plain text, marked once as the
  * agent's; every refusal is its closed code as a sentence. The owner's passkeys are on Home's own page (应用 › 个人控制台).
@@ -65,12 +65,15 @@ export function ItemsView({
   registry,
   item,
   state,
+  domain,
   inbox,
   now,
 }: {
   registry: Reg;
   item: string | undefined;
   state: string | undefined;
+  /** Only this group's apps (Domain.id). */
+  domain: string | undefined;
   /** The inbox's query (the app shell's, which also asks what waits for the owner). */
   inbox: InboxQuery;
   now: Date;
@@ -90,7 +93,12 @@ export function ItemsView({
       <Columns>
         <Column>
           {waits ? <NeedsOwner reg={registry} inbox={data} now={now} /> : null}
-          <ItemList reg={registry} state={(state ?? null) as ItemState | null} counts={data?.states ?? {}} now={now} />
+          <ItemList
+            reg={registry}
+            shown={{ state: (state ?? null) as ItemsShown['state'], domain: (domain ?? null) as ItemsShown['domain'] }}
+            counts={data?.states ?? {}}
+            now={now}
+          />
         </Column>
         <Column>
           {data === undefined ? null : (
@@ -129,18 +137,25 @@ function Standing({ reg, inbox, now }: { reg: Reg; inbox: InboxQuery; now: Date 
   );
 }
 
+/** The list's address with one of its two filters changed. */
+const listHash = ({ state, domain }: ItemsShown): string =>
+  routeHash({ view: 'items', ...(state === null ? {} : { state }), ...(domain === null ? {} : { domain }) });
+
 function ItemList({
   reg,
-  state,
+  shown,
   counts,
   now,
 }: {
   reg: Reg;
-  state: ItemState | null;
+  shown: ItemsShown;
+  /** Every group's items by state. */
   counts: Readonly<Record<string, number>>;
   now: Date;
 }) {
-  const items = useOpsItems(state, true);
+  const { state, domain } = shown;
+  const named = domainsOf(reg).find(({ id }) => id === domain);
+  const items = useOpsItems(shown, true);
   const rows = items.data?.pages.flatMap((page) => page.ops_items) ?? [];
   // 未关闭 and 已关闭 always; a state between them only while it has items or is the one shown.
   const filters = ITEM_FILTERS.filter(
@@ -156,10 +171,20 @@ function ItemList({
       <Filters
         label="按状态筛选"
         items={filters.map((filter) => ({
-          href: routeHash(filter.state === null ? { view: 'items' } : { view: 'items', state: filter.state }),
+          href: listHash({ state: filter.state, domain }),
           label: filter.state === null ? filter.label : ITEM_STATE[filter.state].label,
-          ...(filter.state === null || filter.state === 'closed' ? {} : { count: counts[filter.state] ?? 0 }),
+          ...(filter.state === null || filter.state === 'closed' || domain !== null
+            ? {}
+            : { count: counts[filter.state] ?? 0 }),
           current: filter.state === state,
+        }))}
+      />
+      <Filters
+        label="按组筛选"
+        items={[{ id: null, name: '全部' }, ...domainsOf(reg)].map(({ id, name }) => ({
+          href: listHash({ state, domain: id }),
+          label: name,
+          current: id === domain,
         }))}
       />
       {items.isPending ? <div className="skeleton-block" aria-hidden="true" /> : null}
@@ -169,7 +194,10 @@ function ItemList({
         </Notice>
       ) : null}
       {items.data && rows.length === 0 ? (
-        <Empty>{state === null ? '没有未关闭的事项。' : `没有「${ITEM_STATE[state].label}」的事项。`}</Empty>
+        <Empty>
+          {named === undefined ? '' : `${named.name}：`}
+          {state === null ? '没有未关闭的事项。' : `没有「${ITEM_STATE[state].label}」的事项。`}
+        </Empty>
       ) : null}
       {rows.length > 0 ? (
         <Grid list label="事项">

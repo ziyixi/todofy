@@ -117,3 +117,31 @@ it('archives an objective through its etag and explicit update fields', async ()
     }),
   );
 });
+
+it('adds one objective when its answer was lost and the title was then changed', async () => {
+  const landed = create(ObjectiveSchema, { ...objective, title: 'Synthetic first title' });
+  const add = vi
+    .spyOn(api, 'createObjective')
+    .mockRejectedValueOnce(new TypeError('Synthetic lost answer'))
+    .mockResolvedValue(landed);
+  const update = vi.spyOn(api, 'updateObjective').mockResolvedValue({ ...landed, title: 'Synthetic second title' });
+  const onClose = vi.fn();
+  render(
+    <GoalEditor kind="objective" year={2026} objectives={[]} onClose={onClose} onSaved={() => Promise.resolve()} />,
+  );
+  const title = screen.getByRole('textbox', { name: 'Title' });
+  fireEvent.change(title, { target: { value: 'Synthetic first title' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('alert');
+  fireEvent.change(title, { target: { value: 'Synthetic second title' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  // The first form goes again under its own request ID; the changed title is then written over its answer.
+  expect(add.mock.calls[1]).toEqual(add.mock.calls[0]);
+  expect(add).toHaveBeenCalledTimes(2);
+  expect(update.mock.calls[0]?.[0]).toMatchObject({
+    etag: landed.etag,
+    objective: { name: landed.name, title: 'Synthetic second title' },
+  });
+  expect(update.mock.calls[0]?.[0].requestId).not.toBe(add.mock.calls[0]?.[0].requestId);
+});

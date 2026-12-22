@@ -81,6 +81,20 @@ describe('calendar', () => {
     expect(screen.getByText('2026年12月')).toBeInTheDocument();
   });
 
+  it('chooses a day of the next month with one press, and turns to it only then', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Calendar value="2026-12-15" today="2026-12-08" onChange={onChange} />);
+    const day = screen.getByRole('gridcell', { name: /1月1日/ });
+    // The press gives the day the focus; a grid that turned its month then would take the day from under the click.
+    await user.pointer({ keys: '[MouseLeft>]', target: day });
+    expect(day).toBeInTheDocument();
+    expect(screen.getByRole('gridcell', { name: /12月15日/ })).toBeInTheDocument();
+    await user.pointer({ keys: '[/MouseLeft]', target: day });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('2027-01-01');
+    expect(screen.queryByRole('gridcell', { name: /12月15日/ })).toBeNull();
+  });
+
   it('refuses days outside min and max', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -188,7 +202,7 @@ function Start({ initial, onPick }: { initial: string; onPick: (time: string) =>
 }
 
 describe('time field', () => {
-  it('commits only once hours and minutes are both valid', async () => {
+  it('commits only once hours and minutes are both valid, and a single digit once the focus leaves', async () => {
     const user = userEvent.setup();
     const onPick = vi.fn();
     render(<Start initial="" onPick={onPick} />);
@@ -198,11 +212,38 @@ describe('time field', () => {
     expect(screen.getByRole('textbox', { name: '开始：时' })).toHaveValue('9');
     expect(onPick).not.toHaveBeenCalled();
     await user.type(screen.getByRole('textbox', { name: '开始：分' }), '5');
+    expect(onPick).not.toHaveBeenCalled();
+    await user.tab();
     expect(onPick).toHaveBeenLastCalledWith('09:05');
+    expect(screen.getByRole('textbox', { name: '开始：分' })).toHaveValue('05');
     await user.clear(screen.getByRole('textbox', { name: '开始：时' }));
     await user.type(screen.getByRole('textbox', { name: '开始：时' }), '25');
     expect(screen.getByRole('textbox', { name: '开始：时' })).toHaveValue('25');
     expect(onPick).not.toHaveBeenCalledWith('25:05');
+  });
+
+  it('never takes the first digit of two for the whole part', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    const { unmount } = render(<Start initial="" onPick={onPick} />);
+    await user.click(screen.getByRole('textbox', { name: '开始：时' }));
+    await user.keyboard('10{Tab}30{Tab}');
+    expect(onPick.mock.calls).toEqual([['10:30']]);
+    unmount();
+
+    onPick.mockClear();
+    render(<Start initial="09:30" onPick={onPick} />);
+    const hours = screen.getByRole<HTMLInputElement>('textbox', { name: '开始：时' });
+    await user.click(hours);
+    hours.select();
+    await user.keyboard('14');
+    expect(onPick.mock.calls).toEqual([['14:30']]);
+    hours.select();
+    await user.keyboard('8{Enter}');
+    expect(onPick).toHaveBeenLastCalledWith('08:30');
+    await user.tab();
+    await user.tab();
+    expect(onPick).toHaveBeenCalledTimes(2);
   });
 
   it('steps with the arrows and empties when both parts are cleared', async () => {

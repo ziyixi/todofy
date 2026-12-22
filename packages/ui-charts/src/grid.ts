@@ -18,6 +18,8 @@ export interface MatrixCell {
 
 export interface MatrixRow {
   readonly name: string;
+  /** What it belongs to; rows of one group stand together, its name once beside the first and a gap after the last. */
+  readonly group?: string;
   readonly cells: readonly MatrixCell[];
   readonly pickName?: () => void;
 }
@@ -40,16 +42,31 @@ const CELL: Readonly<Record<CellState, { readonly colour: Colour; readonly word:
   unknown: { colour: 'quiet', word: '没有记录', tall: 0.28 },
 };
 const SEAM = 3;
+/** Between two groups of a matrix. */
+export const GROUP_GAP = 7;
+
+/** Where each row starts, with a gap before every group but the first; and where the last one ends. */
+function rowTops(rows: readonly MatrixRow[], rowHeight: number): { readonly tops: readonly number[]; bottom: number } {
+  let gaps = 0;
+  const tops = rows.map((row, line) => {
+    if (line > 0 && row.group !== rows[line - 1]?.group) gaps += 1;
+    return line * rowHeight + gaps * GROUP_GAP;
+  });
+  return { tops, bottom: rows.length * rowHeight + gaps * GROUP_GAP };
+}
 
 function paintMatrix(options: MatrixOptions, frame: Frame): void {
   const { at, rows, rowHeight = 21, every = 1, pick } = options;
-  const left = Math.min(frame.width * 0.36, (max(rows, (row) => textWidth(row.name)) ?? 0) + 12);
+  const grouped = max(rows, (row) => (row.group === undefined ? 0 : textWidth(row.group, 11) + 10)) ?? 0;
+  const left = grouped + Math.min(frame.width * 0.36, (max(rows, (row) => textWidth(row.name)) ?? 0) + 12);
   const step = (frame.width - left) / Math.max(1, at.length);
-  const bottom = rows.length * rowHeight;
+  const { tops, bottom } = rowTops(rows, rowHeight);
   const svg = frame.svg(bottom + LABEL_ROW);
   rows.forEach((row, line) => {
-    const top = line * rowHeight;
-    const name = rowName(svg, row.name, top + rowHeight / 2 + 4, left - 8);
+    const top = tops[line] ?? 0;
+    if (row.group !== undefined && row.group !== rows[line - 1]?.group)
+      draw(svg, 'text', { x: 0, y: top + rowHeight / 2 + 4, class: 'pc-chart-group' }, row.group);
+    const name = rowName(svg, row.name, top + rowHeight / 2 + 4, left - grouped - 8, grouped);
     if (row.pickName !== undefined) {
       frame.marks.add(name, { tip: { title: row.name }, at: [-1, line], pick: row.pickName });
     }

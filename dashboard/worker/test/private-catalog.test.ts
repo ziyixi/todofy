@@ -269,8 +269,8 @@ describe('optional private registration', () => {
 
   it("makes the private apps' switcher rows from their places and page entries", () => {
     const places = [
-      { entry: 'demo-two', group: 'research', order: 2 },
-      { entry: 'demo-one', group: 'research', order: 1 },
+      { entry: 'demo-two', order: 2 },
+      { entry: 'demo-one', order: 1 },
     ];
     const withPlaces = (switcher: unknown) => JSON.stringify({ ...fixture, switcher });
     expect(homeCatalog(raw).shellApps).toEqual([]);
@@ -278,7 +278,7 @@ describe('optional private registration', () => {
       {
         id: 'demo-two',
         name: '演示two',
-        group: 'research',
+        group: 'money',
         icon: 'database',
         hue: 'blue',
         host: 'demo-two',
@@ -288,7 +288,7 @@ describe('optional private registration', () => {
       {
         id: 'demo-one',
         name: '演示one',
-        group: 'research',
+        group: 'money',
         icon: 'database',
         hue: 'blue',
         host: 'demo-one',
@@ -304,12 +304,11 @@ describe('optional private registration', () => {
         switcher: [places[1]],
       });
     for (const switcher of [
-      [{ entry: 'missing', group: 'research', order: 1 }],
-      [{ entry: 'demo-one', group: 'apps', order: 1 }],
-      [{ entry: 'demo-one', group: 'research', order: 100 }],
-      [{ entry: 'demo-one', group: 'research', order: 1.5 }],
-      [{ entry: 'demo-one', group: 'research' }],
-      [{ entry: 'demo-one', group: 'research', order: 1, extra: true }],
+      [{ entry: 'missing', order: 1 }],
+      [{ entry: 'demo-one', order: 100 }],
+      [{ entry: 'demo-one', order: 1.5 }],
+      [{ entry: 'demo-one' }],
+      [{ entry: 'demo-one', group: 'money', order: 1 }],
       [places[1], places[1]],
       {},
     ]) {
@@ -321,6 +320,8 @@ describe('optional private registration', () => {
       { url: 'https://demo-one.ziyixi.science/a?b' },
       { url: 'https://a.demo-one.ziyixi.science/' },
       { name: first(REGISTRY.entries).name },
+      { domain: 'daily' },
+      { domain: undefined },
     ]) {
       expect(() => parsePrivateCatalog(withEntry(patch)), JSON.stringify(patch)).toThrow(PRIVATE_CATALOG_ERROR);
     }

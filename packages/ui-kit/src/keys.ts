@@ -1,10 +1,13 @@
 /** How the kit's lists answer the keyboard: plain functions, shared by the React kit and the plain-DOM builders. */
 
-/** The next index for an arrow, Home or End key over `count` items, or null for any other key. */
+/**
+ * The next index for an arrow, Home or End key over `count` items, or null for any other key. From no item (-1, a list
+ * opened with the mouse) an arrow forward goes to the first and one back to the last.
+ */
 export function moveIndex(key: string, index: number, count: number): number | null {
   if (count === 0) return null;
   if (key === 'ArrowRight' || key === 'ArrowDown') return (index + 1) % count;
-  if (key === 'ArrowLeft' || key === 'ArrowUp') return (index - 1 + count) % count;
+  if (key === 'ArrowLeft' || key === 'ArrowUp') return (index <= 0 ? count : index) - 1;
   if (key === 'Home') return 0;
   if (key === 'End') return count - 1;
   return null;

@@ -1,0 +1,142 @@
+/**
+ * The ledger as every view reads it: one row a transaction, with its month, its top category and an income's source
+ * worked out once. Rows the finance app leaves out of its own totals are counted and left out here too.
+ */
+import { LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import type { Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
+import type { Colour } from '@ziyixi/ui-charts';
+import { monthOf, within, type MonthRange } from './months.ts';
+
+export type RowKind = 'spending' | 'income' | 'transfer';
+
+export interface Row {
+  readonly day: string;
+  readonly month: number;
+  readonly merchant: string;
+  /** US cents: positive when money leaves an account. */
+  readonly cents: number;
+  readonly kind: RowKind;
+  /** The top category; for income, where it came from. */
+  readonly group: string;
+  /** The category itself, the same as `group` when it has no parent. */
+  readonly category: string;
+  readonly account: string;
+}
+
+/** A top category and the colour it keeps in every chart, whatever range is shown. */
+export interface Group {
+  readonly name: string;
+  readonly colour: Colour;
+}
+
+export interface Book {
+  /** Oldest first. */
+  readonly rows: readonly Row[];
+  /** The top categories of the spending, the largest first; the ones after the sixth share the neutral. */
+  readonly groups: readonly Group[];
+  /** The ledger's first and last day. */
+  readonly start: string;
+  readonly end: string;
+  /** How many rows the finance app leaves out of its totals. */
+  readonly excluded: number;
+  /** How many spending rows have no category. */
+  readonly unsorted: number;
+}
+
+export const UNSORTED = '没有分类';
+
+/** Green is what was saved, everywhere on the page; the categories take the other checked slots (SERIES_ORDER). */
+export const SAVED: Colour = 6;
+const GROUP_COLOURS: readonly Colour[] = [1, 4, 3, 5, 7, 8];
+/** Income and what passes through: no category, so no series colour. */
+export const PLAIN: Colour = 'neutral';
+
+const KINDS: Readonly<Partial<Record<Kind, RowKind>>> = {
+  [Kind.SPENDING]: 'spending',
+  [Kind.INCOME]: 'income',
+  [Kind.TRANSFER]: 'transfer',
+};
+
+export type Entry = Pick<
+  Transaction,
+  'day' | 'merchant' | 'amountCents' | 'kind' | 'category' | 'parentCategory' | 'account' | 'excluded'
+>;
+
+function rowOf(entry: Entry): Row | null {
+  const kind = KINDS[entry.kind];
+  if (kind === undefined) return null;
+  const nameless = kind === 'spending' ? UNSORTED : entry.merchant;
+  const category = entry.category || nameless;
+  return {
+    day: entry.day,
+    month: monthOf(entry.day),
+    merchant: entry.merchant,
+    cents: entry.amountCents,
+    kind,
+    group: entry.parentCategory || category,
+    category,
+    account: entry.account,
+  };
+}
+
+/** The sum of a key's rows, by key. */
+export function sumBy(rows: readonly Row[], key: (row: Row) => string): Map<string, number> {
+  const sums = new Map<string, number>();
+  for (const row of rows) sums.set(key(row), (sums.get(key(row)) ?? 0) + row.cents);
+  return sums;
+}
+
+/** The entries of `sums`, the largest first. */
+export function ranked(sums: ReadonlyMap<string, number>): [string, number][] {
+  return [...sums].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+}
+
+export function total(rows: readonly Row[]): number {
+  return rows.reduce((sum, row) => sum + row.cents, 0);
+}
+
+/** Money earned, positive. */
+export function income(rows: readonly Row[]): number {
+  return 0 - total(rows.filter((row) => row.kind === 'income'));
+}
+
+/** Money spent, less refunds. */
+export function spending(rows: readonly Row[]): number {
+  return total(rows.filter((row) => row.kind === 'spending'));
+}
+
+export function inRange(rows: readonly Row[], range: MonthRange): Row[] {
+  return rows.filter((row) => within(row.month, range));
+}
+
+export interface BookOptions {
+  /** The ledger's first and last day. */
+  readonly start: string;
+  readonly end: string;
+  /** Categories that come first, in this order: an earlier year keeps the colours of the newest one. */
+  readonly first?: readonly string[];
+}
+
+export function makeBook(entries: readonly Entry[], { first = [], ...days }: BookOptions): Book {
+  const counted = entries.filter((entry) => !entry.excluded);
+  const rows = counted.map(rowOf).filter((row) => row !== null);
+  const spent = rows.filter((row) => row.kind === 'spending');
+  const names = ranked(sumBy(spent, (row) => row.group))
+    .filter(([, cents]) => cents > 0)
+    .map(([name]) => name);
+  const groups = [...new Set([...first, ...names])].map((name, index) => ({
+    name,
+    colour: GROUP_COLOURS[index] ?? PLAIN,
+  }));
+  return {
+    rows,
+    groups,
+    ...days,
+    excluded: entries.length - counted.length,
+    unsorted: spent.filter((row) => row.category === UNSORTED).length,
+  };
+}
+
+export function colourOf(book: Book, group: string): Colour {
+  return book.groups.find((each) => each.name === group)?.colour ?? PLAIN;
+}

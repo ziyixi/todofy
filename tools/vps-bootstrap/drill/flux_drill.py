@@ -1,10 +1,10 @@
 """The clean-host drill's Flux phase (README.md): the install left Flux's controllers running and every release named.
 
 The drill bundle suspends the releases: what they would apply is production's, not this commit's. Instead every
-release's manifests of this commit are applied in a server dry run as the ServiceAccount its Kustomization names: a kind
-its Role lacks, or a Pod a policy refuses, fails here. Flux takes over the installer's fields (its --override-manager), so
-the dry run applies as the installer's field manager: under another name, a field that the drill's bundle changed would
-stay beside this commit's.
+release's manifests of this commit are applied in a server dry run as the ServiceAccount its Kustomization names: a
+kind its Role lacks, or a Pod a policy refuses, fails here. Flux takes over the installer's fields (its
+--override-manager), so the dry run applies as the installer's field manager: under another name, a field that the
+drill's bundle changed would stay beside this commit's.
 
 Standard library only: clean_host.py runs it with the host's own Python.
 """

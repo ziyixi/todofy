@@ -1,5 +1,6 @@
 version = 1
 id = "recall"
+domain = "info"
 target = "cloudflare"
 # Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
 operations_test = "recall/worker/test/ops-catalog.test.ts"
@@ -82,6 +83,20 @@ expected_signals = [{ source = "recall", code = "op_paused" }, { source = "recal
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "recall 浏览记录与索引"
+kind = "table"
+where = "do:RecallState"
+loss = "irreplaceable"
+max_gb = 1
+
+[[platform.data]]
+name = "recall 正文存储"
+kind = "files"
+where = "r2:STORE"
+loss = "irreplaceable"
+max_gb = 1.5
+
 [platform.backup]
 archive = "recall-archive-v1"
 
@@ -93,5 +108,4 @@ note = "存档只写 Dropbox，由 NAS 自行同步一份"
 by = "self"
 
 [platform.switcher]
-group = "daily"
 order = 6

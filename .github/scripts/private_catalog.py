@@ -1,8 +1,8 @@
 """Generate a private catalogue from the selected private revision, without public output.
 
-The parent then adds the private applications' capability reports (tools/service-catalog/completeness.py
-`private_capabilities`), from their app.toml `[platform]` and the catalogue's entries, which Home's
-`capability_unreported` follows, their places in the shared app switcher (`private_switcher`, from
+The parent then adds each entry's domain (tools/service-catalog/completeness.py `private_domains`: its app.toml's), the
+private applications' capability reports (`private_capabilities`), from their app.toml `[platform]` and the catalogue's
+entries, which Home's `capability_unreported` follows, their places in the shared app switcher (`private_switcher`, from
 `[platform.switcher]`), from which Home makes the private rows every owner page's switcher lists, and each entry's
 app directory (`private_fix_roots`), which Home gives the ops round as the root of a code change's scope, and each
 such directory split around the private ops policy's guarded paths (tools/service-catalog/fix_splits.py), which Home
@@ -179,13 +179,16 @@ def _private_obfuscation_maps(private_root: Path, entries: list[dict]) -> dict[s
 
 
 def add_capabilities(private_root: Path, output: Path) -> None:
-    """Adds the private applications' capability reports, their places in the shared app switcher, their entries' app
-    directories, those directories' splits and salted release/workflow maps to the written catalogue, when it has any
-    (a new 0600 file replaces it; nothing is printed)."""
+    """Adds each entry's domain, the private applications' capability reports, their places in the shared app switcher,
+    their entries' app directories, those directories' splits and salted release/workflow maps to the written
+    catalogue, when it has any (a new 0600 file replaces it; nothing is printed)."""
     value = json.loads(output.read_text(encoding="utf-8"))
     entries = value.get("registry", {}).get("entries") if isinstance(value, dict) else None
     if not isinstance(entries, list):
         return
+    domains = completeness.private_domains(private_root, entries)
+    for entry in entries:
+        entry["domain"] = domains[entry["id"]]
     roots = completeness.private_fix_roots(private_root, entries)
     added = {
         "capabilities": completeness.private_capabilities(private_root, entries),
@@ -195,7 +198,7 @@ def add_capabilities(private_root: Path, output: Path) -> None:
         **_private_obfuscation_maps(private_root, entries),
     }
     added = {key: rows for key, rows in added.items() if rows}
-    if not added:
+    if not entries and not added:
         return
     staged = output.with_name(output.name + ".capabilities")
     descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

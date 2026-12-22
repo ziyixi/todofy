@@ -13,6 +13,8 @@ spec:
   # stopped early (as on 2026-12-11) is picked up within the hour; Forbid skips an hour the first one still waits.
   # A run that ended without an edition (as on 2026-12-21, when the model gateway was being released) gets a new
   # run at the next hour, newsletter.trigger.RUNS_PER_DATE a day at most. 20:00 still ends before midnight.
+  # Todofy stores the mail digest this run prints shortly before it (REPORT_PRECOMPUTE_UTC, a fixed UTC time):
+  # an earlier hour here needs an earlier time there.
   schedule: 0 6-20 * * *
   timeZone: America/Los_Angeles
   suspend: false

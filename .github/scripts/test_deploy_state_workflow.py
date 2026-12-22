@@ -1,7 +1,8 @@
 """Checks of .github/workflows/deploy-state.yml and config/github-variables.toml (tools/deploy-state/README.md).
 
 The declared variables are every variable a workflow or action reads, no more; the workflow passes each one by name to
-the record step and to no other step; only the record job on main writes, and only its own branch through the API; a
+the record step and to no other step; only the record job on main writes, and only its own branch through the API; the
+settings job only starts the workflows that publish settings; a
 fresh account's bootstrap writes each variable it creates in the scope the file declares. Standard library and the
 locked PyYAML (workflow_sources.workflow_data) only.
 """
@@ -128,7 +129,10 @@ class DeployStateWorkflow(unittest.TestCase):
         self.assertEqual(record["permissions"], {"contents": "write", "deployments": "read", "actions": "read"})
         self.assertEqual(read["permissions"], {"contents": "read", "deployments": "read", "actions": "read"})
         self.assertNotIn("environment", read)
-        self.assertEqual(self.step("record")["run"], "python3 tools/deploy-state/state.py --variables --publish")
+        self.assertEqual(
+            self.step("record")["run"],
+            'python3 tools/deploy-state/state.py --variables --publish --github-output "$GITHUB_OUTPUT"',
+        )
         self.assertEqual(self.step("read")["run"], "python3 tools/deploy-state/state.py")
         self.assertNotIn("DEPLOY_STATE_VAR_", str(read))
         for job in (record, read):
@@ -136,6 +140,40 @@ class DeployStateWorkflow(unittest.TestCase):
             self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
             self.assertEqual(checkout["with"]["persist-credentials"], "false")
             self.assertNotIn("secrets.", str(job))
+
+    def test_a_release_restarts_the_settings_workflows_that_may_wait_for_it(self):
+        settings, step = self.jobs["settings"], self.step("settings")
+        # The record of a run whose variables differ is still written, so a failed record does not hold a setting back.
+        self.assertEqual(settings["needs"], "record")
+        self.assertEqual(settings["if"], "${{ !cancelled() && needs.record.outputs.settings != '' }}")
+        self.assertEqual(settings["permissions"], {"actions": "write"})
+        self.assertEqual(self.jobs["record"]["outputs"], {"settings": "${{ steps.record.outputs.settings }}"})
+        self.assertNotIn("${{", step["run"])
+        source = (REPO / "tools/deploy-state/state.py").read_text()
+        named = re.search(r"^SETTINGS_WORKFLOWS = \{\n(.*?)^\}", source, re.MULTILINE | re.DOTALL)
+        assert named is not None
+        workflows = re.findall(r'^    "([\w-]+\.yml)":', named[1], re.MULTILINE)
+        self.assertEqual(workflows, ["content-config.yml", "settings.yml"])
+        for name in workflows:
+            self.assertIn("workflow_dispatch", workflow_data(REPO / ".github/workflows" / name)["on"])
+        with tempfile.TemporaryDirectory() as folder:
+            calls, gh = Path(folder) / "calls", Path(folder) / "gh"
+            gh.write_text('#!/bin/sh\necho "$@" >> "$CALLS"\n')
+            gh.chmod(0o755)
+            env = {
+                "PATH": folder + ":" + os.environ["PATH"],
+                "CALLS": str(calls),
+                "GITHUB_REPOSITORY": "owner/cloud",
+                "WORKFLOWS": " ".join(workflows),
+            }
+            subprocess.run(["bash", "-e", "-c", step["run"]], env=env, check=True, capture_output=True)
+            self.assertEqual(
+                calls.read_text().splitlines(),
+                [
+                    f"api -X POST repos/owner/cloud/actions/workflows/{name}/dispatches -f ref=main"
+                    for name in workflows
+                ],
+            )
 
     def test_the_trigger_paths_cover_what_the_job_runs(self):
         paths = self.data["on"]["push"]["paths"]

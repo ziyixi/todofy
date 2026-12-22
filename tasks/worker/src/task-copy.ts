@@ -48,7 +48,7 @@ export async function duplicateTask(db: D1Database, input: DuplicateTaskRequest,
     dependents: '[]',
   };
   await validateTask(db, row);
-  const columns = ['id', ...taskColumns, 'created_at', 'updated_at'];
+  const columns = ['id', ...taskColumns, 'recurrence_anchor', 'created_at', 'updated_at'];
   const copiedValues = columns.map((column) => {
     if (column === 'id') return 'c.new_id';
     if (column === 'parent_id') return 'COALESCE(p.new_id,t.parent_id)';

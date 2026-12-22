@@ -178,6 +178,7 @@ copied_source_files(
         "items-debounce.test.ts",
         "items-fixture.ts",
         "items-machine.test.ts",
+        "home-fixture.ts",
         "items-store.test.ts",
         "limits.test.ts",
         "mcp.test.ts",
@@ -209,9 +210,12 @@ copied_source_files(
         "repo-layout.test.ts",
         "restore.test.ts",
         "second-copy.test.ts",
+        "settings.test.ts",
         "status-days.test.ts",
+        "store-limits.test.ts",
         "system-overview.test.ts",
         "usage.test.ts",
+        "usage-carry.test.ts",
         "usage-history.test.ts",
         "v2-fixtures.ts",
         "vault-copy.test.ts",
@@ -860,6 +864,7 @@ proto_vitest_test(
     data = COMMON_TEST_DATA + [
         ":backup-fixture.ts",
         ":fixtures/ops-policy.json",
+        ":home-fixture.ts",
         ":items-fixture.ts",
         ":ops-policy-fixture.ts",
         ":raw.d.ts",
@@ -882,6 +887,39 @@ proto_vitest_test(
         "//dashboard/worker/src:items/store",
         "//dashboard/worker/src:module_group_18",
         "//dashboard/worker/src:ops-policy",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "settings_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA + [
+        ":backup-fixture.ts",
+        ":fixtures/ops-policy.json",
+        ":home-fixture.ts",
+        ":items-fixture.ts",
+        ":ops-policy-fixture.ts",
+        ":raw.d.ts",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":settings.test.ts"],
+    deps = [
+        "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
+        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:backup",
+        "//dashboard/worker/src:guardrails/conditions",
+        "//dashboard/worker/src:guardrails/switches",
+        "//dashboard/worker/src:items/audit",
+        "//dashboard/worker/src:items/project",
+        "//dashboard/worker/src:items/schema",
+        "//dashboard/worker/src:items/store",
+        "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:ops-policy",
+        "//dashboard/worker/src:settings",
         "//proto/ops/v1:ts",
     ],
 )
@@ -1580,6 +1618,20 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "store-limits_test",
+    config = "//dashboard/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":store-limits.test.ts"],
+    deps = [
+        "//dashboard/worker/src:registry",
+        "//dashboard/worker/src:store-limits",
+    ],
+)
+
+proto_vitest_test(
     name = "capability-report_test",
     config = "//dashboard/worker:test_config",
     data = COMMON_TEST_DATA,
@@ -1599,6 +1651,27 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":vault-copy.test.ts"],
     deps = ["//dashboard/worker/src:vault-copy"],
+)
+
+proto_vitest_test(
+    name = "usage-carry_test",
+    config = "//dashboard/worker:test_config",
+    data = [
+        ":cloudflare-workers.ts",
+        ":graphql-fixture.ts",
+        "//dashboard/worker:node_modules/vitest",
+        "//dashboard/worker:package_json",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":usage-carry.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:usage",
+        "//dashboard/worker/src:usage-carry",
+    ],
 )
 
 proto_vitest_test(

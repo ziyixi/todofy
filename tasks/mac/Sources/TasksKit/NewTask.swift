@@ -31,10 +31,13 @@ public struct KeptDraft: Equatable, Sendable {
     public var form: TaskForm
     /// The title of the draft's goal, for the goal picker.
     public var goalTitle: String
+    /// The add whose answer was lost: the task may be there already, so the next add starts from it.
+    public var lost: WriteAttempt<TaskForm, TaskItem>?
 
-    public init(form: TaskForm, goalTitle: String = "") {
+    public init(form: TaskForm, goalTitle: String = "", lost: WriteAttempt<TaskForm, TaskItem>? = nil) {
         self.form = form
         self.goalTitle = goalTitle
+        self.lost = lost
     }
 
     /// Whether closing it would lose something typed. A date or project alone comes from the page.

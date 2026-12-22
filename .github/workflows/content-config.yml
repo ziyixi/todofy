@@ -2,7 +2,9 @@ name: Newsletter Content Config
 
 # A commit that changes the configuration publishes it at once: branch CI checked it (//newsletter:settings_check), and
 # the released image validates it again here. One that also changes the engine waits for the new image, so a successful
-# main CI starts the workflow again; that run also publishes what an earlier one could not. A manual run retries.
+# main CI starts the workflow again; that run also publishes what an earlier one could not. The image the server runs
+# has to read the bundle too: a new format waits until the release that reads it is live, when Deploy state starts the
+# workflow again.
 on:
   push:
     branches: [main]
@@ -59,19 +61,19 @@ jobs:
           path: candidate
           persist-credentials: false
           sparse-checkout: newsletter/content-config
-      - name: Build and validate only inside the tested image
+      - name: Build and validate only inside the tested image and the running one
         if: steps.plan.outputs.ready == 'true'
         id: validate
         env:
           ENGINE_SHA: ${{ steps.plan.outputs.engine_sha }}
           REVISION: ${{ steps.plan.outputs.revision }}
+          RUNNING: ${{ steps.plan.outputs.running }}
         run: |
           python3 tools/newsletter/scripts/publish_content_config.py validate \
             --image "ghcr.io/ziyixi/todofy-newsletter:service-${ENGINE_SHA}" \
-            --engine-sha "$ENGINE_SHA" --revision "$REVISION" \
+            --engine-sha "$ENGINE_SHA" --revision "$REVISION" --running "$RUNNING" \
             --source "$GITHUB_WORKSPACE/candidate/newsletter/content-config" \
             --output "$RUNNER_TEMP/validated-content-config" --pull
-          echo 'validated=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.validate.outputs.validated == 'true'
         with:

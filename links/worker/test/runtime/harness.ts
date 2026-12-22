@@ -22,6 +22,7 @@ import {
   logCapture,
   op,
   ownerMutationHeaders,
+  readAtOnce,
   workerBundler,
 } from '../../../../tools/worker-test/worker-test.mts';
 
@@ -192,7 +193,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   await applyMigrations(db, MIGRATIONS);
 
   const fetchLinks = (path: string, init?: RequestInit) =>
-    mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
+    readAtOnce(mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never));
   const json = async <T>(response: Response): Promise<Answer<T>> => {
     const text = await response.text();
     return { status: response.status, body: (text === '' ? null : JSON.parse(text)) as T, headers: response.headers };

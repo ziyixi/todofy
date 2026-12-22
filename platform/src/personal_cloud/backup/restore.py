@@ -36,7 +36,8 @@ def _rows(root: Path, part: dict, width: int) -> list[list[object]]:
     data = path.read_bytes()
     if len(data) != part["bytes"] or hashlib.sha256(data).hexdigest() != part["sha256"]:
         raise BackupError("part_mismatch")
-    lines = gzip.decompress(data).decode().splitlines()
+    # As bytes: a text's lines also end at U+2028, U+2029 and U+0085, which the export writes unescaped.
+    lines = gzip.decompress(data).splitlines()
     if len(lines) != part["rows"]:
         raise BackupError("rows_mismatch")
     rows = []

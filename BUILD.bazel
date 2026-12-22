@@ -115,6 +115,7 @@ APP_ROOTS = [
     "//mail-hero",
     "//mailsort",
     "//model-router",
+    "//money",
     "//newsletter",
     "//newsletter-console",
     "//personal-mcp",
@@ -130,7 +131,7 @@ APP_ROOTS = [
 # END service-catalog app-roots
 
 # Every public package root. Each root's source_audit_files names its subpackages, and the macro gives every
-# package a companion doc_audit_files, so the two aggregates below cover the same packages.
+# package the companions doc_audit_files and python_audit_files, so the aggregates below cover the same packages.
 AUDIT_ROOTS = [
     "//",
     "//contracts",
@@ -170,6 +171,12 @@ filegroup(
     name = "repository_doc_files",
     srcs = [root + ":doc_audit_files" for root in AUDIT_ROOTS],
     visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "repository_python_files",
+    srcs = [root + ":python_audit_files" for root in AUDIT_ROOTS],
+    visibility = ["//.github/scripts:__pkg__"],
 )
 
 filegroup(

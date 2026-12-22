@@ -167,6 +167,7 @@ describe('the backup overview', () => {
       id,
       name: id,
       description: '合成私人服务',
+      domain: 'platform',
       group: 'services',
       icon: 'server',
       accent: 'teal',

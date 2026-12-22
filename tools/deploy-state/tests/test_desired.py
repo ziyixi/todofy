@@ -602,7 +602,8 @@ class Quarantine(unittest.TestCase):
         failed = {"tasks": {"state": "failed", "desired": S2, "observed": S1, "failures": 1}}
         record = {"controller": "on", "units": {"tasks": {"source": S2}}, "convergence": failed}
         outputs, events = desired.release_plan(FakeApi({}), REPO, record, {"tasks"})
-        self.assertEqual((outputs["tasks_deploy"], events), ("false", []))
+        self.assertEqual((outputs["tasks_deploy"], events), ("failed", []))
+        self.assertIsNone(desired.releasing_run(outputs, "500"))
         self.assertIn("failed=1", desired.summary(record | {"green": {"source": S2}}, 0))
 
 

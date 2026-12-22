@@ -73,11 +73,6 @@ def test_discovery_ids_are_local_stable_and_exact_open_url_is_preserved():
             True,
         ),
         (
-            workflow_content.candidate(published_at="2026-09-07"),
-            {workflow_content.URL},
-            True,
-        ),
-        (
             workflow_content.candidate(published_at="2026-09"),
             {workflow_content.URL},
             True,
@@ -105,6 +100,38 @@ def test_discovery_rejects_bad_identity_dates_scopes_and_urls(
             "01-ai-ml",
             workflow_content.DAY,
         )
+
+
+def test_a_date_after_the_issue_day_is_unknown_and_costs_no_candidate():
+    # A page already reachable can carry its outlet's local date, a day ahead
+    # of Los Angeles, or the date of the journal issue it will appear in.
+    later = {"https://example.org/2": "2026-09-07"}
+    later["https://example.org/3"] = "2026-12-01"
+    found = [
+        workflow_content.candidate(
+            title=f"Synthetic distinct event number {number}",
+            url=f"https://example.org/{number}",
+            published_at=later.get(
+                f"https://example.org/{number}", workflow_content.DAY
+            ),
+        )
+        for number in range(1, 5)
+    ]
+    result = content.parse_discovery(
+        workflow_content.discovered(*found),
+        {item["url"] for item in found},
+        True,
+        "03-world",
+        workflow_content.DAY,
+    )
+    assert [
+        (item["url"][-1], item["published_at"]) for item in result.candidates
+    ] == [
+        ("1", workflow_content.DAY),
+        ("2", ""),
+        ("3", ""),
+        ("4", workflow_content.DAY),
+    ]
 
 
 def test_unopened_feed_reuses_real_metadata_not_model_claims():
@@ -267,12 +294,9 @@ def test_discovery_schema_rejects_non_date_shapes(value):
         ("", True),
         (workflow_content.DAY, True),
         ("2026-02-30", False),
-        ("2026-09-07", False),
     ],
 )
-def test_date_shape_is_not_a_substitute_for_calendar_and_issue_date_validation(
-    value, valid
-):
+def test_date_shape_is_not_a_substitute_for_calendar_validation(value, valid):
     field = newsletter_workflow_schema.discovery_schema()["properties"][
         "candidates"
     ]["items"]["properties"]["published_at"]

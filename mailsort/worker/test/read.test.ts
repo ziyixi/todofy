@@ -135,6 +135,17 @@ describe('MIME', () => {
     expect(stripHtml('<!-- hidden -->visible')).toBe(' visible');
   });
 
+  it('reads the HTML part when the text/plain part is blank', () => {
+    for (const blank of ['\r\n', ' ', '\t \r\n']) {
+      const parts = [
+        { mimeType: 'text/plain', body: { data: btoa(blank) } },
+        { mimeType: 'text/html', body: { data: btoa('<p>Pay by Friday</p>') } },
+      ];
+      expect(bodyText({ mimeType: 'multipart/alternative', parts })).toBe('Pay by Friday');
+      expect(bodyText({ mimeType: 'multipart/alternative', parts: parts.slice(0, 1) })).toBe('');
+    }
+  });
+
   it('bounds the walk', () => {
     let deep: Record<string, unknown> = { mimeType: 'text/plain', body: { data: btoa('deep') } };
     for (let i = 0; i < 20; i++) deep = { mimeType: 'multipart/mixed', parts: [deep] };

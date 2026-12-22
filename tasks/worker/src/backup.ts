@@ -63,6 +63,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
       'due_date', 'due_datetime', 'due_timezone', 'deadline', 'duration_minutes', 'recurrence', 'completed',
       'completed_at', 'project_archived', 'completed_base_count', 'revision', 'created_at', 'updated_at', 'deleted_at',
       'kind', 'effort', 'stage', 'committed_week', 'area', 'lead_days', 'planning_flags', 'key_result_id',
+      'recurrence_anchor', 'left_place',
     ],
     key: ['id'],
   },

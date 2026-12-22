@@ -230,6 +230,23 @@ jobs:
             exit 0
           fi
           python3 private/ci/handoff_privacy.py --public-root .
+      # Rule PUBLIC-NAMES (tools/bazel/ci/public_names.py): the branch's name and its open pull requests' titles, which
+      # are public, against the private words of the pinned revision. The log gets fixed codes, never a word. Titles are
+      # public data, so the token needs no extra permission; when they cannot be read, the name is still judged.
+      - name: Keep private features out of the branch name and pull request titles
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order
+        env:
+          BASE_SHA: ${{ inputs.base }}
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titles="$RUNNER_TEMP/public-titles.txt"
+          if ! gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[].title' > "$titles"; then
+            : > "$titles"
+            echo "::warning::PUBLIC_NAMES_TITLES_UNREAD"
+          fi
+          python3 tools/bazel/ci/public_names.py branch --branch "$BRANCH" --base "$BASE_SHA" --titles "$titles"
       # The pinned revision's ops inventory against the codes this tree's app.toml entries declare for their Ops status
       # (ops/check_inventory.py): a declared code the inventory lacks would reach Home as an item no rule covers. Branch
       # pushes only, so it never blocks a main deploy; the log gets a fixed code and a count.
@@ -282,6 +299,19 @@ jobs:
       - name: Check the private applications' platform capabilities
         if: ${{ !inputs.verified }}
         run: python3 tools/service-catalog/completeness.py --private private
+      # The private applications' domains and what crosses them (tools/service-catalog/domains.py, rule ISOLATION), read
+      # together with the public applications they call. The log prints finding codes only. A `Private order` run has the
+      # merge base's tools, and a base from before this check has none; the pinned run of the same push always does.
+      - name: Check the private applications' domains
+        if: ${{ !inputs.verified }}
+        env:
+          ORDER: ${{ inputs.order }}
+        run: |
+          if [ "$ORDER" = true ] && [ ! -f tools/service-catalog/domains.py ]; then
+            echo "The merge base has no domain check."
+            exit 0
+          fi
+          python3 tools/service-catalog/domains.py --private private
       # From here to the selection: skipped in a verified run whose caller does not read `release_required`.
       - uses: ./.github/actions/setup-bazel
         if: ${{ !inputs.verified || inputs.release }}
@@ -313,7 +343,9 @@ jobs:
           key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-9.4.0-${{ runner.os }}-go-tools-
-      # A verified run compares the release inputs alone; the others select the checks too.
+      # A verified run compares the release inputs alone; the others select the checks too. The planner's output, its
+      # tools' and its traceback included, goes to a runner file: the log gets its fixed codes only, and a failure keeps
+      # all of it for the sealed failure output.
       - name: Select the pinned private checks and release inputs
         id: plan
         if: ${{ !inputs.verified || inputs.release }}
@@ -324,6 +356,8 @@ jobs:
           ANCESTOR: ${{ inputs.ancestor }}
           MERGED: ${{ inputs.merged }}
         run: |
+          log="$RUNNER_TEMP/private-plan.log"
+          trap 'rm -f "$log"' EXIT
           narrower=()
           if [ -n "$ORDER_HEAD" ]; then
             narrower=(--changed-from "$ORDER_HEAD")
@@ -341,7 +375,16 @@ jobs:
           fi
           checks=(--plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt" "${narrower[@]}")
           if [ "$VERIFIED" = true ]; then checks=(); fi
-          python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" "${checks[@]}"
+          status=0
+          python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" "${checks[@]}" > "$log" 2>&1 || status=$?
+          grep -E '^PRIVATE_(PLAN|INCREMENTAL)_[A-Z_]+$' "$log" || true
+          if [ "$status" != 0 ]; then
+            sed -n -E 's/^ValueError: (PRIVATE_PLAN_[A-Z_]+)$/::error::\1/p' "$log"
+            mkdir -p "$RUNNER_TEMP/private-failure-logs"
+            cp "$log" "$RUNNER_TEMP/private-failure-logs/plan.log"
+            echo "::error::PRIVATE_PLAN_FAILED"
+            exit "$status"
+          fi
           printf 'PRIVATE_PLAN_SUMMARY mode=%s count=%s total=%s release=%s verified=%s\n' \
             "$(awk -F= '$1=="run_mode"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$(awk -F= '$1=="test_count"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
@@ -497,8 +540,8 @@ jobs:
             echo "PRIVATE_TEST_SECONDS=$(($(date +%s) - t1))"
             exit "$status"
           fi
-      # A failing step above kept Bazel's or the query's output in a runner directory instead of printing it,
-      # since it names private targets and quotes private test output; a passing test step keeps the failed
+      # A failing step above kept the planner's, Bazel's or the query's output in a runner directory instead of printing
+      # it, since it names private targets and quotes private test output; a passing test step keeps the failed
       # attempts of a test that passed only on a retry the same way. Only its ciphertext leaves the runner:
       # sealed with keys derived from the private checkout's tree id (tools/bazel/ci/private_failure_logs.py) and
       # kept 3 days; the private repository's ci/failure_logs.py opens it from a checkout that holds the commit.
