@@ -666,11 +666,26 @@ export interface ActionsCondition {
 /** Workflows named in the overdue warning's metrics, besides their count (an item holds at most 12 metrics). */
 export const ACTIONS_OVERDUE_NAMED_MAX = 11;
 
+/** A private workflow as the newest private release receipt described it (release-ledger.ts). */
 export interface PrivateWorkflowCheck {
   readonly name: string;
   readonly overdue_hours: number;
   readonly finished_at: number | null;
+  /** The receipt was written at or after this (release-ledger.ts privateObservedAt); null when nothing dates it. */
+  readonly observed_at: number | null;
   readonly disabled: boolean;
+}
+
+/**
+ * Since when a private workflow is overdue, or null. A receipt is written only when something private is released, so an
+ * old one says nothing of the runs after it: the bound must have passed when it was written, not only by now.
+ */
+export function privateOverdueSince(
+  check: Pick<PrivateWorkflowCheck, 'overdue_hours' | 'finished_at' | 'observed_at'>,
+): number | null {
+  if (check.overdue_hours <= 0 || check.finished_at === null || check.observed_at === null) return null;
+  const due = check.finished_at + check.overdue_hours * HOUR_MS;
+  return check.observed_at > due ? due : null;
 }
 
 function privateOverdueWorkflows(
@@ -679,9 +694,9 @@ function privateOverdueWorkflows(
 ): { readonly name: string; readonly hours: number; readonly since: number }[] {
   const out: { name: string; hours: number; since: number }[] = [];
   for (const check of checks) {
-    if (check.overdue_hours <= 0 || check.finished_at === null) continue;
-    const due = check.finished_at + check.overdue_hours * HOUR_MS;
-    if (now > due) out.push({ name: check.name, hours: Math.floor((now - check.finished_at) / HOUR_MS), since: due });
+    const since = privateOverdueSince(check);
+    if (since === null || check.finished_at === null) continue;
+    out.push({ name: check.name, hours: Math.floor((now - check.finished_at) / HOUR_MS), since });
   }
   return out;
 }

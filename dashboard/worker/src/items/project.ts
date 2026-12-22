@@ -16,12 +16,14 @@
  *   before the attempt window makes room; without one the condition waits for a later run (counted `unavailable`).
  * - A present condition refreshes the item's evidence and marks it active; a changed signature (the strip's own:
  *   attention-state.ts) is written with a new etag, and a rise to critical sets critical_at (the brief's new critical
- *   item). Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A closed item
- *   opens again when its signature changed or its condition had recovered since; a harmless one when its signature
- *   changed or its verdict expired. The attempts stay with the item.
+ *   item), as the return of a critical condition does whose open item had recovered. Nothing is written for a condition
+ *   that did not change, but its last_seen every SEEN_STEP_MS. A closed item opens again when its signature changed or
+ *   its condition had recovered since; a harmless one when its signature changed or its verdict expired. The attempts
+ *   stay with the item.
  * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
- * - A shelved item whose shelving ended returns to needs_owner. A new or reopened item whose signal an operation on
+ * - A shelved item whose shelving ended returns to needs_owner, and one whose condition rose to critical does at once:
+ *   the owner set aside something milder. A new or reopened item whose signal an operation on
  *   another item expected is linked to that item while the expectation holds.
  * - A recovered condition's item records when (its evidence's `recovered` time). An item in new, in_progress,
  *   needs_owner or fixed_pending_verify whose condition has stayed away RECOVERED_CLOSE_MS since then is closed as
@@ -158,6 +160,14 @@ function reopens(item: Item, changed: boolean, now: number): boolean {
   );
 }
 
+/** The item with Home's own event for a condition seen again on it: a reopen, or the end of a shelving it outgrew. */
+function moved({ store, now }: ProjectionRun, found: Item, reopen: boolean, severity: OpsSeverity): Item {
+  if (reopen) return apply(store, found, { kind: 'reopen' }, now);
+  if (found.state === 'shelved' && found.severity !== 'critical' && severity === 'critical')
+    return apply(store, found, { kind: 'unshelve', risen: true }, now);
+  return found;
+}
+
 /**
  * A condition seen again on its item: reopened when `reopens` says so, its evidence, activity, link and signature
  * brought up to date, and its last sighting moved on at most every SEEN_STEP_MS otherwise. Answers whether it reopened.
@@ -168,7 +178,7 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
   const evidence = evidenceOf(condition);
   const changed = found.signature !== wanted;
   const reopen = reopens(found, changed, now);
-  const item = reopen ? apply(store, found, { kind: 'reopen' }, now) : found;
+  const item = moved(run, found, reopen, condition.severity);
   const update: ItemUpdate = {
     ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),
     ...(item.active ? {} : { active: true }),
@@ -182,6 +192,8 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
           ...(reopen ? {} : { etag: newEtag() }),
         }
       : {}),
+    // A critical condition back on its open item is new again: a brief read between said nothing of it.
+    ...(!found.active && !reopen && condition.severity === 'critical' ? { critical_at: now } : {}),
   };
   if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS)
     store.update(item, { ...update, last_seen: now });
