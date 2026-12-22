@@ -22,7 +22,9 @@ final class PlanningModel {
     var loading = false
     var error = ""
     var busy: Set<String> = []
-    private var requests: [String: String] = [:]
+    /// One request ID per identical write until it is answered (once in planning-ui's api.ts). A key that names no etag
+    /// holds for five minutes only: the same record or move made later is the owner's next one.
+    @ObservationIgnored private var requests = KeptRequests()
     /// The app's planRevision this model last read for (follow).
     @ObservationIgnored private var readRevision = 0
     /// Start's timer kind, shared by Focus and the menu bar and kept on this Mac: a pomodoro's seconds, 0 counts up.
@@ -182,8 +184,7 @@ final class PlanningModel {
         if source == destination, before == taskId { return true }
         guard CatalogDrag.isTask(taskId) else { return true }
         let key = "move:\(taskId):\(source):\(destination):\(before)"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key).requestId
         busy.insert(taskId)
         defer { busy.remove(taskId) }
         do {
@@ -194,7 +195,7 @@ final class PlanningModel {
                 $0.destinationDay = destination
                 $0.beforeTaskId = before
             })
-            requests[key] = nil
+            requests.done(key)
             for day in result.days {
                 if let index = days.firstIndex(where: { $0.day == day.day }) { days[index] = day } else { days.append(day) }
             }
@@ -226,8 +227,7 @@ final class PlanningModel {
     func timerCommand(_ action: TasksApi.CommandFocusTimerRequest.Action, taskId: String, target: Int = 0) async {
         let area = effectiveArea(taskId)
         let key = "timer:\(action.rawValue):\(taskId):\(timer.etag):\(target):\(area)"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key, whileUnchanged: true).requestId
         busy.insert("timer")
         defer { busy.remove("timer") }
         do {
@@ -242,7 +242,7 @@ final class PlanningModel {
                     $0.area = area
                 }
             })
-            requests[key] = nil
+            requests.done(key)
             if let value = result.timer { timer = value }
             if let entry = result.entry { upsert(entry) }
             NativeSurfaces.shared.timer = timer
@@ -260,8 +260,7 @@ final class PlanningModel {
         let current = NativeSurfaces.shared.timer ?? timer
         let taskId = current.taskId
         let key = "idle:\(action.rawValue):\(taskId):\(current.etag):\(at.map { WireTimestamp.format($0) } ?? "now")"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key, whileUnchanged: true).requestId
         do {
             let result = try await api.commandFocusTimer(.with {
                 $0.name = "focusTimer"
@@ -271,7 +270,7 @@ final class PlanningModel {
                 $0.taskId = taskId
                 $0.effectiveTime = at
             })
-            requests[key] = nil
+            requests.done(key)
             if let value = result.timer { timer = value }
             if let entry = result.entry { upsert(entry) }
             NativeSurfaces.shared.timer = timer
@@ -325,14 +324,13 @@ final class PlanningModel {
     func addEntry(taskId: String, day: String, seconds: Int) async {
         let area = effectiveArea(taskId)
         let key = "add:\(taskId):\(day):\(seconds):\(area)"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key).requestId
         do {
             let saved = try await api.createFocusEntry(.with {
                 $0.requestId = requestId
                 $0.focusEntry = .with { $0.taskId = taskId; $0.day = day; $0.seconds = seconds; $0.area = area }
             })
-            requests[key] = nil
+            requests.done(key)
             upsert(saved)
         } catch {
             self.error = describeError(error)
@@ -423,8 +421,7 @@ final class PlanningModel {
     /// last on `day`. Answers the error to show, or nil once both writes are confirmed.
     func addStep(_ title: String, minutes: Int, parentId: String, day: String) async -> String? {
         let key = "add-step:\(title):\(minutes):\(parentId)"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key).requestId
         do {
             let saved = try await api.createTask(.with {
                 $0.requestId = requestId
@@ -440,7 +437,7 @@ final class PlanningModel {
                     }
                 }
             })
-            requests[key] = nil
+            requests.done(key)
             tasks.append(saved)
             return await move(saved.id, from: "", to: day) ? nil : error
         } catch {
@@ -454,15 +451,14 @@ final class PlanningModel {
     func addSteps(to parent: TaskItem, titles: [String], minutes: Int) async -> [String] {
         for (index, title) in titles.enumerated() {
             let key = "add-steps:\(parent.id):\(minutes):\(title)"
-            let requestId = requests[key] ?? TasksConnection.requestId()
-            requests[key] = requestId
+            let requestId = requests.next(key).requestId
             do {
                 let saved = try await api.createTask(.with {
                     $0.requestId = requestId
                     $0.taskId = requestId
                     $0.task = .with { $0.title = title; $0.parentId = parent.id; $0.kind = "step"; $0.durationMinutes = minutes }
                 })
-                requests[key] = nil
+                requests.done(key)
                 tasks.append(saved)
             } catch {
                 self.error = describeError(error)

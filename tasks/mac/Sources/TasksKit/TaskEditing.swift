@@ -6,15 +6,24 @@ import Observation
 /// How the task dialog saves (web useTaskSave). Save closes it. Enter in the name saves and stays: a saved task shows
 /// Saved until the form changes, a new one leaves its project, date and the rest for the next. Every other way out
 /// (`leave`) saves a saved task's changes first and keeps a new one's form; only the footer's Cancel and Discard
-/// changes give the form up.
+/// changes give the form up. Save and `leave` also add the subtask or step whose name is typed and not entered yet. A
+/// write whose answer was lost is sent again before what was typed since (RetriedWrite).
 @MainActor
 @Observable
 public final class TaskEditing {
     /// One write of a form: the task it changes (nothing for a new one), and the request ID it goes under. It answers
     /// the task as saved.
     public typealias Write = @MainActor (_ form: TaskForm, _ original: TaskItem?, _ requestId: String) async throws -> TaskItem
+    /// Adds a subtask or step under `parent`; or writes the line over `landed`, the child that a try with a lost answer
+    /// turned out to have added.
+    public typealias WriteChild = @MainActor (_ form: ChildForm, _ parent: TaskItem, _ landed: TaskItem?, _ requestId: String)
+        async throws -> TaskItem
 
     public var form: TaskForm
+    /// The line of a new subtask or step.
+    public var child = ChildDraft()
+    /// The subtask or step added last, for the list that shows them.
+    public private(set) var newChild: TaskItem?
     public var error = ""
     /// The saved task the form changes; nothing for a new one.
     public private(set) var current: TaskItem?
@@ -26,14 +35,17 @@ public final class TaskEditing {
     private var savedForm: TaskForm?
     private let timeZone: String
     @ObservationIgnored private let send: Write
+    @ObservationIgnored private let sendChild: WriteChild
     @ObservationIgnored private let keep: @MainActor (KeptDraft) -> Void
-    /// Kept until a write succeeds, so a repeated Save is the same request.
-    @ObservationIgnored private var requestId = TasksConnection.requestId()
-    /// The write that is on its way.
+    @ObservationIgnored private let retried: RetriedWrite<TaskForm, TaskItem>
+    @ObservationIgnored private let retriedChild = RetriedWrite<ChildForm, TaskItem>()
+    /// The write that is on its way: the form's, or a new child's.
     @ObservationIgnored private var writing: Task<Bool, Never>?
     @ObservationIgnored private var leaving = false
 
-    public init(task: TaskItem?, form: TaskForm? = nil, goalTitle: String = "", timeZone: String, write: @escaping Write,
+    /// `lost` is the add of a kept draft whose answer was lost.
+    public init(task: TaskItem?, form: TaskForm? = nil, goalTitle: String = "", lost: WriteAttempt<TaskForm, TaskItem>? = nil,
+                timeZone: String, write: @escaping Write, writeChild: @escaping WriteChild,
                 keep: @escaping @MainActor (KeptDraft) -> Void)
     {
         current = task
@@ -41,6 +53,8 @@ public final class TaskEditing {
         self.goalTitle = goalTitle
         self.timeZone = timeZone
         send = write
+        sendChild = writeChild
+        retried = RetriedWrite(lost: lost)
         self.keep = keep
     }
 
@@ -59,7 +73,7 @@ public final class TaskEditing {
     }
 
     /// Whether the form holds something a saved task does not.
-    public var changed: Bool {
+    private var formChanged: Bool {
         guard let current else { return false }
         let base = TaskForm(task: current, timeZone: timeZone)
         let value = content
@@ -67,25 +81,20 @@ public final class TaskEditing {
             || !TaskItem.sameContent(value.draft, base.draft)
     }
 
-    /// Sends the form; false when it could not be saved (the error line says why).
-    private func write() async -> Bool {
-        if let writing { return await writing.value }
-        let value = content
-        guard value.hasTitle else { return false }
-        let shown = form
+    /// Whether the dialog holds something that is not saved: the form of a saved task, or a child's name typed in its
+    /// line.
+    public var changed: Bool { formChanged || (current != nil && child.form != nil) }
+
+    /// Runs one write, after the one that is on its way; false when it failed (the error line says why).
+    private func run(_ work: @escaping @MainActor () async throws -> Void) async -> Bool {
+        while let writing { _ = await writing.value }
         let write = Task { () -> Bool in
             defer {
                 writing = nil
                 busy = false
             }
             do {
-                let result = try await send(value, current, requestId)
-                requestId = TasksConnection.requestId()
-                // What was saved is the form's new baseline; what was changed meanwhile stays.
-                if current != nil {
-                    current = result
-                    if form == shown { form = TaskForm(task: result, timeZone: timeZone) }
-                }
+                try await work()
                 return true
             } catch {
                 self.error = describeError(error)
@@ -96,6 +105,38 @@ public final class TaskEditing {
         error = ""
         writing = write
         return await write.value
+    }
+
+    /// Sends the form; false when it could not be saved.
+    private func write() async -> Bool {
+        guard content.hasTitle else { return false }
+        return await run { [self] in
+            let shown = form
+            let result = try await retried.write(content, over: current, send)
+            // What was saved is the form's new baseline; what was changed meanwhile stays.
+            if current != nil {
+                current = result
+                if form == shown { form = TaskForm(task: result, timeZone: timeZone) }
+            }
+        }
+    }
+
+    /// Adds the subtask or step typed in its line, which stays open for the next; true when none is typed, false when it
+    /// could not be added.
+    private func writeChild() async -> Bool {
+        guard current != nil, child.form != nil else { return true }
+        return await run { [self] in
+            guard let parent = current, let line = child.form else { return }
+            newChild = try await retriedChild.write(line, over: nil) { form, landed, requestId in
+                try await self.sendChild(form, parent, landed, requestId)
+            }
+            child.title = ""
+        }
+    }
+
+    /// Enter in the line of a new child, or its Add.
+    public func addChild() async {
+        if !busy { _ = await writeChild() }
     }
 
     /// Saves and keeps the dialog: a new task's form is ready for the next one.
@@ -116,7 +157,7 @@ public final class TaskEditing {
 
     /// Saves for a dialog that closes then; at once when nothing changed since the last save.
     public func saveToClose() async -> Bool {
-        guard !busy else { return false }
+        guard !busy, await writeChild() else { return false }
         return saved ? true : await write()
     }
 
@@ -125,19 +166,19 @@ public final class TaskEditing {
         guard !leaving else { return false }
         leaving = true
         defer { leaving = false }
-        if let writing {
-            // It carries the form, a new task's too.
-            guard await writing.value else { return false }
-        } else if isNew {
-            keep(KeptDraft(form: form, goalTitle: form.draft.keyResultId.isEmpty ? "" : goalTitle))
+        if writing == nil, isNew {
+            keep(KeptDraft(form: form, goalTitle: form.draft.keyResultId.isEmpty ? "" : goalTitle, lost: retried.lost))
         }
-        return changed ? await write() : true
+        // It carries the form, a new task's too, or the child.
+        while let writing { guard await writing.value else { return false } }
+        if formChanged { guard await write() else { return false } }
+        return await writeChild()
     }
 
-    /// Runs another write of the saved task (completing it) after the form's own changes are saved.
+    /// Runs another write of the saved task (completing it) after a typed child and the form's own changes are saved.
     public func after(_ work: () async -> TaskItem?) async {
-        guard !busy else { return }
-        if changed { guard await write() else { return } }
+        guard !busy, await writeChild() else { return }
+        if formChanged { guard await write() else { return } }
         busy = true
         defer { busy = false }
         if let fresh = await work() {

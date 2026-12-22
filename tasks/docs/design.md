@@ -239,14 +239,14 @@ again behind it. Completing a task from its details saves the form's changes fir
 
 Quick Add opens with `Q`. Create actions retain their request identity after a lost response, the phone's quick add
 included. A form that was changed since is not sent under that identity, which Tasks refuses: what was sent goes again
-first, and the form is then written over its answer (`web/src/useRetriedWrite.ts`). Completing or duplicating a task
-again is taken for such a retry for five minutes (a completion as long as the task's etag is the same); later it is a
-new action. Lists support selection, batch completion/move and custom order. A normal new task appends to its sibling
-list inside the D1 transaction, and so does a task that moves to another project, section or parent without a position
-of its own; back in the list it last left (`left_place`), as after Undo, it takes its old place there unless another
-task has it now. `migrations/0014_task_places.sql` numbered once the lists in which tasks shared a place. Explicit
-positions remain available for planning writes. Cross-project moves preserve
-descendants and update parents before children.
+first, and the form is then written over its answer (`web/src/useRetriedWrite.ts`, the Mac's
+`TasksKit/RetriedWrite.swift`). Completing or duplicating a task, or adding or moving it in a plan, again is taken for
+such a retry for five minutes (a completion as long as the task's etag is the same); later it is a new action. Lists
+support selection, batch completion/move and custom order. A normal new task appends to its sibling list inside the D1
+transaction, and so does a task that moves to another project, section or parent without a position of its own; back
+in the list it last left (`left_place`), as after Undo, it takes its old place there unless another task has it now.
+`migrations/0014_task_places.sql` numbered once the lists in which tasks shared a place. Explicit positions remain
+available for planning writes. Cross-project moves preserve descendants and update parents before children.
 
 Native planning stages, areas, lead windows and status flags are task columns (migration `0006_planning.sql`),
 written by the same UpdateTask as the task's content under one etag; ordinary labels remain content

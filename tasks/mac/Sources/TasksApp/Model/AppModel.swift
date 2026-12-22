@@ -147,8 +147,8 @@ final class AppModel {
     @ObservationIgnored var opening = 0
     var catalogEditor: CatalogEditorRequest?
     var needsSignIn = false
-    private var completionRequests: [String: (requestId: String, etag: String)] = [:]
-    private var duplicateRequests: [String: (requestId: String, etag: String)] = [:]
+    private var completionRequests = KeptRequests()
+    private var duplicateRequests = KeptRequests()
 
     var timeZone: String { catalog.timeZone }
     var today: String { TaskDates.today(catalog.timeZone) }
@@ -542,42 +542,62 @@ final class AppModel {
         }
     }
 
+    /// Adds a subtask or step under `parent`; or writes its line over `landed`, the child that a try with a lost answer
+    /// turned out to have added (the web's writeChild).
+    func writeChild(_ form: ChildForm, under parent: TaskItem, over landed: TaskItem?, requestId: String) async throws -> TaskItem {
+        if let landed {
+            return try await update(landed, paths: ["title", "kind", "duration_minutes"], requestId: requestId) { form.apply(to: &$0) }
+        }
+        return try await api.createTask(.with {
+            $0.requestId = requestId
+            $0.taskId = requestId
+            $0.task = .with {
+                form.apply(to: &$0)
+                $0.parentId = parent.id
+                $0.projectId = parent.projectId
+                $0.sectionId = parent.sectionId
+                $0.priority = 4
+            }
+        })
+    }
+
     func childAdded() {
         taskChanged()
         notice = "Task added"
         Task { await refreshAfterWrite() }
     }
 
-    /// Completes or reopens; a completion from Plan or Focus brings its request ID and Focus day.
+    /// Completes or reopens; a completion from Plan or Focus brings its request ID and Focus day. One from a list whose
+    /// answer was lost is retried under its first ID while the task is unchanged or for five minutes (KeptRequests).
     func writeCompletion(_ task: TaskItem, reopen: Bool = false, requestId: String? = nil, focusDay: String = "")
         async throws -> TaskItem
     {
         let key = "\(requestId != nil ? "queued" : (reopen ? "reopen" : "complete")):\(task.id)"
-        var completion = completionRequests[key]
-        if completion == nil || (requestId != nil && completion?.requestId != requestId) {
-            completion = (requestId ?? TasksConnection.requestId(), task.etag)
-            completionRequests[key] = completion
+        let completion = if let requestId {
+            completionRequests.next(key, etag: task.etag, requestId: requestId)
+        } else {
+            completionRequests.next(key, etag: task.etag, whileUnchanged: true)
         }
         do {
             let result: TaskItem
             if reopen {
                 result = try await api.reopenTask(.with {
                     $0.name = task.name
-                    $0.etag = completion!.etag
-                    $0.requestId = completion!.requestId
+                    $0.etag = completion.etag
+                    $0.requestId = completion.requestId
                 })
             } else {
                 result = try await api.completeTask(.with {
                     $0.name = task.name
-                    $0.etag = completion!.etag
-                    $0.requestId = completion!.requestId
+                    $0.etag = completion.etag
+                    $0.requestId = completion.requestId
                     $0.focusDay = focusDay
                 })
             }
-            if requestId == nil { completionRequests[key] = nil }
+            if requestId == nil { completionRequests.done(key) }
             return result
         } catch let error as RpcStatusError where [400, 409].contains(error.httpStatus) {
-            completionRequests[key] = nil
+            completionRequests.done(key)
             throw error
         }
     }
@@ -762,20 +782,19 @@ final class AppModel {
         busyIds.insert(task.id)
         defer { busyIds.remove(task.id) }
         notice = ""
-        let request = duplicateRequests[task.id] ?? (TasksConnection.requestId(), task.etag)
-        duplicateRequests[task.id] = request
+        let request = duplicateRequests.next(task.id, etag: task.etag)
         do {
             _ = try await api.duplicateTask(.with {
                 $0.name = task.name
                 $0.etag = request.etag
                 $0.requestId = request.requestId
             })
-            duplicateRequests[task.id] = nil
+            duplicateRequests.done(task.id)
             taskChanged()
             await refresh()
             notice = "Task duplicated"
         } catch {
-            if let status = error as? RpcStatusError, [400, 409].contains(status.httpStatus) { duplicateRequests[task.id] = nil }
+            if let status = error as? RpcStatusError, [400, 409].contains(status.httpStatus) { duplicateRequests.done(task.id) }
             notice = describeError(error)
         }
     }
