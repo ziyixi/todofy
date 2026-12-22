@@ -6,6 +6,7 @@ package(default_visibility = ["//todofy:__subpackages__"])
 worker_sources(
     plugins = [
         "//packages/backup-copy",
+        "//packages/ops-kit",
         "//todofy/worker/ai:daily-picks",
         "//todofy/worker/ai:daily-summary",
         "//todofy/worker/ai:mail-summary",

@@ -170,7 +170,8 @@ def test_pause_processing_holds_and_an_until_at_or_before_now_ends_it(stack: Ops
     # One timestamp for the request and the check: computing it twice can straddle a second boundary.
     until = at(7200)
     held = op_run(stack, "runOp", run_input(run_id, op=pause, until=until, via="owner_mcp"))
-    assert (held["state"], held["code"], held["effect_until"], held["counters"]) == ("succeeded", None, until, {})
+    assert (held["state"], held["code"], held["counters"]) == ("succeeded", None, {})
+    assert datetime.fromisoformat(held["effect_until"]) == datetime.fromisoformat(until)
     status = stack.ops("status")["ok"]
     [signal] = [item for item in status["signals"] if item["code"] == "op_paused"]
     assert signal["severity"] == "info" and 7100 <= signal["metrics"]["seconds_left"] <= 7200, signal

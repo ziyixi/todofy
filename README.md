@@ -137,6 +137,7 @@ flowchart TB
 | 平台 | [traces](traces/README.md) | 请求追踪 | 每个请求经过哪些服务、每步多久、有没有出错；近两周随时可查，更早的按天归档一年 | Cloudflare |
 | 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
 | 平台 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
+| 平台 | [website-relay](website-relay/README.md) | 网站同步 | 每日检查 Notion 内容并同步静态网站 | Cloudflare |
 <!-- END service-catalog app-table -->
 
 ---

@@ -34,7 +34,7 @@ _COMMON_ATTRS = {
     "_declaration": attr.label(default = Label("//tools/service-catalog:service_sections"), executable = True, cfg = "exec"),
 }
 
-def _service(ctx, launch, files, program = None):
+def _service(ctx, launch, files, program = None, beside = []):
     out = ctx.actions.declare_file(ctx.label.name + ".json")
     ctx.actions.run(
         executable = ctx.executable._declaration,
@@ -50,7 +50,7 @@ def _service(ctx, launch, files, program = None):
         part
         for info in protos
         for part in [info.transitive_sources, info.transitive_types, info.npm_sources]
-    ]))
+    ])).merge_all([service[DefaultInfo].default_runfiles for service in beside])
     if program:
         runfiles = runfiles.merge(program[DefaultInfo].default_runfiles)
     return [DefaultInfo(files = depset([out]), runfiles = runfiles), ServiceInfo(launch = out)]
@@ -119,13 +119,15 @@ def _worker_service_impl(ctx):
             "options": options.short_path,
             "self_hosted": ctx.attr.self_hosted,
             "vars": ctx.attr.vars,
-        } | ({"web": ctx.attr.web.label.package + "/dist"} if ctx.attr.web else {}),
+        } | ({"web": ctx.attr.web.label.package + "/dist"} if ctx.attr.web else {}) |
+          ({"beside": [service[ServiceInfo].launch.short_path for service in ctx.attr.beside]} if ctx.attr.beside else {}),
     }
-    return _service(ctx, launch, [options] + bundle + ctx.files.web + ctx.files.migrations)
+    return _service(ctx, launch, [options] + bundle + ctx.files.web + ctx.files.migrations, ctx.attr.beside)
 
 _worker_service = rule(
     implementation = _worker_service_impl,
     attrs = _COMMON_ATTRS | {
+        "beside": attr.label_list(providers = [ServiceInfo], doc = "The app's other Workers, which this one binds; Miniflare only."),
         "bundle": attr.label(mandatory = True, doc = "The production bundle: the app's :worker_bundle."),
         "config": attr.label(allow_single_file = [".toml"], mandatory = True),
         "migrations": attr.label_keyed_string_dict(allow_files = [".sql"], doc = "A D1 database's migrations to its binding."),
@@ -146,7 +148,7 @@ def worker_service(name, worker, bundle, config, app = "app.toml", **kwargs):
       bundle: the app's production bundle, `:worker_bundle` of worker_artifact.
       config: the app's wrangler.toml.
       app: the app's app.toml.
-      **kwargs: `migrations`, `self_hosted`, `vars`, `web`, `protos` and the common attributes.
+      **kwargs: `beside`, `migrations`, `self_hosted`, `vars`, `web`, `protos` and the common attributes.
     """
     _worker_service(name = name, app = app, bundle = bundle, config = config, testonly = True, worker = worker, **kwargs)
 

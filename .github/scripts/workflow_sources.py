@@ -141,10 +141,6 @@ def release_jobs() -> dict[str, str]:
             concrete,
             flags=re.MULTILINE,
         )
-        concrete = concrete.replace(
-            "${{ inputs.app == 'website-relay' && 10 || 15 }}",
-            "10" if app == "website-relay" else "15",
-        )
         result[app + "-deploy"] = expand_actions(concrete + "    steps:\n" + "".join(selected))
     return result
 

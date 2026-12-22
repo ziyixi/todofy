@@ -64,6 +64,8 @@ filegroup(
 source_audit_files(
     patterns = ["**"],
     deps = [
+        "//todofy/api:source_audit_files",
+        "//todofy/checks:source_audit_files",
         "//todofy/tests/fakes:source_audit_files",
         "//todofy/tests/runtime:source_audit_files",
         "//todofy/tests/unit:source_audit_files",

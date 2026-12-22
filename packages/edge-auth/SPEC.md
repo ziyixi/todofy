@@ -112,7 +112,7 @@ or token the app issued could tell the difference; **App** = stays in the app.
 | 13 | Non-object in `keys` | whole set invalid | skipped | **U→Todofy**: skipped. An availability change only; no key jose refused is accepted |
 | 14 | Certs redirect | refused | followed | **U→Mail Hero**: `redirect: 'manual'`; Access answers 200 directly |
 | 15 | Certs failure | 401 | 503 `unavailable` | **App**: the package returns `keys_unavailable` |
-| 16 | JWKS TTL / cooldown | 10 min / 30 s | 1 h / 60 s | **P** `jwks` (defaults 600,000 / 60,000). The dashboard uses 10 min; moving Todofy to 10 min changes its revocation window and belongs in its own commit |
+| 16 | JWKS TTL / cooldown | 10 min / 30 s | 1 h / 60 s | **P** `jwks` (defaults 600,000 / 60,000). Every app uses 10 min; Todofy kept 1 h until 2026-12-22 |
 | 17 | Token source | empty header = missing; first cookie | empty header → cookie; last cookie | **P** `tokenSource`; only reachable without the Access-injected header, but observable |
 | 18 | Config normalisation | partial trim | full trim | **U→** trim everything, strip all trailing `/`, measure after trim; the deploy generators already reject any value where this differs |
 | 19 | Owner/alias syntax | any non-empty | any non-empty | **U→** `^[^\s@]+@[^\s@]+\.[^\s@]+$`, else `not_configured` |
@@ -265,48 +265,47 @@ ignores a pair without `=`.
 
 ### 5.4 Per-app parameters
 
-Each app's adapter is the only place these values live: Todofy `todofy/gateway/src/access.ts` and `csrf.ts`
-(`http.ts` for headers), the dashboard `packages/worker-kit/src/owner-service.ts` (the owner-app preset below; until
-2026-12-22 its own `http.ts`), the links app `links/worker/src/auth.ts` (deployed since its step L2), the watch app `watch/worker/src/auth.ts`. On a short link (outside its path-scoped Access
+Each app's adapter is the only place these values live: the dashboard `packages/worker-kit/src/owner-service.ts` (the
+owner-app preset below; until 2026-12-22 its own `http.ts`), the links app `links/worker/src/auth.ts` (deployed since its step L2), the watch app `watch/worker/src/auth.ts`. On a short link (outside its path-scoped Access
 application) the links app verifies only a request that carries a token, and reads every failure there as anonymous;
 under `/_/` it maps the failures as the table below says. The watch app verifies every path but `/health` (its whole
 host is behind Access), checks CSRF in its fetch handler and forwards the owner API to its Durable Object. The
-Newsletter console, the component gallery, Money and Mail Hero (since 2026-12-22) take the dashboard's values from the
-same file. All five answer their own host only and verify every path of it but `/health`. They answer
+Newsletter console, the component gallery, Money and, since 2026-12-22, Mail Hero and Todofy's gateway take the
+dashboard's values from the same file. All six answer their own host only and verify every path of it but `/health`
+(Todofy's hooks hosts are not the owner's: each route there has its caller's own credential). They answer
 `not_configured`, `dev_bypass_refused` and `keys_unavailable` 503 and the two token failures 401, as
-google.rpc.Status bodies (`ACCESS_NOT_CONFIGURED`, `UNAVAILABLE`, `UNAUTHORIZED`). Before that, Mail Hero matched the
-email exactly, gave `nbf` no leeway, took the first cookie and answered a key set it could not load 401: the values
-its jose implementation had (§4).
+google.rpc.Status bodies (`ACCESS_NOT_CONFIGURED`, `UNAVAILABLE`, `UNAUTHORIZED`). Before that, Todofy kept a key set
+for an hour, and Mail Hero matched the email exactly, gave `nbf` no leeway, took the first cookie and answered a key
+set it could not load 401: the values its jose implementation had (§4).
 
-| Parameter | Todofy gateway | Dashboard `home` | Links `links` | Watch `watch` |
-| --- | --- | --- | --- | --- |
-| `emailMatch` | `case-insensitive` | `case-insensitive` | `case-insensitive` | `case-insensitive` |
-| `nbfLeewaySeconds` | 60 | 60 | 60 | 60 |
-| `tokenSource` | `use-cookie`, `last` | `use-cookie`, `last` | `use-cookie`, `last` | `use-cookie`, `last` |
-| `jwks` TTL / cooldown | 3,600,000 / 60,000 ms (cooldown from `JWKS_REFRESH_COOLDOWN_MS`, capped at the TTL) | 600,000 / 60,000 ms | 600,000 / 60,000 ms | 600,000 / 60,000 ms |
-| `loopbackIssuer` | local dev + `DEV_ACCESS_LOOPBACK_ISSUER` | – | – | – |
-| `devBypass` | local dev (`*.localhost` public host) + `DEV_AUTH_BYPASS`, `dot-localhost`, `asciiLowerCase(owner)`, `verify` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, `asciiLowerCase(owner)`, `refuse` | same as the dashboard (`DEV_AUTH_BYPASS`; a short link only when it carries a token) | same as the dashboard |
-| `allowedOrigins` | `https://<TODOFY_PUBLIC_HOST>` (+ the request origin in local dev) | `https://<PUBLIC_HOST>` (+ the request origin when bypassed) | same as the dashboard | same as the dashboard |
-| CSP / cache | `STRICT_CSP`; immutable for a 200 non-HTML `ASSETS` answer under `/assets/` | same as Todofy | `STRICT_CSP`; `private, no-store` on every answer (the launcher files under `/_/assets/` bypass the Worker, `_headers`) | same as Todofy (the UI under `/assets/`) |
+| Parameter | Dashboard `home` | Links `links` | Watch `watch` |
+| --- | --- | --- | --- |
+| `emailMatch` | `case-insensitive` | `case-insensitive` | `case-insensitive` |
+| `nbfLeewaySeconds` | 60 | 60 | 60 |
+| `tokenSource` | `use-cookie`, `last` | `use-cookie`, `last` | `use-cookie`, `last` |
+| `jwks` TTL / cooldown | 600,000 / 60,000 ms | 600,000 / 60,000 ms | 600,000 / 60,000 ms |
+| `devBypass` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, `asciiLowerCase(owner)`, `refuse` | same as the dashboard (`DEV_AUTH_BYPASS`; a short link only when it carries a token) | same as the dashboard |
+| `allowedOrigins` | `https://<PUBLIC_HOST>` (+ the request origin when bypassed) | same as the dashboard | same as the dashboard |
+| CSP / cache | `STRICT_CSP`; immutable for a 200 non-HTML `ASSETS` answer under `/assets/` | `STRICT_CSP`; `private, no-store` on every answer (the launcher files under `/_/assets/` bypass the Worker, `_headers`) | same as the dashboard (the UI under `/assets/`) |
 
 Failure mapping (each app's own codes and messages):
 
-| Failure | Todofy | Dashboard | Links | Watch |
-| --- | --- | --- | --- | --- |
-| `not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
-| `dev_bypass_refused` | (cannot occur) | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
-| `missing_token` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
-| `invalid_token` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
-| `keys_unavailable` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` |
-| CSRF failure | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` |
+| Failure | Dashboard | Links | Watch |
+| --- | --- | --- | --- |
+| `not_configured` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
+| `dev_bypass_refused` | 503 `access_not_configured` | 503 `access_not_configured` | 503 `access_not_configured` |
+| `missing_token` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
+| `invalid_token` | 401 `unauthorized` | 401 `unauthorized` | 401 `unauthorized` |
+| `keys_unavailable` | 503 `unavailable` | 503 `unavailable` | 503 `unavailable` |
+| CSRF failure | 403 `csrf_failed` | 403 `csrf_failed` | 403 `csrf_failed` |
 
 The two token failures on a browser's page load get the re-login of §5.6 instead, in every app with an owner UI (all
 of the above, Tasks, Mailsort, Recall, Fleet, Model Router, Storage and the Newsletter console; Personal MCP has no
 pages). The dashboard also writes the failure detail into its one log line.
 
 The dashboard (and the links app and the watch app, which copy its adapter) also refuses non-ASCII owners in
-its generator and keeps the error envelope of Todofy (`{error: {code, message, request_id}}`, one log line with ID,
-status and code); the links app's and the watch app's owner APIs answer the same failures as google.rpc.Status
+its generator and keeps the error envelope of Todofy's machine routes (`{error: {code, message, request_id}}`, one log
+line with ID, status and code); the links app's and the watch app's owner APIs answer the same failures as google.rpc.Status
 bodies whose ErrorInfo reason is the code in upper case (`UNAUTHORIZED`).
 
 Additional adapters are in `tasks/worker/src/auth.ts`, `mailsort/worker/src/auth.ts`,
@@ -333,8 +332,8 @@ policy from the app's own `ACCESS_*` and `DEV_AUTH_BYPASS` variables, `ownerAppO
 Origin list, and `createOwnerAppAuth(publicHost)` both checks with one verifier per isolate, plus `configured(env)`:
 whether the settings can verify an owner at all, for the app's Ops status, answered without a network call. The
 dashboard, the links app, the watch app, Tasks, Mailsort, Recall, Fleet, Model Router, the Newsletter console, the
-component gallery, Money and Mail Hero use it. An adapter whose values differ (Todofy, Personal MCP) keeps its own policy, Storage
-still writes the same values by hand, and every adapter keeps its own error mapping (Mailsort, Watch and Recall map
+component gallery, Money, Mail Hero and Todofy's gateway use it. An adapter whose values differ (Personal MCP) keeps
+its own policy, Storage still writes the same values by hand, and every adapter keeps its own error mapping (Mailsort, Watch and Recall map
 failures through the shared owner-app front door, `packages/worker-kit`, into their own reason tables, and answer them
 with its Status response built from those tables).
 
@@ -423,8 +422,8 @@ their release artifacts before publication. Production credentials stay outside 
   same-host Location, second-refusal page and escaping (`relogin.test.ts`).
 - **Mail Hero**: `security.test.mjs` signs with jose (an independent implementation, a dev dependency) and goes through
   the Worker's own fetch; its fault test takes the key set away and gives it back in the running Worker.
-- **Todofy**: `gateway/test/access.test.ts` and `owner.test.ts` (including mutation-header checks) and
-  `tests/runtime/test_owner_auth.py` against workerd.
+- **Todofy**: `gateway/worker/test/owner.test.ts` (mutation-header checks) and, against the running Worker, the login
+  plugin's fault tests (`gateway/faults/`).
 - **Dashboard**: `worker/test/http.test.ts` (a real RSA test JWKS, aliases and ASCII folding, CSRF and
   Origin, private headers) and the runtime suite's end-to-end Access check with the JWKS served
   through Miniflare's outbound handler, including verifying that an ended request during a cold

@@ -438,7 +438,7 @@ class Rules(unittest.TestCase):
         )
 
     def test_python_paths_follow_the_usual_spellings(self):
-        file = REPO / "website" / "relay" / "deploy" / "retire.py"
+        file = REPO / "watch" / "worker" / "deploy" / "retire.py"
         source = (
             "import importlib.util, os, sys\n"
             "from pathlib import Path\n"
@@ -535,13 +535,13 @@ class Rules(unittest.TestCase):
                 "watch/worker/eslint.config.js",
                 "tools/bundle-size/bundle-size.mjs",
             ): "ships, so it may not import tools/",
-            ("watch", "watch/worker/src/a.ts", "todofy/gateway/src/ops.ts"): "reaches todofy/",
+            ("watch", "watch/worker/src/a.ts", "todofy/gateway/worker/src/ops.ts"): "reaches todofy/",
             ("watch", "watch/worker/test/a.test.ts", "dashboard/worker/test/fake.ts"): "reaches dashboard/",
             ("watch", "watch/worker/src/a.ts", ".github/scripts/x.py"): "reaches .github/",
             ("website", "website/src/a.ts", "proto/ts/x.ts"): None,
             ("website", "website/src/a.ts", "contracts/ops-v1/ops-v1.ts"): "reaches contracts/",
             ("website", "website/src/a.ts", "packages/edge-auth/src/index.ts"): "reaches packages/",
-            ("website", "website/relay/deploy/x.py", "tools/cloud-release"): None,
+            ("todofy", "todofy/deploy/x.py", "tools/cloud-release"): None,
         }
         for (app, importer, target), expected in cases.items():
             with self.subTest(importer=importer, target=target):

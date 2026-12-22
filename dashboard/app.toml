@@ -136,7 +136,7 @@ attempts = 1
 
 [[dependencies]]
 id = "notion_publish"
-app = "website"
+app = "website-relay"
 service = "ops.v1.OpsService"
 via = "binding"
 name = "NOTION_PUBLISH"
@@ -278,7 +278,7 @@ attempts = 1
 # The website relay's sync, for its evidence and the owner's sync requests.
 [[dependencies]]
 id = "website_sync"
-app = "website"
+app = "website-relay"
 service = "website.sync.v1.WebsiteSyncService"
 via = "binding"
 name = "WEBSITE_SYNC"

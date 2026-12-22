@@ -74,6 +74,11 @@ for the types its pages import from the Worker, `worker_app(tools = …)` for th
 `worker_deploy` and `worker_faults(worker_name = …)` for a Worker whose name is not its directory's. Home uses them all
 ([`dashboard/BUILD.bazel`](../dashboard/BUILD.bazel)).
 
+An app whose work takes two Workers released together (Todofy: a gateway and a core without a public address) keeps the
+second in a directory of its own with the same files below it. Its `BUILD.bazel` calls `worker_part`
+([`todofy/gateway`](../todofy/gateway/BUILD.bazel)), and `worker_app(parts = ["//todofy/gateway"])` puts it into the app's
+one release archive and checks. `app.toml` stays one: it names both configurations, every dependency and plugin.
+
 ## A Go program
 
 `python3 tools/new_app.py <id> … --target vps` writes a service on the VPS that is complete in the same way: a program
@@ -184,7 +189,8 @@ one that answers.
 comes in over another Worker's service binding, with the `props` that binding carries, and `service.call({ entrypoint:
 'Ops' }, 'status')` calls one method of an entrypoint. `service.receiveMail({ from, to, raw })` hands it a mail as Email
 Routing does. `service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one
-that only another Worker binds goes by its class name. `streamed(text)` as an argument arrives as a stream.
+that only another Worker binds goes by its class name. `worker_faults(beside = ["//todofy/faults:service"])` runs the
+app's other Worker too, bound as in production; `binding('DB')` then reaches either one's bindings. `streamed(text)` as an argument arrives as a stream.
 
 `dependencies` in the test's context lists what app.toml declares, so that one test can hold every dependency to a rule:
 Home's tests let each of its apps be silent, slow or wrong in turn, and count the calls of one round

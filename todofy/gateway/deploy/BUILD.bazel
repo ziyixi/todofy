@@ -1,0 +1,13 @@
+load("//tools/service-kit:worker.bzl", "worker_deploy")
+
+package(default_visibility = ["//todofy:__subpackages__"])
+
+worker_deploy(
+    data = {
+        "test/wrangler-config.test.mjs": [
+            "//todofy:config",
+            "//todofy/gateway:test_config",
+        ],
+    },
+    worker_name = "todofy",
+)

@@ -1,7 +1,7 @@
 # Node toolchain (wrangler) and the UI
 node_modules/
 web/node_modules/
-uiassets/dist/
+web/dist/
 
 # Python toolchain (host tests and deploy scripts)
 .venv/

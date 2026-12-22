@@ -27,6 +27,7 @@ import { ProcessService, type Finished, type ProcessLaunch, type StartOptions } 
 import { SelfHostedWorker } from './self-hosted.ts';
 import {
   bindingKinds,
+  launchesOf,
   readWranglerOptions,
   WorkerService,
   type ServiceBinding,
@@ -278,7 +279,10 @@ class Bench {
       const byBinding = launch.dependencies.flatMap(({ id, via, name }) =>
         via === 'binding' ? [[name, this.#fake(id)] as const] : [],
       );
-      this.#bindings = new BindingMocks(bindingKinds(readWranglerOptions(launch.worker)), new Map(byBinding), host);
+      const kinds = launchesOf(launch.worker).flatMap((worker) =>
+        Object.entries(bindingKinds(readWranglerOptions(worker))),
+      );
+      this.#bindings = new BindingMocks(Object.fromEntries(kinds), new Map(byBinding), host);
     }
   }
 

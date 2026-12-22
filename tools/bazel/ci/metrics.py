@@ -202,10 +202,6 @@ def pin_class(files: Iterable[str] | None) -> str | None:
     return "pin+code"
 
 
-def app_dir(app: str) -> str:
-    return "website" if app == "website-relay" else app
-
-
 def selected_apps(outputs: dict[str, str]) -> list[str]:
     apps = sorted(
         key.removesuffix("_deploy").replace("_", "-")
@@ -467,7 +463,7 @@ def compute_releases(main: list[dict]) -> dict:
             for app in selected_apps(outputs):
                 total += 1
                 by_app[app][0] += 1
-                if app_dir(app) not in tops:
+                if app not in tops:
                     foreign += 1
                     by_app[app][1] += 1
         for job in executed(run.get("jobs") or []):

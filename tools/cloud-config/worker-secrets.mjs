@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 const WORKER_NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const specs = new Map();
 // Retired secrets older maps may still hold, by Worker: dropped before the map is checked, never uploaded. The core's
-// are todofy/deploy/deploy_vars.py RETIRED_CORE_SECRETS; the website relay's are the Notion inputs it no longer reads.
+// are the provider key and what it needed to file tasks; the website relay's are the Notion inputs it no longer reads.
 const RETIRED = {
   'todofy-core': [
     'GEMINI_API_KEY',

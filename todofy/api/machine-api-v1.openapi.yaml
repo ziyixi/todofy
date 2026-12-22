@@ -14,7 +14,7 @@ info:
       paths, methods, credentials and bytes; this document describes them, and the bodies are the
       IDL's (`mail-received-v1.schema.json` from proto/mailhero/webhook/v1, the reports' schemas
       from proto/todofy/report/v1).
-    - Owner host (`TODOFY_PUBLIC_HOST`): the React UI and its owner API, todofy.ui.v1, which
+    - Owner host (`PUBLIC_HOST`): the React UI and its owner API, todofy.ui.v1, which
       proto/todofy/ui/v1 describes (google.api.http bindings under `/api/v1`, served by the shared
       transcoder behind Cloudflare Access and CSRF). Its routes before todofy.ui.v1, which this
       document listed until 2026-10-02, answered 410 `reload_required` until their removal on 2026-12-11.

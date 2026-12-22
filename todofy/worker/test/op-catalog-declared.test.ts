@@ -3,11 +3,12 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { HOUR_MS } from '@ziyixi/ops-kit';
 import { create } from '@ziyixi/proto/protobuf';
 import { RunOpInputSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { parse } from 'smol-toml';
 import { expect, it } from 'vitest';
-import { HOUR_MS, OPERATION_TABLE, pauseRefusal } from '../src/core/op-catalog.ts';
+import { OPERATION_TABLE, pauseRefusal } from '../src/core/op-catalog.ts';
 import { CAPABILITIES } from '../src/core/ops.ts';
 
 interface AppManifest {

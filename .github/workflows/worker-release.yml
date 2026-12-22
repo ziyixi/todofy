@@ -113,7 +113,7 @@ jobs:
     name: ${{ inputs.app }} production release
     if: github.ref == 'refs/heads/main' && !inputs.record_only
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.app == 'website-relay' && 10 || 15 }}
+    timeout-minutes: 15
     environment:
       name: production
       # BEGIN service-catalog release-url
@@ -220,12 +220,8 @@ jobs:
           RELEASE_APP: ${{ inputs.app }}
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
         run: |
-          case "$RELEASE_APP" in
-            website-relay) target=//website:relay ;;
-            *) target="//$RELEASE_APP" ;;
-          esac
           python3 tools/cloud-release/artifact.py build --app "$RELEASE_APP" --sha "$RELEASE_SOURCE" \
-            --target "$target" --directory "$RUNNER_TEMP/worker-release"
+            --target "//$RELEASE_APP" --directory "$RUNNER_TEMP/worker-release"
       - name: Verify and stage the exact compiled release
         if: steps.preflight.outputs.required == 'true'
         env:

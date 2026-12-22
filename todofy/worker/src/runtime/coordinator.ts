@@ -2,12 +2,12 @@
  * TodofyCore (`inbox-v1`): the single writer of the ledger and its serial executor.
  *
  * Runs in the `todofy-core` Worker and is reached only through the gateway's COORDINATOR binding
- * over JS RPC (todofy/gateway/src/coordinator.ts).
+ * over JS RPC (todofy/gateway/worker/src/coordinator.ts).
  */
 import { DurableObject } from 'cloudflare:workers';
 import type { VarsOf } from '@ziyixi/ai-kit';
+import { InvalidInput, parseRunId, parseRunOpInput, type OpRun } from '@ziyixi/ops-kit';
 import type { JsonObject } from '@ziyixi/proto/protobuf';
-import type * as catalogWire from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { readCapped } from '@ziyixi/proto/read-capped';
 import { mailSummary } from '../../ai/mail-summary.ts';
@@ -101,6 +101,13 @@ function utcDay(seconds: number): string {
 
 function logFields(fields: Record<string, unknown>): void {
   console.log(JSON.stringify(fields));
+}
+
+/** What an ops call answers for an error: the input's own code, else `unavailable` with the failure logged. */
+function opsRefusal(error: unknown, failure: string): { readonly error: 'invalid_input' | 'unavailable' } {
+  if (error instanceof InvalidInput) return { error: 'invalid_input' };
+  logFields({ ops: failure, error: errorName(error) });
+  return { error: 'unavailable' };
 }
 
 async function requestHash(fields: Record<string, unknown>): Promise<string> {
@@ -206,9 +213,7 @@ export class TodofyCore extends DurableObject<Env> {
         await this.wake();
       }
     } catch (error) {
-      if (error instanceof opsRules.InvalidInput) return { error: opsRules.OpsError.INVALID_INPUT };
-      logFields({ ops: 'set_guard_failed', error: errorName(error) });
-      return { error: opsRules.OpsError.UNAVAILABLE };
+      return opsRefusal(error, 'set_guard_failed');
     }
     logFields({ ops: 'guard', level: state.level, reason: state.reason });
     return { ok: state };
@@ -219,36 +224,30 @@ export class TodofyCore extends DurableObject<Env> {
       const checked = opsRules.parseEventId(eventId);
       return { ok: await ops.opsCanary(this.env, this.sql, checked, nowS()) };
     } catch (error) {
-      if (error instanceof opsRules.InvalidInput) return { error: opsRules.OpsError.INVALID_INPUT };
-      logFields({ ops: 'canary_result_failed', error: errorName(error) });
-      return { error: opsRules.OpsError.UNAVAILABLE };
+      return opsRefusal(error, 'canary_result_failed');
     }
   }
 
-  async ops_run_op(inputJson: string): Promise<OpsAnswer<catalogWire.OpRun>> {
-    let run: catalogWire.OpRun;
+  async ops_run_op(inputJson: string): Promise<OpsAnswer<OpRun>> {
+    let run: OpRun;
     try {
-      const request = catalogRules.parseRunInput(opsRules.loads(inputJson));
+      const request = parseRunOpInput(opsRules.loads(inputJson));
       run = await opCatalog.runOp(this.asOpCatalogCore(), request, nowMs());
       const paused = run.op === catalogRules.PAUSE_PROCESSING && run.state === catalogRules.SUCCEEDED;
       if (run.state === catalogRules.QUEUED || paused) await this.wake();
     } catch (error) {
-      if (error instanceof opsRules.InvalidInput) return { error: opsRules.OpsError.INVALID_INPUT };
-      logFields({ ops: 'run_op_failed', error: errorName(error) });
-      return { error: opsRules.OpsError.UNAVAILABLE };
+      return opsRefusal(error, 'run_op_failed');
     }
     logFields({ ops: 'run_op', op: run.op, state: run.state, code: run.code ?? null });
     return { ok: run };
   }
 
-  ops_get_op_run(runId: string): OpsAnswer<catalogWire.OpRun> {
-    let run: catalogWire.OpRun | null;
+  ops_get_op_run(runId: string): OpsAnswer<OpRun> {
+    let run: OpRun | null;
     try {
-      run = opCatalog.readOpRun(this.asOpCatalogCore(), catalogRules.parseRunId(runId), nowMs());
+      run = opCatalog.readOpRun(this.asOpCatalogCore(), parseRunId(runId), nowMs());
     } catch (error) {
-      if (error instanceof opsRules.InvalidInput) return { error: opsRules.OpsError.INVALID_INPUT };
-      logFields({ ops: 'get_op_run_failed', error: errorName(error) });
-      return { error: opsRules.OpsError.UNAVAILABLE };
+      return opsRefusal(error, 'get_op_run_failed');
     }
     return run === null ? { error: 'not_found' } : { ok: run };
   }

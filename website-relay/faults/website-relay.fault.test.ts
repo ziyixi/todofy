@@ -1,0 +1,154 @@
+/**
+ * The relay while GitHub or the website fails: the production bundle, asked as Home asks it and woken by its cron
+ * trigger. A release GitHub may have taken is never asked for twice. Every answer is invented.
+ */
+import { Health } from '@ziyixi/proto/ops/v1/ops_pb';
+import type * as sync from '@ziyixi/proto/website/sync/v1/sync_wire';
+import {
+  blackhole,
+  expect,
+  expectCall,
+  garbage,
+  onCall,
+  reply,
+  replyHttp,
+  resetConnection,
+  serviceTest,
+  type Action,
+  type RawReply,
+  type RawRequest,
+  type RunningService,
+  type ServiceTestContext,
+} from '@ziyixi/service-test';
+import { status, statusFaults } from '@ziyixi/service-test/status';
+import { githubAnswer, identity, requestId, run, type Evidence } from '../worker/test/evidence.ts';
+
+const GITHUB = 'https://api.github.com';
+const SITE = 'https://www.example.test';
+/** The relay waits 8 s for GitHub, Home 10 s for the relay (dashboard/worker/src/ops-client.ts). */
+const SILENT = { timeScale: 0.05 };
+const HOME_WAITS_MS = 10_000 * SILENT.timeScale + 1000;
+
+const json = (value: unknown): RawReply => ({
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(value),
+});
+
+/** GitHub with this evidence, and the website it was published to. */
+function published({ mockHost }: ServiceTestContext, evidence: Evidence = {}) {
+  const reads = mockHost(GITHUB, 'GET', '/repos/owner/site/*');
+  onCall(reads).willByDefault(
+    reply<RawRequest, RawReply>(({ path, query }) =>
+      json(githubAnswer(`${path}?${new URLSearchParams(query).toString()}`, evidence)),
+    ),
+  );
+  const site = mockHost(SITE, 'GET', '/build-info.json');
+  onCall(site).willByDefault(reply<RawRequest, RawReply>(json(identity)));
+  return { reads, site };
+}
+
+const dispatches = ({ mockHost }: ServiceTestContext) =>
+  mockHost(GITHUB, 'POST', '/repos/owner/site/actions/workflows/website-release.yml/dispatches');
+
+const website = { entrypoint: 'WebsiteSync' };
+const ask = (service: RunningService, method: 'requestSync' | 'getSyncRequest') =>
+  service.call(website, method, { request_id: requestId }) as Promise<sync.WebsiteSyncRequestResult>;
+
+/** The answer, unless Home would have stopped waiting for it. */
+function inTime<T>(answer: Promise<T>): Promise<T | 'late'> {
+  return Promise.race([answer, new Promise<'late'>((resolve) => setTimeout(resolve, HOME_WAITS_MS, 'late'))]);
+}
+
+serviceTest('asks for one release a day, with the fixed inputs', async (test) => {
+  const dispatch = dispatches(test);
+  expectCall(dispatch).willOnce(reply<RawRequest, RawReply>(json({ workflow_run_id: 123 })));
+  const service = await test.start();
+  expect(await service.cron('17 10 * * *')).toBe('ok');
+  await service.logged(/"relay":"daily_sync","state":"accepted","run_id":"123","error_code":null/u);
+  const { input } = await dispatch.called();
+  expect(input.headers).toMatchObject({ authorization: 'Bearer synthetic-token' });
+  expect(JSON.parse(Buffer.from(input.body).toString())).toMatchObject({
+    ref: 'main',
+    inputs: { operation: 'release', confirmation: 'release:www.example.test', trigger: 'cron' },
+  });
+});
+
+const LOST: Readonly<Record<string, Action>> = {
+  'never answers': blackhole(),
+  'drops the connection': resetConnection(),
+  'answers with a page': garbage(),
+  fails: replyHttp(502),
+};
+for (const [how, action] of Object.entries(LOST)) {
+  serviceTest(`asks once when GitHub ${how}, and finds the release later`, async (test) => {
+    published(test);
+    expectCall(dispatches(test)).times(1).willOnce(action);
+    const service = await test.start(SILENT);
+    expect(await inTime(ask(service, 'requestSync'))).toMatchObject({ state: 'unconfirmed' });
+    expect(await ask(service, 'getSyncRequest')).toMatchObject({ state: 'accepted', run_id: '12' });
+  });
+}
+
+serviceTest('ends the daily request too when GitHub never answers it', async (test) => {
+  expectCall(dispatches(test)).times(1).willOnce(blackhole());
+  const service = await test.start(SILENT);
+  expect(await service.cron('17 10 * * *')).toBe('ok');
+  await service.logged(/"state":"unconfirmed","run_id":null,"error_code":"github_dispatch_unconfirmed"/u);
+});
+
+serviceTest('looks for a request without sending it again while GitHub is silent', async (test) => {
+  const { reads } = published(test);
+  expectCall(dispatches(test)).times(0);
+  expectCall(reads).willRepeatedly(blackhole());
+  const service = await test.start(SILENT);
+  expect(await inTime(ask(service, 'getSyncRequest'))).toMatchObject({
+    state: 'unconfirmed',
+    error_code: 'github_unavailable',
+  });
+});
+
+const UNREADABLE: Readonly<Record<string, Action>> = {
+  'is silent': blackhole(),
+  fails: replyHttp(500),
+  'answers with a page': garbage(),
+};
+for (const provider of ['reads', 'site'] as const) {
+  for (const [how, action] of Object.entries(UNREADABLE)) {
+    serviceTest(
+      `tells Home that it knows nothing while ${provider === 'reads' ? 'GitHub' : 'the website'} ${how}`,
+      async (test) => {
+        expectCall(published(test)[provider]).willRepeatedly(action);
+        const service = await test.start(SILENT);
+        expect(await inTime(status(service))).toMatchObject({
+          health: Health.DOWN,
+          signals: [{ code: 'website_sync_provider_unavailable' }],
+        });
+      },
+    );
+  }
+}
+
+serviceTest('shows Home a failed release, and the last one that was published', async (test) => {
+  published(test, {
+    runs: [run(12, { conclusion: 'failure' })],
+    states: { 12: { state: 'failure', description: 'SYNC_BUILD_FAILED' } },
+  });
+  const service = await test.start();
+  expect((await status(service)).signals.map(({ code }) => code)).toContain('website_sync_failed');
+  expect(await service.call(website, 'getSyncStatus', {})).toMatchObject({
+    latest_attempt: { state: 'failed', error_code: 'sync_build_failed' },
+    last_publish: { run_id: '2' },
+  });
+});
+
+serviceTest('has nothing for the public', async ({ start }) => {
+  const service = await start();
+  for (const path of ['/', '/api/status', '/sync']) {
+    const answer = await service.fetch(path, { method: 'POST' });
+    expect([answer.status, answer.headers.get('cache-control')]).toEqual([404, 'no-store']);
+  }
+});
+
+statusFaults('notion-publish', [], (test) => {
+  published(test);
+});

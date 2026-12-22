@@ -11,4 +11,5 @@ worker_faults(
     ],
     # The tests ask for their reports; one test lets the morning's own time come.
     vars = {"REPORT_PRECOMPUTE_UTC": "off"},
+    worker_name = "todofy-core",
 )

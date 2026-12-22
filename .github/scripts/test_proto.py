@@ -207,16 +207,11 @@ def ts_proto_imports(text: str) -> list[tuple[str, bool]]:
 
 
 def production_sources(manifest: Path) -> list[Path]:
-    """The TypeScript a package ships: src/** and its relay/src/** when the same manifest builds both Workers, without
-    tests (*.test.*) or helpers (test/ and __tests__/)."""
+    """The TypeScript a package ships: src/** without tests (*.test.*) or helpers (test/ and __tests__/)."""
     base = manifest.parent
-    roots = [base / "src"]
-    if (base / "relay" / "src").is_dir():
-        roots.append(base / "relay" / "src")
     return [
         path
-        for root in roots
-        for path in sorted(root.rglob("*.ts*"))
+        for path in sorted((base / "src").rglob("*.ts*"))
         if ".test." not in path.name and not {"test", "__tests__", "node_modules"} & set(path.relative_to(base).parts)
     ]
 
@@ -611,19 +606,10 @@ class Users(unittest.TestCase):
             all(source.is_relative_to(platform.parent / "src") for source in py_production_sources(platform))
         )
 
-    def test_the_website_manifest_covers_its_separate_relay_bundle(self):
-        manifest = REPO / "website" / "package.json"
-        sources = production_sources(manifest)
-        self.assertIn(REPO / "website" / "relay" / "src" / "status.ts", sources)
-        self.assertFalse([path for path in sources if "tests" in path.parts or "node_modules" in path.parts])
-        values = {name for path in sources for name, type_only in ts_proto_imports(path.read_text()) if not type_only}
-        self.assertIn("@ziyixi/proto/website/sync/v1/sync_pb", values)
-        self.assertIn("@ziyixi/proto/ops/v1/ops_pb", values)
-
     def test_website_sync_has_direct_and_shared_descriptor_consumers(self):
         imports = value_importers()
         direct = {app for app, paths in imports.items() if "proto/website/sync/v1/sync.proto" in paths}
-        self.assertEqual(direct, {"website", "dashboard"})
+        self.assertEqual(direct, {"website-relay", "dashboard"})
         self.assertIn("proto/dashboard/mcp/v1/home_service.proto", imports["personal-mcp"])
         self.assertIn("//proto/dashboard/ui/v1:proto", proto_metadata("dashboard/mcp/v1")["deps"])
         self.assertIn("//proto/website/sync/v1:proto", proto_metadata("dashboard/ui/v1")["deps"])

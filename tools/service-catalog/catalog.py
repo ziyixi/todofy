@@ -652,7 +652,6 @@ WORKER_FIELDS = {
     "release_secrets",
     "derived_secrets",
     "identity_from",
-    "release",
 }
 ENTRY_FIELDS = {
     "id",
@@ -786,12 +785,9 @@ def _manifest(manifest: Path, profile: dict, *, bootstrap: bool) -> tuple[str, d
 
 
 def _load_worker(state: _Loading, app: str, raw: object) -> None:
-    """One `[[workers]]` row: its config, release unit, position and hosts, recorded in `state`."""
+    """One `[[workers]]` row: its config, position and hosts, recorded in `state`."""
     worker = fields(raw, WORKER_FIELDS, {"config", "hosts", "entry", "role", "position"}, f"{app}.worker")
     _worker_secret_lists(worker, app)
-    # A Worker releases with its application unless it names its own release unit (the website's relay).
-    release = identifier(worker.get("release", app), f"{app}.worker release")
-    require(release == app or not (state.root / release / "app.toml").exists(), f"{app}.worker release")
     config_path = file_path(state.root, worker["config"], app, f"{app}.config")
     require(config_path.name == "wrangler.toml" and worker["config"] not in state.paths, f"{app}.config")
     config = read_toml(config_path)
@@ -831,7 +827,6 @@ def _load_worker(state: _Loading, app: str, raw: object) -> None:
             "role": text(worker["role"], f"{app}.worker role"),
             "position": position,
             "app": app,
-            "release": release,
             "hosts": hosts,
         }
     )
@@ -1084,9 +1079,6 @@ def _check_coverage(state: _Loading) -> None:
         shed == {e["id"] for e in entries if e["status"]["type"] == "ops_v1" and e["status"]["guard"] is True},
         "guard operation coverage",
     )
-    units: dict[str, str] = {}
-    for worker in state.workers:
-        require(units.setdefault(worker["release"], worker["app"]) == worker["app"], "release unit ownership")
 
 
 def _check_worker_coverage(state: _Loading, worker: dict) -> None:
@@ -1330,7 +1322,7 @@ VAULT_REPORTED = ("worker_secret", "do_state")
 MAX_VAULT_CREDENTIALS = 16
 # Apps that hold vaulted credentials but report none, each with its reason; they hold no region.
 VAULT_REPORT_EXEMPT = {
-    "website": "of the shared code the website uses only proto/ (.github/scripts/test_shared_code.py SHARED_FOR)",
+    "website-relay": "the offline copy still files its token under the website, where Home would call it stale",
 }
 
 

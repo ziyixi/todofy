@@ -95,6 +95,7 @@ APP_TEST_DATA = [
     "//ui:config",
     "//watch:config",
     "//website:config",
+    "//website-relay:config",
 ]
 
 VPS_APPS = [
@@ -117,9 +118,9 @@ filegroup(
 )
 
 # The package with each app's deploy-vars wrapper, which .github/scripts/drift_desired.py imports: <app>/deploy, so a new
-# app's joins by itself, or the directory its WRAPPER_EXCEPTIONS names. The VPS services have none.
+# app's joins by itself, or the directory its WRAPPER_EXCEPTIONS names. The VPS services and the static site have none.
 _WRAPPER_PACKAGES = {app: [] for app in VPS_APPS} | {
-    "//website": ["//website/relay/deploy"],
+    "//website": [],
 }
 
 filegroup(

@@ -111,7 +111,7 @@ def images_region(catalog: Catalog) -> str:
 def _deploy_job(catalog: Catalog, app: str) -> str:
     declared, key = catalog.apps[app]["deployment"], plan_key(app)
     after = declared.get("after", [])
-    units = {worker["release"] for worker in catalog.workers} | set(services(catalog))
+    units = {worker["app"] for worker in catalog.workers} | set(services(catalog))
     if not set(after) <= units - {app}:
         raise CatalogError(f"{app}.deployment.after names no release")
     needs = ", ".join(["record", *(f"{other}-deploy" for other in after)])

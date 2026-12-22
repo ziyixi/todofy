@@ -77,8 +77,9 @@ runs:
       run: |
         python3 "$GITHUB_WORKSPACE/tools/cloud-release/worker_rollback.py" note --ledger "$RUNNER_TEMP/released-workers.tsv" \
           --worker ${{ inputs.worker }} --directory ${{ inputs.app }}/${{ inputs.worker-directory }} --config ../wrangler.toml --migrated 0
-    # Every app with D1 also ships static assets, so its deploy repeats an unopened asset upload session too
-    # (test_worker_release_workflow.py checks the helper against each config's [assets]).
+    # An app with D1 ships static assets too, so its deploy repeats an unopened asset upload session as well
+    # (test_worker_release_workflow.py checks the helper against each config's [assets]). Todofy's core has D1 and no
+    # assets: it opens no such session, so the helper runs its deploy once.
     - name: Apply D1 migrations, then deploy the Worker
       if: inputs.d1 == 'true'
       working-directory: .release-source/${{ inputs.app }}/${{ inputs.worker-directory }}

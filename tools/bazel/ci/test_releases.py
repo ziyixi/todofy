@@ -107,10 +107,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_dispatch_selects_only_the_requested_release(self):
         self.assertEqual(select(self.catalog, [], "tasks"), [release("tasks")])
-        self.assertEqual(
-            {item["app"] for item in select(self.catalog, [], "website")},
-            {"website", "website-relay"},
-        )
+        self.assertEqual(select(self.catalog, [], "website"), [release("website", "website")])
         with self.assertRaises(ValueError):
             select(self.catalog, [], "unknown")
 

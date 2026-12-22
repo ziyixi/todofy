@@ -1,6 +1,7 @@
 /**
  * A Cloudflare Worker as the test sees it: its production bundle in workerd (Miniflare), started from its wrangler.toml
- * with local D1, R2, KV and Durable Objects, reached over the loopback, killed and started again on the same storage.
+ * with local D1, R2, KV and Durable Objects, reached over the loopback, killed and started again on the same storage. An
+ * app of two Workers runs both, the one its tests ask first.
  */
 import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
@@ -26,6 +27,8 @@ export interface WorkerLaunch {
   readonly vars: Readonly<Record<string, string>>;
   /** Whether workerd serves it by itself, as on the VPS, and not Miniflare in Cloudflare's place. */
   readonly self_hosted?: boolean;
+  /** The app's other Workers, which this one binds: the launch file of each. */
+  readonly beside?: readonly string[];
 }
 
 interface WranglerOptions {
@@ -36,7 +39,9 @@ interface WranglerOptions {
   readonly r2Buckets: Readonly<Record<string, { readonly id: string }>>;
   readonly kvNamespaces: Readonly<Record<string, { readonly id: string }>>;
   readonly ratelimits: Readonly<Record<string, unknown>>;
-  readonly durableObjects: Readonly<Record<string, { readonly className: string; readonly useSQLite?: boolean }>>;
+  readonly durableObjects: Readonly<
+    Record<string, { readonly className: string; readonly scriptName?: string; readonly useSQLite?: boolean }>
+  >;
   readonly serviceBindings: Readonly<Record<string, { readonly name: string; readonly entrypoint?: string }>>;
   readonly assets?: { readonly binding?: string };
   /** The same configuration as a wrangler.json that workerd serves by itself (./self-hosted.ts). */
@@ -113,6 +118,12 @@ function readOnce(path: string): string {
   const text = read.get(path) ?? process.getBuiltinModule('node:fs').readFileSync(path, 'utf8');
   read.set(path, text);
   return text;
+}
+
+/** The Worker under test and the app's others beside it. */
+export function launchesOf(launch: WorkerLaunch): WorkerLaunch[] {
+  const others = (launch.beside ?? []).map((path) => (JSON.parse(readOnce(path)) as { worker: WorkerLaunch }).worker);
+  return [launch, ...others];
 }
 
 /** The bindings a test can mock, by what they are. */
@@ -220,6 +231,7 @@ export function addresses(
 
 export class WorkerService implements WorkerProgram {
   readonly #parts: WorkerParts;
+  readonly #launches: readonly WorkerLaunch[];
   readonly #logs: string[] = [];
   /** The fake behind each address the Worker may ask. */
   readonly #fakes: Map<string, string>;
@@ -227,12 +239,13 @@ export class WorkerService implements WorkerProgram {
   #mf: Miniflare | undefined;
   #url = '';
   #clockOffsetMs = 0;
-  /** The Durable Objects the clock has moved, which a restart does not load by itself. */
-  #objects: readonly string[] = [];
+  /** The Durable Objects of each Worker the clock has moved, which a restart does not load by itself. */
+  readonly #objects = new Map<string, readonly string[]>();
   #storage = '';
 
   constructor(parts: WorkerParts) {
     this.#parts = parts;
+    this.#launches = launchesOf(parts.launch);
     this.#fakes = new Map(parts.hosts);
   }
 
@@ -253,9 +266,10 @@ export class WorkerService implements WorkerProgram {
     );
     this.#mf = mf;
     this.#url = (await mf.ready).origin;
-    if (fresh)
-      for (const [binding, directory] of Object.entries(this.#parts.launch.migrations))
-        await applyMigrations(await mf.getD1Database(binding, this.#parts.launch.name), directory);
+    if (!fresh) return;
+    for (const { name, migrations } of this.#launches)
+      for (const [binding, directory] of Object.entries(migrations))
+        await applyMigrations(await mf.getD1Database(binding, name), directory);
   }
 
   url(path: string): string {
@@ -296,6 +310,10 @@ export class WorkerService implements WorkerProgram {
       'entrypoint' in target
         ? { binding: `ENTRYPOINT_${target.entrypoint}` }
         : { binding: target.binding, object: target.object };
+    return this.#drive(where, method, args);
+  }
+
+  async #drive(where: object, method: string, args: readonly unknown[]): Promise<unknown> {
     const driver = await this.#running().getWorker(DRIVER);
     const response = await driver.fetch('http://driver/', {
       method: 'POST',
@@ -324,13 +342,17 @@ export class WorkerService implements WorkerProgram {
   /** Moves the Worker's clock forward (or back); an Alarm that comes due fires at once. */
   async advanceClock(ms: number): Promise<void> {
     this.#clockOffsetMs += ms;
-    const control = { entrypoint: 'ServiceTestControl' };
-    this.#objects = (await this.call(control, 'moveClock', this.#clockOffsetMs, this.#objects)) as string[];
+    for (const { name } of this.#launches) {
+      const known = this.#objects.get(name) ?? [];
+      const moved = await this.#drive({ binding: `CONTROL_${name}` }, 'moveClock', [this.#clockOffsetMs, known]);
+      this.#objects.set(name, moved as string[]);
+    }
   }
 
-  /** Runs one statement on the Worker's D1 database, past every mock. */
+  /** Runs one statement on the D1 database of whichever Worker binds it, past every mock. */
   async sql(binding: string, query: string, ...params: unknown[]): Promise<Record<string, unknown>[]> {
-    const database = await this.#running().getD1Database(binding, this.#parts.launch.name);
+    const holder = this.#launches.find((launch) => binding in readWranglerOptions(launch).d1Databases);
+    const database = await this.#running().getD1Database(binding, holder?.name ?? '');
     return (
       await database
         .prepare(query)
@@ -349,15 +371,13 @@ export class WorkerService implements WorkerProgram {
     return this.#mf;
   }
 
-  async #workers(): Promise<V4WorkerOptions[]> {
-    const { launch, mocks, standIns } = this.#parts;
+  /** One of the app's Workers. */
+  async #worker(launch: WorkerLaunch): Promise<V4WorkerOptions> {
+    const { mocks, standIns } = this.#parts;
     const { assets, bindings, durableObjects, serviceBindings, ...options } = readWranglerOptions(launch);
     const modules = await modulesOf(launch.bundle);
-    const entrypoints = exportsOf(await readFile(join(launch.bundle, 'index.js'), 'utf8')).filter(
-      (name) => name !== 'default' && !Object.values(durableObjects).some(({ className }) => className === name),
-    );
     const web = launch.web !== undefined && existsSync(launch.web) ? launch.web : undefined;
-    const service = {
+    return {
       ...options,
       name: launch.name,
       modulesRoot: '/',
@@ -388,26 +408,39 @@ export class WorkerService implements WorkerProgram {
       // Nothing leaves the machine: an outbound call is a dependency to declare.
       outboundService: OUTBOUND,
     } as unknown as V4WorkerOptions;
+  }
+
+  async #workers(): Promise<V4WorkerOptions[]> {
+    const { launch, standIns } = this.#parts;
+    const { compatibilityDate, durableObjects } = readWranglerOptions(launch);
+    const entrypoints = exportsOf(await readFile(join(launch.bundle, 'index.js'), 'utf8')).filter(
+      (name) => name !== 'default' && !Object.values(durableObjects).some(({ className }) => className === name),
+    );
+    const services = await Promise.all(this.#launches.map((each) => this.#worker(each)));
+    const objects = this.#launches.flatMap((each) =>
+      Object.entries(readWranglerOptions(each).durableObjects).map(
+        ([binding, object]) => [binding, { scriptName: each.name, ...object }] as const,
+      ),
+    );
     const driver = {
       name: DRIVER,
       modules: true,
       script: await readFile(new URL('driver.js', SHIM), 'utf8'),
-      compatibilityDate: options.compatibilityDate,
-      serviceBindings: Object.fromEntries(
-        [...entrypoints, 'ServiceTestControl'].map((entrypoint) => [
+      compatibilityDate,
+      serviceBindings: Object.fromEntries([
+        ...[...entrypoints, 'ServiceTestControl'].map((entrypoint) => [
           `ENTRYPOINT_${entrypoint}`,
           { name: launch.name, entrypoint },
         ]),
-      ),
-      durableObjects: Object.fromEntries(
-        Object.entries(durableObjects).map(([name, object]) => [name, { ...object, scriptName: launch.name }]),
-      ),
+        ...this.#launches.map(({ name }) => [`CONTROL_${name}`, { name, entrypoint: 'ServiceTestControl' }]),
+      ]),
+      durableObjects: Object.fromEntries(objects),
     } as unknown as V4WorkerOptions;
     const outbound = {
       name: OUTBOUND,
       modules: true,
       script: await readFile(new URL('outbound.js', SHIM), 'utf8'),
-      compatibilityDate: options.compatibilityDate,
+      compatibilityDate,
       bindings: { FAKES: Object.fromEntries(this.#fakes) },
     } as unknown as V4WorkerOptions;
     const others = [...standIns].map(
@@ -416,9 +449,9 @@ export class WorkerService implements WorkerProgram {
           name: `stand-in-${name}`,
           modules: true,
           script,
-          compatibilityDate: options.compatibilityDate,
+          compatibilityDate,
         }) as unknown as V4WorkerOptions,
     );
-    return [service, driver, outbound, ...others];
+    return [...services, driver, outbound, ...others];
   }
 }

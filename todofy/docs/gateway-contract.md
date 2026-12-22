@@ -25,6 +25,10 @@ processing pause. Provider secrets remain only in Router. The gateway never bind
 Unknown hosts and paths return 404 without a DO call. Hosts are matched lowercase, owner host first. A body rejected
 from its headers is cancelled; a body forwarded to the core/assets is not consumed twice.
 
+Every call of the core ends within a limit (`gateway/worker/src/coordinator.ts`): 60 s, and 210 s where a report may be
+computed for the request. The relays to Personal MCP (10 s) and the notes application (60 s) have the limits `app.toml`
+declares. A call that fails or does not answer in time is `unavailable` (503), which Mail Hero and the newsletter repeat.
+
 ### 2.1 Hooks hosts
 
 - `GET /health` reports the gateway build without calling the DO.
@@ -57,14 +61,15 @@ core JSON is passed through byte-for-byte. Expected statuses and schemas are in 
 
 ### 2.2 Owner host
 
-The gateway verifies Access for assets and API requests, then the shared transcoder serves `todofy.ui.v1`. Before any
-mutation body is read, it checks exact Origin, a nonempty bounded `X-CSRF-Token` and JSON media type, then maintenance.
-Clients send `X-CSRF-Token: 1`; no signing secret or CSRF cookie exists.
+The owner host is the service kit's `ownerService` (`gateway/worker/src/owner.ts`): it answers `GET /health` without a
+login, as in every app, and verifies Access for assets and API requests before the shared transcoder serves
+`todofy.ui.v1`. Before any mutation body is read, it checks exact Origin, a nonempty bounded `X-CSRF-Token` and JSON media
+type, then maintenance. Clients send `X-CSRF-Token: 1`; no signing secret or CSRF cookie exists.
 
 Todofy's [edge-auth policy](../../packages/edge-auth/SPEC.md) uses ASCII case-insensitive owner/aliases, sixty-second
-`nbf` leeway, header or last `CF_Authorization` cookie, one-hour JWKS cache and bounded unknown-key refresh. Local
-bypass requires an explicit local flag/host and does not bypass a real Cloudflare request. Shared verification and
-private-header rules are owned by that package; they are not reimplemented here.
+`nbf` leeway, header or last `CF_Authorization` cookie, ten-minute JWKS cache and bounded unknown-key refresh, like every
+owner app. Local bypass requires an explicit local flag on the loopback and does not bypass a real Cloudflare request.
+Shared verification and private-header rules are owned by that package; they are not reimplemented here.
 
 Owner errors use `google.rpc.Status` with reason, request identity and localized message. Unknown API paths return
 404 and known paths with the wrong method return 405. Unexpected core code/codec failures are INTERNAL; dependency
@@ -84,7 +89,7 @@ has no public host route; its binding/access is described in [mail-api.md](mail-
 
 ## 3. Internal RPC
 
-`gateway/src/coordinator.ts` and `worker/src/runtime/coordinator.ts` are the concrete pair. The gateway obtains
+`gateway/worker/src/coordinator.ts` and `worker/src/runtime/coordinator.ts` are the concrete pair. The gateway obtains
 `COORDINATOR.getByName("inbox-v1")`. Client credential/cookie/owner headers are not forwarded; canonical owner identity
 is an argument produced by gateway authentication. The object's normal `fetch` returns 404.
 
@@ -125,7 +130,8 @@ processing. The protocol and producer-specific signals are in [ops-v1](../../con
 operation runs in its [adapter reference](../../contracts/ops-v1/IMPLEMENTATION.md) (section 3).
 
 Only the gateway binds `TodofyCore`. The gateway's TypeScript interface is kept in step with `TodofyCore` and
-exercised by real paired runtime tests.
+exercised by real paired runtime tests. `ops_status` waits at most 5 s for D1, so a silent database is reported to Home
+instead of keeping it waiting.
 
 ## 4. Storage and lifecycle
 
@@ -161,8 +167,8 @@ bazel test //todofy/gateway:check
 
 The original paired workerd scenarios exercise real core/gateway/Tasks bindings, local D1/DO, alarms, routing, Access,
 stream limits, crash recovery and assets. They use declared Node/workerd/UI inputs and synthetic upstreams.
-A skipped runtime case fails its target. CPU tests keep their calibrated budgets and fresh isolates; production
-responses remain pre-encoded to avoid decoding large reports or legacy text again.
+A skipped runtime case fails its target. Production responses remain pre-encoded to avoid decoding large reports or
+legacy text again.
 
 Interactive local development keeps the original local-only configs and host pinning described in
 [developer notes](dev-notes.md). It does not publish production configuration. Old experiments and microbenchmark

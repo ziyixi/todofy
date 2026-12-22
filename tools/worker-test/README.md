@@ -22,7 +22,7 @@ must refuse. The unit tests (`<app>/worker/test/ops-status.test.ts`, and the app
 
 [`jwt.mts`](jwt.mts) is the synthetic Cloudflare Access issuer the Workers' tests sign an owner's requests with: an RS256
 key made with Web Crypto, its JWKS and `accessClaims` for a login of an hour. The unit and workerd suites that verify
-Access as in production (`<app>/worker/test/**`, `todofy/gateway/test/runtime/cpu.test.ts`) import it and carry
+Access as in production (`<app>/worker/test/**`) import it and carry
 `//tools/worker-test:lib` in their data (a runtime helper library's `deps`); their type checks read its declarations.
 
 [`wrangler-files.mts`](wrangler-files.mts) stands in for `wrangler r2 object` when a runtime test rehearses an app's

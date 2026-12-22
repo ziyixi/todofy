@@ -5,15 +5,15 @@
 # commands always pass --local. The gateway is the primary of the combined process, so its local values go
 # on the command line (docs/dev-notes.md §1):
 #   npx --no-install wrangler dev -c gateway/wrangler.toml -c wrangler.toml \
-#     --port 8787 --local-upstream todofy.localhost:8787 \
-#     --var TODOFY_PUBLIC_HOST:todofy.localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
+#     --port 8787 --local-upstream localhost:8787 \
+#     --var PUBLIC_HOST:localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
 #     --var BUILD_SHA:dev --var MAINTENANCE_MODE:false --var DEV_AUTH_BYPASS:true
 #
 # The runtime tests start their core from todofy/ as well, and this file overrides their core's vars: never
 # put a switch (MAINTENANCE_MODE, PROCESSING_PAUSED, ...), BUILD_SHA or a timing knob here, and remove the
 # file if a runtime test behaves unexpectedly. Unset, the switches CI adds at deploy read as false.
 #
-# The reminder links to the local owner UI (the same host the tests use).
+# The host Home's tile would link to.
 TODOFY_PUBLIC_HOST=todofy.localhost
 # Model calls use the MODEL_ROUTER service binding from wrangler.toml. The router owns provider
 # credentials and fallback policy; this core has no provider key or HTTP upstream setting.

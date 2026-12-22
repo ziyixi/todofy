@@ -1,7 +1,9 @@
 /**
- * ops-v1 rules for Todofy (contracts/ops-v1, proto/ops/v1/ops.proto): inputs, guard and status signals.
+ * ops-v1 rules for Todofy (contracts/ops-v1, proto/ops/v1/ops.proto): inputs, guard and status signals. The status is
+ * written by `@ziyixi/ops-kit`; here is what Todofy says of itself.
  */
-import { copyOps, type CopyFacts } from '@ziyixi/backup-copy';
+import { copySignals, type CopyFacts } from '@ziyixi/backup-copy';
+import { InvalidInput, statusTime, writeStatus, type SignalFacts, type StatusFrame } from '@ziyixi/ops-kit';
 import { create } from '@ziyixi/proto/protobuf';
 import {
   CanaryResult_State,
@@ -10,54 +12,17 @@ import {
   file_ops_v1_ops,
   GuardLevel,
   GuardStateSchema,
-  Health,
-  OpsStatusSchema,
   SetGuardInputSchema,
-  Severity as ProtoSeverity,
-  SeveritySchema,
-  SignalSchema,
+  Severity,
   type GuardState,
-  type Signal,
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
-import { fieldRules, formatMatches, fromWire, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
+import { formatMatches, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 
-export const VERSION = 'ops-v1';
-export const APP = 'todofy';
 export const CAPABILITIES = ['canary_consumer', 'guard', 'op_catalog'] as const;
 
-export const GUARD_MAX_AHEAD = 36 * 3600;
-export const MAX_INPUT_CHARS = 32 * 1024;
-export const MAX_SIGNALS = fieldRules(OpsStatusSchema.field.signals).maxItems || 20;
-export const MAX_METRICS = fieldRules(SignalSchema.field.metrics).maxItems || 12;
-
-export const OpsError = {
-  INVALID_INPUT: 'invalid_input',
-  BUSY: 'busy',
-  UNAVAILABLE: 'unavailable',
-} as const;
-export type OpsError = (typeof OpsError)[keyof typeof OpsError];
-
-export class InvalidInput extends Error {
-  constructor() {
-    super(OpsError.INVALID_INPUT);
-    this.name = 'InvalidInput';
-  }
-}
-
-export const Severity = {
-  INFO: 'info',
-  WARNING: 'warning',
-  CRITICAL: 'critical',
-} as const;
-export type Severity = (typeof Severity)[keyof typeof Severity];
-
-const SEVERITY_ENUM = wireEnum(SeveritySchema, ProtoSeverity);
-const SEVERITY_RANK: Readonly<Record<string, number>> = {
-  [Severity.CRITICAL]: 0,
-  [Severity.WARNING]: 1,
-  [Severity.INFO]: 2,
-};
+const GUARD_MAX_AHEAD = 36 * 3600;
+const MAX_INPUT_CHARS = 32 * 1024;
 
 export const Job = {
   WEEKLY_BACKUP: 'weekly_backup',
@@ -75,59 +40,26 @@ export const BACKUP_STALE = 3 * 86_400;
 export const BACKUP_BOUND = 36 * 3600;
 export const DUE_BACKLOG = 3600;
 
-export const NOT_CONFIGURED_COPY: CopyFacts = {
-  status: 'not_configured',
-  copied_at: null,
-  backup_at: null,
-  code: null,
-  since: null,
-};
-
-export function isCode(value: unknown): value is string {
-  return typeof value === 'string' && formatMatches(file_ops_v1_ops, 'Code', value);
-}
-
-function invalid(): never {
-  throw new InvalidInput();
-}
-
-export function parseTimestampMs(value: unknown): number {
-  if (typeof value !== 'string' || !formatMatches(file_ops_v1_ops, 'Timestamp', value)) invalid();
-  const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) invalid();
-  return parsed;
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-export function timestamp(seconds: number): string {
-  const d = new Date(seconds * 1000);
-  return (
-    `${String(d.getUTCFullYear()).padStart(4, '0')}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}` +
-    `T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}Z`
-  );
-}
-
-export function timestampMs(ms: number): string {
-  const seconds = Math.floor(ms / 1000);
-  const rest = ms - seconds * 1000;
-  const whole = timestamp(seconds);
-  return rest === 0 ? whole : `${whole.slice(0, -1)}.${String(rest).padStart(3, '0')}Z`;
-}
+/** A guard's timestamp: milliseconds only when there are any. */
+const timestampMs = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
 
 export function loads(text: unknown): unknown {
-  if (typeof text !== 'string' || text.length > MAX_INPUT_CHARS) invalid();
+  if (typeof text !== 'string' || text.length > MAX_INPUT_CHARS) throw new InvalidInput();
   try {
     return JSON.parse(text);
   } catch {
-    invalid();
+    throw new InvalidInput();
   }
 }
 
-export function compact(value: unknown): string {
-  return JSON.stringify(value);
+/** Reads a message strictly; anything the contract refuses is InvalidInput. */
+function strict<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof WireJsonError) throw new InvalidInput();
+    throw error;
+  }
 }
 
 export interface GuardInput {
@@ -137,28 +69,15 @@ export interface GuardInput {
 }
 
 export function guardInput(value: unknown, nowMs: number): GuardInput {
-  let wanted;
-  try {
-    wanted = fromWire(SetGuardInputSchema, value, { strict: true }).message;
-  } catch (error) {
-    if (error instanceof WireJsonError) invalid();
-    throw error;
-  }
-  if (wanted.level === GuardLevel.NORMAL) {
-    return { level: 'normal', reason: wanted.reason, untilMs: null };
-  }
-  const until = parseTimestampMs(wanted.until);
-  if (!(until > nowMs && until <= nowMs + GUARD_MAX_AHEAD * 1000)) invalid();
+  const wanted = strict(() => fromWire(SetGuardInputSchema, value, { strict: true }).message);
+  if (wanted.level === GuardLevel.NORMAL) return { level: 'normal', reason: wanted.reason, untilMs: null };
+  const until = Date.parse(wanted.until ?? '');
+  if (!(until > nowMs && until <= nowMs + GUARD_MAX_AHEAD * 1000)) throw new InvalidInput();
   return { level: 'shed', reason: wanted.reason, untilMs: until };
 }
 
 export function parseEventId(value: unknown): string {
-  try {
-    return fromWire(CanaryResultRequestSchema, { event_id: value }, { strict: true }).message.eventId;
-  } catch (error) {
-    if (error instanceof WireJsonError) invalid();
-    throw error;
-  }
+  return strict(() => fromWire(CanaryResultRequestSchema, { event_id: value }, { strict: true }).message.eventId);
 }
 
 export interface Guard {
@@ -235,55 +154,20 @@ export function canaryResult(row: CanaryRow | null, flags: CanaryFlags): opsWire
       }),
     );
   }
-  const completedAt = timestamp(Math.trunc(row.updated_at));
+  const completedAt = statusTime(Math.trunc(row.updated_at) * 1000);
   if (row.state === 'complete') {
     return toWire(CanaryResultSchema, create(CanaryResultSchema, { state: CanaryResult_State.OK, completedAt }));
   }
-  const errorCode = row.state === 'ignored' && isCode(code) ? code : 'canary_side_effect_blocked';
+  const errorCode =
+    row.state === 'ignored' && formatMatches(file_ops_v1_ops, 'Code', code) ? code : 'canary_side_effect_blocked';
   return toWire(
     CanaryResultSchema,
     create(CanaryResultSchema, { state: CanaryResult_State.FAILED, completedAt, errorCode }),
   );
 }
 
-export function signal(
-  code: string,
-  severity: Severity,
-  metrics: Readonly<Record<string, number>> = {},
-  since?: string,
-): Signal {
-  return create(SignalSchema, {
-    code,
-    severity: SEVERITY_ENUM.value(severity) ?? ProtoSeverity.INFO,
-    metrics: { ...metrics },
-    ...(since === undefined ? {} : { since }),
-  });
-}
-
-function signalRank(s: Signal): number {
-  const name = SEVERITY_ENUM.name(s.severity) ?? Severity.INFO;
-  return SEVERITY_RANK[name] ?? 2;
-}
-
-export function orderedSignals(signals: readonly Signal[]): Signal[] {
-  return [...signals]
-    .sort((a, b) => signalRank(a) - signalRank(b) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
-    .slice(0, MAX_SIGNALS);
-}
-
-export function healthOf(signals: readonly Signal[], maintenance: boolean): Health {
-  if (maintenance) return Health.DOWN;
-  return signals.some((s) => s.severity !== ProtoSeverity.INFO) ? Health.DEGRADED : Health.OK;
-}
-
-export function percent(part: number, whole: number): number {
+function percent(part: number, whole: number): number {
   return whole > 0 ? Math.round((1000 * part) / whole) / 10 : 100.0;
-}
-
-export function uiUrl(publicHost: string): string | undefined {
-  const host = publicHost.trim().toLowerCase();
-  const url = `https://${host}/`;
-  return !host.includes('/') && formatMatches(file_ops_v1_ops, 'HttpsUrl', url) ? url : undefined;
 }
 
 export interface Switches {
@@ -319,122 +203,118 @@ export interface OpsFacts {
   readonly secondCopy?: CopyFacts;
 }
 
-function buildModes(
-  flags: { readonly maintenance: boolean; readonly processingPaused: boolean },
-  backupActive: boolean | null,
-): Record<string, boolean> {
-  const result: Record<string, boolean> = {
-    maintenance: flags.maintenance,
-    processing_paused: flags.processingPaused,
-  };
-  if (backupActive !== null) result['backup_active'] = backupActive;
-  return result;
+function backupSignals(facts: OpsFacts, backupAge: number | null): SignalFacts[] {
+  if (!facts.backupBound) return [{ code: 'backup_disabled', severity: Severity.INFO }];
+  const out: SignalFacts[] = [];
+  if (backupAge === null) out.push({ code: 'backup_stale', severity: Severity.CRITICAL, metrics: { has_backup: 0 } });
+  else if (backupAge > BACKUP_STALE) {
+    const metrics = { age_seconds: backupAge, has_backup: 1 };
+    out.push({ code: 'backup_stale', severity: Severity.CRITICAL, metrics });
+  }
+  if (facts.backupStatus === 'failed') out.push({ code: 'backup_failed', severity: Severity.WARNING });
+  if (facts.backupActive) out.push({ code: 'backup_active', severity: Severity.INFO });
+  return out;
 }
 
-function backupSignals(facts: OpsFacts, backupAge: number | null): Signal[] {
-  if (!facts.backupBound) return [signal('backup_disabled', Severity.INFO)];
-  const out: Signal[] = [];
-  if (backupAge === null) out.push(signal('backup_stale', Severity.CRITICAL, { has_backup: 0 }));
-  else if (backupAge > BACKUP_STALE) {
-    out.push(signal('backup_stale', Severity.CRITICAL, { age_seconds: backupAge, has_backup: 1 }));
+function budgetSignals(facts: OpsFacts): SignalFacts[] {
+  const share = percent(facts.geminiUsed + facts.geminiReserved, facts.geminiBudget);
+  if (share < 80) return [];
+  const metrics = {
+    percent: share,
+    used_tokens: facts.geminiUsed,
+    reserved_tokens: facts.geminiReserved,
+    budget_tokens: facts.geminiBudget,
+  };
+  return share >= 95
+    ? [{ code: 'gemini_budget_95', severity: Severity.CRITICAL, metrics }]
+    : [{ code: 'gemini_budget_80', severity: Severity.WARNING, metrics }];
+}
+
+/** What the owner or Home holds back now: the guard and a pause. */
+function holdSignals(facts: OpsFacts): SignalFacts[] {
+  const { guard, now, opPause } = facts;
+  const out: SignalFacts[] = [];
+  if (isShed(guard, now * 1000) && guard.untilMs !== null) {
+    const metrics = { seconds_left: Math.max(Math.floor(guard.untilMs / 1000) - now, 0) };
+    out.push({ code: 'guard_shed', severity: Severity.INFO, metrics });
   }
-  if (facts.backupStatus === 'failed') out.push(signal('backup_failed', Severity.WARNING));
-  if (facts.backupActive) out.push(signal('backup_active', Severity.INFO));
+  if (opPause != null && opPause[0] > now * 1000) {
+    const metrics = { seconds_left: Math.ceil((opPause[0] - now * 1000) / 1000) };
+    out.push({ code: 'op_paused', severity: Severity.INFO, metrics, since: timestampMs(opPause[1]) });
+  }
   return out;
+}
+
+function mailSignals(facts: OpsFacts, oldestAge: number): SignalFacts[] {
+  const out: SignalFacts[] = [];
+  if (facts.maintenance) out.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
+  if (facts.processingPaused) out.push({ code: 'processing_paused', severity: Severity.WARNING });
+  if (facts.attentionEvents > 0) {
+    out.push({ code: 'attention', severity: Severity.WARNING, metrics: { count: facts.attentionEvents } });
+  }
+  if (oldestAge >= DUE_BACKLOG) {
+    out.push({ code: 'due_backlog', severity: Severity.WARNING, metrics: { oldest_age_seconds: oldestAge } });
+  }
+  return out;
+}
+
+function frame(now: number, switches: Pick<Switches, 'maintenance' | 'processingPaused'>, host: string): StatusFrame {
+  return {
+    app: 'todofy',
+    now: now * 1000,
+    host,
+    capabilities: CAPABILITIES,
+    knownModes: { maintenance: switches.maintenance, processing_paused: switches.processingPaused },
+  };
 }
 
 export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
   const { now } = facts;
-  const signals: Signal[] = [];
-  if (facts.maintenance) signals.push(signal('maintenance_mode', Severity.CRITICAL));
-  if (facts.processingPaused) signals.push(signal('processing_paused', Severity.WARNING));
-  if (facts.attentionEvents > 0) signals.push(signal('attention', Severity.WARNING, { count: facts.attentionEvents }));
   const oldestAge = facts.oldestDueAt !== null ? Math.max(now - facts.oldestDueAt, 0) : 0;
-  if (oldestAge >= DUE_BACKLOG) {
-    signals.push(signal('due_backlog', Severity.WARNING, { oldest_age_seconds: oldestAge }));
-  }
-  const share = percent(facts.geminiUsed + facts.geminiReserved, facts.geminiBudget);
-  if (share >= 80) {
-    signals.push(
-      signal(
-        share >= 95 ? 'gemini_budget_95' : 'gemini_budget_80',
-        share >= 95 ? Severity.CRITICAL : Severity.WARNING,
-        {
-          percent: share,
-          used_tokens: facts.geminiUsed,
-          reserved_tokens: facts.geminiReserved,
-          budget_tokens: facts.geminiBudget,
-        },
-      ),
-    );
-  }
   const backupAge = facts.lastBackupAt === null ? null : Math.max(now - facts.lastBackupAt, 0);
-  signals.push(...backupSignals(facts, backupAge));
-  const copy = copyOps(facts.secondCopy ?? NOT_CONFIGURED_COPY, now * 1000, BACKUP_STALE * 1000);
-  for (const warning of copy.warnings) signals.push(signal(warning.code, Severity.WARNING, warning.metrics));
-  if (isShed(facts.guard, now * 1000) && facts.guard.untilMs !== null) {
-    signals.push(
-      signal('guard_shed', Severity.INFO, { seconds_left: Math.max(Math.floor(facts.guard.untilMs / 1000) - now, 0) }),
-    );
-  }
-  if (facts.opPause != null && facts.opPause[0] > now * 1000) {
-    const [until, since] = facts.opPause;
-    signals.push(
-      signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((until - now * 1000) / 1000) }, timestampMs(since)),
-    );
-  }
-  const sorted = orderedSignals(signals);
-  const counters: Record<string, number> = {
-    active_events: facts.activeEvents,
-    attention_events: facts.attentionEvents,
-    received_24h: facts.received24h,
-    oldest_due_age_seconds: oldestAge,
-    gemini_used_tokens: facts.geminiUsed,
-    gemini_reserved_tokens: facts.geminiReserved,
-    gemini_token_budget: facts.geminiBudget,
-    gemini_calls: facts.geminiCalls,
-    carryover_open: facts.carryoverOpen,
-    ...(backupAge === null ? {} : { backup_age_seconds: backupAge }),
-    ...copy.counters,
-  };
-  const url = uiUrl(facts.publicHost);
-  return toWire(
-    OpsStatusSchema,
-    create(OpsStatusSchema, {
-      version: VERSION,
-      app: APP,
-      generatedAt: timestamp(now),
-      health: healthOf(sorted, facts.maintenance),
-      modes: buildModes(facts, facts.backupActive),
-      guard: guardMessage(facts.guard, now * 1000),
-      signals: sorted,
-      counters,
-      ...(facts.lastBackupAt === null ? {} : { lastBackupAt: timestamp(facts.lastBackupAt) }),
-      ...(url === undefined ? {} : { uiUrl: url }),
-      capabilities: [...CAPABILITIES],
-    }),
-  );
+  const copy = copySignals(facts.secondCopy, now * 1000, BACKUP_STALE * 1000, Severity.WARNING);
+  const known = frame(now, facts, facts.publicHost);
+  return writeStatus(known, () => ({
+    down: facts.maintenance,
+    modes: { ...known.knownModes, backup_active: facts.backupActive },
+    guard: guardMessage(facts.guard, now * 1000),
+    signals: [
+      ...mailSignals(facts, oldestAge),
+      ...budgetSignals(facts),
+      ...backupSignals(facts, backupAge),
+      ...copy.signals,
+      ...holdSignals(facts),
+    ],
+    counters: {
+      active_events: facts.activeEvents,
+      attention_events: facts.attentionEvents,
+      received_24h: facts.received24h,
+      oldest_due_age_seconds: oldestAge,
+      gemini_used_tokens: facts.geminiUsed,
+      gemini_reserved_tokens: facts.geminiReserved,
+      gemini_token_budget: facts.geminiBudget,
+      gemini_calls: facts.geminiCalls,
+      carryover_open: facts.carryoverOpen,
+      ...(backupAge === null ? {} : { backup_age_seconds: backupAge }),
+      ...copy.counters,
+    },
+    lastBackupAt: facts.lastBackupAt === null ? null : statusTime(facts.lastBackupAt * 1000),
+  }));
 }
 
+/** The status while D1 does not answer: down, with the guard in force, which the object still knows. */
 export function unavailableStatus(
   now: number,
   switches: Switches,
   guard: Guard,
   publicHost: string,
 ): opsWire.OpsStatus {
-  const url = uiUrl(publicHost);
-  return toWire(
-    OpsStatusSchema,
-    create(OpsStatusSchema, {
-      version: VERSION,
-      app: APP,
-      generatedAt: timestamp(now),
-      health: Health.DOWN,
-      modes: buildModes(switches, null),
-      guard: guardMessage(guard, now * 1000),
-      signals: [signal('status_unavailable', Severity.CRITICAL)],
-      ...(url === undefined ? {} : { uiUrl: url }),
-      capabilities: [...CAPABILITIES],
-    }),
-  );
+  const known = frame(now, switches, publicHost);
+  return writeStatus(known, () => ({
+    down: true,
+    modes: known.knownModes,
+    guard: guardMessage(guard, now * 1000),
+    signals: [{ code: 'status_unavailable', severity: Severity.CRITICAL }],
+    counters: {},
+  }));
 }

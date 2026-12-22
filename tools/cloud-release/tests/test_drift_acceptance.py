@@ -832,40 +832,9 @@ class DriftAcceptance(unittest.TestCase):
                 self.assertEqual(self.refused(fixture), [{"script": "watch", **change}])
                 self.assertEqual(fixture.values, before)
 
-    def test_normal_relay_release_retires_only_the_exact_old_inputs(self):
-        fixture = self.fixture("website-relay")
-        retired = {
-            "NOTION_TOKEN": "secret_text",
-            "NOTION_DATA_SOURCE_ID": "secret_text",
-            "NOTION_WEBHOOK_SECRET": "secret_text",
-            "NOTION_API_VERSION": "plain_text",
-            "AUTO_PUBLISH": "plain_text",
-            "QUIET_MINUTES": "plain_text",
-            "MAX_AUTO_RELEASES_PER_DAY": "plain_text",
-            "RECONCILE_UTC_HOUR": "plain_text",
-            "IGNORED_EDITOR_IDS": "plain_text",
-        }
-        fixture.bindings().extend(
-            {"name": name, "type": kind, "text": "synthetic-private-input"} for name, kind in retired.items()
-        )
-        required, result = self.check(fixture, repair=False)
-        self.assertTrue(required)
-        self.assertEqual(result["state"], "repairable")
-        self.assertEqual({item["field"] for item in result["changes"]}, set(retired))
-        self.assertEqual(
-            {item["reason"] for item in result["changes"]},
-            {"LEGACY_WEBSITE_BINDING_RETIRED"},
-        )
-        self.assertNotIn("synthetic-private-input", json.dumps(result))
-        self.assert_readonly(fixture)
-        self.assertEqual(fixture.binding("GITHUB_DISPATCH_TOKEN")["type"], "secret_text")
-
     def test_a_retirement_does_not_allow_other_names_kinds_apps_or_repairs(self):
         for app, repair, name, kind in (
-            ("website-relay", False, "NOTION_TOKEN_EXTRA", "secret_text"),
-            ("website-relay", False, "notion_token", "secret_text"),
-            ("website-relay", True, "NOTION_TOKEN", "secret_text"),
-            ("watch", False, "NOTION_TOKEN", "secret_text"),
+            ("website-relay", False, "NOTION_TOKEN", "secret_text"),
             ("mailsort", False, "AI_EXTRA", "ai"),
             ("mailsort", False, "ai", "ai"),
             ("mailsort", True, "AI", "ai"),
@@ -926,24 +895,6 @@ class DriftAcceptance(unittest.TestCase):
         for value in retired.values():
             self.assertNotIn(value, json.dumps(result))
         self.assert_readonly(fixture)
-
-    def test_retirement_requires_the_new_daily_relay_configuration(self):
-        fixture = self.fixture("website-relay")
-        fixture.bindings().append({"name": "NOTION_TOKEN", "type": "secret_text"})
-        configs = deepcopy(fixture.configs)
-        del configs[0]["vars"]["DAILY_SYNC_CRON"]
-        with (
-            patch(
-                "control.release_inputs",
-                return_value=(
-                    fixture.profile,
-                    fixture.resources,
-                    configs,
-                    fixture.desired,
-                ),
-            ),
-        ):
-            self.refused(fixture, repair=False)
 
 
 if __name__ == "__main__":

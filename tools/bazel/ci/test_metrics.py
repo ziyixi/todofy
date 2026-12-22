@@ -167,8 +167,6 @@ class PureRules(unittest.TestCase):
             "recall_extension_publish": "true",
         }
         self.assertEqual(metrics.selected_apps(outputs), ["tasks", "website-relay", "recall"])
-        self.assertEqual(metrics.app_dir("website-relay"), "website")
-        self.assertEqual(metrics.app_dir("model-router"), "model-router")
 
     def test_rerun_copies_of_passed_jobs_count_once(self):
         first = {
@@ -624,7 +622,7 @@ class Collection(unittest.TestCase):
             "releases": [
                 {"app": "newsletter", "kind": "image", "target": "//newsletter:image"},
                 {"app": "recall", "kind": "extension", "target": "//recall:extension"},
-                {"app": "website-relay", "kind": "worker", "target": "//website:relay"},
+                {"app": "website-relay", "kind": "worker", "target": "//website-relay"},
             ],
         }
         archive = io.BytesIO()
@@ -655,7 +653,7 @@ class Collection(unittest.TestCase):
             {"app": "newsletter", "kind": "image", "target": "//newsletter:image"},
             {"app": "newsletter-console", "kind": "worker", "target": "//newsletter-console:release"},
             {"app": "recall", "kind": "extension", "target": "//recall:extension"},
-            {"app": "website-relay", "kind": "worker", "target": "//website:relay_release"},
+            {"app": "website-relay", "kind": "worker", "target": "//website-relay:release"},
         ]
         recipe = {
             "kind": "worker",

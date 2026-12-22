@@ -832,7 +832,7 @@ zone_id = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
             ["todofy.example.test", "todofy-hooks.example.test", "daily.example.test"],
         )
         self.assertEqual(gateway["vars"]["TODOFY_HOOKS_HOSTS"], "todofy-hooks.example.test,daily.example.test")
-        relay = tomllib.loads(outputs["website/relay/wrangler.toml"])
+        relay = tomllib.loads(outputs["website-relay/wrangler.toml"])
         self.assertEqual(relay["vars"]["GITHUB_REPOSITORY"], "new-owner/new-cloud")
         self.assertEqual(relay["vars"]["CANONICAL_HOST"], "www.example.test")
         self.assertIn("https://www.example.test", outputs["website/content/site.config.ts"])

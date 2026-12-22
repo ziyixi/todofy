@@ -1473,17 +1473,18 @@ class HostnameGuard(unittest.TestCase):
         ):
             block = blocks[job]
             with self.subTest(job=job):
-                self.assertEqual(block.count(self.STEP), 1)
-                step = block.split(self.STEP, 1)[1].split("\n      - ", 1)[0]
-                self.assertIn("        working-directory: .\n", step)
-                self.assertIn(f"CLOUDFLARE_API_TOKEN: ${{{{ secrets.{token} }}}}", step)
-                remove, conflict = (value or "''" for value in self.ALLOWED.get(job, ("", "")))
-                self.assertIn(f"CF_GUARD_ALLOW_REMOVE: {remove}\n", step)
-                self.assertIn(f"CF_GUARD_ALLOW_CONFLICT: {conflict}\n", step)
-                self.assertIn(
-                    self.GUARD + "".join(f" --config {config}" for config in configs) + "\n",
-                    step + "\n",
-                )
+                # Todofy's two Workers are deployed one after the other, each behind its own guard.
+                guards = block.split(self.STEP)
+                self.assertEqual(len(guards) - 1, len(configs))
+                for config, guard in zip(configs, guards[1:], strict=True):
+                    step = guard.split("\n      - ", 1)[0]
+                    self.assertIn("        working-directory: .\n", step)
+                    self.assertIn(f"CLOUDFLARE_API_TOKEN: ${{{{ secrets.{token} }}}}", step)
+                    remove, conflict = (value or "''" for value in self.ALLOWED.get(job, ("", "")))
+                    self.assertIn(f"CF_GUARD_ALLOW_REMOVE: {remove}\n", step)
+                    self.assertIn(f"CF_GUARD_ALLOW_CONFLICT: {conflict}\n", step)
+                    self.assertIn(f"{self.GUARD} --config {config}\n", step + "\n")
+                    self.assertIn(compiled_deploy, guard)
                 self.assertLess(block.index(self.STEP), block.index(first_change))
                 self.assertTrue(any(self.has_routes(config) for config in configs))
 

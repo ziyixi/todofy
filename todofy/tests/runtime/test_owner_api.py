@@ -219,7 +219,7 @@ def test_a_legacy_text_near_the_d1_row_limit_is_served(api_worker: Worker) -> No
 def test_integration_reports_presence_never_values(api_worker: Worker) -> None:
     response = api_worker.owner.get("/api/v1/integration")
     body = assert_message(response, status_pb.Integration)
-    assert body["public_host"] == "todofy.localhost"
+    assert body["public_host"] == "localhost"
     assert body["hooks_hosts"] == ["todofy-hooks.localhost"]
     assert body["mail_source_id"] == "mail-hero-personal"
     assert body["configured"]["mail_webhook_token"] is True and sha256_hex(WEBHOOK_TOKEN) not in response.text

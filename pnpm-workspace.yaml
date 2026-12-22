@@ -48,7 +48,7 @@ packages:
   - "tasks/web"
   - "tasks/worker"
   - "todofy"
-  - "todofy/gateway"
+  - "todofy/gateway/worker"
   - "todofy/web"
   - "todofy/worker"
   - "traces/worker"
@@ -57,6 +57,7 @@ packages:
   - "watch/web"
   - "watch/worker"
   - "website"
+  - "website-relay/worker"
   # END service-catalog app-packages
 
 catalog:

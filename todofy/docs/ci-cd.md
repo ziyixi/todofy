@@ -13,9 +13,9 @@ bazel test //todofy/tests/runtime:core_test
 
 ## Checks
 
-Host tests cover the core, model fakes, contracts, migrations, production configuration and deploy values. The gateway
-and UI keep their real typechecks, unit tests, runtime/CPU checks and bundle-size checks. Shared contract fixtures
-retain their exact wire bytes and legacy validation verdicts.
+Each Worker has its typecheck, lint, unit tests, fault tests, the tests of its production configuration and deploy
+wrapper (`deploy/`, `gateway/deploy/`) and its bundle-size check; the UI has its typecheck, unit tests and browser check.
+Shared contract fixtures retain their exact wire bytes and legacy validation verdicts.
 
 The workerd scenario files run in three Bazel targets, grouped by the servers they share: each target starts the
 original gateway/core harness with real local D1, Durable Objects, alarms, cron, assets and synthetic upstreams. The
@@ -35,8 +35,8 @@ The shared Worker recipe checks source and actual configuration under the lock, 
 archive. Wrangler uploads the compiled core and gateway with `--no-bundle`; publication does not rebuild the UI or
 re-bundle either Worker.
 
-The existing deploy wrapper still validates/injects operational variables and private inputs. Hostname guards run
-before provider changes. D1 migrations and the core deploy precede the gateway; provider identity, machine-host health
+Each Worker's `deploy/deploy-vars.mjs` validates and injects its operational variables and private inputs, on the core
+every app's wrapper has (`tools/cloud-config/worker-deploy.mjs`). Hostname guards run before provider changes. D1 migrations and the core deploy precede the gateway; provider identity, machine-host health
 and Access probes follow. A successful upload is insufficient: the matching main Personal cloud reconcile must
 also pass.
 

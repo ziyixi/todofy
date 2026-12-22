@@ -18,7 +18,7 @@ from catalog import load_catalog  # noqa: E402
 
 # The Worker release units: the catalog's, without the assets-only website and its own release workflow.
 CATALOG = load_catalog(ROOT)
-APPS = tuple(sorted({worker["release"] for worker in CATALOG.workers} - {"website"}))
+APPS = tuple(sorted({worker["app"] for worker in CATALOG.workers} - {"website"}))
 REQUIRED = "steps.preflight.outputs.required == 'true'"
 
 
@@ -514,20 +514,15 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertIn("RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}", preflight)
                 self.assertIn("--source-root .release-source", preflight)
                 self.assertLess(recipe.index(checkout), recipe.index(preflight))
-                if app == "todofy":
-                    self.assertIn('"$BUILD_SOURCE_SHA"', block)
-                elif app == "website-relay":
-                    # The relay's wrapper injects the core's BUILD_SHA row, which reads the repair's BUILD_SOURCE_SHA.
-                    self.assertIn("injected: [BUILD_SHA]", (ROOT / "website/relay/deploy/deploy-vars.mjs").read_text())
-                    self.assertIn("BUILD_SOURCE_SHA", (ROOT / "tools/cloud-config/worker-deploy.mjs").read_text())
-                elif app == "dashboard":
+                if app == "dashboard":
                     self.assertIn('.release-source/tools/deploy-probes/access.sh"', block)
                 else:
                     self.assertIn('.release-source/tools/deploy-probes/production.sh"', block)
 
     def test_static_asset_deploys_repeat_only_an_unopened_upload_session(self):
         """wrangler never retries opening the asset upload session; tools/cloud-release/assets-session-retry.sh
-        repeats a deploy that failed there, and only a deploy of a Worker with static assets opens one."""
+        repeats a deploy that failed there, and only a deploy of a Worker with static assets opens one. The step that
+        migrates D1 always goes through it, though Todofy's core has D1 and no assets."""
         helper = 'bash "$GITHUB_WORKSPACE/tools/cloud-release/assets-session-retry.sh" '
         wrapped = 0
         for app in APPS:
@@ -537,8 +532,8 @@ with tempfile.TemporaryDirectory() as directory:
                     deploy = re.search(r"(?<![\w-])wrangler deploy\b.*--config[ =](\S+)", line)
                     if not deploy or "--dry-run" in line:
                         continue
-                    config = ROOT / directory.removeprefix(".release-source/") / deploy.group(1)
-                    assets = bool(re.search(r"(?m)^\[assets\]", config.read_text()))
+                    config = (ROOT / directory.removeprefix(".release-source/") / deploy.group(1)).read_text()
+                    assets = bool(re.search(r"(?m)^\[(?:assets|\[d1_databases\])\]", config))
                     with self.subTest(app=app, config=deploy.group(1)):
                         self.assertEqual(line.strip().startswith(helper), assets)
                     wrapped += assets
@@ -599,9 +594,9 @@ with tempfile.TemporaryDirectory() as directory:
             sys.path.remove(str(ROOT / "tools/cloud-release"))
         workers = json.loads((ROOT / "dashboard/worker/src/drift-desired.json").read_text())["workers"]
         injected = {
-            (worker["release"].upper().replace("-", "_"), binding["name"])
+            (worker["app"].upper().replace("-", "_"), binding["name"])
             for worker in CATALOG.workers
-            if worker["release"] != "website"
+            if worker["app"] != "website"
             for binding in workers[worker["script"]]["bindings"]
             if binding.get("source") == "deploy" and binding["type"] == "plain_text"
             if binding["name"] not in {"BUILD_SHA", "BUILD_TREE"}
@@ -649,17 +644,7 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertIn("RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}", record)
                 self.assertIn("--source-root .release-source", record)
                 probes = [step for step in recipe if "curl " in step or "tools/deploy-probes/" in step]
-                if app == "website-relay":
-                    # This binding-only Worker has no public liveness route. record() checks provider
-                    # identity/settings before persisting the successful deployment receipt.
-                    self.assertFalse(probes)
-                    control = (ROOT / "tools/cloud-release/control.py").read_text()
-                    self.assertIn("item = verify(", control)
-                    provider = (ROOT / "tools/cloud-release/cloudflare.py").read_text()
-                    self.assertIn('live.get("BUILD_SHA", {}).get("text") != sha', provider)
-                    self.assertIn("WORKER_CONFIGURATION_NOT_VERIFIED", provider)
-                else:
-                    self.assertTrue(probes)
+                self.assertTrue(probes)
                 for probe in probes:
                     self.assertLess(recipe.index(probe), recipe.index(record))
                     self.assertIsNone(field(probe, "continue-on-error"))

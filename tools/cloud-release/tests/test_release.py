@@ -747,7 +747,7 @@ class ReleaseTests(unittest.TestCase):
         catalog = load_catalog(REPO)
         units = {}
         for worker in catalog.workers:
-            units.setdefault(worker["release"], set()).add(worker["config"])
+            units.setdefault(worker["app"], set()).add(worker["config"])
         self.assertEqual(
             {unit: set(paths) for unit, paths in WORKERS.items()},
             {unit: paths for unit, paths in units.items() if unit != "website"},
@@ -763,7 +763,6 @@ class ReleaseTests(unittest.TestCase):
                     (
                         'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
                         '[[workers]]\nconfig = "demo/wrangler.toml"\n'
-                        '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n'
                     ),
                 ),
                 ("image", 'id = "image"\ntarget = "vps"\n'),
@@ -772,7 +771,7 @@ class ReleaseTests(unittest.TestCase):
                 (root / app / "app.toml").write_text(text)
             self.assertEqual(
                 release_units(root),
-                {"demo": ["demo/wrangler.toml", "demo/edge/wrangler.toml"], "demo-relay": ["demo/relay/wrangler.toml"]},
+                {"demo": ["demo/wrangler.toml", "demo/edge/wrangler.toml"]},
             )
 
     def test_provider_proof_is_attached_to_exact_sha_without_auto_merge(self):

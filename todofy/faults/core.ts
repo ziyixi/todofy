@@ -1,4 +1,5 @@
 /** The core as the gateway uses it: a mail comes in, and the day's reports are asked for. */
+import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import {
   expect,
   onCall,
@@ -9,7 +10,9 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
+import { answer } from '@ziyixi/service-test/ai';
 import { fakeBackupCopies, type FakeBackupCopies } from '@ziyixi/service-test/storage';
+import { mailSummary } from '../worker/ai/mail-summary.ts';
 
 const CORE = { binding: 'TodofyCore', object: 'inbox-v1' };
 const SUBJECT = 'Synthetic water bill';
@@ -30,6 +33,13 @@ export function neighbours({ binding }: ServiceTestContext): Neighbours {
   return { copies: fakeBackupCopies(binding('BACKUP_COPIES')), notes };
 }
 
+/** The model answers every request. */
+export function modelWell({ mock }: ServiceTestContext) {
+  const { generate } = mock('model_router', ModelService);
+  onCall(generate).willByDefault(answer(mailSummary, SUMMARY));
+  return generate;
+}
+
 /** Time passes, and the gateway's cron wakes the core. */
 export async function pass(service: RunningService, _set: unknown, ms: number): Promise<void> {
   await service.advanceClock(ms);
@@ -45,10 +55,10 @@ interface CoreResult {
 const NOW = new Date().toISOString();
 const mailId = (number: number): string => `f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71${String(number).padStart(4, '0')}`;
 
-/** Mail Hero delivers mail `number`; the gateway passes it on and answers what the core answers. */
-export async function deliver(service: RunningService, number = 1): Promise<number> {
+/** Mail `number` as Mail Hero delivers it (mail.received.v1); its event_id is the idempotency key. */
+export function mailEvent(number = 1) {
   const id = mailId(number);
-  const event = {
+  return {
     type: 'mail.received.v1',
     event_id: id,
     received_at: NOW,
@@ -70,7 +80,12 @@ export async function deliver(service: RunningService, number = 1): Promise<numb
       attachments: [],
     },
   };
-  return ((await service.call(CORE, 'ingest', id, streamed(JSON.stringify(event)))) as CoreResult).status;
+}
+
+/** Mail Hero delivers mail `number`; the gateway passes it on and answers what the core answers. */
+export async function deliver(service: RunningService, number = 1): Promise<number> {
+  const event = mailEvent(number);
+  return ((await service.call(CORE, 'ingest', event.event_id, streamed(JSON.stringify(event)))) as CoreResult).status;
 }
 
 export async function mailArrives(service: RunningService): Promise<void> {

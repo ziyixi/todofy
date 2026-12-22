@@ -1,0 +1,15 @@
+load("//tools/service-kit:worker.bzl", "worker_sources")
+
+package(default_visibility = ["//todofy:__subpackages__"])
+
+worker_sources(
+    plugins = [
+        "//packages/edge-auth",
+        "//packages/ops-kit",
+    ],
+    protos = [
+        "//proto/todofy/mail/v1:ts",
+        "//proto/todofy/ui/v1:ts",
+        "//proto/ts:http-client",
+    ],
+)
