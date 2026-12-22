@@ -3,6 +3,7 @@
  * copies it, a store that lost everything takes it back, and until it has, nothing else is answered. Invented rows.
  */
 import { randomUUID } from 'node:crypto';
+import { ErrorCode } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { reasonOf, rejection, startHarness, type Harness } from './harness.ts';
 
@@ -70,6 +71,15 @@ it('keeps its rows when a store of the first version is upgraded', async () => {
   const before = await everything();
   await h.upgradeFromFirst();
   expect(await everything()).toEqual(before);
+});
+
+it('shows a refusal that an earlier release stored until the ledger is accepted', async () => {
+  const refusal = async () => (await h.api.getLedger({ name: 'ledger' })).refusal?.code;
+  await rejection(h.replace({}));
+  await h.upgradeFromFirst();
+  expect(await refusal()).toBe(ErrorCode.INVALID_INPUT);
+  await handOver();
+  expect(await refusal()).toBeUndefined();
 });
 
 it('looks at a job the release brought at once, whenever the former code wanted to wake', async () => {

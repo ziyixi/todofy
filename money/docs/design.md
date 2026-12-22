@@ -34,8 +34,8 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   before (`changed_day_count`). The daily run gives the last two weeks again and again: many changed days mean a value
   copied wrongly, and the assistant reads them once more.
 
-A refusal is an Error with a code and nothing else; the app keeps the last code and its time until the next accepted
-call, and the page shows it.
+A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the two calls
+until the next accepted one of the same kind, and the page shows the newest.
 
 ## History
 
@@ -53,7 +53,7 @@ One SQLite Durable Object, `MoneyState` (instance `money-v1`):
 | `transactions` | A row a transaction: day, merchant, integer cents (positive leaves the account), kind, category and its parent, account and its last digits, pending, excluded. Key `feed:<source key>` or `import:<day>:<index>` |
 | `net_worth` | Assets and debts in cents, by day |
 | `requests` | Import request IDs answered again for a day (AIP-155); in no backup |
-| `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the last refusal |
+| `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the last refusal of each kind |
 
 Account and merchant names are kept because the flow chart names where savings went. Of an account number the contract
 takes at most eight characters, meant for the last four, because several accounts can have one name. Digits at the end
