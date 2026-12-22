@@ -18,7 +18,9 @@ BRANCH = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/x", "GITHUB_REP
 
 
 def listing(*statuses: str) -> dict:
-    return {"workflow_runs": [{"status": status} for status in statuses]}
+    """Runs of a branch by status; `main:<status>` is one of main's."""
+    pairs = [status.rpartition(":") for status in statuses]
+    return {"workflow_runs": [{"status": status, "head_branch": branch or "x"} for branch, _, status in pairs]}
 
 
 class BranchSlotsTests(unittest.TestCase):
@@ -26,8 +28,9 @@ class BranchSlotsTests(unittest.TestCase):
         full = ["queued", "in_progress"] * (branch_slots.CROWDED_RUNS // 2)
         for name, statuses, expected in (
             ("crowded", [*full, "completed"], (True, "crowded=true runs=10")),
-            # A run that waits for its own concurrency group holds and queues no job.
-            ("one short", [*full[1:], "completed", "pending", "waiting"], (False, "crowded=false runs=9")),
+            # A branch run whose jobs all wait for a slot is still load; a whole run of main that waits has no job yet.
+            ("waiting for slots", ["pending"] * branch_slots.CROWDED_RUNS, (True, "crowded=true runs=10")),
+            ("one short", [*full[1:], "completed", "main:pending", "waiting"], (False, "crowded=false runs=9")),
             ("idle", [], (False, "crowded=false runs=0")),
         ):
             with self.subTest(name):

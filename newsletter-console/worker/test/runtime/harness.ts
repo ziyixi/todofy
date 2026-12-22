@@ -7,9 +7,8 @@
  */
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import type { Response as MiniflareResponse } from 'miniflare';
 import { resolve } from 'node:path';
-import { workerBundler } from '../../../../tools/worker-test/worker-test.mts';
+import { readAtOnce, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 
 export const HOST = 'news.example.test';
 export const ISSUER = 'https://synthetic.cloudflareaccess.com';
@@ -39,7 +38,7 @@ export interface Harness {
   readonly mf: Miniflare;
   /** Requests that left the Worker, in order. */
   readonly outbound: Outbound[];
-  fetch(path: string, init?: { method?: string; headers?: Record<string, string> }): Promise<MiniflareResponse>;
+  fetch(path: string, init?: { method?: string; headers?: Record<string, string> }): Promise<Response>;
   /** Home's view through the `Ops` entrypoint: status(), or setGuard() (which refuses), as JSON. */
   ops(method: 'status' | 'setGuard'): Promise<{ status: number; body: unknown }>;
   dispose(): Promise<void>;
@@ -101,7 +100,7 @@ export async function startHarness(jwks: unknown, options: HarnessOptions = {}):
   return {
     mf,
     outbound,
-    fetch: (path, init = {}) => mf.dispatchFetch(`https://${HOST}${path}`, init),
+    fetch: (path, init = {}) => readAtOnce(mf.dispatchFetch(`https://${HOST}${path}`, init)),
     async ops(method) {
       const worker = await mf.getWorker('console-ops');
       const response = await worker.fetch(`https://console-ops.internal/${method === 'setGuard' ? 'guard' : ''}`);

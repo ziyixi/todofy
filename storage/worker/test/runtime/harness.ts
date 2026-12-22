@@ -10,6 +10,7 @@ import {
   COMPATIBILITY_DATE,
   op,
   ownerMutationHeaders,
+  readAtOnce,
   workerBundler,
 } from '../../../../tools/worker-test/worker-test.mts';
 
@@ -528,11 +529,13 @@ export async function harness(
     );
   let mf = start();
   const owner = async (path: string, method = 'GET', body?: unknown): Promise<Response> =>
-    mf.dispatchFetch(ORIGIN + '/api/v1/' + path, {
-      method,
-      headers: ownerMutationHeaders(ORIGIN),
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }) as unknown as Promise<Response>;
+    readAtOnce(
+      mf.dispatchFetch(ORIGIN + '/api/v1/' + path, {
+        method,
+        headers: ownerMutationHeaders(ORIGIN),
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
   return {
     provider,
     owner,
@@ -572,11 +575,13 @@ export async function harness(
           : init.body === undefined
             ? undefined
             : new Uint8Array(init.body).buffer;
-      return mf.dispatchFetch(ORIGIN + '/api/storage/v1/' + path, {
-        ...(init.method === undefined ? {} : { method: init.method }),
-        ...(body === undefined ? {} : { body }),
-        headers: Object.fromEntries(headers.entries()),
-      }) as unknown as Promise<Response>;
+      return readAtOnce(
+        mf.dispatchFetch(ORIGIN + '/api/storage/v1/' + path, {
+          ...(init.method === undefined ? {} : { method: init.method }),
+          ...(body === undefined ? {} : { body }),
+          headers: Object.fromEntries(headers.entries()),
+        }),
+      );
     },
     async connect() {
       const response = await owner('dropbox:connect', 'POST', { app_key: 'syntheticappkey' });
