@@ -67,7 +67,7 @@ catalog:
   "@bufbuild/protoc-gen-es": "2.17.0"
   "@cloudflare/puppeteer": "3.0.0"
   "@cfworker/json-schema": "4.1.9"
-  "@cloudflare/workers-types": "5.20261210.1"
+  "@cloudflare/workers-types": "5.20261216.1"
   "@dnd-kit/abstract": "0.5.4"
   "@dnd-kit/collision": "0.5.4"
   "@dnd-kit/dom": "0.5.4"
@@ -120,7 +120,7 @@ catalog:
   "jsdom": "31.3.0"
   "katex": "0.19.1"
   "lucide-react": "1.94.0"
-  "miniflare": "5.20261210.1"
+  "miniflare": "5.20261216.0"
   "next": "16.5.3"
   "parse5": "8.1.1"
   "photoswipe": "5.4.4"
@@ -145,8 +145,8 @@ catalog:
   "typescript-eslint": "8.76.0"
   "vite": "8.4.4"
   "vitest": "5.1.2"
-  "workerd": "1.20261210.1"
-  "wrangler": "4.175.0"
+  "workerd": "1.20261216.1"
+  "wrangler": "4.176.0"
   "zod": "4.6.7"
 
 enablePrePostScripts: true
@@ -157,17 +157,16 @@ strictPeerDependencies: true
 # repository's tests and the dependency audit do not read.
 pmOnFail: ignore
 
-peerDependencyRules:
-  allowedVersions:
-    # No ESLint 10 release of these plugins yet (their peer ranges stop at 9). jsx-a11y (the presets') reads none of
-    # the rule-context members ESLint 10 removed; eslint-config-next wraps react and import (the website's) in its
-    # own compatibility shim; every lint passes on 10. Drop each line once its plugin's release declares ESLint 10.
-    "eslint-plugin-jsx-a11y>eslint": "10"
-    "eslint-plugin-import>eslint": "10"
-    "eslint-plugin-react>eslint": "10"
-
-# Dotprompt brings yaml, which Vite would then take as its optional peer: every app's packages would change for nothing.
 overrides:
+  # A `:peer` override changes only the peer range a plugin declares; it adds nothing to install. No ESLint 10 release
+  # of these plugins yet (their peer ranges stop at 9). jsx-a11y (the presets') reads none of the rule-context members
+  # ESLint 10 removed; eslint-config-next wraps react and import (the website's) in its own compatibility shim; every
+  # lint passes on 10. Drop each line once its plugin's release declares ESLint 10.
+  "eslint-plugin-jsx-a11y>eslint:peer": "10"
+  "eslint-plugin-import>eslint:peer": "10"
+  "eslint-plugin-react>eslint:peer": "10"
+  # Dotprompt brings yaml, which Vite would then take as its optional peer: every app's packages would change for
+  # nothing.
   "vite>yaml": "-"
 
 # Native tools already required by the existing application builds.

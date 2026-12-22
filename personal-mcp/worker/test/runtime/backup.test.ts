@@ -70,7 +70,7 @@ async function start() {
           name: 'personal-mcp',
           script: output.text,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           durableObjects: { SUBSCRIPTIONS: { className: 'TestStore', useSQLite: true } },
           r2Buckets: { BACKUPS: 'personal-mcp-backups' },

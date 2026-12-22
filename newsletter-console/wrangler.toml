@@ -5,7 +5,7 @@
 name = "newsletter-console"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-29"
+compatibility_date = "2026-12-16"
 # For node:buffer's isUtf8 only: the native check of an upstream answer's bytes (worker/src/upstream.ts).
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false

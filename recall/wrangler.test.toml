@@ -5,7 +5,7 @@
 #   cd worker && npm run dev        (http://127.0.0.1:8797)
 name = "recall"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-08"
+compatibility_date = "2026-12-16"
 workers_dev = false
 
 [assets]

@@ -54,7 +54,7 @@ async function start(copies = true) {
           name: 'personal-mcp',
           script: output.text,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
           durableObjects: { SUBSCRIPTIONS: { className: 'TestStore', useSQLite: true } },
           r2Buckets: { BACKUPS: 'personal-mcp-backups' },
@@ -77,7 +77,7 @@ async function start(copies = true) {
         {
           name: 'ops-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `export default { async fetch(request, env) {
       try { return Response.json({ ok: await env.OPS.status() }); }
       catch (error) { return Response.json({ error: error instanceof Error ? error.message : String(error) }); }
@@ -88,7 +88,7 @@ async function start(copies = true) {
           // Storage's BackupObjects, faked: create-only, its length and content hash checked, every call recorded.
           name: 'storage',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: FAKE_BACKUP_OBJECTS_SCRIPT,
         },
       ],
