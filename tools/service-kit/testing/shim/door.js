@@ -29,7 +29,8 @@ globalThis.fetch = async (input, init) => {
 
 /** The one object that holds the WebSocket: any request may ask it, and only its own context may use the socket. */
 export class ServiceTestRelay extends DurableObject {
-  #socket;
+  /** An alarm that is due when the program starts calls out before the test has connected: that call waits. */
+  #socket = Promise.withResolvers();
   #waiting = new Map();
 
   async fetch(request) {
@@ -38,7 +39,7 @@ export class ServiceTestRelay extends DurableObject {
     const answered = new Promise((resolve) => this.#waiting.set(id, resolve));
     const { method, url, headers } = request;
     const body = base64(new Uint8Array(await request.arrayBuffer()));
-    this.#socket.send(JSON.stringify({ id, method, url, headers: [...headers], body }));
+    (await this.#socket.promise).send(JSON.stringify({ id, method, url, headers: [...headers], body }));
     const answer = await answered;
     if (answer.lost === true) throw new Error(LOST);
     const { status } = answer;
@@ -63,7 +64,7 @@ export class ServiceTestRelay extends DurableObject {
       this.#waiting.get(id)?.(answer);
       this.#waiting.delete(id);
     });
-    this.#socket = server;
+    this.#socket.resolve(server);
     return new Response(null, { status: 101, webSocket: client });
   }
 }

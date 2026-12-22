@@ -160,16 +160,17 @@ moment after it answered.
 
 A test speaks to a service with `fetch('/path')` or, typed, `client(NotesService)`, and is the owner through the local
 login bypass. To test the login itself, `start({ host: 'https://notes.example.com', … })` sends every request to the
-Worker's public address, where the bypass does not hold. `service.restart()` starts the program again on the same
-data, `advanceClock(ms)` moves a Worker's clock with its alarms, and `maxFileBytes` fills a program's disk.
-`timeScale` shortens the service's own limits, so a test of a 5 s limit takes 0.5 s; it changes no answer. Use it only
-with a dependency that is silent: a 1.5 s limit at 0.02 is 30 ms, which a busy machine misses for one that answers.
+Worker's public address, where the bypass does not hold. `service.restart()` starts the program again on the same data,
+`advanceClock(ms)` moves a Worker's clock with its alarms, those from before a restart too, and `maxFileBytes` fills a
+program's disk. `timeScale` shortens the service's own limits, so a test of a 5 s limit takes 0.5 s; it changes no
+answer. Use it only with a dependency that is silent: a 1.5 s limit at 0.02 is 30 ms, which a busy machine misses for
+one that answers.
 
 `service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
-comes in over another Worker's service binding, with the `props` that binding carries, and
-`service.call({ entrypoint: 'Ops' }, 'status')` calls one method of an entrypoint.
-`service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one that only
-another Worker binds goes by its class name. `streamed(text)` as an argument arrives as a stream.
+comes in over another Worker's service binding, with the `props` that binding carries, and `service.call({ entrypoint:
+'Ops' }, 'status')` calls one method of an entrypoint. `service.receiveMail({ from, to, raw })` hands it a mail as Email
+Routing does. `service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one
+that only another Worker binds goes by its class name. `streamed(text)` as an argument arrives as a stream.
 
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.
@@ -182,7 +183,7 @@ and the plugins' fakes exist once. A language's own unit tests stay in that lang
 Cloudflare runs its Workers in workerd, which is open source and serves the same bundle on any Linux machine, with D1,
 R2, KV, Durable Objects and their alarms, queues, cron triggers, assets and the Cache API on its own disk. So a service
 that uses only those can move to the VPS as it is. `worker_faults(vps = True)` proves it: the same test files run a second
-time with `workerd serve` in Cloudflare's place. Links, the component library's site and the Newsletter console do.
+time with `workerd serve` in Cloudflare's place.
 
 What only Cloudflare has goes through the framework:
 

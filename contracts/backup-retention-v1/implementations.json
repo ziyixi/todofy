@@ -115,7 +115,19 @@
     {
       "id": "storage-copy",
       "place": "copy",
-      "apps": ["dashboard", "links", "mailsort", "money", "newsletter", "personal-mcp", "platform", "tasks", "todofy", "traces", "watch"],
+      "apps": [
+        "dashboard",
+        "links",
+        "mailsort",
+        "money",
+        "newsletter",
+        "personal-mcp",
+        "platform",
+        "tasks",
+        "todofy",
+        "traces",
+        "watch"
+      ],
       "source": "storage/worker/src/copy-retention.ts",
       "function": "planRetention",
       "keep": 7,

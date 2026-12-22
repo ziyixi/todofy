@@ -6,7 +6,15 @@
  *   statusFaults('links', ['DB', 'BACKUPS']);
  */
 import { Health, OpsService, type OpsStatus } from '@ziyixi/proto/ops/v1/ops_pb';
-import { blackhole, expect, expectCall, fail, serviceTest, type RunningService } from '@ziyixi/service-test';
+import {
+  blackhole,
+  expect,
+  expectCall,
+  fail,
+  serviceTest,
+  type RunningService,
+  type ServiceTestContext,
+} from '@ziyixi/service-test';
 
 /** Home waits this long for a status (dashboard/worker/src/ops-client.ts), here as short as the app's own limits. */
 const TIME_SCALE = 0.02;
@@ -21,11 +29,17 @@ export function status(service: RunningService): Promise<OpsStatus> {
 
 /**
  * The tests every app with a status passes. `reads` names the bindings the status reads: while one of them fails or is
- * silent, the status says so instead of failing or being late itself.
+ * silent, the status says so instead of failing or being late itself. `others` answers what else the app asks once it
+ * runs.
  */
-export function statusFaults(app: string, reads: readonly string[]): void {
-  serviceTest('tells Home how it is, and refuses a guard it does not understand', async ({ start }) => {
-    const service = await start();
+export function statusFaults(
+  app: string,
+  reads: readonly string[],
+  others: (test: ServiceTestContext) => void = () => undefined,
+): void {
+  serviceTest('tells Home how it is, and refuses a guard it does not understand', async (test) => {
+    others(test);
+    const service = await test.start();
     const answer = await status(service);
     expect(answer).toMatchObject({ version: 'ops-v1', app });
     expect(answer.health).not.toBe(Health.DOWN);
@@ -35,7 +49,9 @@ export function statusFaults(app: string, reads: readonly string[]): void {
   });
 
   for (const name of reads) {
-    serviceTest(`tells Home that something is wrong while ${name} fails or is silent`, async ({ binding, start }) => {
+    serviceTest(`tells Home that something is wrong while ${name} fails or is silent`, async (test) => {
+      others(test);
+      const { binding, start } = test;
       expectCall(binding(name)).willRepeatedly(fail());
       const service = await start({ timeScale: TIME_SCALE });
       const failing = await status(service);

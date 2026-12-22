@@ -118,11 +118,14 @@ export class SelfHostedWorker implements WorkerProgram {
   async kill(): Promise<void> {
     const child = this.#child;
     this.#child = undefined;
+    // It dies first: a Worker that still ran would hear its open calls end, and note that down.
+    if (child !== undefined && child.exitCode === null) {
+      const ended = once(child, 'exit');
+      child.kill('SIGKILL');
+      await ended;
+    }
     this.#socket?.close();
     for (const call of this.#under.values()) call.abort();
-    if (child === undefined || child.exitCode !== null) return;
-    child.kill('SIGKILL');
-    await once(child, 'exit');
   }
 
   async restart(options: StartOptions = this.#options): Promise<void> {

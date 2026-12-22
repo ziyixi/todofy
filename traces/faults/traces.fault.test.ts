@@ -5,15 +5,7 @@
 import { createHash } from 'node:crypto';
 
 import type * as wire from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
-import {
-  blackhole,
-  callReal,
-  expect,
-  expectCall,
-  fail,
-  serviceTest,
-  type RunningService,
-} from '@ziyixi/service-test';
+import { blackhole, callReal, expect, expectCall, fail, serviceTest, type RunningService } from '@ziyixi/service-test';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 import { otlpExport } from '../worker/test/spans.ts';
@@ -61,9 +53,13 @@ serviceTest('archives a closed day once R2 takes files again', async ({ binding,
   const service = await start({ env });
   expect(await send(service, 1)).toBe(200);
   await service.advanceClock(2 * DAY);
-  await service.advanceClock(10 * MINUTE);
-  await service.advanceClock(10 * MINUTE);
-  await service.logged(/"archive"/u);
+  for (const failed of [1, 2]) {
+    await service.logged(/"archive":\{"error":"archive"/u, failed);
+    await service.advanceClock(10 * MINUTE);
+  }
+  await service.logged(/"archive":\{"day"/u);
 });
 
-statusFaults('traces', []);
+statusFaults('traces', [], ({ binding }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+});
