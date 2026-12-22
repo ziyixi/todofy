@@ -744,14 +744,15 @@ class ReleaseTests(unittest.TestCase):
                     prepare(app, SHA, False, FakeApi([]))
 
     def test_release_units_are_the_validated_catalog_workers(self):
+        catalog = load_catalog(REPO)
         units = {}
-        for worker in load_catalog(REPO).workers:
-            units.setdefault(worker["release"], set()).add(worker["config"])
+        for worker in catalog.workers:
+            units.setdefault(worker["app"], set()).add(worker["config"])
         self.assertEqual(
             {unit: set(paths) for unit, paths in WORKERS.items()},
             {unit: paths for unit, paths in units.items() if unit != "website"},
         )
-        self.assertEqual(APPS, set(units) | {"codex-gateway", "kv-store", "newsletter", "platform"})
+        self.assertEqual(APPS, set(units) | {app for app, data in catalog.apps.items() if data["target"] == "vps"})
         # The application's root config comes first, so Todofy's receipt keeps its evidence order.
         self.assertEqual(WORKERS["todofy"], ["todofy/wrangler.toml", "todofy/gateway/wrangler.toml"])
         with tempfile.TemporaryDirectory() as directory:
@@ -762,7 +763,6 @@ class ReleaseTests(unittest.TestCase):
                     (
                         'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
                         '[[workers]]\nconfig = "demo/wrangler.toml"\n'
-                        '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n'
                     ),
                 ),
                 ("image", 'id = "image"\ntarget = "vps"\n'),
@@ -771,7 +771,7 @@ class ReleaseTests(unittest.TestCase):
                 (root / app / "app.toml").write_text(text)
             self.assertEqual(
                 release_units(root),
-                {"demo": ["demo/wrangler.toml", "demo/edge/wrangler.toml"], "demo-relay": ["demo/relay/wrangler.toml"]},
+                {"demo": ["demo/wrangler.toml", "demo/edge/wrangler.toml"]},
             )
 
     def test_provider_proof_is_attached_to_exact_sha_without_auto_merge(self):

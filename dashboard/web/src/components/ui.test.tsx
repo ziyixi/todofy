@@ -4,12 +4,10 @@ import { LevelMark } from './status';
 import {
   Button,
   Card,
-  CardLink,
   Empty,
   Fact,
   Facts,
   Filters,
-  Grid,
   Metrics,
   More,
   Parts,
@@ -18,7 +16,6 @@ import {
   Row,
   Rows,
   Section,
-  Stats,
   Table,
 } from './ui';
 
@@ -34,45 +31,6 @@ describe('base components', () => {
     expect(card).toHaveClass('card', 'card-tone-warning');
     expect(within(card).getByRole('heading', { level: 3, name: '合成卡片' })).toHaveAttribute('id', 'demo-title');
     expect(within(card).getByRole('button', { name: '操作' })).toBeInTheDocument();
-  });
-
-  it('CardLink: the whole card is one link with its own name; the chevron is decoration', () => {
-    render(
-      <CardLink href="#/apps/mail-hero" label="Mail Hero：正常，查看应用页">
-        <span>Mail Hero</span>
-      </CardLink>,
-    );
-    const link = screen.getByRole('link', { name: 'Mail Hero：正常，查看应用页' });
-    expect(link).toHaveAttribute('href', '#/apps/mail-hero');
-    expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-  });
-
-  it('Stats: each number with its word as a term and its value, in one labelled band', () => {
-    render(
-      <Stats
-        label="合成数字"
-        items={[
-          { label: '今日收件', value: '37' },
-          { label: '未关闭事项', value: '2', hint: '只数最近 20 条' },
-        ]}
-      />,
-    );
-    const band = screen.getByLabelText('合成数字');
-    expect(
-      within(band)
-        .getAllByRole('term')
-        .map((term) => term.textContent),
-    ).toEqual(['今日收件', '未关闭事项']);
-    expect(
-      within(band)
-        .getAllByRole('definition')
-        .map((value) => value.textContent),
-    ).toEqual(['37', '2', '只数最近 20 条']);
-  });
-
-  it('renders nothing for no numbers', () => {
-    const { container } = render(<Stats label="空" items={[]} />);
-    expect(container).toBeEmptyDOMElement();
   });
 
   it('Table: a caption, its first column naming each row, every cell carrying its column for the phone', () => {
@@ -138,7 +96,7 @@ describe('base components', () => {
     expect(raw).toHaveTextContent('1.25');
   });
 
-  it('RawCounts, More, stacked Facts and a fitted Grid', () => {
+  it('RawCounts, More and stacked Facts', () => {
     const { container, rerender } = render(<RawCounts entries={[]} />);
     expect(container).toBeEmptyDOMElement();
     rerender(
@@ -149,14 +107,10 @@ describe('base components', () => {
         <Facts stacked>
           <Fact label="上次完整备份">11月28日 16:44</Fact>
         </Facts>
-        <Grid list fit label="合成卡片">
-          <li>一</li>
-        </Grid>
       </>,
     );
     expect(screen.getByText('说明').closest('details')).toHaveClass('more');
     expect(screen.getByText('上次完整备份').closest('dl')).toHaveClass('facts', 'facts-stacked');
-    expect(screen.getByRole('list', { name: '合成卡片' })).toHaveClass('grid', 'grid-fit');
   });
 
   it('Parts: each part whole, the "·" between them drawn by the stylesheet and kept unseen for a screen reader', () => {

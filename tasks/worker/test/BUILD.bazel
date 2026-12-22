@@ -8,9 +8,7 @@ worker_tests(
     alone = ["runtime/lifecycle-contract.test.ts"],
     data = {
         "colors.test.ts": ["//tasks/shared:colors"],
-        # Cases built by Lean: Linux x86-64 only.
-        "retention-contract.test.ts": ["//tools/backup-contract:lib"],
-        "runtime/backup-runner.test.ts": [
+        "runtime/backup.test.ts": [
             "//tasks/tools:backup_restore",
             "//tasks/worker:wrangler",
         ],

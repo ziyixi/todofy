@@ -13,6 +13,8 @@
  * drillTick and drillDue has a failed drill tried again at once under a new release, not a day later: a fix is proved
  * when it ships.
  *
+ * An app whose backups turn over sooner than that gives its own pace (DrillPace) to drillDue and drillOps.
+ *
  * Each app wires three things: its class answers drillStart() and drillState() only in the scratch (startDrill and its
  * restore's restoreState), lets the scratch's Alarm run the restore's steps, and has its main object's Alarm call
  * drillTick() when drillDue() comes. Logs carry codes, counts and times only, never row content.
@@ -35,6 +37,13 @@ export const DRILL_POLL_MS = 300_000;
 export const DRILL_DEADLINE_MS = 21_600_000;
 /** restore_drill_stale: no passed drill for 35 days. */
 export const DRILL_STALE_MS = 3_024_000_000;
+
+/** How often a passed drill is repeated, and after how long without one restore_drill_stale says so. */
+export interface DrillPace {
+  readonly intervalMs: number;
+  readonly staleMs: number;
+}
+const MONTHLY: DrillPace = { intervalMs: DRILL_INTERVAL_MS, staleMs: DRILL_STALE_MS };
 
 /** A drill's end, as the main object keeps it. */
 export interface DrillOutcome {
@@ -107,13 +116,13 @@ export function drillRecord(kv: Pick<BackupStorage['kv'], 'get'>): DrillRecord |
  * When the main object's next drill call is due: at once before the first drill, and at once after a failed one kept
  * under another release than `build` (when the app passes it).
  */
-export function drillDue(record: DrillRecord | null, now: number, build?: string): number {
+export function drillDue(record: DrillRecord | null, now: number, build?: string, pace = MONTHLY): number {
   if (record === null) return now;
   if (record.retry_at !== undefined) return record.retry_at;
   if (record.running !== null) return record.running.checked_at + DRILL_POLL_MS;
   if (record.last === null) return record.since;
   if (build !== undefined && record.last.code !== '' && record.last.build !== build) return now;
-  return record.last.finished_at + (record.last.code === '' ? DRILL_INTERVAL_MS : DRILL_RETRY_MS);
+  return record.last.finished_at + (record.last.code === '' ? pace.intervalMs : DRILL_RETRY_MS);
 }
 
 function loadedRows(state: DrillState | null): number {
@@ -218,7 +227,7 @@ export async function drillTick(
  * restore_drill_failed (the newest drill failed; its code is a metric) and restore_drill_stale (no passed drill for
  * DRILL_STALE_MS, counted from the first drill while none has). Nothing before the first drill.
  */
-export function drillOps<S>(record: DrillRecord | null, now: number, severity: { warning: S }) {
+export function drillOps<S>(record: DrillRecord | null, now: number, severity: { warning: S }, pace = MONTHLY) {
   const counters: Record<string, number> = {};
   const signals: DrillCondition<S>[] = [];
   if (record === null) return { counters, signals };
@@ -232,7 +241,7 @@ export function drillOps<S>(record: DrillRecord | null, now: number, severity: {
       severity: severity.warning,
       metrics: { [last.code]: 1, age_hours: hours(last.finished_at) },
     });
-  if (now - (passed ?? record.since) > DRILL_STALE_MS)
+  if (now - (passed ?? record.since) > pace.staleMs)
     signals.push({
       code: 'restore_drill_stale',
       severity: severity.warning,

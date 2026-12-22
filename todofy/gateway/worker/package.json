@@ -1,0 +1,29 @@
+{
+  "name": "todofy-gateway",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Todofy edge gateway (Worker \"todofy\"): routing, auth and assets; the work runs in todofy-core.",
+  "scripts": {
+    "postinstall": "node ../../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //todofy/gateway/worker:typecheck_tests",
+    "test": "bazel test //todofy/gateway/worker:unit_tests",
+    "lint": "bazel test //todofy/gateway/worker:lint",
+    "check": "bazel test //todofy:check"
+  },
+  "dependencies": {
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/tracing": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

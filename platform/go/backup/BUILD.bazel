@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "backup",
+    srcs = [
+        "export.go",
+        "format.go",
+        "job.go",
+        "rebuild.go",
+        "restore.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/platform/go/backup",
+    deps = [
+        "//packages/go-jobkit",
+        "//packages/go-jobkit/durable",
+        "//platform/go/declared",
+        "@org_modernc_sqlite//:sqlite",
+    ],
+)
+
+go_test(
+    name = "backup_test",
+    srcs = ["backup_test.go"],
+    data = glob(["testdata/**"]),
+    embed = [":backup"],
+    pure = "on",
+    deps = ["//packages/go-jobkit"],
+)
+
+source_audit_files()

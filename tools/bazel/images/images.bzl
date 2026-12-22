@@ -19,29 +19,24 @@ python_runtime_tree = rule(
     implementation = _runtime_tree_impl,
     attrs = {
         "base": attr.label(allow_single_file = True, mandatory = True),
-        "service": attr.string(values = ["codex-gateway", "kv-store", "newsletter", "platform"], mandatory = True),
+        "service": attr.string(mandatory = True),
         "_tool": attr.label(default = Label("//tools/bazel/images:runtime_tree"), executable = True, cfg = "exec"),
     },
 )
 
-def _image_identity_impl(ctx):
+def _identity(ctx, extra, inputs):
     tree = ctx.actions.declare_directory(ctx.label.name)
     labels = ctx.actions.declare_file(ctx.label.name + ".labels")
     args = ctx.actions.args()
     args.add("--status", ctx.info_file)
-    inputs = [ctx.info_file]
-    if ctx.file.profile:
-        args.add("--profile", ctx.file.profile)
-        inputs.append(ctx.file.profile)
-    if ctx.file.resources:
-        args.add("--resources", ctx.file.resources)
-        inputs.append(ctx.file.resources)
+    for flag, value in extra.items():
+        args.add(flag, value)
     args.add("--out", tree.path)
     args.add("--labels", labels)
     ctx.actions.run(
         executable = ctx.executable._tool,
         arguments = [args],
-        inputs = inputs,
+        inputs = [ctx.info_file] + inputs,
         outputs = [tree, labels],
         mnemonic = "PythonImageIdentity",
     )
@@ -50,68 +45,34 @@ def _image_identity_impl(ctx):
         OutputGroupInfo(labels = depset([labels])),
     ]
 
-gateway_image_identity = rule(
+def _image_identity_impl(ctx):
+    return _identity(ctx, {
+        "--application": ctx.attr.application,
+        "--build-info": ctx.attr.build_info,
+        "--caller": ctx.attr.caller,
+        "--profile": ctx.file._profile,
+        "--resources": ctx.file._resources,
+    }, [ctx.file._profile, ctx.file._resources])
+
+image_identity = rule(
+    doc = "The image's `build-info.json`: its source commit, and the Access application whose callers its listener admits.",
     implementation = _image_identity_impl,
     attrs = {
-        "profile": attr.label(allow_single_file = True, mandatory = True),
-        "resources": attr.label(allow_single_file = True, mandatory = True),
-        "_tool": attr.label(default = Label("//tools/bazel/images:gateway_identity"), executable = True, cfg = "exec"),
+        "application": attr.string(mandatory = True, doc = "The key of its audience in config/resources.toml `access_audiences`."),
+        "build_info": attr.string(mandatory = True, doc = "The file's path in the image, without the leading slash."),
+        "caller": attr.string(mandatory = True, values = ["identity", "service"], doc = "Who calls: the owner's login, or a service token."),
+        "_profile": attr.label(default = Label("//config:cloud.toml"), allow_single_file = True),
+        "_resources": attr.label(default = Label("//config:resources.toml"), allow_single_file = True),
+        "_tool": attr.label(default = Label("//tools/bazel/images:image_identity"), executable = True, cfg = "exec"),
     },
 )
 
-kv_store_image_identity = rule(
-    implementation = _image_identity_impl,
-    attrs = {
-        "profile": attr.label(allow_single_file = True, mandatory = True),
-        "resources": attr.label(allow_single_file = True, mandatory = True),
-        "_tool": attr.label(default = Label("//tools/bazel/images:kv_store_identity"), executable = True, cfg = "exec"),
-    },
-)
-
-newsletter_image_identity = rule(
-    implementation = _image_identity_impl,
-    attrs = {
-        "profile": attr.label(allow_single_file = True, mandatory = True),
-        "resources": attr.label(allow_single_file = True, mandatory = True),
-        "_tool": attr.label(default = Label("//tools/bazel/images:newsletter_identity"), executable = True, cfg = "exec"),
-    },
-)
+def _platform_image_identity_impl(ctx):
+    return _identity(ctx, {}, [])
 
 platform_image_identity = rule(
-    implementation = _image_identity_impl,
+    implementation = _platform_image_identity_impl,
     attrs = {
-        "profile": attr.label(allow_single_file = True),
-        "resources": attr.label(allow_single_file = True),
         "_tool": attr.label(default = Label("//tools/bazel/images:platform_identity"), executable = True, cfg = "exec"),
-    },
-)
-
-def _newsletter_healthcheck_impl(ctx):
-    output = ctx.actions.declare_directory(ctx.label.name)
-    digest = ctx.actions.declare_file(ctx.label.name + ".digest")
-    base = ctx.attr.base[DefaultInfo]
-    args = ctx.actions.args()
-    args.add("--base", ctx.file.base.path)
-    args.add("--config", ctx.file.config)
-    args.add("--out", output.path)
-    args.add("--digest", digest)
-    ctx.actions.run(
-        executable = ctx.executable._tool,
-        arguments = [args],
-        inputs = depset([ctx.file.base, ctx.file.config], transitive = [base.default_runfiles.files]),
-        outputs = [output, digest],
-        mnemonic = "NewsletterImageHealthcheck",
-    )
-    return [
-        DefaultInfo(files = depset([output]), runfiles = ctx.runfiles(transitive_files = base.default_runfiles.files)),
-        OutputGroupInfo(digest = depset([digest])),
-    ]
-
-newsletter_healthcheck = rule(
-    implementation = _newsletter_healthcheck_impl,
-    attrs = {
-        "base": attr.label(allow_single_file = True, mandatory = True),
-        "config": attr.label(allow_single_file = True, mandatory = True),
-        "_tool": attr.label(default = Label("//tools/bazel/images:newsletter_healthcheck"), executable = True, cfg = "exec"),
     },
 )

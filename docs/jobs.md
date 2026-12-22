@@ -86,7 +86,8 @@ Four rules follow from how these fail today:
   scheduled time, so moving the daily mail from 06:00 to 07:00 after it went out would owe it again. Such a job declares
   `once_per = "day"` (or `"week"`, in its time zone), and its slot is that day.
 
-`Wait` and `once_per` are written when the first job needs them: the private applications' jobs and the daily mail.
+The daily mail declares `once_per = "day"`: its CronJob comes from that, and the engine, which already keeps one edition
+for each day, records the slot. The Go framework gets it, and `Wait`, with the first job there that needs them.
 
 A schedule that the owner changes in an application's own settings stays there; the declaration then says that it does,
 and the look reads it.
@@ -107,16 +108,24 @@ one method for each job, so a declared job without its code does not build. The 
 durable.Main(args, jobs.Declared, jobs.Bind(handlers), durable.Options{Dir: dir})
 ```
 
+In a Worker the plugin is [worker-jobs](../packages/worker-jobs/README.md): the catalog writes the declarations into the
+application's `jobs.ts` (or the file that already says when its jobs run), and its Durable Object asks the plugin at every Alarm what to do and when to wake next.
+
 What a service tells others about its jobs is
 [`common.jobs.v1`](../proto/common/jobs/v1/jobs.proto): the next time, whether it is late, and the last runs, each a
 `common.operations.v1.Operation`.
 
 ## The two implementations
 
-The VPS and Cloudflare share the declaration and the rules, and no code, storage or calls.
+The VPS and Cloudflare share the declaration and the rules, and no code, storage or calls; the same
+[cases](../packages/go-jobkit/durable/testdata/slots.json) test the slots of both.
 A handler sees only the framework (a slot, named steps, `StartOver`, `Wait`), never `step.do`, a Workflow class or the
 `jobs.db` behind it, so that a job can move with its service from one side to the other. A Worker's job does not have to
 be rewritten in Go for that: the open-source runtime runs its Workflow on the VPS (below).
+
+A Worker has two ways to do a job's work, and its declaration and record are the same in both. Work that an Alarm
+already does in small repeatable pieces (the daily backups) keeps them, and only its clock, retries and give-up move to
+the plugin. Work with steps to remember becomes a Workflow, described here:
 
 | | VPS | Worker |
 | --- | --- | --- |
@@ -156,9 +165,10 @@ for its own sake. A job has moved when its own retries, locks and catch-up are d
 1. The KV store: the daily backup, then the hourly delta.
 2. Every other scheduled job is declared where it is, without moving: its code takes the time from the declaration, and
    the catalog finds a clock trigger that no declaration names. That makes the page on Home complete.
-3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`.
-4. The daily mail keeps its own engine, which already resumes; it only gives its slots (`once_per = "day"`) and its
-   record to the framework.
+3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`. The
+   platform's daily backup ([job.go](../platform/go/backup/job.go)) is on it.
+4. The daily mail keeps its own engine, which already resumes. Its slots are declared (`once_per = "day"`) and its
+   CronJob is made from that; its record goes to the framework with Home's page of all jobs.
 5. Workers: the next job that has to be changed anyway becomes the first Workflow.
 6. Afterwards: a job may declare that releases wait for it; the framework then registers that in the platform's one
    register of such holds, and lets go by itself at the job's limit.

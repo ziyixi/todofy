@@ -15,8 +15,6 @@ worker_tests(
             "//contracts:ops-v1/ops-v1.schema.json_data",
             "//contracts:ops-v1/validate",
         ],
-        # The cases of contracts/backup-retention-v1, built by Lean: Linux x86-64 only.
-        "retention-contract.test.ts": ["//tools/backup-contract:lib"],
         "runtime/backup.test.ts": [
             "//mailsort/tools:backup-restore",
             "//mailsort/worker:wrangler",

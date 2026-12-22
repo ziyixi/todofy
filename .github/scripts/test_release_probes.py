@@ -565,7 +565,7 @@ class AccessProbe(unittest.TestCase):
     def probe(self, *answers, job="dashboard-deploy"):
         """Runs the step with the issuer and host the config step reads from dashboard/wrangler.toml; curl
         answers each request with the next of `answers` ("<code> <location>", optionally "|<curl exit status>"), the
-        last one repeating."""
+        last one repeating. `self.lookups` keeps the public resolver each request named, if any."""
         with tempfile.TemporaryDirectory() as root:
             # GitHub's workspace may contain spaces; the helper must be independent of app defaults.
             workspace = Path(root, "workspace with spaces")
@@ -577,6 +577,8 @@ class AccessProbe(unittest.TestCase):
             curl.write_text(
                 "#!/usr/bin/env bash\n"
                 f'answers="{root}/answers"\n'
+                'lookup=""; while [ $# -gt 0 ]; do [ "$1" != --doh-url ] || lookup=$2; shift; done\n'
+                f'echo "$lookup" >> "{root}/lookups"\n'
                 # The last answer repeats for every later request.
                 'line=$(head -n 1 "$answers")\n'
                 'if [ "$(wc -l < "$answers")" -gt 1 ]; then\n'
@@ -605,6 +607,7 @@ class AccessProbe(unittest.TestCase):
                 text=True,
                 check=False,
             )
+            self.lookups = Path(root, "lookups").read_text().splitlines()
             return result.returncode, result.stdout + result.stderr
 
     def test_every_app_probe_runs_from_its_effective_workflow_directory(self):
@@ -736,6 +739,14 @@ class AccessProbe(unittest.TestCase):
         code, output = self.probe("000 ")
         self.assertEqual(code, 1, output)
         self.assertIn("/ never reached Access", output)
+
+    def test_a_name_the_runner_does_not_know_yet_is_looked_up_elsewhere(self):
+        login = f"302 {self.ISSUER}/cdn-cgi/access/login/{self.HOST}"
+        cloudflare, google = "https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"
+        code, output = self.probe("000 |6", "000 |6", "000 |28", login, login)
+        self.assertEqual((code, self.lookups), (0, ["", cloudflare, google, google, google]), output)
+        code, output = self.probe("000 |28", login, login)
+        self.assertEqual((code, self.lookups), (0, ["", "", ""]), output)
 
     def test_an_answer_curl_could_not_finish_is_retried(self):
         """Access's 302 headers arrived but its body stalled until --max-time: curl exits 28 and reports "302 " with
@@ -1473,17 +1484,18 @@ class HostnameGuard(unittest.TestCase):
         ):
             block = blocks[job]
             with self.subTest(job=job):
-                self.assertEqual(block.count(self.STEP), 1)
-                step = block.split(self.STEP, 1)[1].split("\n      - ", 1)[0]
-                self.assertIn("        working-directory: .\n", step)
-                self.assertIn(f"CLOUDFLARE_API_TOKEN: ${{{{ secrets.{token} }}}}", step)
-                remove, conflict = (value or "''" for value in self.ALLOWED.get(job, ("", "")))
-                self.assertIn(f"CF_GUARD_ALLOW_REMOVE: {remove}\n", step)
-                self.assertIn(f"CF_GUARD_ALLOW_CONFLICT: {conflict}\n", step)
-                self.assertIn(
-                    self.GUARD + "".join(f" --config {config}" for config in configs) + "\n",
-                    step + "\n",
-                )
+                # Todofy's two Workers are deployed one after the other, each behind its own guard.
+                guards = block.split(self.STEP)
+                self.assertEqual(len(guards) - 1, len(configs))
+                for config, guard in zip(configs, guards[1:], strict=True):
+                    step = guard.split("\n      - ", 1)[0]
+                    self.assertIn("        working-directory: .\n", step)
+                    self.assertIn(f"CLOUDFLARE_API_TOKEN: ${{{{ secrets.{token} }}}}", step)
+                    remove, conflict = (value or "''" for value in self.ALLOWED.get(job, ("", "")))
+                    self.assertIn(f"CF_GUARD_ALLOW_REMOVE: {remove}\n", step)
+                    self.assertIn(f"CF_GUARD_ALLOW_CONFLICT: {conflict}\n", step)
+                    self.assertIn(f"{self.GUARD} --config {config}\n", step + "\n")
+                    self.assertIn(compiled_deploy, guard)
                 self.assertLess(block.index(self.STEP), block.index(first_change))
                 self.assertTrue(any(self.has_routes(config) for config in configs))
 

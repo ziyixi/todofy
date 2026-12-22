@@ -9,6 +9,7 @@ ruff_test(
     config = "//codex-gateway:pyproject.toml",
     data = ["//codex-gateway:python_lint_inputs"],
     paths = [
+        "faults",
         "src",
         "tests",
     ],
@@ -20,6 +21,7 @@ ruff_test(
     config = "//codex-gateway:pyproject.toml",
     data = ["//codex-gateway:python_lint_inputs"],
     paths = [
+        "faults",
         "src",
         "tests",
     ],

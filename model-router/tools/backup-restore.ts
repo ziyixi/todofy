@@ -1,216 +1,179 @@
 #!/usr/bin/env node
 /**
- * Restore request logs into an empty, migrated D1 and a newly created private body bucket. `download` reads a daily
- * copy (`--date YYYY-MM-DD`) or the manual one of backup_now (`--backup manual/YYYY-MM-DDTHHMMSSZ`), never both.
+ * Restore a backup of Model Router's request log (worker/src/backup.ts; docs/backup.md) into a new, empty D1 and a new
+ * private bucket of texts.
+ *
+ *   download  fetch a backup's manifest and parts from R2 with `wrangler r2 object get` into a private directory
+ *           outside the repository, and check every part (SHA-256, rows, columns). By default the newest backup of
+ *           `model-router-backups` (its latest.json); `--backup backups/<job start>` names one.
+ *   config  write the restore target's wrangler config: its DB binding, the committed account and the absolute
+ *           model-router/migrations. It refuses the production database, a path inside the repository and an existing file.
+ *   sql     check every part against the manifest again and write one SQL file of INSERTs, one per request, that a
+ *           re-run leaves alone.
+ *   texts   put every text back under its own key into the new bucket (`--bucket`; never a production one).
+ *   verify  check that the restored database holds exactly the backup's requests, row for row, value for value.
+ *
+ *   node tools/backup-restore.ts download --out <outside>/restore --remote
+ *   node tools/backup-restore.ts config --database-name router-restore --database-id <uuid> --out <outside>/restore.toml
+ *   node tools/backup-restore.ts sql --in <outside>/restore --out <outside>/router-restore.sql
+ *   node tools/backup-restore.ts texts --in <outside>/restore --bucket router-restore-bodies --remote
+ *   node tools/backup-restore.ts verify --in <outside>/restore --config <outside>/restore.toml --remote
+ *
+ * `--local --persist-to <dir>` in place of `--remote` works on a local copy. Files are written owner-only and row
+ * contents are never printed. Node only, no dependencies; what every app's tool does alike is tools/backup-restore's.
  */
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import {
-  bodyKey,
-  hasRetainedBody,
-  isCount,
-  MANUAL_PREFIX,
-  pageKey,
-  restorableRow,
-  validCompletion,
-  type BackupComplete,
-  type RequestRow,
-} from '../worker/src/backup.ts';
+  appDirectory,
+  bucketOf,
+  type Bucket,
+  bucketThrough,
+  d1Commands,
+  d1Query,
+  type D1Section,
+  familyRows,
+  MAX_STATEMENT_BYTES,
+  privateText,
+  readManifestFile,
+  required,
+  RestoreError,
+  runTool,
+  sqlLiteral,
+} from '../../tools/backup-restore/restore-kit.mts';
 
-const APP = resolve(import.meta.dirname, '..');
-const REPO = dirname(APP);
-const WRANGLER = resolve(APP, 'worker/node_modules/.bin/wrangler');
-const BACKUP_BUCKET = 'model-router-backups';
-const MAX_SQL_BYTES = 90_000;
+export { RestoreError };
 
-export class RestoreError extends Error {}
-export interface LocalBackup {
-  complete: BackupComplete;
-  rows: RequestRow[];
-  bodyKeys: string[];
+const APP = appDirectory(import.meta.url);
+const FORMAT = 'model-router-backup-v2';
+const BUCKET = 'model-router-backups';
+/** The buckets a restore never writes texts to: production's own and the backups'. */
+const PRODUCTION_BUCKETS = ['model-router-request-bodies', BUCKET];
+const NAME = /^[a-z_][a-z0-9_]*$/;
+const TEXT_KEY = /^requests\/[a-z][a-z0-9-]*\/[a-zA-Z0-9_-]+\.json$/;
+/** Rows `verify` reads back per `wrangler d1 execute`: a request holds its whole record. */
+export const VERIFY_ROWS = 200;
+
+type Value = string | number | null;
+interface Section extends Required<D1Section> {
+  schema_version: string;
+  tables: readonly (D1Section['tables'][number] & { columns: string[] })[];
+}
+export interface Backup {
+  section: Section;
+  columns: string[];
+  /** The requests as arrays in the columns' order. */
+  requests: Value[][];
+  /** The texts by their key in the bucket. */
+  texts: Map<string, string>;
 }
 
-export function readMetadata(directory: string): LocalBackup {
-  const complete = JSON.parse(readFileSync(resolve(directory, 'complete.json'), 'utf8')) as unknown;
-  if (!validCompletion(complete)) throw new RestoreError('invalid_backup_completion');
-  const rows: RequestRow[] = [];
-  for (let page = 0; page < complete.page_count; page += 1) {
-    const data = new TextDecoder().decode(gunzipSync(readFileSync(resolve(directory, pageKey('', page)))));
-    for (const line of data.split('\n').filter(Boolean)) {
-      const row = JSON.parse(line) as unknown;
-      if (!restorableRow(row)) throw new RestoreError('invalid_backup_request');
-      rows.push(row);
+const isValue = (value: unknown) => value === null || typeof value === 'string' || Number.isFinite(value);
+
+/** The manifest's router section with every part checked (SHA-256, width and row counts), its requests and its texts. */
+export function readBackup(root: string): Backup {
+  const manifest = readManifestFile(root) as { format?: unknown; router?: Partial<Section> };
+  if (manifest.format !== FORMAT) throw new RestoreError(`manifest.json: format is not ${FORMAT}`);
+  const section = manifest.router as Section | undefined;
+  const table = section?.tables?.[0];
+  if (!section?.files || table?.name !== 'requests' || section.tables.length !== 1)
+    throw new RestoreError('manifest.json has no requests and texts');
+  const { columns } = table;
+  if (!columns.includes('id') || !columns.every((column) => NAME.test(column)))
+    throw new RestoreError('requests: invalid columns');
+  const requests = familyRows(root, { ...table, width: columns.length }, { value: isValue }) as Value[][];
+  const keys = new Set(requests.map((row) => row[columns.indexOf('body_key')]));
+  const texts = new Map<string, string>();
+  for (const [key, text] of familyRows(root, { ...section.files, width: 2 }, { value: isValue })) {
+    if (typeof key !== 'string' || typeof text !== 'string' || !TEXT_KEY.test(key) || !keys.has(key))
+      throw new RestoreError("a text's key is not one of the backup's requests");
+    texts.set(key, text);
+  }
+  return { section, columns, requests, texts };
+}
+
+/** The restore SQL: every request once, as an INSERT that a re-run leaves alone. */
+export function restoreSql({ section, columns, requests }: Backup): string {
+  const insert = `INSERT INTO requests(${columns.join(',')}) VALUES`;
+  const lines = [
+    `-- Model Router restore of schema ${section.schema_version}. Load it into a new D1 with that migration (or a` +
+      ' later, additive one) applied and no requests.',
+  ];
+  for (const row of requests) {
+    const statement = `${insert}(${row.map(sqlLiteral).join(',')}) ON CONFLICT DO NOTHING;`;
+    if (Buffer.byteLength(statement) > MAX_STATEMENT_BYTES)
+      throw new RestoreError("a request exceeds D1's statement limit");
+    lines.push(statement);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** Every text into `bucket` under its own key, through the owner-only file `scratch`, which is gone afterwards. */
+export function putTexts({ texts }: Backup, bucket: Pick<Bucket, 'name' | 'put'>, scratch: string): string[] {
+  if (PRODUCTION_BUCKETS.includes(bucket.name))
+    throw new RestoreError('that is a production bucket: restore only into a new, empty one');
+  mkdirSync(dirname(scratch), { recursive: true, mode: 0o700 });
+  try {
+    for (const [key, text] of texts) {
+      writeFileSync(scratch, text, { mode: 0o600 });
+      bucket.put(key, scratch, 'application/json');
     }
+  } finally {
+    rmSync(scratch, { force: true });
   }
-  if (rows.length !== complete.requests) throw new RestoreError('backup_request_count_mismatch');
-  const bodyKeys = rows
-    .filter((row) => hasRetainedBody(row, complete.started_ms))
-    .map((row) => {
-      bodyKey('', row.body_key);
-      return row.body_key;
-    });
-  if (bodyKeys.length !== complete.bodies) throw new RestoreError('backup_body_count_mismatch');
-  return { complete, rows, bodyKeys };
+  return [`texts=${String(texts.size)}`];
 }
 
-export function verifyFiles(backup: LocalBackup, directory: string): void {
-  const bytes = backup.bodyKeys.reduce((sum, key) => sum + statSync(resolve(directory, 'bodies', key)).size, 0);
-  if (bytes !== backup.complete.body_bytes) throw new RestoreError('backup_body_bytes_mismatch');
-}
-
-function literal(value: unknown): string {
-  if (value === null) return 'NULL';
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  if (typeof value === 'string') return `'${value.replaceAll("'", "''")}'`;
-  throw new RestoreError('invalid_backup_value');
-}
-
-/** Explicit columns preserve every SELECT * value, including historical generation JSON and expiry. */
-export function restoreSql(backup: LocalBackup): string {
-  return (
-    backup.rows
-      .map((row) => {
-        const columns = Object.keys(row);
-        if (!columns.every((column) => /^[a-z_][a-z0-9_]*$/.test(column)))
-          throw new RestoreError('invalid_backup_column');
-        const line = `INSERT INTO requests (${columns.map((column) => `"${column}"`).join(',')}) VALUES (${columns.map((column) => literal(row[column])).join(',')});`;
-        if (new TextEncoder().encode(line).length > MAX_SQL_BYTES)
-          throw new RestoreError('backup_row_exceeds_d1_statement_limit');
-        return line;
-      })
-      .join('\n') + '\n'
-  );
-}
-
-function wrangler(args: string[]): string {
-  try {
-    return execFileSync(WRANGLER, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch {
-    throw new RestoreError('wrangler_operation_failed');
+/** The restored database against the backup: its migration applied, then every request read back and compared. */
+export function verifyRestore(
+  { section, columns, requests }: Backup,
+  read: (sql: string) => Record<string, unknown>[],
+): { ok: boolean; lines: string[] } {
+  const names = JSON.parse(String(read('SELECT json_group_array(name) AS m FROM d1_migrations')[0]?.m ?? '[]'));
+  const applied = (names as string[]).includes(section.schema_version);
+  const id = columns.indexOf('id');
+  const expected = new Map(requests.map((row) => [row[id], JSON.stringify(row)]));
+  let [found, differing, after] = [0, 0, ''];
+  for (;;) {
+    const page = read(
+      `SELECT id,json_array(${columns.join(',')}) AS r FROM requests WHERE id>${sqlLiteral(after)}
+        ORDER BY id LIMIT ${String(VERIFY_ROWS)}`,
+    );
+    for (const row of page) {
+      if (JSON.stringify(JSON.parse(String(row.r))) !== expected.get(String(row.id))) differing += 1;
+      found += 1;
+    }
+    if (page.length < VERIFY_ROWS) break;
+    after = String(page.at(-1)?.id);
   }
+  const matches = found === expected.size && differing === 0;
+  return {
+    ok: applied && matches,
+    lines: [
+      `${applied ? 'PASS' : 'FAIL'} schema_version ${section.schema_version}${applied ? '' : ' (not applied)'}`,
+      `${matches ? 'PASS' : 'FAIL'} requests rows=${String(found)}/${String(expected.size)}` +
+        (differing ? ` differing=${String(differing)}` : ''),
+    ],
+  };
 }
 
-function option(args: string[], key: string): string {
-  const index = args.indexOf(key);
-  const value = index < 0 ? undefined : args[index + 1];
-  if (!value || value.startsWith('--')) throw new RestoreError(`required_option_${key.slice(2)}`);
-  return value;
-}
-
-function privateDirectory(path: string): string {
-  const directory = resolve(path);
-  const fromRepo = relative(REPO, directory);
-  if (fromRepo === '' || (fromRepo !== '..' && !fromRepo.startsWith('../') && !isAbsolute(fromRepo)))
-    throw new RestoreError('backup_directory_must_be_outside_checkout');
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  chmodSync(directory, 0o700);
-  return directory;
-}
-
-/** The copy `download` reads: a daily one by its date, or a manual one by its prefix without the final slash. */
-export function backupPrefix(args: string[]): string {
-  if (args.includes('--date') === args.includes('--backup')) throw new RestoreError('usage_date_or_backup');
-  if (args.includes('--backup')) {
-    const prefix = `${option(args, '--backup')}/`;
-    if (!MANUAL_PREFIX.test(prefix)) throw new RestoreError('invalid_backup_prefix');
-    return prefix;
-  }
-  const date = option(args, '--date');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)
-    throw new RestoreError('invalid_backup_date');
-  return `daily/${date}/`;
-}
-
-function download(prefix: string, directory: string): void {
-  function get(key: string, local: string): void {
-    const path = resolve(directory, local);
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    wrangler(['r2', 'object', 'get', `${BACKUP_BUCKET}/${prefix}${key}`, '--file', path, '--remote']);
-    chmodSync(path, 0o600);
-  }
-  get('complete.json', 'complete.json');
-  const marker = JSON.parse(readFileSync(resolve(directory, 'complete.json'), 'utf8')) as BackupComplete;
-  if (!isCount(marker.page_count)) throw new RestoreError('invalid_backup_completion');
-  for (let page = 0; page < marker.page_count; page += 1) get(pageKey('', page), pageKey('', page));
-  const backup = readMetadata(directory);
-  for (const key of backup.bodyKeys) get(`bodies/${key}`, `bodies/${key}`);
-  verifyFiles(backup, directory);
-  console.log(
-    JSON.stringify({
-      requests: backup.complete.requests,
-      bodies: backup.complete.bodies,
-      body_bytes: backup.complete.body_bytes,
-    }),
-  );
-}
-
-function databaseCount(config: string): number {
-  const result = JSON.parse(
-    wrangler([
-      'd1',
-      'execute',
-      'DB',
-      '--config',
-      config,
-      '--command',
-      'SELECT count(*) AS n FROM requests',
-      '--json',
-      '--remote',
-    ]),
-  ) as { results?: { n?: number }[] }[];
-  const found = result[0]?.results?.[0]?.n;
-  if (!isCount(found)) throw new RestoreError('invalid_restore_count_response');
-  return found;
-}
-
-function restore(directory: string, config: string, bucket: string): void {
-  if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(bucket) || ['model-router-request-bodies', BACKUP_BUCKET].includes(bucket))
-    throw new RestoreError('new_empty_body_bucket_required');
-  const backup = readMetadata(directory);
-  verifyFiles(backup, directory);
-  if (databaseCount(config) !== 0) throw new RestoreError('restore_database_not_empty');
-  const sqlFile = resolve(directory, 'requests.sql');
-  writeFileSync(sqlFile, restoreSql(backup), { mode: 0o600 });
-  let uploaded = 0;
-  for (const key of backup.bodyKeys) {
-    wrangler([
-      'r2',
-      'object',
-      'put',
-      `${bucket}/${key}`,
-      '--file',
-      resolve(directory, 'bodies', key),
-      '--content-type',
-      'application/json',
-      '--remote',
-    ]);
-    uploaded += 1;
-  }
-  if (backup.rows.length) wrangler(['d1', 'execute', 'DB', '--config', config, '--file', sqlFile, '--remote']);
-  const restored = databaseCount(config);
-  if (restored !== backup.complete.requests || uploaded !== backup.complete.bodies)
-    throw new RestoreError('restore_count_mismatch');
-  console.log(
-    JSON.stringify({ restored_requests: restored, uploaded_bodies: uploaded, body_bytes: backup.complete.body_bytes }),
-  );
-}
-
-function main(args: string[]): void {
-  const command = args[0];
-  if (command === 'download') download(backupPrefix(args), privateDirectory(option(args, '--out')));
-  else if (command === 'restore')
-    restore(privateDirectory(option(args, '--in')), resolve(option(args, '--config')), option(args, '--bucket'));
-  else throw new RestoreError('usage_download_or_restore');
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error instanceof RestoreError ? error.message : 'invalid_backup_or_command');
-    process.exitCode = 1;
-  }
-}
+runTool(import.meta.url, {
+  ...d1Commands({
+    app: APP,
+    bucket: BUCKET,
+    section: 'router',
+    example: 'backups/2026-12-23T044700Z/',
+    read: readBackup,
+  }),
+  sql: async (args) => {
+    const backup = readBackup(required(args, 'sql', '--in'));
+    await privateText(APP, required(args, 'sql', '--out'), restoreSql(backup));
+    return [`requests=${String(backup.requests.length)}`, `texts=${String(backup.texts.size)}`];
+  },
+  texts: (args) => {
+    const root = required(args, 'texts', '--in');
+    const bucket = bucketThrough(APP, args, bucketOf(args));
+    return putTexts(readBackup(root), bucket, resolve(root, 'text.json'));
+  },
+  verify: (args) => verifyRestore(readBackup(required(args, 'verify', '--in')), (sql) => d1Query(APP, args, sql)),
+});

@@ -231,7 +231,7 @@ export interface VerifiedBackup {
  */
 export function verifyOps<S>(last: VerifiedBackup | null, severity: S) {
   const counters: Record<string, number> = {};
-  const signals: { code: string; severity: S; metrics: Record<string, number> }[] = [];
+  const signals: { code: 'backup_verify_failed'; severity: S; metrics: Record<string, number> }[] = [];
   if (!last) return { counters, signals };
   counters.backup_verify_at_ms = last.finished_at;
   counters.backup_verify_ok = last.code === null ? 1 : 0;

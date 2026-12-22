@@ -7,7 +7,7 @@ import { MailPlace } from '@ziyixi/proto/mailsort/ui/v2/overview_pb';
 import { timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { mountApp, type Host } from './app.ts';
 import { midnight } from './mail.ts';
-import { FakeServer, NOW, settle } from './test/fakeServer.ts';
+import { FakeServer, mailSeries, NOW, settle } from './test/fakeServer.ts';
 
 const host: Host = { now: () => NOW, confirm: () => Promise.resolve(true) };
 const HOUR = 3_600_000;
@@ -107,8 +107,18 @@ describe('总览', () => {
     Object.assign(server.summary, { series: [], senders: [], waitingCount: 0, decideTime: undefined });
     server.status = { effectiveMode: Mode.OFF };
     const root = await open(server);
-    expect(texts(root, '.pc-empty-title')).toEqual(['今天还没有来信', '还没有来信']);
+    expect(texts(root, '.pc-empty-title')).toEqual(['近 7 天没有来信', '还没有来信']);
     expect(texts(root, '.pc-step[data-state="idle"]')).toEqual(['④ 分拣已关闭', '⑤ 归档今天还没有']);
+  });
+
+  it('opens on seven days before the day’s first letter', async () => {
+    const server = new FakeServer();
+    server.summary.series = [mailSeries('p2', MailPlace.ARCHIVED, { 30: 3 })];
+    server.summary.waitingCount = 0;
+    const root = await open(server);
+    expect(root.querySelector('.pc-panel-title')?.textContent).toBe('近 7 天的信去了哪');
+    await press('今天', root);
+    expect(texts(root, '.pc-empty-title')).toEqual(['今天还没有来信']);
   });
 
   it('switches the paths between today and seven days', async () => {

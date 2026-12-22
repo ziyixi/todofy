@@ -1,13 +1,25 @@
 /**
- * Fakes for the kit's tests: one Durable Object's SqlStorage, KV and transactionSync over node:sqlite and a Map, and an
- * R2 bucket in memory, as the backup job and the restore use them. Synthetic values only.
+ * Fakes for the kit's tests: one Durable Object's SqlStorage, KV and transactionSync over node:sqlite and a Map, a D1
+ * database over node:sqlite, and an R2 bucket in memory, as the backup, its check, its copy and the restore use them.
+ * Synthetic values only.
  */
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
-import { BACKUP_KEY, type BackupJob, type BackupState, type BackupStorage } from '../src/index.ts';
+import { type Job, ScheduledJob } from '@ziyixi/worker-jobs';
+import { BACKUP_KEY, type BackupClock, type BackupJob, type BackupState, type BackupStorage } from '../src/index.ts';
 
 export const NOW = Date.UTC(2026, 10, 28, 5, 23, 0);
 export const PREFIX = 'backups/2026-11-28T052300Z/';
+/** The apps' declaration, on the clock they use. */
+export const DAILY: Job = {
+  id: 'synthetic-backup',
+  schedule: '23 5 * * *',
+  timeZone: 'Etc/UTC',
+  catchUp: 'latest',
+  timeoutMinutes: 120,
+  giveUpHours: 20,
+};
+export const clock: BackupClock = (kv) => new ScheduledJob(DAILY, kv);
 
 /** A cursor as SqlStorage answers it: toArray, one, raw and iteration; blobs as ArrayBuffer, as workerd gives them. */
 function cursor(names: string[], rows: unknown[][]) {
@@ -70,36 +82,49 @@ export class Bucket {
   readonly objects = new Map<string, { data: Uint8Array; meta: R2PutOptions | undefined }>();
   failPuts = 0;
   readonly lists: R2ListOptions[] = [];
-  put(key: string, value: Uint8Array | string, options?: R2PutOptions) {
+  put(key: string, value: Uint8Array | ArrayBuffer | string, options?: R2PutOptions) {
     if (this.failPuts > 0) {
       this.failPuts -= 1;
       return Promise.reject(new Error('synthetic R2 failure'));
     }
-    this.objects.set(key, { data: typeof value === 'string' ? new TextEncoder().encode(value) : value, meta: options });
+    const data = typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
+    this.objects.set(key, { data, meta: options });
     return Promise.resolve({});
   }
   /** `failGets` rejects that many reads. */
   failGets = 0;
+  readonly gets: string[] = [];
   get(key: string) {
+    this.gets.push(key);
     if (this.failGets > 0) {
       this.failGets -= 1;
       return Promise.reject(new Error('synthetic R2 failure'));
     }
-    const data = this.objects.get(key)?.data;
+    const { data, meta } = this.objects.get(key) ?? {};
     if (!data) return Promise.resolve(null);
     const text = () => new TextDecoder().decode(data);
     return Promise.resolve({
       key,
       size: data.byteLength,
+      etag: key,
+      httpMetadata: meta?.httpMetadata,
+      body: new Blob([data.slice()]).stream(),
       text: () => Promise.resolve(text()),
       json: () => Promise.resolve(JSON.parse(text()) as unknown),
       arrayBuffer: () => Promise.resolve(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)),
     });
   }
+  head(key: string) {
+    const data = this.objects.get(key)?.data;
+    return Promise.resolve(data ? { key, size: data.byteLength, etag: key } : null);
+  }
   list(options: R2ListOptions) {
     this.lists.push(options);
-    const keys = [...this.objects.keys()].filter((key) => key.startsWith(options.prefix ?? '')).sort();
+    const prefix = options.prefix ?? '';
+    const keys = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+    const folders = options.delimiter === undefined ? [] : keys.map((key) => key.slice(prefix.length).split('/')[0]);
     return Promise.resolve({
+      delimitedPrefixes: [...new Set(folders)].map((folder = '') => `${prefix}${folder}/`),
       objects: keys.map((key) => ({
         key,
         customMetadata: options.include?.includes('customMetadata')
@@ -127,6 +152,29 @@ export class Bucket {
   get bucket(): R2Bucket {
     return this as unknown as R2Bucket;
   }
+}
+
+/** D1's prepare, bind, all, first and batch over node:sqlite; `fail` rejects that many reads. */
+export function database(schema: string) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY, name TEXT);
+    INSERT INTO d1_migrations(name) VALUES ('0001_init.sql'), ('0002_notes.sql'); ${schema}`);
+  const control = { fail: 0, queries: 0 };
+  const read = (query: string, values: unknown[]) => {
+    control.queries += 1;
+    if (control.fail > 0) {
+      control.fail -= 1;
+      return Promise.reject(new Error('synthetic D1 failure'));
+    }
+    return Promise.resolve({ results: db.prepare(query).all(...(values as never[])) });
+  };
+  const statement = (query: string, values: unknown[] = []) => ({
+    bind: (...bound: unknown[]) => statement(query, bound),
+    all: () => read(query, values),
+    first: async () => (await read(query, values)).results[0] ?? null,
+  });
+  const batch = (statements: { all: () => Promise<unknown> }[]) => Promise.all(statements.map((each) => each.all()));
+  return { db, control, d1: { prepare: statement, batch } as unknown as D1Database };
 }
 
 /** Runs steps from `now` until the job ends; answers the time after the last step. */

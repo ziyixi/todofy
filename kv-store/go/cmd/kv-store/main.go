@@ -18,6 +18,7 @@ import (
 	kvsync "github.com/ziyixi/todofy/kv-store/go/sync"
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 )
 
 func resolveDataDir(arg string) string {
@@ -68,11 +69,16 @@ func blobSource() (server.FetchBlob, error) {
 	if err != nil || key == "" {
 		return nil, err
 	}
-	storage, err := declared.Storage.Open(key)
+	storage, err := declared.Storage.Open(key, tracing.Transport)
 	if err != nil || storage == nil {
 		return nil, err
 	}
 	return server.RemoteBlobs(storage), nil
+}
+
+// record sends the command's spans to the trace store until the returned function is called.
+func record() (stop func()) {
+	return tracing.Start("kv-store", declared.Traces, tracing.Token(strings.TrimSpace(os.Getenv("FLEET_REPORT_HMAC_KEY"))))
 }
 
 func loadPolicy() (*auth.TokenPolicy, error) {
@@ -89,17 +95,6 @@ func loadPolicy() (*auth.TokenPolicy, error) {
 		return auth.PolicyFromDerivedNamespaces(reportKey, strings.Split(derivedNamespaces, ","), prevKey, nil)
 	}
 	return nil, errors.New("KV_TOKEN_POLICY_FILE, KV_TOKEN_POLICY_JSON, or (KV_DERIVED_NAMESPACES + FLEET_REPORT_HMAC_KEY) is required")
-}
-
-func runIdentity() error {
-	path := auth.ResolveBuildInfoPath()
-	raw, err := os.ReadFile(path)
-	if err == nil {
-		_, err = os.Stdout.Write(raw)
-		return err
-	}
-	_, err = os.Stdout.WriteString(`{"source_sha":null}` + "\n")
-	return err
 }
 
 func runServe(args []string) error {
@@ -128,14 +123,15 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer record()()
 	return goservice.Serve(
 		goservice.Listener{
 			Port:    *publicPort,
-			Handler: server.NewHandler(eng, policy, server.Options{RequireAccess: true, FetchBlob: fetchBlob}),
+			Handler: tracing.Handler(server.NewHandler(eng, policy, server.Options{RequireAccess: true, FetchBlob: fetchBlob})),
 		},
 		goservice.Listener{
 			Port:    *internalPort,
-			Handler: server.NewHandler(eng, policy, server.Options{FetchBlob: fetchBlob}),
+			Handler: tracing.Handler(server.NewHandler(eng, policy, server.Options{FetchBlob: fetchBlob})),
 		},
 	)
 }
@@ -184,32 +180,11 @@ func writeResultJSON(result map[string]any) error {
 	return err
 }
 
-// run returns the process's exit code: a job says with it whether it is on time, any other command only that it failed.
-func run(argv []string) (int, error) {
-	if len(argv) == 0 {
-		return 1, errors.New("usage: kv-store <serve|job|restore|identity|probe>")
-	}
-	switch argv[0] {
-	case "identity":
-		return 0, runIdentity()
-	case "serve":
-		return 0, runServe(argv[1:])
-	case "job":
-		return runJob(argv[1:])
-	case "restore":
-		return 0, runRestore(argv[1:])
-	case "probe":
-		return 0, runProbe()
-	default:
-		return 1, fmt.Errorf("unknown command: %s", argv[0])
-	}
-}
-
 func main() {
-	code, err := run(os.Args[1:])
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		code = 1
-	}
-	os.Exit(code)
+	goservice.Main(goservice.Commands{
+		"serve":   goservice.Command(runServe),
+		"job":     runJob,
+		"restore": goservice.Command(runRestore),
+		"probe":   goservice.Command(runProbe),
+	})
 }

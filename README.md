@@ -103,7 +103,7 @@ flowchart TB
    - **阅读与监视**：[Recall](recall/README.md) 通过 Chrome / Orion 扩展记录浏览时间线、全文搜索与截图，确认归档到 Dropbox 后再释放热存储；[Watch](watch/README.md) 确定性监视网页、订阅与 JSON 变化，保留正文与截图证据并按需向 Tasks 发出防注入通知。
    - **对外展示与导航**：[Website](website/README.md) 从 Notion 事务式构建纯静态个人站；[Links](links/README.md) 提供零写入、防枚举短链接与 owner 启动器。
 3. **AI 代理协作（[Personal MCP](personal-mcp/README.md)）**
-   - 通过托管 OAuth MCP 把 Tasks、Mail、Recall、Watch 与工作记忆接入个人助理；助理可随时换（现在是 Claude 的 Duet，见[换一位助理](personal-mcp/docs/assistant-switch.md)）；另设独立 audience 的运维连接，按策略配合 Home 执行受控巡检与提案。
+   - 通过托管 OAuth MCP 把 Tasks、Mail、Recall、Watch 与工作记忆接入个人助理；助理可随时换（见[换一位助理](personal-mcp/docs/assistant-switch.md)）；另设独立 audience 的运维连接，按策略配合 Home 执行受控巡检与提案。
 4. **控制面、预算与数据安全**
    - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态、凭证指纹与合成金丝雀，敏感审批由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
 
@@ -120,8 +120,8 @@ flowchart TB
 | 邮件 | [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
 | 邮件 | [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |
 | 邮件 | [todofy](todofy/README.md) | 邮件 › 摘要 | 邮件摘要与每日报告 | Cloudflare |
-| 信息 | [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；Notion 为异步备份 | VPS（k3s） |
-| 信息 | [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与 Notion 备份 | Cloudflare |
+| 信息 | [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；思源笔记里有存档 | VPS（k3s） |
+| 信息 | [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与思源存档 | Cloudflare |
 | 信息 | [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |
 | 信息 | [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
 | 钱 | [money](money/README.md) | 钱的流向 | 钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图 | Cloudflare |
@@ -137,6 +137,7 @@ flowchart TB
 | 平台 | [traces](traces/README.md) | 请求追踪 | 每个请求经过哪些服务、每步多久、有没有出错；近两周随时可查，更早的按天归档一年 | Cloudflare |
 | 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
 | 平台 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
+| 平台 | [website-relay](website-relay/README.md) | 网站同步 | 每日检查 Notion 内容并同步静态网站 | Cloudflare |
 <!-- END service-catalog app-table -->
 
 ---

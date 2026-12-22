@@ -30,9 +30,9 @@ literal-URL open of the public fixture. Model text alone was never taken as tool
 The create-only bootstrap added only the private backup bucket and its lifecycle; no existing data was deleted.
 The first cloud backup copied request metadata and every retained body, and a known synthetic body matched its
 source byte for byte. Backups ran daily at 04:47 UTC and the bucket's lifecycle then expired them after seven days;
-the code now keeps the newest seven complete daily copies instead ([backup](backup.md)), which only local workerd tests
-have exercised. Local tests restore several gzip
-pages and exact bodies with their expiry into a fresh SQLite and body target, through real workerd D1 and R2.
+the code now keeps the newest seven complete daily backups instead. Since 2026-12 they are written in the shared layout
+of `packages/backup-kit`, and RouterEngine's own restore drill proves the newest one every six days. Local tests run a
+whole backup, its drill and its restore, request for request and text for text, through real workerd D1 and R2.
 The next natural backup and a fresh-account cloud restore were not exercised ([backup](backup.md)).
 Evidence: [release of `8adaf089`](https://github.com/ziyixi/todofy/actions/runs/40486158347).
 

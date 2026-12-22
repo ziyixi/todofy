@@ -8,13 +8,10 @@ load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 CONSUMERS = [
     "//links:__subpackages__",
     "//mail-hero:__subpackages__",
-    "//mailsort:__subpackages__",
-    "//model-router:__subpackages__",
     "//packages/backup-kit:__subpackages__",
     "//storage:__subpackages__",
     "//tasks:__subpackages__",
     "//todofy:__subpackages__",
-    "//watch:__subpackages__",
 ]
 
 # The backup cleanups' contract tests (contracts/backup-retention-v1) import cases.mts as test tooling; it reads the

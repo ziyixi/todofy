@@ -106,13 +106,15 @@ serviceTest('gives up a backup whose bucket hangs, and goes on checking', async 
   fakeTaskInbox(context.mock);
   const service = await start(context, 0.05);
   await createWatch(service, 'news', uri);
-  // Checks wait for a running backup, which tries a failed step again after a minute, three times in all.
-  for (const errors of [1, 2, 3]) {
-    await service.advanceClock(61_000);
-    await service.logged(new RegExp(`"backup":.*"errors":${String(errors)}`, 'u'));
+  // Checks wait for a running backup, which tries a failed step again after a minute, three times in all, and starts
+  // over an hour later.
+  for (const run of [1, 2]) {
+    for (const errors of [1, 2, 3]) {
+      await service.advanceClock(run > 1 && errors === 1 ? HOUR : 61_000);
+      await service.logged(new RegExp(`"backup":.*"errors":${String(errors)}`, 'u'), run);
+    }
+    await checked(service, 61_000, run);
   }
-  await checked(service, 61_000, 1);
-  await checked(service, HOUR, 2);
 });
 
 serviceTest('goes on checking while Storage never answers about the second copy', async (context) => {

@@ -50,10 +50,11 @@ bazel run //newsletter/scripts:evaluate_prompts -- --help
 bazel run //newsletter/scripts:evaluate_prompts -- \
   --suite /private/path/suite.json \
   --output /private/path/new-comparison \
+  --model gpt-6.2-sol \
   --allow-model-calls
 ```
 
-工具不加载 `.env`，不读写服务数据库，不连接 Notion 或邮件服务，也不部署更改。默认模型与当前生产默认一致，可用 `--model` 指定；同一组对比应保持模型、输入、输出结构和超时相同。
+工具不加载 `.env`，不读写服务数据库，不连接 Notion 或邮件服务，也不部署更改。`--model` 必须写明：生产用哪个模型只写在 [content-config/models.yaml](../content-config/models.yaml)，工具不替你选。同一组对比应保持模型、输入、输出结构和超时相同。
 
 测试集的顶层是包含 `cases` 数组的 JSON 对象。每项需要 `id`、`kind`、`prompt`、`instructions`、`schema` 和 `validation`，可选 `allow_web`（默认 false）。`discovery` 必须设置 `allow_web: true` 才能执行所需的搜索和来源访问；其余两个阶段的固定输入对比保持 false。`schema` 必须与生产阶段兼容；各阶段的校验字段如下：
 
@@ -80,7 +81,7 @@ bazel run //newsletter/scripts:evaluate_prompts -- \
 ## 哪些检查仍由测试负责
 
 当前发现和选题提示在 `content-config/prompts/` 中附有合成输入与完整 JSON 输出；
-新安装使用的内置基线保留相同示例。逐题写作只携带当前 brief、deep 或 repair 对应的示例，
+逐题写作只携带当前 brief、deep 或 repair 对应的示例，
 审校示例演示正文有事实错误时仍可独立批准已证实的最小事件。示例不会增加模型轮次，
 也不能作为实际来源观察或本期可用 ID。完整字段仍以调用时传入的 schema 为准。
 `test_prompt_examples.py` 将示例交给现有候选、选题、正文和审校校验器，核对引用资格、

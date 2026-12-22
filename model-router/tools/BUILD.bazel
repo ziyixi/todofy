@@ -28,8 +28,8 @@ ts_project(
         "typeRoots": ["../worker/node_modules/@types"],
     }},
     deps = [
-        "//model-router/worker:backup_types",
         "//model-router/worker:node_modules/@types/node",
+        "//tools/backup-restore:types",
     ],
 )
 
@@ -38,7 +38,7 @@ js_library(
     srcs = ["backup-restore.ts"],
     deps = [
         ":restore_types",
-        "//model-router/worker/src:lib",
+        "//tools/backup-restore:lib",
     ],
 )
 
@@ -65,8 +65,6 @@ test_suite(
         ":push_settings_test",
         ":restore_types_typecheck_test",
         ":test_connections",
-        # The backup format the restore tool reads.
-        "//model-router/worker:backup_types_typecheck_test",
     ],
 )
 

@@ -3,7 +3,7 @@
 # production configuration and its single source of truth: top level = production, never [env.*] or
 # keep_vars. Every static value is committed here (the repository is public: nothing personal, no secret).
 #
-# Deployed only by CI ("Todofy deploy" in .github/workflows/ci.yml) through deploy/deploy_vars.py, which
+# Released only by GitHub Actions (.github/actions/release-todofy) through deploy/deploy-vars.mjs, which
 # validates and adds the values that are never committed: with --var, MAINTENANCE_MODE and PROCESSING_PAUSED
 # (GitHub environment variables) and BUILD_SHA (the commit); with --secrets-file, the Worker secrets of the
 # TODOFY_CORE_WORKER_SECRETS map when a release has one. A plain `wrangler deploy` of this file DELETES those
@@ -14,12 +14,18 @@
 name = "todofy-core"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-08"
+compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 
 [observability]
 enabled = true
+
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
+[observability.traces]
+# Off until the account has that destination (handoff/trace-store-first-release.md).
+enabled = false
 
 [[d1_databases]]
 binding = "DB"
@@ -71,7 +77,7 @@ entrypoint = "NotesApi"
 props = { source = "todofy" }
 
 [vars]
-# Home's tile links to the owner UI on this host (the gateway's TODOFY_PUBLIC_HOST).
+# Home's tile links to the owner UI on this host (the gateway's PUBLIC_HOST).
 TODOFY_PUBLIC_HOST = "todofy.ziyixi.science"
 # The mail.received.v1 source this consumer accepts.
 MAIL_SOURCE_ID = "mail-hero-personal"

@@ -180,8 +180,8 @@ A held mail older than an hour raises `pending_stale`, the operation's second ex
 
 ## 3. Todofy
 
-Sources: `todofy/gateway/src/ops.ts`, `worker/src/runtime/ops.ts`, `core/ops.ts`, `core/op-catalog.ts`,
-`runtime/op-catalog.ts` and `runtime/coordinator.ts`.
+Sources: `todofy/gateway/worker/src/ops.ts`, `todofy/worker/src/runtime/ops.ts`, `core/ops.ts`,
+`core/op-catalog.ts`, `runtime/op-catalog.ts` and `runtime/coordinator.ts`.
 The gateway forwards the generated services to TodofyCore. The object stores only the guard, last completed job times
 and the operation runs; structured RPC inputs cross as JSON text, and the core returns a value or a bounded error
 code. Todofy creates no Tasks tasks and implements no `reportOps`/digest service.
@@ -267,26 +267,15 @@ last check is a day old, and defers `daily_sweep` until the
 guard ends. Owner checks, pending-change confirmation, previews, owner APIs and notifications to Tasks continue.
 No name, URL, page text or diff leaves through Ops.
 
-With capability `op_catalog` (in every status, the store answering or not) it runs `backup_now` (no target, no
-until) from `op-runs.ts`. `runOp` and `getOpRun` read their input strictly in the Worker, then WatchState records the
-run in `op_runs` with the shared ledger (`packages/ops-kit`), a table of its SQLite that the daily backup holds; a refused run is no data there (it never makes a
-store non-empty, and a restore's first step clears it). A started run is kept 30 days and a refused one a day, at most
-1,000 of each, as Mail Hero's (2.7). `watch/app.toml` declares `backup_now` as `OPERATION_TABLE` holds it (T1,
-idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts` compares the two. An accepted run
-queues the daily backup's job marked manual, which holds no write; the next alarm step starts it, before a scheduled
-job that is due. From then on it is the daily job: the scheduler and every owner and WatchApi write wait
-(`BACKUP_RUNNING`) while it copies, usually seconds. Its manifest says `"trigger": "manual"`, so it never takes one of
-the 30 scheduled places; only the newest manual backup is kept beside them. It leaves the daily slot and a failed
-job's retries (`next_run`, `failed_jobs`) where they were, and ends like a scheduled job: a success is the newest
-backup, a failure raises `backup_failed`, which stays up while later jobs run until one succeeds. Refusals, in this
-order: `invalid_argument`, `backup_unconfigured` (no `BACKUPS` binding, the only backup switch), `store_empty`,
-`daily_cap` (a run already started this UTC day, a failed one included), `busy` (a job runs, a manual one waits, or
-the scheduled one is due), `recent_backup` (a complete backup within 20 hours). A run is `queued` until the alarm
-starts its job, `running` until it ends, then `succeeded` (counters `rows`, `parts`, `bytes`, `evidence_objects`,
-`evidence_missing`) or `failed` (the job's code), recorded in the transaction that ends the job; a run whose job is
-gone reads `failed` (`run_lost`, or `backup_unconfigured` without the binding). While a restore is unfinished, `runOp`
-and `getOpRun` reject with `unavailable` and write nothing. Unit tests on node:sqlite, real-binding tests through the
-entrypoint and the Alarm, the row meter and the CPU test cover it.
+With capability `op_catalog` (in every status, the store answering or not) it runs `backup_now` as the shared
+`backupHost` does (`packages/backup-kit`): the daily backup's job for one run, marked manual, with the kit's refusals and
+its ledger `op_runs`, a table of WatchState's SQLite that the daily backup holds; a refused run is no data there (it never
+makes a store non-empty, and a restore clears it). `watch/app.toml` declares `backup_now` as `OPERATION_TABLE` holds it (T1,
+idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts` compares the two. From the moment a run
+is accepted until its job ends, usually seconds, the scheduler and every owner and WatchApi write wait
+(`BACKUP_RUNNING`). Its counters are `rows`, `parts`, `bytes`, `evidence_objects` and `evidence_missing`. While a restore is
+unfinished, `runOp` and `getOpRun` reject with `unavailable` and write nothing. Real-binding tests through the entrypoint
+and the Alarm, the row meter and the CPU test cover it.
 
 `watch/app.toml` declares `pause_checks` too (T2, expires within 24 hours, no target, no daily limit, any caller). It
 pauses the scheduled checks of every watch until its `until` (§1): the scheduler takes only the watches the owner
@@ -311,26 +300,14 @@ The one capability is `op_catalog` and the effective guard is always normal. She
 legacy normal requests clear stored guard fields when writes are allowed. No current provider work is deferred.
 Old Clef-era fixtures remain frozen compatibility inputs, not the current provider policy.
 
-With capability `op_catalog` (in every status, the store answering or not) it runs `backup_now` (no target, no
-until) from `op-runs.ts`. `runOp` and `getOpRun` read their input strictly in the Worker, then MailsortState records
-the run in `op_runs` with the shared ledger (`packages/ops-kit`), a table of its SQLite that the daily backup holds; it is no record of the owner's (a new object's
-refused runs never make it non-empty, and a restore drops it with every table). A started run is kept 30 days and a
-refused one a day, at most 1,000 of each, as Mail Hero's (2.7). `mailsort/app.toml` declares `backup_now` as
+With capability `op_catalog` (in every status, the store answering or not) it runs `backup_now` as the shared
+`backupHost` does (`packages/backup-kit`): the daily backup's job for one run, marked manual, with the kit's refusals and
+its ledger `op_runs`, a table of MailsortState's SQLite that the daily backup holds; it is no record of the owner's (a new
+object's refused runs never make it non-empty, and a restore drops them). `mailsort/app.toml` declares `backup_now` as
 `OPERATION_TABLE` holds it (T1, idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts`
-compares the two. An accepted run queues the daily backup's job marked manual; the next Alarm step starts it, before a
-scheduled job that is due. While it copies (a minute or so, at most 30 minutes) the pipeline waits as during the daily
-job: no Gmail sync, model request or label write; owner edits go on. Its manifest, and the manifest object's R2
-metadata, say `"trigger": "manual"`, so it never takes one of the 30 scheduled places; only the newest manual backup is
-kept beside them. It leaves the daily start and a failed job's retries (`next_run`, `failed_jobs`) where they were,
-and ends like a scheduled job: a success is the newest backup, a failure raises `backup_failed`, which stays up while
-later jobs run until one succeeds. Refusals, in this order: `invalid_argument`, `backup_unconfigured` (no `BACKUPS`
-binding, the only backup switch), `store_empty`, `daily_cap` (a run already started this UTC day, a failed one
-included), `busy` (a job runs, a manual one waits, or the scheduled one is due), `recent_backup` (a complete backup
-within 20 hours). A run is `queued` until the Alarm starts its job, `running` until it ends, then `succeeded`
-(counters `rows`, `parts`, `bytes`) or `failed` (the job's code), recorded in the transaction that ends the job; a run
-whose job is gone reads `failed` (`run_lost`, or `backup_unconfigured` without the binding). While a restore is
-unfinished, `runOp` and `getOpRun` reject with `unavailable` and write nothing. Unit tests on node:sqlite, real-binding
-tests through the entrypoint and the Alarm, the row meter and the CPU test cover it.
+compares the two. While it copies (a minute or so) the pipeline waits as during the daily job: no Gmail sync, model
+request or label write; owner edits go on. While a restore is unfinished, `runOp` and `getOpRun` reject with `unavailable`
+and write nothing. Real-binding tests through the entrypoint and the Alarm, the row meter and the CPU test cover it.
 
 `mailsort/app.toml` declares `mode_off` and `mode_live` too (T2, manual, no target or until, no daily limit; `mode_off`
 from any caller, `mode_live` with `via = ["owner_home"]`). Each sets the owner's mode in the settings row exactly as the
@@ -413,38 +390,35 @@ After the Mac app's first report TaskJobs also supplies its state (`mac-app.ts`)
 counted six hours behind the update feed's newest release; all go away after seven days without a report.
 There is no guard capability; `maintenance` is false. Runtime Ops/jobs/backup tests cover the adapter.
 
-With capability `op_catalog`, `runOp` and `getOpRun` read their input strictly in the Worker (`op-runs.ts`), then
-TaskJobs records the run in `op_runs` (its own SQLite, beside the backup's state; not D1, so no backup holds it and a
-restore leaves it alone) and answers it; `getOpRun` reads that ledger and the backup's state only, never D1, and
-rejects with `not_found` for a run it has none of. Retention and bounds are Mail Hero's (2.7): a started run 30 days,
-a refused one a day, at most 1,000 of each. `tasks/app.toml` declares `backup_now` as `op-runs.ts`'s
-`OPERATION_TABLE` holds it (T1, idempotent, no target or until, once a UTC day, any caller); `test/op-runs.test.ts`
-compares the two. `backup_now` starts the daily backup's own job (`backup-runner.ts`) marked manual, at once from the
-Alarm: it writes under `manual/<job start>/`, becomes `latest.json`, and only the newest manual backup is kept beside
-the daily ones; it never moves the daily schedule (a daily job due meanwhile runs right after it). Nothing
-pauses while it copies (about a minute; owner edits made meanwhile may or may not be in it). A complete manual backup
-is the last backup (`backup_stale` and `backup_failed` clear); a failed one ends its run `failed` (`storage_error`)
-and raises `backup_failed`; neither moves the daily schedule or its retries. Refusals, in this order:
-`invalid_argument` (a target or until), `backup_unconfigured` (no `BACKUPS` binding, so no backup at all),
-`daily_cap` (a run already started this UTC day, a failed one included), `busy` (a daily or manual job runs; a daily
-job is stored before its first D1 read, so one that just started counts), `recent_backup` (a complete backup within
-`RECENT_BACKUP_MS`, 20 hours, of `backup-runner.ts`). A run is `queued` until its job planned and `running` until it
-ends; the ledger records `succeeded` (counters `tables`, `rows` and `bytes`) or `failed` the first time a read finds it
-ended, or at the latest when the next run starts. Without the `BACKUPS` binding a stored manual job's run reads
-`failed` (`backup_unconfigured`) and the next Alarm drops the job.
-The ledger is the shared one (`packages/ops-kit`).
+With capability `op_catalog`, `runOp` and `getOpRun` reach TaskJobs, whose shared backup host (`packages/backup-kit`
+`backupHost`, `packages/ops-kit`'s ledger) reads the input strictly and records the run in `op_runs` (its own SQLite,
+beside the backup's state; not D1, so no backup holds it and a restore leaves it alone); `getOpRun` reads that ledger and
+the backup's state only, never D1, and rejects with `not_found` for a run it has none of. Retention and bounds are Mail
+Hero's (2.7): a started run 30 days, a refused one a day, at most 1,000 of each. `tasks/app.toml` declares both
+operations as `op-runs.ts`'s `OPERATION_TABLE` holds them (T1, idempotent, no target or until, once a UTC day, any
+caller); `test/op-runs.test.ts` compares the two.
 
-`backup_verify` (T1, idempotent, no target or until, once a UTC day, any caller; `backup-verify.ts`) reads the newest
-complete backup back from the bucket in the Worker: from the Alarm, a step a second apart while no backup job runs,
-each step reading the manifest and at most 20 parts (16 MiB), at most 10,000 parts in all. Each part must exist and
-match the manifest's size, SHA-256 and row count; it creates and deletes nothing, and only counts and codes leave it.
-Refusals: `invalid_argument`, `backup_unconfigured`, `backup_missing` (no complete backup yet), `daily_cap`, `busy` (a
-backup job or a verification runs); `backup_now` is also `busy` while a verification runs. The run ends `succeeded`
-(counters `parts`, `rows`, `bytes`, `failed_parts`) or `failed` with the first problem (`manifest_missing`,
-`manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error` after three
-failed steps in a row, `backup_unconfigured`). The status then carries `backup_verify_at_ms`, `backup_verify_ok` (1 or
-0) and `backup_verify_backup_at_ms` (the checked backup's `last_backup_at`), and while the last verification failed the
-warning `backup_verify_failed`, whose metrics count each problem by its code.
+`backup_now` starts the daily backup's own job marked manual, at once from the Alarm: it writes under
+`backups/<job start>/`, becomes `latest.json`, and only the newest manual backup is kept beside the daily ones; it never
+moves the daily schedule. Nothing pauses while it copies (owner edits made meanwhile may or may not be in it). A complete
+manual backup is the last backup (`backup_stale` and `backup_failed` clear); a failed one ends its run `failed` and raises
+`backup_failed`; neither moves the daily schedule or its retries. Refusals, in this order: `invalid_argument` (a target or
+until), `backup_unconfigured` (no `BACKUPS` binding, so no backup at all), `daily_cap` (a run already started this UTC
+day, a failed one included), `busy` (a job or a verification runs), `recent_backup` (a complete backup within 20 hours).
+A run is `queued` until its job planned and `running` until it ends; the step that ends the job records `succeeded`
+(counters `rows`, `parts` and `bytes`) or `failed`. Without the `BACKUPS` binding a stored job waits for it and its run
+reads `failed` (`backup_unconfigured`).
+
+`backup_verify` reads the newest complete backup back from the bucket in the Worker: from the Alarm, a step a second apart
+while no backup job runs, each step reading the manifest and at most 20 parts (16 MiB), at most 10,000 parts in all. Each
+part must exist and match the manifest's size, SHA-256 and row count; it creates and deletes nothing, and only counts and
+codes leave it. Refusals: `invalid_argument`, `backup_unconfigured`, `backup_missing` (no complete backup yet),
+`daily_cap`, `busy` (a backup job or a verification runs). The run ends `succeeded` (counters `parts`, `rows`, `bytes`,
+`failed_parts`) or `failed` with the first problem (`manifest_missing`, `manifest_invalid`, `too_many_parts`,
+`part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error` after three failed steps in a row,
+`backup_unconfigured`). The status then carries `backup_verify_at_ms`, `backup_verify_ok` (1 or 0) and
+`backup_verify_backup_at_ms` (the checked backup's `last_backup_at`), and while the last verification failed the warning
+`backup_verify_failed`, whose metrics count each problem by its code.
 
 ## 3h. Personal MCP
 
@@ -475,24 +449,15 @@ up the minute again, and a normal or sooner guard re-arms it at once. setGuard r
 and is `unavailable` while a restore is unfinished. While shed, `status()` reports the guard and `guard_shed` (info,
 `seconds_left`); an info signal leaves health `ok`.
 
-With capability `op_catalog` it runs `backup_now` (no target, no until) from `op-runs.ts`. Its ledger, `op_runs`, is
-a SubscriptionStore table the daily backup holds; a refused run is no data there (it never makes a store non-empty,
-and a restore's start deletes it). A started run is kept 30 days and a refused one a day, at most 1,000 of each.
-`personal-mcp/app.toml` declares the operation as `OPERATION_TABLE` holds it (T1, idempotent, no target or until,
-once a UTC day, any caller); `test/ops.test.ts` compares the two. It starts the daily job's own steps at once, marked
-manual (the manifest's `trigger`, also its R2 metadata), and nothing pauses while they run; only the newest manual
-backup is kept beside the 30 scheduled ones, and the daily schedule stays where it was. Refusals, in this order:
-`invalid_argument`, `backup_unconfigured`, `store_empty`, `daily_cap` (a failed run included), `busy`,
-`recent_backup` (a complete backup within 20 hours). A run is `queued` until the job's first step, `running` until
-it ends, then `succeeded` (counters `rows`, `parts`, `bytes`) or `failed` (`storage_error`), recorded in the step that
-stores the job's end. While a restore is unfinished, `runOp` and `getOpRun` reject with `unavailable` and write
-nothing.
-The ledger is the shared one (`packages/ops-kit`).
-
-`backup_verify` is Tasks' (3g) in SubscriptionStore (`backup-verify.ts`): the same refusals, steps, bounds, outcomes
-and status counters and signal, over the manifest's tables and its KV family; `backup_now` is `busy` while it runs.
-Its run's end is recorded in the step that stores it, with its counters also when it failed. Its state is the KV key
-`verify`, one of the backup's excluded state keys: no backup holds it and no restore writes it.
+With capability `op_catalog`, SubscriptionStore's shared backup host (`packages/backup-kit` `backupHost`) runs
+`backup_now` and `backup_verify` as Tasks' does (3g): the same input, refusals, outcomes, counters and signals.
+`personal-mcp/app.toml` declares both as `op-runs.ts`'s `OPERATION_TABLE` holds them (T1, idempotent, no target or until,
+once a UTC day, any caller); `test/ops.test.ts` compares the two. What differs: the ledger, `op_runs`, is in the store the
+daily backup holds, so a backup and a restore hold it too. A refused run is no data there: it never makes a store
+non-empty, and a restore's start deletes it. `backup_now` is refused `store_empty`, after `backup_unconfigured`, while
+the store holds no rows, and a manual backup is kept beside 30 scheduled ones. The verification reads the manifest's
+tables and its KV family; its state is the KV key `verify`, one of the backup's excluded state keys: no backup holds it
+and no restore writes it. While a restore is unfinished, `runOp` and `getOpRun` answer `unavailable` and write nothing.
 
 ## 3i. Links
 
@@ -604,8 +569,10 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 
 ## Traces
 
-Sources: `traces/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports an unfinished
-restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call of the `TracesState` object. An object that does not answer fails the call, which Home reads as an
+Sources: `traces/worker/src/ops.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an export can be verified
+(`ingest_not_configured`), whether exports still arrive (`ingest_silent`), whether closed days reach the archive
+(`archive_late`), an unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second
+copy, from one call of the `TracesState` object. An object that does not answer fails the call, which Home reads as an
 unreachable app. Counters are the requests and failed requests of the last day, the archived days, the backup's and the
 second copy's (§3l); no capabilities yet. `setGuard` is refused with `invalid_input`. Home binds the entrypoint as
 `TRACES_OPS`. No request's name or ID leaves through it.
@@ -623,24 +590,13 @@ row per caller and kind; contracts/model-budget-v1 README "Premises"), left out 
 `op_catalog`. Shed is refused and normal returns normal. During maintenance the Router reports `down` and a critical
 `maintenance_mode` signal alongside the other observations. A caller pause alone leaves health unchanged.
 
-Operation runs: `runOp` reads its input strictly in the Worker, then RouterEngine records the run in `op_runs` (its own
-SQLite, beside the daily backup's cursor; not D1, never in a backup, kept as it is by a restore into a new D1 and body
-bucket) and answers it; `getOpRun` reads that ledger only. Neither makes a D1 statement. A started run is kept 30 days
-after it started and a refused one a day (both pruned on the next new run), at most 1,000 of each.
-`model-router/app.toml` declares `backup_now` as `ops-catalog.ts`'s `OPERATION_TABLE` holds it (T1, idempotent, no
-target or until, once a UTC day, any caller); `worker/test/ops-catalog.test.ts` compares the two. `backup_now` copies the
-request log with the daily backup's own bounded steps (`backup.ts`) under `manual/<start>/`, run from RouterEngine's
-Alarm before a due daily job, which continues after it; inference goes on. The run's row holds the
-job's cursor, so the run and its job are one record. A successful copy is the last complete backup Ops reports; then
-every other `manual/` copy is deleted in bounded steps (only the newest complete one stays, `daily/` is never touched),
-and the daily prune deletes it once it started on a day before the oldest daily copy kept. Refusals, in this order: `invalid_argument` (a target or
-until), `maintenance` (the restore runbook keeps maintenance on), `daily_cap` (a run already started this UTC day, a
-failed one included), `busy` (a backup_now job runs, or a daily job advanced within 15 minutes: one whose Alarm retries
-ended is not running), `recent_backup` (a complete backup within `RECENT_BACKUP_MS`, 20 hours). A run is `queued` until
-the Alarm's first step, `running` until the copy ends, then `succeeded` (counters `requests`, `bodies`, `body_bytes`)
-or `failed` after five failed steps in a row, a minute apart (the run's row holds the next attempt's time, and an
-earlier Alarm takes no step; a step's own code, e.g. `backup_retained_body_missing`, else `storage_error`). There is
-no automatic-backup switch to honour: the daily copy always runs.
+Operation runs: RouterEngine's `backupHost` (`packages/backup-kit`) records them in `op_runs` (its own SQLite; not D1,
+never in a backup, kept as it is by a restore into a new D1 and body bucket); the ledger's rules are `packages/ops-kit`'s.
+`runOp` and `getOpRun` make no D1 statement. `model-router/app.toml` declares `backup_now` as `ops-catalog.ts`'s
+`OPERATION_TABLE` holds it (T1, idempotent, no target or until, once a UTC day, any caller);
+`worker/test/ops-catalog.test.ts` compares the two. It is the daily backup's job for one run, marked manual, with the
+shared refusals (`invalid_argument`, `daily_cap`, `busy`, `recent_backup`) and counters (`rows`, `parts`, `bytes`), and
+no refusal in maintenance; inference goes on. A daily backup due meanwhile follows it.
 
 `model-router/app.toml` declares `pause_background_callers` too (T2, expires within 24 hours, no target, no daily limit,
 any caller). Until its `until` (§1) every new call of a non-interactive caller (`BACKGROUND_CALLERS`: the `mailsort`,
@@ -653,8 +609,8 @@ retries each mail on its own backoff, up to 256 minutes inside its 12-attempt, 7
 no mail; its mail can resume up to that backoff after the end, mail waiting more than six hours raises `attention`, and
 each refused attempt's token reservation is charged to the day's Gemini budget (`gemini_budget_80`, `gemini_budget_95`,
 at worst `LLM_BUDGET_EXHAUSTED` until the next UTC day). Newsletter's editor fails that edit as unavailable.
-`expected_signals` names only Model Router's or Home's signals, so Home's rules explain these. The pause is one row of
-RouterEngine SQLite (`ops_pause`) beside the ledger: no D1 statement, never in a backup. The engine checks it for the
+`expected_signals` names only Model Router's or Home's signals, so Home's rules explain these. The pause is in
+RouterEngine's own KV: no D1 statement, never in a backup. The engine checks it for the
 calls it handles. The private app's stateless route is not held: it reaches no Durable Object, and reading the pause
 there would add an engine request per isolate every half minute while the private app's pump runs, which paces itself
 by Home's usage instead. Refusals: `invalid_argument` (a target,

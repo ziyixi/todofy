@@ -1,0 +1,22 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//todofy:__subpackages__"])
+
+# The gateway (todofy) as the internet reaches it, with the core it calls running beside it.
+worker_faults(
+    beside = ["//todofy/faults:service"],
+    fakes = [
+        "//todofy/faults:support",
+        "//todofy/worker/src:plugin_fakes",
+    ],
+    protos = [
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/todofy/ui/v1:ts",
+    ],
+    vars = {
+        "PUBLIC_HOST": "todofy.example.com",
+        "TODOFY_HOOKS_HOSTS": "hooks.example.com",
+    },
+    web = "//todofy/web:bundle",
+    worker_name = "todofy",
+)

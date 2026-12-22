@@ -136,7 +136,7 @@ attempts = 1
 
 [[dependencies]]
 id = "notion_publish"
-app = "website"
+app = "website-relay"
 service = "ops.v1.OpsService"
 via = "binding"
 name = "NOTION_PUBLISH"
@@ -278,7 +278,7 @@ attempts = 1
 # The website relay's sync, for its evidence and the owner's sync requests.
 [[dependencies]]
 id = "website_sync"
-app = "website"
+app = "website-relay"
 service = "website.sync.v1.WebsiteSyncService"
 via = "binding"
 name = "WEBSITE_SYNC"
@@ -301,7 +301,7 @@ attempts = 1
 [[dependencies]]
 id = "trace_store"
 app = "traces"
-service = "traces.query.v1.TracesQueryService"
+service = "traces.query.v2.TracesQueryService"
 via = "binding"
 name = "TRACES"
 attempt_ms = 25000
@@ -334,6 +334,7 @@ attempts = 1
 [plugins.login]
 [plugins.second_copy]
 [plugins.settings]
+[plugins.tracing]
 
 # Home's own operations (docs/service-catalog.md "Operations"): its existing code paths, which its operation queue runs
 # from the Alarm (worker/src/op-queue.ts HOME_OPERATIONS, docs/design.md §15). No binding reaches them.
@@ -395,6 +396,19 @@ tier = "T1"
 undo = "idempotent"
 per_utc_day = 1
 cost = { source_requests = 0, model_microusd = 0 }
+
+# What runs on a schedule, on the shared job framework (docs/jobs.md); worker/src/jobs.ts holds the same row.
+[plugins.jobs]
+
+# 05:47 UTC: clear of the other apps' daily backups (04:17 to 05:25) and of Home's half-hour ticks.
+[[jobs]]
+id = "home-backup"
+title = "Home 备份"
+schedule = "47 5 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.

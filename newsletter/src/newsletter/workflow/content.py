@@ -21,7 +21,6 @@ import newsletter.errors as errors
 import newsletter.model_io as model_io
 import newsletter.types as types
 import newsletter.usage as newsletter_usage
-import newsletter.workflow.prompt_examples as prompt_examples
 import newsletter.workflow.schema as newsletter_workflow_schema
 import newsletter.workflow.sources as sources
 import newsletter.workflow.threads as workflow_threads
@@ -204,60 +203,9 @@ CONSENSUS_BASIS = "头条共识："
 MUST_KNOW_BASIS = "必知："
 # A discovery artifact lists at most this many of the URLs its call opened.
 MAX_OBSERVED_OPENS = 24
-# Editable editorial policy is deliberately separate from the fixed provider
-# permissions and source/protobuf validation. Legacy frozen runs use the exact
-# original instructions above, not whatever configuration is active today.
-DEFAULT_DISCOVERY_POLICY = (
-    "这是一份重要变化日报，不是论文摘要合集。\n"
-    "先找各行业已经发生、值得知道的变化：产品或能力真正开放、"
-    "价格与可用性、能源和制造瓶颈、\n"
-    "交通与基础设施、政策规则实施、医疗可及性和真实应用、"
-    "经济及国际局势。权威媒体的调查和\n"
-    "行业报道可作发现入口，再核对具体原始依据；不能只看论文库、"
-    "厂商公告和月度统计。\n"
-    "summary先解释旧局面、具体新事实、谁受影响与限制，"
-    "不先堆数字。why_now不能仅为新发表。\n"
-    "可能改变世界的早期信号也值得发现，但须明确尚缺的证据；"
-    "不要每天强造game changer。\n"
-    "论文仅在具体新机制、新证据或重要瓶颈有明显增量时参与竞争；"
-    "研究方向继续采集，但无保留席位。\n"
-    "editorial_kind按候选主体标news/research/unknown：以某篇论"
-    "文、benchmark或技术报告结果为\n"
-    "主体就是research，换新闻标题、"
-    "公司名或新闻稿URL也不能变成news。news必须是可定位的现实\n"
-    "事件，并在change_basis说明原局面、此次具体变化和受影响者。"
-    "仅承诺要改变不等于已实现。\n"
-    "新闻引用论文作背景不自动成为研究；无法判断主体标unknown，"
-    "不能猜news以填满名额。\n"
-)
-DEFAULT_SELECTION_POLICY = (
-    "为私人中文日报选择“今天哪些重要变化值得知道”，"
-    "而非研究进展汇编。\n"
-    "排序优先比较现实影响、变化幅度、波及范围、"
-    "持续性与证据成熟度；领域重要、机构知名、\n"
-    "大样本、新arXiv日期、漂亮百分比均不等于本项值得刊出。"
-    "强公共事件和产业变化应挤掉弱增量论文。\n"
-    "头条可以来自任何行业，最多一个深读，其余简短但自足；"
-    "没有好深读就简讯，不必每天制造突破。\n"
-    "兼顾世界、经济政策、能源制造、医疗健康与技术实际可用性；"
-    "不按领域凑数，也不强迫科学栏目。\n"
-    "对每项回答：以前什么局面、这次变了什么、谁受影响、"
-    "已实现还是尚待验证；why写这次特定\n"
-    "变化的价值。question只列一个核心问题及一两项决定性核查，"
-    "evidence_context保留基线和未知。\n"
-    "仅给论文换标题或由新闻稿转述不改变其research主体；"
-    "新闻与论文混合任务按研究预算计入，\n"
-    "不得把多篇研究塞进一个任务绕过配比。新闻不足就短刊，"
-    "不以普通论文填空，也不阻断已选新闻。\n"
-    "重要的新方法或早期科学信号仍可竞争极少研究位置，"
-    "明确新增insight与缺失证据，不硬限大机构。\n"
-    "note说明重要取舍及缺口，不承诺任务列表以外的研究。"
-    "阅读卡只深化已入选同一话题，不加第二篇\n"
-    "论文或重复正文。研究可以保存在材料库供以后跟进，"
-    "不意味着必须出现在今天邮件。\n"
-)
-DEFAULT_DISCOVERY_POLICY += prompt_examples.DISCOVERY
-DEFAULT_SELECTION_POLICY += prompt_examples.SELECTION
+# Editable editorial policy (prompts/*.md of the frozen configuration) is
+# deliberately separate from the fixed provider permissions and the
+# source/protobuf validation.
 _CLASSIFIED_SELECTION_RULES = _SAFETY + (
     "\n"
     "只比较给定候选、classification和历史，不search/open，"
@@ -313,11 +261,9 @@ def editorial_limits(
     return limits
 
 
-def _configured_policy(
-    config: Mapping[str, object], name: str, default: str
-) -> str:
-    files = config.get("files", {})
-    value = files.get(name, default) if isinstance(files, dict) else default
+def _configured_policy(config: Mapping[str, object], name: str) -> str:
+    files = config.get("files")
+    value = files.get(name) if isinstance(files, dict) else None
     if not isinstance(value, str) or len(value) > 100_000:
         raise errors.EditorError("invalid_input")
     return value
@@ -1037,11 +983,7 @@ class ContentPreparation:
                 if content_config is None
                 else rules
                 + "\n本期编辑重心（取代旧的题材优先顺序）：\n"
-                + _configured_policy(
-                    content_config,
-                    "prompts/discovery.md",
-                    DEFAULT_DISCOVERY_POLICY,
-                ),
+                + _configured_policy(content_config, "prompts/discovery.md"),
                 model_io.prepare_workspace(workspace, issue_date),
             )
         result = parse_discovery(
@@ -1155,7 +1097,7 @@ class ContentPreparation:
             rules += _SELECTION_THREADS
         if content_config is not None:
             rules += "\n" + _configured_policy(
-                content_config, "prompts/selection.md", DEFAULT_SELECTION_POLICY
+                content_config, "prompts/selection.md"
             )
         with newsletter_usage.purpose_scope("selection"):
             text, _, _ = await self.engine.execute(

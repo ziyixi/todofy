@@ -75,6 +75,17 @@ export async function seedCost(
     .run();
 }
 
+/** What the runtime tests read of a status. */
+export interface OpsAnswer {
+  capabilities: string[];
+  health: string;
+  modes: Record<string, boolean>;
+  last_backup_at: string | null;
+  counters: Record<string, number>;
+  signals: { code: string; severity: string; metrics: Record<string, number> }[];
+}
+export type Harness = Awaited<ReturnType<typeof startHarness>>;
+
 export interface UpstreamCall {
   path: string;
   body: Record<string, unknown>;
@@ -544,8 +555,7 @@ export async function startHarness({
           name: 'model-router',
           script: await script(),
           modules: true,
-          compatibilityDate: '2026-09-08',
-          compatibilityFlags: ['enable_request_signal'],
+          compatibilityDate: '2026-12-16',
           d1Databases: { DB: 'model-router-synthetic' },
           r2Buckets: { REQUEST_BODIES: 'router-synthetic-bodies', BACKUPS: 'router-synthetic-backups' },
           durableObjects: { ENGINE: { className: 'RouterEngine', useSQLite: true } },
@@ -574,13 +584,13 @@ export async function startHarness({
         {
           name: 'workers-ai-fixture',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `import { WorkerEntrypoint } from 'cloudflare:workers'; export class AiBinding extends WorkerEntrypoint { async run(_model, input) { return { data: (input.text ?? []).map((_, index) => Array(1024).fill(index + 1)) }; } } export default { fetch() { return new Response(null, { status: 404 }); } };`,
         },
         {
           name: 'router-ops-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           // Home's view: status, setGuard, runOp/getOpRun and listSettings through the real Ops service binding.
           script: `export default {async fetch(request,env){try{const path=new URL(request.url).pathname;const body=request.method==='POST'?await request.json():null;return Response.json(path==='/guard'?await env.OPS.setGuard(body):path==='/run-op'?await env.OPS.runOp(body):path==='/op-run'?await env.OPS.getOpRun(body.run_id):path==='/settings'?await env.OPS.listSettings({}):await env.OPS.status())}catch(error){return Response.json({error:error.message},{status:400})}}}`,
           serviceBindings: { OPS: { name: 'model-router', entrypoint: 'Ops' } },
@@ -588,7 +598,7 @@ export async function startHarness({
         ...['todofy', 'mailsort', 'private-app', 'private-jobs', 'unknown'].map((app) => ({
           name: `caller-${app}`,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: '2026-12-16',
           script: `export default {async fetch(request,env){if(!request.headers.has('x-synthetic-cut'))return env.MODEL.fetch(request);const caller=new AbortController();const cut=env.CUT.fetch('http://cut.test/').then(()=>caller.abort());try{return await env.MODEL.fetch(request,{signal:caller.signal})}catch{await cut;return new Response(null,{status:499})}}}`,
           serviceBindings: {
             MODEL: { name: 'model-router', entrypoint: 'Inference', props: { app } },
@@ -644,6 +654,22 @@ export async function startHarness({
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   }
+  /** One of entry.ts's hooks: its answer, or null when it gives none. */
+  async function hook(name: string, body: Record<string, number> = {}): Promise<unknown> {
+    const response = await mf.dispatchFetch(`${origin}/__test/${name}`, { method: 'POST', body: JSON.stringify(body) });
+    if (!response.ok) throw new Error(`synthetic_hook_${name}_${String(response.status)}`);
+    return response.status === 204 ? null : await response.json();
+  }
+  /** Home's calls through the probe's Ops binding: the HTTP status and the decoded answer. */
+  async function ops(path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+    const probe = await mf.getWorker('router-ops-probe');
+    const response = await probe.fetch(
+      origin + path,
+      body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) },
+    );
+    return { status: response.status, body: await response.json() };
+  }
+  const status = async () => (await ops('/')).body as OpsAnswer;
   async function ownerToken() {
     return (await signingKeys).sign(accessClaims(issuer, audience, ownerEmail));
   }
@@ -690,6 +716,9 @@ export async function startHarness({
       for (const cut of cuts.splice(0)) cut();
     },
     caller,
+    hook,
+    ops,
+    status,
     async dispose() {
       await mf.dispose();
       await rm(directory, { recursive: true, force: true });

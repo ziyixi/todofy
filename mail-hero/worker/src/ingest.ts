@@ -1,3 +1,4 @@
+import { step } from '@ziyixi/tracing';
 import type { Env } from './types.ts';
 import { enqueue } from './pipeline-common.ts';
 import { coordinatorRequest } from './capacity.ts';
@@ -23,7 +24,11 @@ export async function emailHandler(message: ForwardableEmailMessage, env: Env, c
     return;
   }
   const id = crypto.randomUUID();
-  const key = `raw/${id}.eml`;
+  await step('mail.receive', [id], () => receive(message, env, ctx, `raw/${id}.eml`));
+}
+
+/** Stores an accepted message under its key, its parse job registered first. */
+async function receive(message: ForwardableEmailMessage, env: Env, ctx: ExecutionContext, key: string): Promise<void> {
   // Classified from the envelope and the receiving server's own header, before anything is reserved (sender-class.ts).
   const sender = await classifySender(message, env);
   // Register BEFORE accepting raw: every successful R2 write has durable work

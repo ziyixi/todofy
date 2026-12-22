@@ -1,24 +1,38 @@
-# The KV store's release. Deploy fills in release.properties (tools/flux-release/prepare_release.py), pushes this directory
-# as an OCI artifact and attests it; Flux applies it (platform/flux/README.md). Its volume is in ../kv-store-storage.
+# Generated from kv-store/app.toml by tools/service-catalog/catalog.py; do not edit.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: personal-cloud
 resources:
   - kv-store.yaml
-# The status API compares the running Pod with this ConfigMap (platform/src/personal_cloud/status_daemon/evidence.py).
 configMapGenerator:
   - name: kv-store-release
-    envs: [release.properties]
+    envs:
+      - release.properties
     options:
       disableNameSuffixHash: true
 replacements:
-  - source: {kind: ConfigMap, name: kv-store-release, fieldPath: data.image}
+  - source:
+      kind: ConfigMap
+      name: kv-store-release
+      fieldPath: data.image
     targets:
-      - select: {kind: Deployment}
-        fieldPaths: ['spec.template.spec.initContainers.*.image', 'spec.template.spec.containers.*.image']
-      - select: {kind: CronJob}
-        fieldPaths: ['spec.jobTemplate.spec.template.spec.containers.*.image']
-  - source: {kind: ConfigMap, name: kv-store-release, fieldPath: data.request_id}
+      - select:
+          kind: Deployment
+          name: kv-store
+        fieldPaths:
+          - "spec.template.spec.initContainers.*.image"
+          - "spec.template.spec.containers.*.image"
+      - select:
+          kind: CronJob
+        fieldPaths:
+          - "spec.jobTemplate.spec.template.spec.containers.*.image"
+  - source:
+      kind: ConfigMap
+      name: kv-store-release
+      fieldPath: data.request_id
     targets:
-      - select: {kind: Deployment}
-        fieldPaths: ['spec.template.spec.containers.[name=kv-store].env.[name=KV_STORE_RELEASE_REQUEST_ID].value']
+      - select:
+          kind: Deployment
+          name: kv-store
+        fieldPaths:
+          - "spec.template.spec.containers.[name=kv-store].env.[name=KV_STORE_RELEASE_REQUEST_ID].value"

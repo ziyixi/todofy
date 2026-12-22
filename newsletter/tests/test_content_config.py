@@ -1,7 +1,6 @@
 """Test config transactions and run isolation without providers or mail."""
 
 import copy
-import dataclasses
 import json
 import pathlib
 
@@ -16,12 +15,13 @@ import newsletter.store as newsletter_store
 import newsletter.workflow.pipeline as pipeline
 import newsletter.workflow.researcher as researcher
 import newsletter.workflow.state as newsletter_workflow_state
+import tests.support.content as sample
 import tests.support.researcher as tests_support_researcher
 
 
 @pytest.fixture
 def baseline():
-    return content_config.packaged_snapshot()
+    return sample.snapshot()
 
 
 def resign(value):
@@ -35,7 +35,7 @@ def test_baseline_has_news_first_budget_and_all_eight_retrievals(baseline):
     assert baseline["editorial"] == {
         "max_public_items": 6,
         "max_research_items": 1,
-        "max_deep": 1,
+        "max_deep": 2,
         "max_research_candidates": 10,
     }
     assert len(content_config.config_instructions(baseline["files"])) == 8
@@ -100,7 +100,7 @@ def test_provenance_changes_digest_even_for_identical_files(baseline):
     assert other["digest"] != baseline["digest"]
 
 
-def test_reject_missing_baseline_without_silent_packaged_fallback(tmp_path):
+def test_reject_missing_baseline_without_silent_fallback(tmp_path):
     with pytest.raises(content_config.ContentConfigError):
         content_config.load_active(tmp_path)
 
@@ -188,8 +188,6 @@ def test_frozen_run_keeps_whole_config_a_while_next_run_gets_b(
         settings = newsletter_settings.Settings(
             workflow_backend="dag",
             content_config_dir=root,
-            workflow_file=tmp_path / "ignored.yml",
-            discovery_dir=tmp_path / "ignored",
         )
         instructions, snapshot = pipeline.freeze_workflow(
             settings, state, "2026-09-08"
@@ -198,19 +196,10 @@ def test_frozen_run_keeps_whole_config_a_while_next_run_gets_b(
         assert (
             snapshot["inputs"]["model"],
             snapshot["inputs"]["writing_model"],
-        ) == (settings.model, settings.writing_model)
-        # Without efforts the snapshot names none, like runs frozen before.
-        assert "efforts" not in snapshot["inputs"]
-        _, tuned = pipeline.freeze_workflow(
-            dataclasses.replace(
-                settings, efforts=(("discovery", "medium"), ("writer", "high"))
-            ),
-            state,
-            "2026-09-08",
-        )
-        assert tuned["inputs"]["efforts"] == {
-            "discovery": "medium",
-            "writer": "high",
+        ) == ("gpt-6.2-sol", "gpt-6.2-sol")
+        assert snapshot["inputs"]["efforts"] == {
+            "discovery": "low",
+            "writer": "medium",
         }
         runs = repository.RunRepository(store)
         request = {
@@ -260,20 +249,24 @@ efforts:
 def test_the_bundle_names_the_models_of_the_next_run(tmp_path, baseline):
     root = tmp_path / "config"
     settings = newsletter_settings.Settings(
-        workflow_backend="dag",
-        content_config_dir=root,
-        model="models/service",
-        writing_model="models/service-writer",
-        efforts=(("selection", "medium"),),
+        workflow_backend="dag", content_config_dir=root
     )
     store = newsletter_store.Store(tmp_path / "state.sqlite3", "mock")
     try:
         state = newsletter_workflow_state.WorkflowState(store)
-        # Without the file the service's own settings apply.
-        content_config.install_snapshot(root, baseline)
+        # Without an effort the frozen run names none: the model's default.
+        plain = {
+            **baseline["files"],
+            content_config.MODELS_FILE: "model: models/first\n"
+            "writing_model: models/first-writer\nefforts: {}\n",
+        }
+        content_config.install_snapshot(
+            root, content_config.build_snapshot(plain, "b" * 40)
+        )
         _, before = pipeline.freeze_workflow(settings, state, "2026-09-08")
-        assert before["inputs"]["model"] == "models/service"
-        assert before["inputs"]["efforts"] == {"selection": "medium"}
+        assert before["inputs"]["model"] == "models/first"
+        assert before["inputs"]["writing_model"] == "models/first-writer"
+        assert "efforts" not in before["inputs"]
         files = {**baseline["files"], content_config.MODELS_FILE: MODELS}
         content_config.install_snapshot(
             root, content_config.build_snapshot(files, "c" * 40)
@@ -286,7 +279,7 @@ def test_the_bundle_names_the_models_of_the_next_run(tmp_path, baseline):
             "writer": "high",
         }
         # The run already frozen keeps its own.
-        assert before["inputs"]["model"] == "models/service"
+        assert before["inputs"]["model"] == "models/first"
     finally:
         store.close()
 
@@ -314,7 +307,7 @@ def test_invalid_models_fail_before_activation(baseline, text):
         content_config.validate_snapshot(resign(baseline))
 
 
-def test_no_config_uses_packaged_recipe_and_settings_reads_only_directory(
+def test_settings_read_only_the_directory_and_a_run_needs_one(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv(
@@ -330,12 +323,12 @@ def test_no_config_uses_packaged_recipe_and_settings_reads_only_directory(
         ).validate()
     store = newsletter_store.Store(tmp_path / "state.sqlite3", "mock")
     try:
-        _, snapshot = pipeline.freeze_workflow(
-            newsletter_settings.Settings(),
-            newsletter_workflow_state.WorkflowState(store),
-            "2026-09-08",
-        )
-        assert "content_config" not in snapshot["inputs"]
+        with pytest.raises(ValueError, match="published content config"):
+            pipeline.freeze_workflow(
+                newsletter_settings.Settings(),
+                newsletter_workflow_state.WorkflowState(store),
+                "2026-09-08",
+            )
     finally:
         store.close()
 
@@ -386,8 +379,8 @@ def test_offline_cli_build_and_validate_do_not_touch_business_state(
     assert not list(tmp_path.glob("*.sqlite*"))
 
 
-def test_packaged_baseline_has_no_researcher_registry(baseline):
-    # Packaged and demo runs therefore fetch no feed and get no seeds.
+def test_sample_has_no_researcher_registry(baseline):
+    # Tests that install the sample therefore fetch no feed and get no seeds.
     assert researcher.REGISTRY_FILE not in baseline["files"]
 
 

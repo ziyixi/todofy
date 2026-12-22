@@ -2,12 +2,12 @@
 
 Ziyi Xi's academic and engineering website. Next.js exports static pages from a validated content snapshot;
 visitor requests never read Notion. `ziyixi-website` serves the site at `www.ziyixi.science` and `ziyixi.science`,
-with `www` canonical. The separate relay dispatches content checks and holds no Notion credentials.
+with `www` canonical. The separate [relay](../website-relay/README.md) dispatches content checks and holds no Notion credentials.
 
 - [Architecture and route behavior](docs/architecture.md)
 - [Release, recovery and receipt contract](docs/release.md)
 - [Notion fields and local content setup](doc/setup-checklist.md)
-- [Content-sync relay](relay/README.md), [verification limits](docs/verification.md)
+- [Verification limits](docs/verification.md)
 - [Publication sources](doc/publication-sources.md), [imported commit map](docs/history-map.md)
 
 ## Build and check
@@ -16,17 +16,16 @@ From the repository root:
 
 ```sh
 bazel test //website:check
-bazel build //website:relay
 ```
 
-`:check` runs units, formatting, ESLint, real type checks and the empty/fixture Chromium suites. The relay builds
-independently of site content. `bazel build //website` requires an explicitly prepared `website_content` repository;
+`:check` runs units, formatting, ESLint, real type checks and the empty/fixture Chromium suites.
+`bazel build //website` requires an explicitly prepared `website_content` repository;
 without one it fails. It never substitutes an empty blog for missing production content. The release workflow
 captures Notion first and gives that snapshot to the same Bazel site target.
 
 Package test/build/type/lint scripts delegate to Bazel. Tool versions come from the root workspace; see
 [dependencies](../docs/dependencies.md) and [Bazel](../docs/bazel.md). Raw interactive Next/Wrangler development uses
-pnpm dependencies and the no-argument proto materializer.
+pnpm dependencies.
 
 ## Local content and preview
 

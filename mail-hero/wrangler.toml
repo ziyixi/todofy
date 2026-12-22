@@ -21,7 +21,7 @@
 name = "mail-hero"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-07"
+compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 # The owner UI's custom domain (Cloudflare Access app); vars.PUBLIC_HOST names the same host.
@@ -102,4 +102,10 @@ tag = "v1"
 new_sqlite_classes = ["MailCoordinator"]
 
 [observability]
+enabled = false
+
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
+[observability.traces]
+# Off until the account has that destination (handoff/trace-store-first-release.md).
 enabled = false

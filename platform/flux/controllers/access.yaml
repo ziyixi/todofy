@@ -36,7 +36,7 @@ subjects:
     name: kustomize-controller
     namespace: flux-system
 ---
-# Fleet's observer reports whether each release arrived (platform/src/personal_cloud/observer/deliveries.py).
+# Fleet's observer reports whether each release arrived (platform/go/observer/deliveries.go).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

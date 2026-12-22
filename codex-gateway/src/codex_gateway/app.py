@@ -6,6 +6,7 @@ import os
 import pathlib
 import re
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -20,6 +21,9 @@ from ziyixi_access import (
 from ziyixi_proto.rpc_status import RpcError, status_body
 
 MAX_BODY_BYTES = 3 * 1024 * 1024
+# The SDK holds a thread for as long as a turn runs. asyncio's own pool has a few more threads than the machine has
+# processors; that many turns would keep out everything else that needs one: the login check, and closing a context.
+MAX_THREADS = 256
 BUILD_INFO_FILE = pathlib.Path(__file__).with_name("build-info.json")
 PRIVATE_HEADERS = {"cache-control": "no-store", "x-content-type-options": "nosniff"}
 
@@ -116,6 +120,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(MAX_THREADS))
         try:
             yield
         finally:

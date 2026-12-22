@@ -109,12 +109,7 @@ test("a wake whose jobs fail still arms the next one; Home's status arms a lost 
 
   // A lost Alarm comes back at Home's next tick, due at once; a later tick keeps it and the first run's time.
   const first = await jobs.status();
-  expect([first.since, first.backup, first.verify, first.second_copy.status]).toEqual([
-    now,
-    null,
-    null,
-    'not_configured',
-  ]);
+  expect(first).toMatchObject({ since: now, report: { backup: null, verify: null }, mac_app: null });
   expect(alarm()).toBe(now);
   vi.setSystemTime(now + 60_000);
   expect((await jobs.status()).since).toBe(now);

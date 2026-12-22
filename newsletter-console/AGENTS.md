@@ -2,8 +2,8 @@
 
 Follow root `AGENTS.md`. The console is a read-only owner view of Newsletter, not a second engine or a control plane.
 
-- Newsletter's SQLite database is the record. Notion is only its asynchronous backup: never present it as a source, a
-  pipeline stage or a place to edit. The console never writes, runs, sends, retries or syncs anything.
+- Newsletter's SQLite database is the record. The owner's notes hold only an archive of it: never present them as a
+  source, a pipeline stage or a place to edit, and call a copy stored only when `GetArchiveStatus` says so. The console never writes, runs, sends, retries or syncs anything.
 - Owner HTTP uses root `proto/newsletter/ui/v1` through the shared transcoder and client, and shared edge-auth JWT
   verification before anything else. GET and HEAD only; add Origin + CSRF before introducing any mutation (none is
   planned).

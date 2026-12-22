@@ -1,0 +1,37 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "systemd",
+    srcs = [
+        "probe.go",
+        "snapshot.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/platform/go/systemd",
+    deps = [
+        "//proto/fleet/telemetry/v1:go",
+        "//proto/go/wirejson",
+        "@com_github_godbus_dbus_v5//:dbus",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+go_test(
+    name = "systemd_test",
+    srcs = [
+        "probe_test.go",
+        "profile_test.go",
+        "snapshot_test.go",
+    ],
+    data = ["//platform:apparmor/personal-cloud-systemd-observer-v1"],
+    embed = [":systemd"],
+    pure = "on",
+    deps = [
+        "//proto/fleet/telemetry/v1:go",
+        "@com_github_godbus_dbus_v5//:dbus",
+    ],
+)
+
+source_audit_files()

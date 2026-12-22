@@ -19,7 +19,7 @@ import {
   canaryCodeLabel,
   type Tone,
 } from '../lib/labels';
-import { Fact, Facts, Notice, Pill, Time } from './ui';
+import { Notice, Pill, Time } from './ui';
 
 type StepState = 'done' | 'current' | 'failed' | 'skipped' | 'waiting';
 
@@ -174,8 +174,8 @@ export function CanaryToday({ canary, now }: { canary: CanaryView; now: Date }) 
   const day = utcDay(now);
   return (
     <div className="subsection">
-      <h5>{canary.active ? '正在运行' : `本 UTC 日（${formatUtcDay(day)}）`}</h5>
-      {current ? <RunTimeline run={current} now={now} /> : <p className="small muted">本 UTC 日还没有运行。</p>}
+      <h5>{canary.active ? '正在运行' : `${formatUtcDay(day)}（UTC）这一次`}</h5>
+      {current ? <RunTimeline run={current} now={now} /> : <p className="small muted">这一天还没有运行。</p>}
     </div>
   );
 }
@@ -229,14 +229,18 @@ export function CanaryFacts({ canary, now }: { canary: CanaryView; now: Date }) 
   return (
     <>
       {canary.enabled ? null : <Notice tone="info">{CANARY_DISABLED_NOTE}</Notice>}
-      <Facts>
-        <Fact label="下次定时运行">
-          {canary.next_scheduled_at === null ? '已关闭' : <Time iso={canary.next_scheduled_at} now={now} />}
-        </Fact>
-        <Fact label={`本 UTC 日（${formatUtcDay(utcDay(now))}）手动运行`}>
-          {canary.manual_today} / {canary.manual_limit} 次
-        </Fact>
-      </Facts>
+      <p className="pc-facts">
+        <span>
+          下次定时运行{' '}
+          <b>{canary.next_scheduled_at === null ? '已关闭' : <Time iso={canary.next_scheduled_at} now={now} />}</b>
+        </span>
+        <span>
+          {formatUtcDay(utcDay(now))}（UTC）手动运行{' '}
+          <b>
+            {canary.manual_today} / {canary.manual_limit} 次
+          </b>
+        </span>
+      </p>
     </>
   );
 }
@@ -288,7 +292,7 @@ export function RunTimeline({ run, now }: { run: CanaryRun; now: Date }) {
                       <time dateTime={step.at} title={formatFullTime(step.at)}>
                         {formatClock(step.at)}
                       </time>
-                      {offset !== null ? <span className="muted">（+{formatDuration(offset)}）</span> : null}
+                      {offset !== null ? <span className="muted nowrap">（+{formatDuration(offset)}）</span> : null}
                     </>
                   ) : null}
                 </span>

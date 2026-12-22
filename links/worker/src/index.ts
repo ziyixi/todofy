@@ -4,9 +4,17 @@
  * request). The LinksBackup object's Alarm runs the daily backup a bounded step at a time (backup-object.ts); there is
  * no cron trigger. The named entrypoint Ops answers Home through its service binding (ops-v1). No queue.
  */
+import '@ziyixi/tracing/worker';
 import { backupObject } from './backup-object.ts';
 import type { Env } from './env.ts';
 import { handleRequest } from './http.ts';
+import { destination } from './targets.ts';
+
+// The runtime's URL class is JavaScript since workerd 1.20261216, compiled at its first use in an isolate: about 0.5 ms
+// that every redirect's first request paid, for its destination and for D1's own client (searchParams). Used once here,
+// it is compiled while the isolate starts, outside any request's CPU.
+destination('https://example.com/a?b#c', 'append', 'd');
+new URL('https://example.com/').searchParams.set('a', 'b');
 
 /** Whether this isolate armed the backup's Alarm: once is enough, since every Alarm sets the next. */
 let armed = false;

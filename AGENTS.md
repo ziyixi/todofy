@@ -25,6 +25,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 各应用目录有 AGENTS.md 就读它，没有就读它的 README；下文“应用入口与补充约束”另列各应用的设计与运行文档。
 
+<!-- BEGIN service-catalog agent-index -->
 | 应用 | 先读 | 是什么 |
 | --- | --- | --- |
 | codex-gateway | [README](codex-gateway/README.md) | VPS 上的 Codex 结构化推理服务 |
@@ -48,6 +49,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | ui | [README](ui/README.md) | 组件库展示站 |
 | watch | [AGENTS](watch/AGENTS.md) | 网页、订阅与接口的变化收件箱 |
 | website | [README](website/README.md) | 个人网站，内容来自 Notion |
+| website-relay | [README](website-relay/README.md) | 每天和按需请求网站检查内容并发布 |
+<!-- END service-catalog agent-index -->
 
 ## 接手与授权
 
@@ -220,6 +223,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 - 每个 Worker 的唯一生产来源是对应目录的 `wrangler.toml`，顶层即生产。
   不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁 [规则 WRANGLER]。
+- 应用运行时读取的设置值是数据，与代码分目录存放，合并后由各组自己的工作流直接发布，不等 main CI 与 Deploy；每组一个
+  `:settings_check`（含 Lean 证明），上限仍写在代码里。只改这些目录的分支走快速通道、只跑这组检查，不带 handoff 文件，
+  记录写在 PR 说明（[Settings](docs/ci-cd.md#settings)）。访问、权限与安全设置不算设置值，仍随代码走完整流程。
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
   GitHub secrets 是 1Password 条目的副本：`config/github-secrets.toml` 列出每一个及其作用域，只由 Secrets sync 写入；
   改值改 1Password 条目（`tools/github-secrets/put.py`），不在 GitHub 上改，在 GitHub 上改的会被改回 [规则 SECRETS]。
@@ -260,7 +266,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   金丝雀 Newsletter console，其余使用者先跑只读 check-only 预检，其他 Worker 部署等全部预检通过；提交 trailer 精确为
   `Release-All: true` 时改为发布全部 Worker。预检不运行共享部署/密钥脚本、动作步骤和探针，
   配置有可由发布更新的差异也照样通过（需人工处理的差异仍失败，Model Router 另跑只读的 owner 连接检查）：
-  配方变更若改变其他 Worker 的部署内容，或触及金丝雀不走的路径（D1 迁移、无静态资源、Todofy 与 Website relay 等，见
+  配方变更若改变其他 Worker 的部署内容，或触及金丝雀不走的路径（D1 迁移、无静态资源、一次发布两个 Worker 等，见
   [CI/CD](docs/ci-cd.md#what-runs)），必须带该 trailer，且写在落到 `main` 的提交（squash 合并即 squash 提交信息）的
   trailer 块里。更新 reachability 时同步守卫。Tasks 等待 Todofy；Watch 与 Home 等待 Tasks（Home 也等待其绑定的其他 Ops 服务）。
   Worker 配置变更前运行 hostname guard；显式、精确审核主机移除/接管，不覆盖其他 Worker 或 DNS。

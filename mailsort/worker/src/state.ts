@@ -6,12 +6,12 @@
  * Workers Free's 10 ms of CPU, and the Gmail and model calls get the object's 30 s.
  *
  * Scheduling: `alarm()` runs `tick`: a step of a restore while one is unfinished (restore.ts), else a step of the
- * daily backup while a job runs or is due (backup.ts), else a step of its second copy when one is due (second-copy.ts),
- * else one pass (pipeline.ts) when its time has come;
+ * daily backup or its second copy while a job runs or one is due (backup.ts), else one pass (pipeline.ts) when its time
+ * has come;
  * then it arms the next alarm (soon while a backlog waits, a second while a backup or restore runs, else five
  * minutes). A pass error is caught, logged as a code and retried after ALARM_ERROR_RETRY_MS. Every API call and every
  * status() arms an alarm when none is set (the fallback for a lost one) or brings it forward to a backup due sooner.
- * Home's backup_now (ops.catalog.v1, op-runs.ts) queues the daily backup's job for its run, which the next step starts:
+ * Home's backup_now (ops.catalog.v1, op-runs.ts) starts the daily backup's job for its run, which the next step goes on with:
  * runOp brings the alarm forward the same way, and a pass that ends after it re-reads the backup's due time.
  * Only the object named MAILSORT_OBJECT works: after a switch to a new object (../../docs/backup.md), the former one's
  * alarm ends without a pass.
@@ -27,38 +27,28 @@ import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_serv
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { ownerResponse } from '@ziyixi/worker-kit/status';
-import { backupHandlers, handlers, type ApiContext } from './api.ts';
 import {
-  backupFacts,
-  backupSchedule,
-  dropManual,
-  manualFacts,
-  manualProgress,
-  queueManual,
-  runBackup,
-  type Kv,
-} from './backup.ts';
-import { buildSha, MAILSORT_OBJECT, modeCeiling, REQUEST_ID_HEADER, upstreamFetch, type Env } from './env.ts';
-import type { DrillState } from '@ziyixi/backup-kit';
-import type { AccessToken } from './gmail.ts';
-import { ALARM_ERROR_RETRY_MS, ALARM_SUBREQUESTS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
-import { readOutcome, runOutcome, type OpRunOutcome } from '@ziyixi/ops-kit';
-import { OpRunStore } from './op-runs.ts';
-import { setGuard, sortStatus, type GuardOutcome } from './ops-status.ts';
-import { runPass, type PassResult } from './pipeline.ts';
-import { API_DOMAIN, localize, REASONS } from './reasons.ts';
-import {
+  BACKUP_KEY,
+  DRILL_KEY,
   DRILL_OBJECT,
   drillRecord,
   drillTick,
-  drillView,
-  restoreState,
-  restoreUnfinished,
-  runRestore,
-  startDrill,
-  storeDrillDue,
-} from './restore.ts';
-import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
+  dropTables,
+  RESTORE_KEY,
+  type DrillState,
+} from '@ziyixi/backup-kit';
+import { backupHost, type BackupHost } from '@ziyixi/backup-kit/host';
+import { backupHandlers, handlers, type ApiContext } from './api.ts';
+import { backupJob } from './backup.ts';
+import { buildSha, MAILSORT_OBJECT, modeCeiling, REQUEST_ID_HEADER, upstreamFetch, type Env } from './env.ts';
+import type { AccessToken } from './gmail.ts';
+import { ALARM_ERROR_RETRY_MS, ALARM_SUBREQUESTS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
+import type { OpRunOutcome } from '@ziyixi/ops-kit';
+import { modeHosts, OPERATION_TABLE } from './op-runs.ts';
+import { setGuard, sortStatus, type GuardOutcome } from './ops-status.ts';
+import { runPass, type PassResult } from './pipeline.ts';
+import { API_DOMAIN, localize, REASONS } from './reasons.ts';
+import { restoreState, restoreStep, restoreUnfinished, startStoreDrill, storeDrillDue } from './restore.ts';
 import { Budget, noteTokenOk, openSession } from './session.ts';
 import { readSettings, writeSettings } from './settings.ts';
 import { senderHashesToBackfill, Store, type RowMeter } from './store.ts';
@@ -88,8 +78,8 @@ export type { OpRunOutcome };
 
 export class MailsortState extends DurableObject<Env> {
   private readonly store: Store;
-  /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job. */
-  private readonly runs: OpRunStore;
+  /** The daily backup, its second copy and ops.catalog.v1's run ledger (op-runs.ts). */
+  private readonly backup: BackupHost;
   private chain: Promise<unknown> = Promise.resolve();
   private passRunning = false;
   private mutationsInFlight = 0;
@@ -102,41 +92,43 @@ export class MailsortState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
-    this.runs = new OpRunStore(this.store, this.transact, {
-      facts: (now) => manualFacts(this.env.BACKUPS, this.kv, this.store, now),
-      start: (runId) => {
-        queueManual(this.kv, runId);
-      },
-      // Without the bucket no step starts a job: a run still waiting ends now (backup_unconfigured), never queued
-      // forever. A job already copying stays in the state and goes on when the binding is back, so its run reads
-      // running until that job ends.
-      progress: (runId) => {
-        const progress = manualProgress(this.kv, runId);
-        if (progress !== 'queued' || this.env.BACKUPS !== undefined) return progress;
-        dropManual(this.kv, runId);
-        return null;
-      },
-      lost: () => (this.env.BACKUPS === undefined ? 'backup_unconfigured' : 'run_lost'),
-      ceiling: () => modeCeiling(this.env),
-      setMode: (mode, now) => {
-        const settings = readSettings(this.store);
-        if (settings.mode === mode) return false;
-        writeSettings(this.store, { ...settings, mode }, now);
-        return true;
-      },
+    this.backup = backupHost(ctx.storage, {
+      job: backupJob,
+      bucket: env.BACKUPS,
+      copies: env.BACKUP_COPIES,
+      operations: OPERATION_TABLE,
+      hosts: modeHosts({
+        ceiling: () => modeCeiling(this.env),
+        setMode: (mode, now) => {
+          const settings = readSettings(this.store);
+          if (settings.mode === mode) return false;
+          writeSettings(this.store, { ...settings, mode }, now);
+          return true;
+        },
+      }),
     });
+    // The drill's scratch gets its tables when a drill starts (drillStart).
+    if (this.isDrillScratch()) return;
+    this.forgetFormerBackups();
     // The sender hashes a migration to version 5 needs are computed first (hashing is asynchronous); the migration
-    // itself is one transaction. An unfinished restore holds the backup's own schema: it migrates when it ends.
+    // itself is one transaction.
     void ctx.blockConcurrencyWhile(async () => {
-      if (restoreUnfinished(this.kv)) return;
       const hashes = await senderHashesToBackfill(this.store);
       this.store.migrate(this.transact, hashes);
     });
   }
 
-  /** The object's key-value storage: the backup's and the restore's state, outside the tables they copy. */
-  private get kv(): Kv {
-    return this.ctx.storage.kv;
+  /**
+   * One time, until every store has run it: the former backup's state (it had `next_run`) goes with its restore's (it had
+   * `state`) and its drill's, so the first backup in this release's format and a drill of it follow at once.
+   */
+  private forgetFormerBackups(): void {
+    const { kv } = this.ctx.storage;
+    const former =
+      kv.get<{ next_run?: number }>(BACKUP_KEY)?.next_run !== undefined ||
+      kv.get<{ state?: string }>(RESTORE_KEY)?.state !== undefined;
+    if (!former) return;
+    for (const key of [BACKUP_KEY, RESTORE_KEY, DRILL_KEY]) kv.delete(key);
   }
 
   private manual(): boolean {
@@ -152,18 +144,17 @@ export class MailsortState extends DurableObject<Env> {
   // ---- scheduling -------------------------------------------------------------------------------------------------
 
   /**
-   * When a backup step or job, a step of its second copy or the restore drill's call to its scratch is due: never while
-   * a restore is unfinished.
+   * When a step of the backup or its second copy or the restore drill's call to its scratch is due: never while a
+   * restore is unfinished.
    */
   private backupDue(): number {
-    if (restoreUnfinished(this.kv)) return Infinity;
-    const backup = backupSchedule(this.env.BACKUPS, this.kv);
-    return Math.min(backup.due, secondCopyDue(this.env, this.kv, backup.running), this.drillDue());
+    if (restoreUnfinished(this.ctx.storage)) return Infinity;
+    return Math.min(this.backup.due(), this.drillDue());
   }
 
   /** When the store's next call to its restore drill's scratch is due (restore.ts storeDrillDue). */
   private drillDue(now = this.now()): number {
-    return storeDrillDue(this.env.BACKUPS, this.kv, now);
+    return storeDrillDue(this.ctx.storage, this.env.BACKUPS, now);
   }
 
   /**
@@ -174,20 +165,23 @@ export class MailsortState extends DurableObject<Env> {
    */
   async drillStart(): Promise<string | null> {
     this.onlyDrillScratch();
-    const now = this.now();
-    const refused = await startDrill(
-      { store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact },
-      now,
-    );
-    if (refused === null && !this.manual()) await this.ctx.storage.setAlarm(Date.now());
+    const { storage } = this.ctx;
+    if (restoreState(storage)?.phase !== 'running') {
+      // This release's tables: a drill's end leaves the last one's, empty, without their version.
+      this.transact(() => {
+        dropTables(storage.sql);
+        this.store.migrate();
+      });
+    }
+    const refused = await startStoreDrill(storage, this.env.BACKUPS, this.now());
+    if (refused === null && !this.manual()) await storage.setAlarm(Date.now());
     return refused;
   }
 
   /** The drill's scratch only: its drill's state as @ziyixi/backup-kit reads it, or null before a drill. */
   drillState(): DrillState | null {
     this.onlyDrillScratch();
-    const state = restoreState(this.kv);
-    return state === null ? null : drillView(state);
+    return restoreState(this.ctx.storage) ?? null;
   }
 
   /** Whether this is the restore drill's scratch object (never the store, which the caller checks first). */
@@ -204,7 +198,7 @@ export class MailsortState extends DurableObject<Env> {
   private async drillStep(now: number): Promise<void> {
     const scratch = this.env.MAILSORT.get(this.env.MAILSORT.idFromName(DRILL_OBJECT));
     await drillTick(
-      this.kv,
+      this.ctx.storage.kv,
       {
         drillStart: () => scratch.drillStart(),
         drillState: () => scratch.drillState(),
@@ -252,72 +246,43 @@ export class MailsortState extends DurableObject<Env> {
     if (!this.ctx.id.equals(this.env.MAILSORT.idFromName(MAILSORT_OBJECT))) {
       // The restore drill's scratch runs only its drill's restore steps; none is armed once the drill ended.
       if (this.isDrillScratch()) {
-        return this.serial(now, async () => ({
-          next: await runRestore(
-            { store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact },
-            now,
-          ),
-          code: 'restore_drill',
-        }));
+        return this.serial(now, async () => ({ next: await this.restoreStep(now), code: 'restore_drill' }));
       }
       // A former object, after the app moved to a new one (../../docs/backup.md): its alarm ends here, never armed again.
       console.log(JSON.stringify({ event: 'alarm_retired_object' }));
       return { next: Infinity, code: 'retired_object' };
     }
     return this.serial(now, async () => {
-      if (restoreUnfinished(this.kv)) {
-        const next = await runRestore(
-          { store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact },
-          now,
-        );
+      if (restoreUnfinished(this.ctx.storage)) {
+        const next = await this.restoreStep(now);
         // Once it succeeded, the new backup and the pipeline start at the next alarm; a failed one arms none.
-        return { next: restoreUnfinished(this.kv) ? next : now, code: 'restore' };
+        return { next: restoreUnfinished(this.ctx.storage) ? next : now, code: 'restore' };
       }
-      const bucket = this.env.BACKUPS;
-      const backup = backupSchedule(bucket, this.kv);
-      if (bucket !== undefined && (backup.running || backup.due <= now)) {
+      if (this.copying() || this.backup.due() <= now) {
+        await this.backup.step(now);
         // While a job runs the pipeline waits, so the copy holds one moment of it.
-        const after =
-          backup.due <= now
-            ? await runBackup(
-                {
-                  store: this.store,
-                  kv: this.kv,
-                  bucket,
-                  object: MAILSORT_OBJECT,
-                  transact: this.transact,
-                  // A backup_now job's end goes into the run ledger with the state that ends it.
-                  ended: (end) => {
-                    this.runs.finish(end, now);
-                  },
-                },
-                now,
-              )
-            : backup;
-        return {
-          next: after.running
-            ? after.due
-            : Math.min(after.due, this.passAt, secondCopyDue(this.env, this.kv, false), this.drillDue(now)),
-          code: 'backup',
-        };
-      }
-      // A step of the backup's second copy (second-copy.ts) when one is due: no backup job runs here.
-      const copyAt = secondCopyDue(this.env, this.kv, false);
-      if (copyAt <= now) {
-        const next = await runSecondCopy(this.env, this.kv, now, false);
-        return { next: Math.min(next, this.passAt, backup.due, this.drillDue(now)), code: 'second_copy' };
+        const others = this.copying() ? Infinity : Math.min(this.passAt, this.drillDue(now));
+        return { next: Math.min(this.backup.due(), others), code: 'backup' };
       }
       if (this.passAt > now) {
         // The monthly restore drill's call to its scratch (restore.ts) when due, between passes: a pass due goes first.
-        if (this.drillDue(now) <= now) {
-          await this.drillStep(now);
-          return { next: Math.min(this.passAt, backup.due, copyAt, this.drillDue(now)), code: 'restore_drill' };
-        }
-        return { next: Math.min(this.passAt, backup.due, copyAt, this.drillDue(now)), code: 'waiting' };
+        const due = this.drillDue(now) <= now;
+        if (due) await this.drillStep(now);
+        return { next: Math.min(this.passAt, this.backupDue()), code: due ? 'restore_drill' : 'waiting' };
       }
       const pass = await this.pass(now);
       return { ...pass, next: Math.min(pass.next, this.backupDue()) };
     });
+  }
+
+  /** A backup job copies the store. */
+  private copying(): boolean {
+    return this.backup.report().backup?.status === 'running';
+  }
+
+  /** The restore's step due at `now`; when the next one is, Infinity once it ended. */
+  private async restoreStep(now: number): Promise<number> {
+    return (await restoreStep(this.ctx.storage, this.env.BACKUPS, now)) ?? Infinity;
   }
 
   /** One pass at `now`, then the next alarm (one pass at a time). */
@@ -330,7 +295,7 @@ export class MailsortState extends DurableObject<Env> {
 
   /** One pass (pipeline.ts), never during a restore; it says when the next is due. */
   private async pass(now: number): Promise<PassResult | { next: number; code: string }> {
-    if (restoreUnfinished(this.kv)) return { next: Infinity, code: 'restoring' };
+    if (restoreUnfinished(this.ctx.storage)) return { next: Infinity, code: 'restoring' };
     this.passRunning = true;
     let result: PassResult | { next: number; code: string };
     try {
@@ -390,7 +355,7 @@ export class MailsortState extends DurableObject<Env> {
   /** Test hook: one key of the object's key-value storage (DEV_MANUAL_ALARMS only). */
   kvForTests(key: string): unknown {
     if (!this.manual()) throw new Error('not_available');
-    return this.kv.get(key) ?? null;
+    return this.ctx.storage.kv.get(key) ?? null;
   }
 
   /** Test hook: the rows read and written since the last call (DEV_MANUAL_ALARMS only). */
@@ -405,20 +370,19 @@ export class MailsortState extends DurableObject<Env> {
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
     return sortStatus(this.store, this.env, this.now(), {
-      backup: backupFacts(this.env.BACKUPS, this.kv),
-      copy: secondCopyFacts(this.env, this.kv),
-      drill: drillRecord(this.kv),
+      backup: this.backup.report(),
+      drill: drillRecord(this.ctx.storage.kv),
     });
   }
 
   /** MailTiers (tiers.ts): the tiers of letters Mail Hero holds; nothing while a restore rewrites the tables. */
   matchTiers(letters: readonly LetterQuery[]): LetterTier[] {
-    if (restoreUnfinished(this.kv)) throw new Error('unavailable');
+    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
     return matchTiers(this.store, letters);
   }
 
   opsSetGuard(input: unknown): GuardOutcome {
-    return this.transact(() => setGuard(this.store, input, !restoreUnfinished(this.kv)));
+    return this.transact(() => setGuard(this.store, input, !restoreUnfinished(this.ctx.storage)));
   }
 
   /**
@@ -428,8 +392,8 @@ export class MailsortState extends DurableObject<Env> {
    * loads and then counts against the backup's manifest.
    */
   async opsRunOp(input: unknown): Promise<OpRunOutcome> {
-    if (restoreUnfinished(this.kv)) return { error: 'unavailable' };
-    const outcome = runOutcome(() => this.runs.run(input, this.now()));
+    if (restoreUnfinished(this.ctx.storage)) return { error: 'unavailable' };
+    const outcome = this.backup.runOp(input, this.now());
     if (!('ok' in outcome)) return outcome;
     const run = outcome.ok;
     if (run.state === 'queued' || run.state === 'running') await this.ensureAlarm();
@@ -443,8 +407,8 @@ export class MailsortState extends DurableObject<Env> {
    * unfinished, as runOp (a read may record a lost run's end).
    */
   opsGetOpRun(runId: unknown): OpRunOutcome {
-    if (restoreUnfinished(this.kv)) return { error: 'unavailable' };
-    return readOutcome(runId, (id) => this.runs.read(id, this.now()));
+    if (restoreUnfinished(this.ctx.storage)) return { error: 'unavailable' };
+    return this.backup.getOpRun(runId, this.now());
   }
 
   // ---- the owner API --------------------------------------------------------------------------------------------------
@@ -464,9 +428,9 @@ export class MailsortState extends DurableObject<Env> {
       wake: () => this.wake(),
       alarmAt: () => this.ctx.storage.getAlarm(),
       budget,
-      kv: this.kv,
+      storage: this.ctx.storage,
       backups: this.env.BACKUPS,
-      secondCopy: () => secondCopyFacts(this.env, this.kv),
+      backup: () => this.backup.report(),
       // This Start request is itself one mutation. Reads and emergency settings stay responsive.
       busy: () => this.passRunning || this.mutationsInFlight > 1,
       gmail: async () => {

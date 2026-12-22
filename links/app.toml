@@ -76,9 +76,21 @@ attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.backup]
+[plugins.jobs]
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
+[plugins.tracing]
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row.
+[[jobs]]
+id = "links-backup"
+title = "短链接备份"
+schedule = "25 5 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
 [[operations]]

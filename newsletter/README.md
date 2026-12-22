@@ -16,7 +16,7 @@ Newsletter 是一个可自托管的私人日报服务。它按你设定的方向
 - 每条新闻用一段话讲清楚；数字关系画出来更快懂时，在那条新闻下面配一张小图。参考链接留给想继续阅读的人。
 - 把候选材料和每日简报异步复制到两个 Notion 数据库，方便之后查阅；记录以 Newsletter 自己的 SQLite 为准，Notion 只是副本。
 - 同样的材料和简报再复制一份到 owner 的笔记应用（[思源笔记副本](docs/notion.md#思源笔记副本)），同为单向副本；也可以只留笔记副本、停写 Notion（[只留日志](docs/notion.md#只留日志不写-notion)）。
-- 自带只读[控制台](docs/console.md)：完整期刊正文、运行与失败、来源、模型调用、投递、配置版本和 Notion 备份状态。
+- 自带只读[控制台](docs/console.md)：完整期刊正文、运行与失败、来源、模型调用、投递、配置版本和思源存档的状态。
 - 可接入 Todofy，按日期挑出当天该提醒的事（邮件和带时间的任务，[规则](docs/workflow.md#当天的提醒)）；同一凭据经 Todofy 把已投递期刊的标题交给 owner 的助手，并在选题前读回 owner 通过助手留下的选题反馈（[工作流](docs/workflow.md#读者反馈与标题)）。
 - 通过配置调整关注方向、内容配比和邮件模板，不必每次都重新构建镜像。
 
@@ -47,7 +47,8 @@ make demo
 
 ## 部署自己的日报服务
 
-本 monorepo 的生产部署使用独立 Newsletter 镜像与 k3s，由 GitHub Actions 经 Platform daemon 发布。
+本 monorepo 的生产部署使用独立 Newsletter 镜像与 k3s：怎么运行写在 [app.toml](app.toml) 的 `[deployment]`，
+[k3s 清单](../platform/k3s/newsletter/)由它生成，GitHub Actions 的 Deploy 经 [Flux](../platform/flux/README.md) 发布。
 从[个人云重建指南](../docs/rebuild.md)和[一次性 VPS bootstrap](../tools/vps-bootstrap/README.md)开始；
 发布排空见[部署合同](docs/deployment-drain.md)。旧 self-host-on-vultr Compose 路径只作为迁移历史，
 本目录的 `compose.yaml` 仅供本地演示。
@@ -104,7 +105,7 @@ newsletter-trigger --send --timeout 7200
 ## 开发与维护
 
 项目采用 Python、FastAPI 和 SQLite，使用 uv 管理依赖。SQLite 保存完整运行记录和发送账本，Notion 是便于阅读的副本，不会把手工修改同步回服务。
-Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题、选题、审校、写稿及其修订都用 Codex 订阅的 `gpt-6.2-sol`（owner 2026-12-12；生产值在 [models.yaml](content-config/models.yaml)，没有它时用 `settings.DEFAULT_MODEL` 与 `settings.DEFAULT_WRITING_MODEL`，本地可用 `NEWSLETTER_MODEL`、`NEWSLETTER_WRITING_MODEL` 覆盖），由 VPS 上的 Codex 网关用既有 ChatGPT 登录执行，不用 API key；两者都冻结进运行快照，早先的快照没有写稿模型时全程用同一个模型。同一文件按工作设 effort（只限 low/medium/high，同样冻结进快照；本地用 `NEWSLETTER_EFFORTS`，`purpose=effort` 逗号分隔）：找题用 `low`，选题、写稿、审校及其修订用 `medium`（2026-12-12 首次 Sol 6.2 运行里 `high` 的写稿常超过5分钟、最长14分钟不回，同一输入 `medium` 约1分钟）；没列出的工作不传 effort，由 Router 选默认值（Codex 保持模型自身默认 `low`，Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。`NEWSLETTER_BATCH=true`（只对 Claude 模型有效；2026-12-12 起 k3s 为 `false`）让这些会话走 Router 的 batch context：请求、搜索和抓取不变，token 半价，每轮提交后每20秒查一次结果；一轮排队超过 `NEWSLETTER_BATCH_PATIENCE_SECONDS`（默认2700）、运行到截止前2400秒、发布开始排空或连续3次查询失败时，关掉该会话并以普通流式会话重跑这次调用；单次查询失败只等下一次查询，调用方本身被拒（认证、权限、额度、参数）才直接失败。所以排队或丢一次查询只多花时间，不丢稿也不卡发布。batch 模式下同一 map 节点的条目一起提交（最多12个并行），节点不再按单次时限截断，由运行预算兜底。历史运行保留冻结输入，既有业务开关和发送账本保持原样。
+Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题、选题、审校、写稿及其修订都用 Codex 订阅的 `gpt-6.2-sol`（owner 2026-12-12；值只写在 [models.yaml](content-config/models.yaml)，代码里没有默认模型），由 VPS 上的 Codex 网关用既有 ChatGPT 登录执行，不用 API key；两者都冻结进运行快照，早先的快照没有写稿模型时全程用同一个模型。同一文件按工作设 effort（只限 low/medium/high，同样冻结进快照）：找题用 `low`，选题、写稿、审校及其修订用 `medium`（2026-12-12 首次 Sol 6.2 运行里 `high` 的写稿常超过5分钟、最长14分钟不回，同一输入 `medium` 约1分钟）；没列出的工作不传 effort，由 Router 选默认值（Codex 保持模型自身默认 `low`，Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。`NEWSLETTER_BATCH=true`（只对 Claude 模型有效；2026-12-12 起 k3s 为 `false`）让这些会话走 Router 的 batch context：请求、搜索和抓取不变，token 半价，每轮提交后每20秒查一次结果；一轮排队超过 `NEWSLETTER_BATCH_PATIENCE_SECONDS`（默认2700）、运行到截止前2400秒、发布开始排空或连续3次查询失败时，关掉该会话并以普通流式会话重跑这次调用；单次查询失败只等下一次查询，调用方本身被拒（认证、权限、额度、参数）才直接失败。所以排队或丢一次查询只多花时间，不丢稿也不卡发布。batch 模式下同一 map 节点的条目一起提交（最多12个并行），节点不再按单次时限截断，由运行预算兜底。历史运行保留冻结输入，既有业务开关和发送账本保持原样。
 
 ```sh
 make check    # Bazel完整检查：Ruff、mypy、结构、测试和离线安装包smoke

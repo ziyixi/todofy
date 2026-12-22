@@ -6,7 +6,7 @@ Fleet 保存 VPS 的有界状态报告，显示 k3s、系统 daemon、Newsletter
 Newsletter 的未确认数量是六类记录的合计，可能包含历史运行中断及重叠计数，不能当作失败邮件数。
 只有投递、采编和 Notion 备份写入的未确认记录，以及每日投递逾期（洛杉矶时间 09:30 后当天仍没有接管记录，或结果未确认超过 2.5 小时），
 才作为警告交给 Home；其余计数只作提示。时限依据 06:00（洛杉矶）开始、07:00–09:00 每小时接续的每日任务，按当地日历日期判断，夏令时不影响，见 `worker/src/health.ts`。
-Fleet 只显示计数；运行、期刊与 Notion 备份的详情在 Newsletter 控制台，按 Newsletter 自己的 SQLite 记录读取。
+Fleet 只显示计数；运行、期刊与思源存档的详情在 Newsletter 控制台，按 Newsletter 自己的 SQLite 记录读取。
 Fleet 保留只读；提醒的关闭与恢复在 Home 管理。导航地址由本应用 `wrangler.toml` 的公开 `HOME_URL` 与
 `NEWSLETTER_URL` 声明（`tools/cloud-config/generate.py` 按公开配置生成），UI 构建时读取；不从观察报告或另一应用的配置推断地址。
 
@@ -18,7 +18,7 @@ Home 复用 Fleet `VpsOps.status()`（props 为 newsletter）的信号与数值�
 - `worker/src/`：独立 HMAC 机器入口、Access owner API、SQLite DO 状态与 Home service bindings；`metrics.ts` 是节点遥测历史。
 - `web/`：只读 owner UI，个人控制台“服务器”下的“概览”与“资源”两页（见[页面](#页面)）；每分钟读取缓存观测，
   资源曲线与定时任务的运行每五分钟读取一次，不探测服务器。
-- `platform/src/personal_cloud/observer/`：非 root k3s CronJob，使用平台镜像每五分钟发送状态与节点数值；只读挂载见 `docs/observer.md`。
+- `platform/go/observer/`：非 root k3s CronJob，使用平台镜像每五分钟发送状态与节点数值；只读挂载见 `docs/observer.md`。
 - `faults/`：故障测试，用正式产物跑 Access 或 Home 不回答、服务器停止上报与重启。
 - `proto/fleet/` 与 `contracts/fleet-report-v1/`：owner API 与机器元数据合同。
 

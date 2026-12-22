@@ -290,6 +290,186 @@ svg[data-zoomed] {
   font-variant-numeric: tabular-nums;
 }
 
+/* Over the chart whose legend stands in the panel's head. */
+.pc-days-range {
+  margin-bottom: 10px;
+}
+
+/* ---- Records, one line each -------------------------------------------------------------------------------------- */
+
+/* One grid for all the days, so that every column stands under itself. */
+.pc-records {
+  display: grid;
+  grid-template-columns: var(--pc-records-grid);
+  column-gap: 14px;
+  margin: 0 -8px;
+  font-size: var(--pc-text-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-records-group,
+.pc-records-group > ul,
+.pc-records-group li,
+.pc-record {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.pc-records-head {
+  display: contents;
+  color: var(--pc-subtle);
+  font-size: var(--pc-text-xs);
+}
+
+.pc-records-head > span {
+  grid-row: 1;
+  padding-inline-end: 8px;
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* The names stand over the figures, which are the last columns. */
+.pc-records-head > :nth-last-child(1) {
+  grid-column: -2;
+}
+
+.pc-records-head > :nth-last-child(2) {
+  grid-column: -3;
+}
+
+.pc-records-head > :nth-last-child(3) {
+  grid-column: -4;
+}
+
+.pc-records-head > :nth-last-child(4) {
+  grid-column: -5;
+}
+
+.pc-records-head > :not(:last-child) {
+  padding-inline-end: 0;
+}
+
+.pc-records-group > h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 14px 8px 5px;
+  border-bottom: 1px solid var(--pc-line);
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-xs);
+  font-weight: 650;
+}
+
+.pc-records-group small {
+  margin-inline-start: 8px;
+  color: var(--pc-muted);
+  font-size: inherit;
+  font-weight: 400;
+}
+
+/* The figures' names share the line of the first day. */
+.pc-records-head + .pc-records-group > :first-child {
+  margin-top: -1.5em;
+  padding-top: 0;
+}
+
+.pc-records-group > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pc-records-group li {
+  border-bottom: 1px solid var(--pc-line);
+}
+
+.pc-record {
+  box-sizing: border-box;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--pc-radius-s);
+  background: none;
+  color: var(--pc-fg);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+
+.pc-records-more {
+  margin: 0;
+  padding-top: 12px;
+  text-align: center;
+}
+
+a.pc-record,
+button.pc-record {
+  cursor: pointer;
+}
+
+a.pc-record:hover,
+button.pc-record:hover {
+  background: var(--pc-surface-2);
+  text-decoration: none;
+}
+
+.pc-record:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: -2px;
+}
+
+.pc-record-time,
+.pc-record-kind {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+
+.pc-record-name,
+.pc-record-text,
+.pc-record-kind {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-record-name {
+  font-weight: 600;
+}
+
+.pc-record-text {
+  color: var(--pc-muted);
+}
+
+.pc-record-size {
+  height: 5px;
+  border-radius: 9px;
+  background: var(--pc-track);
+}
+
+.pc-record[data-state='warn'] > .pc-record-size {
+  --pc-record-ink: var(--pc-warn-bar);
+}
+
+.pc-record[data-state='danger'] > .pc-record-size {
+  --pc-record-ink: var(--pc-danger-bar);
+}
+
+.pc-record-size > i {
+  display: block;
+  width: var(--pc-record-size);
+  height: 100%;
+  border-radius: 9px;
+  background: var(--pc-record-ink, var(--pc-series-1));
+}
+
+.pc-record-figure {
+  color: var(--pc-fg-2);
+  text-align: end;
+  white-space: nowrap;
+}
+
 /* ---- One of many, beside its page --------------------------------------------------------------------------------- */
 
 .pc-railed {
@@ -765,6 +945,10 @@ button.pc-step:hover {
   background: var(--pc-surface-2);
 }
 
+.pc-step[aria-current] {
+  background: var(--pc-accent-bg);
+}
+
 .pc-step:focus-visible {
   outline: 2px solid var(--pc-focus);
   outline-offset: -2px;
@@ -773,6 +957,9 @@ button.pc-step:hover {
 .pc-step > b {
   display: block;
   overflow: hidden;
+  /* A circled number is taller than its line in some fonts; the cut for long names must not take its edge. */
+  margin-block: -2px;
+  padding-block: 2px;
   font-size: var(--pc-text-s);
   font-weight: 600;
   text-overflow: ellipsis;
@@ -830,6 +1017,14 @@ button.pc-step:hover {
 .pc-state[data-state='unknown'] {
   border: 1.5px solid var(--pc-tick);
   background: none;
+}
+
+.pc-record > .pc-state {
+  margin: 0;
+}
+
+.pc-rail-item > .pc-state {
+  margin: 0;
 }
 
 .pc-board {
@@ -945,6 +1140,10 @@ button.pc-step:hover {
   font-weight: 650;
 }
 
+.pc-detail > .pc-steps:not(:last-child) {
+  margin-bottom: 14px;
+}
+
 .pc-detail > :first-child {
   margin-top: 0;
 }
@@ -996,180 +1195,6 @@ button.pc-step:hover {
   color: var(--pc-muted);
   font-size: var(--pc-text-xs);
   font-variant-numeric: tabular-nums;
-}
-
-/* ---- Records, one line each -------------------------------------------------------------------------------------- */
-
-/* One grid for all the days, so that every column stands under itself. */
-.pc-records {
-  display: grid;
-  grid-template-columns: var(--pc-records-grid);
-  column-gap: 14px;
-  margin: 0 -8px;
-  font-size: var(--pc-text-s);
-  font-variant-numeric: tabular-nums;
-}
-
-.pc-records-head {
-  display: contents;
-  color: var(--pc-subtle);
-  font-size: var(--pc-text-xs);
-}
-
-.pc-records-head > * {
-  grid-row: 1;
-  padding-inline-end: 8px;
-  text-align: end;
-  white-space: nowrap;
-}
-
-.pc-records-group,
-.pc-records-group > ul,
-.pc-records-group > ul > *,
-.pc-record {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-}
-
-/* The names stand over the figures, which are the last columns. */
-.pc-records-head > span:nth-last-child(1) {
-  grid-column: -2;
-}
-
-.pc-records-head > span:nth-last-child(2) {
-  grid-column: -3;
-}
-
-.pc-records-head > span:nth-last-child(3) {
-  grid-column: -4;
-}
-
-.pc-records-head > span:nth-last-child(4) {
-  grid-column: -5;
-}
-
-.pc-records-head > span:not(:last-child) {
-  padding-inline-end: 0;
-}
-
-.pc-records-group > h3 {
-  grid-column: 1 / -1;
-  margin: 0;
-  padding: 14px 8px 5px;
-  border-bottom: 1px solid var(--pc-line);
-  color: var(--pc-fg-2);
-  font-size: var(--pc-text-xs);
-  font-weight: 650;
-}
-
-.pc-records-group > h3 > small {
-  margin-inline-start: 8px;
-  color: var(--pc-muted);
-  font-size: inherit;
-  font-weight: 400;
-}
-
-/* The figures' names share the line of the first day. */
-.pc-records-head + .pc-records-group > h3 {
-  margin-top: -1.5em;
-  padding-top: 0;
-}
-
-.pc-records-group > ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.pc-records-group > ul > * {
-  border-bottom: 1px solid var(--pc-line);
-}
-
-.pc-record {
-  box-sizing: border-box;
-  align-items: center;
-  min-height: 34px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--pc-radius-s);
-  background: none;
-  color: var(--pc-fg);
-  font: inherit;
-  text-align: start;
-  text-decoration: none;
-}
-
-a.pc-record,
-button.pc-record {
-  cursor: pointer;
-}
-
-a.pc-record:hover,
-button.pc-record:hover {
-  background: var(--pc-surface-2);
-  text-decoration: none;
-}
-
-.pc-record:focus-visible {
-  outline: 2px solid var(--pc-focus);
-  outline-offset: -2px;
-}
-
-.pc-rail-item > .pc-state,
-.pc-record > .pc-state {
-  margin: 0;
-}
-
-.pc-record-time,
-.pc-record-kind {
-  color: var(--pc-muted);
-  font-size: var(--pc-text-xs);
-}
-
-.pc-record-name,
-.pc-record-text,
-.pc-record-kind {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pc-record-name {
-  font-weight: 600;
-}
-
-.pc-record-text {
-  color: var(--pc-muted);
-}
-
-.pc-record-size {
-  height: 5px;
-  border-radius: 9px;
-  background: var(--pc-track);
-}
-
-.pc-record-size > i {
-  display: block;
-  width: var(--pc-record-size);
-  height: 100%;
-  border-radius: 9px;
-  background: var(--pc-series-1);
-}
-
-.pc-record[data-state='warn'] > .pc-record-size > i {
-  background: var(--pc-warn-bar);
-}
-
-.pc-record[data-state='danger'] > .pc-record-size > i {
-  background: var(--pc-danger-bar);
-}
-
-.pc-record-figure {
-  color: var(--pc-fg-2);
-  text-align: end;
-  white-space: nowrap;
 }
 
 /* ---- Narrower ---------------------------------------------------------------------------------------------------- */
@@ -1237,7 +1262,7 @@ button.pc-record:hover {
     display: none;
   }
 
-  .pc-records-head + .pc-records-group > h3 {
+  .pc-records-head + .pc-records-group > :first-child {
     margin-top: 0;
   }
 
@@ -1270,6 +1295,23 @@ button.pc-record:hover {
   .pc-record-text {
     grid-column: 3 / -1;
     grid-row: 2;
+  }
+
+  /* Without a time or a state the words begin at the edge. */
+  .pc-records:not(:has(.pc-state)) .pc-record-name {
+    grid-column: 2 / 4;
+  }
+
+  .pc-records:not(:has(.pc-state)) .pc-record-text {
+    grid-column: 2 / -1;
+  }
+
+  .pc-records:not(:has(.pc-state, .pc-record-time)) .pc-record-name {
+    grid-column: 1 / 4;
+  }
+
+  .pc-records:not(:has(.pc-state, .pc-record-time)) .pc-record-text {
+    grid-column: 1 / -1;
   }
 
   .pc-chart-rows {

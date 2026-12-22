@@ -180,10 +180,13 @@ deadline_ms = 120000
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.backup]
 [plugins.second_copy]
+[plugins.status]
+[plugins.tracing]
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
-# op-runs.ts and store.ts run them (contracts/ops-v1 IMPLEMENTATION.md 3h).
+# @ziyixi/backup-kit's host runs them (contracts/ops-v1 IMPLEMENTATION.md 3h).
 [[operations]]
 # ops-v1's guard (guard.ts; contracts/ops-v1 IMPLEMENTATION.md 3h), reached through setGuard.
 id = "shed"
@@ -215,6 +218,19 @@ tier = "T1"
 undo = "idempotent"
 per_utc_day = 1
 cost = { source_requests = 0, model_microusd = 0 }
+
+# What runs on a schedule, on the shared job framework (docs/jobs.md); worker/src/jobs.ts holds the same row.
+[plugins.jobs]
+
+# 05:23 UTC: clear of Mail Hero's 04:17, Model Router's 04:47, Tasks' 10:00 and Home's half-hour ticks.
+[[jobs]]
+id = "personal-mcp-backup"
+title = "个人助手备份"
+schedule = "23 5 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.

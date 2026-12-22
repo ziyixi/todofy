@@ -19,7 +19,6 @@ import newsletter.content_config as content_config
 import newsletter.contracts as contracts
 import newsletter.editor as newsletter_editor
 import newsletter.errors as errors
-import newsletter.rendering as newsletter_rendering
 import newsletter.schema_compat as schema_compat
 import newsletter.store as newsletter_store
 import newsletter.todofy as todofy
@@ -28,6 +27,7 @@ import newsletter.workflow.components as components
 import newsletter.workflow.feed_excerpts as feed_excerpts
 import newsletter.workflow.publication as publication
 import newsletter.workflow.story_editor as newsletter_workflow_story_editor
+import tests.support.content as sample
 import tests.support.publication as publication_support
 import tests.support.rendering as rendering
 import tests.support.story_editor as story_editor
@@ -1516,16 +1516,9 @@ async def test_absent_chart_adds_no_review_instruction_or_call(
 
 
 def reader_policy():
-    directory = (
-        pathlib.Path(__file__).resolve().parents[1] / "src/newsletter/policy"
-    )
     return {
-        "editorial.md": (directory / "story-editorial.md").read_text(
-            encoding="utf-8"
-        ),
-        "reader-profile.md": (directory / "reader-profile.md").read_text(
-            encoding="utf-8"
-        ),
+        name: (sample.SAMPLE / "policy" / name).read_text(encoding="utf-8")
+        for name in ("editorial.md", "reader-profile.md")
     }
 
 
@@ -2282,7 +2275,7 @@ def test_authored_email_preserves_context_and_optional_sections(
     original = copy.deepcopy(draft)
     summary = newsletter_usage.summarize_usage(tests_support_usage.record_one())
     digest = todofy.unavailable_digest()
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         draft,
         rendering.SAMPLE_PACKETS,
         "2026-09-06",
@@ -2444,7 +2437,7 @@ async def test_degraded_mail_keeps_topic_identity_and_chart_audit(
     personal = todofy.printed(
         await todofy.FakeTodofy().fetch(publication_support.DAY)
     )
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         built["draft"],
         built["packets"],
         publication_support.DAY,
@@ -2569,7 +2562,7 @@ def test_wide_reader_layout_has_utf8_headroom_and_disjoint_partial_usage():
         )
     )
     usage["partial"] = True
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         draft,
         packets,
         publication_support.DAY,

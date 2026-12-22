@@ -11,6 +11,7 @@ from typing import ClassVar
 
 import state
 from api import ReleaseError
+from deployments import VPS_UNITS
 
 REPO = "owner/cloud"
 BASE = "/repos/owner/cloud"
@@ -325,7 +326,7 @@ class Releases(unittest.TestCase):
             root = Path(directory)
             (root / "tasks").mkdir()
             (root / "tasks/app.toml").write_text('id = "tasks"\n[[workers]]\nconfig = "tasks/wrangler.toml"\n')
-            self.assertEqual(state.units(root), ["codex-gateway", "kv-store", "newsletter", "platform", "tasks"])
+            self.assertEqual(state.units(root), sorted({*VPS_UNITS, "tasks"}))
 
 
 class Checks(unittest.TestCase):

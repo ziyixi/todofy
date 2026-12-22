@@ -15,7 +15,7 @@ export interface Env {
   readonly BACKUPS?: R2Bucket;
   /** The LinksBackup object whose Alarm runs the backup (backup-object.ts); none runs without it (local dev). */
   readonly BACKUP_ALARM?: DurableObjectNamespace<LinksBackup>;
-  /** Storage's BackupObjects, props {app: links, namespace: links-copies}: the backup's second copy (second-copy.ts). */
+  /** Storage's BackupObjects, props {app: links, namespace: links-copies}: the backup's second copy (backup-object.ts). */
   readonly BACKUP_COPIES?: BackupObjects;
 
   // vars (committed in ../../wrangler.toml; BUILD_SHA added at deploy by deploy/deploy-vars.mjs)

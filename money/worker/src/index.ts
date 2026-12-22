@@ -5,6 +5,7 @@
  *
  * `Ops` is Home's view of the app: its own configuration, the feed's age and the backup, never an amount.
  */
+import '@ziyixi/tracing/worker';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { shellAssets } from '@ziyixi/ui-shell/inject';
 import { ownerService } from '@ziyixi/worker-kit/owner-service';

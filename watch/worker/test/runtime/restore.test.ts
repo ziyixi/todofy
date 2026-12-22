@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BackupRestore_State, BackupStatus_State } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { Watch_Fetcher, Watch_NotifyPolicy } from '@ziyixi/proto/watch/ui/v1/watch_pb';
-import type { Manifest } from '../../src/backup.ts';
+import { EXCLUDED_TABLES } from '../../src/backup.ts';
 import { RESTORE_SEQUENCE_GAP } from '../../src/restore.ts';
 import { loadBucket, saveBucket, wranglerThroughFiles } from '../../../../tools/worker-test/wrangler-files.mts';
 import { page } from '../fake-sites.ts';
@@ -70,9 +70,13 @@ const alert = (n: number) =>
   page('Synthetic tickets', `<p>Synthetic concert seats left: ${String(40 - n)} in the hall.</p>`);
 const spa = page('Synthetic app', '<p>Rendered by JavaScript: 42 synthetic items in stock.</p>');
 
+interface Manifest {
+  tables: { name: string; rows: number }[];
+  evidence: { objects: { key: string }[] };
+}
+
 async function backupJobOpen(h: Harness): Promise<boolean> {
-  const [row] = await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'backup'`);
-  return row !== undefined && (JSON.parse(row.value) as { job: unknown }).job !== null;
+  return ((await h.kv('backup')) as { job: unknown } | null)?.job != null;
 }
 
 /** The owner's tool; the bucket's parts go through files beside the real wrangler (tools/worker-test/wrangler-files.mts). */
@@ -170,6 +174,10 @@ async function backUpADayOfStore() {
   expect(ops.last_backup_at).toMatch(/^2026-10-02T11:23:0\dZ$/);
   expect(ops.counters.backup_age_seconds).toBeGreaterThanOrEqual(0);
   expect(ops.signals.map((signal) => signal.code)).not.toContain('backup_failed');
+  // A store with a watch is never restored into.
+  expect(reasonOf(await rejection(a.backup.restoreBackup({ name: 'backupStatus', backup: '' })))).toBe(
+    'STORE_NOT_EMPTY',
+  );
   const source = await dump(a);
   return { open, cursor, source };
 }
@@ -204,7 +212,7 @@ async function restoreIntoNewNamespace() {
   // A new object: an empty store is never backed up (the good backups stay), and it may be restored.
   const restoredAt = SLOT + 2 * HOUR;
   await b.clock(restoredAt);
-  expect((await b.step(restoredAt)) as unknown).toMatchObject({ outcomes: {} });
+  await b.run(restoredAt);
   expect(await b.mf.getR2Bucket('BACKUPS').then((bucket) => bucket.get('latest.json'))).toBeNull();
   // An upload writes no latest.json: the restore names the backup.
   expect(reasonOf(await rejection(b.backup.restoreBackup({ name: 'backupStatus', backup: '' })))).toBe(
@@ -216,7 +224,7 @@ async function restoreIntoNewNamespace() {
     'read-write',
   );
   expect(forbidden.status).toBe(403);
-  const started = await b.backup.restoreBackup({ name: 'backupStatus', backup: 'backups/2026-10-02T112300Z' });
+  const started = await b.backup.restoreBackup({ name: 'backupStatus', backup: 'backups/2026-10-02T112300Z/' });
   expect(started.restore?.state).toBe(BackupRestore_State.RUNNING);
   expect(started.restore?.backup).toBe('backups/2026-10-02T112300Z/');
   // Repeating it while it runs answers its progress; another backup or a write is refused.
@@ -234,6 +242,17 @@ async function restoreIntoNewNamespace() {
   await expect(
     b.opsSetGuard({ level: 'shed', reason: 'do_rows_read_high', until: new Date(restoredAt + HOUR).toISOString() }),
   ).rejects.toThrow('unavailable');
+  // Neither does an operation run: the ledger may be partly loaded.
+  const run = {
+    run_id: 'op-2026-10-02-0000dead',
+    op: 'backup_now',
+    target: null,
+    until: null,
+    reason: 'x',
+    via: 'agent',
+  };
+  await expect(b.opsRunOp(run)).rejects.toThrow('unavailable');
+  await expect(b.opsGetOpRun(run.run_id)).rejects.toThrow('unavailable');
   // Its steps, and not one more: the next alarm would check the watches.
   let at = restoredAt;
   for (let steps = 0; steps < 50; steps++) {
@@ -248,6 +267,13 @@ async function restoreIntoNewNamespace() {
   )
     .get('backups/2026-10-02T112300Z/manifest.json')
     .then((object) => object?.json())) as Manifest;
+  // Every table is in the backup but those left out on purpose and the kit's record of the copied files.
+  const all = await a.sql<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*' ORDER BY name`,
+  );
+  expect(manifest.tables.map((table) => table.name)).toEqual(
+    all.map((table) => table.name).filter((name) => ![...EXCLUDED_TABLES, 'backup_evidence'].includes(name)),
+  );
   expect(done?.tables.map((table) => [table.table, table.restoredRowCount, table.expectedRowCount])).toEqual(
     manifest.tables.map((table) => [table.name, table.rows, table.rows]),
   );

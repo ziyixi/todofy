@@ -19,7 +19,9 @@
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
-    "@ziyixi/ui-shell": "workspace:*"
+    "@ziyixi/tracing": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/worker-jobs": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

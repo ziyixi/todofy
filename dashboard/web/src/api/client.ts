@@ -34,10 +34,12 @@ import {
   DecideOpsItemResponseSchema,
   EndUsageWindowResponseSchema,
   FinishPasskeyRegistrationResponseSchema,
-  GetRequestsViewRequestSchema,
-  GetRequestTraceRequestSchema,
+  GetRequestCountsRequestSchema,
+  GetRequestWorkRequestSchema,
   GetUsageHistoryRequestSchema,
   ListOpsItemsResponseSchema,
+  ListRequestsRequestSchema,
+  ListRequestsResponseSchema,
   OpsInboxSchema,
   OpsItemSchema,
   OverrideGuardResponseSchema,
@@ -64,6 +66,7 @@ import type {
   EndUsageWindowResponse,
   FinishPasskeyRegistrationResponse,
   ListOpsItemsResponse,
+  ListRequestsResponse,
   OpsInbox,
   OpsItem,
   PasskeyPurpose,
@@ -83,8 +86,9 @@ import { ReleaseHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/release_hist
 import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
 import { ReleasesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/releases_view_pb';
 import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
-import { RequestsViewSchema, RequestTraceSchema } from '@ziyixi/proto/dashboard/ui/v1/requests_view_pb';
-import type { RequestsView, RequestTrace } from '@ziyixi/proto/dashboard/ui/v1/requests_view_wire';
+import { RequestCountsSchema, RequestWorkSchema } from '@ziyixi/proto/dashboard/ui/v1/requests_pb';
+import type { RequestCounts, RequestWork } from '@ziyixi/proto/dashboard/ui/v1/requests_wire';
+import type { RequestSelector } from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import { SystemOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/system_overview_pb';
 import type { SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import { HomeViewSchema } from '@ziyixi/proto/dashboard/ui/v1/home_view_pb';
@@ -408,15 +412,20 @@ export const api = {
     wire(AgreementsViewSchema, () => client.getAgreementsView({ name: 'agreementsView' })),
 
   // What the services ran, as the trace store keeps it (docs/design.md "Requests").
-  requestsView: (start: string, end?: string): Promise<RequestsView> =>
-    wire(RequestsViewSchema, () => {
-      const asked = { name: 'requestsView', start_time: start, ...(end === undefined ? {} : { end_time: end }) };
-      return client.getRequestsView(fromWire(GetRequestsViewRequestSchema, asked, { strict: true }).message);
+  requestCounts: (selector: RequestSelector): Promise<RequestCounts> =>
+    wire(RequestCountsSchema, () => {
+      const asked = { name: 'requestCounts', selector };
+      return client.getRequestCounts(fromWire(GetRequestCountsRequestSchema, asked, { strict: true }).message);
     }),
-  requestTrace: (trace: string, start: string): Promise<RequestTrace> =>
-    wire(RequestTraceSchema, () => {
-      const asked = { name: `requestTraces/${trace}`, start_time: start };
-      return client.getRequestTrace(fromWire(GetRequestTraceRequestSchema, asked, { strict: true }).message);
+  requests: (selector: RequestSelector, size: number, token: string): Promise<ListRequestsResponse> =>
+    wire(ListRequestsResponseSchema, () => {
+      const asked = { selector, page_size: size, page_token: token };
+      return client.listRequests(fromWire(ListRequestsRequestSchema, asked, { strict: true }).message);
+    }),
+  requestWork: (trace: string, start: string): Promise<RequestWork> =>
+    wire(RequestWorkSchema, () => {
+      const asked = { name: `requestWorks/${trace}`, start_time: start };
+      return client.getRequestWork(fromWire(GetRequestWorkRequestSchema, asked, { strict: true }).message);
     }),
 
   // The usage history (docs/design.md §20).

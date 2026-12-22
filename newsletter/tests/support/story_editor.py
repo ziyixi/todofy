@@ -212,7 +212,8 @@ def rig(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> StoryRig:
     state = StoryRig(
         editor=story_editor.StoryEditor(
             newsletter_editor.ModelEditor(
-                model_client.configured_client(settings.Settings())
+                model_client.configured_client(settings.Settings()),
+                "gpt-6.2-sol",
             )
         ),
         packet=packet,

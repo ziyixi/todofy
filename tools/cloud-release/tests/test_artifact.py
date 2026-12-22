@@ -24,7 +24,6 @@ GIT = {
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": os.devnull,
 }
-GATEWAY = b'main="src/index.ts"\n[assets]\ndirectory="../uiassets/dist"\n'
 
 
 def commit(source, message="synthetic"):
@@ -242,42 +241,24 @@ class WorkerArtifactTests(unittest.TestCase):
             stage("tasks", "a" * 40, artifact, source)
             self.assertEqual((source / "tasks/.compiled/wrangler.toml").read_bytes(), config)
 
-    def test_python_upload_uses_packaged_vendor_and_keeps_configuration(self):
-        core = b'main="worker/todofy/runtime/entry.py"\nbase_dir="worker"\n'
-        app, read = self.staged(
-            "todofy",
-            {
-                "config/wrangler.toml": core,
-                "config/gateway/wrangler.toml": GATEWAY,
-                "core/entry.py": b"compiled entry",
-                "core/python_modules/sdk.py": b"pinned runtime",
-                "gateway/index.js": b"compiled gateway",
-                "assets/index.html": b"compiled assets",
-            },
-            {"wrangler.toml": core, "gateway/wrangler.toml": GATEWAY, "worker/source.py": b"old source"},
-        )
-        self.assertFalse((app / "worker/source.py").exists())
-        self.assertEqual(read("python_modules/sdk.py"), b"pinned runtime")
-        self.assertEqual(read("uiassets/dist/index.html"), b"compiled assets")
-        self.assertEqual(read("wrangler.toml"), core)
-
-    def test_compiled_todofy_core_upload_keeps_compiled_js_and_assets(self):
+    def test_a_second_worker_gets_its_files_beside_its_own_configuration(self):
         core = b'main="worker/src/index.ts"\n'
+        gateway = b'main="worker/src/index.ts"\n[assets]\ndirectory="../web/dist"\n'
         _, read = self.staged(
             "todofy",
             {
-                "config/wrangler.toml": core,
-                "config/gateway/wrangler.toml": GATEWAY,
-                "core/index.js": b"compiled ts core",
-                "gateway/index.js": b"compiled gateway",
-                "assets/index.html": b"compiled assets",
+                "wrangler.toml": core,
+                "worker/index.js": b"compiled core",
+                "gateway/wrangler.toml": gateway,
+                "gateway/worker/index.js": b"compiled gateway",
+                "web/dist/index.html": b"compiled assets",
             },
-            {"wrangler.toml": core, "gateway/wrangler.toml": GATEWAY, "worker/src/index.ts": b"source ts core"},
+            {"wrangler.toml": core, "gateway/wrangler.toml": gateway, "worker/src/index.ts": b"source"},
         )
-        self.assertEqual(read(".compiled/core/index.js"), b"compiled ts core")
-        self.assertEqual(read(".compiled/gateway/index.js"), b"compiled gateway")
-        self.assertEqual(read("uiassets/dist/index.html"), b"compiled assets")
-        self.assertEqual(read("wrangler.toml"), core)
+        self.assertEqual(read(".compiled/worker/index.js"), b"compiled core")
+        self.assertEqual(read("gateway/.compiled/worker/index.js"), b"compiled gateway")
+        self.assertEqual(read("web/dist/index.html"), b"compiled assets")
+        self.assertEqual([read("wrangler.toml"), read("gateway/wrangler.toml")], [core, gateway])
 
 
 if __name__ == "__main__":

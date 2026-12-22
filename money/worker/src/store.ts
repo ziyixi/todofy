@@ -9,7 +9,7 @@ import { withRange, type DayRange } from './days.ts';
 import type { Entry } from './ledger.ts';
 import { REQUEST_ID_TTL_MS } from './limits.ts';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS transactions (
     id TEXT PRIMARY KEY,
@@ -38,6 +38,9 @@ export const SCHEMA_V1: readonly string[] = [
   ) WITHOUT ROWID`,
 ];
 
+/** Version 2: several accounts can have one name, and their last digits tell them apart. */
+const SCHEMA_V2 = `ALTER TABLE transactions ADD COLUMN account_ending TEXT NOT NULL DEFAULT ''`;
+
 /** A stored transaction. */
 export interface TransactionRow extends Record<string, SqlStorageValue> {
   id: string;
@@ -48,6 +51,7 @@ export interface TransactionRow extends Record<string, SqlStorageValue> {
   category: string;
   parent_category: string;
   account: string;
+  account_ending: string;
   pending: number;
   excluded: number;
 }
@@ -81,6 +85,7 @@ export class Store extends MeteredStore {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     const version = Number(this.getMeta('schema_version') ?? 0);
     if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
+    if (version < 2) this.sql.exec(SCHEMA_V2);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     this.takeMeter();
   }
@@ -113,13 +118,14 @@ export class Store extends MeteredStore {
         entry.category,
         entry.parentCategory,
         entry.account,
+        entry.accountEnding,
         entry.pending ? 1 : 0,
         entry.excluded ? 1 : 0,
       ];
       this.run(
         `INSERT OR REPLACE INTO transactions
-          (id, day, merchant, amount_cents, kind, category, parent_category, account, pending, excluded)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, day, merchant, amount_cents, kind, category, parent_category, account, account_ending, pending, excluded)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ...values,
       );
     }

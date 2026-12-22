@@ -31,7 +31,6 @@ export default function SetupPage() {
   return (
     <>
       <PageHead
-        eyebrow="GETTING STARTED · 接入指引"
         title="连接你的邮箱"
         description="一个收信地址。Cloudflare 接收转发邮件，Mail Hero 保存并展示已送达的原件。"
         action={

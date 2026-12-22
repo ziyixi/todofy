@@ -27,12 +27,15 @@ from ziyixi_proto.modelrouter.inference.v1.inference_pb import (
 from ziyixi_proto.rpc_status import CODE
 from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
 
+from model_router_client.failures import FailureKind, failure_meaning
+
 __all__ = [
     "AwaitTurnRequest",
     "CloseConversationRequest",
     "CreateConversationRequest",
     "EmbedRequest",
     "Embedding",
+    "FailureKind",
     "GenerateRequest",
     "Generation",
     "HttpCall",
@@ -47,6 +50,7 @@ __all__ = [
     "Observations",
     "Transport",
     "Usage",
+    "failure_meaning",
 ]
 
 
@@ -76,6 +80,11 @@ class ModelRouterError(Exception):
         self.reason = reason if re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", reason) else "MODEL_ROUTER_FAILURE"
         super().__init__(self.code)
 
+    @property
+    def meaning(self) -> tuple[FailureKind, str]:
+        """What to do next, and a safe word for a status or a log."""
+        return failure_meaning(self.reason, CODE[self.code])
+
 
 Transport = Callable[[HttpCall], Awaitable[HttpResult]]
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -92,6 +101,15 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
             raise ValueError("duplicate field")
         value[key] = item
     return value
+
+
+def _reason(error: dict[str, object]) -> str:
+    """The reason a google.rpc.Status names in its ErrorInfo."""
+    details = error.get("details")
+    for detail in details if isinstance(details, list) else []:
+        if isinstance(detail, dict) and isinstance(detail.get("reason"), str):
+            return cast(str, detail["reason"])
+    return "MODEL_ROUTER_FAILURE"
 
 
 class ModelClient:
@@ -133,8 +151,7 @@ class ModelClient:
                 error = value.get("error", {}) if isinstance(value, dict) else {}
                 if not isinstance(error, dict):
                     raise ValueError("invalid RPC error")
-                code = error.get("status", "UNKNOWN")
-                raise ModelRouterError(code)
+                raise ModelRouterError(error.get("status", "UNKNOWN"), _reason(error))
             if response is None:
                 if value != {}:
                     raise ValueError("invalid empty acknowledgement")

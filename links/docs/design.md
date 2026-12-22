@@ -87,8 +87,9 @@ Each link is `private` (the default) or `public`. `src/resolve.ts`:
    (`resolve.test.ts` and `access.test.ts` "a forged token on a short link" hold this). A request without a token,
    and any request for a live public link, verifies nothing.
 
-The Worker logs nothing on this path (never a key, a path or a target), and `wrangler.toml` turns invocation logs and
-traces off, since they record each request's URL. A D1 failure is a `503` with `Retry-After: 5`, the same for every
+The Worker logs nothing on this path (never a key, a path or a target), and `wrangler.toml` turns invocation logs off,
+since they record each request's URL. The spans the runtime makes go to our own trace store alone, which keeps names,
+times and statuses and no URL ([traces](../../traces/README.md)); Cloudflare keeps no copy. A D1 failure is a `503` with `Retry-After: 5`, the same for every
 key.
 
 ## 5. Storage (D1 `links`, `migrations/0001_init.sql`)
@@ -182,7 +183,7 @@ Worker, launcher, configuration and migrations in one archive.
   enumeration answer, passthrough, previews, no SPA fallback, no write and no log), `access` (RS256 tokens of a synthetic
   issuer, the cookie on short links, keys unavailable), `api` (the whole owner API), `schema`, `budget` (rows written
   per action), `backup` (real D1 and R2: every table and column, and the first backup, run by the Alarm once Home asked
-  for the status, restored and compared row for row), `second-copy` (its bytes through a service binding),
+  for the status, restored and compared row for row),
   `ops-catalog` (backup_now through the real entrypoint, its job run by the Alarm to its end, and refusals) and `cpu`.
   The job's own tests are `packages/backup-kit/test`, and its fault tests `tools/backup/testing`.
 - `worker/test/ops-status.test.ts`: the Ops answers, byte for byte the contract fixtures `OpsStatus/links-ok.json` and

@@ -4,7 +4,7 @@
 name = "ui"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-29"
+compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 routes = [{ pattern = "ui.ziyixi.science", custom_domain = true }]
@@ -15,7 +15,11 @@ enabled = true
 [observability.logs]
 enabled = true
 invocation_logs = false
+
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
 [observability.traces]
+# Off until the account has that destination (handoff/trace-store-first-release.md).
 enabled = false
 
 # The library site (web/), served only after the Worker's login check.

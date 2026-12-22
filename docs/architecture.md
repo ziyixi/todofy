@@ -152,7 +152,7 @@ Application READMEs link the actual contracts, security rules, backup/restore an
 
 ## Website
 
-Visitors receive static assets; no visitor path calls Notion. The relay owns the daily clock and Home's manual sync
+Visitors receive static assets; no visitor path calls Notion. The [relay](../website-relay/README.md) owns the daily clock and Home's manual sync
 request. GitHub reads a complete validated snapshot and publishes only when identity changes. The workflow has no
 second schedule or Notion button/writeback requirement.
 

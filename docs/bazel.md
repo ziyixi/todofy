@@ -241,7 +241,6 @@ that `main`.
 | `//recall:recall` | Recall Worker/owner UI archive |
 | `//recall:extension_artifact` | Chrome and Orion builds and their ZIPs |
 | `//website` | Static export from an explicitly supplied prepared-content repository |
-| `//website:relay` | Independent relay Worker archive |
 | `//platform:bootstrap_bundle` | Fixed-source VPS installation bundle using published image digests |
 | `//proto:materialized` | Existing generated TS/Python development files, from Bazel providers |
 | `//proto:materialize`, `//:format`, `//tools:new_app`, `//.github/scripts:doc_links` | Developer tools for `bazel run` on the locked toolchains: copy `//proto:materialized` into the source tree, format, scaffold an app, check the living Markdown |

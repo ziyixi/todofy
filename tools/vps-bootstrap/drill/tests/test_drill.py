@@ -4,7 +4,6 @@ machine."""
 
 import asyncio
 import contextlib
-import datetime as dt
 import errno
 import gzip
 import hashlib
@@ -24,7 +23,6 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/drill"))
-sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "platform/src"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "packages/py-jobkit/src"))
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "platform/checks"))
 
@@ -42,10 +40,7 @@ import prepare
 import prepare_drill
 import registry
 import rows
-from jobkit import StorageObjects
-from personal_cloud.backup.export import BackupError, PartStore, run_export
-from personal_cloud.backup.recovery import recover
-from personal_cloud.backup.upload import UploadStore, storage_key
+from jobkit import JobError, StorageObjects, storage_key
 
 import config
 
@@ -56,7 +51,7 @@ IMAGES = {
     "newsletter": "ghcr.io/ziyixi/todofy-newsletter@sha256:" + "b" * 64,
     "platform": "ghcr.io/ziyixi/todofy-platform@sha256:" + "c" * 64,
 }
-NOW = dt.datetime(2026, 12, 10, 8, 0, 0, tzinfo=dt.UTC)
+REPORT_KEY = "d" * 64
 
 
 def layout(directory: Path, files: dict[str, bytes], manifest: bytes) -> str:
@@ -93,31 +88,37 @@ class DrillTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name).resolve()
 
-    def serve_storage(self, storage):
+    def serve_storage(self):
+        """A new fake Storage, its key and its origin."""
+        root = self.base / "storage"
+        root.mkdir()
+        storage = fake_storage.Storage(root, storage_key(REPORT_KEY, prepare_drill.STORAGE_INFO))
         server = fake_storage.serve(storage, 0)
+        self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        return "http://127.0.0.1:" + str(server.server_address[1])
+        return storage, "http://127.0.0.1:" + str(server.server_address[1])
 
-    def test_drill_rows_digest_the_same_from_a_database_and_from_its_backup_parts(self):
+    def drill_database(self, count):
         database = self.base / "newsletter.sqlite3"
         connection = sqlite3.connect(database)
         with connection:
             connection.execute(rows.SCHEMA)
-            connection.executemany(f"INSERT INTO {rows.TABLE} VALUES (?, ?, ?, ?)", rows.synthetic(30, b"seed"))
+            connection.executemany(f"INSERT INTO {rows.TABLE} VALUES (?, ?, ?, ?)", rows.synthetic(count, b"seed"))
         connection.close()
+        return database
+
+    def test_drill_rows_digest_the_same_from_a_database_and_from_its_backup_parts(self):
         self.assertEqual(rows.synthetic(30, b"seed"), rows.synthetic(30, b"seed"))
         self.assertNotEqual(rows.synthetic(30, b"seed"), rows.synthetic(30, b"other"))
-        (self.base / "work").mkdir()
-        manifest = run_export(
-            {"newsletter": database}, PartStore(self.base / "parts"), started=NOW, work=self.base / "work"
+        database = self.drill_database(30)
+        storage, origin = self.serve_storage()
+        manifest = json.loads(
+            storage.read(prepare_drill.back_up(storage, REPORT_KEY, origin, {"newsletter": database}))
         )
         (table,) = [table for table in manifest["tables"] if table["table"] == rows.TABLE]
         decoded = []
         for part in table["parts"]:
-            decoded.extend(
-                json.loads(line)
-                for line in gzip.decompress((self.base / "parts" / part["key"]).read_bytes()).splitlines()
-            )
+            decoded.extend(json.loads(line) for line in gzip.decompress(storage.read(part["key"])).splitlines())
         from_database = rows.database_rows(database)
         self.assertEqual(len(from_database), 30)
         self.assertEqual(rows.digest(decoded), rows.digest(from_database))
@@ -125,58 +126,44 @@ class DrillTests(unittest.TestCase):
         self.assertIn({"blob"}, [set(row[4]) for row in from_database if row[4] is not None])
 
     def test_the_restore_reads_the_newest_complete_backup_from_the_fake_storage(self):
-        storage_root = self.base / "storage"
-        storage_root.mkdir()
-        expected = prepare_drill.backups(self.base, storage_root, NOW)
-        self.assertEqual(expected["backup"], "2026-12-09T080000Z")
-        listed = sorted({key.split("/")[1] for key in fake_storage.Storage(storage_root, "k").object_keys()})
-        self.assertEqual(listed, ["2026-12-08T080000Z", "2026-12-09T080000Z", "2026-12-10T070000Z"])
-        key = storage_key("d" * 64)
-        storage = fake_storage.Storage(storage_root, key)
-        origin = self.serve_storage(storage)
+        storage, origin = self.serve_storage()
+        expected = prepare_drill.backups(self.base, storage, REPORT_KEY)
+        listed = sorted({key.split("/")[1] for key in storage.object_keys()})
+        self.assertEqual((len(listed), listed[1]), (3, expected["backup"]))
         target = self.base / "disk" / "newsletter.sqlite3"
         target.parent.mkdir()
-        (self.base / "restore-work").mkdir()
-        result = recover({"newsletter": target}, lambda: StorageObjects(origin, key), self.base / "restore-work")
-        self.assertEqual(result["outcome"], "restored")
-        self.assertEqual(result["backup"], expected["backup"])
+
+        def restore():
+            done = prepare_drill.platform(
+                ["restore"], REPORT_KEY, origin, {"newsletter": target}, RESTORE_DATABASES="newsletter"
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return json.loads(done.stdout.splitlines()[-1])
+
+        result = restore()
+        self.assertEqual((result["outcome"], result["backup"]), ("restored", expected["backup"]))
         found = rows.database_rows(target)
         self.assertEqual((len(found), rows.digest(found)), (expected["rows"], expected["digest"]))
-        self.assertEqual(
-            recover({"newsletter": target}, lambda: StorageObjects(origin, key), self.base)["outcome"], "current"
-        )
-        with self.assertRaisesRegex(BackupError, "list_refused"):
+        self.assertEqual(restore()["outcome"], "current")
+        with self.assertRaisesRegex(JobError, "list_refused"):
             StorageObjects(origin, "sto_" + "x" * 43).keys("backups/")
         self.assertGreater(storage.counts["refused"], 0)
 
     def test_the_backup_job_writes_through_the_fake_storage_create_only(self):
-        key = storage_key("d" * 64)
-        storage_root = self.base / "storage"
-        storage_root.mkdir()
-        storage = fake_storage.Storage(storage_root, key)
-        origin = self.serve_storage(storage)
-        database = self.base / "newsletter.sqlite3"
-        connection = sqlite3.connect(database)
-        with connection:
-            connection.execute(rows.SCHEMA)
-            connection.executemany(f"INSERT INTO {rows.TABLE} VALUES (?, ?, ?, ?)", rows.synthetic(50, b"seed"))
-        connection.close()
-        (self.base / "work").mkdir()
-        store = UploadStore(origin, key, sleep=lambda _: None)
-        manifest = run_export({"newsletter": database}, store, started=NOW, work=self.base / "work")
-        self.assertEqual(store.objects, 2)
-        self.assertEqual(clean_host.manifests(storage), {"backups/2026-12-10T080000Z/manifest.json"})
-        self.assertEqual(json.loads(storage.read("backups/2026-12-10T080000Z/manifest.json")), manifest)
+        storage, origin = self.serve_storage()
+        manifest = prepare_drill.back_up(storage, REPORT_KEY, origin, {"newsletter": self.drill_database(50)})
+        self.assertEqual(clean_host.manifests(storage), {manifest})
+        self.assertEqual(len(storage.object_keys()), 2)
         # The same bytes again are the same object; other bytes under a held key, or another key, are refused.
-        (part,) = manifest["tables"][0]["parts"]
-        again = UploadStore(origin, key, sleep=lambda _: None)
-        again.put(part["key"], storage.read(part["key"]))
+        (part,) = [key for key in storage.object_keys() if key != manifest]
+        again = StorageObjects(origin, storage.key, sleep=lambda _: None)
+        again.put(part, storage.read(part))
         again.flush()
         self.assertEqual(again.objects, 1)
-        for bearer, data in ((key, b"other bytes"), ("sto_wrong", storage.read(part["key"]))):
-            refused = UploadStore(origin, bearer, sleep=lambda _: None)
-            refused.put(part["key"], data)
-            with self.assertRaisesRegex(BackupError, "upload_refused"):
+        for bearer, data in ((storage.key, b"other bytes"), ("sto_wrong", storage.read(part))):
+            refused = StorageObjects(origin, bearer, sleep=lambda _: None)
+            refused.put(part, data)
+            with self.assertRaisesRegex(JobError, "upload_refused"):
                 refused.flush()
 
     def test_the_registry_serves_each_layout_by_digest_only_under_its_repository(self):
@@ -333,10 +320,15 @@ class DrillTests(unittest.TestCase):
                 backup[0]["spec"]["jobTemplate"]["spec"]["template"]["spec"],
             ),
         )
-        for before, after in pairs:
+        # Newsletter's Router and Todofy are those of its synthetic settings, never production's.
+        asked = {item["name"] for item in pairs[0][0]["containers"][0]["env"]}
+        self.assertLessEqual(clean_host.NEWSLETTER_ASKS, asked)
+        self.assertLessEqual(clean_host.NEWSLETTER_ASKS, set(prepare_drill.credentials()["newsletter_env"]))
+        for (before, after), dropped in zip(pairs, (clean_host.NEWSLETTER_ASKS, set()), strict=True):
             (container,) = after["containers"]
+            self.assertFalse(dropped & {item["name"] for item in container["env"]})
             self.assertIn({"name": "SSL_CERT_FILE", "value": clean_host.CA_MOUNT + "/ca.pem"}, container["env"])
-            self.assertEqual(len(container["env"]), len(before["containers"][0]["env"]) + 1)
+            self.assertEqual(len(container["env"]), len(before["containers"][0]["env"]) + 1 - len(dropped))
             self.assertIn(mount, container["volumeMounts"])
             self.assertIn(volume, after["volumes"])
             self.assertEqual(len(after["volumes"]), len(before.get("volumes", [])) + 1)
@@ -428,6 +420,7 @@ class DrillTests(unittest.TestCase):
         ]
         variables = [item for container in containers for item in container.get("env", [])]
         self.assertFalse([item["name"] for item in variables if fleet_host in item.get("value", "")])
+        self.assertFalse(clean_host.NEWSLETTER_ASKS & {item["name"] for item in variables})
         # Nothing reads the URL the install writes into the Fleet settings Secret.
         keys = [item.get("valueFrom", {}).get("secretKeyRef", {}).get("key") for item in variables]
         self.assertNotIn("FLEET_REPORT_URL", keys)
@@ -456,7 +449,7 @@ class DrillTests(unittest.TestCase):
 
     def test_the_fake_storage_answers_over_https_with_the_runs_certificate(self):
         paths = fake_router.certificates(self.base / "router", "127.0.0.1")
-        key = storage_key("d" * 64)
+        key = storage_key(REPORT_KEY, prepare_drill.STORAGE_INFO)
         storage_root = self.base / "storage"
         storage_root.mkdir()
         storage = fake_storage.Storage(storage_root, key)
@@ -636,7 +629,9 @@ class DrillTests(unittest.TestCase):
         for name in ("credentials.json", "storage.key"):
             self.assertEqual((work / name).stat().st_mode & 0o777, 0o600, name)
         private = config.credentials(work / "credentials.json", prepare.allowed_keys(ROOT))
-        self.assertEqual((work / "storage.key").read_text(), storage_key(private["fleet_key"]))
+        self.assertEqual(
+            (work / "storage.key").read_text(), storage_key(private["fleet_key"], prepare_drill.STORAGE_INFO)
+        )
         urls = [value for value in private["newsletter_env"].values() if value.startswith("https://")]
         self.assertEqual(len(urls), 2)
         router = private["newsletter_env"]["NEWSLETTER_MODEL_ROUTER_URL"]

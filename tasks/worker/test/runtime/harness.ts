@@ -56,13 +56,6 @@ const INBOX_CALLERS = {
   malformed: { source: 'Not an app' },
   unnamed: {},
 };
-/**
- * The fake BackupObjects Worker, imported only when a test binds it: the dev server and the tools' tests run this
- * harness under plain Node, which neither links the package nor strips types under node_modules.
- */
-async function fakeBackupObjects(): Promise<string> {
-  return (await import('@ziyixi/backup-copy/testing')).FAKE_BACKUP_OBJECTS_SCRIPT;
-}
 
 export async function startHarness(
   options: {
@@ -75,8 +68,6 @@ export async function startHarness(
     mail?: (request: Request) => Promise<Response>;
     /** Binds the daily backup's bucket (BACKUPS); unbound, so no backup runs, by default. */
     backups?: boolean;
-    /** Binds BACKUP_COPIES to a fake BackupObjects (the worker `storage`); unbound, so nothing is copied, by default. */
-    copies?: boolean;
     /** BUILD_SHA, which a release sets; unset, as in development, by default. */
     build?: string;
     /** BUILD_TREE, which a release sets beside BUILD_SHA; unset by default. */
@@ -107,15 +98,6 @@ export async function startHarness(
           serviceBindings: {
             ASSETS: asset,
             ...(options.mail ? { MAIL: options.mail } : {}),
-            ...(options.copies
-              ? {
-                  BACKUP_COPIES: {
-                    name: 'storage',
-                    entrypoint: 'BackupObjects',
-                    props: { app: 'tasks', namespace: 'tasks-copies' },
-                  },
-                }
-              : {}),
           },
           bindings: {
             PUBLIC_HOST: 'tasks.example.test',
@@ -164,17 +146,6 @@ export async function startHarness(
           script: `export default {async fetch(request,env){return Response.json(await env.JOBS.get(env.JOBS.idFromName('jobs-v1')).status());}}`,
           durableObjects: { JOBS: { className: 'TaskJobs', scriptName: 'tasks', useSQLite: true } },
         },
-        // Storage's BackupObjects, faked (@ziyixi/backup-copy/testing): GET /state lists its calls and objects.
-        ...(options.copies
-          ? [
-              {
-                name: 'storage',
-                modules: true,
-                compatibilityDate: COMPATIBILITY_DATE,
-                script: await fakeBackupObjects(),
-              },
-            ]
-          : []),
         // TaskInbox's callers: POST a CreateInboxTaskRequest, get its answer or {error: <ErrorCode>}.
         ...Object.entries(INBOX_CALLERS).map(([caller, props]) => ({
           name: `tasks-inbox-${caller}`,

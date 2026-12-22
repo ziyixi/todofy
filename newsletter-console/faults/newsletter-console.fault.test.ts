@@ -69,17 +69,17 @@ serviceTest('passes every answer of Newsletter on unchanged, with the verified l
   });
   for (const [fixture, method, ask] of [
     ['overview', getOverview, () => client.getOverview({ name: 'overview' })],
-    ['runs', listRuns, () => client.listRuns({ month: '2026-10' })],
+    ['runs', listRuns, () => client.listRuns({})],
     ['run-ready', getRun, () => client.getRun({ name: RUN })],
     ['run-blocked-selection-timeout', getRun, () => client.getRun({ name: RUN })],
     ['model-calls', listModelCalls, () => client.listModelCalls({ parent: RUN })],
-    ['model-usage-30d', summarizeModelUsage, () => client.summarizeModelUsage({ dayCount: 30 })],
+    ['model-usage', summarizeModelUsage, () => client.summarizeModelUsage({ firstIssueDate: '2026-10-25' })],
     ['recent-days', rest.summarizeRecentDays, () => client.summarizeRecentDays({})],
     ['editions', rest.listEditions, () => client.listEditions({})],
     ['edition', rest.getEdition, () => client.getEdition({ name: EDITION })],
     ['edition-rendering', rest.getEditionRendering, () => client.getEditionRendering({ name: `${EDITION}/rendering` })],
     ['source-catalog', rest.getSourceCatalog, () => client.getSourceCatalog({ name: 'sourceCatalog' })],
-    ['backup-status', rest.getBackupStatus, () => client.getBackupStatus({ name: 'backupStatus' })],
+    ['archive-status', rest.getArchiveStatus, () => client.getArchiveStatus({ name: 'archiveStatus' })],
   ] as const) {
     answer = golden(fixture);
     expect(JSON.stringify(toWire(method.output, (await ask()) as never)), fixture).toBe(answer);

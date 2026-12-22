@@ -18,6 +18,7 @@
     "@ziyixi/model-router-client": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/tracing": "workspace:*",
     "@ziyixi/worker-kit": "workspace:*"
   },
   "devDependencies": {

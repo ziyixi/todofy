@@ -1,5 +1,6 @@
-// Bundle sizes against the one guard every app shares (tools/bundle-size/test). Build tooling only: an app's own script
-// imports it by relative path, and no Worker bundles it.
+// Bundle sizes against the one guard every app shares (tools/bundle-size/test). Build tooling only: no Worker bundles it.
+//
+//   node tools/bundle-size/bundle-size.mjs <outdir of wrangler deploy --dry-run> <app>
 //
 // - A Worker: JavaScript, Wasm and .txt prompt modules from `wrangler deploy --dry-run --outdir <dir>` (source maps are not
 //   uploaded as code), against WORKER_GUARD_RAW_BYTES uncompressed. Static assets do not count: Workers Static Assets
@@ -101,7 +102,7 @@ export function jsBudgetProblem(size) {
  */
 export function checkWorkerBundle(app, dir) {
   if (!dir) {
-    console.error('Usage: bundle-size.mjs <outdir of wrangler deploy --dry-run>');
+    console.error('Usage: bundle-size.mjs <outdir of wrangler deploy --dry-run> <app>');
     return 2;
   }
   const size = workerBundleSize(dir);
@@ -119,3 +120,5 @@ export function checkWorkerBundle(app, dir) {
 export function isMain(url) {
   return Boolean(process.argv[1]) && pathToFileURL(realpathSync(process.argv[1])).href === url;
 }
+
+if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle(process.argv[3], process.argv[2]);

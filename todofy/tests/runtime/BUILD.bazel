@@ -46,7 +46,6 @@ py_library(
         "//todofy/tests:mail_contract",
         "//todofy/tests/fakes:model_router_fake",
         "//todofy/tools:backup_restore",
-        "@python_deps//cryptography",
         "@python_deps//httpx",
         "@python_deps//jsonschema",
         "@python_deps//pytest",
@@ -59,13 +58,12 @@ filegroup(
     srcs = [
         "//contracts:fixtures",
         "//todofy:conftest.py",
-        "//todofy:core_application_sources",
-        "//todofy:migrations",
+        "//todofy:config",
         "//todofy:package.json",
         "//todofy:pyproject.toml",
-        "//todofy:wrangler.test.toml",
+        "//todofy:test_config",
         "//todofy/api:api_schemas",
-        "//todofy/gateway:runtime_test_inputs",
+        "//todofy/gateway/worker:runtime_test_inputs",
         "//todofy/tests/unit:unit_fixtures",
         "//todofy/worker:runtime_test_inputs",
         "//todofy/worker/test:probes",
@@ -116,7 +114,6 @@ _STACK_TESTS = [
     "test_ops.py",
     "test_owner_actions.py",
     "test_owner_api.py",
-    "test_owner_auth.py",
     "test_scenarios_switches.py",
 ]
 

@@ -35,7 +35,7 @@ NOTION_EDITIONS_DATA_SOURCE_ID=<editions-data-source-id>
 NEWSLETTER_NOTION_ARCHIVE_PRIVATE=false
 ```
 
-`NOTION_TOKEN` 沿用私有环境中的值。双库 ID 必须同时配置、有效且不同；单独配置一个会拒绝启动。默认使用打包的 daily DAG；自定义 DAG 也必须支持 `publish` 尾部，不可切换回仍依赖旧 Notion 投影屏障的流程。
+`NOTION_TOKEN` 沿用私有环境中的值。双库 ID 必须同时配置、有效且不同；单独配置一个会拒绝启动。流程来自内容配置的 `workflow.yaml`，改它也必须支持 `publish` 尾部，不可切换回仍依赖旧 Notion 投影屏障的流程。
 
 若用户已明确允许把私人事件保存在档案数据库中，再设置：
 
@@ -170,7 +170,7 @@ NEWSLETTER_NOTION_ARCHIVE_PRIVATE=true
 
 ### 运维通道的两个操作
 
-部署守护进程的运维通道（`platform.ops.v1`，见[部署说明](../../platform/src/personal_cloud/deployment/README.md#operations-channel)）
+部署守护进程的运维通道（`platform.ops.v1`，见[部署说明](../../platform/go/ops/README.md#operations-channel)）
 调用两个内部路由，凭独立的 `NEWSLETTER_OPS_TOKEN`，不是 editor、send 或 monitor 身份；未配置时一律 401。
 两者都不带参数，结论由引擎按稳定同步键读取得出：
 
@@ -247,13 +247,13 @@ workflow attempt 照常。
 
 ### 只留日志、不写 Notion
 
-生产清单自 2026-12-09 起使用这个模式（`platform/k3s/newsletter/deployment.yaml` 覆盖私有设置里的 `notion`）。
+生产清单自 2026-12-09 起使用这个模式（`newsletter/app.toml` 的 `[deployment.env]` 覆盖私有设置里的 `notion`）。
 `NEWSLETTER_NOTION=journal` 时只运行日志导入（`notion_intake.py` 的 `run`），不建 Notion 客户端、不读写 Notion，
 笔记副本照常从同一份日志复制。两个 data source ID 必须保留：日志绑定的目的地不变，所以随时改回 `notion` 时，
 Notion 同步会把这段时间新增的实体和版本补写上去，不需要迁移。`NOTION_TOKEN` 不再使用，可以留着。
 
 - 这个模式要求 `NEWSLETTER_NOTES_ARCHIVE=todofy` 和 `NEWSLETTER_TODOFY=todofy`，否则拒绝启动：冻结的记录不能只留在本机磁盘上。
 - live 采集在这个模式下照常放行（笔记副本代替 Notion 作为持久副本）；启动前检查不再探测 Notion。
-- 控制台的 Notion 备份页显示为未开启；已有的 Notion 页面不会被删除或改动，Notion 冲突处理和 `newsletter_notion_*`
+- 控制台的备份页显示的是思源存档（[控制台](console.md)），不再提 Notion；已有的 Notion 页面不会被删除或改动，Notion 冲突处理和 `newsletter_notion_*`
   运维命令回答 `notion_disabled`。
 

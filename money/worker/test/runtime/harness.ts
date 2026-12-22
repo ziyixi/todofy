@@ -2,7 +2,7 @@
  * workerd harness: bundles src/index.ts with esbuild and runs it in Miniflare as the Worker "money" with a real SQLite
  * MoneyState, next to "probe", which calls the named entrypoints over service bindings as Personal MCP and Home do. The
  * owner is signed in over loopback http by the dev bypass. With `backups` the object also has its bucket, a fake of
- * Storage's BackupObjects and the two calls of test-worker.ts. Every transaction is invented, and there is no network.
+ * Storage's BackupObjects and the calls of test-worker.ts. Every transaction is invented, and there is no network.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -40,6 +40,7 @@ export interface Harness {
   /** With `backups`: test-worker.ts's calls, what the second copy holds, and a backup's first part deleted. */
   startBackup(): Promise<void>;
   loseEverything(): Promise<void>;
+  upgradeFromFirst(): Promise<void>;
   copies(): Promise<FakeState>;
   dropPart(backup: string): Promise<void>;
   dispose(): Promise<void>;
@@ -59,7 +60,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
           name: 'money',
           modules: true,
           script: await workerBundle(backups ? 'test/runtime/test-worker.ts' : 'src/index.ts'),
-          compatibilityDate: '2026-09-29',
+          compatibilityDate: '2026-12-16',
           durableObjects: { MONEY: { className: 'MoneyState', useSQLite: true } },
           ...(backups
             ? {
@@ -86,7 +87,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
         {
           name: 'probe',
           modules: true,
-          compatibilityDate: '2026-09-29',
+          compatibilityDate: '2026-12-16',
           serviceBindings: {
             OPS: { name: 'money', entrypoint: 'Ops' },
             FEED: { name: 'money', entrypoint: 'LedgerFeed', props: { source: 'personal-mcp' } },
@@ -110,7 +111,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
               {
                 name: 'storage',
                 modules: true,
-                compatibilityDate: '2026-09-29',
+                compatibilityDate: '2026-12-16',
                 script: FAKE_BACKUP_OBJECTS_SCRIPT,
               },
             ]
@@ -142,6 +143,9 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
     },
     loseEverything: async () => {
       await probe('object', ['loseEverything']);
+    },
+    upgradeFromFirst: async () => {
+      await probe('object', ['upgradeFromFirst']);
     },
     copies: async () =>
       (await (await (await mf.getWorker('storage')).fetch('http://storage/state')).json()) as FakeState,

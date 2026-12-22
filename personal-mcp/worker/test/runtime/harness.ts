@@ -1,7 +1,7 @@
 /**
  * The workerd harness of Personal MCP's runtime tests: the whole Worker with synthetic neighbours (`startWorker`, for
  * gate, ops-gate and restore), and the real store with its Alarm switched off, stepped at fixed clocks (`startStore`,
- * test-store.ts, for backup, ops and second-copy). Each script is bundled once a test file. Synthetic data only.
+ * test-store.ts, for backup and ops). Each script is bundled once a test file. Synthetic data only.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { build, type BuildOptions } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { expect } from 'vitest';
+import type { BackupState } from '@ziyixi/backup-kit';
 import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { COMPATIBILITY_DATE, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
-import type { BackupState } from '../../src/backup.ts';
 
 const script = workerBundler(
   async (options) => {
@@ -239,7 +239,7 @@ export type Step = { state: BackupState | null; due: number; at: number };
 export type Dump = Record<string, unknown[]>;
 
 /** The real store with its Alarm switched off (test-store.ts), its bucket and its Ops entrypoint. */
-export async function startStore(more: { services?: Record<string, object>; workers?: object[] } = {}) {
+export async function startStore() {
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       workers: [
@@ -258,12 +258,10 @@ export async function startStore(more: { services?: Record<string, object>; work
             WATCH: unavailable,
             ASSISTANT_WATCH: unavailable,
             HOME: unavailable,
-            ...more.services,
           },
           bindings: BINDINGS,
         },
         OPS_PROBE,
-        ...(more.workers ?? []),
       ] as never,
     }),
   );

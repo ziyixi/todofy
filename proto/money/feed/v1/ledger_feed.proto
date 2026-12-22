@@ -102,12 +102,15 @@ message LedgerTransaction {
   string category = 6 [(google.api.field_behavior) = OPTIONAL];
   // The name of the category that holds `category`, at most 80 UTF-16 code units; empty for a top-level one.
   string parent_category = 7 [(google.api.field_behavior) = OPTIONAL];
-  // The account's name, 1 to 80 UTF-16 code units, never its number or its last digits.
+  // The account's name, 1 to 80 UTF-16 code units. Last digits at its end are taken off it.
   string account = 8 [(google.api.field_behavior) = REQUIRED];
   // The bank has not settled it yet: its amount and day may still change.
   bool pending = 9 [(google.api.field_behavior) = OPTIONAL];
   // The source leaves its category out of the spending and income totals.
   bool excluded = 10 [(google.api.field_behavior) = OPTIONAL];
+  // The account's last digits as the source shows them, at most 8 letters or digits: several accounts can have one name,
+  // and only this tells them apart. Never a whole account number. Empty when the source shows none.
+  string account_ending = 11 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The source's own totals over a range of days.
@@ -168,6 +171,9 @@ message NetWorthDay {
 message ReplaceNetWorthDaysResponse {
   // How many days with a value the range holds now.
   int32 day_count = 1 [(google.api.field_behavior) = REQUIRED];
+  // How many of them held another value before this call. The source gives no total to check net worth by, so this is the
+  // check: the same days copied twice must not differ.
+  optional int32 changed_day_count = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A range of days, both ends included.

@@ -99,9 +99,9 @@ class Worker:
     def frozen_template(self, binding: types.Payload | None) -> str | None:
         """Resolve the exact execution snapshot, including repairs and replays.
 
-        Older/manual bindings can predate the workflow input ledger entirely;
-        only those use the packaged renderer. Invalid new snapshots fail closed
-        instead of silently substituting a newer live template.
+        Only the offline fixture flow has no snapshot; the renderer refuses a
+        real edition without one. An invalid snapshot fails closed instead of
+        silently substituting a newer live template.
         """
         if binding is None:
             return None

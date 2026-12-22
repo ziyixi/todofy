@@ -33,7 +33,8 @@ export class TracesState extends ShippedState {
 
   async loseEverything(): Promise<void> {
     for (const [key] of this.ctx.storage.kv.list()) if (key !== 'schema_version') this.ctx.storage.kv.delete(key);
-    for (const table of [...LIVE_TABLES, 'days', 'archive']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
+    for (const table of [...LIVE_TABLES, 'days', 'archive', 'totals'])
+      this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
     await this.ctx.storage.setAlarm(clock);
   }
 }

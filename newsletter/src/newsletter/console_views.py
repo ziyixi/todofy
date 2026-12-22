@@ -5,9 +5,8 @@ generated dataclasses come out, and the clock is a parameter. The rules that
 keep every page consistent live here and only here
 (contracts/newsletter-ui-v1/README.md "Rules that keep the console
 consistent"): a node's budget is the one its run froze, what stopped a run,
-the Notion copy's state, an edition's kind, Fleet's configuration state and
-the model-usage totals. SQLite is the record; the Notion backup's state is the
-replication journal's, never Notion's.
+an edition's kind, Fleet's configuration state and the model-usage totals. The
+archive in the owner's notes has its rules in console_archive.py.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -17,13 +16,13 @@ import re
 import statistics
 from typing import Any
 
-import ziyixi_proto.newsletter.ui.v1.backup_status_pb as backup_pb
 import ziyixi_proto.newsletter.ui.v1.edition_pb as edition_pb
 import ziyixi_proto.newsletter.ui.v1.model_call_pb as model_call_pb
 import ziyixi_proto.newsletter.ui.v1.overview_pb as overview_pb
 import ziyixi_proto.newsletter.ui.v1.run_pb as run_pb
 import ziyixi_proto.newsletter.ui.v1.source_catalog_pb as catalog_pb
 
+import newsletter.figures as newsletter_figures
 import newsletter.trigger as trigger
 import newsletter.workflow.content as content
 import newsletter.workflow.researcher as researcher
@@ -88,7 +87,6 @@ _FEED_CODES = frozenset({"ok", *researcher.FAILURES})
 _FEED_OUTCOME = re.compile(r"([a-z0-9][a-z0-9-]{0,63}):([a-z_]{1,32})\Z")
 _ROUTER_REQUEST = re.compile(r"requests/[A-Za-z0-9-]{1,64}\Z")
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-_REPLICA = backup_pb.Replica_State
 _DEPENDENCY = run_pb.Dependency_State
 _ENDED = frozenset({"ready", "blocked", "failed"})
 MAX_ITEMS = 64
@@ -1002,23 +1000,6 @@ def call_seconds(record: Row) -> float | None:
     return seconds(record.get("started_at"), record.get("finished_at"))
 
 
-def usage_days(
-    calls: Sequence[tuple[str, Row]],
-) -> list[model_call_pb.ModelUsageDay]:
-    """Per issue date and model (the first reported, else the requested)."""
-    groups: dict[tuple[str, str], list[Row]] = {}
-    for issue_date, record in calls:
-        models = reported_models(record)
-        model = models[0] if models else text(record.get("model"))
-        groups.setdefault((issue_date, model), []).append(record)
-    return [
-        model_call_pb.ModelUsageDay(
-            issue_date=day, model=model, usage=usage_totals(records)
-        )
-        for (day, model), records in sorted(groups.items())
-    ]
-
-
 def usage_nodes(
     calls: Sequence[tuple[str, Row]],
     definition: Sequence[Row],
@@ -1057,7 +1038,7 @@ def usage_nodes(
     return result
 
 
-# Editions, their delivery and their Notion copy.
+# Editions and their delivery.
 
 
 def edition_kind(
@@ -1070,7 +1051,7 @@ def edition_kind(
 ) -> edition_pb.Edition_Kind:
     """Which kind of issue, by the first rule that applies.
 
-    As the Notion backup's type column (notion_intake.py, with
+    As the type an archived issue carries (notion_intake.py, with
     NotionJournal.is_verification and is_daily_run): a fixture is a test, a
     correction is a correction, an edition of any run but the issue date's
     scheduled ones is a test, the rest are daily.
@@ -1099,143 +1080,18 @@ def delivery(
     )
 
 
-def replica_state(
-    *,
-    enabled: bool,
-    entity: Row | None,
-    version_states: Iterable[str],
-    outdated: bool,
-) -> backup_pb.Replica_State:
-    """The Notion copy's state.
-
-    When several apply the first wins: CONFLICT, UNKNOWN, RETRYING, OUTDATED,
-    SYNCING, SYNCED.
-    """
-    if not enabled:
-        return _REPLICA.DISABLED
-    if entity is None:
-        return _REPLICA.NOT_STARTED
-    states = set(version_states)
-    if entity.get("create_state") == "conflict":
-        return _REPLICA.CONFLICT
-    if entity.get("create_state") == "unknown" or "unknown" in states:
-        return _REPLICA.UNKNOWN
-    if entity.get("error"):
-        return _REPLICA.RETRYING
-    if outdated:
-        return _REPLICA.OUTDATED
-    if (
-        not entity.get("page_id")
-        or entity.get("create_state") != "ready"
-        or not states
-        or states != {"done"}
-    ):
-        return _REPLICA.SYNCING
-    return _REPLICA.SYNCED
-
-
-def notion_url(page_id: object) -> str:
-    """The page's https address in Notion, empty until the page exists."""
-    compact = text(page_id).replace("-", "")
-    return (
-        "https://www.notion.so/" + compact
-        if re.fullmatch(r"[0-9a-f]{32}", compact)
-        else ""
-    )
-
-
-def replica(
-    *,
-    enabled: bool,
-    entity: Row | None,
-    version_states: Iterable[str],
-    outdated: bool,
-) -> backup_pb.Replica:
-    """One record's copy in Notion, as the journal knows it."""
-    state = replica_state(
-        enabled=enabled,
-        entity=entity,
-        version_states=version_states,
-        outdated=outdated,
-    )
-    if entity is None:
-        return backup_pb.Replica(state=state)
-    return backup_pb.Replica(
-        state=state,
-        error_code=text(entity.get("error")),
-        attempt_count=int32(entity.get("attempts")),
-        next_retry_time=timestamp(entity.get("retry_at"))
-        if state == _REPLICA.RETRYING
-        else None,
-        last_progress_time=timestamp(entity.get("progress_at")),
-        notion_url=notion_url(entity.get("page_id")),
-        conflict_detail=text(entity.get("conflict"), 300)
-        if state == _REPLICA.CONFLICT
-        else "",
-    )
-
-
 def _moment(value: str) -> datetime.datetime:
     # Canonical texts drop ".000", so their lengths differ: compare as times.
     return instant(value) or datetime.datetime.min.replace(tzinfo=datetime.UTC)
 
 
-def _latest(times: Sequence[str]) -> str | None:
+def latest(times: Sequence[str]) -> str | None:
+    """The latest of canonical times; None without one."""
     return max(times, key=_moment) if times else None
 
 
-def replica_counts(
-    target: backup_pb.ReplicaCounts_Target,
-    records: Sequence[tuple[backup_pb.Replica, object]],
-) -> backup_pb.ReplicaCounts:
-    """Counts of one target from each record's copy and since-when time."""
-    count = dict.fromkeys(_REPLICA, 0)
-    for copy, _ in records:
-        count[copy.state] += 1
-    progress = [
-        c.last_progress_time for c, _ in records if c.last_progress_time
-    ]
-    pending = [
-        instant(since)
-        for copy, since in records
-        if copy.state != _REPLICA.SYNCED
-    ]
-    known = [moment for moment in pending if moment is not None]
-    return backup_pb.ReplicaCounts(
-        target=target,
-        synced_count=count[_REPLICA.SYNCED],
-        syncing_count=count[_REPLICA.SYNCING] + count[_REPLICA.NOT_STARTED],
-        outdated_count=count[_REPLICA.OUTDATED],
-        retrying_count=count[_REPLICA.RETRYING],
-        unknown_count=count[_REPLICA.UNKNOWN],
-        conflict_count=count[_REPLICA.CONFLICT],
-        last_progress_time=_latest(progress),
-        oldest_pending_time=timestamp(min(known).isoformat())
-        if known
-        else None,
-    )
-
-
-def merge_counts(
-    targets: Sequence[backup_pb.ReplicaCounts],
-) -> backup_pb.ReplicaCounts:
-    """Every target together (the overview's backup line)."""
-    progress = [t.last_progress_time for t in targets if t.last_progress_time]
-    pending = [t.oldest_pending_time for t in targets if t.oldest_pending_time]
-    return backup_pb.ReplicaCounts(
-        synced_count=sum(t.synced_count for t in targets),
-        syncing_count=sum(t.syncing_count for t in targets),
-        outdated_count=sum(t.outdated_count for t in targets),
-        retrying_count=sum(t.retrying_count for t in targets),
-        unknown_count=sum(t.unknown_count for t in targets),
-        conflict_count=sum(t.conflict_count for t in targets),
-        last_progress_time=_latest(progress),
-        oldest_pending_time=min(pending, key=_moment) if pending else None,
-    )
-
-
 def personal_digest(
-    value: object, *, backup_included: bool
+    value: object, *, archive_included: bool
 ) -> edition_pb.PersonalDigest | None:
     """The private Todofy section (only the owner sees it)."""
     if not isinstance(value, Mapping):
@@ -1259,7 +1115,7 @@ def personal_digest(
         task_count=int32(count) if type(count) is int else None,
         fetch_time=timestamp(value.get("fetched_at")),
         error_code=text(value.get("error_code")),
-        backup_included=backup_included,
+        archive_included=archive_included,
     )
 
 
@@ -1296,7 +1152,105 @@ def story_outcomes(
     ]
 
 
-def edition_body(context: Row | None, draft: Row) -> dict[str, Any]:
+def _chart(
+    chart: Row, numbers: Mapping[str, int], limitations: str
+) -> edition_pb.EditionChart:
+    """A chart as the draft or the snapshot holds it, its points numbered."""
+    return edition_pb.EditionChart(
+        kind=text(chart.get("kind")),
+        question=text(chart.get("question")),
+        metric=text(chart.get("metric")),
+        unit=text(chart.get("unit")),
+        period=text(chart.get("period")),
+        caption=text(chart.get("caption")),
+        alt_text=text(chart.get("alt_text")),
+        limitations=limitations,
+        points=tuple(
+            edition_pb.EditionChartPoint(
+                label=text(point.get("label")),
+                decimal_value=text(point.get("decimal_value")),
+                missing_reason=text(point.get("missing_reason")),
+                reference_numbers=tuple(
+                    numbers[citation]
+                    for citation in point.get("citations") or []
+                    if citation in numbers
+                ),
+            )
+            for point in rows(chart.get("points"))
+        ),
+    )
+
+
+def section_charts(
+    figures: Sequence[Row], numbers: Mapping[str, int]
+) -> dict[int, edition_pb.EditionChart]:
+    """Each story's frozen chart, left out when the email could not draw it."""
+    charts = {}
+    for figure in figures:
+        index, chart = figure.get("section"), _mapping(figure.get("chart"))
+        try:
+            newsletter_figures.layout(dict(chart))
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            continue
+        if isinstance(index, int):
+            charts[index] = _chart(
+                chart, numbers, text(chart.get("limitations"))
+            )
+    return charts
+
+
+def listed_sections(
+    sections: Sequence[Row], packets: Sequence[Row], figures: Sequence[Row]
+) -> tuple[edition_pb.EditionSection, ...]:
+    """An issue's stories as a list shows them.
+
+    Each by its opening paragraph, the source it cites first and its chart;
+    the numbers of the references belong to the whole issue (edition_body).
+    """
+    sources = {
+        f"{packet.get('id')}/{source.get('id')}": source
+        for packet in packets
+        for source in rows(_mapping(packet.get("content")).get("sources"))
+    }
+    charts = section_charts(figures, {})
+    listed = []
+    for index, section in enumerate(sections):
+        paragraphs = rows(section.get("paragraphs"))
+        cited = list(
+            dict.fromkeys(
+                citation
+                for paragraph in paragraphs
+                for citation in paragraph.get("citations") or []
+                if citation in sources
+            )
+        )
+        lead = sources[cited[0]] if cited else None
+        listed.append(
+            edition_pb.EditionSection(
+                kind=text(section.get("kind")),
+                heading=text(section.get("heading")),
+                paragraphs=tuple(
+                    edition_pb.EditionParagraph(text=text(p.get("text")))
+                    for p in paragraphs[:1]
+                ),
+                chart=charts.get(index),
+                lead_reference=edition_pb.EditionReference(
+                    title=text(lead.get("title")),
+                    url=http_url(lead.get("url")),
+                    access_scope=text(lead.get("access_scope")),
+                    publication_date=text(lead.get("published_at")),
+                )
+                if lead
+                else None,
+                reference_count=len(cited),
+            )
+        )
+    return tuple(listed)
+
+
+def edition_body(
+    context: Row | None, draft: Row, figures: Sequence[Row] = ()
+) -> dict[str, Any]:
     """The structured body and its numbered references.
 
     Or the draft's text without numbers when the email's numbering cannot be
@@ -1322,56 +1276,57 @@ def edition_body(context: Row | None, draft: Row) -> dict[str, Any]:
         for source in packet["content"].get("sources", []):
             scopes[f"{packet['id']}/{source['id']}"] = source["access_scope"]
 
-    def numbers(references: Iterable[Row]) -> tuple[int, ...]:
-        return tuple(int(ref["number"]) for ref in references)
+    references = {
+        int(ref["number"]): edition_pb.EditionReference(
+            number=int(ref["number"]),
+            title=text(ref["title"]),
+            url=http_url(ref["url"]),
+            access_scope=text(scopes.get(ref["citation"])),
+            publication_date=text(ref.get("published_at")),
+        )
+        for ref in context["references"]
+    }
+    numbered = {
+        ref["citation"]: int(ref["number"]) for ref in context["references"]
+    }
+    charts = section_charts(figures, numbered)
+
+    def numbers(cited: Iterable[Row]) -> tuple[int, ...]:
+        return tuple(int(ref["number"]) for ref in cited)
+
+    def section(index: int, value: Row) -> edition_pb.EditionSection:
+        paragraphs = tuple(
+            edition_pb.EditionParagraph(
+                text=p["text"], reference_numbers=numbers(p["references"])
+            )
+            for p in value["paragraphs"]
+        )
+        cited = list(
+            dict.fromkeys(n for p in paragraphs for n in p.reference_numbers)
+        )
+        return edition_pb.EditionSection(
+            kind=value["kind"],
+            heading=value["heading"],
+            paragraphs=paragraphs,
+            limitations="\n".join(value["limitations"]),
+            chart=charts.get(index),
+            lead_reference=references[cited[0]] if cited else None,
+            reference_count=len(cited),
+        )
 
     body: dict[str, Any] = {
         "sections": tuple(
-            edition_pb.EditionSection(
-                kind=section["kind"],
-                heading=section["heading"],
-                paragraphs=tuple(
-                    edition_pb.EditionParagraph(
-                        text=p["text"],
-                        reference_numbers=numbers(p["references"]),
-                    )
-                    for p in section["paragraphs"]
-                ),
-                limitations="\n".join(section["limitations"]),
-            )
-            for section in context["sections"]
+            section(index, value)
+            for index, value in enumerate(context["sections"])
         ),
-        "references": tuple(
-            edition_pb.EditionReference(
-                number=int(ref["number"]),
-                title=text(ref["title"]),
-                url=http_url(ref["url"]),
-                access_scope=text(scopes.get(ref["citation"])),
-                publication_date=text(ref.get("published_at")),
-            )
-            for ref in context["references"]
-        ),
+        "references": tuple(references.values()),
     }
     chart = context.get("chart")
     if chart:
-        body["chart"] = edition_pb.EditionChart(
-            kind=text(chart.get("kind")),
-            question=text(chart.get("question")),
-            metric=text(chart.get("metric")),
-            unit=text(chart.get("unit")),
-            period=text(chart.get("period")),
-            caption=text(chart.get("caption")),
-            alt_text=text(chart.get("alt_text")),
-            limitations="\n".join(chart.get("limitations") or []),
-            points=tuple(
-                edition_pb.EditionChartPoint(
-                    label=text(row["label"]),
-                    decimal_value=text(row.get("value")),
-                    missing_reason=text(row.get("missing_reason")),
-                    reference_numbers=numbers(row["references"]),
-                )
-                for row in chart["rows"]
-            ),
+        body["chart"] = _chart(
+            context["draft"]["chart"],
+            numbered,
+            "\n".join(chart.get("limitations") or []),
         )
     reading = context.get("reading")
     if reading:
@@ -1462,7 +1417,7 @@ def config_state(
     )
 
 
-def _dependency(
+def dependency(
     kind: run_pb.Dependency_Kind,
     *,
     calls: int,
@@ -1472,6 +1427,7 @@ def _dependency(
     error_code: str = "",
     disabled: bool = False,
 ) -> run_pb.Dependency:
+    """One external interface: its state follows from how its calls went."""
     if disabled:
         state = _DEPENDENCY.DISABLED
     elif unknown:
@@ -1500,13 +1456,13 @@ def _feeds_dependency(
     kind = run_pb.Dependency_Kind.FEEDS
     last = run.get("feeds_finished_at") if run else None
     if "registry:absent" in diagnostics:
-        return _dependency(kind, calls=0, failed=0, disabled=True)
+        return dependency(kind, calls=0, failed=0, disabled=True)
     if "registry:invalid" in diagnostics:
-        return _dependency(
+        return dependency(
             kind, calls=1, failed=1, last=last, error_code="registry_invalid"
         )
     failures = [o.code for o in feeds if o.code != "ok"]
-    return _dependency(
+    return dependency(
         kind,
         calls=len(feeds),
         failed=len(failures),
@@ -1528,7 +1484,7 @@ def _calls_dependency(
         for r in records
         if (moment := instant(r.get("finished_at") or r.get("update_time")))
     ]
-    return _dependency(
+    return dependency(
         run_pb.Dependency_Kind.MODEL_ROUTER,
         calls=len(records),
         failed=len(failed),
@@ -1542,11 +1498,11 @@ def _todofy_dependency(edition: Row | None, enabled: bool) -> run_pb.Dependency:
     kind = run_pb.Dependency_Kind.TODOFY
     digest = edition.get("personal_digest") if edition else None
     if not isinstance(digest, Mapping):
-        return _dependency(kind, calls=0, failed=0, disabled=not enabled)
+        return dependency(kind, calls=0, failed=0, disabled=not enabled)
     if digest.get("state") == "disabled":
-        return _dependency(kind, calls=0, failed=0, disabled=True)
+        return dependency(kind, calls=0, failed=0, disabled=True)
     unavailable = digest.get("state") == "unavailable"
-    return _dependency(
+    return dependency(
         kind,
         calls=1,
         failed=int(unavailable),
@@ -1559,7 +1515,7 @@ def _mail_dependency(edition: Row | None) -> run_pb.Dependency:
     kind = run_pb.Dependency_Kind.MAIL
     sent = edition.get("delivery_state") if edition else None
     if edition is None or sent in {None, "not_requested"}:
-        return _dependency(kind, calls=0, failed=0)
+        return dependency(kind, calls=0, failed=0)
     if sent == "submitting":
         return run_pb.Dependency(
             kind=kind,
@@ -1567,7 +1523,7 @@ def _mail_dependency(edition: Row | None) -> run_pb.Dependency:
             call_count=1,
             last_call_time=timestamp(edition.get("updated_at")),
         )
-    return _dependency(
+    return dependency(
         kind,
         calls=1,
         failed=int(sent == "rejected"),
@@ -1579,35 +1535,6 @@ def _mail_dependency(edition: Row | None) -> run_pb.Dependency:
     )
 
 
-def _backup_dependency(
-    backup: backup_pb.ReplicaCounts | None, error_code: str
-) -> run_pb.Dependency:
-    kind = run_pb.Dependency_Kind.NOTION_BACKUP
-    if backup is None:
-        return _dependency(kind, calls=0, failed=0, disabled=True)
-    attention = backup.retrying_count + backup.conflict_count
-    if backup.unknown_count:
-        state = _DEPENDENCY.UNKNOWN
-    elif attention:
-        state = _DEPENDENCY.ATTENTION
-    else:
-        state = _DEPENDENCY.OK
-    return run_pb.Dependency(
-        kind=kind,
-        state=state,
-        call_count=int32(
-            backup.synced_count
-            + backup.syncing_count
-            + backup.outdated_count
-            + attention
-            + backup.unknown_count
-        ),
-        failed_count=int32(attention + backup.unknown_count),
-        last_call_time=backup.last_progress_time,
-        error_code=error_code,
-    )
-
-
 def dependencies(
     *,
     run: Row | None,
@@ -1616,14 +1543,12 @@ def dependencies(
     calls: Sequence[tuple[str, Row]],
     edition: Row | None,
     todofy_enabled: bool,
-    backup: backup_pb.ReplicaCounts | None,
-    backup_error: str,
+    archive: run_pb.Dependency,
 ) -> list[run_pb.Dependency]:
     """The five external interfaces, in ``Dependency.Kind`` order.
 
-    A run's feeds, model calls, Todofy fetch and mail, then the Notion backup:
-    an asynchronous copy of the record, so its state is the journal's, and
-    ``backup`` is None when it is off. An interface the run did not call has
+    A run's feeds, model calls, Todofy fetch and mail, then the archive in the
+    owner's notes (console_archive.py). An interface the run did not call has
     no calls; one that is turned off is DISABLED.
     """
     diagnostics = feed_diagnostics if isinstance(feed_diagnostics, list) else []
@@ -1632,5 +1557,5 @@ def dependencies(
         _calls_dependency(run, calls),
         _todofy_dependency(edition, todofy_enabled),
         _mail_dependency(edition),
-        _backup_dependency(backup, backup_error),
+        archive,
     ]

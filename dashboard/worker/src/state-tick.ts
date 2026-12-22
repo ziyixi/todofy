@@ -736,14 +736,14 @@ export abstract class HomeTick extends HomeOverview {
 
   /**
    * The verification-due conditions at `now` (verify-due.ts), from the backups the overview reads (each app's stored
-   * status and HomeState's KV, no call and no second copy); none when they cannot be read, so the digest goes on.
+   * status and HomeState's KV, no call); none when they cannot be read, so the digest goes on.
    */
   private verifyDue(now: number): InboxCondition[] {
     try {
       const overview = backupOverview(
         this.registry,
         this.statusDocs(),
-        backupStatusView(this.ctx.storage, this.env.BACKUPS, null, now, { restore: false }),
+        backupStatusView(this.ctx.storage, this.backup.report(), now, { restore: false }),
       );
       return verifyDueConditions(this.registry, overview, now);
     } catch {

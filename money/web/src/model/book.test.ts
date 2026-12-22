@@ -10,6 +10,7 @@ const entry = (day: string, amountCents: number, more: Partial<Entry> = {}): Ent
   category: '买菜',
   parentCategory: '吃',
   account: '日常信用卡',
+  accountEnding: '',
   excluded: false,
   ...more,
 });
@@ -35,6 +36,23 @@ describe('makeBook', () => {
     const book = makeBook([entry('2026-01-02', 100, { category: '', parentCategory: '' })], days);
     expect(book.rows[0]?.group).toBe(UNSORTED);
     expect(book.unsorted).toBe(1);
+  });
+
+  it('calls an account by its last digits too when another one has its name, and only then', () => {
+    const book = makeBook(
+      [
+        entry('2026-01-02', 100, { accountEnding: '1111' }),
+        ...['0011', '0022'].map((accountEnding) => entry('2026-01-03', 100, { account: '投资账户', accountEnding })),
+        entry('2026-01-04', 100, { account: '投资账户' }),
+      ],
+      days,
+    );
+    expect(book.rows.map((row) => row.account)).toEqual([
+      '日常信用卡',
+      '投资账户 ··0011',
+      '投资账户 ··0022',
+      '投资账户',
+    ]);
   });
 
   it('gives the largest categories a colour of their own, and keeps the ones another year began with', () => {

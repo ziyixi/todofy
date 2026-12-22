@@ -167,8 +167,6 @@ class PureRules(unittest.TestCase):
             "recall_extension_publish": "true",
         }
         self.assertEqual(metrics.selected_apps(outputs), ["tasks", "website-relay", "recall"])
-        self.assertEqual(metrics.app_dir("website-relay"), "website")
-        self.assertEqual(metrics.app_dir("model-router"), "model-router")
 
     def test_rerun_copies_of_passed_jobs_count_once(self):
         first = {
@@ -260,7 +258,6 @@ class WorkflowContract(unittest.TestCase):
             metrics.PRIVATE_PLAN,
             metrics.PRIVATE_AGGREGATE,
             metrics.EXTENSION_JOB,
-            *metrics.IMAGE_JOBS,
         ):
             self.assertIn(exact, names)
         self.assertTrue(any(name.startswith(metrics.PRIVATE_SHARD) for name in names))
@@ -301,8 +298,14 @@ class WorkflowContract(unittest.TestCase):
         self.assertFalse({"Private deploy", metrics.HOME_ARTIFACT} & names)
         self.assertFalse(any(name.startswith("Private deploy / ") for name in names))
         self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
-        for name in ("Newsletter deploy", "Platform deploy", "Codex gateway deploy", "KV store deploy"):
-            self.assertIn(name, self.job_names(".github/workflows/deploy.yml"))
+        deploys = self.job_names(".github/workflows/deploy.yml")
+        for unit in ("newsletter", "platform", "codex-gateway", "kv-store"):
+            self.assertIn(f"{unit} deploy", deploys)
+            self.assertIn(f"{unit} image", names)
+            self.assertEqual(metrics.classify_job(f"{unit} deploy"), "vps")
+            self.assertEqual(metrics.classify_job(f"{unit} image"), "vps")
+        # The names of older runs.
+        for name in ("Newsletter image publish", "KV store image", "Codex gateway deploy"):
             self.assertEqual(metrics.classify_job(name), "vps")
 
     def test_step_names_the_metrics_rely_on_exist(self):
@@ -619,7 +622,7 @@ class Collection(unittest.TestCase):
             "releases": [
                 {"app": "newsletter", "kind": "image", "target": "//newsletter:image"},
                 {"app": "recall", "kind": "extension", "target": "//recall:extension"},
-                {"app": "website-relay", "kind": "worker", "target": "//website:relay"},
+                {"app": "website-relay", "kind": "worker", "target": "//website-relay"},
             ],
         }
         archive = io.BytesIO()
@@ -650,7 +653,7 @@ class Collection(unittest.TestCase):
             {"app": "newsletter", "kind": "image", "target": "//newsletter:image"},
             {"app": "newsletter-console", "kind": "worker", "target": "//newsletter-console:release"},
             {"app": "recall", "kind": "extension", "target": "//recall:extension"},
-            {"app": "website-relay", "kind": "worker", "target": "//website:relay_release"},
+            {"app": "website-relay", "kind": "worker", "target": "//website-relay:release"},
         ]
         recipe = {
             "kind": "worker",

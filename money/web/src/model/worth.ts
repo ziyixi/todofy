@@ -3,7 +3,7 @@
  * mostly the market; money an employer pays straight into a pension never passes a bank and is in it too.
  */
 import { income, spending, type Book } from './book.ts';
-import { firstDay, lastDay, monthOf, monthsIn, type MonthRange } from './months.ts';
+import { addDays, firstDay, lastDay, monthOf, monthsIn, type MonthRange } from './months.ts';
 
 export interface WorthDay {
   readonly day: string;
@@ -20,23 +20,66 @@ export interface WorthMonth {
   readonly rest: number | null;
 }
 
-/** The last known net worth of each month. */
-function monthEnds(days: readonly WorthDay[]): Map<number, WorthDay> {
-  const ends = new Map<number, WorthDay>();
-  for (const day of days) {
-    const known = ends.get(monthOf(day.day));
-    if (known === undefined || known.day < day.day) ends.set(monthOf(day.day), day);
-  }
-  return ends;
+/** The net worth of a day, and what of it the ledger's own rows do not explain. */
+interface Level {
+  readonly day: string;
+  readonly net: number;
+  /** The net worth less all that was saved up to that day: a payday or a bill does not move it. */
+  readonly rest: number;
+}
+
+function levels({ rows }: Book, days: readonly WorthDay[]): Level[] {
+  let next = 0;
+  let saved = 0;
+  return days.map(({ day, assetsCents, debtsCents }) => {
+    for (let row = rows[next]; row !== undefined && row.day <= day; row = rows[++next])
+      if (row.kind !== 'transfer') saved -= row.cents;
+    const net = assetsCents - debtsCents;
+    return { day, net, rest: net - saved };
+  });
+}
+
+/** A blip lasts at most this many days, */
+const BLIP_DAYS = 3;
+/** moves at least this share of the net worth, */
+const BLIP_SHARE = 0.03;
+/** and has its neighbours at most this many days apart. */
+const BLIP_REACH = 7;
+
+/** Whether the values between two days leave their level, all to one side, and are back on it afterwards. */
+function awayBetween(all: readonly Level[], before: number, after: number): boolean {
+  const [from, to] = [all[before], all[after]];
+  if (from === undefined || to === undefined || to.day > addDays(from.day, BLIP_REACH)) return false;
+  const away = all.slice(before + 1, after).map((each) => each.rest - from.rest);
+  const least = Math.min(...away.map(Math.abs));
+  const oneSide = away.every((each) => each > 0) || away.every((each) => each < 0);
+  return oneSide && least >= Math.abs(from.net) * BLIP_SHARE && Math.abs(to.rest - from.rest) < least / 2;
+}
+
+/**
+ * The days without the blips: a bank that did not answer the finance app for a day takes its account out of the net
+ * worth until the next one, and a month must not end on such a day. The newest day may be one, as only later days tell.
+ */
+function steady(all: readonly Level[]): Level[] {
+  const blips = new Set<number>();
+  for (let before = 0; before < all.length; before++)
+    for (let after = before + 2; after <= before + BLIP_DAYS + 1; after++)
+      if (awayBetween(all, before, after)) for (let at = before + 1; at < after; at++) blips.add(at);
+  return all.filter((_, at) => !blips.has(at));
+}
+
+/** The last level of each month. */
+function monthEnds(all: readonly Level[]): Map<number, Level> {
+  return new Map(all.map((level) => [monthOf(level.day), level]));
 }
 
 /** A month's last value counts as its end within this many days of it; the running month's last value always does. */
 const NEAR_END_DAYS = 5;
 
-function isEnd(day: WorthDay, book: Book): boolean {
-  const month = monthOf(day.day);
+function isEnd({ day }: Level, book: Book): boolean {
+  const month = monthOf(day);
   if (month === monthOf(book.end)) return true;
-  return Number(lastDay(month).slice(8, 10)) - Number(day.day.slice(8, 10)) <= NEAR_END_DAYS;
+  return Number(lastDay(month).slice(8, 10)) - Number(day.slice(8, 10)) <= NEAR_END_DAYS;
 }
 
 /** The days to ask for: the month before the range too, whose end is where the first change starts. */
@@ -45,19 +88,19 @@ export function worthDays(range: MonthRange): { readonly start: string; readonly
 }
 
 export function worthMonths(book: Book, days: readonly WorthDay[], range: MonthRange): WorthMonth[] {
-  const ends = monthEnds(days);
-  const value = (month: number): number | null => {
+  const ends = monthEnds(steady(levels(book, days)));
+  const level = (month: number): number | null => {
     const end = ends.get(month);
-    return end === undefined || !isEnd(end, book) ? null : end.assetsCents - end.debtsCents;
+    return end === undefined || !isEnd(end, book) ? null : end.rest;
   };
   return monthsIn(range).map((month) => {
     const rows = book.rows.filter((row) => row.month === month);
     const saved = income(rows) - spending(rows);
     // Before the ledger's first day the savings are not known either.
     const covered = book.start !== '' && book.start <= firstDay(month);
-    const [before, after] = covered ? [value(month - 1), value(month)] : [null, null];
-    const known = before === null || after === null ? null : after - before;
-    return { month, change: known, saved, rest: known === null ? null : known - saved };
+    const [before, after] = covered ? [level(month - 1), level(month)] : [null, null];
+    const rest = before === null || after === null ? null : after - before;
+    return { month, change: rest === null ? null : saved + rest, saved, rest };
   });
 }
 

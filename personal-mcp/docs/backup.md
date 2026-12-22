@@ -8,18 +8,19 @@ again afterwards.
 
 ## What the daily backup holds
 
-The object's Alarm runs the backup (`worker/src/backup.ts`, on `packages/backup-kit`'s shared `sqlBackup` job, which
-Home and Storage run too) daily at 05:23 UTC, and at once when the object has no
-backup state yet: right after the release that bound the bucket, and right after a restore. Home's status call arms
-the Alarm when a backup is due, so a quiet store gets its first backup within Home's next tick. There is no cron,
-secret, service or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
+The object's Alarm runs the shared daily backup
+([`@ziyixi/backup-kit`](../../packages/backup-kit/README.md#the-whole-backup-backuphost)) daily at 05:23 UTC (its
+`[[jobs]]` row in `app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it and right
+after a restore. `worker/src/backup.ts` says what is Personal MCP's own: what it leaves out and the schema version. Home's
+status call arms the Alarm when a backup is due, so a quiet store gets its first backup within Home's next tick. There is
+no cron, secret, service or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
   `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private
   action and newsletter tables, the scheduled runs' reports `run_reports`, the assistant's schedule registry
-  (`scheduled_tasks`, `scheduled_runs`, `task_texts`), which assistant is in charge (`assistant_terms`) and the owner's
-  agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
-  `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
+  (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`), which assistant is in charge (`assistant_terms`)
+  and the owner's agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every
+  KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
   run is a row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each
   callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
   [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not
@@ -44,8 +45,8 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
   changed between steps is saved as it is when its step reads it. The small tables that move a row to a new rowid when
   they replace it (`own_changes`, `work_links`, `event_sources`) and `work` come first, so they are read whole in the
   first step while they fit in it (thousands of Works). A cursor moves only after its part is stored, so a failed step
-  repeats from there. Three failed steps in a row fail the job, which starts again an hour later (three times), then
-  at the next 05:23.
+  repeats from there. Three failed steps in a row fail the try; the next one starts over an hour later,
+  until the next day's backup takes its place.
 - **Retention in code.** After each new backup, the newest 30 complete scheduled backups stay, and beside them the
   newest complete manual one; older ones, and every incomplete prefix older than the new one, are deleted. A job never rewrites a complete backup and never touches another
   backup's objects. One listing of `backups/` finds the complete and incomplete prefixes, so the cleanup costs a few R2
@@ -58,14 +59,14 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
 ## A backup now (`backup_now`)
 
 Home can ask for a backup at once through the `Ops` entrypoint: the ops.catalog.v1 operation `backup_now`
-(`worker/src/op-runs.ts`, declared in `app.toml`). It starts the daily job's own steps now, marked manual, and
+(declared in `app.toml`). It starts the daily job's own steps now, marked manual, and
 answers a run Home reads later: `queued` until the first step plans the tables, `running`, then `succeeded` with the
 backup's `rows`, `parts` and `bytes`, or `failed` (`storage_error` after three failed steps in a row).
 
 - **Nothing pauses.** Tool calls, subscriptions and deliveries go on; each step holds the object only for its
   synchronous read. A scheduled job that falls due meanwhile waits for it and starts once it ends.
 - **Kept apart.** A manual backup never takes one of the 30 scheduled places: only the newest manual backup is kept
-  beside them. It leaves the daily schedule where it was (the next 05:23, or a failed job's retry), and sets the
+  beside them. It leaves the daily schedule where it was (the next 05:23, or a failed try's next one), and sets the
   outcome as any job does: a complete one is the last backup (`backup_stale` and `backup_failed` clear), a failed one
   is `backup_failed`. A copy uploaded with the tool loses the manual metadata and counts as a scheduled backup there.
 - **Refusals,** checked in this order (the run is `refused` with the code, and never started): `invalid_argument`
@@ -80,23 +81,14 @@ The bucket holds Work memory: keep it private, and keep downloads outside the re
 
 ## Verification (`backup_verify`)
 
-Home's operation `backup_verify` (`app.toml`, `worker/src/backup-verify.ts`) checks that the newest complete backup
-still reads back as its manifest says, without restoring it. It runs in the store, so no content leaves Personal MCP,
-and it creates and deletes nothing. Its steps and bounds are `packages/backup-kit`'s, which Home and Tasks run too:
+Home's operation `backup_verify` checks that the newest complete backup still reads back as its manifest says, without
+restoring it. It runs in the store, so no content leaves Personal MCP, and it creates and deletes nothing. The steps,
+their bounds and the codes are the kit's ([verification](../../packages/backup-kit/README.md#verification-backup_verify)):
+every part of the tables and the KV keys must exist and match the manifest's size, SHA-256 and row count.
 
-- The run fixes the backup it checks when it starts (the one `latest.json` names). The store's Alarm then takes a step
-  a second apart, never while a backup job runs: each step reads the manifest and at most 20 parts (16 MiB) of its
-  tables and its KV keys, and checks that each part exists, has the manifest's size and SHA-256, and gunzips to its
-  row count. A manifest of more than 10,000 parts is not checked part by part (`too_many_parts`). A failed read is
-  tried again a minute later; three in a row end the run `storage_error`.
-- Every part is checked, even after a problem. The run ends `succeeded` with the counters `parts`, `rows`, `bytes` and
-  `failed_parts`, or `failed` with the first problem found and the same counters: `manifest_missing`,
-  `manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`, `storage_error`, or
-  `backup_unconfigured`.
 - It is refused with `invalid_argument` for a target or an until, `backup_unconfigured` without the bucket,
   `backup_missing` before the first complete backup, `daily_cap` once a run started this UTC day, and `busy` while a
-  backup job or another verification runs. While it runs, `backup_now` is refused `busy` too: a manual backup's cleanup
-  could delete the manual backup it checks. While a restore is unfinished it answers `unavailable`, as every run does.
+  backup job or another verification runs, as `backup_now` is while it runs. While a restore is unfinished it answers `unavailable`, as every run does.
 - Home's status then reports `backup_verify_at_ms`, `backup_verify_ok` (1 or 0) and `backup_verify_backup_at_ms` (when
   the checked backup completed, as `last_backup_at` reported it), and while the last verification failed the warning
   `backup_verify_failed`, whose metrics count each problem by its code. Its state is the KV key `verify`, which no
@@ -108,7 +100,7 @@ that as below.
 ## Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`personal-mcp`, `personal-mcp-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the
+`personal-mcp`, `personal-mcp-copies`; the shared `@ziyixi/backup-copy`), so a loss of the
 account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
 - After a backup completes, the store's Alarm copies it a second apart, never while a backup job runs or a restore is
@@ -264,7 +256,7 @@ afterwards.
 Home's status, the tool downloads, verifies and uploads it with wrangler (`--local --persist-to <dir>` in place of
 `--remote`), and the owner call restores it into a new environment, which then serves the same Work, re-baselines its
 business source and replays the Watch feed. `worker/test/runtime/backup.test.ts` restores a larger synthetic store and
-compares every table and KV key row for row, and covers the step budgets, failed steps, a failed job, a resumed
-restore, retention, Ops, the restore drill in its scratch object and a retired object. `bazel test //personal-mcp/tools:check` covers the tool.
+compares every table and KV key row for row, and covers the step budgets, a resumed restore, the backup that waits for
+one, Ops, the restore drill in its scratch object and a retired object. `bazel test //personal-mcp/tools:check` covers the tool.
 
 The committed synthetic build/test path is `bazel test //personal-mcp:check`. Runtime backup/restore tests and tool checks are selected as leaves from that facade; remote recovery commands above are separate authorized operator work.

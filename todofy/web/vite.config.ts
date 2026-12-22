@@ -8,21 +8,21 @@ export default defineConfig({
   // copy of each, the app's own (a second TanStack Query would hold a second QueryClient context).
   resolve: { dedupe: ['react', 'react-dom', '@tanstack/react-query'] },
   build: {
-    outDir: '../uiassets/dist',
+    outDir: 'dist',
     emptyOutDir: true,
     // The Worker's CSP allows only same-origin scripts, so nothing may be inlined as a data: module.
     assetsInlineLimit: 0,
     sourcemap: false,
   },
   server: {
-    // Local loop: `npx --no-install wrangler dev ... --local-upstream todofy.localhost:8787` with DEV_AUTH_BYPASS
+    // Local loop: `npx --no-install wrangler dev ... --local-upstream localhost:8787` with DEV_AUTH_BYPASS
     // (docs/dev-notes.md §1); Vite proxies the API to it. wrangler dev pins every request URL to that owner
     // origin, so the proxied Origin is that origin too, or the gateway's CSRF Origin check refuses mutations.
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8787',
         changeOrigin: true,
-        headers: { origin: 'http://todofy.localhost:8787' },
+        headers: { origin: 'http://localhost:8787' },
       },
     },
   },

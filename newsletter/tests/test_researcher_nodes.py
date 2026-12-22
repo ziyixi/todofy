@@ -6,9 +6,7 @@ A synthetic engine stands in for the model; feeds come from MockTransport.
 import copy
 import dataclasses
 import datetime
-import importlib.resources as resources
 import json
-import pathlib
 
 import pytest
 
@@ -26,6 +24,7 @@ import newsletter.workflow.researcher as researcher
 import newsletter.workflow.sources as sources
 import newsletter.workflow.story_editor as story_editor
 import newsletter.workflow.story_nodes as story_nodes
+import tests.support.content as sample
 import tests.support.researcher as fake
 import tests.support.story_editor as story_editor_support
 import tests.support.workflow_content as workflow_content
@@ -48,16 +47,14 @@ def config(*files):
             "max_deep": 1,
             "max_research_candidates": 10,
         },
-        "files": dict(files),
+        "files": sample.snapshot()["files"] | dict(files),
     }
 
 
 @pytest.fixture
 def nodes(tmp_path):
     definition = newsletter_workflow_definition.load_definition(
-        pathlib.Path(
-            str(resources.files("newsletter").joinpath("workflows/daily.yaml"))
-        )
+        sample.SAMPLE / "workflow.yaml"
     )
     store = newsletter_store.Store(tmp_path / "researcher.sqlite3", "mock")
     value = story_nodes.StoryNodes(

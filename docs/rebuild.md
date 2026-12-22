@@ -54,8 +54,9 @@ cloud_private="$HOME/.config/todofy-cloud/bootstrap.json"
 cloud_repo="<owner>/<repository>"
 ```
 
-换了 GitHub 仓库或域名时，VPS 清单里的仓库名和 Storage 地址要一起改：Flux 只应用自己仓库的 `main` 签过名的版本
-（`platform/flux/releases/releases.yaml`），其余在 `platform/k3s/`。`//platform/tests/flux:test_flux` 会列出还没改的文件。
+换了 GitHub 仓库或域名时，VPS 清单里的仓库名和 Storage 地址也要变：Flux 只应用自己仓库的 `main` 签过名的版本。由
+`app.toml` 的 `[deployment]` 生成的清单随 `catalog.py` 重新生成；Newsletter 与平台的（`platform/flux/releases/releases.yaml`
+和 `platform/k3s/`）手改，`//platform/tests/flux:test_flux` 会列出还没改的文件。
 
 首次准备新文件：
 
@@ -102,8 +103,8 @@ Website 首次需要内容身份初始化：设置 `WEBSITE_BOOTSTRAP_APPROVAL` 
 全新空内容集合可勾选 `allow_empty`，此时 confirmation 必须为 `bootstrap:<网站主机名>:allow-empty`。
 `WEBSITE_LEGACY_REPOSITORY` 仅恢复旧网站发布记录时填写，空环境留空。首次内容要求见 [Website 发布](../website/docs/release.md)。
 网站读取凭据只交给 Actions；网站同步 Worker 只需要目标仓库的 Actions 读写和 Deployments 只读令牌。
-每日同步在 `website/relay/wrangler.toml` 的 `triggers.crons` 与 `DAILY_SYNC_CRON` 中配置，默认两者均为 `17 10 * * *`（UTC）；无需 Notion 按钮或状态字段。
-Home 的“立即同步”与每日同步共享现有发布队列，真实检查和上线状态见 [网站同步运行说明](../website/relay/README.md)。
+每日同步在 `website-relay/wrangler.toml` 的 `triggers.crons` 与 `DAILY_SYNC_CRON` 中配置，默认两者均为 `17 10 * * *`（UTC）；无需 Notion 按钮或状态字段。
+Home 的“立即同步”与每日同步共享现有发布队列，真实检查和上线状态见 [网站同步运行说明](../website-relay/README.md)。
 
 全量运行：
 
@@ -168,7 +169,8 @@ KV store 另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false�
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)和 Flux；已经在运行的主机由
 Private administration 的 `k3s-apply` 依次应用 `platform/flux/controllers` 与 `platform/flux/releases`，主机上没有任何步骤。
-私有应用装好后，再应用一次 `private/k3s/flux`：Flux 从私有仓库直接取它们的设置。
+私有应用的命名空间建好后、第一次发布之前，再应用一次 `private/k3s/flux`：Flux 从私有仓库直接取它们的设置，有的任务等设置
+送到才启动。
 
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。
 
@@ -272,6 +274,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `recall` | Cloudflare | 有 | 存档 `recall-archive-v1` | 不做：存档只写 Dropbox，由 NAS 自行同步一份 | 自带 |
 | `storage` | Cloudflare | 有 | R2 `STORAGE_BACKUPS` | 不做：副本存回自己护不住自己，只留 R2 | 自带 |
 | `ui` | Cloudflare | 无 | — | — | — |
+| `website-relay` | Cloudflare | 无 | — | — | — |
 | `website` | Cloudflare | 无 | — | — | — |
 | `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
 | `money` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `money-copies` | Storage 每月 |
@@ -308,7 +311,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复 Work、订阅和游标，业务来源从当前状态继续，不重放缺失历史 |
 | Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复空对象，旧通知不重发 |
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；逐行核对后切换。JSONL 导出不含完整恢复状态 |
-| Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，代码保留最新 7 份完整的每日副本；不备份供应商凭据或恢复在途模型调用 |
+| Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，最近 7 份定时备份和最新 1 份手动备份；逐行核对后切换，不备份供应商凭据或恢复在途模型调用 |
 | Newsletter 与平台账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；平台账本（运维操作记录）属于原主机，新安装另起，旧账本只按需离线恢复查看 |
 | Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
 | 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |

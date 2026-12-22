@@ -10,6 +10,8 @@
  *   that starts is handed the owed runs and fires each once (`offer`), so a made-up run needs quota only when there is
  *   some again; a run handed out and still not started is handed out again after OFFER_MS.
  * - A run is done once: a second start is told to stop while the first runs or once it is done.
+ * - An assistant whose scheduler is only an alarm holds none of the times: it asks what is due (`next`) and is handed its
+ *   tasks one by one, an owed one like any other. A task is one assistant's (`assistant`) until it is handed over (`hand`).
  *
  * Only the assistant's own tasks belong here. The scheduled runs of the owner's Claude projects, the GitHub workflows
  * and the apps' own crons are watched by Home and never mixed in. Every name and code is data from the assistant.
@@ -34,8 +36,8 @@ export const EVIDENCE = ['checkin', 'day_brief', 'ops_round', 'ops_brief'] as co
 export type Evidence = (typeof EVIDENCE)[number];
 
 export const TASKS_MAX = 40;
-/** A task may start this long before its time and still be that run. */
-export const EARLY_MS = 5 * MINUTE_MS;
+/** A task may start this long before its time and still be that run: a scheduler may be five minutes early. */
+export const EARLY_MS = 7 * MINUTE_MS;
 /** A start that says nothing for this long did not finish. */
 export const RUNNING_MS = 90 * MINUTE_MS;
 /** A start repeated this soon is the same one, asking again. */
@@ -57,17 +59,29 @@ const RULE_DEFAULTS = { make_up: 'rerun', grace_minutes: 30, valid_minutes: 12 *
 export type RegisteredTask = records.ReadSchedulesResponse['tasks'][number] &
   Pick<TaskRow, 'channel' | 'assistant' | 'evidence'>;
 
-/** A task as the assistant's own list has it, with the registry's rule where the caller sets one. */
-export interface ListedTask {
+/** The registry's rule for a task, where the caller sets one. */
+export interface TaskRule {
+  readonly make_up?: MakeUp | undefined;
+  readonly grace_minutes?: number | undefined;
+  readonly valid_minutes?: number | undefined;
+  readonly evidence?: Evidence | undefined;
+}
+
+/** A task as the assistant's own list has it. */
+export interface ListedTask extends TaskRule {
   readonly trigger_id: string;
   readonly name: string;
   readonly cron: string;
   readonly enabled: boolean;
   readonly task?: string | undefined;
-  readonly make_up?: MakeUp | undefined;
-  readonly grace_minutes?: number | undefined;
-  readonly valid_minutes?: number | undefined;
-  readonly evidence?: Evidence | undefined;
+}
+
+/** What `set` changes of a task; what is left out stays. */
+export interface TaskChange extends TaskRule {
+  readonly task: string;
+  readonly name?: string | undefined;
+  readonly cron?: string | undefined;
+  readonly enabled?: boolean | undefined;
 }
 
 type TaskRow = {
@@ -221,6 +235,92 @@ export class ScheduleStore {
       this.storage.transactionSync(() => {
         this.begin(row, now);
       });
+  }
+
+  /**
+   * Starts the run `assistant` is to do next, of its own tasks alone: one that is due, or owed. The one that is worth
+   * making up for the shortest time goes first; null when there is none left.
+   */
+  next(assistant: string, now: number): StartAnswer | null {
+    return this.storage.transactionSync(() => {
+      const open = this.tasks()
+        .filter((row) => row.enabled === 1 && row.assistant === assistant)
+        .flatMap((row) => {
+          this.settle(row, Math.max(now, lastDue(scheduleOf(row), now + EARLY_MS) ?? now));
+          const run = this.newest(row.task);
+          const state = run === undefined ? null : stateOf(run, row.make_up, now);
+          return run !== undefined && (state === 'waiting' || state === 'owed')
+            ? [{ row, until: run.valid_until }]
+            : [];
+        })
+        .sort((a, b) => a.until - b.until)[0];
+      if (open === undefined) return null;
+      const begun = this.begin(open.row, now);
+      const { task, channel } = open.row;
+      return { task, channel, ...begun, due_at: isoOrNull(begun.due_at), owed: [], sync_due: false };
+    });
+  }
+
+  /** `tasks` are `assistant`'s from now on. One nobody ever reported on is watched from now, as its new owner reports. */
+  hand(tasks: readonly string[], assistant: string, now: number): void {
+    this.storage.transactionSync(() => {
+      for (const task of tasks) {
+        const row = this.known(task);
+        this.settle(row, now);
+        this.watched(row, now);
+        this.storage.sql.exec('UPDATE scheduled_tasks SET assistant=? WHERE task=?', assistant, task);
+      }
+    });
+  }
+
+  /**
+   * Changes one task, or adds one, where the registry itself is the schedule and no scheduler's list says it: the new
+   * time holds from now on. Refused with a reason a caller can act on.
+   */
+  set(change: TaskChange, assistant: string, now: number): { created: boolean; next_at: string | null } {
+    return this.storage.transactionSync(() => {
+      const before = this.tasks().find((row) => row.task === change.task);
+      const name = change.name ?? before?.name;
+      const cron = change.cron ?? (before === undefined ? undefined : cronOf(before));
+      if (name === undefined || cron === undefined)
+        throw new ProtocolError(-32602, 'A new task needs its name and its cron.');
+      const entry = {
+        ...change,
+        name,
+        cron,
+        enabled: change.enabled ?? (before === undefined || before.enabled === 1),
+        trigger_id: before?.trigger_id ?? `own-${change.task}`,
+      };
+      const schedule = parseSchedule(cron);
+      const reason = this.refusal(before, schedule, now);
+      if (schedule === null || reason !== null)
+        throw new ProtocolError(-32602, `The task was not changed: ${reason ?? 'cron_not_read'}.`);
+      if (before !== undefined) this.settle(before, now);
+      const owner = before === undefined ? assistant : before.assistant;
+      const after = this.merged(before, entry, schedule, { channel: before?.channel ?? 'own', assistant: owner }, now);
+      this.put(after);
+      if (before === undefined) this.watched(after, now);
+      return {
+        created: before === undefined,
+        next_at: after.enabled === 1 ? isoOrNull(nextDue(schedule, now)) : null,
+      };
+    });
+  }
+
+  /** Which assistant `task` belongs to; null when that is not known. */
+  ownerOf(task: string): string | null {
+    return this.known(task).assistant;
+  }
+
+  /** The call that proves `task` runs. */
+  evidenceOf(task: string): Evidence {
+    return this.known(task).evidence;
+  }
+
+  /** The task that has `evidence` with the assistant it belongs to, or null when none has it. */
+  holderOf(evidence: Evidence): { task: string; assistant: string | null } | null {
+    const row = this.byEvidence(evidence);
+    return row === undefined ? null : { task: row.task, assistant: row.assistant };
   }
 
   /** The task says how it ended. One that was due and never said it started is taken as started now. */
@@ -424,6 +524,14 @@ export class ScheduleStore {
     );
   }
 
+  /** Watches a task that never reported from now on. */
+  private watched(row: TaskRow, now: number): void {
+    if (row.watched_since !== null) return;
+    row.watched_since = now;
+    row.settled_to = now;
+    this.storage.sql.exec('UPDATE scheduled_tasks SET watched_since=?, settled_to=? WHERE task=?', now, now, row.task);
+  }
+
   /** Writes a run for each time the task was due since the last time this ran, under its rule as it stands. */
   private settle(row: TaskRow, until: number): void {
     if (row.watched_since === null || row.enabled === 0 || until <= row.settled_to) return;
@@ -530,6 +638,9 @@ export class ScheduleStore {
       .toArray()[0];
   }
 }
+
+/** A task's time as it is written: the zone before the five fields. */
+export const cronOf = ({ cron, zone }: Pick<TaskRow, 'cron' | 'zone'>): string => `CRON_TZ=${zone} ${cron}`;
 
 /** The key of a task registered without one: from its trigger, so a second list finds the same. */
 function keyOf(trigger: string): string {

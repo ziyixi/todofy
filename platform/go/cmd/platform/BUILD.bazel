@@ -1,0 +1,40 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "platform_lib",
+    srcs = [
+        "main.go",
+        "observe.go",
+        "probe.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/platform/go/cmd/platform",
+    deps = [
+        "//packages/go-jobkit",
+        "//packages/go-jobkit/durable",
+        "//packages/go-service",
+        "//platform/go/backup",
+        "//platform/go/jobs",
+        "//platform/go/observer",
+        "//platform/go/ops",
+        "//platform/go/reach",
+        "//platform/go/status",
+        "//platform/go/systemd",
+    ],
+)
+
+go_binary(
+    name = "platform",
+    embed = [":platform_lib"],
+    pure = "on",
+    static = "on",
+    # The clean-host drill makes its synthetic backups with it.
+    visibility = [
+        "//platform:__subpackages__",
+        "//tools/vps-bootstrap/drill:__subpackages__",
+    ],
+)
+
+source_audit_files()

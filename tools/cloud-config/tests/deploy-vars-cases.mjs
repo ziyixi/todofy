@@ -8,7 +8,8 @@
 // `app` is the wrapper and the test's own place: {wrapper, url, owner, environment}:
 // - wrapper: the namespace of the app's deploy/deploy-vars.mjs (CONFIG, INJECTED, refusal, ...);
 // - url: the test's import.meta.url (deploy/test/), from which the wrapper file and the Worker's directory resolve;
-// - owner: the input holding the owner's address (<APP>_ACCESS_OWNER; its aliases are <owner>_ALIASES);
+// - owner: the input holding the owner's address (<APP>_ACCESS_OWNER; its aliases are <owner>_ALIASES), or for a Worker
+//   without a login of its own the one its `secrets` mode reads (its <APP>_WORKER_SECRETS map);
 // - environment(): synthetic values of every input the wrapper reads, the owner's among them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,7 +41,7 @@ function withInput(env, name, value) {
   );
 }
 
-/** The deploy-vars-inputs marker lists the injected inputs (exec) and `secrets`, the personal ones, in order. */
+/** The deploy-vars-inputs marker lists the injected inputs (exec) and `secrets`, the personal ones if any, in order. */
 export function markerCase(app, secrets = [app.owner, `${app.owner}_ALIASES`]) {
   test('the marker lists every input of each mode', () => {
     const marked = {};
@@ -48,7 +49,8 @@ export function markerCase(app, secrets = [app.owner, `${app.owner}_ALIASES`]) {
     for (const [, mode, names] of text.matchAll(/^\/\/ deploy-vars-inputs (\w+): (.+)$/gm)) {
       marked[mode] = [...(marked[mode] ?? []), ...names.trim().split(/\s+/)];
     }
-    assert.deepEqual(marked, { exec: app.wrapper.INJECTED.map(({ from }) => from), secrets });
+    const exec = app.wrapper.INJECTED.map(({ from }) => from);
+    assert.deepEqual(marked, secrets.length === 0 ? { exec } : { exec, secrets });
   });
 }
 

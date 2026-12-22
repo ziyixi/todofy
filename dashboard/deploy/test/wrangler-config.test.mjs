@@ -39,7 +39,8 @@ const KEYS = [
 productionWorkerCase({ config, keys: KEYS, name: 'home' });
 
 test('observability is on, with its default logs', () => {
-  assert.deepEqual(config.observability, { enabled: true });
+  // Its spans go nowhere until the account has our own trace store's destination.
+  assert.deepEqual(config.observability, { enabled: true, traces: { enabled: false } });
 });
 
 entryCase({ APP, config });

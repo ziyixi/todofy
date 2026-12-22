@@ -1,7 +1,14 @@
 # Owner-run backup tool pieces
 
-Five apps have an owner-run backup tool, `<app>/tools/backup-restore.ts`: the links app, Mailsort, Personal MCP,
-Tasks and Watch. Each tool imports [`restore-kit.mts`](restore-kit.mts) for the steps they all take:
+Six apps have an owner-run backup tool, `<app>/tools/backup-restore.ts`: the links app, Mailsort, Model Router,
+Personal MCP, Tasks and Watch.
+
+An app whose store is a Durable Object backed up by `@ziyixi/backup-kit` (Mailsort, Personal MCP, Watch) has a tool of one
+call: [`object-kit.mts`](object-kit.mts)'s `objectTool` with its manifest's format and its bucket gives it `download`,
+`verify`, `sqlite` and `upload`. The restore runs inside the object, so the tool only moves and checks copies. For
+Watch it also moves the files the manifest names (`evidence/`), each checked by its size and SHA-256.
+
+Every tool stands on [`restore-kit.mts`](restore-kit.mts), the steps they all take:
 
 - **Options.** `option` and `required` read the command line. `bucketOf` checks a bucket name.
 - **Wrangler.** `wranglerOf` runs the app's own wrangler, or the command line given with `--wrangler`, in the app's
@@ -16,20 +23,19 @@ Tasks and Watch. Each tool imports [`restore-kit.mts`](restore-kit.mts) for the 
 - **Checking parts.** `familyRows` reads a family's gzip NDJSON parts from a download and checks each one against its
   manifest entry: present, SHA-256, readable, row count, row width and the family's total. It also refuses a key that
   would leave the directory or the backup.
-- **D1 restores** (the links app and Tasks):
+- **D1 restores** (the links app, Model Router and Tasks):
   - `sqlLiteral` and `MAX_STATEMENT_BYTES` build the INSERTs.
   - `restoreConfig` writes the restore target's wrangler config: only the new database, under the committed account,
     with this checkout's migrations. It refuses the production database.
-  - `d1Commands` gives both tools their `download` and `config` commands. `download --out` fetches the chosen
-    backup's manifest and the parts of the tool's manifest section into a private directory, then checks them with
+  - `d1Commands` gives the D1 apps' tools their `download` and `config` commands. `download --out` fetches the chosen
+    backup's manifest and the parts of the tool's manifest section (its tables, and its `files` if it has any) into a private directory, then checks them with
     the tool's own `readBackup` and prints one `PASS` line per table. `config` writes `restoreConfig`'s file. Each
     tool passes its directory (`appDirectory`), bucket, manifest section, backup prefixes and `readBackup`.
 - **Running.** `runTool` dispatches the commands and prints `<command> PASS` or `FAIL`. A `RestoreError`'s message is
   printed after `FAIL:`; any other failure prints only a fixed line.
 
-Each tool keeps what is its own: its manifest's shape and format, its restore order and rules, and its other commands
-(the D1 tools' `sql` and `verify`). Model Router's tool reads a different layout (daily pages and bodies, its own error
-codes) and does not use the kit.
+The D1 apps' tools keep what is their own: their manifest's shape and format, their restore order and rules, and their
+other commands (`sql` and `verify`).
 
 The tools' tests carry `:lib` in their runfiles, and their type checks read `:types`. The kit's own checks run with:
 

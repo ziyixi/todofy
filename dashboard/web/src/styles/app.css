@@ -1,7 +1,7 @@
-/* The older pages' own rules (the strip, 流程, 用量, 金丝雀), tokens only: they keep their shapes until they are rewritten
+/* The older pages' own rules (the reminders, 用量, 金丝雀), tokens only: they keep their shapes until they are rewritten
    onto the base components (base.css; docs/design.md "Styles"). Nothing new goes here. */
 
-/* ---- attention strip ---------------------------------------------------------------------- */
+/* ---- 事项 › 提醒 ---------------------------------------------------------------------- */
 
 .strip {
   padding: 10px 14px;
@@ -144,14 +144,6 @@
   flex-basis: 100%;
 }
 
-.attention-more summary {
-  width: fit-content;
-  min-height: 28px;
-  color: var(--fg-2);
-  font-size: var(--text-s);
-  cursor: pointer;
-}
-
 .attention-dismissed {
   color: var(--fg-2);
   font-size: var(--text-s);
@@ -199,25 +191,12 @@
   }
 }
 
-/* ---- the older pages' own shapes (流程, 用量, 金丝雀), until they are rewritten onto base.css ---------------------- */
+/* ---- the older pages' own shapes (用量, 金丝雀), until they are rewritten onto base.css ---------------------- */
 
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
-}
-
-.group-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-}
-
-@media (min-width: 720px) {
-  .group-title {
-    font-size: 13px;
-  }
 }
 
 .row-wrap {
@@ -320,6 +299,64 @@
   height: 100%;
   border-radius: 9px;
   background: var(--accent);
+}
+
+/* ---- 请求追踪: the time and the list on the left, what narrows them on the right ---------------------------------- */
+
+.requests {
+  display: grid;
+  grid-template: 'history side' auto 'list side' 1fr / minmax(0, 1.9fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.requests-side > .pc-panel {
+  grid-column: auto;
+}
+
+.requests > .pc-panel:first-child {
+  grid-area: history;
+}
+
+.requests > .pc-panel:last-child {
+  grid-area: list;
+}
+
+.requests-side {
+  display: grid;
+  grid-area: side;
+  align-content: start;
+  gap: 14px;
+}
+
+/* What narrows the list stays in sight while the list is read. */
+@media (min-width: 1100px) and (min-height: 820px) {
+  .requests-side {
+    position: sticky;
+    top: 78px;
+    align-self: start;
+  }
+}
+
+.requests-range {
+  margin-bottom: 10px;
+}
+
+.requests-more:not(:empty) {
+  margin-top: 12px;
+  text-align: center;
+}
+
+@media (max-width: 1099px) {
+  .requests {
+    grid-template: 'history' auto 'side' auto 'list' auto / minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 720px) and (max-width: 1099px) {
+  .requests-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* ---- The windows the charts open ------------------------------------------------------------------------------------ */
@@ -946,339 +983,26 @@
   color: var(--fg);
 }
 
-/* ---- flows -------------------------------------------------------------------------------- */
-
-.flow-group {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.flow-cards {
-  display: grid;
-  gap: var(--space-4);
-}
-
-@media (min-width: 960px) {
-  .flow-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .flow-card-open {
-    grid-column: 1 / -1;
-  }
-}
-
-.flow-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  scroll-margin-top: 16px;
-}
-
-@media (min-width: 720px) {
-  .flow-card {
-    padding: 18px 20px;
-  }
-
-  .flow-card-open {
-    padding: 20px 24px;
-  }
-}
-
-/* The name, its mark and coverage wrap on the left; 收起/展开 stays at the top right at every width. */
-.flow-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px 10px;
-}
-
-.flow-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  min-width: 0;
-  min-height: 36px;
-}
-
-.flow-head h3 {
-  font-size: 1rem;
-}
-
-/* 已监测 n/m: on a phone always its own line under the name and its mark, never sometimes beside them. */
-@media (max-width: 719px) {
-  .flow-coverage {
-    flex-basis: 100%;
-  }
-}
-
-.flow-card-open .flow-head h3 {
-  font-size: var(--text-l);
-}
-
-.level-badge {
-  font-size: 13px;
-}
-
-.flow-card-open .level-badge {
-  padding: 0 10px;
-  min-height: 26px;
-  border-radius: 13px;
-  border: 1px solid var(--border);
-}
-
-.flow-card-open .level-badge.level-warn {
-  background: var(--warn-bg);
-  border-color: var(--warn-border);
-}
-
-.flow-card-open .level-badge.level-danger {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
-}
-
-.flow-card-open .level-badge.level-ok {
-  background: var(--ok-bg);
-  border-color: var(--ok-border);
-}
-
-.btn.btn-toggle {
-  flex: none;
-  min-height: 36px;
-  padding: 0 10px;
-  font-size: 13px;
-  background: transparent;
-  border-color: var(--border-strong);
-  color: var(--fg-2);
-}
-
-.flip {
-  transform: rotate(180deg);
-}
-
-.flow-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.flow-fresh {
-  color: var(--fg-2);
-}
-
-.pill-chain {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.pill-chain li {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.stage-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 26px;
-  padding: 0 9px;
-  border-radius: 13px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-}
-
-.stage-pill.stage-unmonitored,
-.stage-pill.stage-link {
-  background: transparent;
-  border: 1px dashed var(--neutral-dash);
-  color: var(--fg-2);
-}
-
-.stage-arrow {
-  color: var(--tick);
-}
-
-/* Phone: the stages are a vertical ordered list; desktop: a chain of equal nodes. */
-.stage-chain {
-  margin-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.stage {
-  position: relative;
-  display: flex;
-}
-
-.stage-chain .stage-arrow {
-  display: none;
-}
-
-.stage-node {
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 12px;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 2px 10px;
-  text-align: left;
-  border-radius: var(--radius-s);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--fg);
-  cursor: pointer;
-  font-size: 12.5px;
-}
-
-.stage-node:hover {
-  border-color: var(--border-strong);
-}
-
-.stage-node.stage-unmonitored,
-.stage-node.stage-link {
-  border-style: dashed;
-  border-color: var(--neutral-dash);
-  background: transparent;
-}
-
-.stage-node[aria-pressed='true'] {
-  border-width: 2px;
-  padding: 7px 11px;
-  border-color: var(--accent);
-  background: var(--accent-bg);
-}
-
-.stage-node.stage-warning[aria-pressed='true'] {
-  border-color: var(--warn);
-  background: var(--warn-bg);
-}
-
-.stage-node.stage-critical[aria-pressed='true'] {
-  border-color: var(--danger);
-  background: var(--danger-bg);
-}
-
-.stage-node.stage-dismissed,
-.stage-node.stage-dismissed[aria-pressed='true'],
-.stage-pill.stage-dismissed {
-  border-color: var(--border);
-  background: var(--surface);
-}
-
-.stage-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
-.stage-node .level-word {
-  font-size: 12px;
-}
-
-.stage-count {
-  color: var(--fg-2);
-}
-
-.canary-badge {
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  padding: 0 7px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.canary-verified {
-  border-color: var(--ok-border);
-  background: var(--ok-bg);
-  color: var(--ok-text);
-}
-
-.canary-verified::before {
-  content: '✓ ';
-  white-space: pre;
-}
-
-.canary-failed {
-  border-color: var(--danger-border);
-  background: var(--danger-bg);
-  color: var(--danger-text);
-}
-
-.canary-held {
-  border-color: var(--info-border);
-  background: var(--info-bg);
-  color: var(--info-text);
-}
-
-@media (min-width: 960px) {
-  .stage-chain {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-    grid-auto-flow: column;
-    gap: 22px;
-  }
-
-  .stage-chain .stage-arrow {
-    display: flex;
-    position: absolute;
-    left: -18px;
-    top: 36px;
-    width: 14px;
-    justify-content: center;
-  }
-
-  .stage-node {
-    min-height: 104px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    padding: 10px 12px;
-  }
-
-  .stage-node[aria-pressed='true'] {
-    padding: 9px 11px;
-  }
-}
-
-/* The stage's detail above the canary, each the card's full width: a short detail never sits beside a tall canary. */
-.flow-detail {
-  margin-top: 8px;
-  display: grid;
-  gap: var(--space-4);
-}
+/* ---- 流程: the window of a flow and a stage -------------------------------------------------------------------------------- */
 
 .stage-detail,
 .canary-block {
-  padding: 14px 16px;
-  border-radius: var(--radius-m);
-  border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .stage-detail {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
   background: var(--surface-2);
+}
+
+.canary-block {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 
 .stage-detail-title {
@@ -1307,15 +1031,10 @@
   min-height: 32px;
 }
 
-.canary-block h4 {
-  font-size: 14.5px;
-}
-
 .canary-days {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-width: 420px;
 }
 
 .day-cells {
@@ -1493,13 +1212,12 @@
 /* Wide screens: the run's steps read left to right inside the canary block, like the mockup. */
 @media (min-width: 960px) {
   .canary-block .timeline {
-    display: flex;
-    flex-wrap: wrap;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 8px 14px;
   }
 
   .canary-block .step {
-    grid-template-columns: 14px auto;
+    grid-template-columns: 14px minmax(0, 1fr);
     gap: 4px;
     padding: 0;
   }

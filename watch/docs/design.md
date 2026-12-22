@@ -334,7 +334,7 @@ most once an hour and every watch once per UTC day (`pruneGlobal`).
 | `evidence_deletions` | private object keys awaiting cleanup | drained in batches of 20 by the existing Alarm |
 | `intents` | the sink's inbox (§7): each row's ID, kind, day, state, attempts, code; its frozen request until Tasks created it | 30 days (at most 10 a day) |
 | `watch_hours`, `check_hours` | the overview's counts per UTC hour: a watch's changes confirmed and suppressed and its failed checks; per read method the checks, the failures, the answers and the milliseconds they took. Numbers only | 36 days, pruned with the global tables |
-| `backup_evidence` | the evidence objects the daily backup copied into `watch-backups`, with their SHA-256 ([backup.md](backup.md)) | the copies the kept backups name (30 scheduled, the newest manual one) |
+| `backup_evidence` | the backup kit's record of the files the daily backup copied into `watch-backups`, with their SHA-256 ([backup.md](backup.md)) | the copies the kept backups name (30 scheduled, the newest manual one) |
 
 A check that finds nothing new writes a few rows (the watch, its host, the URL's fetch time); the day's request count
 is written once per alarm. The schema version in `meta` advances through explicit migration steps.
@@ -457,7 +457,8 @@ completeness marker is also treated as incomplete. These fields describe evidenc
   own, so anything unexpected is INTERNAL.
 - Every response: `no-store` (immutable for the UI's hashed files), `nosniff`, no referrer, never framed, the strict
   CSP. A refusal logs one line (request ID, status, reason); an alarm logs counts; a failed check logs its watch ID
-  and an error code. Invocation logs and traces are off: they would record URLs.
+  and an error code. Invocation logs are off: they would record URLs. Spans go to our own trace store
+  alone, which drops every URL ([traces](../../traces/README.md)).
 
 CPU, serialization and SQLite read/write budgets are executable checks in `worker/test/runtime/cpu.test.ts`,
 `rows.test.ts` and `ops.test.ts`, selected through `//watch:check`. The HTTP handler stays thin; extraction,

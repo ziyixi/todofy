@@ -45,6 +45,7 @@ py_library(
         ":inventory_pr",
         ":private_input",
         ":tofu_bootstrap",
+        ":trace_destination",
         "//infra/scripts:infra_state",
         "//tools/cloud-config:cloud_profile",
         "//tools/cloud-config:generate",
@@ -157,6 +158,14 @@ py_library(
         "//infra/scripts:infra_state",
         "//tools/cloud-config:generate",
     ],
+)
+
+py_library(
+    name = "trace_destination",
+    srcs = ["trace_destination.py"],
+    data = ["//tools/cloud-config:trace-export"],
+    imports = ["."],
+    deps = [":private_input"],
 )
 
 filegroup(

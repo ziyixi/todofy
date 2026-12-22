@@ -82,6 +82,8 @@ deadline_ms = 1500
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.backup]
+[plugins.jobs]
 [plugins.login]
 [plugins.notifications]
 [plugins.second_copy]
@@ -91,6 +93,18 @@ attempts = 1
 [plugins.assistant]
 entrypoint = "WatchApi"
 access = "read-write"
+[plugins.tracing]
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. 11:23 UTC: apart from Home's half hours
+# and the other apps' backups.
+[[jobs]]
+id = "watch-backup"
+title = "网页监视备份"
+schedule = "23 11 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
 [[operations]]
@@ -109,7 +123,7 @@ expected_signals = [{ source = "watch", code = "guard_shed" }, { source = "dashb
 # ops.catalog.v1 (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md 3c): the daily backup's job for one run, marked manual.
 id = "backup_now"
 title = "立即备份"
-description = "立即把网页监视的全部表和证据备份到 R2，只保留最新一份手动备份、不占定时轮转；复制期间（通常几秒）定时检查、通知 Tasks 和清扫暂停，写入被拒绝、需重试。每个 UTC 日最多一次，20 小时内已有完整备份、正在备份、定时备份已到期或尚无数据时拒绝。"
+description = "立即把网页监视的全部表和证据备份到 R2，只保留最新一份手动备份、不占定时轮转；复制期间（通常几秒）定时检查、通知 Tasks 和清扫暂停，写入被拒绝、需重试。每个 UTC 日最多一次，20 小时内已有完整备份、正在备份或尚无数据时拒绝。"
 method = "run_op"
 tier = "T1"
 undo = "idempotent"

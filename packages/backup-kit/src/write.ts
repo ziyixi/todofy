@@ -13,14 +13,26 @@
  * bytes are what the apps wrote before this module, so their restore tools and verification read old and new backups
  * alike.
  *
- * Every table is included but SQLite's own, Cloudflare's (`_cf_*`) and the app's excluded tables, so a table added
- * later is backed up without a change. A store without rows (noDataRows aside) writes no backup, so latest.json keeps
+ * Every table is included but SQLite's own, Cloudflare's (`_cf_*`), `wrangler dev`'s and the app's excluded tables, so a
+ * table added later is backed up without a change. A store without rows (noDataRows aside) writes no backup, so latest.json keeps
  * naming real data. The first step plans the tables (fewest rows first) and, like every step, reads synchronously until
  * BACKUP_STEP_BYTES: a store that fits is one consistent snapshot, and a larger one adds rows of its biggest tables in
  * later steps (by rowid: up to the max rowid planned, so a row that moves to a new rowid is never read twice).
  */
 import {
+  type AppFiles,
+  copyFiles,
+  EVIDENCE_ROOT,
+  type FilesCursor,
+  filesCursor,
+  FILES_TABLE,
+  fileSection,
+  pruneFiles,
+} from './files.ts';
+import {
+  type AroundStep,
   BACKUP_STEP_BYTES,
+  type BackupClock,
   type BackupJob,
   backupJob,
   type BackupPart,
@@ -34,9 +46,6 @@ import {
   total,
   TRIGGER,
 } from './job.ts';
-
-/** Where a bucket and its second copy hold files that many backups name (the manifest's `evidence`). */
-export const EVIDENCE_ROOT = 'evidence/';
 
 export interface StoreTable {
   name: string;
@@ -57,6 +66,8 @@ interface RowidCursor extends StoreTable {
 }
 interface KeyCursor extends StoreTable {
   key: string[];
+  /** An AUTOINCREMENT table's sqlite_sequence when the job planned. */
+  sequence?: number;
   /** The primary key of the last row stored; null before the first. */
   last: unknown[] | null;
   done: boolean;
@@ -73,6 +84,8 @@ interface Job extends JobBase {
   tables: Cursor[] | null;
   /** The KV family's cursor, for an app that backs up its KV. */
   kv?: KvCursor;
+  /** The files' cursor, for an app that names some. */
+  files?: FilesCursor;
 }
 export type BackupState = JobState<Job>;
 
@@ -82,8 +95,7 @@ export interface SqlBackupConfig {
   format: string;
   /** The store's schema version, written into every manifest. */
   schemaVersion: number;
-  /** The UTC minute of the day the daily job starts (05:23 → 323). */
-  runMinute: number;
+  clock: BackupClock;
   /** Tables a backup leaves out (and a restore does not fill). */
   excludedTables: readonly string[];
   /** The manifest's `excluded`, as the app writes it. */
@@ -110,6 +122,9 @@ export interface SqlBackupConfig {
    * while a backup that stays names it. The app deletes its own bucket's.
    */
   evidence?: (sql: SqlStorage) => readonly BackupPart[];
+  /** Files the rows name in a bucket of the app's own, which the backup copies and a restore puts back (files.ts). */
+  files?: AppFiles;
+  around?: AroundStep;
 }
 
 /** A value as the parts hold it: text, numbers and NULL as they are, a blob as {"blob": "<base64>"}. */
@@ -150,16 +165,17 @@ export interface SqlBackup extends BackupJob {
   rowKey: (table: StoreTable, row: readonly unknown[]) => unknown[];
 }
 
+/** The tables the app made: SQLite, Cloudflare and `wrangler dev` (Miniflare) keep others in the same store. */
+export const APP_TABLES = `type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'
+  AND name NOT GLOB '__miniflare_*'`;
+
 const rowFilterOf = (config: SqlBackupConfig, table: string): string => config.rowFilters?.[table] ?? 'TRUE';
 
 function storeTables(config: SqlBackupConfig, sql: SqlStorage): StoreTable[] {
   return sql
-    .exec<{ name: string; sql: string }>(
-      `SELECT name, sql FROM sqlite_master
-      WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name`,
-    )
+    .exec<{ name: string; sql: string }>(`SELECT name, sql FROM sqlite_master WHERE ${APP_TABLES} ORDER BY name`)
     .toArray()
-    .filter((table) => !config.excludedTables.includes(table.name))
+    .filter((table) => table.name !== FILES_TABLE && !config.excludedTables.includes(table.name))
     .map((table) => {
       if (!/^[a-z_][a-z0-9_]*$/.test(table.name)) throw new Error('backup_table_name');
       const info = sql.exec<{ name: string; pk: number }>(`PRAGMA table_info("${table.name}")`).toArray();
@@ -226,7 +242,7 @@ const rowKey = (table: StoreTable, row: readonly unknown[]): unknown[] =>
  */
 function plan(config: SqlBackupConfig, sql: SqlStorage): Cursor[] {
   const sequences = new Map<string, number>();
-  if (config.order === 'rowid' && sql.exec("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").toArray().length)
+  if (sql.exec("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").toArray().length)
     for (const row of sql.exec<{ name: string; seq: number }>('SELECT name, seq FROM sqlite_sequence'))
       sequences.set(row.name, row.seq);
   return storeTables(config, sql)
@@ -235,7 +251,9 @@ function plan(config: SqlBackupConfig, sql: SqlStorage): Cursor[] {
         const { n } = sql
           .exec<{ n: number }>(`SELECT count(*) AS n FROM "${table.name}" WHERE ${rowFilterOf(config, table.name)}`)
           .one();
-        return { table: { ...table, key: table.key ?? [], last: null, done: n === 0, parts: [] }, rows: n };
+        const sequence = sequences.get(table.name);
+        const counted = sequence === undefined ? {} : { sequence };
+        return { table: { ...table, ...counted, key: table.key ?? [], last: null, done: n === 0, parts: [] }, rows: n };
       }
       const { n, max } = sql
         .exec<{ n: number; max: number }>(`SELECT count(*) AS n, coalesce(max(rowid), 0) AS max FROM "${table.name}"`)
@@ -369,6 +387,8 @@ function evidenceOf(files: readonly BackupPart[]) {
   return { root: EVIDENCE_ROOT, objects, missing: [] };
 }
 
+const rowsStored = (job: Job): boolean => job.tables?.every((table) => table.done) === true && (job.kv?.done ?? true);
+
 /** The complete backup's manifest: each table (by name) and the KV family with their parts, rows and bytes. */
 function manifestOf(config: SqlBackupConfig, sql: SqlStorage, job: Job, now: number) {
   const trigger = job.manual === undefined ? 'scheduled' : 'manual';
@@ -378,7 +398,8 @@ function manifestOf(config: SqlBackupConfig, sql: SqlStorage, job: Job, now: num
       name: table.name,
       sql: table.sql,
       columns: table.columns,
-      ...('max_rowid' in table ? { max_rowid: table.max_rowid, sequence: table.sequence } : { key: table.key }),
+      ...('max_rowid' in table ? { max_rowid: table.max_rowid } : { key: table.key }),
+      ...(table.sequence === undefined ? {} : { sequence: table.sequence }),
       rows: total(table.parts, 'rows'),
       bytes: total(table.parts, 'bytes'),
       parts: table.parts,
@@ -397,24 +418,36 @@ function manifestOf(config: SqlBackupConfig, sql: SqlStorage, job: Job, now: num
     tables,
     ...(kv ? { kv } : {}),
     ...(config.evidence ? { evidence: evidenceOf(config.evidence(sql)) } : {}),
+    ...(config.files && job.files ? { evidence: fileSection(config.files, job.files, sql) } : {}),
     excluded: config.excluded,
   };
 }
 
 export function sqlBackup(config: SqlBackupConfig): SqlBackup {
+  const { files } = config;
   const source: BackupSource<Job> = {
-    runMinute: config.runMinute,
+    format: config.format,
+    families: ({ tables, kv }) =>
+      config.kvSkip === undefined || !Array.isArray(tables) ? tables : [...(tables as unknown[]), kv],
+    evidence: files !== undefined || config.evidence !== undefined,
+    clock: config.clock,
     manual: config.manual,
     empty: (storage) => storeIsEmpty(config, storage.sql),
     start: () => ({
       tables: null,
       ...(config.kvSkip === undefined ? {} : { kv: { last: null, done: false, parts: [] } }),
+      ...(files ? { files: filesCursor() } : {}),
     }),
     planned: (job) => job.tables !== null,
-    exported: (job) => job.tables?.every((table) => table.done) === true && (job.kv?.done ?? true),
-    step: (job, storage, bucket) => exportStep(config, job, storage, bucket),
+    exported: (job) => rowsStored(job) && (job.files?.done ?? true),
+    step: (job, storage, bucket) =>
+      files && job.files && rowsStored(job)
+        ? copyFiles(files, job.files, storage, bucket)
+        : exportStep(config, job, storage, bucket),
+    ...(files ? { retained: pruneFiles } : {}),
     manifest: (job, now, storage) => manifestOf(config, storage.sql, job, now),
     parts: (job) => [...(job.tables ?? []).flatMap((table) => table.parts), ...(job.kv?.parts ?? [])],
+    around: config.around,
   };
   return {
     ...backupJob(source),

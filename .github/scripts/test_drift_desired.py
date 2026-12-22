@@ -6,7 +6,7 @@ wrapper change cannot leave the dashboard's drift check comparing the live accou
 Fix a failure with `python3 .github/scripts/drift_desired.py` (Python 3.11+, Node.js) and commit the JSON.
 
 Like test_wrangler_configs.py it needs Python 3.11+ (tomllib) and is skipped with a message on an older python3
-outside GitHub Actions; it also needs Node.js to import the JavaScript wrappers (always present on the runner).
+outside GitHub Actions; it also needs Node.js to import the wrappers (always present on the runner).
 """
 
 import json
@@ -21,7 +21,7 @@ if sys.version_info < (3, 11) and os.environ.get("GITHUB_ACTIONS") != "true":
         "uv run --locked --only-group ci python -m unittest discover -s .github/scripts"
     )
 if shutil.which("node") is None and os.environ.get("GITHUB_ACTIONS") != "true":
-    raise unittest.SkipTest("test_drift_desired needs Node.js to import the JavaScript deploy-vars wrappers")
+    raise unittest.SkipTest("test_drift_desired needs Node.js to import the deploy-vars wrappers")
 
 import drift_desired
 from build_text import build_text
@@ -84,24 +84,18 @@ class DesiredState(unittest.TestCase):
     def test_each_wrapper_worker_has_its_own_secret_manifest(self):
         """Every Worker a wrapper writes a secrets file for reads its own generated manifest
         (tools/cloud-config/secrets/<worker>.json), and no other Worker has one."""
-        targets = set()
-        for wrapper in drift_desired.WRAPPERS.values():
-            secrets = wrapper["secrets"]
-            targets |= set(secrets.values()) if isinstance(secrets, dict) else {secrets}
         manifests = drift_desired.REPO / "tools" / "cloud-config" / "secrets"
-        self.assertEqual({path.stem for path in manifests.glob("*.json")}, targets)
+        self.assertEqual({path.stem for path in manifests.glob("*.json")}, set(drift_desired.WRAPPERS))
 
     def test_each_wrapper_package_depends_on_its_workers_manifest(self):
         """A Worker's release is selected by a change to its declared secrets only through its deploy library's
         dependency on //tools/cloud-config/secrets:<worker> (deploys run from the release source, so a missing
         dependency would not fail them: the change would just never release). The wrapper's own package must name it.
         """
-        for app, wrapper in drift_desired.WRAPPERS.items():
-            secrets = wrapper["secrets"]
-            text = build_text(os.path.dirname(wrapper["file"]))
-            for worker in sorted(set(secrets.values()) if isinstance(secrets, dict) else {secrets}):
-                with self.subTest(app=app, worker=worker):
-                    self.assertIn(f'"//tools/cloud-config/secrets:{worker}"', text)
+        for worker, wrapper in drift_desired.WRAPPERS.items():
+            with self.subTest(worker=worker):
+                text = build_text(os.path.dirname(wrapper["file"]))
+                self.assertIn(f'"//tools/cloud-config/secrets:{worker}"', text)
 
     def test_personal_values_are_named_for_the_secret_check(self):
         """A personal wrapper value sent with --var would be listed under `personal`; every wrapper now writes its
@@ -211,12 +205,11 @@ class DesiredState(unittest.TestCase):
         self.assertEqual(worker["custom_domains"], ["s.ziyixi.science"])
         self.assertEqual((worker["routes"], worker["personal"]), ([], []))
 
-    def test_the_account_keeps_a_free_cron_trigger(self):
-        """Workers Free allows 5 cron triggers per account. Four Workers use one each; the links app's backup runs on a
-        Durable Object Alarm instead, so a fifth stays free."""
-        crons = {name: worker["crons"] for name, worker in self.state["workers"].items() if worker["crons"]}
-        self.assertEqual(sum(len(schedule) for schedule in crons.values()), 4)
-        self.assertNotIn("links", crons)
+    def test_no_worker_gets_a_new_cron_trigger(self):
+        """A scheduled job is a row of app.toml's `[[jobs]]` and runs from a Durable Object's Alarm (docs/jobs.md). The
+        cron triggers left start Home's rounds, Todofy's pass and the website's relay: this list only shrinks."""
+        crons = {name for name, worker in self.state["workers"].items() if worker["crons"]}
+        self.assertEqual(crons, {"home", "todofy", "ziyixi-notion-publish"})
 
     def test_every_worker_keeps_within_the_free_variable_count(self):
         """Workers Free allows 64 variables per Worker, text and secrets together (Paid 128). Home has the most: its

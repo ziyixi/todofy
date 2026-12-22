@@ -1,0 +1,387 @@
+// The request traces' read-only query interface for Home: the TracesApi Workers entrypoint of the Worker "traces",
+// through a service binding. There is no HTTP route.
+//
+// A request is one named step of a piece of work, or one run a service started for a reason of its own (a page opened,
+// an alarm) that names no step. A piece of work is every step that shares an ID (a mail, an event, a batch) or that one
+// service asked of another, however long after each other they ran. Answers hold names, times, states and opaque IDs
+// only: no address, URL, query, text or amount is kept, so none can be answered.
+//
+// Counts answer at once for the whole year kept. So do the requests of the last 14 days; an older day is brought back
+// from the archive by the first page that shows it, which takes a few seconds.
+//
+// A refused call throws an Error whose message is an ErrorCode's wire name (`not_found`).
+//
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: a Span's `name` is the operation's, not a resource name. --)
+// (-- api-linter: core::0127::http-annotation=disabled
+//     aip.dev/not-precedent: a private Workers service binding with no HTTP route. --)
+// (-- api-linter: core::0131=disabled
+//     aip.dev/not-precedent: GetWork reads every step around one trace; a piece of work has no name of its own. --)
+// (-- api-linter: core::0132=disabled
+//     aip.dev/not-precedent: requests have no parent and no resource name. --)
+// (-- api-linter: core::0136=disabled
+//     aip.dev/not-precedent: CountRequests counts what ListRequests lists; there is no resource to name. --)
+// (-- api-linter: core::0142::time-field-type=disabled
+//     aip.dev/not-precedent: offsets and durations of a timeline are fractions of a millisecond, plain numbers its page
+//     draws with. --)
+// (-- api-linter: core::0216::state-field-output-only=disabled
+//     aip.dev/not-precedent: output messages, where REQUIRED means "always written"; OUTPUT_ONLY would let the wire
+//     profile omit it. --)
+syntax = "proto3";
+
+package traces.query.v2;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "TracesQueryServiceProto";
+option java_package = "science.ziyixi.traces.query.v2";
+option (common.wire.v1.formats) = {
+  name: "TraceId"
+  pattern: "[0-9a-f]{32}"
+  description: "A trace's ID: 32 lower-case hexadecimal digits."
+};
+option (common.wire.v1.formats) = {
+  name: "CodeName"
+  pattern: "[A-Za-z][A-Za-z0-9_.:-]{0,63}"
+  description: "A name out of the code: a service, a handler, a step."
+};
+option (common.wire.v1.formats) = {
+  name: "OptionalCodeName"
+  pattern: "|[A-Za-z][A-Za-z0-9_.:-]{0,63}"
+  description: "A name out of the code, or empty."
+};
+option (common.wire.v1.formats) = {
+  name: "PageToken"
+  pattern: "|[0-9a-z.-]{10,120}"
+  description: "Where the next page starts, as the last answer gave it; empty for the first page."
+};
+
+// Reads the request traces.
+service TracesQueryService {
+  // Counts requests: by hour over everything kept, and by service, name and duration in the time asked for.
+  rpc CountRequests(CountRequestsRequest) returns (CountRequestsResponse);
+  // Lists requests, newest first, a page at a time.
+  rpc ListRequests(ListRequestsRequest) returns (ListRequestsResponse);
+  // Every step of the piece of work a trace belongs to, in time order, each with the calls made inside it.
+  rpc GetWork(GetWorkRequest) returns (GetWorkResponse);
+}
+
+// Which requests a call is about; every field left out is no condition.
+message RequestSelector {
+  // Those that started at this time or later.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Those that started before this time.
+  google.protobuf.Timestamp end_time = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Those of this service; empty for every service.
+  string service = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "OptionalCodeName"
+  ];
+  // Those that ran this (Request.name); empty for anything.
+  string operation = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "OptionalCodeName"
+  ];
+  // Those that failed.
+  bool failed_only = 5 [(google.api.field_behavior) = OPTIONAL];
+  // Those that took about this long.
+  DurationBand duration = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Which requests to count.
+message CountRequestsRequest {
+  // The requests. Its times are read as whole hours.
+  RequestSelector selector = 1 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// How many requests there are. Each list leaves out the condition on what it counts by, so a reader sees the other
+// choices beside the one made.
+message CountRequestsResponse {
+  // Where the first of the hours below starts: the oldest one kept.
+  google.protobuf.Timestamp hours_start_time = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // How many started in each hour from there to now, whatever time was asked for.
+  repeated int32 hourly_counts = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 9000
+  ];
+  // How many of those failed.
+  repeated int32 hourly_failed_counts = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 9000
+  ];
+  // The services that had any in the time asked for, the busiest first.
+  repeated ServiceCount services = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 200
+  ];
+  // What the asked service ran in that time, the most frequent first; empty when none was asked for.
+  repeated NameCount names = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 200
+  ];
+  // How long the requests of that time took, every band from the shortest.
+  repeated DurationCount durations = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 6
+  ];
+}
+
+// One service's requests.
+message ServiceCount {
+  // The service.
+  string service = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CodeName"
+  ];
+  // How many.
+  int32 request_count = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How many of them failed.
+  int32 failed_count = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The longest, in milliseconds.
+  double max_ms = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// The requests of one name.
+message NameCount {
+  // As in Request.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CodeName"
+  ];
+  // It is a named step.
+  bool step = 2 [(google.api.field_behavior) = REQUIRED];
+  // How many.
+  int32 request_count = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How many of them failed.
+  int32 failed_count = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The longest, in milliseconds.
+  double max_ms = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// The requests that took about as long as each other.
+message DurationCount {
+  // How long.
+  DurationBand duration = 1 [(google.api.field_behavior) = REQUIRED];
+  // How many.
+  int32 request_count = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How many of them failed.
+  int32 failed_count = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// Which requests to list.
+message ListRequestsRequest {
+  // The requests.
+  RequestSelector selector = 1 [(google.api.field_behavior) = OPTIONAL];
+  // How many at most, 1 to 500; 0 for 100.
+  int32 page_size = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 500
+  ];
+  // The previous page's `next_page_token`, asked with the same selector.
+  string page_token = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// A page of requests.
+message ListRequestsResponse {
+  // At most `page_size` requests, newest first; fewer, or none, when the next page has to open an archived day.
+  repeated Request requests = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 500
+  ];
+  // Where the next page starts; empty on the last one.
+  string next_page_token = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// One named step, or one run of a service that names none.
+message Request {
+  // The trace it is in, which GetWork takes.
+  string trace_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "TraceId"
+  ];
+  // Requests of one answer that belong to the same piece of work have the same number, from 1.
+  int32 work = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 1
+  ];
+  // The service.
+  string service = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CodeName"
+  ];
+  // The Durable Object class or entrypoint that ran it; empty for a service's main handler.
+  string entry = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "OptionalCodeName"
+  ];
+  // The step's name (`mail.parse`), or the handler that ran (`fetch`, `alarm`).
+  string name = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CodeName"
+  ];
+  // It is a named step.
+  bool step = 6 [(google.api.field_behavior) = REQUIRED];
+  // When it started.
+  google.protobuf.Timestamp start_time = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // How long it took, in milliseconds.
+  double duration_ms = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // It failed itself.
+  bool failed = 9 [(google.api.field_behavior) = REQUIRED];
+  // How many calls inside it failed, though it may have succeeded after them.
+  int32 failed_call_count = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// Which piece of work to read.
+message GetWorkRequest {
+  // Any trace of it.
+  string trace_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "TraceId"
+  ];
+  // When the request started; one older than 14 days is found only with it.
+  google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// A piece of work: its steps in time order.
+message GetWorkResponse {
+  // Its steps.
+  repeated Step steps = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 500
+  ];
+  // There were more steps or calls than an answer holds.
+  bool cut = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One step, with everything that ran inside it in whichever service.
+message Step {
+  // The step itself, then the calls made inside it, a call before what it caused.
+  repeated Span spans = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 1000
+  ];
+}
+
+// One timed piece of a step.
+message Span {
+  // How deep it lies: 0 for the step, 1 for a call it made, and so on.
+  int32 depth = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The service that ran it.
+  string service = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CodeName"
+  ];
+  // The Durable Object class or entrypoint; empty for a service's main handler.
+  string entry = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "OptionalCodeName"
+  ];
+  // The step's name, or the operation (`d1_batch`, `fetch`).
+  string name = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CodeName"
+  ];
+  // It is a named step.
+  bool step = 5 [(google.api.field_behavior) = REQUIRED];
+  // The outside provider a request went to (`anthropic`); empty for the account's own services and for any other host.
+  string target = 6 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "OptionalCodeName"
+  ];
+  // When it started, in milliseconds since the start of the piece of work.
+  double start_ms = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How long it took, in milliseconds.
+  double duration_ms = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // It failed.
+  bool failed = 9 [(google.api.field_behavior) = REQUIRED];
+  // The HTTP status of its answer; 0 without one.
+  int32 http_status = 10 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// About how long a request took.
+enum DurationBand {
+  // No condition; never in an answer.
+  DURATION_BAND_UNSPECIFIED = 0;
+  // Less than 10 milliseconds.
+  DURATION_BAND_UNDER_10_MS = 1;
+  // 10 milliseconds or more, less than 100.
+  DURATION_BAND_UNDER_100_MS = 2;
+  // 100 milliseconds or more, less than a second.
+  DURATION_BAND_UNDER_1_S = 3;
+  // A second or more, less than 10.
+  DURATION_BAND_UNDER_10_S = 4;
+  // 10 seconds or more, less than a minute.
+  DURATION_BAND_UNDER_1_MIN = 5;
+  // A minute or more.
+  DURATION_BAND_FROM_1_MIN = 6;
+}
+
+// Why a call was refused: the thrown Error's message is the value's wire name (`not_found`).
+enum ErrorCode {
+  // Never thrown.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The input breaks a rule. A retry fails the same way.
+  ERROR_CODE_INVALID_INPUT = 1;
+  // There is nothing under that trace.
+  ERROR_CODE_NOT_FOUND = 2;
+  // The store did not answer. Retry later.
+  ERROR_CODE_UNAVAILABLE = 3;
+}

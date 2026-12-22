@@ -1,5 +1,4 @@
 /** The core while D1, R2, Storage or the notes application fails: mail is taken in, summed up once, and never lost. */
-import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import {
   blackhole,
   callReal,
@@ -10,31 +9,21 @@ import {
   onCall,
   serviceTest,
   waitFor,
-  type ServiceTestContext,
 } from '@ziyixi/service-test';
-import { answer } from '@ziyixi/service-test/ai';
-import { mailSummary } from '../worker/ai/mail-summary.ts';
 import {
   deliver,
   mailArrives,
   MINUTE,
+  modelWell,
   neighbours,
   pass,
   report,
   summaryOfLastNight,
   summedUp,
-  SUMMARY,
   unharmed,
 } from './core.ts';
 
 const STORED = /INSERT INTO summaries/u;
-
-/** The model answers every request. */
-function modelWell({ mock }: ServiceTestContext) {
-  const { generate } = mock('model_router', ModelService);
-  onCall(generate).willByDefault(answer(mailSummary, SUMMARY));
-  return generate;
-}
 
 serviceTest('refuses a mail that D1 cannot keep, so that it is delivered again', async (context) => {
   modelWell(context);

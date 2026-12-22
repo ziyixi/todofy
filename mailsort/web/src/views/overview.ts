@@ -157,7 +157,10 @@ function openStop(page: Page, ids: readonly string[], span: Selection): void {
   else page.pick({ ...span, ...(tier === undefined ? {} : { tier }), ...(place === undefined ? {} : { place }) });
 }
 
-function pathsPanel(page: Page, week = false): HTMLElement {
+/** Before the day's first letter, as at night, seven days say more than an empty box. */
+const quiet = (page: Page): boolean => total(todays(page)) + page.mail.waitingCount === 0;
+
+function pathsPanel(page: Page, week = quiet(page)): HTMLElement {
   const span: Selection = week ? { week } : { day: today(page) };
   const from = week ? (page.days.at(-7) ?? 0) : today(page);
   const paths = pathsOf(between(page.hours, from, Infinity), page.mail.waitingCount);

@@ -39,12 +39,13 @@ import {
   type BackupStorage,
   type StartedRestore,
 } from '@ziyixi/backup-kit';
+import { ScheduledJob } from '@ziyixi/worker-jobs';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { step } from '@ziyixi/tracing';
+import { JOBS } from './jobs.ts';
 import { SCHEMA_VERSION } from './store.ts';
 
 export const BACKUP_FORMAT = 'money-backup-v1';
-/** 06:43 UTC: clear of the other apps' daily backups (04:17 to 06:13). */
-const RUN_MINUTE = 6 * 60 + 43;
 /** Request IDs are answered again for a day only: no data. */
 const EXCLUDED_TABLES: readonly string[] = ['requests'];
 /** `meta` rows a backup leaves out: the store's own version, which a new object has too, and the last refusal. */
@@ -53,11 +54,12 @@ const EXCLUDED_META: readonly string[] = ['refusal', 'schema_version'];
 const job = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
-  runMinute: RUN_MINUTE,
+  clock: (kv) => new ScheduledJob(JOBS['money-backup'], kv),
   excludedTables: EXCLUDED_TABLES,
   excluded: { tables: EXCLUDED_TABLES, meta_keys: EXCLUDED_META },
   order: 'key',
   rowFilters: { meta: `key NOT IN (${EXCLUDED_META.map((key) => `'${key}'`).join(',')})` },
+  around: (name, id, run) => step(`backup.${name}`, [`money-${id}`], run),
 });
 const restore = sqlRestore(job);
 

@@ -177,11 +177,14 @@ def identifiers(value: object, field: str, pattern: str) -> dict[str, str]:
     return value
 
 
-def image_repositories(profile: dict) -> dict[str, str]:
-    return {
-        app: "ghcr.io/" + profile["repository"] + "-" + app
-        for app in ("newsletter", "platform", "codex-gateway", "kv-store")
-    }
+def vps_services(root: Path) -> list[str]:
+    """The apps that run on the VPS from an image of their own."""
+    manifests = sorted(root.glob("*/app.toml"))
+    return [path.parent.name for path in manifests if tomllib.loads(path.read_text()).get("target") == "vps"]
+
+
+def image_repository(profile: dict, app: str) -> str:
+    return f"ghcr.io/{profile['repository']}-{app}"
 
 
 def deployment_urls(profile: dict) -> dict[str, str]:

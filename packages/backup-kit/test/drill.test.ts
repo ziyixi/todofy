@@ -4,6 +4,7 @@
  * cannot be reached, and what Ops reports. Each app's own tests wire its scratch object. Synthetic values only.
  */
 import { expect, it } from 'vitest';
+import { jobKey } from '@ziyixi/worker-jobs';
 import {
   DRILL_DEADLINE_MS,
   DRILL_INTERVAL_MS,
@@ -25,17 +26,17 @@ import {
   sqlRestore,
   startDrill,
 } from '../src/index.ts';
-import { Bucket, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
+import { Bucket, clock, DAILY, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
 
 const SCHEMA = 'CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);';
 const config: SqlBackupConfig = {
   format: 'synthetic-drill-v1',
   schemaVersion: 1,
-  runMinute: 5 * 60 + 23,
+  clock,
   excludedTables: [],
   excluded: { tables: [], kv: ['backup', 'restore'] },
   order: 'rowid',
-  kvSkip: ['backup', 'restore'],
+  kvSkip: ['backup', 'restore', jobKey(DAILY)],
 };
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -293,6 +294,15 @@ it('reports a drill that has not passed for 35 days as stale', () => {
       { code: 'restore_drill_stale', severity: 'warning', metrics: { age_hours: 841, has_passed: 1 } },
     ],
   });
+});
+
+it('takes the pace of an app whose backups turn over in a week', () => {
+  const pace = { intervalMs: 6 * DAY, staleMs: 7 * DAY };
+  const last = { started_at: NOW, finished_at: NOW, backup: PREFIX, code: '', rows: 1 };
+  const record: DrillRecord = { since: NOW, running: null, last, last_passed_at: NOW };
+  expect(drillDue(record, NOW, undefined, pace)).toBe(NOW + 6 * DAY);
+  expect(drillOps(record, NOW + 7 * DAY, severity, pace).signals).toEqual([]);
+  expect(drillOps(record, NOW + 7 * DAY + 1, severity, pace).signals).toMatchObject([{ code: 'restore_drill_stale' }]);
 });
 
 it('names the backup the newest passed drill proved, which a failed drill after it does not take away', async () => {

@@ -16,3 +16,28 @@ controller = "on"
 # unit = "tasks"
 # until = "2026-12-20T00:00:00Z"
 # why = "Keep Tasks on its current release while the migration finishes"
+
+[[hold]]
+unit = "newsletter"
+until = "2026-12-22T17:00:00Z"
+why = "The issue of December 22 is written and sent by the running version; the new manifests follow after it"
+
+[[hold]]
+unit = "codex-gateway"
+until = "2026-12-22T17:00:00Z"
+why = "The issue of December 22 is written through the running gateway"
+
+[[hold]]
+unit = "newsletter-console"
+until = "2026-12-22T17:00:00Z"
+why = "Its new pages read what the held Newsletter engine answers, so both move together"
+
+[[hold]]
+unit = "todofy"
+until = "2026-12-22T15:30:00Z"
+why = "The issue of December 22 reads its mail digest; the split into two Workers follows once that issue is checked"
+
+[[hold]]
+unit = "model-router"
+until = "2026-12-22T15:30:00Z"
+why = "The issue of December 22 is written while it runs; its next release follows once that issue is checked"

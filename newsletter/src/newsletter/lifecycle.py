@@ -12,6 +12,7 @@ import logging
 import socket
 
 import fastapi
+import model_router_client as models
 import uvicorn
 
 import newsletter.adapters as adapters
@@ -41,8 +42,8 @@ import newsletter.workflow.pipeline as newsletter_workflow_pipeline
 import newsletter.workflow.state as state
 
 _LOGGER = logging.getLogger(__name__)
-# Every interface: the pod's hostPort reaches the container's own address, not
-# its loopback. The listener authenticates each request itself.
+# Every interface: the Service reaches the container's own address, not its
+# loopback. The listener authenticates each request itself.
 CONSOLE_HOST = "0.0.0.0"
 
 
@@ -108,6 +109,21 @@ def _start_console(
     return server, asyncio.create_task(_serve_console(server, sock))
 
 
+async def _work(
+    worker: newsletter_worker.Worker,
+    store: newsletter_store.Store,
+    router: models.ModelClient | None,
+) -> None:
+    """The worker, once a dead process's model contexts were asked to end.
+
+    One left open may still hold the only place for a turn. Startup never
+    waits for the Router: whatever needs no model works without it.
+    """
+    if router is not None:
+        await store.deployment.confirm_closing(router)
+    await worker.run()
+
+
 async def _stop_console(
     console: tuple[_ConsoleServer, asyncio.Task[None]] | None,
 ) -> None:
@@ -155,10 +171,6 @@ async def service_lifespan(
                 }
             )
             store.recover()
-            if settings.mode == "live":
-                await store.deployment.recover_model_contexts(
-                    model_client.configured_client(settings)
-                )
             store.deployment.recover()
             store.deployment.reopen_after_stop()
             # A process must not advertise readiness with broken enabled
@@ -169,6 +181,7 @@ async def service_lifespan(
             # Live runs execute the frozen topic DAG; mock mode runs the
             # offline fixture pipeline and never contacts a provider.
             live = settings.mode == "live"
+            router = model_client.configured_client(settings) if live else None
             if not live:
                 # The legacy collection directions feed only the offline
                 # fixture pipeline. Live runs freeze discovery directions via
@@ -231,16 +244,10 @@ async def service_lifespan(
                 newsletter_workflow_pipeline.DagPipeline(
                     runs,
                     settings.data_dir / "collection-jobs",
-                    editor=newsletter_editor.ModelEditor(
-                        model_client.configured_client(settings),
-                        model=settings.model,
-                        writing_model=settings.writing_model,
-                        efforts=dict(settings.efforts),
-                        timeout_seconds=settings.collection_timeout_seconds,
-                    ),
+                    client=router,
                     packet_projection=not notion_v2,
                 )
-                if live
+                if router is not None
                 else newsletter_collection_pipeline.CollectionPipeline(
                     runs,
                     collector
@@ -292,7 +299,11 @@ async def service_lifespan(
                     journal, include_personal=settings.notion_archive_private
                 )
             app.state.notion_sync = sync
-            task = asyncio.create_task(worker.run()) if start_worker else None
+            task = (
+                asyncio.create_task(_work(worker, store, router))
+                if start_worker
+                else None
+            )
             app.state.worker_task = task
             consumer = sync or intake
             sync_task = (
@@ -312,12 +323,8 @@ async def service_lifespan(
             # An ended activity whose model context Close went unconfirmed
             # holds a release until the Router confirms it; keep retrying.
             close_task = (
-                asyncio.create_task(
-                    store.deployment.retry_closes(
-                        model_client.configured_client(settings)
-                    )
-                )
-                if live and start_worker
+                asyncio.create_task(store.deployment.retry_closes(router))
+                if router is not None and start_worker
                 else None
             )
             console = (

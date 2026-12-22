@@ -1,8 +1,18 @@
 /**
  * ops.catalog.v1 inside TodofyCore (core/op-catalog.ts has the rules): the run ledger and the alarm's step.
  */
-import type { RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import type * as catalogWire from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import {
+  inputKey,
+  LedgerFull,
+  MAX_REFUSED,
+  MAX_RUNS,
+  opRunAnswer,
+  REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS,
+  utcDay,
+  type OpRun,
+  type RunOpInput,
+} from '@ziyixi/ops-kit';
 import * as rules from '../core/op-catalog.ts';
 import type * as opsRules from '../core/ops.ts';
 import * as ledgerSql from '../core/sql/ledger.ts';
@@ -20,13 +30,6 @@ export const DO_SCHEMA = [
 
 const COLUMNS = 'run_id, input, op, started_ms, outcome, code, finished_ms, work';
 const STARTED = "(outcome IS NULL OR outcome <> 'refused')";
-
-export class LedgerFull extends Error {
-  constructor() {
-    super('unavailable');
-    this.name = 'LedgerFull';
-  }
-}
 
 interface OpRunRow {
   readonly run_id: string;
@@ -82,22 +85,22 @@ export class OpRuns {
 
   startedToday(op: string, nowMs: number): number {
     const row = this.store
-      .exec(`SELECT count(*) AS n FROM op_runs WHERE op = ? AND day = ? AND ${STARTED}`, op, rules.utcDay(nowMs))
+      .exec(`SELECT count(*) AS n FROM op_runs WHERE op = ? AND day = ? AND ${STARTED}`, op, utcDay(nowMs))
       .one();
     return Math.trunc(Number(row['n']));
   }
 
-  known(request: RunOpInput, key: string, nowMs: number, sw: opsRules.Switches): catalogWire.OpRun | null {
+  known(request: RunOpInput, key: string, nowMs: number, sw: opsRules.Switches): OpRun | null {
     const existing = this.row(request.runId);
     if (existing === null) return null;
     if (existing.input === key) return this.view(existing, nowMs, sw);
-    return rules.opRunAnswer({
+    return opRunAnswer({
       runId: request.runId,
       op: request.op,
       state: rules.REFUSED,
       code: 'run_id_reused',
-      startedMs: nowMs,
-      finishedMs: nowMs,
+      startedAt: nowMs,
+      finishedAt: nowMs,
     });
   }
 
@@ -109,23 +112,17 @@ export class OpRuns {
     readonly nowMs: number;
   }): OpRunRow {
     const { request, key, code, events, nowMs } = input;
-    this.store.exec(
-      "DELETE FROM op_runs WHERE outcome = 'refused' AND started_ms < ?",
-      nowMs - rules.REFUSED_RETENTION_MS,
-    );
-    this.store.exec(
-      'DELETE FROM op_runs WHERE finished_ms IS NOT NULL AND started_ms < ?',
-      nowMs - rules.RUN_RETENTION_MS,
-    );
+    this.store.exec("DELETE FROM op_runs WHERE outcome = 'refused' AND started_ms < ?", nowMs - REFUSED_RETENTION_MS);
+    this.store.exec('DELETE FROM op_runs WHERE finished_ms IS NOT NULL AND started_ms < ?', nowMs - RUN_RETENTION_MS);
     const kind = code !== null ? "outcome = 'refused'" : STARTED;
     const held = Math.trunc(Number(this.store.exec(`SELECT count(*) AS n FROM op_runs WHERE ${kind}`).one()['n']));
-    if (held >= (code !== null ? rules.MAX_REFUSED : rules.MAX_RUNS)) throw new LedgerFull();
+    if (held >= (code !== null ? MAX_REFUSED : MAX_RUNS)) throw new LedgerFull();
     this.store.exec(
       'INSERT INTO op_runs (run_id, input, op, day, started_ms, outcome, code, finished_ms, work) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       request.runId,
       key,
       request.op,
-      rules.utcDay(nowMs),
+      utcDay(nowMs),
       nowMs,
       code !== null ? rules.REFUSED : null,
       code,
@@ -171,42 +168,29 @@ export class OpRuns {
     return true;
   }
 
-  view(initial: OpRunRow, nowMs: number, sw: opsRules.Switches): catalogWire.OpRun {
+  view(initial: OpRunRow, nowMs: number, sw: opsRules.Switches): OpRun {
     let row = initial;
     if (row.outcome === null && this.stop(row, nowMs, sw)) {
       row = this.row(row.run_id) ?? row;
     }
+    const run = {
+      runId: row.run_id,
+      op: row.op,
+      startedAt: row.started_ms,
+      state: row.outcome ?? rules.FAILED,
+      code: row.code,
+      finishedAt: row.finished_ms,
+    };
     if (row.op === rules.PAUSE_PROCESSING) {
-      return rules.opRunAnswer({
-        runId: row.run_id,
-        op: row.op,
-        startedMs: row.started_ms,
-        state: row.outcome ?? rules.FAILED,
-        code: row.code,
-        finishedMs: row.finished_ms,
+      return opRunAnswer({
+        ...run,
         effectUntil: rules.effectUntilMs(row.op, row.outcome, row.input, row.started_ms),
         counters: JSON.parse(row.work || '{}') as Record<string, number>,
       });
     }
     const work = rules.Work.of(row.work);
-    if (row.outcome === null) {
-      return rules.opRunAnswer({
-        runId: row.run_id,
-        op: row.op,
-        startedMs: row.started_ms,
-        state: rules.activeState(work),
-        counters: work.counters(),
-      });
-    }
-    return rules.opRunAnswer({
-      runId: row.run_id,
-      op: row.op,
-      startedMs: row.started_ms,
-      state: row.outcome,
-      code: row.code,
-      finishedMs: row.finished_ms,
-      counters: row.outcome === rules.REFUSED ? {} : work.counters(),
-    });
+    if (row.outcome === null) return opRunAnswer({ ...run, state: rules.activeState(work), counters: work.counters() });
+    return opRunAnswer({ ...run, counters: row.outcome === rules.REFUSED ? {} : work.counters() });
   }
 }
 
@@ -230,12 +214,12 @@ function runPause(input: {
   readonly key: string;
   readonly nowMs: number;
   readonly sw: opsRules.Switches;
-}): catalogWire.OpRun {
+}): OpRun {
   const { core, runs, request, key, nowMs, sw } = input;
   const code = rules.pauseRefusal(request, sw.maintenance, nowMs);
   let row = runs.record({ request, key, code, events: [], nowMs });
   if (code === null) {
-    const counters = setPause(core.sql, request.runId, rules.untilMs(request), nowMs);
+    const counters = setPause(core.sql, request.runId, Date.parse(request.until ?? ''), nowMs);
     core.sql.exec(
       'UPDATE op_runs SET outcome = ?, finished_ms = ?, work = ? WHERE run_id = ? AND outcome IS NULL',
       rules.SUCCEEDED,
@@ -248,10 +232,10 @@ function runPause(input: {
   return runs.view(row, nowMs, sw);
 }
 
-export async function runOp(core: OpCatalogCore, request: RunOpInput, nowMs: number): Promise<catalogWire.OpRun> {
+export async function runOp(core: OpCatalogCore, request: RunOpInput, nowMs: number): Promise<OpRun> {
   const runs = new OpRuns(core.sql, !core.running);
   const sw = switches(core.env, core.sql, nowMs);
-  const key = rules.inputKey(request);
+  const key = inputKey(request);
   const known = runs.known(request, key, nowMs, sw);
   if (known !== null) return known;
   if (request.op === rules.PAUSE_PROCESSING) return runPause({ core, runs, request, key, nowMs, sw });
@@ -280,7 +264,7 @@ export async function runOp(core: OpCatalogCore, request: RunOpInput, nowMs: num
   return runs.view(row, nowMs, sw);
 }
 
-export function readOpRun(core: OpCatalogCore, runId: string, nowMs: number): catalogWire.OpRun | null {
+export function readOpRun(core: OpCatalogCore, runId: string, nowMs: number): OpRun | null {
   const runs = new OpRuns(core.sql, !core.running);
   const row = runs.row(runId);
   return row === null ? null : runs.view(row, nowMs, switches(core.env, core.sql, nowMs));

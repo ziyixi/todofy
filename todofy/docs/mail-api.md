@@ -7,7 +7,7 @@ converted; it owns the Mail categories. Todofy keeps summaries, the ledger and m
 
 ## Binding and access
 
-The gateway exports the entrypoint `Mail` (`gateway/src/mail.ts`). No public host routes `/api/mail/v1/*`: the owner
+The gateway exports the entrypoint `Mail` (`gateway/worker/src/mail.ts`). No public host routes `/api/mail/v1/*`: the owner
 host and the hooks hosts answer 404. A Worker in this account binds it with the access it needs, the generic model of
 Tasks' `TasksApi`:
 

@@ -22,7 +22,7 @@ IDL and codecs live in [proto](../proto/README.md); shared authentication lives 
 | [mailsort-lifecycle-v1](mailsort-lifecycle-v1/README.md) | Mailsort's pass, Gmail feedback, review answers and undo → one mail's labels and verdict | Mailsort |
 | [access-admission-v1](access-admission-v1/README.md) | The shared Access verifier (edge-auth) → every Worker's owner and service-token admission | Platform |
 | [worker-bindings-v1](worker-bindings-v1/README.md) | Every Worker config's service, Durable Object and R2 bindings → the entrypoints that take their caller from the props | Platform |
-| [platform.ops.v1](../platform/src/personal_cloud/deployment/README.md#operations-channel) | Home's signed client → Platform daemon → the VPS application's own route | Platform |
+| [platform.ops.v1](../platform/go/ops/README.md#operations-channel) | Home's signed client → Platform daemon → the VPS application's own route | Platform |
 
 ## Sources and changes
 

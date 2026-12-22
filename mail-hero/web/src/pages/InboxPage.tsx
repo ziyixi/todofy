@@ -1,16 +1,19 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Facts } from '@ziyixi/ui-charts/react';
+import { binTotals, isShort } from '@ziyixi/ui-charts';
+import { DayHistory } from '@ziyixi/ui-charts/react';
 import { Checkbox, IconButton, LinkButton, Select, TextField } from '@ziyixi/ui-kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useNavigate } from 'react-router';
 import { RefreshCw, Search } from 'lucide-react';
 import type { Message } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
-import { api, filterOf, idOf, messageName } from '../api/client';
-import { notesQuery, overviewQuery, settingsQuery } from '../api/queries';
-import { groupLetters, lettersToday, type LetterGroup } from '../components/letters';
+import { api, idOf, messageName, timeOf } from '../api/client';
+import { notesQuery, settingsQuery } from '../api/queries';
+import { letterBins, letterHours, messageDaysQuery, within } from '../components/days';
+import { groupLetters, type LetterGroup } from '../components/letters';
 import { useNarrow } from '../components/useNarrow';
 import { Button, CopyButton, Empty, ErrorState, Loading } from '../components/UI';
 import { LetterList } from './inboxList';
+import { useInboxPlace, type Filters, type Place } from './inboxPlace';
 import { LetterReader } from './inboxReader';
 
 /** The inbox's filters ('' is every state). */
@@ -32,80 +35,18 @@ const PARSE_FILTERS = [
 const NO_MESSAGES: readonly Message[] = [];
 const NO_GROUPS: readonly LetterGroup[] = [];
 
-interface Filters {
-  readonly q: string;
-  readonly status: string;
-  readonly parseState: string;
-  readonly attachment: boolean;
-}
-
-/** The inbox's filter (ListMessages, mail_hero_ui_service.proto): the search box, the two selects and the checkbox. */
-function inboxFilter({ q, status, parseState, attachment }: Filters): string {
-  return filterOf(q, [
-    status && `delivery_state = ${status.toUpperCase()}`,
-    parseState && `parse_state = ${parseState.toUpperCase()}`,
-    attachment && 'has_attachments = true',
-  ]);
-}
-
-/** The inbox's place in the URL (filters, page and the open letter) and the page cursors that led there. */
-function useInboxLocation() {
-  const [params, setParams] = useSearchParams();
-  const [cursorHistory, setCursorHistory] = useState<string[]>([]);
-  const cursor = params.get('page') || '';
-  const filters: Filters = {
-    q: params.get('q') || '',
-    status: params.get('status') || '',
-    parseState: params.get('parse_state') || '',
-    attachment: params.get('has_attachment') === 'true',
-  };
-  function go(changes: Record<string, string>) {
-    const next = new URLSearchParams(params);
-    next.delete('selected');
-    for (const [key, value] of Object.entries(changes)) {
-      if (value) next.set(key, value);
-      else next.delete(key);
-    }
-    setParams(next);
-  }
-  return {
-    filters,
-    filtered: inboxFilter(filters) !== '',
-    cursor,
-    selected: params.get('selected'),
-    /** A changed filter starts at the first page. */
-    update: (key: string, value: string) => {
-      setCursorHistory([]);
-      go({ [key]: value, page: '' });
-    },
-    clear: () => {
-      setCursorHistory([]);
-      setParams({});
-    },
-    select: (id: string) => go({ selected: id }),
-    next: (nextCursor: string) => {
-      setCursorHistory([...cursorHistory, cursor]);
-      go({ page: nextCursor });
-    },
-    previous: cursorHistory.length
-      ? () => {
-          setCursorHistory(cursorHistory.slice(0, -1));
-          go({ page: cursorHistory.at(-1) ?? '' });
-        }
-      : undefined,
-  };
-}
-
 /** The page's letters, and what the neighbours know of them: the list waits for both, so it is grouped once. */
-function useLetters(filters: Filters, cursor: string) {
+function useLetters({ filter, span, cursor }: Place) {
+  const timed = [filter, ...within('receive_time', span)].filter(Boolean).join(' AND ');
   const list = useQuery({
-    queryKey: ['messages', filters.q, filters.status, filters.parseState, filters.attachment, cursor],
-    queryFn: () => api.listMessages({ filter: inboxFilter(filters), pageToken: cursor, pageSize: 100 }),
+    queryKey: ['messages', timed, cursor],
+    queryFn: () => api.listMessages({ filter: timed, pageToken: cursor, pageSize: 100 }),
   });
   const messages = list.data?.messages ?? NO_MESSAGES;
   const notes = useQuery(notesQuery(messages.map((message) => message.name)));
   const groups = useMemo(() => groupLetters(messages, notes.data), [messages, notes.data]);
   const pending = list.isPending || (messages.length > 0 && notes.isPending);
+  const after = list.data?.nextPageToken ?? '';
   return {
     list,
     messages,
@@ -113,45 +54,86 @@ function useLetters(filters: Filters, cursor: string) {
     pending,
     groups: pending ? NO_GROUPS : groups,
     /** The token of the next page, '' on the last one. */
-    after: list.data?.nextPageToken ?? '',
+    after,
+    /** Every letter of the chosen time is on this page. */
+    whole: list.isSuccess && after === '' && cursor === '',
     /** The clock the page reads by: when the list was answered. */
     now: list.dataUpdatedAt,
   };
 }
 type Letters = ReturnType<typeof useLetters>;
-type Place = ReturnType<typeof useInboxLocation>;
 
-function InboxFacts({ letters, place }: { letters: Letters; place: Place }) {
-  const { list, messages, after, now } = letters;
-  const overview = useQuery(overviewQuery);
-  // A filtered or an older page says nothing about today.
-  const whole = !place.filtered && !place.cursor && list.isSuccess;
+/** When the letters that match came: a search for a sender shows it at a glance. */
+function LetterDays({ letters: { messages, whole }, place }: { letters: Letters; place: Place }) {
+  const { filter, range, span, now, setRange } = place;
+  const days = useQuery(messageDaysQuery(filter));
+  const bins = useMemo(() => letterBins(days.data, now), [days.data, now]);
+  const hours = useMemo(
+    () =>
+      whole && isShort(span)
+        ? letterHours(
+            span,
+            messages.map((message) => Date.parse(timeOf(message.receiveTime) ?? '')),
+          )
+        : null,
+    [whole, span, messages],
+  );
+  const counted = whole ? messages.length : binTotals(bins, span)?.[0];
+  const all = binTotals(bins, null)?.[0] ?? 0;
   return (
-    <Facts
-      items={[
-        ...(whole ? [{ name: '今天', value: lettersToday(messages, after !== '', now) }] : []),
-        ...(overview.data ? [{ name: '一共', value: `${overview.data.messageCount.toLocaleString('zh-CN')} 封` }] : []),
-        { name: '要动手的', value: '在 Tasks 里' },
-      ]}
+    <DayHistory
+      title={filter === '' ? '来信' : '符合条件的来信'}
+      range={range}
+      span={span}
+      now={now}
+      found={
+        !days.isSuccess || counted === undefined
+          ? undefined
+          : span === null
+            ? `${letterCount(all)}`
+            : `${letterCount(counted)}，全部时间里有 ${letterCount(all)}`
+      }
+      failed={days.isError ? <ErrorState error={days.error} retry={() => void days.refetch()} /> : null}
+      bins={bins}
+      hours={hours}
+      height={104}
+      onRange={setRange}
     />
   );
 }
+const letterCount = (count: number) => `${count.toLocaleString('zh-CN')} 封`;
 
 /** What stands in for the letters while they load, when they cannot be read and when there are none. */
 function NoLetters({ letters: { list, messages, pending }, place }: { letters: Letters; place: Place }) {
   const settings = useQuery(settingsQuery);
+  const days = useQuery(messageDaysQuery(place.filter));
   if (list.isError) return <ErrorState error={list.error} retry={() => void list.refetch()} />;
   if (pending) return <Loading label="正在读取邮件…" />;
   if (messages.length > 0) return null;
-  return <InboxEmpty filtered={place.filtered} receiveAddress={settings.data?.receiveAddress} clear={place.clear} />;
+  // The chart's counts know whether another time has any.
+  if (place.span !== null && (days.data?.days.length ?? 0) > 0)
+    return (
+      <Empty
+        title={place.filter === '' ? '这段时间没有来信' : '这段时间没有符合条件的来信'}
+        detail="图下面的窄带是全部时间，哪天有信一眼能看到。"
+        action={
+          <Button variant="secondary" onClick={() => place.setRange('all')}>
+            看全部时间
+          </Button>
+        }
+      />
+    );
+  return (
+    <InboxEmpty filtered={place.filter !== ''} receiveAddress={settings.data?.receiveAddress} clear={place.clear} />
+  );
 }
 
 export default function InboxPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const narrow = useNarrow();
-  const place = useInboxLocation();
-  const letters = useLetters(place.filters, place.cursor);
+  const place = useInboxPlace();
+  const letters = useLetters(place);
   const { list, notes, groups, after, now } = letters;
   const { selected } = place;
 
@@ -164,19 +146,21 @@ export default function InboxPage() {
   return (
     <>
       <h1 className="pc-visually-hidden">来信</h1>
-      <InboxFacts letters={letters} place={place} />
       <InboxToolbar
         filters={place.filters}
         update={place.update}
-        clear={place.filtered ? place.clear : undefined}
+        clear={place.filter === '' ? undefined : place.clear}
         refresh={() => {
+          place.tick();
           void list.refetch();
+          void queryClient.invalidateQueries({ queryKey: ['message-days'] });
           void notes.refetch();
           // The open letter is read on its own.
           void queryClient.invalidateQueries({ queryKey: ['message'] });
         }}
         refreshing={list.isFetching}
       />
+      <LetterDays letters={letters} place={place} />
       <div className="letters">
         <LetterList
           groups={groups}

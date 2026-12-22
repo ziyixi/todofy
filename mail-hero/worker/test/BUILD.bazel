@@ -25,6 +25,7 @@ COMMON = [
     "//mail-hero/worker:ops_kit_types_link",
     "//mail-hero/worker:package_json",
     "//mail-hero/worker:proto_types_link",
+    "//mail-hero/worker:tracing_types_link",
     "//mail-hero/worker:ui_shell_types_link",
     "//mail-hero/worker:worker_kit_types_link",
     "//mail-hero/worker/src:lib",
@@ -45,10 +46,6 @@ PYTHON = [
 
 # A test's further inputs, by its name.
 EXTRA = {
-    "api-filter": [
-        "//proto/testdata:filter-cases.json_data",
-        "//proto/ts:filter",
-    ],
     "configure-webhook": ["//mail-hero/deploy:configure-webhook"],
     "contract-fixtures": MAIL_CONTRACT,
     "contract-schema-dialect": MAIL_CONTRACT,

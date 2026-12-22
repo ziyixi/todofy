@@ -74,21 +74,36 @@ for the types its pages import from the Worker, `worker_app(tools = …)` for th
 `worker_deploy` and `worker_faults(worker_name = …)` for a Worker whose name is not its directory's. Home uses them all
 ([`dashboard/BUILD.bazel`](../dashboard/BUILD.bazel)).
 
+An app whose work takes two Workers released together (Todofy: a gateway and a core without a public address) keeps the
+second in a directory of its own with the same files below it. Its `BUILD.bazel` calls `worker_part`
+([`todofy/gateway`](../todofy/gateway/BUILD.bazel)), and `worker_app(parts = ["//todofy/gateway"])` puts it into the app's
+one release archive and checks. `app.toml` stays one: it names both configurations, every dependency and plugin.
+
 ## A Go program
 
+`python3 tools/new_app.py <id> … --target vps` writes a service on the VPS that is complete in the same way: a program
+of one file with a health page, its image, its manifests and its release through Flux, its jobs in CI and Deploy, its
+line in Home's catalog and a test with faults. It refuses every call until `Authorize` in its `main.go` says who may
+call it.
+
 [`tools/service-kit/go.bzl`](../tools/service-kit/go.bzl) and [`packages/go-service`](../packages/go-service/README.md);
-the KV store is the example.
+the KV store is the example, and the [platform runtime](../platform/README.md) one with several commands and callers. How it runs is [below](#releasing-to-the-vps).
 
 - `go_service_library` generates a proto package's Go server interface, routes and client
   ([`kv-store/go/kvstoreapi`](../kv-store/go/kvstoreapi/BUILD.bazel)). The program implements the interface; decoding, encoding, error
   answers and method checks are the kit's.
 - `go_service_declaration` turns app.toml's dependencies into Go values, so a program asks for `declared.Storage` and not
   for an address, a timeout and a retry loop.
-- `goservice.Mux` answers `/healthz` with the program's own facts, and `goservice.Serve` listens and, when told to stop,
+- `goservice.Mux` answers `/healthz` with the release that is running, which Deploy waits for, and the program's own
+  facts; `goservice.Serve` listens and, when told to stop,
   finishes the requests under way.
 
-Python services keep their own code. They declare their dependencies the same way, and the same tests run them, since a
-test only starts a program and speaks to it.
+Python services keep their own code. They declare how they run and what they call the same way, and the same tests run
+them, since a test only starts a program and speaks to it. A Worker's requests to a `mockHost` come to the mock by
+themselves; a program is told where it is in `SERVICE_HOSTS`, and a small start-up file of the tests puts it in place.
+[The Codex gateway's](../codex-gateway/faults/gateway.py) also puts a stand-in in the place of Codex, a program the
+gateway runs, so that a test can let it hang, die or refuse; [the Newsletter's](../newsletter/faults/engine.py) starts
+the engine, its administration commands and the daily job, which reaches the engine by its name in the cluster.
 
 ## Calling another service
 
@@ -104,13 +119,17 @@ deadline_ms = 120000                         # all attempts and the waits betwee
 attempts = 1
 ```
 
-The code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)) or gets them with
-`declared.<Name>.Open(key)` in Go. Both follow the same rules: only a GET, a HEAD and what the caller says may run twice
-is asked again, after 429, 5xx or no answer; the wait doubles from 100 ms or is what `Retry-After` asks for; nothing
-outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's entrypoint)
-is called through `within`; `limited` puts the same limit on every call of a binding. A Durable Object's alarm needs that
-most: while it waits for a binding that never answers, no other alarm of the object runs, so a queue it works through
-stands still without an error.
+An application of ours reached without a proto service, as Todofy's older machine routes are, says why in `no_proto`
+in the place of `service`. `host` picks one of an application's several addresses.
+
+A Worker's code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)); a Go program gets
+them with `declared.<Name>.Open(key)`, and a backup its Storage client with `OpenObjects(key)`; a Python program states its own, and a test of its own holds them to the section
+([the Newsletter's](../newsletter/tests/test_dependencies_declared.py)). The first two follow the same rules: only a
+GET, a HEAD and what the caller says may run twice is asked again, after 429, 5xx or no answer; the wait doubles from
+100 ms or is what `Retry-After` asks for; nothing outlives the deadline or the caller's own request. A binding that takes
+no signal (D1, R2, another Worker's entrypoint) is called through `within`; `limited` puts the same limit on every call
+of a binding. A Durable Object's alarm needs that most: while it waits for a binding that never answers, no other alarm
+of the object runs, so a queue it works through stands still without an error.
 
 `tools/service-catalog/catalog.py --check` compares the section with `wrangler.toml`: a Worker that declares one
 dependency declares every service binding.
@@ -149,9 +168,9 @@ moment after it answered.
 | What is mocked | How |
 | --- | --- |
 | A proto service in `[[dependencies]]` | `mock('storage', StorageObjectsService).getObject` |
-| A route of a dependency that is not in its proto | `mockRoute('storage', 'PUT', '/v1/objects/:id')` |
+| A route of a dependency that is not in its proto | `mockRoute('storage', 'PUT', '/v1/objects/*')` |
 | A Worker's binding: D1, R2, another Worker's entrypoint | `binding('DB')`, `binding('SHELL')` |
-| A host on the internet a Worker asks by address | `mockHost('https://team.example.com', 'GET', '/keys')` |
+| A host on the internet a service asks by address | `mockHost('https://team.example.com', 'GET', '/keys')` |
 
 | Action | What the dependency does |
 | --- | --- |
@@ -176,7 +195,8 @@ a VPS program it shortens the declared limits as a whole.
 comes in over another Worker's service binding, with the `props` that binding carries, and `service.call({ entrypoint:
 'Ops' }, 'status')` calls one method of an entrypoint. `service.receiveMail({ from, to, raw })` hands it a mail as Email
 Routing does. `service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one
-that only another Worker binds goes by its class name. `streamed(text)` as an argument arrives as a stream.
+that only another Worker binds goes by its class name. `worker_faults(beside = ["//todofy/faults:service"])` runs the
+app's other Worker too, bound as in production; `binding('DB')` then reaches either one's bindings. `streamed(text)` as an argument arrives as a stream.
 
 `dependencies` in the test's context lists what app.toml declares, so that one test can hold every dependency to a rule:
 Home's tests let each of its apps be silent, slow or wrong in turn, and count the calls of one round
@@ -184,6 +204,10 @@ Home's tests let each of its apps be silent, slow or wrong in turn, and count th
 
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.
+
+An application of the private repository uses `worker_service`, `vps_service` and `service_test` from
+`@personal_cloud//tools/service-kit:defs.bzl` in the same way. Its `app.toml` needs an `id`, and the directory of the
+tests an `eslint.config.js`, since it is linted with its own repository's rules.
 
 The tests are TypeScript for Workers, Go and Python programs alike, so the generated client and mocks, the fault actions
 and the plugins' fakes exist once. A language's own unit tests stay in that language.
@@ -209,6 +233,76 @@ another Worker without its `[[dependencies]]`. D1, R2, KV and a Durable Object's
 What the second run does not show: the test answers for the other Workers and calls the cron handler itself, and D1, R2
 and KV in workerd are marked experimental by their authors. workerd lets a Worker it reads from a `wrangler.json` call
 public addresses only, so a service on the VPS would reach a neighbour by its public name.
+
+## Releasing to the VPS
+
+A Worker's release is made from its `wrangler.toml` and `worker_app`. A program on the VPS says in `app.toml` how it runs
+([the KV store's](../kv-store/app.toml), [the Codex gateway's](../codex-gateway/app.toml)):
+
+```toml
+[deployment]
+args = ["serve"]
+before = ["restore"]                         # a command that runs first, on the same data
+ports = { http = 8080 }                      # the first one answers /healthz
+stop_seconds = 60                            # how long it may take to finish what it is doing
+cpu = ["100m", "1"]                          # asked for, and the limit
+memory = ["256Mi", "1Gi"]
+tmp = "64Mi"
+data = { NOTES_DATA_DIR = "/data/notes" }    # where the volume of [[platform.data]] is mounted
+env = { NOTES_MODE = "daily" }
+after = ["fleet"]                            # releases that go out first
+secrets = { NOTES_KEY = "notes-settings" }   # the Kubernetes Secret with it; "notes-settings?" where it may be missing
+```
+
+A service of more than one program says more ([the Newsletter's](../newsletter/app.toml) uses all of it):
+
+```toml
+[deployment]
+command = ["notes"]                          # another program than the image's own entry point
+stop = ["notes", "drain", "--timeout", "600"]  # runs in the container before the stop signal, inside stop_seconds
+start_seconds = 300                          # how long /healthz may take to answer for the first time
+secrets_from = ["notes-settings"]            # every value of a Kubernetes Secret
+data = { NOTES_DATA_DIR = "notes-data:/data", NOTES_RULES_DIR = "notes-rules:/rules:ro" }  # one of several volumes
+
+[deployment.programs.rules-sync]             # runs all the time beside the service, from the same image
+command = ["python", "-m", "notes.rules_sync"]
+cpu = ["20m", "250m"]
+memory = ["64Mi", "256Mi"]
+data = { NOTES_RULES_DIR = "notes-rules:/rules" }
+```
+
+A program takes `command`, `args`, `before`, `cpu`, `memory`, `data`, `env`, `secrets` and `secrets_from`, and has
+nothing of the service's that it does not name. One called as a job (`daily` for the job `notes-daily`) is what that job
+runs, once at each look; without one a job is the service's own `job` command with its data and settings.
+
+`python3 tools/service-catalog/catalog.py` writes `platform/k3s/<app>/` and `platform/flux/releases/<app>.yaml` from it:
+the Deployment, its Service, a CronJob for each `[[jobs]]`, the address of each service in `[[dependencies]]`, the probes,
+and what Flux needs to take the release. It also writes the jobs that publish the image and release it
+([vps_jobs.py](../tools/service-catalog/vps_jobs.py)). No other file lists the VPS services: the release tools read which
+there are from each `app.toml` or from `platform/k3s/`. A stale file fails `//.github/scripts:generated_config_test`. What every service
+must have is not a field and cannot be left out: no root, no extra capabilities, no service account token, limits, and a
+read-only root file system unless `writable_root = true` says otherwise.
+
+Its image takes one call in its `BUILD.bazel` ([image.bzl](../tools/service-kit/image.bzl)):
+
+```starlark
+go_service_image(
+    name = "notes",
+    binary = "//notes/go/cmd/notes",
+)
+```
+
+That makes the image of the static program, the commit and the Access policy baked into it, the release target CI and
+Deploy look for, and `container_test`, which runs the program's `identity` and `probe` commands in the finished image
+without a network.
+
+`python_service_image` ([python_image.bzl](../tools/service-kit/python_image.bzl)) does the same for a Python program: from
+its library, its entry point and what is special about it, such as fonts or a program inside a package. The same base,
+user, order of layers and `build-info.json` come with it. `container_test` runs what the service gives it as
+`probe_sources`. An image made in another way is handed to `service_image`.
+
+A release never deletes by omission: an object that is no longer generated must be named with its reason in
+`platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).
 
 ## Long work
 

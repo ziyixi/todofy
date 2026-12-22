@@ -181,6 +181,8 @@ export interface Harness {
   run(now: number, horizon?: number, max?: number): Promise<number>;
   alarmAt(): Promise<number | null>;
   sql<T = Record<string, unknown>>(query: string, ...params: (string | number | null)[]): Promise<T[]>;
+  /** One value of WatchState's KV storage, or null: the backup's state and its restore's (@ziyixi/backup-kit). */
+  kv(key: string): Promise<unknown>;
   /** The SQLite rows WatchState read and wrote since the last call (`sql` itself not counted). */
   rows(): Promise<{ read: number; written: number }>;
   /** The fake BackupObjects' view (`copies: true`): GET /state, /object?key=. */
@@ -344,6 +346,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               if (op === 'clock') return Response.json({ ok: await stub.setClock(args[0]) ?? null })
               if (op === 'alarm') return Response.json({ ok: await stub.alarmAt() })
               if (op === 'sql') return Response.json({ ok: await stub.sqlForTests(...args) })
+              if (op === 'kv') return Response.json({ ok: await stub.kvForTests(args[0]) })
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
               if (op === 'ops_status') return Response.json({ ok: await env.OPS.status() })
               if (op === 'ops_guard') return Response.json({ ok: await env.OPS.setGuard(args[0]) })
@@ -446,6 +449,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     async sql<T>(query: string, ...params: (string | number | null)[]) {
       return (await probe('sql', [query, ...params])) as T[];
     },
+    kv: (key) => probe('kv', [key]),
     async rows() {
       return (await probe('meter', [])) as { read: number; written: number };
     },
@@ -487,7 +491,7 @@ export function privateClient(harness: Harness): HttpClient<ShapeOf<typeof Watch
   );
 }
 
-/** Every table of the store but the backup's own record, as SQL literals per row (BLOBs and types exactly). */
+/** Every table a backup holds, as SQL literals per row (BLOBs and types exactly). */
 export async function dump(h: Pick<Harness, 'sql'>): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
   const names = await h.sql<{ name: string }>(
@@ -501,7 +505,7 @@ export async function dump(h: Pick<Harness, 'sql'>): Promise<Record<string, stri
     );
     out[name] = rows
       .map((row) => JSON.stringify(row))
-      .filter((row) => !/"key":"'(backup|restore|schema_version)'"/.test(row))
+      .filter((row) => !/"key":"'schema_version'"/.test(row))
       .sort();
   }
   return out;

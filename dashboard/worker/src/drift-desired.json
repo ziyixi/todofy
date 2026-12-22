@@ -905,9 +905,7 @@
         "models.ziyixi.science"
       ],
       "routes": [],
-      "crons": [
-        "47 4 * * *"
-      ],
+      "crons": [],
       "bindings": [
         {
           "name": "ACCESS_AUDIENCE",
@@ -1715,6 +1713,11 @@
           "source": "config"
         },
         {
+          "name": "PUBLIC_HOST",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "REPORT_BASIC_AUTH_SHA256",
           "type": "secret_text",
           "source": "manual"
@@ -1731,11 +1734,6 @@
         },
         {
           "name": "TODOFY_HOOKS_HOSTS",
-          "type": "plain_text",
-          "source": "config"
-        },
-        {
-          "name": "TODOFY_PUBLIC_HOST",
           "type": "plain_text",
           "source": "config"
         }
@@ -2020,7 +2018,7 @@
       "personal": []
     },
     "ziyixi-notion-publish": {
-      "config": "website/relay/wrangler.toml",
+      "config": "website-relay/wrangler.toml",
       "workers_dev": false,
       "preview_urls": false,
       "custom_domains": [],

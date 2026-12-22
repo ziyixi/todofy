@@ -5,7 +5,8 @@
  * goes only into an empty store (rows that are no data, as the app's noDataRows says, are deleted at its start), and
  * until it is done the app refuses every other call and runs nothing else.
  *
- * One bounded step per Alarm, RESTORE_CONTINUE_MS apart: the next parts in the manifest's order, up to RESTORE_STEP_BYTES
+ * The files the rows name go first (files.ts), for an app that has some. Then one bounded step per Alarm,
+ * RESTORE_CONTINUE_MS apart: the next parts in the manifest's order, up to RESTORE_STEP_BYTES
  * of rows from at most RESTORE_STEP_PARTS parts (R2 reads count as subrequests). Each part is read from R2 and checked
  * against the manifest's SHA-256 and row count, then its rows go in (by rowid with their rowids; by key as they are),
  * are read back (by rowid or by primary key) and compared byte for byte, and the cursor moves, all in one transaction:
@@ -22,9 +23,10 @@
  * keeps only the state, which stays unfinished for good: a scratch never serves, never backs itself up and never runs
  * the app's work, and the next drill starts over it. Logs carry keys, counts and codes only, never row content.
  */
-import { BACKUP_KEY, LATEST, timestamp, type BackupStorage } from './job.ts';
+import { type FileSection, filesCheck, type FilesRestore, filesRestore, manifestFiles, restoreFiles } from './files.ts';
+import { LATEST, timestamp, type BackupStorage } from './job.ts';
 import { type CheckedPart, MANIFEST, sha256Hex } from './verify.ts';
-import { rowLine, type SqlBackup, type StoreTable } from './write.ts';
+import { APP_TABLES, rowLine, type SqlBackup, type StoreTable } from './write.ts';
 
 /** A JSON object (not null, not an array) whose fields are still unchecked. */
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -71,6 +73,8 @@ export interface RestoreState {
   backup_created_at: string;
   schema_version: number;
   tables: RestoreTable[];
+  /** The files the rows name, put back first; absent for an app without any. */
+  files?: FilesRestore;
   /** The next part to load. */
   next: { table: number; part: number };
   /** Rows loaded and read back, by family. */
@@ -228,16 +232,24 @@ function decodeValue(value: unknown): SqlStorageValue {
   throw new RestoreFailure('part_unreadable');
 }
 
+/** The tables the app made in a store. */
+const tableNames = (sql: SqlStorage): string[] =>
+  sql
+    .exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE ${APP_TABLES}`)
+    .toArray()
+    .map((table) => table.name);
+
+/** In a drill's scratch, before the app makes this release's tables: drops the ones an earlier drill left empty. */
+export function dropTables(sql: SqlStorage): void {
+  for (const name of tableNames(sql)) sql.exec(`DROP TABLE "${name}"`);
+}
+
 /** Empties a drill's scratch: every table's rows (again while triggers refill one) and every KV key. */
 function wipe(storage: BackupStorage): void {
   storage.transactionSync(() => {
-    const tables = storage.sql
-      .exec<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='table'
-      AND (name NOT GLOB 'sqlite_*' OR name = 'sqlite_sequence') AND name NOT GLOB '_cf_*'`,
-      )
-      .toArray()
-      .map((table) => table.name);
+    const numbered =
+      storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'`).toArray().length > 0;
+    const tables = [...tableNames(storage.sql), ...(numbered ? ['sqlite_sequence'] : [])];
     for (let pass = 0; pass < 3; pass += 1) {
       const left = tables.filter((name) => storage.sql.exec(`SELECT 1 FROM "${name}" LIMIT 1`).toArray().length);
       if (!left.length) break;
@@ -369,7 +381,7 @@ function firstState(
   prefix: string,
   manifest: Manifest,
   schema: number,
-  { tables, drill, now }: { readonly tables: RestoreTable[]; readonly drill: boolean; readonly now: number },
+  { tables, drill, now, files }: Pick<RestoreState, 'tables'> & { drill: boolean; now: number; files: boolean },
 ): RestoreState {
   return {
     backup: prefix,
@@ -380,6 +392,7 @@ function firstState(
     backup_created_at: manifest.created_at,
     schema_version: schema,
     tables,
+    ...(files ? { files: filesRestore() } : {}),
     next: { table: 0, part: 0 },
     loaded: {},
     errors: 0,
@@ -462,6 +475,7 @@ function finish({ backup, config }: RestoreContext, storage: BackupStorage, stat
     return { name: table.name, expected: table.rows, restored, ok: restored === table.rows };
   });
   verification.push(...(config.verify?.(storage.sql, new Set(state.tables.map((table) => table.name))) ?? []));
+  if (state.drill && state.files) verification.push(filesCheck(state.files));
   const ok = verification.every((item) => item.ok);
   const end: RestoreState = {
     ...state,
@@ -482,7 +496,7 @@ function finish({ backup, config }: RestoreContext, storage: BackupStorage, stat
       );
     }
     config.finish?.(storage.sql, state, now);
-    storage.kv.delete(BACKUP_KEY);
+    backup.startOver(storage, now);
     storage.kv.put(RESTORE_KEY, end);
   });
   if (state.drill) {
@@ -528,6 +542,28 @@ async function loadParts(
   }
 }
 
+/** The next files of the backup, back into the app's bucket. The manifest is read again: its list can be long. */
+async function filesStep(
+  { backup }: RestoreContext,
+  storage: BackupStorage,
+  bucket: R2Bucket,
+  state: RestoreState,
+): Promise<void> {
+  const { files } = backup.config;
+  if (!files || !state.files) return;
+  const read = await readManifest(bucket, state.backup, backup.config.format);
+  const section: FileSection | null = 'refusal' in read ? null : manifestFiles(read.manifest);
+  if (section === null) throw new RestoreFailure('backup_unreadable');
+  try {
+    await restoreFiles(files, state.files, { sql: storage.sql, bucket, drill: state.drill === true, section });
+    state.errors = 0;
+    state.error_code = '';
+  } finally {
+    // The files looked at before a failure are not looked at again.
+    storage.kv.put(RESTORE_KEY, state);
+  }
+}
+
 /** Counts a failed step; the third in a row fails the restore (and wipes a drill's rows). */
 function stepFailed(storage: BackupStorage, state: RestoreState, error: unknown, now: number): number | null {
   const code = error instanceof RestoreFailure ? error.code : 'storage_error';
@@ -561,6 +597,10 @@ async function restoreStep(
   if (state?.phase !== 'running') return null;
   try {
     if (!bucket) throw new RestoreFailure(context.config.unbound ?? 'backup_not_found');
+    if (state.files && state.files.next !== null) {
+      await filesStep(context, storage, bucket, state);
+      return now + RESTORE_CONTINUE_MS;
+    }
     await loadParts(context, storage, bucket, state);
     if (state.next.table < state.tables.length) return now + RESTORE_CONTINUE_MS;
     finish(context, storage, state, now);
@@ -601,7 +641,9 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     const raced = resume(storage, prefix, drill);
     if (raced) return raced;
     if (!backup.storeIsEmpty(storage.sql)) return refused('store_not_empty');
-    const state = firstState(prefix, manifest, schema, { tables, drill, now });
+    const files = backup.config.files !== undefined;
+    if (files && manifestFiles(manifest) === null) return refused('backup_unreadable');
+    const state = firstState(prefix, manifest, schema, { tables, drill, now, files });
     // Rows that are no data would collide with the backup's own or be counted with them.
     storage.transactionSync(() => {
       backup.deleteNoDataRows(storage.sql);

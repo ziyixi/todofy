@@ -13,8 +13,8 @@ import { join } from 'node:path';
 export interface ProcessLaunch {
   readonly binary: string;
   readonly args: readonly string[];
-  /** Listener name to the variable that carries its port; the first is the one `fetch` uses. */
-  readonly ports: Readonly<Record<string, string>>;
+  /** Each listener's name and the variable that carries its port; the first is the one `fetch` uses. */
+  readonly ports: readonly (readonly [name: string, variable: string])[];
   /** The variable naming the data directory; none for a service without state. */
   readonly data_dir?: string;
   readonly health: string;
@@ -47,7 +47,8 @@ export function succeeded(finished: Finished): Finished {
   throw new Error(`the command ended with ${String(finished.code ?? finished.signal)}: ${finished.output.trim()}`);
 }
 
-const taken = new Set<number>();
+/** Ports no test may have: 10080 is the one below that `fetch` never connects to (the fetch standard's "bad port"). */
+const taken = new Set([10_080]);
 
 /**
  * A port no other test of this process holds, below the range the kernel hands out by itself (from 32768): there a mock
@@ -95,7 +96,7 @@ export class ProcessService {
   async start(options: StartOptions = {}): Promise<void> {
     this.#options = options;
     if (this.dataDir === '') this.dataDir = await mkdtemp(join(tmpdir(), 'service-'));
-    for (const name of Object.keys(this.#launch.ports)) this.#ports.set(name, await freePort());
+    for (const [name] of this.#launch.ports) this.#ports.set(name, await freePort());
     const run = this.#spawn(this.#launch.args, options);
     this.#main = run;
     let over: Finished | undefined;
@@ -108,13 +109,16 @@ export class ProcessService {
       const response = await fetch(this.url(this.#launch.health)).catch(() => undefined);
       await response?.body?.cancel();
       if (response?.ok === true) return;
-      if (performance.now() > end) throw new Error(`the service is not healthy after 20 s: ${run.output.join('')}`);
+      if (performance.now() > end)
+        throw new Error(
+          `the service is not healthy after 20 s at ${this.url(this.#launch.health)}: ${run.output.join('')}`,
+        );
       await pause(10);
     }
   }
 
   /** The address of a path on a listener (the first one by default). */
-  url(path: string, listener = Object.keys(this.#launch.ports)[0] ?? ''): string {
+  url(path: string, listener = this.#launch.ports[0]?.[0] ?? ''): string {
     const port = this.#ports.get(listener);
     if (port === undefined) throw new Error(`the service has no listener ${listener}`);
     return `http://127.0.0.1:${String(port)}${path}`;
@@ -170,7 +174,7 @@ export class ProcessService {
     const { binary, ports, data_dir: dataDir, env } = this.#launch;
     const variables: Record<string, string> = { ...env, ...this.#env, ...options.env };
     if (options.timeScale !== undefined) variables['SERVICE_TIME_SCALE'] = String(options.timeScale);
-    for (const [name, variable] of Object.entries(ports)) variables[variable] = String(this.#ports.get(name) ?? 0);
+    for (const [name, variable] of ports) variables[variable] = String(this.#ports.get(name) ?? 0);
     if (dataDir !== undefined) variables[dataDir] = this.dataDir;
     const limited = options.maxFileBytes !== undefined;
     // POSIX counts `ulimit -f` in blocks of 512 bytes.

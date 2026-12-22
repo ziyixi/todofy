@@ -1,0 +1,41 @@
+// The copy of one of Newsletter's records in the owner's notes (archive_status.proto says how the archive works).
+syntax = "proto3";
+
+package newsletter.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ArchiveCopyProto";
+option java_package = "science.ziyixi.newsletter.ui.v1";
+
+// The copy of one record in the notes.
+message ArchiveCopy {
+  // How it stands.
+  enum State {
+    // Never written.
+    STATE_UNSPECIFIED = 0;
+    // The notes hold the newest version.
+    STATE_STORED = 1;
+    // No copy yet: it is sent within about a minute, or once a release or an earlier copy is through.
+    STATE_WAITING = 2;
+    // The notes hold an older version; the newer one waits like a first copy.
+    STATE_OUTDATED = 3;
+    // The last attempt failed (`error_code`); another one is due at `next_retry_time`.
+    STATE_RETRYING = 4;
+    // The owner deleted the document in the notes, so it is left deleted.
+    STATE_REMOVED = 5;
+  }
+
+  // How it stands.
+  State state = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the notes last acknowledged it; absent before the first time, and while an attempt has failed since.
+  google.protobuf.Timestamp store_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last attempt's error code; empty unless RETRYING.
+  string error_code = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Failed attempts in a row.
+  int32 attempt_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the next attempt is due; absent unless RETRYING.
+  google.protobuf.Timestamp next_retry_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

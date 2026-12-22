@@ -21,7 +21,9 @@ the old and the new version in turn for more than the first 30 s).
 `access.sh` needs Bash, curl, `ACCESS_ISSUER` and `PUBLIC_HOST`. Only the Access
 login redirect for that exact host passes. Network failures, answers curl could not
 finish (such as a 302 whose body stalls until the timeout) and 5xx retry up to ten
-times; anonymous 2xx, wrong redirects and other responses fail immediately.
+times; anonymous 2xx, wrong redirects and other responses fail immediately. A name the
+runner's resolver does not know yet, as on an app's first release, is looked up at a
+public resolver the next time.
 
 The workflow integration and adverse-response tests run through the repository Bazel check facade:
 

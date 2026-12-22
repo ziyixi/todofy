@@ -78,7 +78,6 @@
     "//tasks/worker/test:runtime_cpu_test": 120,
     "//tasks/worker/test:runtime_lifecycle-contract_test": 37,
     "//tasks/worker/test:runtime_test": 201,
-    "//todofy/gateway/test:runtime_cpu_test": 16,
     "//todofy/tests/runtime:core_test": 7,
     "//todofy/tests/runtime:own_server_test": 7,
     "//todofy/tests/runtime:stack_test": 7,

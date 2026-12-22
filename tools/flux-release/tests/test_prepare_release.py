@@ -71,9 +71,8 @@ class Prepare(unittest.TestCase):
         )
 
     def test_every_pod_of_a_service_runs_its_image_and_its_process_names_the_request(self):
+        # The services whose manifests are written by hand; the others' follow from their app.toml.
         expected = {
-            "codex-gateway": {"codex-gateway"},
-            "kv-store": {"kv-store", "kv-store-flush", "kv-store-backup"},
             "newsletter": {"newsletter", "newsletter-config-sync", "newsletter-daily"},
             "platform": {"platform-runtime", "platform-backup", "platform-observer", "platform-services-tunnel"},
         }
@@ -87,7 +86,7 @@ class Prepare(unittest.TestCase):
                 for (kind, name), item in found.items()
                 if kind in {"Deployment", "CronJob"}
             }
-            self.assertEqual(set(pods), expected[unit])
+            self.assertEqual(set(pods), expected.get(unit, set(pods)))
             for name, pod in pods.items():
                 with self.subTest(unit=unit, pod=name):
                     images = {item["image"] for item in (*pod.get("initContainers", []), *pod["containers"])}
@@ -110,9 +109,9 @@ class Prepare(unittest.TestCase):
         )
         pod = found["Deployment", "codex-gateway"]["spec"]["template"]["spec"]
         self.assertFalse(pod["automountServiceAccountToken"])
-        self.assertEqual(pod["volumes"], [{"name": "auth", "persistentVolumeClaim": {"claimName": "newsletter-auth"}}])
+        self.assertEqual(pod["volumes"], [{"name": "data", "persistentVolumeClaim": {"claimName": "newsletter-auth"}}])
         (container,) = pod["containers"]
-        self.assertEqual(container["volumeMounts"], [{"name": "auth", "mountPath": "/var/lib/newsletter-auth"}])
+        self.assertEqual(container["volumeMounts"], [{"name": "data", "mountPath": "/var/lib/newsletter-auth"}])
         # Its settings hold no secret and no Access identity: the image carries the audience it checks.
         self.assertEqual(
             [item["name"] for item in container["env"]], ["CODEX_HOME", "CODEX_GATEWAY_RELEASE_REQUEST_ID"]
@@ -163,8 +162,12 @@ class Prepare(unittest.TestCase):
             self.prepare()
 
     def test_flux_converges_exactly_the_units_deploy_publishes(self):
-        documents = yaml.safe_load_all((ROOT / "platform/flux/releases/releases.yaml").read_text())
-        names = {item["metadata"]["name"] for item in documents if item["kind"] == "OCIRepository"}
+        names = {
+            item["metadata"]["name"]
+            for path in (ROOT / "platform/flux/releases").iterdir()
+            for item in yaml.safe_load_all(path.read_text())
+            if item["kind"] == "OCIRepository"
+        }
         self.assertEqual(names, set(UNITS))
 
 

@@ -7,7 +7,7 @@ import type { Env } from './env.ts';
 import { receive } from './ingest.ts';
 
 export { TracesState } from './state.ts';
-// traces.query.v1 and ops-v1 for Home's service bindings (no public route).
+// traces.query.v2 and ops-v1 for Home's service bindings (no public route).
 export { TracesApi } from './service.ts';
 export { Ops } from './ops.ts';
 

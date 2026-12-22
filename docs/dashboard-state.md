@@ -6,7 +6,7 @@ Home 汇总服务状态和提醒；Fleet 核对 VPS 的进程、发布版本与�
 ## Newsletter
 
 运行健康、最近发送记录和历史待核对记录分别显示。Home 与 Fleet 只显示计数；每次运行停在哪里、为什么、投递结果、
-期刊正文与 Notion 备份状态，在 Newsletter 控制台按 Newsletter 自己的 SQLite 记录查看（Notion 只是异步备份）。
+期刊正文与思源存档的状态，在 Newsletter 控制台按 Newsletter 自己的 SQLite 记录查看（思源里的只是存档）。
 Home 的「Newsletter 引擎」行和流程阶段、Fleet 的 Newsletter 区域都链接到控制台。
 
 | 状态 | 含义与操作 |

@@ -14,9 +14,11 @@ bazel test //todofy/tests/runtime:core_test
 bazel test //todofy/faults:check
 ```
 
-`faults/` runs the core's release bundle while D1, R2, the Model Router, Storage or the notes application fails
-([service kit](../../docs/service-kit.md)). The core and its tests are the kit's macros; the gateway and the scenarios
-that need both Workers (`tests/runtime`) still have build files of their own.
+Both Workers are the [service kit](../../docs/service-kit.md)'s macros: the core is the app's own (`worker_app` in
+`BUILD.bazel`), the gateway its second (`worker_part` in `gateway/BUILD.bazel`). `faults/` runs the core's release bundle
+while D1, R2, the Model Router, Storage or the notes application fails; `gateway/faults/` runs both bundles together, as
+the internet and Home reach them, while D1, Access, Home, Personal MCP or the notes application is silent. The older
+scenarios of both Workers in `tests/runtime` are Python.
 
 Bazel declares the compiled UI, fixed Node/workerd and synthetic upstreams. The scenario files share
 three targets by the servers they use (`tests/runtime/BUILD.bazel`); a file runs whole and in its original order, and a
@@ -32,16 +34,18 @@ For the interactive paired local server, from `todofy/` after raw-source materia
 
 ```sh
 pnpm exec wrangler dev -c gateway/wrangler.toml -c wrangler.toml \
-  --port 8787 --local-upstream todofy.localhost:8787 \
-  --var TODOFY_PUBLIC_HOST:todofy.localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
-  --var BUILD_SHA:dev
+  --port 8787 --local-upstream localhost:8787 \
+  --var PUBLIC_HOST:localhost --var TODOFY_HOOKS_HOSTS:todofy-hooks.localhost \
+  --var BUILD_SHA:dev --var DEV_AUTH_BYPASS:true
 ```
+
+The local login bypass holds on the loopback only, so open <http://localhost:8787>.
 
 ## 2. Source map
 
 | Directory/module | Responsibility |
 | --- | --- |
-| `gateway/src/` | Host routing, authentication, CSRF, assets, cron and RPC/transcoder adapters |
+| `gateway/worker/src/` | Host routing, the owner app on the kit's `ownerService` (`owner.ts`, `ui.ts`), the machine routes (`hooks.ts`), the entrypoints `Ops` and `Mail`, cron, and every call of the core within its limit (`coordinator.ts`) |
 | `worker/src/core/` | Host-testable pure TypeScript rules, vocabulary, validation and SQL definitions |
 | `worker/src/runtime/coordinator.ts` | The only ledger writer; alarms, budgets, summary work and periodic ticks |
 | `worker/src/runtime/ledger.ts` | Frozen events, compare-and-set transitions and owner request receipts |
@@ -80,7 +84,12 @@ User-facing Chinese labels live in the UI's label module. Source/event identitie
 
 Every D1 statement is a `Query` constant under `worker/src/core/sql/`, with the key/index it uses. `worker/test/schema-sql.test.ts` discovers these
 queries and checks their actual query plans. Keep active/due/attention predicates in the existing shared SQL rules,
-not slightly different copies in readers.
+not slightly different copies in readers. A page of events names its index (`INDEXED BY`): with a bound on both sides of
+the time SQLite would leave the state's index for the one by time.
+
+The 事件 page (`/events`) counts the browser's days with `SummarizeMailEvents` and lists the chosen time with
+`ListMailEvents`. What needs the owner is one of its choices (`?state=attention`); a state is offered only while the
+chosen time has such mail, so the task states of older rows do not show.
 
 A state transition is one `(state,version)` compare-and-set plus its transition/summary/owner-action effects in the
 same batch. Dependent statements are guarded by the preceding `changes() = 1`; a lost transition writes no
@@ -106,13 +115,12 @@ current bounds.
 
 ## 5. Gateway and current APIs
 
-Access runs before owner body parsing; exact Origin, CSRF header and JSON checks run before mutations. Use the shared
-edge-auth adapters and root transcoder/client, not another JWT/CSRF implementation. Machine routes retain their
-existing credential/error envelopes; owner APIs use `google.rpc.Status`.
+The kit's `ownerService` checks Access before anything of the owner host is answered, and exact Origin, CSRF header and
+JSON before a mutation's body is read. Machine routes retain their existing credential/error envelopes; owner APIs use
+`google.rpc.Status`.
 
 Successful core answers remain pre-encoded through the gateway except list pages, whose opaque tokens it composes.
-Do not decode and rewrite large summaries, reports or legacy text just to forward them; the CPU suite protects that
-path and existing budgets. Binding-provided Mail access gates reads/writes before body parsing.
+Do not decode and rewrite large summaries, reports or legacy text just to forward them. Binding-provided Mail access gates reads/writes before body parsing.
 
 The authoritative RPC shapes and errors are in [gateway-contract.md](gateway-contract.md); public owner/report/mail
 messages are in root proto. Update both sides of an internal signature in one change, with compatible deployment

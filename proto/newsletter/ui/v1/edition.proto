@@ -1,7 +1,7 @@
 // (-- api-linter: core::0142::time-field-type=disabled
 //     aip.dev/not-precedent: dates are calendar-day text: the wire profile has no Date. --)
 // An edition (期刊) as Newsletter stored it: the structured body the email was rendered from, its delivery and the
-// state of its Notion copy. The body is model-written and the references are third-party: every text is untrusted
+// state of its copy in the notes. The body is model-written and the references are third-party: every text is untrusted
 // and is shown as text, never as markup.
 syntax = "proto3";
 
@@ -10,15 +10,19 @@ package newsletter.ui.v1;
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
-import "newsletter/ui/v1/backup_status.proto";
+import "newsletter/ui/v1/archive_copy.proto";
 import "newsletter/ui/v1/model_call.proto";
 
 option java_multiple_files = true;
 option java_outer_classname = "EditionProto";
 option java_package = "science.ziyixi.newsletter.ui.v1";
 
-// One edition. ListEditions answers the list view: `name` to `backup` (fields 1-13); GetEdition answers every field.
+// One edition. ListEditions answers the list view: `name` to `delivery`, `archive`, and `sections` in their list view.
+// GetEdition answers every field.
 message Edition {
+  reserved 13;
+  reserved "backup";
+
   option (google.api.resource) = {
     type: "news.ziyixi.science/Edition"
     pattern: "editions/{edition}"
@@ -28,8 +32,8 @@ message Edition {
 
   // Which kind of issue, from Newsletter's own records by the first rule that applies: a fixture is TEST, an edition
   // sent as a correction is CORRECTION, an edition of any run but the issue date's scheduled one is TEST, and the
-  // rest are DAILY. The Notion backup's type column copies these rules, except that it files the editions created
-  // before the backup began as tests.
+  // rest are DAILY. The type an archived issue carries in the notes copies these rules, except that it
+  // files the editions created before the archive began as tests.
   enum Kind {
     // Never written.
     KIND_UNSPECIFIED = 0;
@@ -68,11 +72,9 @@ message Edition {
   int32 section_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The delivery's outcome.
   Delivery delivery = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The Notion copy's state.
-  Replica backup = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The sections, in the email's order.
   repeated EditionSection sections = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The chart, absent when the issue has none.
+  // The issue's one chart, absent when the issue has none (issues since 2026-12 have a chart per story instead).
   EditionChart chart = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The chart as the email embedded it (PNG); empty without a chart.
   // (-- api-linter: core::0140::base64=disabled
@@ -105,6 +107,8 @@ message Edition {
   ];
   // The hash of the frozen rendering, which the send ledger checks.
   string render_hash = 27 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its copy in the notes; absent while Newsletter's archive is off.
+  ArchiveCopy archive = 28 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The outcome of an edition's delivery as the send ledger and the edition record hold it.
@@ -153,9 +157,10 @@ message StoryOutcome {
   string result = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// One section of the body.
+// One section of the body: one story. ListEditions answers its list view: `paragraphs` holds the opening paragraph
+// only, without reference numbers.
 message EditionSection {
-  // world, feature or context.
+  // The subject: world, ai_ml, science, economy, technology or health; feature or context in older issues.
   string kind = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The heading.
   string heading = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -163,6 +168,13 @@ message EditionSection {
   repeated EditionParagraph paragraphs = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The section's limitations.
   string limitations = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The story's own small chart, frozen with the issue; absent when it has none. Its points' reference numbers are
+  // answered by GetEdition only.
+  EditionChart chart = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The source the story cites first, with `number` 0 in the list view; absent when it cites none.
+  EditionReference lead_reference = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many different sources the story cites.
+  int32 reference_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One paragraph and the references it cites.
@@ -173,9 +185,10 @@ message EditionParagraph {
   repeated int32 reference_numbers = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// The issue's chart, as structured data.
+// A chart, as structured data: a story's, or the one an older issue had for the whole issue.
 message EditionChart {
-  // bar or line.
+  // bar, line, share (the parts of one whole) or steps (each point's label is `who：step → step`, a changed step opening
+  // with `新：`, without values).
   string kind = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The question it answers.
   string question = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -219,7 +232,7 @@ message EditionReading {
 
 // One numbered source the edition cites.
 message EditionReference {
-  // The number the email shows (`[n]`), from 1.
+  // The number the email shows (`[n]`), from 1; 0 where the answer does not number references.
   int32 number = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The source's title (untrusted).
   string title = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -233,6 +246,9 @@ message EditionReference {
 
 // The private Todofy section of an edition.
 message PersonalDigest {
+  reserved 8;
+  reserved "backup_included";
+
   // What the fetch found.
   enum State {
     // Never written.
@@ -261,9 +277,9 @@ message PersonalDigest {
   google.protobuf.Timestamp fetch_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The fetch's error code; empty without one.
   string error_code = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // True when the Notion backup copies this section with the edition (BackupStatus.includes_personal while the
-  // backup is on); false when it leaves the section out or is off.
-  bool backup_included = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // True when the archive stores this section with the edition (ArchiveStatus.includes_personal while the archive is
+  // on).
+  bool archive_included = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One item of the private section.

@@ -122,10 +122,21 @@ class Pen {
     this.year = year;
   }
 
-  private put(month: number, day: number, dollars: number, row: Omit<SampleRow, 'day' | 'amountCents' | 'pending'>) {
+  private put(
+    month: number,
+    day: number,
+    dollars: number,
+    row: Omit<SampleRow, 'day' | 'amountCents' | 'accountEnding' | 'pending'>,
+  ) {
     const date = `${this.year}-${two(month)}-${two(day)}`;
     if (date > LAST) return;
-    this.rows.push({ ...row, day: date, amountCents: Math.round(dollars * 100), pending: date >= '2026-12-20' });
+    this.rows.push({
+      ...row,
+      accountEnding: '',
+      day: date,
+      amountCents: Math.round(dollars * 100),
+      pending: date >= '2026-12-20',
+    });
   }
 
   spend(at: readonly [month: number, day: number], merchant: string, part: string, dollars: number, account = CARD) {

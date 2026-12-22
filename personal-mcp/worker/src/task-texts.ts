@@ -1,14 +1,13 @@
 /**
  * What each of the assistant's scheduled tasks does, in the owner's words (docs/assistant-switch.md): the text a
  * scheduler would otherwise hold as the task's prompt. It is kept here because a prompt that only the assistant holds is
- * lost with the assistant. The scheduler keeps a time and one fixed line that names the task (`taskPrompt`); the run is
- * handed the text when it starts.
+ * lost with the assistant. The scheduler keeps an alarm with one fixed line (alarms.ts); the run is handed the text when
+ * it starts.
  *
  * A text is the owner's private data: it is never in the repository, a log or an answer to anyone but the assistant. A
  * changed text is a new version and the older ones stay, so a change that nobody meant can be seen and put back.
  */
 import { ProtocolError } from '@modelcontextprotocol/server';
-import type { Evidence } from './schedules.ts';
 
 export type TaskTextStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
@@ -32,15 +31,6 @@ const shown = ({ recorded_at, ...row }: TextRow): TaskText => ({
   ...row,
   changed_at: new Date(recorded_at).toISOString(),
 });
-
-/**
- * The prompt a scheduler holds for a task. A task the registry sees by itself (`evidence`) starts with that call and not
- * with schedule_start, and may use another connection alone, so its whole text is its prompt; null while none is kept.
- */
-export function taskPrompt(task: string, evidence: Evidence, text: string | null): string | null {
-  if (text === null || evidence !== 'checkin') return text;
-  return `这是我的定时任务 ${task}。先调用 Personal Cloud 的 schedule_start，task 填 ${task}。返回的 go 是 false 就直接结束，什么都不要说。否则按返回的 work 做这一次的事，再按 instructions 收尾，最后用 schedule_finish 报做完。读不到 Personal Cloud 时只说一句「读不到 Personal Cloud，${task} 这次没做」。`;
-}
 
 export class TaskTextStore {
   private readonly storage: TaskTextStorage;

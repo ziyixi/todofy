@@ -77,17 +77,12 @@ func TestPolicyFromJSONAndBuildInfo(t *testing.T) {
 	}
 
 	infoPath := filepath.Join(t.TempDir(), "build-info.json")
-	sha := strings.Repeat("1", 40)
 	infoBytes, _ := json.Marshal(map[string]string{
-		"source_sha":      sha,
 		"access_issuer":   "https://synthetic.cloudflareaccess.com",
 		"access_audience": strings.Repeat("a", 64),
 	})
 	if err := os.WriteFile(infoPath, infoBytes, 0o644); err != nil {
 		t.Fatalf("write info: %v", err)
-	}
-	if got := BakedSourceSHA(infoPath); got != sha {
-		t.Fatalf("BakedSourceSHA=%q want=%q", got, sha)
 	}
 	if v, kvErr := BakedAccessVerifier(infoPath); kvErr != nil || v == nil {
 		t.Fatalf("BakedAccessVerifier failed: %v", kvErr)

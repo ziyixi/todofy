@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,31 @@ func TestOpenReadsTheOriginAndTheTimeScale(t *testing.T) {
 		if _, err := spec.Open(""); err == nil {
 			t.Errorf("scale %q was taken", scale)
 		}
+	}
+}
+
+func TestTheStorageClientKeepsTheDeclaredLimits(t *testing.T) {
+	spec := DependencySpec{ID: "storage", OriginVariable: "STORAGE_ORIGIN", Attempt: time.Minute, Deadline: 100 * time.Second, Attempts: 4}
+	silent := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-silent }))
+	defer server.Close()
+	defer close(silent)
+	t.Setenv("STORAGE_ORIGIN", server.URL+"/")
+	t.Setenv("SERVICE_TIME_SCALE", "0.001")
+	calls := 0
+	storage, err := spec.OpenObjects("sto_key", func(_ DependencySpec, send gojobkit.Transport) gojobkit.Transport {
+		return func(request gojobkit.RequestSpec) gojobkit.Response { calls++; return send(request) }
+	})
+	if err != nil || storage.Timeout != 60*time.Millisecond || storage.Attempts != 4 {
+		t.Fatalf("%+v, %v", storage, err)
+	}
+	// The deadline ends the wait before the second attempt, which would come a second later.
+	started := time.Now()
+	if _, err := storage.Keys("backups/"); err == nil || err.Error() != "storage_unreachable" || calls != 1 || time.Since(started) > 900*time.Millisecond {
+		t.Errorf("%v after %d calls and %s", err, calls, time.Since(started))
+	}
+	t.Setenv("STORAGE_ORIGIN", "")
+	if _, err := spec.OpenObjects("sto_key"); err == nil {
+		t.Error("Storage without an origin was opened")
 	}
 }

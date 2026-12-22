@@ -55,13 +55,17 @@ export function productionWorkerCase({ config, keys, name, host, account }) {
   });
 }
 
-/** No request URL reaches a log: explicit log lines only, invocation logs and traces off. */
+/**
+ * No request URL reaches a log: explicit log lines only and no invocation logs. The spans, which carry URLs, are off or
+ * (the plugin `tracing`) go to the account's own trace store alone, which keeps none of them; Cloudflare keeps no copy.
+ */
 export function observabilityCase(config) {
-  test('no request URL reaches a log: invocation logs and traces are off', () => {
+  test('no request URL reaches a log: no invocation logs, and spans go nowhere but to our own store', () => {
+    const { traces } = config.observability;
     assert.deepEqual(config.observability, {
       enabled: true,
       logs: { enabled: true, invocation_logs: false },
-      traces: { enabled: false },
+      traces: traces.enabled ? { enabled: true, destinations: ['traces'], persist: false } : { enabled: false },
     });
   });
 }

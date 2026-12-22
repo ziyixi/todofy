@@ -348,7 +348,7 @@ func verifyIdentityAndProbeSubcommands(t *testing.T, bin, root string) {
 	if err := os.WriteFile(infoPath, raw, 0o644); err != nil {
 		t.Fatalf("write build-info: %v", err)
 	}
-	env := append(os.Environ(), "KV_BUILD_INFO_FILE="+infoPath, "EXPECTED_SHA="+sha)
+	env := append(os.Environ(), "SERVICE_BUILD_INFO="+infoPath, "EXPECTED_SHA="+sha)
 	ident := runCLICommand(t, bin, env, "identity")
 	if ident["source_sha"] != sha {
 		t.Fatalf("identity mismatch: %+v", ident)

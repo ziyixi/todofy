@@ -4,6 +4,8 @@
     python3 tools/service-catalog/service_check.py <app.toml> --wrangler <wrangler.toml> --bundle <index.js> \\
         --needs <plugin>.json --out ok
 
+An app of two Workers gives both files of each; what app.toml and the plugins need, one of the two has, but where the
+spans go, which both say.
 It refuses an app.toml that leaves out a platform capability its profile needs (backup, second copy, restore drill,
 switcher; rule PLATFORM) or a store its wrangler.toml binds, and an app that leaves out what a plugin it uses needs
 (docs/service-plugins.md): a dependency within the plugin's limits, a resource, variable or secret, an Access
@@ -45,7 +47,7 @@ WORKER_RESOURCES = {
     "service": (("services",), "binding"),
     "single_instance": (("durable_objects", "bindings"), "name"),
 }
-KINDS = WORKER_RESOURCES.keys() | {"secret", "var"}
+KINDS = WORKER_RESOURCES.keys() | {"secret", "span_export", "var"}
 EXPORTS = re.compile(r"^export \{\n(.*?)^\};", re.MULTILINE | re.DOTALL)
 # What only the whole repository can say: a handoff that is still open, the app that covers for this one.
 REPOSITORY_WIDE = {"PLATFORM_PENDING_WITHOUT_HANDOFF", "PLATFORM_COVER_INVALID"}
@@ -59,18 +61,22 @@ class App(NamedTuple):
 
     sections: dict
     platform: dict | None
-    config: dict
+    configs: list[dict]
     secrets: set[str]
     access: set[str]
     exports: set[str]
 
 
-def read_app(manifest: dict, config: dict, bundle: str) -> App:
-    exported = EXPORTS.findall(bundle)
+def exported(bundle: str) -> set[str]:
+    lists = EXPORTS.findall(bundle)
+    return {line.split(" as ")[-1].strip(" ,") for line in lists[-1].splitlines()} if lists else set()
+
+
+def read_app(manifest: dict, configs: list[dict], bundles: list[str]) -> App:
     return App(
         sections=service_sections(manifest, manifest["id"]),
         platform=platform_block(manifest, manifest["id"]),
-        config=config,
+        configs=configs,
         secrets={
             name
             for worker in manifest.get("workers", [])
@@ -78,7 +84,7 @@ def read_app(manifest: dict, config: dict, bundle: str) -> App:
             for name in worker.get(kind, [])
         },
         access={item.get("kind") for item in manifest.get("access", [])},
-        exports={line.split(" as ")[-1].strip(" ,") for line in exported[-1].splitlines()} if exported else set(),
+        exports={name for bundle in bundles for name in exported(bundle)},
     )
 
 
@@ -102,19 +108,38 @@ def dependency_problem(need: dict, dependencies: list[dict]) -> str | None:
     return None
 
 
+def bindings(config: dict, path: tuple[str, ...]) -> list[dict]:
+    """The rows of one kind of binding in a wrangler.toml."""
+    rows: object = config
+    for key in path:
+        rows = rows.get(key, {}) if isinstance(rows, dict) else {}
+    return rows if isinstance(rows, list) else []
+
+
+def span_export_problem(name: str, configs: list[dict]) -> str | None:
+    """Why the spans of one of the app's Workers do not go to the account's destination `name`, and nowhere else."""
+    wanted = {"enabled": True, "destinations": [name], "persist": False}
+    # The account has no destination yet, and Cloudflare refuses a Worker that names a missing one.
+    allowed = (wanted, {"enabled": False})
+    if configs and all(config.get("observability", {}).get("traces") in allowed for config in configs):
+        return None
+    return f'wrangler.toml 的 [observability.traces] 要写 enabled = true、destinations = ["{name}"]、persist = false'
+
+
 def resource_problem(need: dict, app: App) -> str | None:
     kind, name = need.get("kind"), need.get("name")
     if set(need) - {"kind", "name", "entrypoint"} or kind not in KINDS:
         return f"resources 的 kind 只能是 {sorted(KINDS)}"
     if kind == "var":
-        return None if name in app.config.get("vars", {}) else f"wrangler.toml 的 [vars] 没有 {name}"
+        held = any(name in config.get("vars", {}) for config in app.configs)
+        return None if held else f"wrangler.toml 的 [vars] 没有 {name}"
     if kind == "secret":
         return None if name in app.secrets else f"app.toml 的 personal_secrets 和 manual_secrets 都没有 {name}"
+    if kind == "span_export":
+        return span_export_problem(str(name), app.configs)
     path, field = WORKER_RESOURCES[kind]
-    rows: object = app.config
-    for key in path:
-        rows = rows.get(key, {}) if isinstance(rows, dict) else {}
-    row = next((row for row in rows if row.get(field) == name), None) if isinstance(rows, list) else None
+    rows = [row for config in app.configs for row in bindings(config, path)]
+    row = next((row for row in rows if row.get(field) == name), None)
     if row is None:
         return f"wrangler.toml 没有名为 {name} 的 {kind} 绑定"
     entrypoint = need.get("entrypoint")
@@ -147,23 +172,24 @@ def platform_findings(app: App, name: str) -> list[Finding]:
     """What the app's platform declaration lacks, as far as its own files say."""
     manifest = f"{name}/app.toml"
     findings = declaration_findings(name, app.platform, manifest, Path("handoff"), {name: app.platform})
-    if app.platform is not None and app.config:
-        held = undeclared_findings(name, app.platform, [app.config])
-        held += data_findings(name, app.platform, manifest, [app.config], set())
+    if app.platform is not None and app.configs:
+        held = undeclared_findings(name, app.platform, app.configs)
+        held += data_findings(name, app.platform, manifest, app.configs, set())
         findings += [finding for finding in held if finding.code in UNSAID]
-        findings += cloudflare_only_findings(name, app.platform, [app.config])
+        findings += cloudflare_only_findings(name, app.platform, app.configs)
     return [finding for finding in findings if finding.code not in REPOSITORY_WIDE]
 
 
-def check(manifest: dict, config: dict, bundle: str, needs: list[dict]) -> list[str]:
+def check(manifest: dict, configs: list[dict], bundles: list[str], needs: list[dict]) -> list[str]:
     name = manifest["id"]
-    app = read_app(manifest, config, bundle)
+    app = read_app(manifest, configs, bundles)
     problems = [f"{finding.code} {finding.capability}：{finding.hint}" for finding in platform_findings(app, name)]
     called = {item["name"] for item in app.sections["dependencies"] if item["via"] == "binding"}
     # The binding of another app's plugin is written by the catalog, and that app declares it.
     problems += [
         f"绑定 {row['binding']} 调用别的服务，却没有 [[dependencies]]：写明接口、时限和次数，测试才能模拟它"
-        for row in app.config.get("services", [])
+        for config in app.configs
+        for row in config.get("services", [])
         if row["binding"] not in called and not row["binding"].startswith(PLUGIN_BINDINGS)
     ]
     for need in needs:
@@ -177,16 +203,16 @@ def check(manifest: dict, config: dict, bundle: str, needs: list[dict]) -> list[
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifest", type=Path)
-    parser.add_argument("--wrangler", type=Path)
-    parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--wrangler", type=Path, action="append", default=[])
+    parser.add_argument("--bundle", type=Path, action="append", default=[])
     parser.add_argument("--needs", type=Path, action="append", default=[])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    config = tomllib.loads(args.wrangler.read_text()) if args.wrangler else {}
-    bundle = args.bundle.read_text() if args.bundle else ""
+    configs = [tomllib.loads(path.read_text()) for path in args.wrangler]
+    bundles = [path.read_text() for path in args.bundle]
     needs = [json.loads(path.read_text()) for path in args.needs]
     try:
-        problems = check(tomllib.loads(args.manifest.read_text()), config, bundle, needs)
+        problems = check(tomllib.loads(args.manifest.read_text()), configs, bundles, needs)
     except (CatalogError, SectionError) as error:
         problems = [str(error)]
     for problem in problems:

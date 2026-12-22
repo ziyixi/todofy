@@ -9,16 +9,13 @@ inputs:
     description: Application directory in the selected source
     required: true
   worker:
-    description: The Worker's committed name; names its secrets file and bundle in RUNNER_TEMP
+    description: The Worker's committed name; names its secrets file in RUNNER_TEMP
     required: true
   worker-directory:
     description: The application's Worker directory (worker, or mail-hero's cloudflare)
     required: true
   tools-directory:
-    description: The application's directory of deploy-vars.mjs and bundle-size.mjs
-    required: true
-  bundle-size:
-    description: "'true' holds the dry run's bundle to the guard every Worker shares (tools/bundle-size)"
+    description: The application's directory of deploy-vars.mjs
     required: true
   d1:
     description: "'true' applies the D1 migrations of binding DB before the deploy and checks none is pending"
@@ -45,25 +42,14 @@ runs:
   using: composite
   steps:
     # deploy-vars.mjs adds BUILD_SHA and the app's declared production switches as --var and refuses placeholder
-    # identities (an all-zeros D1 id or Access AUD); bundle-size.mjs prints the size of the bundle that ships and holds
-    # it to the guard every Worker shares.
+    # identities (an all-zeros D1 id or Access AUD). The bundle's size is a check of its build (tools/bundle-size).
     - name: Validate the bundle before changing production
-      if: inputs.bundle-size == 'true'
       working-directory: .release-source/${{ inputs.app }}/${{ inputs.worker-directory }}
       shell: bash -e {0}
       # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         node ../${{ inputs.tools-directory }}/deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --dry-run --config ../wrangler.toml \
-          --secrets-file "$RUNNER_TEMP/${{ inputs.worker }}-secrets.json" --outdir "$RUNNER_TEMP/${{ inputs.worker }}-bundle"
-        node ../${{ inputs.tools-directory }}/bundle-size.mjs "$RUNNER_TEMP/${{ inputs.worker }}-bundle"
-    - name: Validate the bundle before changing production
-      if: inputs.bundle-size != 'true'
-      working-directory: .release-source/${{ inputs.app }}/${{ inputs.worker-directory }}
-      shell: bash -e {0}
-      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
-      run: |
-        node ../${{ inputs.tools-directory }}/deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --dry-run --config ../wrangler.toml \
-          --secrets-file "$RUNNER_TEMP/${{ inputs.worker }}-secrets.json" --outdir "$RUNNER_TEMP/${{ inputs.worker }}-bundle"
+          --secrets-file "$RUNNER_TEMP/${{ inputs.worker }}-secrets.json"
     # tools/cf-guard (read-only GETs; prints listed hostnames, counts, PASS/FAIL): wrangler applies a config's Custom
     # Domains (or zone routes) as the Worker's complete set, so stop before any production change when a live
     # hostname would be detached or another Worker's hostname or DNS record taken over. For an intentional
@@ -91,8 +77,9 @@ runs:
       run: |
         python3 "$GITHUB_WORKSPACE/tools/cloud-release/worker_rollback.py" note --ledger "$RUNNER_TEMP/released-workers.tsv" \
           --worker ${{ inputs.worker }} --directory ${{ inputs.app }}/${{ inputs.worker-directory }} --config ../wrangler.toml --migrated 0
-    # Every app with D1 also ships static assets, so its deploy repeats an unopened asset upload session too
-    # (test_worker_release_workflow.py checks the helper against each config's [assets]).
+    # An app with D1 ships static assets too, so its deploy repeats an unopened asset upload session as well
+    # (test_worker_release_workflow.py checks the helper against each config's [assets]). Todofy's core has D1 and no
+    # assets: it opens no such session, so the helper runs its deploy once.
     - name: Apply D1 migrations, then deploy the Worker
       if: inputs.d1 == 'true'
       working-directory: .release-source/${{ inputs.app }}/${{ inputs.worker-directory }}

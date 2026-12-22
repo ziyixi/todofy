@@ -2,7 +2,6 @@
 
 import copy
 
-import newsletter.rendering as newsletter_rendering
 import newsletter.todofy as todofy
 import newsletter.usage as newsletter_usage
 import tests.support.rendering as rendering
@@ -12,7 +11,7 @@ import tests.support.usage as tests_support_usage
 def render(usage=None, *, fixture=False):
     packets = copy.deepcopy(rendering.SAMPLE_PACKETS)
     packets[0]["is_fixture"] = fixture
-    return newsletter_rendering.render_edition(
+    return rendering.render_edition(
         rendering.SAMPLE_DRAFT, packets, "2026-09-05", usage=usage
     )
 
@@ -105,7 +104,7 @@ def test_chart_and_missing_digest_keep_partial_footer_last():
         )
     )
     summary["partial"] = True
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         rendering.SAMPLE_DRAFT,
         packets,
         "2026-09-05",

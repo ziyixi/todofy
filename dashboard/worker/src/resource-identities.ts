@@ -20,5 +20,6 @@ export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {
   "tasks-jobs": "7d90ef3fb1d44ac591a3b21c99fdcccc",
   "todofy-core-do": "a013ef9fa45048d4b4f7bfcc641b57ea",
   "todofy-db": "151c1306-3885-4679-9592-08887b30ae68",
+  "traces-state": "016e49a21969492f87c702a13220750f",
   "watch-state": "d58e1bdabacb4d14bbba1887f169c8b4",
 };

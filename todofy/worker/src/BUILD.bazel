@@ -6,6 +6,8 @@ package(default_visibility = ["//todofy:__subpackages__"])
 worker_sources(
     plugins = [
         "//packages/backup-copy",
+        "//packages/ops-kit",
+        "//packages/tracing",
         "//todofy/worker/ai:daily-picks",
         "//todofy/worker/ai:daily-summary",
         "//todofy/worker/ai:mail-summary",
@@ -16,7 +18,9 @@ worker_sources(
         "//proto/todofy/mail/v1:ts",
         "//proto/todofy/report/v1:ts",
         "//proto/todofy/ui/v1:ts",
+        "//proto/ts:field-filter",
         "//proto/ts:http-client",
+        "//proto/ts:time-zone",
     ],
 )
 

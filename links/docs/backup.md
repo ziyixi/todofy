@@ -24,10 +24,10 @@ or a column that `BACKUP_TABLES` does not name.
 The Alarm of one SQLite Durable Object, `LinksBackup` (binding `BACKUP_ALARM`, one object `backup-v1`,
 `worker/src/backup-object.ts`), runs the shared daily job of
 [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md) (`d1Backup`), the plugin `backup`; there is no cron
-trigger. `worker/src/backup.ts` says what is the app's own: the format, the tables, the change mark and the daily start,
-05:25 UTC. A job starts then, and at once when the object has no backup state yet: right after the release that brought
-it, or after the state was lost. The object keeps that state (its key `backup`), the second copy's and the run ledger of
-manual backups (below), nothing of the links.
+trigger. `worker/src/backup.ts` says what is the app's own: the format, the tables and the change mark. When it runs is
+its `[[jobs]]` row in `app.toml` ([docs/jobs.md](../../docs/jobs.md)): daily at 05:25 UTC, a missed day made up, and at
+once in an object that never ran it. The object keeps the job's record (its key `job:links-backup`), the backup's state
+(`backup`), the second copy's and the run ledger of manual backups (below), nothing of the links.
 
 Every Alarm sets the next one, so once armed the backup depends on no other app. `arm()` sets the first one and brings
 back a lost one: Home's tick calls it through `Ops.status()`, and so does the owner's first request under `/_/` in each
@@ -39,8 +39,8 @@ later, so a backup of the app at its caps (1,000 links with 20 kept revisions ea
 70-80 MB of rows) takes under a minute. The first step also reads the newest applied migration and the change mark (each
 table's row count and the newest `links.update_time`), the last one the change mark again, then writes `manifest.json`
 and `latest.json` and cleans up. A table's cursor (the last key stored) moves only after its part is stored, so a failed
-step reads the same pages again and overwrites the same keys, a minute later. Three failed steps in a row fail the job;
-it starts again an hour later, or at the next daily start after the third failed job in a row.
+step reads the same pages again and overwrites the same keys, a minute later. Three failed steps in a row fail the
+try; the next one starts over an hour later, until the next day's backup takes its place.
 
 ### Layout
 
@@ -98,7 +98,7 @@ too: keep it private.
 ### Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`links`, `links-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the account's R2
+`links`, `links-copies`; `@ziyixi/backup-kit`'s `backupHost` with the shared `@ziyixi/backup-copy`), so a loss of the account's R2
 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
 - After a backup completes, scheduled or manual, the LinksBackup object's Alarm copies it a second apart, after the

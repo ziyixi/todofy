@@ -1,33 +1,148 @@
 /**
- * The trace store's answers (GetRequestsView, GetRequestTrace) as 请求 shows them: names in the page's words, the
- * stretch of time a chosen day is, and where the time of one piece of work went. Plain values, no charts.
+ * The trace store's answers (GetRequestCounts, ListRequests, GetRequestWork) as 请求追踪 shows them: what the address asks
+ * for, the counts by the browser's days, names in the page's words, and where the time of one piece of work went. Plain
+ * values, no drawing.
  */
-import type { RequestsView } from '@ziyixi/proto/dashboard/ui/v1/requests_view_wire';
-import type { Request, Span, Step } from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+import { DAY, HOUR, rangeSpan, type HistoryBins, type Span as TimeSpan } from '@ziyixi/ui-charts';
+import type {
+  CountRequestsResponse,
+  DurationBand,
+  Request,
+  RequestSelector,
+  Span,
+  Step,
+} from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
+import type { RequestsRoute } from '../router';
 import { formatDuration } from './format';
 import { entryOf, type Reg } from './registry';
 
-const HOUR_MS = 3_600_000;
+/** The time the page starts with. */
+export const FIRST_RANGE = '24h';
+/** An older day is brought back from the store's archive first, which takes a few seconds. */
+const AT_HAND_MS = 14 * DAY;
 
-/** Which requests the page asks for: ISO times, no end for "until now". */
-export interface Stretch {
-  readonly start: string;
-  readonly end?: string;
+/** What the page asks the store for. */
+export interface Asked {
+  readonly selector: RequestSelector;
+  /** The time it reads; null for all that is kept. */
+  readonly span: TimeSpan | null;
+  /** The time is still running. */
+  readonly live: boolean;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** The browser's day (YYYY-MM-DD), or the last 24 full hours for ''. */
-export function stretchOf(day: string, now: number): Stretch {
-  if (day === '') return { start: iso(Math.floor(now / HOUR_MS) * HOUR_MS - 23 * HOUR_MS) };
-  const [year = 0, month = 1, date = 1] = day.split('-').map(Number);
-  const start = new Date(year, month - 1, date).getTime();
-  const end = new Date(year, month - 1, date + 1).getTime();
-  return end > now ? { start: iso(start) } : { start: iso(start), end: iso(end) };
+/** `now` may be the start of the present hour: the answer changes with the hour alone. */
+export function askedOf({ time = FIRST_RANGE, service, doing, state, took: band }: RequestsRoute, now: number): Asked {
+  const span = rangeSpan(time, now);
+  const live = span === null || span[1] > now;
+  const selector: RequestSelector = {
+    ...(span === null ? {} : { start_time: iso(span[0]) }),
+    ...(span === null || live ? {} : { end_time: iso(span[1]) }),
+    ...(service === undefined ? {} : { service }),
+    ...(doing === undefined ? {} : { operation: doing }),
+    ...(state === undefined ? {} : { failed_only: true }),
+    ...(band === undefined ? {} : { duration: band as DurationBand }),
+  };
+  return { selector, span, live };
 }
 
-/** One hour from `start` on. */
-export const hourOf = (start: number): Stretch => ({ start: iso(start), end: iso(start + HOUR_MS) });
+/** The list has reached, or starts at, what is only in the archive. */
+export const isArchived = (ms: number, now: number): boolean => ms < now - AT_HAND_MS;
+
+// ---- counts ---------------------------------------------------------------------------------------------------
+
+export interface Tally {
+  readonly requests: number;
+  readonly failed: number;
+}
+
+/** The hours of an answer: where each begins, and what it holds. */
+function hoursOf(counts: CountRequestsResponse): (Tally & { readonly start: number })[] {
+  const first = Date.parse(counts.hours_start_time);
+  return counts.hourly_counts.map((requests, index) => ({
+    start: first + index * HOUR,
+    requests,
+    failed: counts.hourly_failed_counts[index] ?? 0,
+  }));
+}
+
+const dayStart = (ms: number, days = 0): number => {
+  const date = new Date(ms);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getTime();
+};
+const within = (span: TimeSpan | null, ms: number): boolean => span === null || (ms >= span[0] && ms < span[1]);
+
+const series = (tallies: readonly Tally[]): HistoryBins['series'] => [
+  { name: '成功', values: tallies.map(({ requests, failed }) => requests - failed), colour: 1 },
+  { name: '失败', values: tallies.map(({ failed }) => failed), colour: 'danger' },
+];
+
+function sum(tallies: readonly Tally[]): Tally {
+  return tallies.reduce(
+    (all, { requests, failed }) => ({ requests: all.requests + requests, failed: all.failed + failed }),
+    {
+      requests: 0,
+      failed: 0,
+    },
+  );
+}
+
+/** What the asked time holds. */
+export const totalOf = (counts: CountRequestsResponse, span: TimeSpan | null): Tally =>
+  sum(hoursOf(counts).filter(({ start }) => within(span, start)));
+
+/** Every day of the asked time that has any, by where it begins. */
+export function tallyByDay(counts: CountRequestsResponse, span: TimeSpan | null): ReadonlyMap<number, Tally> {
+  const days = new Map<number, Tally>();
+  for (const hour of hoursOf(counts)) {
+    if (hour.requests === 0 || !within(span, hour.start)) continue;
+    const day = dayStart(hour.start);
+    days.set(day, sum([days.get(day) ?? { requests: 0, failed: 0 }, hour]));
+  }
+  return days;
+}
+
+/** The time a chart shows at least, however new the store is. */
+const LEAST_DAYS = 14;
+
+/** Everything kept by the browser's days; two weeks at least, so a new store is not one wide column. */
+export function dayBins(counts: CountRequestsResponse, now: number): HistoryBins {
+  const days = tallyByDay(counts, null);
+  const from = Math.min(dayStart(Date.parse(counts.hours_start_time)), dayStart(now, 1 - LEAST_DAYS));
+  const at: number[] = [];
+  for (let day = from; day <= now; day = dayStart(day, 1)) at.push(day);
+  return { at, to: dayStart(now, 1), series: series(at.map((day) => days.get(day) ?? { requests: 0, failed: 0 })) };
+}
+
+/** The hours of a time as short as a week; null for a longer one. */
+export function hourBins(counts: CountRequestsResponse, span: TimeSpan | null): HistoryBins | null {
+  if (span === null || span[1] - span[0] > 7 * DAY + HOUR) return null;
+  const known = new Map(hoursOf(counts).map((hour) => [hour.start, hour]));
+  const at: number[] = [];
+  for (let hour = span[0]; hour < span[1]; hour += HOUR) at.push(hour);
+  return { at, to: span[1], series: series(at.map((hour) => known.get(hour) ?? { requests: 0, failed: 0 })) };
+}
+
+/** How long a request took: the most of it, under its column, and as a whole. */
+export const BAND_WORDS: Readonly<Record<DurationBand, { readonly short: string; readonly whole: string }>> = {
+  under_10_ms: { short: '10ms', whole: '10 毫秒以内' },
+  under_100_ms: { short: '0.1 秒', whole: '10 到 100 毫秒' },
+  under_1_s: { short: '1 秒', whole: '0.1 到 1 秒' },
+  under_10_s: { short: '10 秒', whole: '1 到 10 秒' },
+  under_1_min: { short: '1 分', whole: '10 秒到 1 分钟' },
+  from_1_min: { short: '更久', whole: '1 分钟以上' },
+};
+
+/** The conditions beside the time, in words; empty without any. */
+export function conditionWords(reg: Reg, { service, doing, state, took: band }: RequestsRoute): string {
+  return [
+    ...(service === undefined ? [] : [serviceName(reg, service)]),
+    ...(doing === undefined ? [] : [requestName({ name: doing, step: doing.includes('.') })]),
+    ...(state === undefined ? [] : ['失败的']),
+    ...(band === undefined ? [] : [BAND_WORDS[band as DurationBand].whole]),
+  ].join('，');
+}
 
 /** A duration as short as it can be read: 26 毫秒, 2.44 秒, 3 分钟. */
 export function took(ms: number): string {
@@ -105,30 +220,21 @@ export function spanName(span: Span, within = false): string {
 
 // ---- lists ----------------------------------------------------------------------------------------------------
 
-/**
- * A run and the step inside it are one thing to a reader: of each trace's requests at one service the named step is
- * kept, or the run when it has none.
- */
-export function distinct(requests: readonly Request[]): Request[] {
-  const kept = new Map<string, Request>();
-  for (const request of requests) {
-    const key = `${request.trace_id} ${request.service}`;
-    const before = kept.get(key);
-    if (before === undefined || (request.step && !before.step)) kept.set(key, request);
-  }
-  return [...kept.values()];
-}
-
-/** The steps of one piece of work, seen from outside: what began it, and when the last of them ended. */
+/** The requests of one piece of work that a list shows, as one thing. */
 export interface Work {
+  /** The first of them: what the line is named after and what a click opens. */
   readonly first: Request;
   readonly start: number;
+  /** From the start of the first to the end of the last. */
   readonly ms: number;
-  readonly steps: number;
+  /** What it did, in order, each thing once. */
+  readonly did: readonly string[];
   readonly failed: boolean;
+  /** Something inside it failed, though it went on. */
+  readonly stumbled: boolean;
 }
 
-/** The pieces of work among `requests`, the one that began last first. */
+/** The pieces of work of one page of the list, the one that began last first. */
 export function works(requests: readonly Request[]): Work[] {
   const pieces = new Map<number, Request[]>();
   for (const request of requests) {
@@ -142,22 +248,22 @@ export function works(requests: readonly Request[]): Work[] {
       const first = sorted[0] as Request;
       const start = Date.parse(first.start_time);
       const end = Math.max(...steps.map((step) => Date.parse(step.start_time) + step.duration_ms));
-      return { first, start, ms: end - start, steps: steps.length, failed: steps.some((step) => step.failed) };
+      return {
+        first,
+        start,
+        ms: end - start,
+        did: [...new Set(sorted.map(requestName))],
+        failed: steps.some((step) => step.failed),
+        stumbled: steps.some((step) => step.failed_call_count > 0),
+      };
     })
     .toSorted((a, b) => b.start - a.start);
 }
 
-export interface Totals {
-  readonly requests: number;
-  readonly steps: number;
-  readonly failed: number;
-}
-
-export function totals({ summary }: Pick<RequestsView, 'summary'>): Totals {
-  const sum = (of: 'request_count' | 'step_count' | 'failed_count') =>
-    summary.services.reduce((all, service) => all + service[of], 0);
-  return { requests: sum('request_count'), steps: sum('step_count'), failed: sum('failed_count') };
-}
+/** The full bar of a duration: five minutes. */
+const LONGEST_MS = 300_000;
+/** How long, 0 to 1, each tenfold as wide as the last: most requests take milliseconds and a few take minutes. */
+export const lengthShare = (ms: number): number => Math.min(1, Math.log10(Math.max(1, ms)) / Math.log10(LONGEST_MS));
 
 // ---- one piece of work ----------------------------------------------------------------------------------------
 

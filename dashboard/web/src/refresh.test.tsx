@@ -49,7 +49,7 @@ describe('refresh', () => {
     }));
     renderApp('#/flows');
     const user = userEvent.setup();
-    await screen.findByRole('article', { name: '邮件 → 任务' });
+    await screen.findByRole('region', { name: '每条流程走到哪一段' });
     const button = screen.getByRole('button', { name: '刷新' });
     // The data age: the last tick (16:30:04 UTC), just under 30 minutes before the fixed clock.
     expect(button).toHaveAccessibleDescription(/^数据 ?29分钟前$/);
@@ -139,11 +139,11 @@ describe('refresh', () => {
       return json(scenario.home);
     });
     renderApp('#/apps');
-    await screen.findByRole('link', { name: /^邮件 › 收件，/ });
+    await screen.findByRole('region', { name: '每个应用的两周' });
     fail = true;
     await act(() => vi.advanceTimersByTimeAsync(VIEW_INTERVAL_MS + 1_000));
     const alert = (await screen.findByText(/自动更新失败/)).closest('[role="alert"]');
     expect(alert).toHaveTextContent('自动更新失败：无法连接个人控制台，或登录已过期，请刷新页面。下面显示的是');
-    expect(screen.getByRole('link', { name: /^邮件 › 收件，/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '每个应用的两周' })).toBeInTheDocument();
   });
 });

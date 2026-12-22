@@ -1,83 +1,42 @@
 /**
  * Watch's ops.catalog.v1 (src/op-runs.ts) in Node: watch/app.toml's
  * `[[operations]]` (tools/service-catalog) against the operation table the code runs and the capabilities its status
- * names; pause_checks and a job's end in the shared ledger, on real SQLite behind the SqlStorage surface Store uses; and
- * backup_now's queue in the backup state (src/backup.ts). test/runtime/ops.test.ts runs both through a real service
- * binding in workerd. Synthetic values only.
+ * names; pause_checks in the shared ledger (@ziyixi/ops-kit, tested there with backup_now), on real SQLite behind the
+ * SqlStorage surface Store uses. test/runtime/ops.test.ts runs both through a real service binding in workerd.
+ * Synthetic values only.
  */
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { OpLedger } from '@ziyixi/ops-kit';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 
-import {
-  backupDue,
-  backupFacts,
-  backupRunning,
-  dropManual,
-  manualFacts,
-  manualProgress,
-  queueManual,
-} from '../src/backup.ts';
-import {
-  activePause,
-  OPERATION_TABLE,
-  OPERATIONS,
-  OpRunStore,
-  pauseRefusal,
-  type BackupNowFacts,
-} from '../src/op-runs.ts';
+import { activePause, OPERATION_TABLE, pauseHosts, pauseRefusal } from '../src/op-runs.ts';
 import { WATCH_CAPABILITIES } from '../src/ops-status.ts';
 import { Store } from '../src/store.ts';
 import { sqlStorage } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z');
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const iso = (time: number) => new Date(time).toISOString();
-const FACTS: BackupNowFacts = { configured: true, empty: false, active: false, lastComplete: NOW - 2 * DAY };
 
 /** A file next to this test (the Workers URL type is not Node's, so paths are strings). */
 const path = (relative: string): string => decodeURIComponent(new URL(relative, import.meta.url).pathname);
 
-/** A migrated Store on real SQLite, and a transaction over the same database (a savepoint). */
-function database(): { store: Store; transact: <T>(fn: () => T) => T } {
-  const db = new DatabaseSync(':memory:');
-  const store = new Store(sqlStorage(db));
-  store.migrate();
-  let savepoint = 0;
-  const transact = <T>(fn: () => T): T => {
-    const name = `op_runs_test_${String(++savepoint)}`;
-    db.exec(`SAVEPOINT ${name}`);
-    try {
-      const result = fn();
-      db.exec(`RELEASE ${name}`);
-      return result;
-    } catch (error) {
-      db.exec(`ROLLBACK TO ${name}`);
-      db.exec(`RELEASE ${name}`);
-      throw error;
-    }
-  };
-  return { store, transact };
-}
-
-/** Watch's ledger, whose backup_now may start and whose job stays queued. */
+/** The run ledger over Watch's own operation, on a migrated Store. */
 function ledger() {
-  const { store, transact } = database();
-  const started: string[] = [];
-  const runs = new OpRunStore(store, transact, {
-    facts: () => FACTS,
-    start: (runId) => {
-      started.push(runId);
-    },
-    progress: () => 'queued',
-    lost: () => 'run_lost',
+  const store = new Store(sqlStorage(new DatabaseSync(':memory:')));
+  store.migrate();
+  const runs = new OpLedger({
+    sql: store,
+    transact: (fn) => fn(),
+    failureCode: 'backup_failed',
+    hosts: pauseHosts(store),
   });
-  return { runs, started, store };
+  return { runs, store };
 }
 const input = (runId: string, extra: Record<string, unknown> = {}) => ({
   run_id: runId,
@@ -116,7 +75,9 @@ describe('the operations watch/app.toml declares', () => {
     expect(manifest.operations_test).toBe('watch/worker/test/op-runs.test.ts');
     // The guard is ops-v1's setGuard (capability guard); every other operation is a run of this code's table.
     expect(manifest.operations.filter((op) => op.method === 'set_guard').map((op) => op.id)).toEqual(['shed']);
-    expect(manifest.operations.filter((op) => op.method === 'run_op').map((op) => op.id)).toEqual([...OPERATIONS]);
+    expect(manifest.operations.filter((op) => op.method === 'run_op').map((op) => op.id)).toEqual(
+      Object.keys(OPERATION_TABLE),
+    );
     expect([...WATCH_CAPABILITIES]).toEqual(['guard', 'op_catalog']);
     for (const op of manifest.operations.filter((declared) => declared.method === 'run_op')) {
       expect(
@@ -160,7 +121,7 @@ const pauseInput = (runId: string, until: number | null, extra: Record<string, u
 
 describe('pause_checks', () => {
   it('pauses until its until, a later run replacing it, and an until at or before now ends it', () => {
-    const { runs, store, started } = ledger();
+    const { runs, store } = ledger();
     expect(activePause(store, NOW)).toBeNull();
     const paused = valid(runs.run(pauseInput('op-2026-11-28-0000d001', NOW + 2 * HOUR), NOW));
     expect(paused).toEqual({
@@ -174,7 +135,6 @@ describe('pause_checks', () => {
       counters: {},
     });
     expect(activePause(store, NOW + HOUR)).toEqual({ until: NOW + 2 * HOUR, since: NOW });
-    expect(started).toEqual([]);
     expect(runs.run(pauseInput('op-2026-11-28-0000d001', NOW + 2 * HOUR), NOW + 1000)).toEqual(paused);
     expect(runs.run(pauseInput('op-2026-11-28-0000d001', NOW + 3 * HOUR), NOW + 1000).code).toBe('run_id_reused');
     // A later run replaces it (later here), keeping its beginning; the earlier run keeps the end it set.
@@ -206,82 +166,5 @@ describe('pause_checks', () => {
     expect(activePause(store, NOW + HOUR - 1)).not.toBeNull();
     expect(activePause(store, NOW + HOUR)).toBeNull();
     expect(OPERATION_TABLE.pause_checks.untilMaxHours).toBe(24);
-  });
-});
-
-// The ledger's own rules (idempotency, refusal order, caps, retention, bounds) are packages/ops-kit's tests.
-describe('the run ledger', () => {
-  it('records a job end once, with its counters; a code that is not one becomes backup_failed', () => {
-    const { runs } = ledger();
-    runs.run(input('op-2026-11-28-0000aaaa'), NOW);
-    runs.finish(
-      {
-        runId: 'op-2026-11-28-0000aaaa',
-        succeeded: true,
-        code: null,
-        counters: { rows: 12, parts: 3, bytes: 4096, evidence_objects: 2, evidence_missing: 0 },
-      },
-      NOW + 5000,
-    );
-    runs.finish({ runId: 'op-2026-11-28-0000aaaa', succeeded: false, code: 'later', counters: {} }, NOW + 9000);
-    expect(valid(runs.read('op-2026-11-28-0000aaaa', NOW + 10_000) ?? ({} as catalog.OpRun))).toEqual({
-      run_id: 'op-2026-11-28-0000aaaa',
-      op: 'backup_now',
-      state: 'succeeded',
-      code: null,
-      started_at: iso(NOW),
-      finished_at: iso(NOW + 5000),
-      effect_until: null,
-      counters: { rows: 12, parts: 3, bytes: 4096, evidence_objects: 2, evidence_missing: 0 },
-    });
-    const other = ledger();
-    other.runs.run(input('op-2026-11-28-0000bbbb'), NOW);
-    other.runs.finish({ runId: 'op-2026-11-28-0000bbbb', succeeded: false, code: 'Not A Code', counters: {} }, NOW + 1);
-    expect(other.runs.read('op-2026-11-28-0000bbbb', NOW + 2)?.code).toBe('backup_failed');
-  });
-});
-
-describe("backup_now's queue in the backup state", () => {
-  it('waits for the next step without blocking a write, is due at once, and is busy for a second run', () => {
-    const { store } = database();
-    // No state yet: the first scheduled job starts at the next alarm.
-    expect(manualFacts(store, true, NOW)).toMatchObject({
-      configured: true,
-      empty: true,
-      active: true,
-      lastComplete: null,
-    });
-    store.setMeta(
-      'backup',
-      JSON.stringify({
-        since: NOW - DAY,
-        next_run: NOW + HOUR,
-        failed_jobs: 0,
-        status: 'failed',
-        last_backup_at: NOW - 2 * DAY,
-        last_key: 'backups/2026-11-26T112300Z/',
-        error_code: 'storage_error',
-        job: null,
-      }),
-    );
-    expect(manualFacts(store, true, NOW)).toMatchObject({ active: false, lastComplete: NOW - 2 * DAY });
-    // The scheduled job is due: busy (the next alarm starts it).
-    expect(manualFacts(store, true, NOW + HOUR).active).toBe(true);
-    queueManual(store, 'op-2026-11-28-0000aaaa', NOW);
-    expect(manualProgress(store, 'op-2026-11-28-0000aaaa')).toBe('queued');
-    expect(manualProgress(store, 'op-2026-11-28-0000bbbb')).toBeNull();
-    expect(backupRunning(store)).toBe(false);
-    expect(backupDue(store, NOW)).toBe(NOW);
-    expect(manualFacts(store, true, NOW).active).toBe(true);
-    expect(() => {
-      queueManual(store, 'op-2026-11-28-0000bbbb', NOW);
-    }).toThrow('backup_busy');
-    // The failed job stays failed while one waits (backup_failed clears only on a success).
-    expect(backupFacts(store).status).toBe('failed');
-    dropManual(store, 'op-2026-11-28-0000bbbb');
-    expect(manualProgress(store, 'op-2026-11-28-0000aaaa')).toBe('queued');
-    dropManual(store, 'op-2026-11-28-0000aaaa');
-    expect(manualProgress(store, 'op-2026-11-28-0000aaaa')).toBeNull();
-    expect(backupDue(store, NOW)).toBe(NOW + HOUR);
   });
 });

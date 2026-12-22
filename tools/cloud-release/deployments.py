@@ -11,22 +11,24 @@ ROOT = Path(__file__).resolve().parents[2]
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
+def manifests(root: Path) -> list[dict]:
+    return [tomllib.loads(path.read_text()) for path in sorted(root.glob("*/app.toml"))]
+
+
 def release_units(root: Path = ROOT) -> dict[str, list[str]]:
     """Release unit -> its Wrangler configs, read from the app manifests that tools/service-catalog validates.
 
-    An application's Workers release together under its ID, its root config first; a Worker that declares
-    `release = "<unit>"` releases on its own.
+    An application's Workers release together under its ID, its root config first.
     """
     units: dict[str, list[str]] = {}
-    for manifest in sorted(root.glob("*/app.toml")):
-        app = tomllib.loads(manifest.read_text())
+    for app in manifests(root):
         for worker in app.get("workers", []):
-            units.setdefault(worker.get("release", app["id"]), []).append(worker["config"])
+            units.setdefault(app["id"], []).append(worker["config"])
     return {unit: sorted(paths, key=lambda path: (path.count("/"), path)) for unit, paths in units.items()}
 
 
 # The VPS services Flux releases, whose receipts vps_record.py writes.
-VPS_UNITS = ("codex-gateway", "kv-store", "newsletter", "platform")
+VPS_UNITS = tuple(app["id"] for app in manifests(ROOT) if app.get("target") == "vps")
 APPS = set(release_units()) | set(VPS_UNITS)
 
 

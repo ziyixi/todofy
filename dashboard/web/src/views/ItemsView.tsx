@@ -1,19 +1,27 @@
+import { Board, Facts as Line, Panel } from '@ziyixi/ui-charts/react';
 import { DateField, Segmented, dayOf, shiftDay } from '@ziyixi/ui-kit';
 import { ChevronLeft, ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
-import type { OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { useMemo, useState, type ReactNode } from 'react';
+import type {
+  OpsInbox,
+  OpsItem,
+  OpsItemSummary,
+  OpsPlanOption,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { api, toApiError, type ItemsShown } from '../api/client';
 import { useOpsItem, useOpsItems, type useOpsInbox } from '../api/queries';
 import {
-  ActivityTimeline,
+  ActivityRecords,
   ChangesLine,
-  ItemCard,
-  NeedsOwner,
-  OpsStatusLine,
+  IncidentCard,
   PasskeyActivityLine,
-  SwitchesCard,
+  standingOf,
+  SwitchRows,
   timelineAt,
 } from '../components/OpsCards';
+import { ItemRecords } from '../components/ItemRecords';
+import { ItemsPast, ItemSteps, listHash } from '../components/ItemsBoard';
+import { Parts, type Part } from '../components/Parts';
 import { attempt, ConfirmAction } from '../components/OpsActions';
 import {
   Button,
@@ -24,7 +32,6 @@ import {
   Fact,
   Facts,
   Filters,
-  Grid,
   More,
   Notice,
   Pill,
@@ -55,12 +62,18 @@ import { routeHash } from '../router';
 
 type InboxQuery = ReturnType<typeof useOpsInbox>;
 
+/** Home's own reminders: how many are open, and their list with its controls. */
+interface Reminders {
+  readonly count: number;
+  readonly body: ReactNode;
+}
+
 /**
- * 事项 `#/items` (docs/design.md "Home's pages"; DESIGN 4.3, 4.10): how the agent stands, what waits for the owner when
- * something does, and the inbox's items as cards, narrowed by state and by group; beside them the two switches and what the agent did
- * lately. One item in full at
- * `#/items/M-17` with the owner's decisions. Everything an agent wrote is plain text, marked once as the
- * agent's; every refusal is its closed code as a sentence. The owner's passkeys are on Home's own page (应用 › 个人控制台).
+ * 事项 `#/items` (docs/design.md "Home's pages"; DESIGN 4.3, 4.10): the way an item takes and how many stand at each step,
+ * the items of two weeks on one time axis, the items themselves as lines narrowed by state and by group, and under 明细
+ * the two switches, what the agent did lately and Home's own reminders. One item in full at `#/items/M-17` with the
+ * owner's decisions. Everything an agent wrote is plain text, marked once as the agent's; every refusal is its closed
+ * code as a sentence. The owner's passkeys are on Home's own page (应用 › 个人控制台).
  */
 export function ItemsView({
   registry,
@@ -68,6 +81,7 @@ export function ItemsView({
   state,
   domain,
   inbox,
+  reminders,
   now,
 }: {
   registry: Reg;
@@ -77,70 +91,122 @@ export function ItemsView({
   domain: string | undefined;
   /** The inbox's query (the app shell's, which also asks what waits for the owner). */
   inbox: InboxQuery;
+  /** Home's own reminders, with their controls. */
+  reminders: Reminders;
   now: Date;
 }) {
+  const shown: ItemsShown = {
+    state: (state ?? null) as ItemsShown['state'],
+    domain: (domain ?? null) as ItemsShown['domain'],
+  };
   if (item !== undefined)
     return (
       <div className="view">
         <ItemDetail reg={registry} id={item} now={now} />
       </div>
     );
+  return <ItemsPage reg={registry} shown={shown} inbox={inbox} reminders={reminders} now={now} />;
+}
+
+const loaded = (query: ReturnType<typeof useOpsItems>): OpsItemSummary[] =>
+  query.data?.pages.flatMap((page) => page.ops_items) ?? [];
+
+function ItemsPage({
+  reg,
+  shown,
+  inbox,
+  reminders,
+  now,
+}: {
+  reg: Reg;
+  shown: ItemsShown;
+  inbox: InboxQuery;
+  reminders: Reminders;
+  now: Date;
+}) {
   const data = inbox.data;
-  const waits = data !== undefined && data.needs_owner.length + data.incidents.length + data.needs_owner_omitted > 0;
+  const open = useOpsItems({ state: null, domain: shown.domain }, true);
+  const closed = useOpsItems({ state: 'closed', domain: shown.domain }, true);
+  // The chart's clock is the answer's: it repaints when the inbox is read again, not every few seconds.
+  const generated = data?.generated_at;
+  const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
+  const items = useMemo(
+    () => [...(open.data?.pages ?? []), ...(closed.data?.pages.slice(0, 1) ?? [])].flatMap((page) => page.ops_items),
+    [open.data, closed.data],
+  );
   return (
-    <div className="view">
+    <div className="view view-charts">
       <h1 className="visually-hidden">事项</h1>
-      <Standing reg={registry} inbox={inbox} now={now} />
-      <Columns>
-        <Column>
-          {waits ? <NeedsOwner reg={registry} inbox={data} now={now} /> : null}
-          <ItemList
-            reg={registry}
-            shown={{ state: (state ?? null) as ItemsShown['state'], domain: (domain ?? null) as ItemsShown['domain'] }}
-            counts={data?.states ?? {}}
-            now={now}
-          />
-        </Column>
-        <Column>
-          {data === undefined ? null : (
-            <>
-              <SwitchesCard switches={data.switches} />
-              <ActivityTimeline reg={registry} activity={data.activity} now={now} />
-            </>
-          )}
-        </Column>
-      </Columns>
+      <Standing inbox={inbox} now={now} />
+      {data === undefined || data.incidents.length === 0 ? null : (
+        <div className="stack">
+          {data.incidents.map((incident) => (
+            <IncidentCard key={incident.name} incident={incident} now={now} />
+          ))}
+        </div>
+      )}
+      <ItemSteps counts={data?.states ?? {}} shown={shown} />
+      <Board>
+        <ItemsPast reg={reg} items={items} activity={data?.activity ?? NO_ACTIVITY} now={at} />
+        <ItemList reg={reg} shown={shown} counts={data?.states ?? {}} now={now} />
+        <Parts parts={partsOf(reg, data, reminders, now)} first={reminders.count > 0 ? 'reminders' : 'switches'} />
+      </Board>
     </div>
   );
 }
 
-/** The lines above the list: the agent's health, the changes in effect and the passkeys' last use. */
-function Standing({ reg, inbox, now }: { reg: Reg; inbox: InboxQuery; now: Date }) {
+const NO_ACTIVITY: OpsInbox['activity'] = [];
+
+/** 明细: the switches, what is in effect because of them, what the agent did, and Home's own reminders. */
+function partsOf(reg: Reg, data: OpsInbox | undefined, reminders: Reminders, now: Date): Part[] {
+  const reminded = {
+    id: 'reminders',
+    label: reminders.count === 0 ? '提醒' : `提醒 ${String(reminders.count)}`,
+    body: reminders.body,
+  };
+  if (data === undefined) return [reminded];
+  const passkeys = data.passkey_activity ?? [];
+  return [
+    {
+      id: 'switches',
+      label: '开关',
+      body: (
+        <div className="stack">
+          <ChangesLine reg={reg} changes={data.changes} switches={data.switches} now={now} />
+          <SwitchRows switches={data.switches} />
+        </div>
+      ),
+    },
+    {
+      id: 'activity',
+      label: 'Agent 最近处理的',
+      body: <ActivityRecords reg={reg} activity={data.activity} />,
+    },
+    reminded,
+    ...(passkeys.length === 0
+      ? []
+      : [{ id: 'passkeys', label: '通行密钥', body: <PasskeyActivityLine reg={reg} activity={passkeys} now={now} /> }]),
+  ];
+}
+
+/** The agent's health in one line, or why the inbox cannot be read. */
+function Standing({ inbox, now }: { inbox: InboxQuery; now: Date }) {
   const data = inbox.data;
-  if (data === undefined) {
-    return inbox.isError ? (
-      <div className="load-error">
-        <Notice tone="danger" alert>
-          无法读取事项：{toApiError(inbox.error).message}
-        </Notice>
-        <Button onClick={() => void inbox.refetch()}>重试</Button>
-      </div>
-    ) : (
-      <div className="skeleton-block" aria-hidden="true" />
-    );
-  }
-  return (
-    <div className="stack">
-      <OpsStatusLine inbox={data} now={now} />
-      <ChangesLine reg={reg} changes={data.changes} switches={data.switches} now={now} />
-      <PasskeyActivityLine reg={reg} activity={data.passkey_activity ?? []} now={now} />
+  if (data !== undefined) return <Line items={standingOf(data, now)} />;
+  return inbox.isError ? (
+    <div className="load-error">
+      <Notice tone="danger" alert>
+        无法读取事项：{toApiError(inbox.error).message}
+      </Notice>
+      <Button onClick={() => void inbox.refetch()}>重试</Button>
     </div>
+  ) : (
+    <div className="skeleton-block" aria-hidden="true" />
   );
 }
 
-/** The list's address with one of its two filters changed. */
-const listHash = ({ state, domain }: ItemsShown): string =>
-  routeHash({ view: 'items', ...(state === null ? {} : { state }), ...(domain === null ? {} : { domain }) });
+/** What stands beside the way an item takes: every open one, the ones set aside and the harmless ones. */
+const ASIDE = ITEM_FILTERS.filter(({ state }) => state === null || state === 'shelved' || state === 'harmless');
 
 function ItemList({
   reg,
@@ -157,29 +223,26 @@ function ItemList({
   const { state, domain } = shown;
   const named = domainsOf(reg).find(({ id }) => id === domain);
   const items = useOpsItems(shown, true);
-  const rows = items.data?.pages.flatMap((page) => page.ops_items) ?? [];
-  // 未关闭 and 已关闭 always; a state between them only while it has items or is the one shown.
-  const filters = ITEM_FILTERS.filter(
-    (filter) =>
-      filter.state === null || filter.state === 'closed' || filter.state === state || (counts[filter.state] ?? 0) > 0,
+  const rows = loaded(items);
+  const states = ASIDE.filter(
+    (filter) => filter.state === null || filter.state === state || (counts[filter.state] ?? 0) > 0,
   );
   return (
-    <>
-      <div className="view-head">
-        <h2>全部事项</h2>
-        <p className="small muted">每条告警是一条有状态、有证据、有处置记录的事项，Agent 处理能处理的。</p>
-      </div>
-      <Filters
-        label="按状态筛选"
-        items={filters.map((filter) => ({
-          href: listHash({ state: filter.state, domain }),
-          label: filter.state === null ? filter.label : ITEM_STATE[filter.state].label,
-          ...(filter.state === null || filter.state === 'closed' || domain !== null
-            ? {}
-            : { count: counts[filter.state] ?? 0 }),
-          current: filter.state === state,
-        }))}
-      />
+    <Panel
+      title={state === null ? '没关掉的事项' : `「${ITEM_STATE[state].label}」的事项`}
+      note="点一条看它的证据、修复方案和处置记录"
+      aside={
+        <Filters
+          label="按状态筛选"
+          items={states.map((filter) => ({
+            href: listHash({ state: filter.state, domain }),
+            label: filter.label,
+            ...(filter.state === null || domain !== null ? {} : { count: counts[filter.state] ?? 0 }),
+            current: filter.state === state,
+          }))}
+        />
+      }
+    >
       <Filters
         label="按组筛选"
         items={[{ id: null, name: '全部' }, ...domainsOf(reg)].map(({ id, name }) => ({
@@ -200,19 +263,13 @@ function ItemList({
           {state === null ? '没有未关闭的事项。' : `没有「${ITEM_STATE[state].label}」的事项。`}
         </Empty>
       ) : null}
-      {rows.length > 0 ? (
-        <Grid list label="事项">
-          {rows.map((row) => (
-            <ItemCard key={row.name} reg={reg} item={row} now={now} />
-          ))}
-        </Grid>
-      ) : null}
+      {rows.length > 0 ? <ItemRecords reg={reg} items={rows} now={now} label="事项" /> : null}
       {items.hasNextPage ? (
         <Button onClick={() => void items.fetchNextPage()} disabled={items.isFetchingNextPage}>
           {items.isFetchingNextPage ? '正在加载…' : '加载更多'}
         </Button>
       ) : null}
-    </>
+    </Panel>
   );
 }
 

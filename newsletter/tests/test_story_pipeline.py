@@ -10,6 +10,7 @@ import copy
 import pytest
 
 import newsletter.contracts as contracts
+import newsletter.editor as editor
 import newsletter.settings as settings
 import newsletter.store as store
 import newsletter.todofy as todofy
@@ -287,7 +288,7 @@ async def test_interrupted_handler_checkpoint_remains_publishable(
         story_editor.StoryEditor, "prepare", interrupted_after_checkpoint
     )
     nodes = story_nodes.StoryNodes(
-        rig.store, rig.definition, rig.pipeline.editor, rig.path / "jobs"
+        rig.store, rig.definition, editor.MockEditor(), rig.path / "jobs"
     )
     context = newsletter_workflow_engine.NodeContext(
         run_id=rig.run["id"],
@@ -385,12 +386,12 @@ async def test_default_graph_freezes_briefs_before_deepening_and_render(
         assert await rig.worker.step()
     run = rig.runs.get(rig.run["id"])
     assert run["state"] == "ready", run
-    assert len(calls) == 6
-    assert calls == [
-        (mode, item["id"]) for mode in ("brief", "deep") for item in rig.tasks
+    # The sample configuration asks for two deep reads at most.
+    assert calls == [("brief", item["id"]) for item in rig.tasks] + [
+        ("deep", item["id"]) for item in rig.tasks[:2]
     ]
     assert (
-        len(rig.publications.results(run["id"])) == 6
+        len(rig.publications.results(run["id"])) == 5
     )  # Duplicate callback/final save is idempotent.
     assert [
         result
@@ -417,16 +418,16 @@ async def test_default_graph_freezes_briefs_before_deepening_and_render(
     ]
     assert [attempt["state"] for attempt in deep_attempts] == [
         "failed" if technical_failure else "succeeded"
-    ] * 3
+    ] * 2
     assert [attempt["error_code"] for attempt in deep_attempts] == [
         expected_error
-    ] * 3
+    ] * 2
     progress = next(
         node
         for node in rig.pipeline.receipt(run["id"])["workflow"]["nodes"]
         if node["id"] == "deep"
     )
-    assert progress["failed_items"] == (3 if technical_failure else 0)
+    assert progress["failed_items"] == (2 if technical_failure else 0)
     assert progress["error_code"] == deep["error_code"]
     edition = rig.store.get(run["edition_id"])
     assert edition["state"] == "ready"
@@ -448,7 +449,7 @@ async def test_default_graph_freezes_briefs_before_deepening_and_render(
     while await rig.worker.step():
         # Only background projections remain; none retries or edits the issue.
         pass
-    assert len(calls) == 6
+    assert len(calls) == 5
     assert rig.pipeline.repository.attempts(run["id"]) == attempts
     assert rig.publications.get_publication(run["id"]) == frozen
     assert len(rig.notion.calls) == len(set(rig.notion.calls)) == 4
@@ -539,7 +540,9 @@ async def test_unfinished_source_survives_history_without_false_novelty(
 
     next_day = "2026-09-07"
     _, snapshot = pipeline.freeze_workflow(
-        settings.Settings(data_dir=rig.path),
+        settings.Settings(
+            data_dir=rig.path, content_config_dir=rig.path / "config"
+        ),
         rig.pipeline.state,
         next_day,
     )
@@ -549,7 +552,7 @@ async def test_unfinished_source_survives_history_without_false_novelty(
         snapshot["inputs"]["pending_stories"][0]["story_id"] == selected["id"]
     )
     nodes = story_nodes.StoryNodes(
-        rig.store, rig.definition, rig.pipeline.editor, rig.path / "followup"
+        rig.store, rig.definition, editor.MockEditor(), rig.path / "followup"
     )
 
     def context(node_id, inputs, item=None):
@@ -827,7 +830,7 @@ THREAD_DIRECTION = {
 
 def thread_nodes(rig):
     nodes = story_nodes.StoryNodes(
-        rig.store, rig.definition, rig.pipeline.editor, rig.path / "threads"
+        rig.store, rig.definition, editor.MockEditor(), rig.path / "threads"
     )
     return nodes, rig.path / "thread-nodes"
 

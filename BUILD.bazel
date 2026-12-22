@@ -115,6 +115,7 @@ APP_ROOTS = [
     "//ui",
     "//watch",
     "//website",
+    "//website-relay",
 ]
 # END service-catalog app-roots
 
@@ -132,6 +133,7 @@ AUDIT_ROOTS = [
     "//packages/go-access",
     "//packages/go-jobkit",
     "//packages/go-service",
+    "//packages/go-tracing",
     "//packages/model-router-client",
     "//packages/notify-kit",
     "//packages/ops-kit",
@@ -139,15 +141,18 @@ AUDIT_ROOTS = [
     "//packages/planning-ui",
     "//packages/py-access",
     "//packages/py-jobkit",
+    "//packages/py-tracing",
     "//packages/query-kit",
     "//packages/research-datasets",
     "//packages/settings-kit",
     "//packages/task-dates",
+    "//packages/tracing",
     "//packages/ui-charts",
     "//packages/ui-dom",
     "//packages/ui-kit",
     "//packages/ui-shell",
     "//packages/ui-tokens",
+    "//packages/worker-jobs",
     "//packages/worker-kit",
     "//proto",
     "//tools",
@@ -185,11 +190,12 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# The documents with generated regions (tools/service-catalog/catalog.py GENERATED_DOCS: the app table, the second
+# The documents with generated regions (tools/service-catalog/catalog.py GENERATED_DOCS: the app tables, the second
 # copies, the release units, the platform coverage), compared by //tools/service-catalog/tests:test_completeness.
 filegroup(
     name = "service_catalog_doc",
     srcs = [
+        "AGENTS.md",
         "README.md",
         "docs/backup-second-copies.md",
         "docs/ci-cd.md",

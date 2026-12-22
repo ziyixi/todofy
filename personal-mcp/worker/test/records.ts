@@ -4,6 +4,7 @@ import { AssistantStore } from '../src/assistants.ts';
 import type { AssistantRecordStores } from '../src/schedule-tools.ts';
 import { ScheduleStore } from '../src/schedules.ts';
 import { TaskTextStore } from '../src/task-texts.ts';
+import { TrialStore } from '../src/trials.ts';
 import { createTestWorkStorage } from './harness.ts';
 
 export function createTestRecords(): AssistantRecordStores {
@@ -13,5 +14,6 @@ export function createTestRecords(): AssistantRecordStores {
     agreements: new AgreementStore(storage),
     assistants: new AssistantStore(storage),
     texts: new TaskTextStore(storage),
+    trials: new TrialStore(storage),
   };
 }

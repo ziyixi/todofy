@@ -4,42 +4,12 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["dashboard", "links", "money", "personal-mcp", "storage", "traces"],
+      "apps": ["dashboard", "links", "mailsort", "money", "personal-mcp", "storage", "tasks", "traces", "watch"],
       "source": "packages/backup-kit/src/job.ts",
       "function": "applyRetention",
       "keep": 30,
       "pins_proven": true,
       "test": "packages/backup-kit/test/retention-contract.test.ts"
-    },
-    {
-      "id": "mailsort",
-      "place": "bucket",
-      "apps": ["mailsort"],
-      "source": "mailsort/worker/src/backup.ts",
-      "function": "applyRetention",
-      "keep": 30,
-      "pins_proven": true,
-      "test": "mailsort/worker/test/retention-contract.test.ts"
-    },
-    {
-      "id": "watch",
-      "place": "bucket",
-      "apps": ["watch"],
-      "source": "watch/worker/src/backup.ts",
-      "function": "applyRetention",
-      "keep": 30,
-      "pins_proven": true,
-      "test": "watch/worker/test/retention-contract.test.ts"
-    },
-    {
-      "id": "tasks",
-      "place": "bucket",
-      "apps": ["tasks"],
-      "source": "tasks/worker/src/backup-runner.ts",
-      "function": "applyRetention",
-      "keep": 7,
-      "pins_proven": false,
-      "test": "tasks/worker/test/retention-contract.test.ts"
     },
     {
       "id": "todofy",
@@ -52,14 +22,14 @@
       "test": "todofy/worker/test/retention-contract.test.ts"
     },
     {
-      "id": "model-router",
+      "id": "backup-kit-expiring",
       "place": "bucket",
       "apps": ["model-router"],
-      "source": "model-router/worker/src/backup.ts",
-      "function": "planDailyPrune",
+      "source": "packages/backup-kit/src/job.ts",
+      "function": "applyRetention",
       "keep": 7,
       "pins_proven": false,
-      "test": "model-router/worker/test/retention-contract.test.ts"
+      "test": "packages/backup-kit/test/retention-contract.test.ts"
     },
     {
       "id": "mail-hero",
@@ -154,6 +124,10 @@
     {
       "path": "mail-hero/worker/src/native-backup-artifacts.ts",
       "cleanup": "mail-hero"
+    },
+    {
+      "path": "packages/backup-kit/src/files.ts",
+      "cleanup": "backup-kit"
     },
     {
       "path": "todofy/worker/src/runtime/backup.ts",

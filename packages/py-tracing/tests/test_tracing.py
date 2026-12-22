@@ -1,0 +1,177 @@
+"""ziyixi_tracing against a store in memory: what a trace holds, what leaves the process, what a dead store costs."""
+
+import asyncio
+import json
+import os
+import threading
+import time
+import unittest
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import ziyixi_tracing
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.trace import Link, SpanContext, SpanKind, Status, StatusCode, TraceFlags
+from ziyixi_tracing import Traced, call, start, step
+from ziyixi_tracing.export import JsonExporter, encode
+
+CALLER_TRACE = "0af7651916cd43dd8448eb211c80319c"
+CALLER_SPAN = "b7ad6b7169203331"
+URL = "https://traces.example.test/v1/traces"
+
+
+class Store:
+    """Keeps the exports it is sent."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, bytes]] = []
+
+    def send(self, url: str, token: str, body: bytes) -> bool:
+        self.sent.append((url, token, body))
+        return True
+
+    def text(self) -> str:
+        return "".join(body.decode() for _, _, body in self.sent)
+
+    def spans(self) -> dict[str, dict[str, Any]]:
+        found = [json.loads(body)["resourceSpans"][0]["scopeSpans"][0]["spans"] for _, _, body in self.sent]
+        return {span["name"]: span for batch in found for span in batch}
+
+
+class Route:
+    path = "/v1/items/{id}"
+
+
+def service(status: int, passed_on: dict[str, str]) -> ziyixi_tracing.App:
+    """POST /v1/items/{id}: one step and one call to another service."""
+
+    async def app(scope: ziyixi_tracing.Scope, _: ziyixi_tracing.Receive, send: ziyixi_tracing.Send) -> None:
+        if scope["path"] == "/healthz":
+            return
+        scope["route"] = Route()
+        with step("item.store", ["item_12345678", "who@example.test"]), call("storage") as attempt:
+            passed_on.update(attempt.headers)
+            attempt.answered(status)
+            if status == 0:
+                raise RuntimeError("a message with who@example.test")
+        await send({"type": "http.response.start", "status": status, "headers": []})
+
+    return app
+
+
+def post(app: ziyixi_tracing.App, path: str = "/v1/items/private-item") -> list[int]:
+    answered: list[int] = []
+
+    async def send(message: Any) -> None:
+        answered.append(message["status"])
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"a private body"}
+
+    headers = [
+        (b"traceparent", f"00-{CALLER_TRACE}-{CALLER_SPAN}-01".encode()),
+        (b"user-agent", b"a private agent"),
+    ]
+    scope = {"type": "http", "method": "POST", "path": path, "query_string": b"q=secret", "headers": headers}
+    asyncio.run(app(scope, receive, send))
+    return answered
+
+
+class TracingTests(unittest.TestCase):
+    def record(self, send: Callable[[str, str, bytes], bool]) -> Callable[[], None]:
+        stop = start("codex-gateway", {}, JsonExporter(URL, "trc_synthetic", send))
+        self.addCleanup(stop)
+        return stop
+
+    def test_a_request_its_step_and_its_call_are_one_trace(self) -> None:
+        store, passed_on = Store(), dict[str, str]()
+        stop = self.record(store.send)
+        app = Traced(service(200, passed_on))
+        self.assertEqual(post(app), [200])
+        post(app, "/healthz")
+        stop()
+
+        spans = store.spans()
+        request, item, storage = (spans[name] for name in ("POST.v1.items.id", "item.store", "call.storage"))
+        self.assertEqual({span["traceId"] for span in spans.values()}, {CALLER_TRACE})
+        self.assertEqual(
+            [request["parentSpanId"], item["parentSpanId"], storage["parentSpanId"]],
+            [CALLER_SPAN, request["spanId"], item["spanId"]],
+        )
+        self.assertEqual(passed_on, {"traceparent": f"00-{CALLER_TRACE}-{storage['spanId']}-01"})
+        self.assertEqual(sum(len(json.loads(body)["resourceSpans"]) for _, _, body in store.sent), 1)
+        self.assertEqual(store.text().count('"spanId"'), 3)
+        for private in ("private", "secret", "who@example.test"):
+            self.assertNotIn(private, store.text())
+
+    def test_a_failure_is_marked_without_its_message(self) -> None:
+        store = Store()
+        stop = self.record(store.send)
+        with self.assertRaises(RuntimeError):
+            post(Traced(service(0, {})))
+        self.assertEqual(post(Traced(service(503, {}))), [503])
+        stop()
+        self.assertEqual({span["status"]["code"] for span in store.spans().values() if "status" in span}, {2})
+        self.assertNotIn("a message", store.text())
+        self.assertNotIn("Error", store.text())
+
+    def test_a_store_that_never_answers_costs_nothing(self) -> None:
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(ziyixi_tracing, "STOP_GRACE_MS", 200):
+            stop = self.record(lambda *_: release.wait(5))
+            began = time.monotonic()
+            for _ in range(1_000):
+                self.assertEqual(post(Traced(service(200, {}))), [200])
+            self.assertLess(time.monotonic() - began, 5)
+            release.set()
+            stop()
+
+    def test_without_a_store_nothing_is_recorded(self) -> None:
+        for environ in ({}, {"TRACES_ORIGIN": "https://traces.example.test"}, {"TRACES_TOKEN": "trc_synthetic"}):
+            stop = start("codex-gateway", environ)
+            passed_on: dict[str, str] = {}
+            self.assertEqual(post(Traced(service(200, passed_on))), [200])
+            # The caller's trace still goes on to the next service, which may record its part.
+            self.assertEqual(passed_on, {"traceparent": f"00-{CALLER_TRACE}-{CALLER_SPAN}-01"})
+            stop()
+
+    def test_the_export_is_the_document_the_store_reads(self) -> None:
+        """The same bytes the Go services send (packages/go-tracing), which the store's own test reads."""
+
+        def context(span: int) -> SpanContext:
+            return SpanContext(0xAB << 120 | 1, span, is_remote=False, trace_flags=TraceFlags(1))
+
+        began, resource = 1_797_000_000_123_456_789, Resource({"service.name": "kv-store"})
+        spans = [
+            ReadableSpan(
+                "POST /v1/blobs/{digest}",
+                context(1),
+                resource=resource,
+                kind=SpanKind.SERVER,
+                start_time=began,
+                end_time=began + 42_000_000,
+                attributes={"http.response.status_code": 503, "url.path": "/v1/blobs/private"},
+                links=[Link(context(9))],
+                status=Status(StatusCode.ERROR, "private"),
+            ),
+            ReadableSpan(
+                "backup.upload",
+                context(2),
+                parent=context(1),
+                resource=resource,
+                kind=SpanKind.INTERNAL,
+                start_time=began,
+                end_time=began + 1_000_000,
+                attributes={"todofy.step": "backup.upload", "todofy.work": "backup-20261222"},
+            ),
+        ]
+        shared = Path(os.environ["TRACE_EXPORT"]).read_text(encoding="utf-8")
+        self.assertEqual(json.dumps(encode(spans), indent=2) + "\n", shared)
+
+
+if __name__ == "__main__":
+    unittest.main()

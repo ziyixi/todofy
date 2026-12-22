@@ -31,7 +31,7 @@ newsletter-trigger = "newsletter.trigger:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-newsletter = ["templates/*", "policy/*", "instructions/*.md", "instructions/discovery/*.md", "instructions/discovery/_sources/*.md", "workflows/*.yaml", "fixtures/*.json"]
+newsletter = ["instructions/*.md", "fixtures/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -77,7 +77,7 @@ known-first-party = ["newsletter", "tests"]
 [tool.mypy]
 python_version = "3.14"
 cache_dir = ".artifacts/cache/mypy"
-files = ["src/newsletter", "scripts", "tests/support"]
+files = ["src/newsletter", "faults", "scripts", "tests/support"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 no_implicit_optional = true

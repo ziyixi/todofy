@@ -236,10 +236,12 @@ function paint(options: HistoryOptions, frame: Frame): void {
 
   const show = (next: [number, number], settled: boolean) => {
     chosen = next;
-    pane.stand(scale(edges[next[0]] ?? 0), scale(edges[next[1]] ?? 0));
+    // A given time may begin within a day: the window stands where it is until a hand moves it from day to day.
+    const span = options.window !== null && settled ? options.window : spanOf(next);
+    pane.stand(Math.max(0, scale(span[0])), Math.min(width, scale(span[1])));
     box.replaceChildren();
     marks.clear(2);
-    drawColumns(options, frame, box, options.window !== null && settled ? options.window : spanOf(next), settled);
+    drawColumns(options, frame, box, span, settled);
     marks.ready();
   };
   const commit = () => {

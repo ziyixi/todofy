@@ -4,7 +4,6 @@ import { join } from 'node:path';
 // jsdom has no layout, so the rules a phone and a narrow desktop depend on are pinned here as CSS invariants (the
 // measured check at 390/720/960/1280/1440 px is in docs/verification.md).
 const base = readFileSync(join(import.meta.dirname, 'base.css'), 'utf8');
-const app = readFileSync(join(import.meta.dirname, 'app.css'), 'utf8');
 
 /** The declarations of `selector { ... }` at the top level of `css` (outside every media block). */
 function topRules(css: string, selector: string): string[] {
@@ -84,22 +83,11 @@ describe('the PR21 polish (screens/h21)', () => {
   it('keeps a card head on one line: the title wraps beside its pill, the pill never drops below it', () => {
     expect(topRules(base, '.card-head').join('\n')).not.toMatch(/flex-wrap:\s*wrap/);
     expect(base).toMatch(/\.card-head > \.pill,\s*\.card-head > \.cluster \{\s*flex:\s*none;/);
-    expect(topRules(app, '.flow-head').join('\n')).not.toMatch(/flex-wrap:\s*wrap/);
-    expect(topRules(app, '.btn.btn-toggle').join('\n')).toMatch(/flex:\s*none/);
   });
 
   it('says 数据 before the data age on a phone too, and shows a focus ring only for the keyboard', () => {
     expect(base).not.toMatch(/\.top-age-word\s*\{\s*display:\s*none/);
     expect(base).toMatch(/:focus-visible \{/);
-  });
-
-  it("shows 应用's descriptions on a phone too, two lines at most, and gives a small card's chevron to its name there", () => {
-    expect(topRules(base, '.card-desc').join('\n')).toMatch(/-webkit-line-clamp:\s*2/);
-    expect(topRules(base, '.card-desc').join('\n')).not.toMatch(/display:\s*none/);
-    expect(rulesIn(base, 'min-width: 720px', '.card-desc').join('\n')).toMatch(/display:\s*block/);
-    expect(rulesIn(base, 'max-width: 719px', 'a.card-link.card-compact > .chevron').join('\n')).toMatch(
-      /display:\s*none/,
-    );
   });
 });
 
@@ -110,10 +98,6 @@ describe('the small items after the join (STACK「第三波 C/D/E 完成」)', (
     expect(topRules(base, '.parts-row').join('\n')).toMatch(/margin-left:\s*-1em/);
     expect(topRules(base, '.part').join('\n')).toMatch(/word-break:\s*keep-all/);
     expect(topRules(base, '.part::before').join('\n')).toMatch(/left:\s*0/);
-  });
-
-  it("puts a flow's 已监测 n/m on its own line on a phone", () => {
-    expect(rulesIn(app, 'max-width: 719px', '.flow-coverage').join('\n')).toMatch(/flex-basis:\s*100%/);
   });
 
   it('wraps long timeline pills instead of overflowing sideways on a phone', () => {

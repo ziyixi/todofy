@@ -57,8 +57,8 @@ K3S_ROOT = "platform/k3s"
 CLAIM_NAME = re.compile(r"\bclaimName:\s*['\"]?([a-z0-9-]+)")
 CLUSTER_URL = re.compile(r"\bhttp://([a-z][a-z0-9-]*)(?=[:/.\"'`\s]|$)", re.MULTILINE)
 # Fleet finds a VPS workload by its alias label, on the workload and on its Pods (the observer's discovery,
-# platform/src/personal_cloud/observer/discovery.py), and shows it under the app its part-of label names: an app.toml id
-# that declares [platform.vps]. The alias has the observer's shape (WORKLOAD_KEY in observer/metrics.py).
+# platform/go/observer/inventory.go), and shows it under the app its part-of label names: an app.toml id
+# that declares [platform.vps]. The alias has the observer's shape (workloadKey in platform/go/observer/usage.go).
 WORKLOAD_LABEL = "fleet.ziyixi.science/workload"
 PART_OF_LABEL = "app.kubernetes.io/part-of"
 WORKLOAD_KINDS = ("Deployment", "StatefulSet", "DaemonSet", "CronJob")
@@ -686,10 +686,16 @@ def cloudflare_only_findings(app: str, platform: dict, configs: list[dict]) -> l
     ]
 
 
+def binds_storage(platform: dict, configs: list[dict]) -> bool:
+    return bool(stores(configs) or (platform["vps"] or {}).get("volumes"))
+
+
 def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[Finding]:
     """What a public app's Worker configs hold that its declaration cannot leave out: a backup bucket and a Storage
     copy binding are declared capabilities, and a stateless app that binds storage says why."""
     backup, copy = active(platform, "backup"), active(platform, "second_copy")
+    # An app with a VPS half may have its backup job there write to the bucket through the app's own Worker.
+    by_job = backup is not None and backup["form"] == "job" and platform["vps"] is not None
     findings = [
         Finding(
             "PLATFORM_UNDECLARED",
@@ -698,10 +704,10 @@ def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[F
             f'R2 绑定 {binding} 是备份桶：在 [platform.backup] 写 binding = "{binding}"',
         )
         for binding in sorted(b for b in r2_bindings(configs) if b and "BACKUP" in b)
-        if backup is None or backup["form"] != "binding" or backup["name"] != binding
+        if not by_job and (backup is None or backup["form"] != "binding" or backup["name"] != binding)
     ]
     findings.extend(undeclared_copies(app, copy, configs))
-    if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
+    if platform["state"] == "stateless" and platform["note"] is None and binds_storage(platform, configs):
         findings.append(
             Finding(
                 "PLATFORM_STATE_NOTE_MISSING",
@@ -1058,7 +1064,7 @@ def private_evidence(app: str, platform: dict, domain: object, configs: list[dic
         if backup is None
     )
     findings.extend(undeclared_copies(app, copy, configs))
-    if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
+    if platform["state"] == "stateless" and platform["note"] is None and binds_storage(platform, configs):
         findings.append(
             Finding("PLATFORM_STATE_NOTE_MISSING", app, "", "绑定了存储却声明 stateless：在 [platform] 写 note")
         )

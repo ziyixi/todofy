@@ -1,0 +1,107 @@
+// (-- api-linter: core::0142::time-field-type=disabled
+//     aip.dev/not-precedent: dates are calendar-day text: the wire profile has no Date. --)
+// The archive in the owner's notes (思源笔记), as Newsletter's own records know it. Newsletter's SQLite database is the
+// record; every issue and every research material is also copied to a document in the notes, to be read there. An edit
+// made there is replaced when the record changes and never comes back. Answering this calls nothing: a copy counts as
+// stored because the notes application acknowledged it.
+syntax = "proto3";
+
+package newsletter.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+import "newsletter/ui/v1/archive_copy.proto";
+import "newsletter/ui/v1/edition.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ArchiveStatusProto";
+option java_package = "science.ziyixi.newsletter.ui.v1";
+
+// The archive's state: every issue's copy, the materials' copies by day and what could not be stored (a singleton).
+message ArchiveStatus {
+  option (google.api.resource) = {
+    type: "news.ziyixi.science/ArchiveStatus"
+    pattern: "archiveStatus"
+    singular: "archiveStatus"
+    plural: "archiveStatuses"
+  };
+
+  // Always archiveStatus.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // When this view was read.
+  google.protobuf.Timestamp generate_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // False when Newsletter's archive is off; the rest then describes what was stored before.
+  bool enabled = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // True when an issue is archived with its private Todofy section (a Newsletter setting).
+  bool includes_personal = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The issues listed in `issues`, counted together.
+  ArchiveCounts issue_counts = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The materials together, every one of them.
+  ArchiveCounts material_counts = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The issues, the newest first, at most 800.
+  repeated ArchivedIssue issues = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The materials by the day they were first seen, the newest first: the last 60 days that have any.
+  repeated ArchiveDay material_days = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The materials whose last attempt failed, the longest waiting first, at most 50.
+  repeated ArchivedMaterial failed_materials = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Records that could not be prepared for the archive at all, so nothing above counts them.
+  int32 unprepared_count = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Copies of one kind of record by how they stand.
+message ArchiveCounts {
+  // The newest version is in the notes.
+  int32 stored_count = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Waiting for a first copy.
+  int32 waiting_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // An older version is in the notes.
+  int32 outdated_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last attempt failed.
+  int32 retrying_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Deleted in the notes by the owner.
+  int32 removed_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When a copy was last acknowledged; absent before the first.
+  google.protobuf.Timestamp last_store_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One issue and its copy.
+message ArchivedIssue {
+  // editions/{edition}.
+  string edition = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "news.ziyixi.science/Edition"
+  ];
+  // YYYY-MM-DD in the service's time zone.
+  string issue_date = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Which kind of issue.
+  Edition.Kind kind = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The issue's title (untrusted model text).
+  string title = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its copy.
+  ArchiveCopy copy = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many materials it used, each a document of its own in the notes.
+  int32 material_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The materials first seen on one day, by how their copies stand.
+message ArchiveDay {
+  // YYYY-MM-DD in the service's time zone.
+  string date = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Stored, an older version included, or deleted there by the owner since.
+  int32 stored_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Waiting for a first copy.
+  int32 waiting_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last attempt failed.
+  int32 failed_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One material whose copy failed.
+message ArchivedMaterial {
+  // Its title (untrusted text), empty when unknown.
+  string title = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The day it was first seen (YYYY-MM-DD), empty when unknown.
+  string first_seen_date = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its copy.
+  ArchiveCopy copy = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

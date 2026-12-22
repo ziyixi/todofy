@@ -296,8 +296,8 @@ a:focus-visible {
   border-radius: 14px;
   overflow: hidden;
 }
-/* These two lay their parts out edge to edge and give each its own room. */
-.card:not(.delivery-card, .mail-body-card) {
+/* The mail body lays its parts out edge to edge and gives each its own room. */
+.card:not(.mail-body-card) {
   padding: 23px;
 }
 .section-title {
@@ -360,15 +360,6 @@ a:focus-visible {
 .status-warn {
   color: var(--pc-warn);
   background: var(--pc-warn-bg);
-}
-.list-caption span {
-  font-size: 11px;
-  color: var(--pc-muted);
-}
-.list-caption > span {
-  background: var(--pc-surface-2);
-  border-radius: 12px;
-  padding: 5px 8px;
 }
 .pagination > span {
   color: var(--pc-muted);
@@ -445,11 +436,6 @@ a:focus-visible {
   font-size: 11px;
   font-weight: 700;
 }
-.delivery-history-filter a {
-  color: var(--pc-accent);
-  font-weight: 700;
-  white-space: nowrap;
-}
 .alert-strip a {
   font-weight: 700;
   white-space: nowrap;
@@ -469,18 +455,6 @@ a:focus-visible {
   gap: 12px;
   padding: 16px;
   color: var(--pc-accent);
-}
-.list-caption {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 19px 20px 17px;
-  border-bottom: 1px solid var(--pc-line);
-}
-.list-caption h2 {
-  font-size: 15px;
-  margin: 0 0 2px;
-  color: var(--pc-fg);
 }
 .avatar {
   height: 36px;
@@ -623,11 +597,6 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-.delivery-history-filter div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
 }
 .message-info-header > div:nth-child(2) {
   display: flex;
@@ -885,37 +854,6 @@ a:focus-visible {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.delivery-card .list-caption {
-  padding: 20px 23px;
-}
-.table-wrap {
-  overflow-x: auto;
-}
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-  min-width: 690px;
-}
-.data-table th {
-  background: var(--pc-surface-2);
-  color: var(--pc-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-size: 10px;
-  padding: 13px 23px;
-  border-bottom: 1px solid var(--pc-line);
-}
-.data-table td {
-  padding: 15px 23px;
-  border-bottom: 1px solid var(--pc-line);
-  color: var(--pc-fg-2);
-  font-size: 12px;
-  vertical-align: middle;
-}
-.data-table tbody tr:hover {
-  background: var(--pc-surface-2);
-}
 .endpoint-list-item small {
   display: block;
   overflow: hidden;
@@ -924,16 +862,6 @@ a:focus-visible {
   font-size: 10px;
   color: var(--pc-muted);
   margin-top: 3px;
-}
-.data-table .table-primary {
-  font-weight: 700;
-  color: var(--pc-accent);
-}
-.data-table .table-arrow {
-  color: var(--pc-muted);
-}
-.data-table .error-text {
-  color: var(--pc-danger);
 }
 .delivery-hero {
   display: flex;
@@ -1185,15 +1113,6 @@ a:focus-visible {
   color: var(--pc-warn);
   margin-top: 4px;
 }
-.delivery-history-filter small {
-  color: var(--pc-muted);
-  line-height: 1.4;
-}
-.data-table td small {
-  display: block;
-  color: var(--pc-muted);
-  margin-top: 4px;
-}
 .retention-summary strong {
   font-size: 13px;
   color: var(--pc-fg-2);
@@ -1263,6 +1182,15 @@ a:focus-visible {
   font-size: 11px;
   margin-top: 13px;
 }
+.card-note {
+  margin: 14px 0 0;
+  color: var(--pc-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.card-action {
+  margin-top: 16px;
+}
 .settings-form {
   display: flex;
   flex-direction: column;
@@ -1293,6 +1221,7 @@ a:focus-visible {
 }
 .settings-save {
   border-top: 1px solid var(--pc-line);
+  margin-top: 18px;
   padding-top: 16px;
   display: flex;
   justify-content: space-between;
@@ -1610,6 +1539,7 @@ a:focus-visible {
   .settings-side,
   .setup-side {
     display: flex;
+    align-items: stretch;
   }
   .endpoint-detail-head {
     align-items: flex-start;
@@ -1653,21 +1583,18 @@ a:focus-visible {
   .form-two {
     grid-template-columns: 1fr;
   }
-  .page-footer span:first-child {
+  .page-footer > span:first-child {
     display: none;
   }
 }
 .retention-input-row {
   display: flex;
-  align-items: end;
-  gap: 9px;
+  align-items: start;
+  gap: 16px;
   margin: 16px 0;
 }
 .retention-input-row .field {
   flex: 1;
-}
-.retention-input-row .button {
-  margin-bottom: 18px;
 }
 .button:not(:disabled):active {
   transform: translateY(1px);
@@ -1676,6 +1603,7 @@ a:focus-visible {
   display: block;
   width: 100%;
   height: 8px;
+  margin-top: 22px;
   border: 0;
   appearance: none;
   background: var(--pc-hover);
@@ -1699,26 +1627,6 @@ a:focus-visible {
     align-items: stretch;
     flex-direction: column;
   }
-  .retention-input-row .button {
-    margin-bottom: 0;
-  }
-}
-.delivery-history-filter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 17px;
-  margin-bottom: 13px;
-  background: var(--pc-surface-2);
-  border: 1px solid var(--pc-ok-border);
-  border-radius: 11px;
-  color: var(--pc-fg-2);
-  font-size: 11px;
-}
-.delivery-history-filter strong {
-  font-size: 12px;
-  color: var(--pc-accent);
 }
 .diagnostic-actions button strong,
 .diagnostic-actions button small {
@@ -1732,17 +1640,6 @@ a:focus-visible {
   color: var(--pc-muted);
   font-size: 10px;
   margin-top: 5px;
-}
-.delivery-history-filter .delivery-history-actions {
-  flex-direction: row;
-  gap: 13px;
-  flex-wrap: wrap;
-}
-@media (max-width: 700px) {
-  .delivery-history-filter {
-    align-items: flex-start;
-    flex-direction: column;
-  }
 }
 .alert-strip {
   display: flex;
@@ -1800,13 +1697,14 @@ a:focus-visible {
   margin-left: auto;
 }
 .letters {
+  margin-top: 14px;
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: 14px;
 }
 .letter-list,
 .letter-reader {
-  height: max(480px, calc(100dvh - 268px));
+  height: max(460px, calc(100dvh - 420px));
   overflow: auto;
 }
 .letter-group > h2 {
@@ -1944,7 +1842,23 @@ a:focus-visible {
   margin-left: auto;
   color: var(--pc-accent);
 }
+/* The time a list reads, over its days: the choice of it and what it holds. */
+.delivery-page-link {
+  margin-top: 14px;
+}
 /* 投递: what the shared charts do not draw. */
+.delivery-drilldown {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  gap: 6px 16px;
+  margin: 0;
+  color: var(--pc-muted);
+}
+.delivery-drilldown > b {
+  color: var(--pc-fg);
+}
 .attempt-dates {
   display: flex;
   flex-wrap: wrap;
@@ -2009,6 +1923,16 @@ a:focus-visible {
 @media (max-width: 900px) {
   .letters {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* The search and the refresh button share the first line. */
+  .letter-tools > .pc-field {
+    flex: 1 1 calc(100% - 60px);
+    order: -2;
+    max-width: none;
+  }
+  .letter-tools > .pc-icon-btn {
+    order: -1;
+    margin: 0;
   }
   .letter-list {
     height: auto;

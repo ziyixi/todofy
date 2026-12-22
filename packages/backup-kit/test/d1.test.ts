@@ -3,42 +3,28 @@
  * on after a failure. The job itself (retries, retention, manual runs) is write.test.ts's; Links and Tasks run theirs on
  * real D1 and R2. Synthetic values only.
  */
-import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
-import { d1Backup, BACKUP_ERROR_RETRY_MS, LATEST, MANIFEST, type BackupPart } from '../src/index.ts';
-import { Bucket, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
+import {
+  d1Backup,
+  BACKUP_ERROR_RETRY_MS,
+  LATEST,
+  MANIFEST,
+  manifestParts,
+  type AroundStep,
+  type BackupPart,
+} from '../src/index.ts';
+import { Bucket, clock, database, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
 
 vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
-/** D1's prepare, bind, all and first over node:sqlite; `fail` rejects that many reads. */
-function database() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY, name TEXT);
-    INSERT INTO d1_migrations(name) VALUES ('0001_init.sql'), ('0002_notes.sql');
-    CREATE TABLE links(key TEXT PRIMARY KEY, target TEXT, revision INTEGER) WITHOUT ROWID;
-    CREATE TABLE revisions(key TEXT, revision INTEGER, note TEXT, PRIMARY KEY (key, revision)) WITHOUT ROWID;`);
-  const control = { fail: 0, queries: 0 };
-  const read = (query: string, values: unknown[]) => {
-    control.queries += 1;
-    if (control.fail > 0) {
-      control.fail -= 1;
-      return Promise.reject(new Error('synthetic D1 failure'));
-    }
-    return Promise.resolve({ results: db.prepare(query).all(...(values as never[])) });
-  };
-  const statement = (query: string, values: unknown[] = []) => ({
-    bind: (...bound: unknown[]) => statement(query, bound),
-    all: () => read(query, values),
-    first: async () => (await read(query, values)).results[0] ?? null,
-  });
-  return { db, control, d1: { prepare: statement } as unknown as D1Database };
-}
+const TABLES = `CREATE TABLE links(key TEXT PRIMARY KEY, target TEXT, revision INTEGER) WITHOUT ROWID;
+  CREATE TABLE revisions(key TEXT, revision INTEGER, note TEXT, PRIMARY KEY (key, revision)) WITHOUT ROWID;`;
 
-const backupOf = (d1: D1Database) =>
+const backupOf = (d1: D1Database, around?: AroundStep) =>
   d1Backup(d1, {
     format: 'sample-backup-v1',
     section: 'sample',
-    runMinute: 5 * 60 + 23,
+    clock,
     tables: [
       { name: 'links', columns: ['key', 'target', 'revision'], key: ['key'] },
       { name: 'revisions', columns: ['key', 'revision', 'note'], key: ['key', 'revision'] },
@@ -47,6 +33,7 @@ const backupOf = (d1: D1Database) =>
       field: 'change_mark',
       read: async (db) => (await db.prepare('SELECT count(*) AS n FROM revisions').first<{ n: number }>())?.n,
     },
+    ...(around ? { around } : {}),
   });
 
 interface Manifest {
@@ -54,7 +41,7 @@ interface Manifest {
 }
 
 it('reads every row once in key order, whatever the pages, and says what changed meanwhile', async () => {
-  const { db, d1 } = database();
+  const { db, d1 } = database(TABLES);
   const { storage } = objectStorage('');
   const bucket = new Bucket();
   const insert = db.prepare('INSERT INTO revisions VALUES (?, ?, ?)');
@@ -87,7 +74,7 @@ it('reads every row once in key order, whatever the pages, and says what changed
 });
 
 it('repeats a failed step from the parts stored, and reports a failure until a job succeeded', async () => {
-  const { db, control, d1 } = database();
+  const { db, control, d1 } = database(TABLES);
   const { storage } = objectStorage('');
   const bucket = new Bucket();
   db.exec("INSERT INTO links VALUES ('a', 'x', 1); INSERT INTO revisions VALUES ('a', 1, 'n')");
@@ -98,11 +85,12 @@ it('repeats a failed step from the parts stored, and reports a failure until a j
   await backup.runBackup(storage, bucket.bucket, NOW);
   expect(control.queries).toBe(reads + 1);
   expect(backup.backupStatus(storage, bucket.bucket).due).toBe(NOW + BACKUP_ERROR_RETRY_MS);
-  const done = await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
+  await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
   expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok', last_key: PREFIX });
 
   control.fail = 3;
-  await runJob(backup, storage, bucket, backup.nextRun(done));
+  expect(backup.backupStatus(storage, bucket.bucket).due).toBe(NOW + 86_400_000);
+  await runJob(backup, storage, bucket, NOW + 86_400_000);
   expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'failed', last_key: PREFIX });
   // The retry runs: still a failure to report, until it succeeded.
   const { due } = backup.backupStatus(storage, bucket.bucket);
@@ -111,4 +99,117 @@ it('repeats a failed step from the parts stored, and reports a failure until a j
   await runJob(backup, storage, bucket, due + 1000);
   expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok' });
   expect(backup.backupStatus(storage, bucket.bucket).facts).not.toHaveProperty('retrying');
+});
+
+it('in rowid order reads the rows that were there when the job planned, and none that came later', async () => {
+  // `sequence` is the rowid itself, `n` is not.
+  const { db, control, d1 } = database(
+    `CREATE TABLE lists(id TEXT PRIMARY KEY, title TEXT);
+    CREATE TABLE items(sequence INTEGER PRIMARY KEY, list TEXT REFERENCES lists(id), note TEXT);
+    CREATE TABLE empty(id TEXT PRIMARY KEY);`,
+  );
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  db.exec("INSERT INTO lists VALUES ('z', 'first'), ('a', 'second')");
+  const insert = db.prepare('INSERT INTO items(list, note) VALUES (?, ?)');
+  for (let n = 0; n < 2300; n++) insert.run(n % 2 ? 'a' : 'z', `note ${String(n)}`);
+  insert.run('a', 'x'.repeat(600_000));
+  const backup = d1Backup(d1, {
+    format: 'sample-backup-v1',
+    section: 'sample',
+    clock,
+    tables: [
+      { name: 'lists', columns: ['id', 'title'], key: ['id'] },
+      { name: 'items', columns: ['sequence', 'list', 'note'], key: ['sequence'] },
+      { name: 'empty', columns: ['id'], key: ['id'] },
+    ],
+    order: 'rowid',
+    changes: { field: 'changes', read: () => Promise.resolve(1) },
+  });
+  // The second table's first read fails after the plan: what is written meanwhile is not in the backup.
+  const planned = 1 + 3 + 1;
+  let late = false;
+  vi.spyOn(bucket, 'put').mockImplementationOnce(() => {
+    db.exec("INSERT INTO lists VALUES ('late', 'after the plan')");
+    insert.run('late', 'names a list the backup has not read');
+    late = true;
+    return Promise.reject(new Error('synthetic R2 failure'));
+  });
+  await backup.runBackup(storage, bucket.bucket, NOW);
+  expect(late).toBe(true);
+  expect(control.queries).toBe(planned);
+  await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
+  const manifest = JSON.parse(bucket.text(PREFIX + MANIFEST)) as {
+    sample: { tables: { name: string; rows: number; max_rowid: number; parts: BackupPart[] }[] };
+  };
+  const tables = manifest.sample.tables;
+  expect(tables.map(({ name, rows, max_rowid }) => [name, rows, max_rowid])).toEqual([
+    ['lists', 2, 2],
+    ['items', 2301, 2301],
+    ['empty', 0, 0],
+  ]);
+  const rows = (index: number) => (tables[index]?.parts ?? []).flatMap((part) => bucket.lines(part.key) as unknown[][]);
+  expect(rows(0)).toEqual([
+    ['z', 'first'],
+    ['a', 'second'],
+  ]);
+  expect(rows(1).map((row) => row[0])).toEqual(Array.from({ length: 2301 }, (_, n) => n + 1));
+});
+
+it('leaves out rows its filter excludes, and reads the files the rows name as one more family', async () => {
+  const { db, d1 } = database(TABLES);
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  db.exec("INSERT INTO links VALUES ('a', 'x', 1), ('b', 'open', 1), ('c', 'y', 1)");
+  const reads: unknown[] = [];
+  const backup = d1Backup(d1, {
+    format: 'sample-backup-v1',
+    section: 'sample',
+    clock,
+    tables: [{ name: 'links', columns: ['key', 'target'], key: ['key'], where: "target<>'open'" }],
+    files: {
+      name: 'texts',
+      read: (last, started) => {
+        reads.push([last, started]);
+        const row = JSON.stringify([last ? 'c' : 'a', 'text']);
+        return Promise.resolve({ rows: [row], last: last ? ['c'] : ['a'], bytes: row.length, end: last !== null });
+      },
+    },
+    changes: { field: 'change_mark', read: () => Promise.resolve(0) },
+  });
+  await runJob(backup, storage, bucket, NOW);
+  expect(bucket.lines(`${PREFIX}links/00001.ndjson.gz`)).toEqual([
+    ['a', 'x'],
+    ['c', 'y'],
+  ]);
+  expect(bucket.lines(`${PREFIX}texts/00001.ndjson.gz`)).toEqual([
+    ['a', 'text'],
+    ['c', 'text'],
+  ]);
+  expect(reads).toEqual([
+    [null, NOW],
+    [['a'], NOW],
+  ]);
+  const text = bucket.text(PREFIX + MANIFEST);
+  const { sample } = JSON.parse(text) as { sample: { files: { rows: number; parts: BackupPart[] } } };
+  expect(sample.files).toMatchObject({ name: 'texts', rows: 2 });
+  expect(manifestParts(text, PREFIX, backup.format, backup.families)).toHaveLength(2);
+});
+
+it("runs each step inside the app's own, named by the backup, and counts what goes wrong there", async () => {
+  const { db, control, d1 } = database(TABLES);
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  db.exec("INSERT INTO links VALUES ('a', 'x', 1)");
+  const steps: string[] = [];
+  const backup = backupOf(d1, async (step, job, run) => {
+    steps.push(`${step} ${job}`);
+    await run();
+  });
+  control.fail = 1;
+  await backup.runBackup(storage, bucket.bucket, NOW);
+  await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
+  expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok', last_key: PREFIX });
+  const job = PREFIX.split('/')[1] ?? '';
+  expect(steps).toEqual([`export ${job}`, `export ${job}`, `finish ${job}`]);
 });

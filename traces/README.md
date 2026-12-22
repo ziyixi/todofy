@@ -8,7 +8,7 @@ reads them in Home (个人控制台); the Worker has no page of its own.
 | --- | --- |
 | [docs/storage.md](docs/storage.md) | What is stored, the archive, backup, second copy, drill and restore, size and cost |
 | [AGENTS.md](AGENTS.md) | Rules for a change here |
-| [proto/traces/query/v1](../proto/traces/query/v1/traces_query_service.proto) | What Home may ask |
+| [proto/traces/query/v2](../proto/traces/query/v2/traces_query_service.proto) | What Home may ask |
 | [app.toml](app.toml) | Its place in the catalog: Home's status, release, platform capabilities |
 
 ## How a span gets here
@@ -33,7 +33,7 @@ batch), and traces that share one are shown as one piece of work.
 | `worker/src/ingest.ts`, `otlp.ts` | The one public route, and the allow-list that reads an export |
 | `worker/src/state.ts`, `store.ts`, `rows.ts` | The Durable Object, its tables and the rows an export becomes |
 | `worker/src/archive.ts`, `backup.ts` | The day files, the daily backup of their index, the restore |
-| `worker/src/query.ts`, `work.ts`, `service.ts` | `traces.query.v1` for Home |
+| `worker/src/query.ts`, `count.ts`, `work.ts`, `service.ts` | `traces.query.v2` for Home |
 | `worker/src/ops-status.ts`, `ops.ts` | The status Home shows |
 | `worker/test/` | Node tests, and `runtime/`: the built Worker and its object in workerd |
 | `deploy/` | The deploy variables' guard and the bundle size check |

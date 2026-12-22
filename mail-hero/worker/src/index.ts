@@ -1,3 +1,4 @@
+import '@ziyixi/tracing/worker';
 import { withDependencies } from './dependencies.ts';
 import { emailHandler } from './ingest.ts';
 import { fetchHandler } from './owner.ts';

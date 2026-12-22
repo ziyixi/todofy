@@ -98,18 +98,15 @@ too. An app's `op-runs.ts` builds an `OpLedger` from its hosts and keeps the nam
 
 ## Users
 
-Every app with an `Ops` entrypoint: Mailsort, Watch, Personal MCP, Tasks, Storage, Links, Recall, Model Router and
-Mail Hero. Mailsort, Watch, Personal MCP and Tasks run on `OpLedger`; the other five keep their own ledger tables and
-passes (Mail Hero's `ops_runs` with its D1 read, Storage's `ref`, Links' and Model Router's `job`, Recall's `phase`)
-and take the wire, refusal, pause and retention pieces from here. Each app's `OPERATION_TABLE` rows are generated
+Every app with an `Ops` entrypoint. Mailsort, Watch, Personal MCP, Tasks, Links and Model Router run on `OpLedger`
+through the backup kit's `backupHost`, which builds their backup_now (and backup_verify) with `jobOpHost`; Storage,
+Recall and Mail Hero keep their own ledger tables and passes (Mail Hero's `ops_runs` with its D1 read, Storage's `ref`,
+Recall's `phase`) and take the wire, refusal, pause and retention pieces from here. Each app's `OPERATION_TABLE` rows are generated
 from its app.toml `run_op` operations (`tools/service-catalog/catalog.py`, region `operation-table`).
 
-Mailsort, Watch, Recall and Links declare their `Ops` with `opsEntrypoint` and write status with `writeStatus`. Personal
-MCP, Tasks, Storage and Model Router still write the class and answer runOp and getOpRun with
-`answerRunOp`/`answerGetOpRun` (Mail Hero's coordinator and Todofy's core answer over HTTP and keep their own).
-Mailsort, Watch and Personal MCP build their backup_now (and Personal MCP's backup_verify) with `jobOpHost`; Mailsort's
-and Watch's objects answer runs as outcomes. Watch's guard sheds (`scheduled_checks`, `daily_sweep`), Mailsort's has no
-shed support, Recall declares none.
+They declare their `Ops` with `opsEntrypoint` and write status with `writeStatus`; Mail Hero's coordinator and Todofy's
+core answer over HTTP and keep their own. Watch's guard sheds (`scheduled_checks`, `daily_sweep`), Mailsort's has no shed
+support, Recall declares none.
 Personal MCP's guard (a KV key) and the other apps' status stay their own. Home and Todofy take only the credentials'
 fingerprints.
 

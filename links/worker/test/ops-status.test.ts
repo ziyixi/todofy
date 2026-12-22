@@ -5,6 +5,7 @@
  * answer passes the generated schema. All facts are synthetic.
  */
 import { readFileSync } from 'node:fs';
+import type { BackupReport } from '@ziyixi/backup-kit/host';
 import { expect, test } from 'vitest';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import { login } from '../src/auth.ts';
@@ -38,13 +39,15 @@ const unusedBindings = (): Pick<Env, 'DB' | 'ASSETS'> => ({
 const NOW = Date.parse('2026-10-28T06:00:00Z');
 const HOUR = 3_600_000;
 const host = 's.example.org';
+/** The object's report with these facts of the backup: no check, no second copy. */
+const said = (backup: BackupReport['backup']): BackupReport => ({ backup, verify: null, copy: null });
 
 test('a backup half an hour old: healthy, with its age and time', () => {
   const answer = linksStatus({
     now: NOW,
     host,
     database: true,
-    backup: { status: 'ok', last_backup_at: NOW - HOUR / 2, last_key: '', since: NOW - 40 * 24 * HOUR },
+    report: said({ status: 'ok', last_backup_at: NOW - HOUR / 2, last_key: '', since: NOW - 40 * 24 * HOUR }),
   });
   expect(JSON.stringify(answer)).toBe(JSON.stringify(fixture('links-ok.json')));
   expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
@@ -55,7 +58,7 @@ test('no complete backup for four days and the last job failed: degraded, stale 
     now: NOW,
     host,
     database: true,
-    backup: { status: 'failed', last_backup_at: NOW - 4 * 24 * HOUR, last_key: '', since: NOW - 40 * 24 * HOUR },
+    report: said({ status: 'failed', last_backup_at: NOW - 4 * 24 * HOUR, last_key: '', since: NOW - 40 * 24 * HOUR }),
   });
   expect(JSON.stringify(answer)).toBe(JSON.stringify(fixture('links-degraded.json')));
   expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
@@ -66,11 +69,11 @@ test('before the first backup, without the bucket, and without the database', ()
     now: NOW,
     host,
     database: true,
-    backup: { status: 'never', last_backup_at: null, last_key: '', since: null },
+    report: said({ status: 'never', last_backup_at: null, last_key: '', since: null }),
   });
   expect(never).toMatchObject({ health: 'ok', signals: [], counters: { database_ready: 1 }, last_backup_at: null });
-  expect(linksStatus({ now: NOW, host, database: true, backup: null })).toEqual(never);
-  const down = linksStatus({ now: NOW, host: null, database: false, backup: null });
+  expect(linksStatus({ now: NOW, host, database: true, report: null })).toEqual(never);
+  const down = linksStatus({ now: NOW, host: null, database: false, report: null });
   expect(down).toMatchObject({
     health: 'down',
     signals: [{ code: 'status_unavailable', severity: 'critical' }],

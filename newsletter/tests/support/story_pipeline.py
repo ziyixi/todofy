@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 import dataclasses
 import datetime
-import importlib.resources as resources
 import pathlib
 from typing import Never, Protocol
 
@@ -26,6 +25,7 @@ import newsletter.worker as newsletter_worker
 import newsletter.workflow.definition as newsletter_workflow_definition
 import newsletter.workflow.pipeline as newsletter_workflow_pipeline
 import newsletter.workflow.publication as publication
+import tests.support.content as content
 import tests.support.publication as tests_support_publication
 
 # The retired whole-edition recipe, kept to build stored legacy runs.
@@ -103,19 +103,16 @@ def rig_factory(
         directory = tmp_path / str(len(stores))
         store = newsletter_store.Store(directory / "newsletter.sqlite3", "mock")
         stores.append(store)
-        recipe = pathlib.Path(
-            str(resources.files("newsletter").joinpath("workflows/daily.yaml"))
-        )
+        config = directory / "config"
+        content.install(config)
         runs = repository.RunRepository(store)
         pipeline = newsletter_workflow_pipeline.DagPipeline(
             runs,
             directory / "collection",
-            editor=editor.ModelEditor(
-                model_client.configured_client(settings.Settings())
-            ),
+            client=model_client.configured_client(settings.Settings()),
         )
         instructions, snapshot = newsletter_workflow_pipeline.freeze_workflow(
-            settings.Settings(data_dir=directory, workflow_file=recipe),
+            settings.Settings(data_dir=directory, content_config_dir=config),
             pipeline.state,
             tests_support_publication.DAY,
         )

@@ -53,7 +53,7 @@ secrets in the same map) let Home start the VPS applications' operations through
 encrypted Infra handoff (`platform-ops-bootstrap`). They are sent only with those requests to the runtime host. Then
 install Home's public key on the VPS: copy it from 应用 › 个人控制台 (VPS 运维签名) into `PLATFORM_OPS_PUBLIC_KEYS` in
 `platform-settings` and the private bootstrap input, and restart `platform-runtime`
-([the daemon's side](../../platform/src/personal_cloud/deployment/README.md#operations-channel)). Without the secrets
+([the daemon's side](../../platform/go/ops/README.md#operations-channel)). Without the secrets
 Home sends nothing; without the key installed the daemon refuses every request (`signature_invalid`).
 
 `DASHBOARD_CANARY_ENABLED` must be explicitly valid for publication. Changing deployment inputs takes effect only

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import html.parser as parser
+from typing import Any
 
+import newsletter.rendering as newsletter_rendering
 import newsletter.types as types
+import tests.support.content as content
 
 SAMPLE_PACKETS: list[types.Payload] = [
     {
@@ -177,3 +180,9 @@ class ParsedEmail(parser.HTMLParser):
     def handle_data(self, data: str) -> None:
         """Record visible text fragments in source order."""
         self.text.append(data)
+
+
+def render_edition(*args: Any, **options: Any) -> types.RenderResult:
+    """Render with the sample layout, as a run frozen with it would."""
+    options.setdefault("template_source", content.template())
+    return newsletter_rendering.render_edition(*args, **options)

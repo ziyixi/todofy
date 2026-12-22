@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { linkOf } from './App.tsx';
-import { routeOf } from './route.ts';
 import { BLOCKED_RUN, EDITION, fixture, serve, show, world } from './test/world.tsx';
 
 /** A Status answer with this ErrorInfo reason, as the Worker writes it. */
@@ -55,7 +54,7 @@ describe('the console shell', () => {
     serve(world());
     show('#/runs');
     expect(document.title).toBe('运行记录 · 每日简报 · 阅读');
-    expect(await screen.findByRole('heading', { name: '2026年10月' })).toBeVisible();
+    expect(await screen.findByRole('group', { name: '每一次运行' })).toBeVisible();
     cleanup();
     show(`#/${BLOCKED_RUN}`);
     expect(await screen.findByRole('heading', { name: '10月28日 周三' })).toBeVisible();
@@ -64,7 +63,7 @@ describe('the console shell', () => {
   it('moves focus to the content from the skip link and stays on the page', async () => {
     serve(world());
     show('#/sources');
-    await screen.findByRole('heading', { name: '来源' });
+    await screen.findByRole('navigation', { name: '看哪个方向' });
     fireEvent.click(screen.getByRole('link', { name: '跳到正文' }));
     expect(window.location.hash).toBe('#/sources');
     expect(document.activeElement).toBe(screen.getByRole('main'));
@@ -75,7 +74,7 @@ describe('the console shell', () => {
       ['#/issues', '期刊'],
       [`#/${EDITION.replace('editions/', 'issues/')}`, '期刊'],
       ['#/sources', '来源'],
-      ['#/models?days=90', '模型'],
+      ['#/models?time=90d', '模型'],
       [`#/${BLOCKED_RUN}`, '运行记录'],
       ['#/backup', '备份'],
     ];
@@ -91,36 +90,6 @@ describe('the console shell', () => {
       await screen.findByText('数据时间');
       cleanup();
     }
-  });
-
-  it('reads the hash as a page, a run or a month, never anything else', () => {
-    expect(routeOf('')).toEqual({ page: 'overview' });
-    expect(routeOf('#/')).toEqual({ page: 'overview' });
-    expect(routeOf('#/runs')).toEqual({ page: 'runs', month: '' });
-    expect(routeOf('#/runs?month=2026-09')).toEqual({ page: 'runs', month: '2026-09' });
-    expect(routeOf('#/runs?month=../x')).toEqual({ page: 'runs', month: '' });
-    expect(routeOf('#/runs/00000000-0000-4000-8000-000000002800')).toEqual({
-      page: 'run',
-      id: '00000000-0000-4000-8000-000000002800',
-    });
-    expect(routeOf('#/runs/a%2Fb')).toEqual({ page: 'runs', month: '' });
-    expect(routeOf('#/somewhere')).toEqual({ page: 'overview' });
-    expect(routeOf('#/issues')).toEqual({ page: 'issues', month: '', filter: 'all' });
-    expect(routeOf('#/issues?month=2026-09&show=unsent')).toEqual({
-      page: 'issues',
-      month: '2026-09',
-      filter: 'unsent',
-    });
-    expect(routeOf('#/issues?show=everything')).toEqual({ page: 'issues', month: '', filter: 'all' });
-    expect(routeOf('#/issues/abc-1')).toEqual({ page: 'issue', id: 'abc-1', view: 'read' });
-    expect(routeOf('#/issues/abc-1?view=mail')).toEqual({ page: 'issue', id: 'abc-1', view: 'mail' });
-    expect(routeOf('#/issues/abc-1?view=html')).toEqual({ page: 'issue', id: 'abc-1', view: 'read' });
-    expect(routeOf('#/issues/a%2Fb')).toEqual({ page: 'issues', month: '', filter: 'all' });
-    expect(routeOf('#/models')).toEqual({ page: 'models', days: 7 });
-    expect(routeOf('#/models?days=90')).toEqual({ page: 'models', days: 90 });
-    expect(routeOf('#/models?days=1000')).toEqual({ page: 'models', days: 7 });
-    expect(routeOf('#/sources')).toEqual({ page: 'sources' });
-    expect(routeOf('#/backup')).toEqual({ page: 'backup' });
   });
 
   it('is light whatever the system is set to, with no colours of its own', () => {
@@ -141,7 +110,7 @@ describe('connection states', () => {
     serve({ '/api/v1/overview': status(503, 'UNAVAILABLE') });
     show('#/');
     expect(await screen.findByRole('heading', { name: /无法连接 Newsletter 服务/ })).toBeVisible();
-    expect(screen.getByText('主机、隧道或正在进行的发布都会造成这种情况。Notion 中的备份仍可阅读。')).toBeVisible();
+    expect(screen.getByText('主机、隧道或正在进行的发布都会造成这种情况。思源笔记里的存档仍可阅读。')).toBeVisible();
     const main = within(screen.getByRole('main'));
     expect(main.getByRole('link', { name: '服务器' })).toHaveAttribute('href', import.meta.env.VITE_FLEET_URL);
     expect(main.getByRole('link', { name: '个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);

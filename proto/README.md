@@ -374,7 +374,7 @@ mocks of their tests. Use these before writing another.
 | A service's scheduled jobs and their last runs | `common.jobs.v1` |
 | Settings pushed apart from a release: the version in use, and why the last one was refused | `common.settings.v1` |
 | Files of an application | `storage.objects.v1` |
-| Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here |
+| Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here ([tracing](../packages/tracing/README.md)); what was traced: `traces.query.v1` |
 
 - A capability gets a package here when a second service needs it; what stays inside one service is not in a proto.
   Nothing is inherited: a package describes its own messages and methods.
@@ -455,10 +455,12 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   another filter is `INVALID_ARGUMENT`). A `filter` is AIP-160 in the subset `ts/filter.ts` parses
   (literals, quoted strings, `AND`; anything else is `INVALID_ARGUMENT`, never read with another meaning);
   a search box sends its text as one quoted literal (`quoteLiteral`). An API whose lists also restrict fields
-  (`state = FAILED`, `receive_time >= "..."`) keeps a parser of that larger subset, held to the same corpus
-  (`testdata/filter-cases.json`: the same literals and refusals, a comparison aside, and every quoted search read
-  back): Mail Hero's `mail-hero/worker/src/api-filter.ts`. Its IDL lists each filter's fields, comparators
-  and values; any other is `INVALID_ARGUMENT`.
+  (`state = FAILED`, `receive_time >= "..."`) uses the parser of that larger subset, `ts/field-filter.ts`, held to the
+  same corpus (`testdata/filter-cases.json`: the same literals and refusals, a comparison aside, and every quoted search
+  read back). Its IDL lists each filter's fields, comparators and values; any other is `INVALID_ARGUMENT`.
+- A chart over a list counts under the list's own filter: a `:summarize` method beside the list with the same `filter`
+  and a `time_zone` (an IANA name; empty is UTC), whose days are that zone's (`ts/time-zone.ts` groups rows by local day
+  in SQLite). It answers only the days that have rows, and where the days start.
 - Counts end in `_count` (AIP-141: `card_count`, `created_task_count`, `liked_last_week_count`).
 - An app's own backup (its daily job, second copy, newest verification and the restores into its store) is not part of
   its UI API: the app serves the shared `common.backup.v1.BackupService` (`common/backup/v1/`, a mixin like Google's

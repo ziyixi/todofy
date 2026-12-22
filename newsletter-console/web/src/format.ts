@@ -150,7 +150,7 @@ const DEPENDENCY_NAMES: Readonly<Record<string, { name: string; note: string }>>
   model_router: { name: 'Model Router', note: '每一次模型调用' },
   todofy: { name: 'Todofy 个人事项', note: '可选，仅你可见' },
   mail: { name: '邮件服务', note: '投递每日简报' },
-  notion_backup: { name: 'Notion 备份', note: '异步副本，写在记录之后' },
+  notes_archive: { name: '思源笔记', note: '存档，写在记录之后' },
 };
 export const dependency = (kind: string | undefined) =>
   DEPENDENCY_NAMES[kind ?? ''] ?? { name: kind ?? '未命名接口', note: '' };
@@ -171,17 +171,26 @@ export function dependencyState(state: string | undefined, calls: number | undef
   return lookup(DEPENDENCY_STATES, state, NOT_RECORDED);
 }
 
-const REPLICA_STATES: Readonly<Record<string, Word>> = {
-  disabled: { label: '未启用', tone: 'none' },
-  not_started: { label: '尚未备份', tone: 'none' },
-  syncing: { label: '同步中', tone: 'unknown' },
-  synced: { label: '已同步', tone: 'ok' },
-  outdated: { label: '副本较旧', tone: 'warn' },
-  retrying: { label: '等待重试', tone: 'warn' },
-  unknown: { label: '待核对', tone: 'unknown' },
-  conflict: { label: '有冲突', tone: 'bad' },
+/** A copy in the owner's notes. The record itself is Newsletter's, so a missing copy is late, never lost. */
+const ARCHIVE_STATES: Readonly<Record<string, Word>> = {
+  stored: { label: '已存', tone: 'ok' },
+  waiting: { label: '等着存', tone: 'unknown' },
+  outdated: { label: '有更新待存', tone: 'unknown' },
+  retrying: { label: '没存成，会再试', tone: 'bad' },
+  removed: { label: '在思源里删掉了', tone: 'none' },
 };
-export const replicaState = (state: string | undefined): Word => lookup(REPLICA_STATES, state, NOT_RECORDED);
+export const archiveState = (state: string | undefined): Word => lookup(ARCHIVE_STATES, state, NOT_RECORDED);
+
+/** Why the last attempt failed, in the consumer's codes (newsletter/src/newsletter/notes_archive.py). */
+const ARCHIVE_ERRORS: Readonly<Record<string, string>> = {
+  notes_archive_unavailable: '思源那边没有回答',
+  notes_archive_limited: '思源那边请我们慢一点',
+  notes_archive_invalid_answer: '思源那边的回答读不懂',
+  notes_archive_refused_400: '思源那边不收这一份',
+  notes_archive_refused_413: '这一份太大，思源那边不收',
+};
+export const archiveError = (code: string | undefined): string | null =>
+  ARCHIVE_ERRORS[code ?? ''] ?? (code ? `没有存成（${code}）` : null);
 
 /** Fleet's configuration states and words (fleet/web/src/NewsletterConfigView.tsx), so both pages say the same. */
 const CONFIG_STATES: Readonly<Record<string, Word & { readonly guidance: string }>> = {
@@ -217,14 +226,14 @@ export const UNKNOWN_CATEGORIES: Readonly<Record<string, string>> = {
   interrupted_activities: '运行中断',
   packets: '采编记录',
   workflow_attempts: '工作流步骤',
-  notion_entities: 'Notion 备份·创建',
-  notion_versions: 'Notion 备份·更新',
+  notion_entities: '旧备份·创建',
+  notion_versions: '旧备份·更新',
   delivery: '邮件投递',
 };
 
 // ---- Editions -----------------------------------------------------------------------------------------------------
 
-/** The edition kinds, as the Notion backup's type column names them. */
+/** The edition kinds, as the archive files them. */
 const EDITION_KINDS: Readonly<Record<string, string>> = { daily: '日常', correction: '修订', test: '测试' };
 export const editionKind = (kind: string | undefined): string => EDITION_KINDS[kind ?? ''] ?? (kind || '类型未记录');
 
@@ -270,11 +279,6 @@ const PERSONAL_STATES: Readonly<Record<string, Word>> = {
   disabled: { label: '未启用', tone: 'none' },
 };
 export const personalState = (state: string | undefined): Word => lookup(PERSONAL_STATES, state, NOT_RECORDED);
-
-/** A Notion database the backup writes. */
-const REPLICA_TARGETS: Readonly<Record<string, string>> = { editions: '简报库', materials: '材料库' };
-export const replicaTarget = (target: string | undefined): string =>
-  REPLICA_TARGETS[target ?? ''] ?? (target || '全部');
 
 // ---- Sources ------------------------------------------------------------------------------------------------------
 
@@ -471,21 +475,8 @@ export function webUrl(value: string | undefined): string | null {
   }
 }
 
-/** Only https URLs: for links the API promises are https (a Notion page, a commit page). */
-export function httpsUrl(value: string | undefined): string | null {
-  const url = webUrl(value);
-  return url !== null && url.startsWith('https:') ? url : null;
-}
-
 /** A URL's host, shown beside a reference's title so the reader sees where a link goes before following it. */
 export function hostOf(value: string | undefined): string | null {
   const url = webUrl(value);
   return url === null ? null : new URL(url).hostname;
-}
-
-/** Whole days from `from` to `to` (instants), or undefined when either is missing: 3 天. */
-export function daysBetween(from: string | undefined, to: string | undefined): number | undefined {
-  if (!from || !to) return undefined;
-  const ms = Date.parse(to) - Date.parse(from);
-  return Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 86_400_000)) : undefined;
 }

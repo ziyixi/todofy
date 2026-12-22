@@ -11,11 +11,10 @@ times, so the console's answers are the same bytes on every machine:
 - 10-28: the selection node ran past the 150 seconds its run froze, its model
   turn never answered, and the run stopped with nothing publishable (the
   run's model calls predate start times and purposes);
-- 10-29: the scheduled run (budget 420) delivered, its Notion copy still
-  being written, and a manual test run.
+- 10-29: the scheduled run (budget 420) delivered, and a manual test run.
 
-Between them the editions hold every Notion copy state but DISABLED, which a
-world without the backup (``notion=False``) shows.
+Between them the editions and materials hold every state a copy in the owner's
+notes can have; a world without the archive (``archive=False``) has none.
 """
 
 from __future__ import annotations
@@ -31,6 +30,7 @@ import newsletter.collection.repository as repository
 import newsletter.console_read as console_read
 import newsletter.content_config as content_config
 import newsletter.contracts as contracts
+import newsletter.notes_archive as notes_archive
 import newsletter.notion_journal as notion_journal
 import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
@@ -39,6 +39,7 @@ import newsletter.workflow.publication as publication
 import newsletter.workflow.repository as workflow_repository
 import newsletter.workflow.state as workflow_state
 import newsletter.workflow.story_replay_repository as replays
+import tests.support.content as content
 
 Payload = dict[str, Any]
 NOW = datetime.datetime(2026, 10, 29, 16, 30, tzinfo=datetime.UTC)
@@ -139,7 +140,7 @@ def at(text: str) -> str:
 
 
 def epoch(text: str) -> float:
-    """A UTC time as the Notion journal and the config sync write it."""
+    """A UTC time as the journal, the archive and the config sync write it."""
     return (
         datetime.datetime.fromisoformat(text)
         .replace(tzinfo=datetime.UTC)
@@ -570,7 +571,6 @@ def recipe(selection: int) -> Payload:
 
 def bundle() -> Payload:
     """A valid synthetic content-config bundle at NEW_REVISION."""
-    packaged = content_config.packaged_snapshot()["files"]
     files = {
         "editorial.yaml": "max_public_items: 6\nmax_research_items: 1\n"
         "max_deep: 1\nmax_research_candidates: 10\n",
@@ -579,8 +579,10 @@ def bundle() -> Payload:
         "policy/reader-profile.md": "合成读者画像。\n",
         "prompts/discovery.md": "合成搜集提示。\n",
         "prompts/selection.md": "合成选题提示。\n",
-        # The one packaged file: a template must pass the renderer's checks.
-        "templates/edition.html.j2": packaged["templates/edition.html.j2"],
+        "models.yaml": "model: gpt-6.2-sol\nwriting_model: gpt-6.2-sol\n"
+        "efforts: {}\n",
+        # The one sample file: a template must pass the renderer's checks.
+        "templates/edition.html.j2": content.template(),
         "researcher.yaml": REGISTRY,
         **{f"discovery/{key}.md": text for key, text in DIRECTIONS.items()},
     }
@@ -617,7 +619,7 @@ class World:
         self.store.close()
 
 
-def build(root: pathlib.Path, *, notion: bool = True) -> World:
+def build(root: pathlib.Path, *, archive: bool = True) -> World:
     """Write the world under ``root`` and return a reader of it at NOW."""
     # The configuration refuses symlinked ancestors (macOS's /var is one).
     root = root.resolve()
@@ -629,8 +631,9 @@ def build(root: pathlib.Path, *, notion: bool = True) -> World:
         data_dir=data,
         mode="live",
         time_zone=TIME_ZONE,
-        notion_backend="notion" if notion else "disabled",
+        notion_backend="journal" if archive else "disabled",
         notion_archive_private=False,
+        notes_archive="todofy" if archive else "disabled",
         todofy_backend="todofy",
         content_config_dir=config,
     )
@@ -641,14 +644,19 @@ def build(root: pathlib.Path, *, notion: bool = True) -> World:
     workflow_state.WorkflowState(store)
     publication.PublicationRepository(store)
     replays.StoryReplayRepository(store)
-    notion_journal.NotionJournal(
-        store,
-        {
-            "materials": uid(9001),
-            "editions": uid(9002),
-            "include_personal": False,
-        },
-        clock=lambda: epoch("2026-10-29T15:00:00"),
+    notes_archive.NotesArchive(
+        notion_journal.NotionJournal(
+            store,
+            {
+                "materials": uid(9001),
+                "editions": uid(9002),
+                "include_personal": False,
+            },
+            clock=lambda: epoch("2026-10-29T15:00:00"),
+        ),
+        notes_archive.TodofyArchive(
+            "https://todofy.example.test", "synthetic-user", "synthetic" * 4
+        ),
     )
     with store.transaction():
         _Writer(store.db).write()
@@ -783,6 +791,57 @@ def draft(title: str) -> Payload:
     }
 
 
+def figures() -> list[Payload]:
+    """The 10-27 stories' own charts, frozen beside the draft."""
+    text = {
+        "metric": "",
+        "unit": "",
+        "period": "2026 年 10 月",
+        "alt_text": "合成图表替代文本。",
+        "limitations": "",
+    }
+    return [
+        {
+            "section": 0,
+            "chart": {
+                **text,
+                "kind": "bar",
+                "question": "合成：两港吞吐",
+                "metric": "吞吐",
+                "unit": "万标箱",
+                "caption": "合成图注：两港一周的吞吐。",
+                "points": [
+                    {
+                        "label": label,
+                        "decimal_value": value,
+                        "citations": ["packet-world/s1"],
+                    }
+                    for label, value in (("甲港", "12.5"), ("乙港", "8"))
+                ],
+            },
+        },
+        {
+            "section": 1,
+            "chart": {
+                **text,
+                "kind": "steps",
+                "question": "合成：推理改了哪一步",
+                "caption": "合成图注：只有中间一步变了。",
+                "points": [
+                    {
+                        "label": "旧方法：读入 → 逐词写 → 输出",
+                        "citations": ["packet-research/s1"],
+                    },
+                    {
+                        "label": "新方法：读入 → 新：并行写 → 输出",
+                        "citations": ["packet-research/s1"],
+                    },
+                ],
+            },
+        },
+    ]
+
+
 def rendered(title: str) -> Payload:
     """A frozen email; the console shows these bytes, it never renders."""
     html = (
@@ -888,6 +947,7 @@ class _Writer:
 
     def __init__(self, db: Any) -> None:
         self.db = db
+        self.documents = 0
 
     def insert(self, table: str, *values: object) -> None:
         marks = ",".join("?" for _ in values)
@@ -1090,54 +1150,86 @@ class _Writer:
         return body
 
     def entity(
-        self,
-        key: str,
-        kind: str,
-        *,
-        page: str = "",
-        create: str = "ready",
-        error: str = "",
-        retry: float = 0,
-        attempts: int = 0,
-        progress: float = 0,
-        versions: tuple[str, ...] = ("done",),
-        title: str = "",
-        conflict: str = "",
+        self, key: str, title: str, *, seen: str = "", versions: int = 1
     ) -> None:
-        properties = {
+        """One record of the journal: an edition or, with a day, a material."""
+        properties: Payload = {
             "title": {"title": [{"type": "text", "text": {"content": title}}]}
         }
+        if seen:
+            properties["first_seen"] = {"date": {"start": seen}}
         self.db.execute(
-            "INSERT INTO notion_entities(key,kind,page_id,create_state,"
-            "properties,applied_hash,error,retry_at,attempts,progress_at,"
-            "conflict) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO notion_entities(key,kind,properties) VALUES (?,?,?)",
             (
                 key,
-                kind,
-                page,
-                create,
+                key.partition(":")[0],
                 json.dumps(properties, ensure_ascii=False),
-                "",
-                error,
-                retry,
-                attempts,
-                progress,
-                conflict,
             ),
         )
-        for index, state in enumerate(versions):
+        for index in range(versions):
             self.db.execute(
-                "INSERT INTO notion_versions(entity_key,digest,blocks,chart,"
-                "state) VALUES (?,?,?,?,?)",
-                (key, f"{index:064d}", "[]", "", state),
+                "INSERT INTO notion_versions(entity_key,digest,blocks,chart) "
+                "VALUES (?,?,'[]','')",
+                (key, f"{index:064d}"),
             )
+
+    def copied(
+        self,
+        key: str,
+        when: str,
+        *,
+        outcome: str = "created",
+        outdated: bool = False,
+        error: str = "",
+        attempts: int = 0,
+        retry: str = "",
+    ) -> None:
+        """What the archive consumer recorded about one record's copy."""
+        entities = [
+            dict(row)
+            for row in self.db.execute(
+                "SELECT e.key,e.kind,e.properties,a.document_id,(SELECT "
+                "v.digest FROM notion_versions v WHERE v.entity_key=e.key "
+                "ORDER BY v.seq DESC LIMIT 1) AS digest FROM notion_entities e "
+                "LEFT JOIN notes_archive a ON a.key=e.key"
+            )
+        ]
+        materials, editions = notes_archive.related_keys(
+            self.db.execute("SELECT * FROM notion_links").fetchall()
+        )
+        entity = next(row for row in entities if row["key"] == key)
+        sent = notes_archive.fingerprint(
+            entity,
+            (materials if entity["kind"] == "edition" else editions).get(
+                key, []
+            ),
+            notes_archive.material_copies(entities),
+        )
+        self.documents += 1
+        self.insert(
+            "notes_archive",
+            key,
+            "" if error or outdated else sent,
+            "" if error else f"20261029120000-{self.documents:07d}",
+            "" if error else outcome,
+            attempts,
+            epoch(retry) if retry else 0,
+            error,
+            epoch(when),
+        )
 
     def write(self) -> None:
         self._delivered()
         self._fixture()
         self._timeout()
         self._today()
-        self._journal()
+        self._archive()
+        # One record whose projection was never confirmed, for the count.
+        self.db.execute(
+            "INSERT INTO packets(id,principal,request_key,digest,body,"
+            "projection) VALUES (?,?,?,?,?,?)",
+            (uid(8101), "synthetic", "unconfirmed", "0" * 64, "{}", "unknown"),
+        )
 
     def _delivered(self) -> None:
         for run_id, edition_id, day, title in (
@@ -1218,7 +1310,8 @@ class _Writer:
                                 "priority": 2,
                             },
                         ],
-                    }
+                    },
+                    "figures": figures(),
                 }
             ),
             "0" * 64,
@@ -1651,92 +1744,60 @@ class _Writer:
             "",
         )
 
-    def _journal(self) -> None:
-        page = "0123456789abcdef0123456789abcdef"
-        progress = epoch("2026-10-29T15:00:00")
-        self.entity(
-            "edition:" + EDITION_27,
-            "edition",
-            page=page,
-            progress=epoch("2026-10-27T14:40:00"),
+    def _archive(self) -> None:
+        ports, small, late, new = (
+            "material:v1:" + letter * 64 for letter in "abcd"
         )
-        self.entity(
-            "edition:" + EDITION_29,
-            "edition",
-            page=page[::-1],
-            versions=("done", "pending"),
-            progress=progress,
+        for key, title, seen in (
+            (ports, "合成材料：港口吞吐", "2026-10-27"),
+            (small, "合成材料：小模型推理", "2026-10-27"),
+            (late, "合成材料：航运保险", "2026-10-28"),
+            (new, "合成材料：并网排队", "2026-10-29"),
+        ):
+            self.entity(key, title, seen=seen)
+        # 10-24 was published before the journal existed: nothing to copy yet.
+        for edition, title in (
+            (EDITION_25, "合成期刊 10/25"),
+            (EDITION_26, "合成样张"),
+            (EDITION_27, "合成期刊：港口与小模型"),
+            (CORRECTION_27, "合成期刊：港口与小模型（修订）"),
+            (EDITION_29, "合成期刊 10/29"),
+            (EDITION_29M, "合成试刊 10/29"),
+        ):
+            self.entity("edition:" + edition, title)
+            self.insert("notion_imports", "edition", edition, "", "")
+        for edition, material in (
+            (EDITION_27, ports),
+            (EDITION_27, small),
+            (EDITION_29, late),
+        ):
+            self.insert("notion_links", "edition:" + edition, material)
+        self.copied(ports, "2026-10-27T14:21:00")
+        self.copied(small, "2026-10-27T14:21:30", outcome="updated")
+        self.copied(
+            late,
+            "2026-10-28T14:21:00",
+            error="notes_archive_refused_413",
+            attempts=2,
+            retry="2026-10-29T17:00:00",
         )
-        self.entity(
-            "edition:" + CORRECTION_27,
-            "edition",
-            page="fedcba9876543210fedcba9876543211",
-            progress=epoch("2026-10-28T02:03:00"),
-        )
-        self.entity(
+        self.copied(
             "edition:" + EDITION_25,
-            "edition",
-            page="fedcba9876543210fedcba9876543212",
-            error="notion_rate_limited",
-            retry=epoch("2026-10-29T16:40:00"),
+            "2026-10-29T15:40:00",
+            error="notes_archive_unavailable",
             attempts=3,
+            retry="2026-10-29T16:40:00",
         )
-        self.entity(
-            "edition:" + EDITION_26,
-            "edition",
-            create="conflict",
-            conflict=(
-                "reason=notion_remote_body_conflict state=unknown observed=3 "
-                "expected=0+3 first=2 kind=paragraph link_query len=24/22 "
-                "at=9 char=U+0025/U+003A"
-            ),
+        # The owner removed the sample's document; it is not made again.
+        self.copied(
+            "edition:" + EDITION_26, "2026-10-26T18:06:00", outcome="skipped"
         )
-        self.entity(
-            "edition:" + EDITION_29M,
-            "edition",
-            create="unknown",
-            versions=("unknown",),
+        self.copied("edition:" + EDITION_27, "2026-10-27T14:22:00")
+        # Copied before its delivery was recorded.
+        self.copied(
+            "edition:" + CORRECTION_27, "2026-10-28T02:00:30", outdated=True
         )
-        self.entity(
-            "material:v1:" + "a" * 64,
-            "material",
-            page="fedcba9876543210fedcba9876543213",
-            progress=epoch("2026-10-29T14:50:00"),
-            title="合成材料：小模型推理",
-        )
-        self.entity(
-            "material:v1:" + "b" * 64,
-            "material",
-            page="",
-            create="new",
-            error="notion_unavailable",
-            retry=epoch("2026-10-29T17:00:00"),
-            attempts=1,
-            versions=("pending",),
-            title="合成材料：港口吞吐",
-        )
-        for key, seen in (
-            ("a", "2026-10-27T14:05:00"),
-            ("b", "2026-10-28T14:05:00"),
-        ):
-            self.insert(
-                "notion_candidates",
-                RUN_27,
-                "candidate-" + key,
-                "material:v1:" + key * 64,
-                "{}",
-                at(seen),
-            )
-        for edition, digest in (
-            (EDITION_27, at("2026-10-27T14:20:12.345678")),
-            (EDITION_29, at("2026-10-29T14:31:07.5")),
-            # Imported before its delivery was recorded: outdated.
-            (CORRECTION_27, at("2026-10-28T02:00:00")),
-            (EDITION_25, at("2026-10-25T14:31:00")),
-            (EDITION_26, at("2026-10-26T18:04:30")),
-            (EDITION_29M, at("2026-10-29T15:19:30")),
-        ):
-            self.insert("notion_imports", "edition", edition, digest, "")
+        self.copied("edition:" + EDITION_29, "2026-10-29T14:32:00")
         self.insert(
             "notion_imports",
             "research",

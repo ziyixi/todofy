@@ -1,0 +1,93 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
+import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
+import { interfaceRows, onlyRun, runFacts, runHistory, runRows, runsIn, serviceRows } from './runs.ts';
+import { BLOCKED_RUN, fixture } from './test/world.tsx';
+import { dayStart } from './times.ts';
+
+const { runs } = fixture<{ runs: Run[] }>('runs');
+const overview = fixture<Overview>('overview');
+const day = (date: string) => [dayStart(date), dayStart(date) + 1] as const;
+
+describe('the runs over time', () => {
+  it('draws the minutes of every day by how its runs ended, a day without a run too', () => {
+    const { at, series } = runHistory(runs, '2026-10-30');
+    expect(at).toHaveLength(7);
+    expect(series.map(({ name, colour }) => [name, colour])).toEqual([
+      ['发出了', 1],
+      ['写好了，没有发出', 'neutral'],
+      ['没有写成', 'danger'],
+    ]);
+    const [sent, unsent, stopped] = series.map(({ values }) => values.map((value) => Math.round(value ?? 0)));
+    expect(sent).toEqual([30, 30, 0, 18, 0, 30, 0]);
+    // A test beside the day's run is a part of the same column.
+    expect(unsent).toEqual([0, 0, 5, 0, 0, 20, 0]);
+    expect(stopped).toEqual([0, 0, 0, 0, 8, 0, 0]);
+  });
+
+  it('opens the run of a day that had one, and none of a day that had several or nothing', () => {
+    expect(onlyRun(runs, day('2026-10-28'))?.name).toBe(BLOCKED_RUN);
+    expect(onlyRun(runs, day('2026-10-29'))).toBeUndefined();
+    expect(onlyRun(runs, day('2026-10-30'))).toBeUndefined();
+    expect(runsIn(runs, null)).toHaveLength(7);
+  });
+});
+
+describe('one line a run', () => {
+  it('says how it ended, how long it took and what it used, under its month', () => {
+    const open = vi.fn();
+    const [october, ...rest] = runRows(runs, open);
+    expect(rest).toEqual([]);
+    expect(october).toMatchObject({ title: '2026年10月', note: '7 次' });
+    const [test, daily, blocked] = october!.rows;
+    // Nothing called and nothing used is left empty, not written as zero.
+    expect(test).toMatchObject({ kind: '手动', figures: ['20 分', '', ''] });
+    expect(daily).toMatchObject({ state: 'ok', name: '10月29日 周四', kind: '每日', size: 1 });
+    expect(daily?.figures).toEqual(['29 分 59 秒', '5 次', '6.6 万']);
+    expect(blocked).toMatchObject({ state: 'danger' });
+    expect(blocked?.text).toContain('选题超出节点预算');
+    blocked?.pick?.();
+    expect(open).toHaveBeenCalledWith(runs[2]);
+  });
+
+  it('has no time for a run that has not ended', () => {
+    const [group] = runRows([{ name: 'runs/a', issue_date: '2026-10-30', state: 'running' }], () => undefined);
+    expect(group?.rows[0]).not.toHaveProperty('size');
+    expect(group?.rows[0]?.figures).toEqual(['', '', '']);
+  });
+
+  it('starts a group with every month', () => {
+    const older = { ...runs[1]!, issue_date: '2026-09-30' };
+    expect(runRows([runs[1]!, older], () => undefined).map(({ title }) => title)).toEqual(['2026年10月', '2026年9月']);
+  });
+});
+
+describe('the engine and what it calls', () => {
+  it('names what waits and what did not say how it ended, and leaves out a zero', () => {
+    const facts = runFacts(overview, runs).map(({ name, value }) => `${name} ${value}`);
+    expect(facts).toContain('结果没有确认 采编记录 1 条');
+    expect(facts.join()).not.toMatch(/排队|进行中/);
+    const service = { queued_count: 1, inflight_count: 2, unknown_count: 3, unknown_category_counts: {} };
+    const busy = runFacts({ service }, []).map(({ name, value }) => `${name} ${value}`);
+    expect(busy).toEqual(['排队 1 次', '进行中 2 次', '结果没有确认 3 条']);
+  });
+
+  it('never calls an engine it has not heard from healthy', () => {
+    const states = ({ rows }: { rows: readonly { state?: string }[] }) => rows.map(({ state }) => state);
+    expect(states(serviceRows(overview))).toEqual(['ok', 'ok']);
+    expect(states(serviceRows({}))[0]).toBe('unknown');
+    expect(states(serviceRows({ service: { worker_healthy: false } }))[0]).toBe('danger');
+  });
+
+  it('says of an interface that was not called just that, and why one failed', () => {
+    const { rows } = interfaceRows(overview.dependencies ?? [], '外部接口');
+    expect(rows.map(({ name, state, text }) => [name, state, text])).toEqual([
+      ['订阅源 HTTP', 'warn', '失败 1 次（http_error）'],
+      ['Model Router', 'ok', '正常'],
+      ['Todofy 个人事项', 'idle', '没有调用'],
+      ['邮件服务', 'ok', '正常'],
+      ['思源笔记', 'warn', '失败 2 次（notes_archive_unavailable）'],
+    ]);
+    expect(rows[2]?.figures).toEqual(['', '']);
+  });
+});

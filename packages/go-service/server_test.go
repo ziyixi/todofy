@@ -32,7 +32,7 @@ func echo(t *testing.T, call func(context.Context, *kvstorev1.BatchGetRequest) (
 		Pattern: "PUT /raw", ContentType: "application/octet-stream", MaxBodyBytes: 4,
 		Serve: func(_ context.Context, _ *http.Request, body []byte) (*Raw, error) { return &Raw{Body: body}, nil },
 	})
-	mux.Health(func() (map[string]any, error) { return map[string]any{"status": "ok"}, nil })
+	mux.Health("notes", func() (map[string]any, error) { return map[string]any{"status": "ok"}, nil })
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return server
@@ -124,6 +124,7 @@ func TestUnknownErrorsStayInside(t *testing.T) {
 }
 
 func TestRawAndHealth(t *testing.T) {
+	t.Setenv("NOTES_RELEASE_REQUEST_ID", "request-1")
 	server := echo(t, same)
 	raw := send(t, ask(t, "PUT", server.URL+"/raw", "application/octet-stream", "1234"))
 	if raw.status != 200 || raw.body != "1234" || raw.header.Get("Content-Type") != "application/octet-stream" {
@@ -131,7 +132,9 @@ func TestRawAndHealth(t *testing.T) {
 	}
 	request := ask(t, "GET", server.URL+"/healthz", "", "")
 	request.Header.Del("Authorization")
-	if health := send(t, request); health.status != 200 || health.body != `{"status":"ok"}` {
+	// Which release is running, whatever the facts say.
+	want := `{"release_request_id":"request-1","service":"notes","source_sha":null,"status":"ok"}`
+	if health := send(t, request); health.status != 200 || health.body != want {
 		t.Errorf("health %+v", health)
 	}
 }

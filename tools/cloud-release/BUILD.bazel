@@ -64,6 +64,7 @@ py_library(
 py_library(
     name = "deployments",
     srcs = ["deployments.py"],
+    data = ["//tools:app_configs"],
     imports = ["."],
     deps = ["//tools/cloud-release:api"],
 )

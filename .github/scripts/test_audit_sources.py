@@ -101,11 +101,10 @@ class AuditSources(unittest.TestCase):
         self.assertEqual(raw, [])
 
     def test_build_files_load_the_current_macros(self):
-        # The older copies in sources.bzl and website/bazel.bzl emit no doc_audit_files. They stay unused rather than
-        # edited, because the Website release's rules load both files (audit_files.bzl says why).
+        # The older copy in sources.bzl emits no doc_audit_files. It stays unused rather than edited (audit_files.bzl
+        # says why).
         stale = {
             "//tools/bazel/audit:sources.bzl": ("source_audit_files",),
-            "//website:bazel.bzl": ("website_sources",),
         }
         for path in build_files():
             for label, names in stale.items():

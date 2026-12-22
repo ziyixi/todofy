@@ -7,7 +7,7 @@ import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { AssistantRecordsService } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
-import type { TracesQueryService } from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+import type { TracesQueryService } from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
 import type { OpsBinding } from './api-types.ts';
 import type { PrivateCatalogSecrets } from './private-catalog.ts';
@@ -83,7 +83,7 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
    */
   readonly ASSISTANT_RECORDS?: Service<AssistantRecordsEntrypoint>;
   /**
-   * The trace store's TracesApi entrypoint: what the services ran, read for the page 请求 alone (requests.ts); names,
+   * The trace store's TracesApi entrypoint: what the services ran, read for the page 请求追踪 alone (requests.ts); names,
    * times and states only. Absent in tests without it: the page says it is unavailable.
    */
   readonly TRACES?: Service<TracesEntrypoint>;
@@ -111,7 +111,7 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
   readonly BACKUPS?: R2Bucket;
   /**
    * Storage's BackupObjects, props {app: home, namespace: home-copies}: the second copy of HomeState's newest backup
-   * (second-copy.ts); only HomeState's Alarm calls it. Absent in tests without it: nothing is copied.
+   * (backup.ts); only HomeState's Alarm calls it. Absent in tests without it: nothing is copied.
    */
   readonly BACKUP_COPIES?: BackupObjects;
   readonly ASSETS: Fetcher;

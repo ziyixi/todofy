@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ziyixi-tracing"
+version = "0.1.0"
+description = "Request tracing for the Python services on the VPS"
+requires-python = ">=3.14"
+dependencies = ["opentelemetry-sdk"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ziyixi_tracing = ["py.typed"]

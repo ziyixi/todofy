@@ -4,7 +4,8 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 package(default_visibility = ["//visibility:public"])
 
 # catalog.py generates the per-Worker release jobs (CI's own in ci.yml, the controlled ones in deploy.yml) with
-# ci_jobs.py, which orders them by rebuild_order.py's bindings: the three import each other, so they are one library.
+# ci_jobs.py, which orders them by rebuild_order.py's bindings, and the VPS services' with vps_jobs.py: they import each
+# other, so they are one library.
 py_library(
     name = "catalog",
     srcs = [
@@ -13,12 +14,22 @@ py_library(
         "rebuild_order.py",
         "service_sections.py",
         "stores.py",
+        "vps_jobs.py",
     ],
     imports = ["."],
     deps = [
         ":scheduled_jobs",
+        ":vps_release",
         "//tools/cloud-config:cloud_profile",
     ],
+)
+
+# An app.toml's `[deployment]`: checked for the catalog, and written out as the service's manifests.
+py_library(
+    name = "vps_release",
+    srcs = ["vps_release.py"],
+    imports = ["."],
+    deps = [":scheduled_jobs"],
 )
 
 # The `[[jobs]]` of an app.toml: checked for the catalog, and compiled to the JSON a service embeds.

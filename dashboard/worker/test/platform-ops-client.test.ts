@@ -1,6 +1,6 @@
 /**
  * Home's signed client of the deployment daemon's operations method (src/platform-ops-client.ts) against a fake daemon
- * (test/platform-daemon.ts, the checks of platform/src/personal_cloud/deployment/ops_commands.py): the request it signs
+ * (test/platform-daemon.ts, the checks of platform/go/ops/commands.go): the request it signs
  * and how (known answers with a synthetic key made from a seed here), its nonce and expiry, the receipt it reads back,
  * every refusal as a closed code, nothing sent without its settings or for an operation the registry does not run
  * through the daemon, and the bounds of a call. Every credential is synthetic.

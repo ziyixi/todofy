@@ -15,7 +15,10 @@ py_library(
         "registry.py",
         "rows.py",
     ],
-    data = ["//packages/model-router-client/src:caller-models.json"],
+    data = [
+        "//packages/model-router-client/src:caller-models.json",
+        "//platform:released_units",
+    ],
     imports = ["."],
     deps = ["//platform/checks:admission"],
 )
@@ -26,7 +29,6 @@ py_library(
     data = [
         "//config:cloud.toml",
         "//packages/py-jobkit:jobkit.py",
-        "//platform/src/personal_cloud:python_sources",
         "//tools/cloud-config:python_sources",
     ],
     imports = ["."],
@@ -39,6 +41,8 @@ py_library(
 py_binary(
     name = "prepare_drill",
     srcs = ["prepare_drill.py"],
+    data = ["//platform/go/cmd/platform"],
+    env = {"PLATFORM_PROGRAM": "$(rootpath //platform/go/cmd/platform)"},
     main = "prepare_drill.py",
     deps = [":prepare_library"],
 )

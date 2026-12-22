@@ -1,6 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createMcpHandler, ProtocolError } from '@modelcontextprotocol/server';
+import { RESTORE_CONTINUE_MS } from '@ziyixi/backup-kit';
+import { backupHost, type BackupHost } from '@ziyixi/backup-kit/host';
 import { asciiLowerCase, withPrivateHeaders } from '@ziyixi/edge-auth';
+import { opsError, type OpRunOutcome } from '@ziyixi/ops-kit';
 import { authenticate } from './auth.ts';
 import { connectionFor, type OpsRole } from './connections.ts';
 import { createOpsServer } from './ops-server.ts';
@@ -31,22 +34,11 @@ import { postSigned, validateCallback, verifyCallback } from './webhook.ts';
 import { buildOpsStatus } from './ops.ts';
 import { activeShed, applyGuard, checkSpacing, type GuardRequest } from './guard.ts';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { WorkStore, type WorkAttention } from './work-store.ts';
 import { WATCH_POLL_INTERVAL_MS, WorkWatchSource } from './watch-events.ts';
-import { backupStatus, CONTINUE_MS, manualFacts, manualProgress, runBackup, startManual } from './backup.ts';
-import {
-  lastVerify,
-  runVerify,
-  startVerify,
-  verifyDue,
-  verifyFacts,
-  verifying,
-  verifyProgress,
-} from './backup-verify.ts';
-import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
-import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
+import { backupJob } from './backup.ts';
+import { OPERATION_TABLE } from './op-runs.ts';
 import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-notes.ts';
 import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
@@ -54,6 +46,7 @@ import { ScheduleStore } from './schedules.ts';
 import { type ActiveAgreement, AgreementStore } from './agreements.ts';
 import { AssistantStore, clientOf } from './assistants.ts';
 import { TaskTextStore } from './task-texts.ts';
+import { TrialStore } from './trials.ts';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import {
@@ -109,9 +102,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly agreements: AgreementStore;
   readonly assistants: AssistantStore;
   readonly texts: TaskTextStore;
+  readonly trials: TrialStore;
   private readonly workWatches: WorkWatchSource;
-  /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job, and backup_verify. */
-  private readonly runs: OpRunStore;
+  /** The daily backup (backup.ts), its check, its second copy and the runs of its operations (op-runs.ts). */
+  protected readonly backup: BackupHost;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, withLimits(env));
@@ -175,28 +169,14 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.agreements = new AgreementStore(ctx.storage);
     this.assistants = new AssistantStore(ctx.storage);
     this.texts = new TaskTextStore(ctx.storage);
+    this.trials = new TrialStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
-    this.runs = new OpRunStore(
-      ctx.storage,
-      {
-        // A verification runs: a manual backup's cleanup could delete the manual backup it checks.
-        facts: () => {
-          const facts = manualFacts(ctx.storage, this.env.BACKUPS);
-          return { ...facts, active: facts.active || verifying(ctx.storage) };
-        },
-        start: (runId, now) => {
-          startManual(ctx.storage, runId, now);
-        },
-        progress: (runId) => manualProgress(ctx.storage, runId),
-      },
-      {
-        facts: () => verifyFacts(ctx.storage, this.env.BACKUPS),
-        start: (runId, now) => {
-          startVerify(ctx.storage, runId, now);
-        },
-        progress: (runId) => verifyProgress(ctx.storage, runId),
-      },
-    );
+    this.backup = backupHost(ctx.storage, {
+      job: backupJob,
+      bucket: this.env.BACKUPS,
+      copies: this.env.BACKUP_COPIES,
+      operations: OPERATION_TABLE,
+    });
     void ctx.blockConcurrencyWhile(async () => {
       await ctx.storage.delete('last_event_request');
     });
@@ -330,7 +310,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   private backupView() {
     return {
-      backup: backupStatus(this.ctx.storage, this.env.BACKUPS).facts,
+      backup: this.backup.report().backup,
       restore: restoreView(restoreState(this.ctx.storage)),
     };
   }
@@ -656,6 +636,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       FROM work WHERE state IN ('active','waiting')`,
       )
       .one();
+    const { verify, copy } = this.backup.report();
     return {
       stage: 'work_memory',
       build_sha: this.env.BUILD_SHA ?? 'development',
@@ -669,8 +650,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       last_subscription_request: (await this.ctx.storage.get<SubscriptionRequest>('last_subscription_request')) ?? null,
       ...this.backupView(),
       drill: drillRecord(this.ctx.storage.kv),
-      verify: lastVerify(this.ctx.storage, this.env.BACKUPS),
-      second_copy: secondCopyFacts(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES),
+      verify,
+      second_copy: copy,
       guard: activeShed(this.ctx.storage.kv, now),
       meaning: 'accepted means the client received the webhook; it does not prove the assistant finished its work.',
     };
@@ -704,50 +685,27 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   }
 
   /**
-   * ops.catalog.v1 runOp(input) (op-runs.ts), from Ops: the ledger records or answers the run, and a started backup_now
-   * arms the Alarm. While a restore is unfinished it rejects with `unavailable` before the ledger is read or written:
-   * `op_runs` is a table the restore fills and then counts against the backup's manifest.
+   * ops.catalog.v1 runOp(input), from Ops: the ledger records or answers the run, and a started one arms the Alarm. While
+   * a restore is unfinished it answers `unavailable` before the ledger is read or written: `op_runs` is a table the
+   * restore fills and then counts against the backup's manifest.
    */
-  async runOp(input: unknown): Promise<catalog.OpRun> {
-    parseRunOpInput(input);
-    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
-    const run = this.runs.run(input, Date.now());
-    if (run.state === 'queued' || run.state === 'running') await this.schedulePending();
+  async runOp(input: unknown): Promise<OpRunOutcome> {
+    if (restoreUnfinished(this.ctx.storage)) return { error: 'unavailable' };
+    const run = this.backup.runOp(input, Date.now());
+    if ('ok' in run && run.ok.finished_at === null) await this.schedulePending();
     return run;
   }
 
-  /** ops.catalog.v1 getOpRun(runId): null when this store has no such run; `unavailable` while a restore is unfinished,
-   * as runOp, since a read may record a lost run's end. */
-  getOpRun(runId: string): catalog.OpRun | null {
-    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
-    return this.runs.read(runId, Date.now());
+  /** ops.catalog.v1 getOpRun(runId); `unavailable` while a restore is unfinished, as runOp, since a read may record a
+   * lost run's end. */
+  getOpRun(runId: string): OpRunOutcome {
+    if (restoreUnfinished(this.ctx.storage)) return { error: 'unavailable' };
+    return this.backup.getOpRun(runId, Date.now());
   }
 
-  /**
-   * One step of the backup due at `now` (backup.ts), then, while no backup job runs, of a verification
-   * (backup-verify.ts) and of the second copy (second-copy.ts); a run's end goes into the run ledger with the step that
-   * stores it.
-   */
-  protected async runBackupStep(now: number, bucket = this.env.BACKUPS): Promise<void> {
-    await runBackup(this.ctx.storage, bucket, now, (end) => {
-      this.runs.finishRun(end, now);
-    });
-    const held = backupStatus(this.ctx.storage, bucket).facts?.status === 'running';
-    await runVerify(this.ctx.storage, bucket, now, held, (end) => {
-      this.runs.finishRun(end, now);
-    });
-    await runSecondCopy(this.ctx.storage, bucket, this.env.BACKUP_COPIES, now, held);
-  }
-
-  /** When the backup, a verification, the second copy or the restore drill's call is next due (Infinity: none). */
+  /** When the backup, its check, its second copy or the restore drill's call is next due (Infinity: none). */
   private backupDue(): number {
-    const held = backupStatus(this.ctx.storage, this.env.BACKUPS).facts?.status === 'running';
-    return Math.min(
-      backupStatus(this.ctx.storage, this.env.BACKUPS).due,
-      verifyDue(this.ctx.storage, this.env.BACKUPS),
-      secondCopyDue(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES, held),
-      storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()),
-    );
+    return Math.min(this.backup.due(), storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()));
   }
 
   /** Whether this is the object the Worker routes to; one a release moved away from (docs/backup.md) stays quiet. */
@@ -831,7 +789,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       )
       .toArray();
     for (const delivery of pending) await this.deliver(delivery);
-    await this.runBackupStep(Date.now());
+    await this.backup.step(Date.now());
     // The monthly restore drill's call to its scratch (restore.ts), when due.
     if (storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()) <= Date.now()) await this.drillStep(Date.now());
     await this.schedulePending();
@@ -1056,7 +1014,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const restore = restoreDue(this.ctx.storage, Date.now());
     if (restore !== null)
       return Number.isFinite(restore)
-        ? this.ctx.storage.setAlarm(restore + CONTINUE_MS)
+        ? this.ctx.storage.setAlarm(restore + RESTORE_CONTINUE_MS)
         : this.ctx.storage.deleteAlarm();
     const row = this.ctx.storage.sql
       .exec<{ next_at: number | null }>("SELECT min(next_at) AS next_at FROM deliveries WHERE state = 'pending'")

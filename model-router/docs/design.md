@@ -42,7 +42,7 @@ Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用�
 私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1、Sol 6.2 与 Claude Haiku 5.5，并读取目录公布的预留费率。
 第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：可用 OpenAI Luna/Terra 或 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
 不存正文。它的额度与其他调用方一样写在 `budget.json`（见下节“月度预算”），另有一道让路线：全账户本月的 Anthropic 记录
-估价到 `yield_anthropic_usd`（基础 $8，2026-12 月 $95）即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
+估价到 `yield_anthropic_usd` 即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
 把余量留给其他应用。
 两个私有调用方都可以把 Claude 或 OpenAI API 生成攒成私有批处理（见下文），按半价记账。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
@@ -64,6 +64,8 @@ OpenAI API 共享一枚 Router secret。
 按同一时刻取 UTC 月与生效额度（总额也在运行时读，改 `budget.json` 后页面随之变），复用准入时的月度读数，包含已登记的批次
 预留和控制对象内记录的未结算金额。跨隔离实例尚未写回的用量可能稍后才可见。额度单位为微美元。读取失败的项页面写
 “没读到”，已知零值显示为零。调用方按自己的起算时间跨供应商汇总，供应商按整月统计；请求里的来源和模型筛选只作用于用量桶。
+用量桶默认按 UTC 日；`time_zone` 写明 IANA 时区时按那里的一天切（`local-days.ts`，夏令时换钟的那天可能分成两个桶），供请求页与
+列表里的时间对齐。`ListRequests` 的 `state=unsuccessful` 一次列出失败、已取消和已中断。
 
 owner 的模型预算是每月一个总额，唯一的声明在 `settings/budget.json`，改额度只改这一处。它是数据，不编进 Worker：合入 main 后
 Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`settings.ts` 每 30 秒至多读一次，不需要发布：
@@ -93,7 +95,7 @@ Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`setting
 私有调用的调用方中途断开时，运行时最多再给这次请求 30 秒（`waitUntil`）：供应商在 20 秒内答复就按实际用量记账；否则中止
 调用，按该次请求的预留额度补记一条 `cancelled` 记录，用量保持未提供、错误信息写明费用是估算，名额同时归还。还没发给供应商
 就断开的不再发出。连补记都来不及的，截止时间过后一分钟，由同一 isolate 的下一次私有请求按预留额度补记。每次调用只记一次，
-补记的估算计入月度估价，但不算 `per_call_usd` 的前提被打破。断开信号靠 wrangler 的 `enable_request_signal`。批次
+补记的估算计入月度估价，但不算 `per_call_usd` 的前提被打破。断开信号（`request.signal`）自兼容日期 2026-11-17 起默认开启。批次
 提交途中调用方断开的，它拿不到批次名，Router 就让供应商取消这一批，请求记录按预留额度留作估算（`interrupted`）。经 DO 的
 调用在调用方断开后照常跑完。
 
@@ -252,19 +254,19 @@ Router 继续用上一份，Home 再问一次 `listSettings`，把是哪个版�
 
 ## 备份
 
-首次 Home/Ops 观测会启动第一份备份，以后每天 04:47 UTC 运行。一个 DO cursor 推进少量分页和正文复制，
-不暂停推理。D1 完成记录及其仍保留的正文进入独立私有 `BACKUPS` 桶，完成标记最后写入；不复制密钥、
-SDK 状态或会话，不重放请求。代码保留最新 7 份完整的每日副本（不靠桶的生命周期），正文桶保留七天，因此每日照常
-运行时备份中的正文最多可能存在约十四天；任务停了，代码不删副本，直到被新副本取代（桶若仍有过期规则则按其年龄过期）。详见[备份与恢复](backup.md)。
+每天 04:40 UTC 清理到期记录，04:47 UTC 备份。两个任务声明在 `app.toml` 的 `[[jobs]]`，由 `RouterEngine` 的 Alarm 执行
+（`worker/src/upkeep.ts`），漏掉的一次会补上。备份的步骤、重试和清理是共用的 `@ziyixi/backup-kit`，不暂停推理：D1 里已结束的
+记录及其仍保留的正文进入独立私有 `BACKUPS` 桶，manifest 最后写入；不复制密钥、SDK 状态或会话，不重放请求。代码只留最新 7 份
+完整的每日备份，正文桶保留七天，因此备份中的正文最多可能存在约十四天；任务停了，代码不删副本，直到被新副本取代。
+详见[备份与恢复](backup.md)。
 
-Home 可经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-catalog.ts`）：用同样的步骤立即复制一份到
-`manual/<开始时间>/`，只保留最新一份手动副本，不占每日副本、不改每日计划，期间推理照常。运行账本在
-`RouterEngine` 的 SQLite 里，不在 D1、不进备份。
+Home 可经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-catalog.ts`）：用同样的步骤立即做一份手动备份，
+只保留最新一份，不占每日备份、不改每日计划，期间推理照常。运行账本在 `RouterEngine` 的 SQLite 里，不在 D1、不进备份。
 
 Home 经 owner 批准还可调 `pause_background_callers`（T2）：到 until（最长 24 小时，必须提供）前，非交互调用方
 （应用绑定 mailsort、todofy、Newsletter 机器凭据和两个私有调用方）的新推理答可重试的 `UNAVAILABLE`（原因
 `MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式
 重试：mailsort 读原因、整轮延后，不占邮件的尝试次数（5 分钟起翻倍，最长 1 小时，不读该响应头）；Python 客户端只保留
 错误码，Todofy 每封邮件按自己的退避重试（最长 256 分钟，24 小时的暂停不会让邮件放弃），被拒的每次尝试按预留额度
-计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态是 `RouterEngine` SQLite 的一行（`ops_pause`），不进 D1、不进备份。两个私有调用方的无状态路由每个 isolate 最多每分钟向引擎读一次暂停状态（读不到时沿用上次的结果），关闭、
+计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态在 `RouterEngine` 自己的存储里，不进 D1、不进备份。两个私有调用方的无状态路由每个 isolate 最多每分钟向引擎读一次暂停状态（读不到时沿用上次的结果），关闭、
 等待和取消已有的批次照常。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。

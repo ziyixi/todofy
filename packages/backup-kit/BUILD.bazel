@@ -2,6 +2,8 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_js//npm:defs.bzl", "npm_package")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
+load("//proto/bazel:ts_package.bzl", "proto_package")
+load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "package_lint")
 load("//tools/service-kit:plugin.bzl", "service_plugin")
@@ -28,6 +30,31 @@ npm_package(
     ],
     package = "@ziyixi/backup-kit",
     visibility = ["//visibility:public"],
+)
+
+# What host.ts and the tests' clock import, for the type checks, the linter and the tests.
+proto_package(
+    name = "proto_package",
+    deps = [
+        "//packages/backup-kit/src:lib",
+        "//packages/worker-jobs/src:lib",
+    ],
+)
+
+workspace_package_link(
+    name = "proto_typecheck_link",
+    src = ":proto_package",
+    runtime_dependencies = ["@bufbuild/protobuf"],
+)
+
+workspace_package_link(
+    name = "backup_copy_typecheck_link",
+    src = "//packages/backup-copy:pkg",
+)
+
+workspace_package_link(
+    name = "ops_kit_typecheck_link",
+    src = "//packages/ops-kit:pkg",
 )
 
 # The app's daily backup (docs/service-plugins.md).
@@ -76,6 +103,13 @@ source_audit_files(
     ],
 )
 
+# The tests run the job on the clock the apps give it.
+workspace_package_link(
+    name = "worker_jobs_link",
+    src = "//packages/worker-jobs:pkg",
+    runtime_dependencies = ["croner"],
+)
+
 js_library(
     name = "package_metadata",
     srcs = ["package.json"],
@@ -118,8 +152,12 @@ ts_project(
     no_emit = True,
     tsconfig = "//packages/backup-kit:compiler_config",
     deps = [
+        ":backup_copy_typecheck_link",
+        ":ops_kit_typecheck_link",
+        ":proto_typecheck_link",
         "//packages/backup-kit:node_modules/@cloudflare/workers-types",
         "//packages/backup-kit:node_modules/vitest",
+        ":worker_jobs_link",
         "//tools/backup-contract:types",
     ],
 )
@@ -135,7 +173,12 @@ ts_project(
     extends = "//packages/backup-kit:compiler_config",
     no_emit = True,
     tsconfig = "//packages/backup-kit:dom_compiler_config",
-    deps = ["//packages/backup-kit:node_modules/@cloudflare/workers-types"],
+    deps = [
+        ":backup_copy_typecheck_link",
+        ":ops_kit_typecheck_link",
+        ":proto_typecheck_link",
+        "//packages/backup-kit:node_modules/@cloudflare/workers-types",
+    ],
 )
 
 alias(
@@ -145,8 +188,12 @@ alias(
 
 package_lint(
     deps = [
+        ":backup_copy_typecheck_link",
+        ":ops_kit_typecheck_link",
+        ":proto_typecheck_link",
         "//packages/backup-kit:node_modules/@cloudflare/workers-types",
         "//packages/backup-kit:node_modules/vitest",
+        ":worker_jobs_link",
         "//tools/backup-contract:types",
     ],
 )

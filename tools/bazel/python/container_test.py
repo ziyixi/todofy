@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import IO
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--service", choices=("newsletter", "platform", "codex-gateway", "kv-store"), required=True)
+parser.add_argument("--service", required=True)
 parser.add_argument("--image", type=Path, required=True)
 parser.add_argument("--manifest", type=Path, required=True)
 args = parser.parse_args()
@@ -119,7 +119,7 @@ elif args.service == "codex-gateway":
         ],
         source=(root / "codex-gateway/tests/image_probe.py").read_bytes(),
     )
-elif args.service == "kv-store":
+else:  # a Go program: goservice.Main answers `identity`, and the program its own `probe`
     identity = json.loads(
         subprocess.check_output(
             [
@@ -138,7 +138,7 @@ elif args.service == "kv-store":
         )
     )
     if identity["source_sha"] != sha:
-        raise ValueError("KV store's installed source identity differs from its declared archive")
+        raise ValueError(f"{args.service}'s installed source identity differs from its declared archive")
     run(
         [
             "docker",
@@ -164,70 +164,4 @@ elif args.service == "kv-store":
             image_id,
             "probe",
         ]
-    )
-else:
-    identity = json.loads(
-        subprocess.check_output(
-            [
-                "docker",
-                "run",
-                "--rm",
-                "--platform",
-                "linux/amd64",
-                "--pull",
-                "never",
-                "--network",
-                "none",
-                image_id,
-                "identity",
-            ]
-        )
-    )
-    if identity["source_sha"] != sha:
-        raise ValueError("Platform's installed source identity differs from its declared archive")
-    run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--platform",
-            "linux/amd64",
-            "--pull",
-            "never",
-            "--network",
-            "none",
-            "--entrypoint",
-            "python",
-            image_id,
-            "-c",
-            "import personal_cloud.status_daemon.server, personal_cloud.observer.cli, pydantic_core",
-        ]
-    )
-    run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "-i",
-            "--platform",
-            "linux/amd64",
-            "--pull",
-            "never",
-            "--network",
-            "none",
-            "--read-only",
-            "--cap-drop",
-            "ALL",
-            "--security-opt",
-            "no-new-privileges",
-            "--user",
-            "65534:10001",
-            "--tmpfs",
-            "/run/observer-systemd:rw,size=65536,uid=65534,gid=10001,mode=0770",
-            "--entrypoint",
-            "python",
-            image_id,
-            "-",
-        ],
-        source=(root / "tools/platform-build/smoke_systemd.py").read_bytes(),
     )

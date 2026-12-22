@@ -4,13 +4,28 @@ import { ACTIVE, ATTENTION, DUE, REAL_MAIL, type Query } from './index.ts';
 export const EVENT_SUMMARY =
   'event_id, state, last_error_code, attempt_count, task_id, created_at, updated_at, next_attempt_at, imported';
 
-export const ATTENTION_PAGE: Query = {
-  sql:
-    `SELECT ${EVENT_SUMMARY} FROM mail_events` +
-    ` WHERE source_id = ? AND ${ACTIVE} AND ${ATTENTION} AND ${REAL_MAIL} AND (created_at, event_id) > (?, ?)` +
-    ' ORDER BY created_at, event_id LIMIT ?',
-  indexName: 'mail_events_active',
-};
+const summaryOf = (column: string): string =>
+  `(SELECT s.${column} FROM summaries s WHERE s.event_id = mail_events.event_id)`;
+
+/**
+ * A page of events and which mail each one is: from its summary's row, or the stored mail while it has none. The index
+ * is named: with a bound on each side of the time SQLite would leave the state's index for the one by time.
+ */
+function eventPage(indexName: string, where: string, order: 'ASC' | 'DESC'): Query {
+  return {
+    sql:
+      `SELECT ${EVENT_SUMMARY}, coalesce(${summaryOf('subject')}, json_extract(payload, '$.message.subject')) AS subject,` +
+      ` ${summaryOf('brief')} AS brief FROM mail_events INDEXED BY ${indexName}` +
+      ` WHERE source_id = ? AND ${where} AND ${REAL_MAIL} ORDER BY created_at ${order}, event_id ${order} LIMIT ?`,
+    indexName,
+  };
+}
+
+export const ATTENTION_PAGE = eventPage(
+  'mail_events_active',
+  `${ACTIVE} AND ${ATTENTION} AND (created_at, event_id) > (?, ?) AND created_at < ?`,
+  'ASC',
+);
 
 export const ATTENTION_COUNT: Query = {
   sql: `SELECT count(*) AS n FROM mail_events WHERE source_id = ? AND ${ACTIVE} AND ${ATTENTION} AND ${REAL_MAIL}`,
@@ -40,18 +55,32 @@ export const BUDGET_HELD: Query = {
   indexName: 'mail_events_due',
 };
 
-export const RECENT_PAGE: Query = {
-  sql:
-    `SELECT ${EVENT_SUMMARY} FROM mail_events WHERE source_id = ? AND (created_at, event_id) < (?, ?)` +
-    ` AND ${REAL_MAIL} ORDER BY created_at DESC, event_id DESC LIMIT ?`,
+export const RECENT_PAGE = eventPage(
+  'mail_events_recent',
+  '(created_at, event_id) < (?, ?) AND created_at >= ?',
+  'DESC',
+);
+
+export const RECENT_PAGE_BY_STATE = eventPage(
+  'mail_events_by_state',
+  'state = ? AND (created_at, event_id) < (?, ?) AND created_at >= ?',
+  'DESC',
+);
+
+export const OLDEST_EVENT: Query = {
+  sql: `SELECT created_at AS at FROM mail_events WHERE source_id = ? AND ${REAL_MAIL} ORDER BY created_at LIMIT 1`,
   indexName: 'mail_events_recent',
 };
 
-export const RECENT_PAGE_BY_STATE: Query = {
+/** The events of a stretch of time with one UTC offset, by local day and state; `attention`: those that need the owner. */
+export const EVENT_DAYS: Query = {
   sql:
-    `SELECT ${EVENT_SUMMARY} FROM mail_events WHERE source_id = ? AND state = ? AND (created_at, event_id) < (?, ?)` +
-    ` AND ${REAL_MAIL} ORDER BY created_at DESC, event_id DESC LIMIT ?`,
-  indexName: 'mail_events_by_state',
+    `SELECT strftime('%Y-%m-%d', created_at, 'unixepoch', ?) AS day, state, count(*) AS n,` +
+    ` sum(${ACTIVE} AND ${ATTENTION}) AS attention` +
+    ` FROM mail_events WHERE source_id = ? AND created_at >= ? AND created_at < ? AND ${REAL_MAIL}` +
+    ' GROUP BY day, state ORDER BY day',
+  indexName: 'mail_events_recent',
+  sortAllowed: true,
 };
 
 export const TIMELINE: Query = {

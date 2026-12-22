@@ -27,7 +27,6 @@ import newsletter.settings as newsletter_settings
 import newsletter.types as types
 import newsletter.usage as newsletter_usage
 
-POLICY_DIR = pathlib.Path(__file__).parent / "policy"
 _FORMAT_CORRECTION = (
     "上一次回复未通过原定 JSON Schema 校验。请依据同一会话中已取得的材料，"
     "按原 schema 重新返回完整 JSON，不输出 Markdown 围栏或额外说明。"
@@ -478,6 +477,17 @@ _REFUSED = frozenset(
     }
 )
 
+# The shared words for a failed request that the owner need not fix; every other
+# word is a refusal of the call itself.
+_CATEGORIES = {
+    "auth": "authentication",
+    "bad_answer": "invalid_output",
+    "quota": "rate_limit",
+    "rate_limit": "rate_limit",
+    "timeout": "timeout",
+    "unavailable": "unavailable",
+}
+
 
 class _BatchTooSlowError(Exception):
     """A batch turn was still queued or running when its patience ran out."""
@@ -507,7 +517,7 @@ class ModelEditor:
     def __init__(
         self,
         client: models.ModelClient,
-        model: str = newsletter_settings.DEFAULT_MODEL,
+        model: str,
         *,
         writing_model: str | None = None,
         efforts: Mapping[str, str] | None = None,
@@ -726,14 +736,10 @@ class ModelEditor:
                             continue
                         raise errors.EditorError(
                             _error_category(
-                                {
-                                    1: "CANCELLED",
-                                    4: "DEADLINE_EXCEEDED",
-                                    8: "RESOURCE_EXHAUSTED",
-                                    16: "UNAUTHENTICATED",
-                                    3: "INVALID_ARGUMENT",
-                                    13: "INTERNAL",
-                                }.get(result.error.code, "UNAVAILABLE")
+                                models.failure_meaning(
+                                    result.error.reason or "",
+                                    result.error.code or 0,
+                                )[1]
                             )
                         )
                     text = strip_citation_markup(result.output)
@@ -766,7 +772,9 @@ class ModelEditor:
         except TimeoutError:
             raise errors.EditorError("timeout") from None
         except models.ModelRouterError as error:
-            raise errors.EditorError(_error_category(error.code)) from None
+            raise errors.EditorError(
+                _error_category(error.meaning[1])
+            ) from None
         finally:
             try:
                 async with asyncio.timeout(30):
@@ -800,6 +808,7 @@ class ModelEditor:
             models.GenerateRequest(
                 conversation=name,
                 input=prompt,
+                feature=_feature(),
                 timeout_ms=min(
                     840000, max(1, int(self.timeout_seconds * 1000))
                 ),
@@ -834,12 +843,12 @@ class ModelEditor:
         return result
 
 
-def _error_category(code: str) -> str:
-    return {
-        "UNAUTHENTICATED": "authentication",
-        "PERMISSION_DENIED": "authentication",
-        "RESOURCE_EXHAUSTED": "rate_limit",
-        "DEADLINE_EXCEEDED": "timeout",
-        "INVALID_ARGUMENT": "configuration",
-        "INTERNAL": "invalid_output",
-    }.get(code, "unavailable")
+def _feature() -> str:
+    """The current editorial job, as the Router's usage page adds it up."""
+    purpose = newsletter_usage.current_purpose()
+    return f"newsletter.{purpose.replace('_', '-')}" if purpose else ""
+
+
+def _error_category(word: str) -> str:
+    """The Newsletter's name of a shared word (models.failure_meaning)."""
+    return _CATEGORIES.get(word, "configuration")

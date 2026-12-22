@@ -1,12 +1,7 @@
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_files", "strip_prefix")
-load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_python//python:packaging.bzl", "py_package")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/images:images.bzl", "platform_image_identity", "python_runtime_tree")
 load("//tools/bazel/python:bootstrap_bundle.bzl", "bootstrap_bundle")
-load("//tools/bazel/python:container_test.bzl", "container_image_test")
+load("//tools/service-kit:image.bzl", "go_service_image")
 
 package(default_visibility = ["//platform:__subpackages__"])
 
@@ -17,26 +12,6 @@ exports_files(
         "versions.json",
     ],
     visibility = ["//visibility:public"],
-)
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":platform",
-        "//.github/actions:build-platform/action.yml",
-        "//.github/actions:publish-image/action.yml",
-        "//tools/container-release:release_inputs",
-        "//tools/flux-release:platform_deployment_inputs",
-        # CI's Observer workload access job applies this role on a platform release, so a change to it alone selects
-        # one (otherwise an RBAC-only change would never reach the cluster).
-        "k3s/observer-discovery/kustomization.yaml",
-        "k3s/observer-discovery/rbac.yaml",
-    ],
-    tags = [
-        "artifact://platform:platform",
-        "release:image:platform",
-    ],
-    visibility = ["//:__pkg__"],
 )
 
 filegroup(
@@ -51,9 +26,7 @@ filegroup(
         "//platform/checks:__pkg__",
         "//platform/tests/admission_policy:__pkg__",
         "//platform/tests/bootstrap:__pkg__",
-        "//platform/tests/deployment:__pkg__",
         "//platform/tests/flux:__pkg__",
-        "//platform/tests/observer:__pkg__",
         "//tools/vps-bootstrap:__subpackages__",
     ],
 )
@@ -65,214 +38,48 @@ filegroup(
     visibility = [
         "//platform/tests/flux:__pkg__",
         "//tools/flux-release/tests:__pkg__",
+        "//tools/new-app:__pkg__",
         "//tools/vps-bootstrap:__pkg__",
     ],
 )
 
-# The releases Flux applies: Deploy publishes each directory (tools/flux-release).
+# The services Flux releases: Deploy publishes each directory with a file that a release fills in (tools/flux-release).
+_RELEASED = [path.split("/")[1] for path in glob(["k3s/*/release.properties"])]
+
 [
     filegroup(
         name = unit.replace("-", "_") + "_manifests",
         srcs = glob(["k3s/%s/**" % unit]),
-        visibility = [
-            "//platform/tests/flux:__pkg__",
-            "//tools/flux-release:__subpackages__",
-        ],
+        visibility = ["//tools/flux-release:__pkg__"],
     )
-    for unit in [
-        "codex-gateway",
-        "kv-store",
-        "newsletter",
-        "platform",
-    ]
+    for unit in _RELEASED
 ]
 
-py_package(
-    name = "image_dependencies",
-    packages = ["site-packages"],
-    tags = ["manual"],
-    deps = ["//platform/src/personal_cloud:library"],
-)
-
-pkg_files(
-    name = "image_dependency_files",
-    srcs = [":image_dependencies"],
-    prefix = "opt/personal-cloud/platform/.venv/lib/python3.14/site-packages",
-    strip_prefix = strip_prefix.from_root("site-packages"),
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_dependency_layer",
-    srcs = [":image_dependency_files"],
-    tags = ["manual"],
-)
-
-py_package(
-    name = "image_source",
-    packages = ["platform/src"],
-    tags = ["manual"],
-    deps = ["//platform/src/personal_cloud:library"],
-)
-
-pkg_files(
-    name = "image_source_files",
-    srcs = [":image_source"],
-    prefix = "opt/personal-cloud/app",
-    strip_prefix = strip_prefix.from_root("platform/src"),
-    tags = ["manual"],
-)
-
-py_package(
-    name = "image_proto",
-    packages = ["proto/python/src"],
-    tags = ["manual"],
-    deps = ["//platform/src/personal_cloud:library"],
-)
-
-pkg_files(
-    name = "image_proto_files",
-    srcs = [":image_proto"],
-    prefix = "opt/personal-cloud/app",
-    strip_prefix = strip_prefix.from_root("proto/python/src"),
-    tags = ["manual"],
-)
-
-# jobkit (packages/py-jobkit) is one standard-library module the backup jobs import; it sits beside personal_cloud.
-py_package(
-    name = "image_jobkit",
-    packages = ["packages/py-jobkit/src"],
-    tags = ["manual"],
-    deps = ["//platform/src/personal_cloud:library"],
-)
-
-pkg_files(
-    name = "image_jobkit_files",
-    srcs = [":image_jobkit"],
-    prefix = "opt/personal-cloud/app",
-    strip_prefix = strip_prefix.from_root("packages/py-jobkit/src"),
-    tags = ["manual"],
-)
-
-# The pinned host component versions, which the observer compares the host's k3s and connector with.
-pkg_files(
-    name = "image_versions_file",
-    srcs = ["versions.json"],
-    prefix = "opt/personal-cloud/app/personal_cloud",
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_source_layer",
-    srcs = [
-        ":image_jobkit_files",
-        ":image_proto_files",
-        ":image_source_files",
-        ":image_versions_file",
-    ],
-    tags = ["manual"],
-)
-
-python_runtime_tree(
-    name = "image_runtime",
-    base = "@python_base_linux_amd64",
-    service = "platform",
-    tags = ["manual"],
-)
-
-pkg_files(
-    name = "image_runtime_files",
-    srcs = [":image_runtime"],
-    renames = {":image_runtime": REMOVE_BASE_DIRECTORY},
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_runtime_layer",
-    srcs = [":image_runtime_files"],
-    symlinks = {
-        "opt/personal-cloud/platform/.venv/bin/python": "/usr/local/bin/python3.14",
-        "opt/personal-cloud/platform/.venv/bin/python3": "python",
-        "opt/personal-cloud/platform/.venv/bin/python3.14": "python",
-    },
-    tags = ["manual"],
-)
-
-platform_image_identity(
-    name = "image_identity",
-    tags = ["manual"],
-)
-
-pkg_files(
-    name = "image_identity_files",
-    srcs = [":image_identity"],
-    renames = {":image_identity": REMOVE_BASE_DIRECTORY},
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_identity_layer",
-    srcs = [":image_identity_files"],
-    tags = ["manual"],
-)
-
 filegroup(
-    name = "image_labels",
-    srcs = [":image_identity"],
-    output_group = "labels",
-    tags = ["manual"],
+    name = "released_manifests",
+    srcs = [":%s_manifests" % unit.replace("-", "_") for unit in _RELEASED],
+    visibility = ["//tools/flux-release:__subpackages__"],
 )
 
-oci_image(
-    name = "image",
-    base = "@python_base_linux_amd64",
-    cmd = ["status-daemon"],
-    entrypoint = [
-        "python",
-        "-m",
-        "personal_cloud",
-    ],
-    env = {
-        "PYTHONUNBUFFERED": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "PATH": "/opt/personal-cloud/platform/.venv/bin:$PATH",
-        "PYTHONPATH": "/opt/personal-cloud/app",
-    },
-    exposed_ports = ["8080"],
-    labels = ":image_labels",
-    tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:x86_64",
-    ],
-    tars = [
-        ":image_runtime_layer",
-        ":image_dependency_layer",
-        ":image_source_layer",
-        ":image_identity_layer",
-    ],
-    user = "10001:10001",
-    workdir = "/opt/personal-cloud",
-)
-
-oci_load(
-    name = "image_load",
-    image = ":image",
-    repo_tags = ["todofy-platform:bazel"],
-    tags = ["manual"],
-)
-
+# Names the released services, for tools that go through all of them.
 filegroup(
-    name = "image_tar",
-    srcs = [":image_load"],
-    output_group = "tarball",
-    tags = ["manual"],
+    name = "released_units",
+    srcs = ["k3s/%s/release.properties" % unit for unit in _RELEASED],
+    visibility = [
+        "//tools/flux-release:__pkg__",
+        "//tools/vps-bootstrap/drill:__pkg__",
+    ],
 )
 
-alias(
+go_service_image(
     name = "platform",
-    actual = ":image_tar",
-    tags = ["manual"],
+    binary = "//platform/go/cmd/platform",
+    # CI's Observer workload access job applies this role on a platform release, so a change to it alone selects one
+    # (otherwise an RBAC-only change would never reach the cluster).
+    release_inputs = [
+        "k3s/observer-discovery/kustomization.yaml",
+        "k3s/observer-discovery/rbac.yaml",
+    ],
 )
 
 test_suite(
@@ -283,6 +90,7 @@ test_suite(
         ":ruff_check_test",
         ":ruff_format_test",
         ":tests",
+        "//platform/faults:check",
         "//tools/container-release:build_identity_test",
     ],
     visibility = ["//:__pkg__"],
@@ -293,7 +101,6 @@ filegroup(
     srcs = [
         "apparmor/LICENSE",
         "apparmor/personal-cloud-systemd-observer-v1",
-        "pyproject.toml",
         "versions.json",
         ":flux_manifests",
         ":manifests",
@@ -329,13 +136,13 @@ source_audit_files(
         "apparmor/**",
         "flux/**",
         "k3s/**",
-        "src/**",
         "systemd/**",
         "tests/**",
     ],
     deps = [
         "//platform/checks:source_audit_files",
-        "//platform/src/personal_cloud:source_audit_files",
+        "//platform/faults:source_audit_files",
+        "//platform/go:source_audit_files",
         "//platform/tests:source_audit_files",
     ],
 )
@@ -344,9 +151,7 @@ filegroup(
     name = "python_lint_inputs",
     srcs = [
         "apparmor/compile_test.py",
-        "pyproject.toml",
         "//platform/checks:python_sources",
-        "//platform/src/personal_cloud:python_sources",
         "//platform/tests:python_sources",
     ],
 )
@@ -369,17 +174,6 @@ bootstrap_bundle(
     srcs = ":bootstrap_sources",
 )
 
-filegroup(
-    name = "container_probe_inputs",
-    srcs = ["//tools/platform-build:probe_sources"],
-)
-
-container_image_test(
-    name = "container_test",
-    service = "platform",
-    sources = ":container_probe_inputs",
-)
-
 py_test(
     name = "apparmor_test",
     srcs = ["apparmor/compile_test.py"],
@@ -399,11 +193,6 @@ py_test(
     ],
 )
 
-alias(
-    name = "library",
-    actual = "//platform/src/personal_cloud:library",
-)
-
 test_suite(
     name = "ruff_check_test",
     tests = ["//platform/checks:ruff_check_test"],
@@ -416,5 +205,8 @@ test_suite(
 
 test_suite(
     name = "tests",
-    tests = ["//platform/tests"],
+    tests = [
+        "//platform/go:tests",
+        "//platform/tests",
+    ],
 )

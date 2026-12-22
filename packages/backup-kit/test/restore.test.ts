@@ -5,6 +5,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
+import { jobKey } from '@ziyixi/worker-jobs';
 import {
   BACKUP_KEY,
   LATEST,
@@ -21,7 +22,7 @@ import {
   storePart,
   type BackupStorage,
 } from '../src/index.ts';
-import { Bucket, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
+import { Bucket, clock, DAILY, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
 
 const ROWID = `
   CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, data BLOB);
@@ -37,12 +38,12 @@ const SOURCE = `${ROWID}
 const rowidConfig: SqlBackupConfig = {
   format: 'synthetic-backup-v1',
   schemaVersion: 3,
-  runMinute: 5 * 60 + 23,
+  clock,
   excludedTables: ['derived'],
   excluded: { tables: ['derived'], kv: ['backup', 'restore'] },
   order: 'rowid',
   noDataRows: { op_runs: "outcome IS 'refused'" },
-  kvSkip: ['backup', 'restore'],
+  kvSkip: ['backup', 'restore', jobKey(DAILY)],
 };
 const KEYED = `
   CREATE TABLE objects (ns TEXT NOT NULL, key TEXT NOT NULL, size INTEGER, PRIMARY KEY (ns, key)) WITHOUT ROWID;
@@ -51,7 +52,7 @@ const KEYED = `
 const keyConfig: SqlBackupConfig = {
   format: 'synthetic-keyed-v1',
   schemaVersion: 1,
-  runMinute: 6 * 60 + 13,
+  clock,
   excludedTables: [],
   excluded: { tables: [] },
   order: 'key',
@@ -80,6 +81,18 @@ const rows = (db: DatabaseSync, query: string) => db.prepare(query).all();
 const manifestOf = (bucket: Bucket) =>
   JSON.parse(bucket.text(`${PREFIX}${MANIFEST}`)) as Record<string, unknown> & { tables: Record<string, unknown>[] };
 const putManifest = (bucket: Bucket, manifest: unknown) => bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify(manifest));
+
+it('leaves alone the table `wrangler dev` keeps in a local store', async () => {
+  const LOCAL = "CREATE TABLE __miniflare_do_name (name TEXT); INSERT INTO __miniflare_do_name VALUES ('owner');";
+  const { bucket } = await backedUp(rowidConfig, `${SOURCE} ${LOCAL}`);
+  expect(manifestOf(bucket).tables.map((table) => table.name)).not.toContain('__miniflare_do_name');
+  const target = objectStorage(`${ROWID} ${LOCAL}`);
+  const restore = sqlRestore(sqlBackup(rowidConfig));
+  expect(await restore.startRestore(target.storage, bucket.bucket, '', NOW)).toMatchObject({ ok: true });
+  await restoreAll(restore, target.storage, bucket);
+  expect(restore.restoreState(target.storage)?.phase).toBe('done');
+  expect(rows(target.db, 'SELECT name FROM __miniflare_do_name')).toEqual([{ name: 'owner' }]);
+});
 
 it('restores a backup by rowid with its KV keys, keeps sequences, runs the hooks and starts the next backup', async () => {
   const { source, bucket } = await backedUp(rowidConfig, SOURCE, (storage) => {
@@ -125,6 +138,8 @@ it('restores a backup by rowid with its KV keys, keeps sequences, runs the hooks
   expect(target.storage.kv.get('settings')).toEqual({ theme: 'paper' });
   expect(target.storage.kv.get('counter')).toBe(7);
   expect(target.storage.kv.get(BACKUP_KEY)).toBeUndefined();
+  // What was restored is backed up at once.
+  expect(clock(target.storage.kv).due()).toBeLessThanOrEqual(NOW);
   expect(finished).toEqual([`${PREFIX}:2`]);
   expect(restore.restoreUnfinished(target.storage)).toBe(false);
   expect(restore.restoreDue(target.storage, NOW)).toBeNull();
@@ -291,6 +306,17 @@ it('retries a failed step, fails after RESTORE_MAX_ERRORS in a row, and runs aga
   });
   await restoreAll(restore, target.storage, bucket);
   expect(restore.restoreState(target.storage)).toMatchObject({ phase: 'done', error_code: '' });
+
+  // The part is the one its hash names, but holds fewer rows than the manifest says.
+  const manifest = manifestOf(bucket);
+  const [table, ...others] = manifest.tables;
+  const [first, ...rest] = table?.parts as { rows: number }[];
+  const parts = [{ ...first, rows: (first?.rows ?? 0) + 1 }, ...rest];
+  await putManifest(bucket, { ...manifest, tables: [{ ...table, parts }, ...others] });
+  const other = objectStorage(ROWID);
+  await restore.startRestore(other.storage, bucket.bucket, PREFIX, NOW);
+  await restore.restoreStep(other.storage, bucket.bucket, NOW);
+  expect(restore.restoreState(other.storage)).toMatchObject({ errors: 1, error_code: 'part_rows_mismatch' });
 });
 
 it('loads at most RESTORE_STEP_PARTS parts a step, reads rows back and fails a count that differs', async () => {

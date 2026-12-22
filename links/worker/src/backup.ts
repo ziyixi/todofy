@@ -1,10 +1,13 @@
 /**
  * The daily backup of the links app (../../docs/backup.md): every table of the D1 database with every column, into the
  * private bucket `links-backups` (binding BACKUPS). The job is the apps' shared one (@ziyixi/backup-kit `d1Backup`); this
- * module holds what is Links': the format, the tables and when it runs. ../../tools/backup-restore.ts turns the rows
+ * module holds what is Links': the format, the tables and the declared job. ../../tools/backup-restore.ts turns the rows
  * back into SQL.
  */
 import { type BackupJob, d1Backup, type D1Table } from '@ziyixi/backup-kit';
+import { step } from '@ziyixi/tracing';
+import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { JOBS } from './jobs.ts';
 
 export const BACKUP_FORMAT = 'links-backup-v1';
 /**
@@ -49,7 +52,8 @@ export const linksBackup = (db: D1Database): BackupJob =>
   d1Backup(db, {
     format: BACKUP_FORMAT,
     section: 'links',
-    runMinute: 5 * 60 + 25,
+    clock: (kv) => new ScheduledJob(JOBS['links-backup'], kv),
     tables: BACKUP_TABLES,
     changes: { field: 'change_mark', read: changeMark },
+    around: (name, job, run) => step(`backup.${name}`, [`links-${job}`], run),
   });

@@ -376,10 +376,10 @@ bounded `GetGtdReport` rather than the legacy day counts. Its Time tab contains 
 statistics; selecting a day opens editable Focus records. Plan's weekly review checklist still reads GetWeeklyReview
 (the mail count, and a legacy review task if the week has one) and links to GTD Overview. Legacy days/reviews keep their values
 ([backup](backup.md#one-time-todofy-import)); [GTD](gtd.md) defines rates, inherited areas and historical limits.
-Every day at 10:00 UTC, and at once when the object has no backup state yet, it copies every table into the bucket
-`tasks-backups` (`backup-runner.ts`), one bounded step a second: the plan, then pages of each table into gzip parts,
-then the manifest and `latest.json`; it keeps the 7 newest and the newest of each of the last 6 ISO weeks
-([backup](backup.md)). Home's operation `backup_now` (`op-runs.ts`) starts the same job at once under `manual/`, at
+Every day at 10:00 UTC (the `tasks-backup` job in `app.toml`), and at once in an object that never ran it, it copies every table into the bucket
+`tasks-backups` (`backup.ts` says which, `@ziyixi/backup-kit`'s `backupHost` does it), one bounded step a second: the
+plan, then pages of each table into gzip parts, then the manifest and `latest.json`; it keeps the 42 newest
+([backup](backup.md)). Home's operation `backup_now` starts the same job at once, at
 most once a UTC day; only the newest manual backup is kept beside them, and the daily schedule stays as it was
 ([manual backup](backup.md#manual-backup-backup_now)). Its operation `backup_verify` reads the newest backup back part by
 part in the same object and the status reports the result ([verification](backup.md#verification-backup_verify)).
@@ -528,9 +528,8 @@ rename or recolour touches no task and leaves list etags valid. A label rename w
 before its task changes, so a paged change reader refreshes the catalog first. `read-budget.test.ts` holds
 these row counts.
 
-The daily backup (`backup-runner.ts`) runs in the `TaskJobs` object, whose Alarm invocations get 30 s of CPU: rowid
-pages below each table's max rowid at plan time, each bounded to half a MiB of row JSON, at most 30 D1 statements a
-step. It has no HTTP route; the only binding method that starts one is Ops' `runOp` (`backup_now`).
+The daily backup (`@ziyixi/backup-kit`) runs in the `TaskJobs` object, whose Alarm invocations get 30 s of CPU: rowid
+pages below each table's max rowid at plan time, at most 4 MiB of row JSON a step. It has no HTTP route; the only binding method that starts one is Ops' `runOp` (`backup_now`).
 [backup.md](backup.md) has the restore.
 
 D1 batches atomically store each write with its request receipt; updates carry masks and current etags.

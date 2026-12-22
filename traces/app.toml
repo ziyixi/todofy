@@ -28,7 +28,8 @@ accent = "slate"
 access = false
 # Every code its Ops status reports (worker/src/ops-status.ts, backup.ts).
 app_only_signals = [
-  "maintenance_mode", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale",
+  "ingest_not_configured", "ingest_silent", "archive_late", "maintenance_mode", "backup_stale", "backup_failed",
+  "second_copy_failed", "second_copy_missing", "second_copy_stale",
 ]
 order = 6
 worker = "traces"
@@ -78,5 +79,17 @@ deadline_ms = 120000
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.jobs]
 [plugins.second_copy]
 [plugins.status]
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. The backup comes after the day
+# that just ended is archived.
+[[jobs]]
+id = "traces-backup"
+title = "请求追踪备份"
+schedule = "17 1 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24

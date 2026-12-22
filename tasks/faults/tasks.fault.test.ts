@@ -14,14 +14,21 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
+import { backupFaults } from '@ziyixi/service-test/backup';
+import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTE = 60_000;
 const MAIL = { name: 'mailItems/mail-1', id: 'mail-1', title: 'Synthetic mail', etag: 'v1', pending: true };
 
+/** Todofy answers how many mails wait, which the Alarm asks once a day. */
+function mailCounts(context: ServiceTestContext): void {
+  onCall(context.mock('todofy', MailService).getMailInbox).willByDefault(reply({ name: 'mailInbox' }));
+}
+
 /** The service with Todofy's counts and Storage's second copy at hand, its limits shortened by `timeScale`. */
 function start(context: ServiceTestContext, timeScale = 0.05): Promise<RunningService> {
-  onCall(context.mock('todofy', MailService).getMailInbox).willByDefault(reply({ name: 'mailInbox' }));
+  mailCounts(context);
   fakeBackupCopies(context.binding('BACKUP_COPIES'));
   return context.start({ timeScale });
 }
@@ -128,3 +135,6 @@ serviceTest('serves the page without the switcher while Home is silent', async (
   expect(answer.status).toBe(200);
   expect(await answer.text()).toContain('<div id="root">');
 });
+
+statusFaults('tasks', ['DB']);
+backupFaults({ others: mailCounts });

@@ -3,7 +3,9 @@
 A plugin is a feature that two or more services use (a second backup copy, the owner's login, a model call, scheduled
 jobs), brought in with one line. The [service kit](service-kit.md) knows no plugin by name. Adding one to an app, or
 taking it out, changes that app's own files and nothing else. Business logic is never a plugin, and plugins do not
-import each other: the app passes one's result to the other.
+import each other: the app passes one's result to the other. The one exception is
+[`@ziyixi/backup-kit/host`](../packages/backup-kit/README.md#the-whole-backup-backuphost), a module of its own that joins
+`backup`, `second_copy` and `status` for the apps that use all three.
 
 ## Use one
 
@@ -18,6 +20,8 @@ import each other: the app passes one's result to the other.
    `go_service_declaration`. Code that imports a Go plugin also lists it in its `deps`; a Worker lists the package in
    `package.json`.
 3. The app calls it where it needs it.
+4. The generated lists follow: `pnpm install --lockfile-only`, `python3 tools/service-catalog/catalog.py` and
+   `python3 tools/service-catalog/rebuild_order.py --write`.
 
 Its tests join the app's checks and its fakes the app's fault tests. The release does not build while the build file and
 app.toml name different plugins, or while something the plugin needs is missing; the message says what.
@@ -32,6 +36,10 @@ plugin to the apps in this repository whose app.toml names it.
 | `notifications` | [`packages/notify-kit`](../packages/notify-kit/README.md) | Reminders for the owner, each one task in Tasks |
 | `backup` | [`packages/backup-kit`](../packages/backup-kit/README.md) | A daily backup of its rows into its own bucket, restorable |
 | `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
+| `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求追踪 |
+| `ai` | [`packages/ai-kit`](../packages/ai-kit/README.md) | A model call from one file: prompt, model, output form, test questions |
+| `jobs` | [`packages/go-jobkit`](../packages/go-jobkit/README.md) | Timed and long work of a Go service, which goes on where it stopped |
+| `assistant` | [`tools/assistant`](../tools/assistant/README.md) | Its functions as tools of the owner's assistant |
 
 ## Write one
 
@@ -72,7 +80,7 @@ is then a dict or a generated JSON file. An app may use such a plugin more than 
 | --- | --- |
 | `plugin` | The id in `[plugins.<id>]`; the only required field |
 | `dependencies` | `app`, and `service`, `via` or `name` where they matter. The app's `attempt_ms` and `deadline_ms` may be longer than the plugin's, not shorter; `attempts` is equal |
-| `resources` | `{"kind", "name"}`: `database`, `files`, `key_value`, `queue`, `single_instance`, `service` (with `entrypoint`), `var` or `secret`. Kinds are named for their use, not for Cloudflare's product |
+| `resources` | `{"kind", "name"}`: `database`, `files`, `key_value`, `queue`, `single_instance`, `service` (with `entrypoint`), `span_export`, `var` or `secret`. Kinds are named for their use, not for Cloudflare's product |
 | `access` | The kind of `[[access]]` the app must have, such as `owner` |
 | `exports` | Classes the release bundle must export |
 | `platform` | Platform capabilities the app must have declared, such as `backup` |

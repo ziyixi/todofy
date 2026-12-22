@@ -6,6 +6,7 @@
  * `Ops` is Home's view of the console's own availability. Newsletter itself (the engine, its runs and its backup) is
  * Fleet's to report: the console cannot read it without the owner's own login, and never tries.
  */
+import '@ziyixi/tracing/worker';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { statelessStatus } from '@ziyixi/ops-kit/stateless';
 import type { ServiceHandlers } from '@ziyixi/proto/http-transcoder';

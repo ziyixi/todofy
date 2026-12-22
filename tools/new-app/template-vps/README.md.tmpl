@@ -1,0 +1,22 @@
+# {{name}}
+
+{{description}}
+
+Made by `python3 tools/new_app.py {{app}} --target vps`: one Go program (`go/main.go`) on
+[go-service](../packages/go-service/README.md). Its image, its manifests (`platform/k3s/{{app}}/`), its Flux release and
+CI's and Deploy's jobs for it all follow [app.toml](app.toml) (`python3 tools/service-catalog/catalog.py` writes them;
+[docs/service-kit.md](../docs/service-kit.md#releasing-to-the-vps)).
+
+## Before its first real use
+
+1. Give it its interface: a proto package in `proto/`, `go_service_library` for its routes, and `Authorize` in
+   `go/main.go`, which says who may call it. Until then it refuses every call but `/healthz`.
+2. Merge it: CI publishes its image. Then apply `platform/flux/releases` once
+   ([platform/flux](../platform/flux/README.md)), which lets Flux take the releases Deploy publishes.
+3. Callers in the cluster reach it at `http://{{app}}:8080`. A public path needs a tunnel rule and an Access application
+   in `infra/`.
+4. Once it holds data, declare the volume, its backup, second copy and restore drill in `[platform]`.
+
+## Checks
+
+`bazel test //{{app}}:check`: the running program while what it depends on fails (`faults/`), and the finished image.

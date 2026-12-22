@@ -14,7 +14,7 @@ import {
   type ReconcileActionName,
   type Transition,
 } from '../api/types';
-import { eventError, StateBadge } from '../components/EventList';
+import { eventError, StateBadge } from '../components/eventState';
 import { Badge, Button, CopyButton, ErrorPanel, Facts, Loading, PageHeader, Section, Time } from '../components/ui';
 import { shortId, taskUrl } from '../lib/format';
 import { EVENT_ERRORS, EVENT_STATES, RECONCILE_ACTIONS, type Label } from '../lib/labels';
@@ -92,7 +92,7 @@ function ActionsSection({ event, onPick }: { event: MailEvent; onPick: (action: 
   const actions = allowedActions(event);
   if (actions.length === 0) return null;
   return (
-    <Section title="需要你处理">
+    <Section title="可以做的">
       <div className="action-row">
         {/* Only the first (most likely) action is filled; the dialogs carry the warnings. */}
         {actions.map((action, index) => (

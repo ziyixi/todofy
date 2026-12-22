@@ -14,7 +14,6 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
 import {
   applyMigrations,
   COMPATIBILITY_DATE,
@@ -77,8 +76,6 @@ export interface Harness {
   ops(method: 'status' | 'setGuard' | 'runOp' | 'getOpRun', ...args: unknown[]): Promise<OpsAnswer>;
   /** Waits until the object's Alarm has completed `count` backups in all (one log line each). */
   backupsDone(count: number): Promise<void>;
-  /** The fake BackupObjects' view (`copies: true`): GET /state, /object?key=. */
-  storage(path: string): Promise<Response>;
   /** A request to "links" over loopback http. */
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** A JSON GET of the owner API, any status. */
@@ -101,8 +98,6 @@ export interface HarnessOptions {
   readonly inspectorPort?: number;
   /** Binds the daily backup's bucket (BACKUPS); unbound, so no backup runs, by default. */
   readonly backups?: boolean;
-  /** Binds BACKUP_COPIES to a fake BackupObjects (the worker `storage`, @ziyixi/backup-copy/testing). */
-  readonly copies?: boolean;
 }
 
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -136,15 +131,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           ...(options.backups ? { r2Buckets: { BACKUPS: 'links-backups' } } : {}),
           serviceBindings: {
             ASSETS: (request: Request) => assets(request),
-            ...(options.copies
-              ? {
-                  BACKUP_COPIES: {
-                    name: 'storage',
-                    entrypoint: 'BackupObjects',
-                    props: { app: 'links', namespace: 'links-copies' },
-                  },
-                }
-              : {}),
           },
           bindings: { ...SYNTHETIC_BINDINGS, ...options.bindings },
           outboundService: (request: Request) => outbound(request),
@@ -158,16 +144,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           script: `export default {async fetch(request,env){try{if(request.method==='POST'){const {method,args}=await request.json();try{return Response.json({ok:await env.OPS[method](...args)});}catch(error){return Response.json({error:error.message});}}return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
           serviceBindings: { OPS: { name: 'links', entrypoint: 'Ops' } },
         },
-        ...(options.copies
-          ? [
-              {
-                name: 'storage',
-                modules: true,
-                compatibilityDate: COMPATIBILITY_DATE,
-                script: FAKE_BACKUP_OBJECTS_SCRIPT,
-              },
-            ]
-          : []),
       ],
     }),
   );
@@ -196,9 +172,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         body: JSON.stringify({ method, args }),
       });
       return (await response.json()) as OpsAnswer;
-    },
-    async storage(path: string) {
-      return (await (await mf.getWorker('storage')).fetch(`https://storage.internal${path}`)) as unknown as Response;
     },
     async backupsDone(count: number) {
       for (let waited = 0; waited < 20_000; waited += 20) {
