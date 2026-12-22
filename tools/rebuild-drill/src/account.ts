@@ -2,7 +2,8 @@
  * What the drill knows of one app: how its data gets in, what the owner does once its copy is back, and how to tell that
  * it works. The rows themselves the drill compares by its own means (state.ts).
  */
-import type { Cloud } from './cloud.ts';
+import { createHash } from 'node:crypto';
+import { ORIGIN, type Cloud } from './cloud.ts';
 import type { Tables } from './state.ts';
 
 export interface AppRebuild {
@@ -14,6 +15,11 @@ export interface AppRebuild {
   readonly bucket?: string;
   /** Puts data in the way the app gets it: through its own interfaces, every value invented. */
   readonly fill: (account: Cloud) => Promise<unknown>;
+  /**
+   * What comes to the app on the new account by itself, before Dropbox is connected: a program's daily call, a device
+   * that syncs. It must not stand in the way of the data that comes back.
+   */
+  readonly early?: (account: Cloud) => Promise<unknown>;
   /**
    * The owner's own step on the new account once `backup` (backups/<job start>/) is in the new bucket. The drill takes
    * it once and never again, as a person following the runbook would. An app that restores itself has none.
@@ -47,6 +53,30 @@ export interface OpsAnswer {
 
 export const statusOf = async (account: Cloud, worker: string): Promise<OpsAnswer> =>
   (await account.call({ worker, entrypoint: 'Ops' }, 'status')) as OpsAnswer;
+
+/** Repeats a call until the app takes it: a new one first asks Storage whether it holds a backup of it. */
+export async function taken<T>(account: Cloud, call: () => Promise<T>): Promise<T> {
+  for (let minute = 0; minute < 120; minute++) {
+    try {
+      return await call();
+    } catch {
+      await account.advance(60_000);
+    }
+  }
+  return call();
+}
+
+/** A part of a file, as a page of the app sends it; the HTTP status. */
+export async function sendPart(account: Cloud, worker: string, path: string, body: Uint8Array): Promise<number> {
+  const digest = createHash('sha256').update(body).digest('hex');
+  const headers = {
+    origin: ORIGIN,
+    'x-csrf-token': '1',
+    'x-part-sha256': digest,
+    'content-length': String(body.length),
+  };
+  return (await account.fetch(worker, path, { method: 'PUT', headers, body: body as BodyInit })).status;
+}
 
 /** The backup kit's layout: `backups/<job start>/`, complete once its manifest is there. */
 export function newestBackup(keys: readonly string[]): { readonly backup: string; readonly time: number } | undefined {

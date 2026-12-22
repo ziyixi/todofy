@@ -20,8 +20,11 @@ and the app needed (in the account's time) and what was gone; `new-account.log` 
 ## Files
 
 - `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only.
+  `SERVICE_TEST_TIME=19:30` lets the old account begin at that time (UTC): the new one then starts at 22:30 and passes
+  midnight, with its daily chores, before Dropbox is connected.
 - `src/cloud.ts`: the account; `src/dropbox.ts`: Dropbox; `src/state.ts`: what an account holds.
-- `apps/<app>.ts`: one app (`AppRebuild` in `src/account.ts`): how its data gets in, the owner's step, what shows that it
-  works, and what may be lost.
+- `apps/<app>.ts`: one app (`AppRebuild` in `src/account.ts`): how its data gets in, what reaches the new account before
+  Dropbox is connected (`early`: a device that syncs, a daily hand-over), the owner's step, what shows that it works, and
+  what may be lost.
 
 A new app with data adds its file in `apps/` and its Worker in `BUILD.bazel`.
