@@ -17,7 +17,7 @@ OPAQUE = "0123456789abcdef"
 def times(source: str, merged: str, runs: list[dict]) -> dict[str, object]:
     query = f"branch=main&event=push&head_sha={source}&per_page=5"
     return {
-        f"{BASE}/commits/{source}": {"commit": {"committer": {"date": merged}}},
+        f"{BASE}/git/commits/{source}": {"committer": {"date": merged}},
         f"{BASE}/actions/workflows/ci.yml/runs?{query}": {"workflow_runs": runs},
     }
 
@@ -79,7 +79,9 @@ class History(unittest.TestCase):
         found = history.extend(FakeApi({}), REPO, {}, units, NOW)
         self.assertEqual(found, {B: {"merged_at": None, "checked_at": None, "units": {"recall": at(14)}}})
         with self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_500"):
-            history.extend(FakeApi({f"{BASE}/commits/{B}": ReleaseError("PROVIDER_HTTP_500")}), REPO, {}, units, NOW)
+            history.extend(
+                FakeApi({f"{BASE}/git/commits/{B}": ReleaseError("PROVIDER_HTTP_500")}), REPO, {}, units, NOW
+            )
 
     def test_old_commits_go_and_the_newest_come_first(self):
         def commit(day: int) -> dict:
