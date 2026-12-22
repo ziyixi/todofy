@@ -199,6 +199,9 @@ describe('labels', () => {
       'manifest_missing',
       'manifest_invalid',
       'too_many_objects',
+      'storage_not_connected',
+      'storage_restoring',
+      'list_failed',
     ]) {
       expect(copyFailureLabel(code), code).not.toBe(code);
       // second_copy_failed's metric is the same code.
