@@ -1,7 +1,7 @@
 # The rebuild drill: every app back from the second copies
 
 Branch: claude/project-thread-sd7xit
-Status: active
+Status: in-progress
 Updated: 2026-12-22
 Area: rebuild, backup, storage
 
