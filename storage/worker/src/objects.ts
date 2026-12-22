@@ -332,6 +332,7 @@ export async function writeObject(
         mute: true,
         ...(expectedHash === null ? {} : { content_hash: expectedHash }),
       },
+      length,
       stream.readable,
       input.lane,
     );

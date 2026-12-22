@@ -9,7 +9,7 @@ import {
 } from '@ziyixi/proto/storage/objects/v1/objects_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { canWrite } from './access.ts';
-import { insufficientSpace, recordOf, type Dropbox } from './dropbox.ts';
+import { insufficientSpace, recordOf, type Dropbox, type FinishEntry } from './dropbox.ts';
 import { MAX_OBJECT_BYTES } from './env.ts';
 import { badRequest, failure, WriteRefused } from './errors.ts';
 import { hex, objectKey, providerPath } from './keys.ts';
@@ -354,8 +354,8 @@ export async function batchCreate(
 
     phase = 'finish';
     finishing = true;
-    const commits = manifest.objects.map((item, index) => ({
-      cursor: { session_id: sessions[index], offset: item.sizeBytes },
+    const commits = manifest.objects.map((item, index): FinishEntry => ({
+      cursor: { session_id: sessions[index] ?? '', offset: item.sizeBytes },
       commit: {
         path: providerPath(client.namespace, item.key),
         mode: { '.tag': 'add' },
@@ -364,11 +364,11 @@ export async function batchCreate(
         mute: true,
       },
     }));
-    const finished = await dropbox.json('files/upload_session/finish_batch_v2', { entries: commits }, lane);
+    const finished = await dropbox.finish(commits, lane);
     phase = 'verify';
     const objects: ObjectMetadata[] = [];
     let createdBytes = 0;
-    for (const [index, entry] of records(finished.entries, sessions.length).entries()) {
+    for (const [index, entry] of records(finished, sessions.length).entries()) {
       diagnosticEntry = entry;
       const expected = manifest.objects[index];
       if (expected === undefined) throw incomplete();

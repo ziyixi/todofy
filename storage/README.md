@@ -27,14 +27,14 @@ unrevoked keys, which each isolate reads from the object at most once a minute, 
 for a key it does not know (a key created since). The object still checks every key it receives. Only the exact
 paths below are routes; a path under one is 404 for a key in force. The three machine paths are:
 
-| Method and path | Request | Response |
-| --- | --- | --- |
-| `POST /api/storage/v1/stat` | JSON `{key}` | `{key,revision,size_bytes,content_hash}` |
-| `POST /api/storage/v1/list` | JSON `{prefix,cursor,page_size}` | `{objects,next_cursor}` |
-| `GET /api/storage/v1/content?key=...` | Optional Range and If-Match | Binary content, ETag and X-Storage-Content-Hash |
-| `HEAD /api/storage/v1/content?key=...` | Same read conditions | Metadata headers without content |
-| `PUT /api/storage/v1/content?key=...` | Binary body and a write precondition | The complete object metadata |
-| `POST /api/storage/v1/content` | Binary concatenation and `X-Storage-Batch` manifest | Complete object metadata in manifest order |
+| Method and path                        | Request                                             | Response                                        |
+| -------------------------------------- | --------------------------------------------------- | ----------------------------------------------- |
+| `POST /api/storage/v1/stat`            | JSON `{key}`                                        | `{key,revision,size_bytes,content_hash}`        |
+| `POST /api/storage/v1/list`            | JSON `{prefix,cursor,page_size}`                    | `{objects,next_cursor}`                         |
+| `GET /api/storage/v1/content?key=...`  | Optional Range and If-Match                         | Binary content, ETag and X-Storage-Content-Hash |
+| `HEAD /api/storage/v1/content?key=...` | Same read conditions                                | Metadata headers without content                |
+| `PUT /api/storage/v1/content?key=...`  | Binary body and a write precondition                | The complete object metadata                    |
+| `POST /api/storage/v1/content`         | Binary concatenation and `X-Storage-Batch` manifest | Complete object metadata in manifest order      |
 
 Application keys come from the owner console, except three that the deployment derives, each of which may only create
 objects in batches, stat, list and read them in its own namespace: the [VPS backup](docs/vps-backup.md) job's key
@@ -114,10 +114,14 @@ they are not plain SHA256. An optional `X-Storage-Content-Hash` upload header as
 ### Write queue
 
 Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from
-different apps can refuse each other. Every write waits in one line (`worker/src/write-queue.ts`) and commits alone, in
-the order it came: `BackupObjects` creates, the three derived keys' batches, and Storage's own cleanup moves, deletes
-and plans. Only the commit waits (an upload, `finish_batch_v2`, a move, a delete); reads and a batch's upload
-sessions take no lock and do not.
+different apps can refuse each other. Every write waits in one line (`worker/src/write-queue.ts`), where one commit
+runs at a time, in the order they came: `BackupObjects` creates, the three derived keys' batches, and Storage's own
+cleanup moves, deletes and plans. Only the commit waits (`finish_batch_v2`, a move, a delete); reads and upload sessions
+take no lock and do not. A single file's bytes go to Dropbox in a session of its own first, as a batch's do.
+
+Files that wait at the same time become one commit of up to 100, so a copy of thousands of small files waits for few
+commits instead of one a file. Each file keeps its own answer; a commit that Dropbox refuses as a whole refuses every
+file in it with the same retryable answer.
 
 When Dropbox answers 429, that write gets the answer and the whole line waits its Retry-After, at most five minutes. A
 write that cannot start within 45 seconds is refused with the same retryable 429 (`UNAVAILABLE` to `BackupObjects`)
@@ -126,7 +130,7 @@ line is in memory only: a release or an eviction ends the requests that wait in 
 
 An application key's writes do not wait: each goes to Dropbox at once, with the requests and answers it had before the
 queue, also while the line waits. A rate limit one of them meets makes the line wait. The log events
-`storage_writes_paused` and `storage_write_refused` carry seconds and the number of waiting writes only.
+`storage_writes_paused` and `storage_write_refused` carry seconds and the number of waiting commits only.
 
 Owner HTTP is `storage.ui.v1` under `/api/v1/`, behind edge-auth. Mutations require the exact Origin,
 `X-CSRF-Token: 1` and JSON. Newly created application keys are returned once; listings and replays return metadata.
@@ -143,11 +147,11 @@ The console (`web/`, plain DOM on the shared charts, kit and shell packages, ser
 login) loads with one `GetOverview` call and never polls; 刷新 reads it again. Its three pages are part of the
 个人控制台 suite's 存储 tab, whose fourth, 备份, is Home's:
 
-| Page | What it shows |
-| --- | --- |
+| Page | What it shows                                                                                                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 概览 | The facts, how each step stands (writes, second copies, scan, trash, restore drills), where the space goes, a cell for each copy and day, what was written each day, and how long the space lasts at the speed of the kept days |
-| 密钥 | Which key is used most, and every key by application; 新建密钥 |
-| 活动 | The requests of 14 days, the newest failures and today's operations |
+| 密钥 | Which key is used most, and every key by application; 新建密钥                                                                                                                                                                  |
+| 活动 | The requests of 14 days, the newest failures and today's operations                                                                                                                                                             |
 
 Everything opens one window over its page, its chart first, and a click inside changes that window. The part of the
 address after `#` says what it shows (`#app/<namespace>`, `#copy/<namespace>/<day>`, `#step/drills`, `#space`), so a
@@ -173,12 +177,12 @@ Both tables keep 365 days.
 The Durable Object counts each application request that presents a known key, by UTC day (when the quota resets), key,
 operation (`stat`, `list`, `get`, `head`, `put`, `batch_create`) and outcome:
 
-| Outcome | Meaning |
-| --- | --- |
-| `ok` | Answered successfully |
+| Outcome                 | Meaning                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `ok`                    | Answered successfully                                                                      |
 | `not_found`, `conflict` | Ordinary answers: an absent object, or a revision or create precondition that did not hold |
-| `rate_limited` | 429 with Retry-After; also listed in recent failures |
-| `failed` | Anything else, a malformed request body as `BAD_REQUEST`; also listed in recent failures |
+| `rate_limited`          | 429 with Retry-After; also listed in recent failures                                       |
+| `failed`                | Anything else, a malformed request body as `BAD_REQUEST`; also listed in recent failures   |
 
 Each count also sums the objects written (one per PUT, every object of a batch) and their bytes, download bytes by
 Content-Length, and the largest batch. Recent failures keep the newest 50, at most one a minute per key, operation and
@@ -268,25 +272,25 @@ capability `op_catalog`, ops.catalog.v1 runs, for a same-account service binding
 no deferrable background work, so `setGuard` is refused. The status reads only StorageState's own SQLite and KV, never
 Dropbox:
 
-| Signal | Severity | When |
-| --- | --- | --- |
-| `maintenance_mode` | critical | A restore is unfinished: every request is refused |
-| `backup_stale`, `backup_failed` | critical, warning | No complete backup for 3 days; the last backup job failed |
-| `provider_not_connected` | warning | Dropbox is not connected |
-| `provider_connection_invalid`, `provider_insufficient_space` | critical | The newest provider error, while it still occurs |
-| `provider_error`, `provider_unavailable` | warning, info | Another provider error, or a rate limit or outage, while it still occurs |
-| `quota_warning`, `quota_exceeded` | warning, critical | The namespaces' bytes reached 80%, or all, of the quota |
-| `scan_stale` | warning | Connected, and no object scan set the totals for a week (or ever) |
-| `restore_drill_failed` | warning | An app's newest [restore drill](docs/restore-drill.md) found its backup wrong (metrics `apps`, `app_<app>`, `reason_<reason>`) |
-| `restore_drill_stale` | warning | An app without a passed restore drill for 35 days, or a new one without a first backup 3 days after its first drill (the same metrics) |
-| `vps_backup_stale` | warning | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`) |
-| `vps_copy_stale` | warning | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`) |
-| `kv_backup_stale` | warning | With the KV backup key, no `kv-backup-v1` manifest committed for 36 hours (metric `has_backup`) |
-| `kv_copy_stale` | warning | A newer KV backup waited 3 days for its deduplicated R2 second copy in the bucket (metric `has_copy`) |
-| `code_backup_stale` | warning | With the [code backup](docs/code-backup.md) key, no run committed for 36 hours (metric `has_backup`) |
-| `code_drill_stale` | warning | With that key, no run's restore drill passed for 8 days (metric `has_drill`) |
-| `copy_retention_failed` | warning | A second copy's [rolling retention](#rolling-retention) plan failed 3 times in a row (hourly retries; metric `namespaces`) |
-| `machine_auth_refused` | warning | At least 100 well-formed application keys that are not in force were refused in a UTC day, today or yesterday (metric `refused`) |
+| Signal                                                       | Severity          | When                                                                                                                                   |
+| ------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `maintenance_mode`                                           | critical          | A restore is unfinished: every request is refused                                                                                      |
+| `backup_stale`, `backup_failed`                              | critical, warning | No complete backup for 3 days; the last backup job failed                                                                              |
+| `provider_not_connected`                                     | warning           | Dropbox is not connected                                                                                                               |
+| `provider_connection_invalid`, `provider_insufficient_space` | critical          | The newest provider error, while it still occurs                                                                                       |
+| `provider_error`, `provider_unavailable`                     | warning, info     | Another provider error, or a rate limit or outage, while it still occurs                                                               |
+| `quota_warning`, `quota_exceeded`                            | warning, critical | The namespaces' bytes reached 80%, or all, of the quota                                                                                |
+| `scan_stale`                                                 | warning           | Connected, and no object scan set the totals for a week (or ever)                                                                      |
+| `restore_drill_failed`                                       | warning           | An app's newest [restore drill](docs/restore-drill.md) found its backup wrong (metrics `apps`, `app_<app>`, `reason_<reason>`)         |
+| `restore_drill_stale`                                        | warning           | An app without a passed restore drill for 35 days, or a new one without a first backup 3 days after its first drill (the same metrics) |
+| `vps_backup_stale`                                           | warning           | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`)                                  |
+| `vps_copy_stale`                                             | warning           | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`)           |
+| `kv_backup_stale`                                            | warning           | With the KV backup key, no `kv-backup-v1` manifest committed for 36 hours (metric `has_backup`)                                        |
+| `kv_copy_stale`                                              | warning           | A newer KV backup waited 3 days for its deduplicated R2 second copy in the bucket (metric `has_copy`)                                  |
+| `code_backup_stale`                                          | warning           | With the [code backup](docs/code-backup.md) key, no run committed for 36 hours (metric `has_backup`)                                   |
+| `code_drill_stale`                                           | warning           | With that key, no run's restore drill passed for 8 days (metric `has_drill`)                                                           |
+| `copy_retention_failed`                                      | warning           | A second copy's [rolling retention](#rolling-retention) plan failed 3 times in a row (hourly retries; metric `namespaces`)             |
+| `machine_auth_refused`                                       | warning           | At least 100 well-formed application keys that are not in force were refused in a UTC day, today or yesterday (metric `refused`)       |
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,
@@ -310,14 +314,14 @@ writes it from the copy's own layout, or the owning app publishes it where only 
 can tell what is unreachable. No operation starts a cleanup, so no one approves one, on Home or elsewhere. The manifest is
 `.storage-cleanup/<manifest id>.json` in the namespace:
 
-| Field | Value |
-| --- | --- |
-| `format` | `storage-cleanup-v1` |
-| `manifest_id` | `[a-z0-9][a-z0-9-]{7,63}`, the id in the object's key |
-| `namespace` | the namespace it lies in |
-| `created_at` | RFC 3339 UTC |
-| `roots` | 1 to 8 considered roots, `{namespace, key, revision}`: the pointers (in any namespace) the mark started from |
-| `entries` | 1 to 1,000 objects to remove, `{key, revision, size_bytes, content_hash}`, at most 100 GB together |
+| Field         | Value                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `format`      | `storage-cleanup-v1`                                                                                         |
+| `manifest_id` | `[a-z0-9][a-z0-9-]{7,63}`, the id in the object's key                                                        |
+| `namespace`   | the namespace it lies in                                                                                     |
+| `created_at`  | RFC 3339 UTC                                                                                                 |
+| `roots`       | 1 to 8 considered roots, `{namespace, key, revision}`: the pointers (in any namespace) the mark started from |
+| `entries`     | 1 to 1,000 objects to remove, `{key, revision, size_bytes, content_hash}`, at most 100 GB together           |
 
 Nothing else is accepted, and no entry may lie under `.storage-cleanup/` or `.storage-trash/`, repeat another
 (case-insensitively) or be one of the roots. The manifest file is at most 256 KiB.
@@ -417,14 +421,14 @@ below). Second copies are
 data nothing can produce again, so a namespace BackupObjects writes into starts at tier A the first time it does; the
 owner may set it to B in the console like any other, and that choice stays.
 
-| Method | Arguments | Answer |
-| --- | --- | --- |
-| `create` | key, size in bytes, Dropbox content hash, the body as a stream | The created object's `ObjectMetadata` |
-| `stat` | key | Its `ObjectMetadata`, or null when it is absent |
-| `list` | prefix, continuation (empty for the first page), page size | `ListObjectsResponse`, as the list route answers |
-| `get` | key | `{metadata, body}`: its `ObjectMetadata` and its content as a stream, or null when it is absent |
-| `provenBackup` | none | The last passed drill's prefix for a caller managing its own retention, otherwise null |
-| `retire` | the id of a cleanup manifest in the namespace | `{manifest_id}` once its batch started ([manifest cleanup](#manifest-cleanup); a namespace under rolling retention that Storage does not plan itself only) |
+| Method         | Arguments                                                      | Answer                                                                                                                                                     |
+| -------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create`       | key, size in bytes, Dropbox content hash, the body as a stream | The created object's `ObjectMetadata`                                                                                                                      |
+| `stat`         | key                                                            | Its `ObjectMetadata`, or null when it is absent                                                                                                            |
+| `list`         | prefix, continuation (empty for the first page), page size     | `ListObjectsResponse`, as the list route answers                                                                                                           |
+| `get`          | key                                                            | `{metadata, body}`: its `ObjectMetadata` and its content as a stream, or null when it is absent                                                            |
+| `provenBackup` | none                                                           | The last passed drill's prefix for a caller managing its own retention, otherwise null                                                                     |
+| `retire`       | the id of a cleanup manifest in the namespace                  | `{manifest_id}` once its batch started ([manifest cleanup](#manifest-cleanup); a namespace under rolling retention that Storage does not plan itself only) |
 
 Answers are storage.objects.v1 wire JSON. A create is create-only, at most 32 MiB, its stream length and content hash
 checked as an application PUT's are; its bytes count in the namespace's quota total, and at the quota a tier-B

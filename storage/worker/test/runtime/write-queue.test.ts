@@ -1,10 +1,10 @@
 /**
  * The write queue (src/write-queue.ts) in workerd, against a fake Dropbox that refuses commits made at the same time, as
- * Dropbox's folder lock does: copies that start together all land, one commit at a time, while an application key's
- * requests and answers stay exactly what they were before the queue. Synthetic objects only.
+ * Dropbox's folder lock does: copies that start together all land, one commit at a time and few of them, while an
+ * application key's requests and answers stay exactly what they were before the queue. Synthetic objects only.
  */
-import { afterEach, expect, it } from 'vitest';
-import { HASH, harness } from './harness.ts';
+import { afterEach, expect, it, vi } from 'vitest';
+import { HASH, harness, ORIGIN } from './harness.ts';
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 let current: Harness | undefined;
@@ -153,8 +153,45 @@ it('lands every copy that starts at the same time, one commit at a time beside a
   expect(written).toEqual(parts.map(() => 200));
   // Nothing lost, nothing written twice, nothing refused.
   expect(provider.commits.filter((commit) => commit.refused)).toEqual([]);
-  expect(provider.commits).toHaveLength(parts.length * 4);
   expect(provider.files.size).toBe(parts.length * 5);
-  for (const commit of provider.commits)
-    if (commit.namespace !== 'synthetic') expect(commit.beside.filter((other) => other !== 'synthetic')).toEqual([]);
+  const line = provider.commits.filter((commit) => commit.namespace !== 'synthetic');
+  expect(provider.commits.length - line.length).toBe(parts.length);
+  for (const commit of line) expect(commit.beside.filter((other) => other !== 'synthetic')).toEqual([]);
+  // 36 writes waited; what waits at the same time is one commit.
+  expect(line.length).toBeLessThan(parts.length);
+});
+
+it('lands what waits together also when the one that came first hangs up', async () => {
+  const vpsKey = 'sto_' + 'v'.repeat(43);
+  current = await harness(false, { vpsKey });
+  await current.connect();
+  const { provider, runtime } = current;
+  provider.commitMs = 300;
+  const hangUp = new AbortController();
+  const copy = (name: string, signal?: AbortSignal) => {
+    const { headers, ...init } = batch([`backups/2026-12-22T112000Z/${name}`]);
+    return runtime.dispatchFetch(ORIGIN + '/api/storage/v1/content', {
+      ...init,
+      headers: { ...headers, authorization: 'Bearer ' + vpsKey },
+      ...(signal === undefined ? {} : { signal }),
+    });
+  };
+  const sent = () => provider.calls.filter((call) => call.path.endsWith('append_batch')).length;
+  const committing = copy('committing');
+  await vi.waitFor(() => {
+    expect(provider.commits).toHaveLength(1);
+  });
+  const gone = copy('gone', hangUp.signal).catch(() => 'hung up');
+  await vi.waitFor(() => {
+    expect(sent()).toBe(2);
+  });
+  const beside = copy('beside');
+  await vi.waitFor(() => {
+    expect(sent()).toBe(3);
+  });
+  hangUp.abort();
+  expect(await gone).toBe('hung up');
+  expect([(await committing).status, (await beside).status]).toEqual([200, 200]);
+  expect(provider.commits).toHaveLength(2);
+  expect((await copy('after')).status).toBe(200);
 });

@@ -35,7 +35,7 @@ interface FinishEntry {
   readonly cursor: { readonly session_id: string; readonly offset: number };
   readonly commit: {
     readonly path: string;
-    readonly mode: { readonly '.tag': string };
+    readonly mode: { readonly '.tag': string; readonly update?: string };
     readonly autorename: boolean;
     readonly strict_conflict: boolean;
     readonly mute: boolean;
@@ -80,6 +80,7 @@ export class FakeDropbox {
   spaceReads = 0;
   private readonly sessions = new Map<string, Session>();
   private sessionSequence = 0;
+  private fileSessionSequence = 0;
   private revision = 0;
 
   metadata(path: string, file: File): Record<string, unknown> {
@@ -126,6 +127,7 @@ export class FakeDropbox {
       return new Response(null, { status: 401 });
     if (url.pathname === '/2/auth/token/revoke') return new Response('null');
     if (url.pathname === '/2/users/get_space_usage') return this.spaceUsage();
+    if (url.pathname === '/2/files/upload_session/start') return this.startSession(request, url);
     if (url.pathname === '/2/files/upload_session/start_batch') return this.startBatch(request, url);
     if (url.pathname === '/2/files/upload_session/append_batch') return this.appendBatch(request, url);
     if (url.pathname === '/2/files/upload_session/finish_batch_v2') return this.finishBatch(request, url);
@@ -181,6 +183,23 @@ export class FakeDropbox {
     });
   }
 
+  /** One file's bytes in a session closed at once. */
+  private async startSession(request: Request, url: URL): Promise<Response> {
+    const argument = JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as {
+      close: boolean;
+      content_hash?: string;
+    };
+    this.calls.push({ path: url.pathname, argument });
+    if (!argument.close) throw new Error('a single file needs a closed session');
+    if (this.batchFault === 'start_rate') return Response.json({}, { status: 429, headers: { 'retry-after': '3' } });
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (argument.content_hash !== undefined && HASH(bytes) !== argument.content_hash)
+      return Response.json({ error: { '.tag': 'content_hash_mismatch' } }, { status: 409 });
+    const session_id = 'synthetic-file-session-' + String(++this.fileSessionSequence);
+    this.sessions.set(session_id, { bytes, closed: true });
+    return Response.json({ session_id });
+  }
+
   /** Opens one upload session per object. */
   private async startBatch(request: Request, url: URL): Promise<Response> {
     const argument: { num_sessions: number } = await request.json();
@@ -222,44 +241,46 @@ export class FakeDropbox {
     return Response.json({ entries });
   }
 
-  /** Commits each closed session create-only, or answers the configured fault. */
+  /** Commits each closed session create-only or over the revision it names, or answers the configured fault. */
   private async finishBatch(request: Request, url: URL): Promise<Response> {
     const argument: { entries: FinishEntry[] } = await request.json();
     this.calls.push({ path: url.pathname, argument });
     if (this.batchFault === 'finish_rate') return Response.json({}, { status: 429, headers: { 'retry-after': '3' } });
     const entries = argument.entries.map((entry, index) => {
-      if (
-        entry.commit.mode['.tag'] !== 'add' ||
-        entry.commit.autorename ||
-        !entry.commit.strict_conflict ||
-        !entry.commit.mute
-      )
-        throw new Error('batch lost create-only commit');
+      const { mode, path } = entry.commit;
+      if (entry.commit.autorename || !entry.commit.strict_conflict || !entry.commit.mute)
+        throw new Error('commit lost strict CAS');
       if (this.batchFault === 'finish_partial' && index === 1)
         return { '.tag': 'failure', failure: { '.tag': 'path', path: { '.tag': 'insufficient_space' } } };
       if (this.batchFault === 'finish_failure' && index === 1)
         return { '.tag': 'failure', failure: { '.tag': 'path', path: { '.tag': 'no_write_permission' } } };
-      if (this.files.has(entry.commit.path) || this.folders.has(entry.commit.path))
-        return {
-          '.tag': 'failure',
-          failure: {
-            '.tag': 'path',
-            path: { '.tag': 'conflict', conflict: { '.tag': this.files.has(entry.commit.path) ? 'file' : 'folder' } },
-          },
-        };
+      const refused = this.writeError(path, mode);
+      if (refused !== null) return { '.tag': 'failure', failure: { '.tag': 'path', path: refused } };
       const session = this.sessions.get(entry.cursor.session_id);
       if (!session?.closed || session.bytes.byteLength !== entry.cursor.offset)
         throw new Error('invalid synthetic finish cursor');
       const file = { bytes: session.bytes, revision: 'rev' + String(++this.revision) };
-      this.files.set(entry.commit.path, file);
+      this.files.set(path, file);
       return {
-        ...this.metadata(entry.commit.path, file),
+        ...this.metadata(path, file),
         '.tag': 'success',
         ...(this.batchFault === 'finish_metadata' && index === 1 ? { content_hash: 'f'.repeat(64) } : {}),
       };
     });
     if (this.batchFault === 'finish_unknown') throw new Error('synthetic unknown commit outcome');
     return Response.json({ entries });
+  }
+
+  /** Why a commit cannot store a file here: a full Dropbox, or a path or revision that is not what `mode` names. */
+  private writeError(path: string, mode: FinishEntry['commit']['mode']): Record<string, unknown> | null {
+    if (this.uploadFault === 'insufficient_space') return { '.tag': 'insufficient_space' };
+    const existing = this.files.get(path);
+    const free =
+      mode['.tag'] === 'update'
+        ? existing !== undefined && existing.revision === mode.update
+        : existing === undefined && !this.folders.has(path);
+    if (free) return null;
+    return { '.tag': 'conflict', conflict: { '.tag': existing === undefined ? 'folder' : 'file' } };
   }
 
   /** A single upload, create-only or against a revision. */

@@ -1,8 +1,11 @@
 /**
  * The line Storage's writes into Dropbox wait in (README "Write queue"). Dropbox locks the whole App folder for every
  * commit and refuses commits made at the same time, so the copies that start together each morning refused each other.
- * One write commits at a time, in the order they came. When Dropbox answers 429 the whole line waits its Retry-After; a
+ * One commit runs at a time, in the order they came. When Dropbox answers 429 the whole line waits its Retry-After; a
  * write that cannot start within WRITE_WAIT_MS is refused with the same retryable 429, before anything is committed.
+ *
+ * Files that wait at the same time are one commit (`GroupedCommits`): their bytes are in upload sessions already, so
+ * thousands of small files do not each wait for a commit of their own.
  *
  * An application key's writes do not wait here (`observe`): they go to Dropbox at once, as before the queue, and only
  * their rate limits are read, so the line makes room for them.
@@ -44,6 +47,12 @@ export class WriteQueue {
       this.committing = false;
       this.advance();
     }
+  }
+
+  /** Refuses at once a write that could not commit in time because Dropbox asked to wait longer. */
+  admit(): void {
+    const now = Date.now();
+    if (this.resumeAt >= now + WRITE_WAIT_MS) throw this.refusal(now);
   }
 
   /** Runs `write` at once; the line waits when Dropbox rate-limits it. */
@@ -94,5 +103,51 @@ export class WriteQueue {
     const seconds = paused > 0 ? paused : BUSY_RETRY_SECONDS;
     console.log(JSON.stringify({ event: 'storage_write_refused', seconds, waiting: this.waiting.length }));
     return new WriteRefused(seconds);
+  }
+}
+
+interface Group<Entry, Answer> {
+  readonly entries: Entry[];
+  readonly answers: Promise<readonly Answer[]>;
+}
+
+/** Commits of the line that take many entries: the entries that wait at the same time share one turn and one commit. */
+export class GroupedCommits<Entry, Answer> {
+  private readonly queue: WriteQueue;
+  private readonly most: number;
+  private readonly commit: (entries: readonly Entry[]) => Promise<readonly Answer[]>;
+  /** The group whose turn has not come, which later entries join. */
+  private open: Group<Entry, Answer> | null = null;
+
+  /** `commit` stores up to `most` entries at once and answers each in its place. */
+  constructor(queue: WriteQueue, most: number, commit: (entries: readonly Entry[]) => Promise<readonly Answer[]>) {
+    this.queue = queue;
+    this.most = most;
+    this.commit = commit;
+  }
+
+  /** The answers of these entries, in their order; a commit that fails as a whole fails every entry in it. */
+  async add(entries: readonly Entry[]): Promise<Answer[]> {
+    let group = this.open;
+    if (group === null || group.entries.length + entries.length > this.most) group = this.start();
+    const first = group.entries.length;
+    group.entries.push(...entries);
+    return (await group.answers).slice(first, first + entries.length);
+  }
+
+  /** A new group at the end of the line. Its turn starts after this call returns, so its first entries are in it. */
+  private start(): Group<Entry, Answer> {
+    const entries: Entry[] = [];
+    const close = (): void => {
+      if (this.open?.entries === entries) this.open = null;
+    };
+    const answers = this.queue
+      .run(() => {
+        close();
+        return this.commit(entries);
+      })
+      .finally(close);
+    this.open = { entries, answers };
+    return this.open;
   }
 }
