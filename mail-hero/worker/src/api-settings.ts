@@ -379,13 +379,15 @@ export type OverviewValue = {
   scheduler: SchedulerStatus;
   warnings: string[];
 };
+/** Seven tenths of the gigabyte app.toml declares for the database (platform.data `mail-hero 主库`, max_gb). */
+const DATABASE_WARNING_BYTES = 700_000_000;
 /** The warnings the overview shows: capacity, the database's size, failures and holds. */
 function overviewWarnings(env: Env, settings: SettingsView, scheduler: SchedulerStatus, counts: OverviewCounts) {
   const warnings: string[] = [];
   if (Math.max(settings.logical_bytes, scheduler.capacity?.used_bytes ?? 0) >= settings.logical_limit_bytes * 0.7)
     warnings.push('邮件内容与预留空间接近配置容量，请检查 R2/D1 用量和保留设置。');
-  if (settings.database_bytes !== null && settings.database_bytes >= 350000000)
-    warnings.push('D1 数据库接近 Free 单库 500 MB 上限，请检查搜索索引、历史记录及数据库用量。');
+  if (settings.database_bytes !== null && settings.database_bytes >= DATABASE_WARNING_BYTES)
+    warnings.push('D1 数据库已超过 700 MB，接近给它留的 1 GB，请检查搜索索引、历史记录及数据库用量。');
   if (counts.parse_failed > 0) warnings.push(`${counts.parse_failed} 封邮件解析失败，原件仍保留。`);
   if (settings.effective_send_paused && env.MAINTENANCE_MODE !== 'true') warnings.push('消费者投递已暂停，收信继续。');
   if (env.MAINTENANCE_MODE === 'true') warnings.push('维护模式：暂停新收件、内容修改和后台处理。');
