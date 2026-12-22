@@ -7,7 +7,8 @@ Archived: 2026-12-22
 
 - Moves the private gitlink to the same change for the private pages: they open from the device through
   `packages/offline-shell` (`waits: false`). What each keeps, the tests and the look after the release are in the
-  private repository's own handoff. The same pin brings one rule of the operations policy.
+  private repository's own handoff. The same pin brings one rule of the operations policy and takes
+  back one setting of a private job.
 - What the last review of the public pages found, all in Storage or while a service is failing: an open window kept the
   old state until it was closed, the page took no clicks while it read again after that, and one read that failed at
   once took away what the slower ones still showed. `redraw` no longer waits for a window without typed words nor holds
