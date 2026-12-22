@@ -12,9 +12,9 @@
       "state": "converged"
     },
     "codex-gateway": {
-      "desired": "f08614a658701aaa9afb78f56d77a2f99783f233",
+      "desired": "3d28a429ba0103fa137ff496fd3126838136b4f6",
       "observed": "f08614a658701aaa9afb78f56d77a2f99783f233",
-      "state": "held"
+      "state": "due"
     },
     "dashboard": {
       "desired": "3d28a429ba0103fa137ff496fd3126838136b4f6",
@@ -43,13 +43,13 @@
     },
     "mailsort": {
       "desired": "50a03752036ca123d697e4b31f0dcd7889db9985",
-      "observed": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "state": "due"
+      "observed": "50a03752036ca123d697e4b31f0dcd7889db9985",
+      "state": "converged"
     },
     "model-router": {
-      "desired": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
+      "desired": "50a03752036ca123d697e4b31f0dcd7889db9985",
       "observed": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
-      "state": "held"
+      "state": "due"
     },
     "money": {
       "desired": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
@@ -57,14 +57,14 @@
       "state": "converged"
     },
     "newsletter": {
-      "desired": "f08614a658701aaa9afb78f56d77a2f99783f233",
+      "desired": "3d28a429ba0103fa137ff496fd3126838136b4f6",
       "observed": "f08614a658701aaa9afb78f56d77a2f99783f233",
-      "state": "held"
+      "state": "due"
     },
     "newsletter-console": {
-      "desired": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
+      "desired": "50a03752036ca123d697e4b31f0dcd7889db9985",
       "observed": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
-      "state": "held"
+      "state": "due"
     },
     "personal-mcp": {
       "desired": "a47fe52b85d97a847eb45b4199fdcf199c011c47",
@@ -78,8 +78,8 @@
     },
     "private": {
       "desired": "50a03752036ca123d697e4b31f0dcd7889db9985",
-      "observed": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "state": "due"
+      "observed": "50a03752036ca123d697e4b31f0dcd7889db9985",
+      "state": "converged"
     },
     "recall": {
       "desired": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
@@ -98,13 +98,13 @@
     },
     "tasks": {
       "desired": "50a03752036ca123d697e4b31f0dcd7889db9985",
-      "observed": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "state": "due"
+      "observed": "50a03752036ca123d697e4b31f0dcd7889db9985",
+      "state": "converged"
     },
     "todofy": {
-      "desired": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
+      "desired": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
       "observed": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
-      "state": "held"
+      "state": "due"
     },
     "traces": {
       "desired": "a47fe52b85d97a847eb45b4199fdcf199c011c47",
@@ -118,8 +118,8 @@
     },
     "watch": {
       "desired": "50a03752036ca123d697e4b31f0dcd7889db9985",
-      "observed": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "state": "due"
+      "observed": "50a03752036ca123d697e4b31f0dcd7889db9985",
+      "state": "converged"
     },
     "website": {
       "desired": "5da6e2715d14be1992547abfbd7db166ec9ae135",
@@ -141,34 +141,8 @@
     "source": "50a03752036ca123d697e4b31f0dcd7889db9985",
     "tree": "9807533e87a03e33d565fab068f90cf41e4d8f03"
   },
-  "holds": [
-    {
-      "unit": "newsletter",
-      "until": "2026-12-22T17:00:00Z",
-      "why": "The issue of December 22 is written and sent by the running version; the new manifests follow after it"
-    },
-    {
-      "unit": "codex-gateway",
-      "until": "2026-12-22T17:00:00Z",
-      "why": "The issue of December 22 is written through the running gateway"
-    },
-    {
-      "unit": "newsletter-console",
-      "until": "2026-12-22T17:00:00Z",
-      "why": "Its new pages read what the held Newsletter engine answers, so both move together"
-    },
-    {
-      "unit": "todofy",
-      "until": "2026-12-22T15:30:00Z",
-      "why": "The issue of December 22 reads its mail digest; the split into two Workers follows once that issue is checked"
-    },
-    {
-      "unit": "model-router",
-      "until": "2026-12-22T15:30:00Z",
-      "why": "The issue of December 22 is written while it runs; its next release follows once that issue is checked"
-    }
-  ],
-  "run": 51088087145,
+  "holds": [],
+  "run": 51091177550,
   "units": {
     "books": {
       "check": {
