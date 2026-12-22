@@ -101,6 +101,7 @@ const RULE_LISTS = {
   signals: wireMax(RuleSchema.field.signals),
   conditions: wireMax(RuleSchema.field.conditions),
   explained_by: wireMax(RuleSchema.field.explainedBy),
+  explained_by_others: wireMax(RuleSchema.field.explainedByOthers),
   expected_signals: wireMax(DispositionSchema.field.expectedSignals),
   criteria: wireMax(DispositionSchema.field.criteria),
   ops: wireMax(RulePlanSchema.field.ops),
@@ -186,7 +187,9 @@ export interface PolicyRule {
   readonly signals: readonly string[];
   /** Empty: unconditional. */
   readonly conditions: readonly PolicyCondition[];
+  /** The open items one of which must be there: the codes of the item's own source, and other sources' items. */
   readonly explained_by: readonly string[];
+  readonly explained_by_others: readonly SignalRef[];
   readonly disposition: Disposition;
 }
 
@@ -743,13 +746,13 @@ function rule(value: unknown): PolicyRule {
   const object = closed(
     value,
     ['id', 'app', 'source', 'security', 'signals', 'disposition'],
-    ['conditions', 'explained_by'],
+    ['conditions', 'explained_by', 'explained_by_others'],
   );
   need(isId(object.id) && typeof object.security === 'boolean');
   const what = disposition(object.disposition);
   // Only a harmless verdict is explained by another open item (as the private generator holds): the agent's verdict on
   // one item never moves another between runnable rules, each with its own attempts.
-  need(object.explained_by === undefined || what.kind === 'harmless');
+  need((object.explained_by === undefined && object.explained_by_others === undefined) || what.kind === 'harmless');
   return {
     id: object.id,
     app: app(object.app),
@@ -759,6 +762,10 @@ function rule(value: unknown): PolicyRule {
     conditions:
       object.conditions === undefined ? [] : list(object.conditions, condition, 1, false, RULE_LISTS.conditions),
     explained_by: object.explained_by === undefined ? [] : codes(object.explained_by, 1, RULE_LISTS.explained_by),
+    explained_by_others:
+      object.explained_by_others === undefined
+        ? []
+        : list(object.explained_by_others, signalRef, 1, true, RULE_LISTS.explained_by_others),
     disposition: what,
   };
 }
@@ -825,6 +832,8 @@ export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
     ids.add(entry.id);
     need(entries.has(entry.app));
     need(HOME_SOURCES.includes(entry.source) ? entry.app === home : entries.has(entry.source));
+    // The rule's own source has its own list: named among the others it would never match (items/store.ts openCodes).
+    need(entry.explained_by_others.every(({ source }) => known(source) && source !== entry.source));
     const { disposition: what } = entry;
     if (what.kind === 't1_op' || what.kind === 't2_proposal') {
       const target = operationOf(what.op_app ?? entry.app, what.op);
@@ -1116,6 +1125,12 @@ export function notionReplicaOnly(item: Pick<Item, 'app' | 'code' | 'evidence'>)
   );
 }
 
+/** Whether one of the items `entry` is explained by is in `open`, or it needs none. */
+function explained(entry: PolicyRule, open: ReadonlySet<string>): boolean {
+  const names = [...entry.explained_by, ...entry.explained_by_others.map(({ source, code }) => `${source}/${code}`)];
+  return names.length === 0 || names.some((name) => open.has(name));
+}
+
 /** Whether `entry` names one of NOTION_REPLICA_OPS: to run, to propose, or among its plan's operations. */
 function namesNotionReplicaOp(entry: PolicyRule): boolean {
   const what = entry.disposition;
@@ -1127,8 +1142,8 @@ function namesNotionReplicaOp(entry: PolicyRule): boolean {
 
 /**
  * The rule that applies to an item (the private policy's rule semantics): the first of rulesFor whose conditions all
- * hold on the item's metrics and, when it has `explained_by`, one of those codes is in `open` (the codes of the open
- * items of the item's own source); null when none does. A rule naming one of Newsletter's Notion operations never
+ * hold on the item's metrics and, when it names explaining items, one of those is in `open` (the other open items, as
+ * items/store.ts openCodes names them); null when none does. A rule naming one of Newsletter's Notion operations never
  * applies to an item that does not prove it holds Notion replica writes alone (NOTION_REPLICA_OPS).
  */
 export function applicableRule(
@@ -1140,7 +1155,7 @@ export function applicableRule(
     rulesFor(policy, item.app, item.code).find(
       (entry) =>
         entry.conditions.every((condition) => holds(condition, item.evidence.metrics)) &&
-        (entry.explained_by.length === 0 || entry.explained_by.some((code) => open.has(code))) &&
+        explained(entry, open) &&
         (!namesNotionReplicaOp(entry) || notionReplicaOnly(item)),
     ) ?? null
   );
