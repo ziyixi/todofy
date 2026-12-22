@@ -107,8 +107,11 @@ it('looks for a piece once its Chinese name is typed, not for the letters it is 
   expect(texts('.tile b')).toEqual(['Piece nocturne-1', '摇篮曲']);
   type('摇', new CompositionEvent('compositionend'));
   expect(texts('.tile b')).toEqual(['摇篮曲']);
-  type('', new InputEvent('input'));
+  // It opens: back on the shelf all others are there again.
+  page.leave();
+  page.draw();
   expect(texts('.tile b')).toHaveLength(2);
+  expect(field).toHaveProperty('value', '');
 });
 
 it('leaves the button in place that a panel hangs on, and a card that did not change', () => {

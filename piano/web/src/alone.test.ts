@@ -6,8 +6,19 @@ type Hold = (lock: unknown) => Promise<unknown>;
 /** The browser's one lock, as far as the page uses it: a second window waits, or takes it from the first. */
 class Locks {
   private lose: ((why: Error) => void) | null = null;
+  private readonly waiting: Hold[] = [];
 
-  request(_name: string, { steal = false }: LockOptions, hold: Hold): Promise<unknown> {
+  /** The window that has it is closed. */
+  free(): void {
+    this.lose = null;
+    void this.waiting.shift()?.({});
+  }
+
+  request(_name: string, { steal = false, signal }: LockOptions, hold: Hold): Promise<unknown> {
+    if (this.lose !== null && !steal && signal === undefined) {
+      this.waiting.push(hold);
+      return new Promise(() => undefined);
+    }
     if (this.lose !== null && !steal) return Promise.reject(new DOMException('waited', 'TimeoutError'));
     this.lose?.(new DOMException('stolen', 'AbortError'));
     return new Promise((resolve, reject) => {
@@ -43,6 +54,19 @@ it('runs the shelf in one window, until another one takes it over', async () => 
   expect(second.start).toHaveBeenCalledOnce();
   expect(first.root.textContent).toContain('另一个窗口');
   expect(sessionStorage.getItem('piano-here')).toBeNull();
+});
+
+it('goes on by itself in a window that waited, once the other one is closed', async () => {
+  const locks = new Locks();
+  vi.stubGlobal('navigator', { locks });
+  const reload = vi.fn();
+  vi.stubGlobal('location', { reload });
+  const [first, second] = [window(), window()];
+  void alone(first.root, first.start);
+  await alone(second.root, second.start);
+  expect(reload).not.toHaveBeenCalled();
+  locks.free();
+  expect(reload).toHaveBeenCalledOnce();
 });
 
 it('just starts where the browser has no locks', async () => {

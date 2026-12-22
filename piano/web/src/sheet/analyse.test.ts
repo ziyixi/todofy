@@ -259,6 +259,14 @@ describe('repeat signs', () => {
     expect(signs(only(wear(upper)))).toBe('| | |');
   });
 
+  it('may have worn dots in one staff at the beginning of a line too', () => {
+    const page = new Page();
+    const lines = page.grand(200);
+    page.notes(lines, 200, 700).bar(700, lines).notes(lines, 712, 1030).bar(1038, lines).repeat(156, lines, 1);
+    for (const dot of [1.5, 2.5]) page.fill(172, 354 + dot * page.gap + 1, 176, 354 + dot * page.gap + 2, 255);
+    expect(signs(only(page))).toBe('( | |');
+  });
+
   it('close a repeat before the courtesy key at the end of a line', () => {
     const page = new Page();
     const lines = page.grand(200);
@@ -336,6 +344,12 @@ describe('repeat signs', () => {
   });
 });
 
+/** Whether a system leaves the ink at a point of the page's picture to its neighbour. */
+const strange = ({ w }: Page, system: SystemPlace, x: number, y: number): boolean =>
+  system.strange.some(
+    ({ left, top, right, bottom }) => left <= x / w && x / w <= right && top <= y / w && y / w <= bottom,
+  );
+
 describe('what belongs to a system', () => {
   it('reaches as far as its notes, slurs and pedal marks', () => {
     const page = new Page();
@@ -362,14 +376,9 @@ describe('what belongs to a system', () => {
     const [upper, lower] = systems;
     if (upper === undefined || lower === undefined) throw new Error('two systems were drawn');
     expect(upper.box.bottom).toBeGreaterThan(lower.box.top);
-    const holds = (system: SystemPlace, x: number, y: number): boolean =>
-      system.strange.some(
-        ({ left, top, right, bottom }) =>
-          left <= x / page.w && x / page.w <= right && top <= y / page.w && y / page.w <= bottom,
-      );
-    expect(holds(lower, 301, deep + 7)).toBe(true);
-    expect(holds(upper, 608, high - 5 * page.gap)).toBe(true);
-    expect(holds(upper, 301, deep + 7)).toBe(false);
+    expect(strange(page, lower, 301, deep + 7)).toBe(true);
+    expect(strange(page, upper, 608, high - 5 * page.gap)).toBe(true);
+    expect(strange(page, upper, 301, deep + 7)).toBe(false);
   });
 
   it('keeps a low note on its ledger lines, close as an accent of the next system may be', () => {
@@ -412,6 +421,49 @@ describe('what belongs to a system', () => {
     expect((above?.box.bottom ?? 0) * page.w).toBeGreaterThan(lower + 8.8 * page.gap);
   });
 
+  it('keeps a rest that stands over the low end of a long slur of the next system', () => {
+    const page = new Page(1000);
+    const end = (piano(page, 120, [420, 730]).tops[1] ?? 0) + 4 * page.gap;
+    const top = piano(page, end + 12 * page.gap, [420, 730]).tops[0] ?? 0;
+    // The slur comes up to the height of the rest, but far to its right.
+    const rest = end + 2.6 * page.gap;
+    page.word(258, rest, 1, 20).slur(200, 1000, top - page.gap, 6.4 * page.gap);
+    const [above, below] = read(page).systems;
+    if (above === undefined || below === undefined) throw new Error('two systems were drawn');
+    expect(strange(page, above, 260, rest + 10)).toBe(false);
+    expect(above.box.bottom * page.w).toBeGreaterThanOrEqual(rest + 20);
+    expect(below.box.top * page.w).toBeGreaterThan(rest + 20);
+    expect(below.box.top * page.w).toBeLessThanOrEqual(top - 7.3 * page.gap);
+  });
+
+  it('gives a slur to the notes that its ends point to, close as it may be to a hairpin of the system above', () => {
+    const page = new Page(1000);
+    const end = (piano(page, 120, [420, 730]).tops[1] ?? 0) + 4 * page.gap;
+    const top = piano(page, end + 12 * page.gap, [420, 730]).tops[0] ?? 0;
+    const hairpin = end + 2.5 * page.gap;
+    page.stroke(300, hairpin, 700, hairpin - 6).stroke(300, hairpin, 700, hairpin + 6);
+    page.slur(180, 1000, top - 3.8 * page.gap, 4.6 * page.gap);
+    const [above, below] = read(page).systems;
+    expect((above?.box.bottom ?? 0) * page.w).toBeGreaterThanOrEqual(hairpin + 6);
+    expect((above?.box.bottom ?? 1) * page.w).toBeLessThan(top - 6 * page.gap);
+    expect((below?.box.top ?? 1) * page.w).toBeLessThanOrEqual(top - 8.3 * page.gap);
+  });
+
+  it('keeps a pedal mark with its dot, close as the dot may be to a high note of the next system', () => {
+    const page = new Page(1000);
+    const end = (piano(page, 120, [420, 730]).tops[1] ?? 0) + 4 * page.gap;
+    const top = piano(page, end + 10 * page.gap, [420, 730]).tops[0] ?? 0;
+    const pedal = end + 2.6 * page.gap;
+    page.word(300, pedal, 3).fill(332, pedal + 11, 335, pedal + 14);
+    // The high note's stem, from inside of its staff, ends right under the dot, but not under the letters.
+    page.fill(345, pedal + 14 + 0.3 * page.gap, 347, top + 20);
+    const [above, below] = read(page).systems;
+    if (above === undefined || below === undefined) throw new Error('two systems were drawn');
+    for (const x of [301, 312, 323, 333]) expect(strange(page, above, x, pedal + 12)).toBe(false);
+    expect(above.box.bottom * page.w).toBeGreaterThanOrEqual(pedal + 14);
+    expect(below.box.top * page.w).toBeGreaterThan(pedal + 12);
+  });
+
   it('takes in what is joined to its staves, however far it reaches', () => {
     const page = new Page();
     const [upper = 0] = piano(page, 300, [420, 730]).tops;
@@ -422,6 +474,38 @@ describe('what belongs to a system', () => {
       .fill(500, beam, 502, upper + 20)
       .fill(528, beam, 530, upper + 20);
     expect(only(page).box.top * page.w).toBeLessThanOrEqual(beam);
+  });
+
+  it('ends before the staves of the next one, whatever hangs on it', () => {
+    const page = new Page(900);
+    const lines = piano(page, 120, [420, 730]);
+    const [next = 0] = piano(page, 440, [420, 730]).tops;
+    // The dark edge of a scan touches the first system and runs on beside the second one.
+    page.fill(lines.right, 200, lines.right + 14, 204).fill(lines.right + 14, 100, lines.right + 20, next + 60);
+    const [upper, lower] = read(page).systems;
+    expect((upper?.box.bottom ?? 1) * page.w).toBeLessThan(next);
+    expect((lower?.box.top ?? 0) * page.w).toBeGreaterThan(120 + 15 * page.gap);
+  });
+
+  it('takes in staves near it that are too worn to be read, so that they are seen, but no frame, rule or title', () => {
+    const page = new Page(1100);
+    for (const top of [160, 800]) piano(page, top, [420, 730]);
+    page.word(300, 60, 20, 24).fill(80, 1070, 1040, 1072);
+    const plain = read(page).systems;
+    page.staff(480);
+    for (let x = 80; x < 1040; x += 140) page.fill(x, 470, x + 80, 560, 255);
+    const { systems } = read(page);
+    expect(systems.map(({ staves }) => staves.length)).toEqual([2, 2]);
+    expect((systems[0]?.box.top ?? 0) * page.w).toBeGreaterThan(90);
+    expect((systems[0]?.box.bottom ?? 0) * page.w).toBeGreaterThan(480 + 4 * page.gap);
+    expect(systems[1]?.box).toEqual(plain[1]?.box);
+  });
+
+  it('may have a mark in the box of another one, with as much ink there as that has', () => {
+    const page = new Page();
+    page.grand(300);
+    page.fill(500, 280, 560, 282).fill(558, 250, 560, 280).fill(540, 230, 550, 268).fill(700, 180, 712, 192);
+    expect(only(page).box.top * page.w).toBeLessThan(231);
   });
 
   it('includes a tempo that is written high over it, whole', () => {

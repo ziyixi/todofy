@@ -1,4 +1,5 @@
 /** Draws made-up pages of music for tests, as grey pictures like the ones the reader is given. No real score is in here. */
+import { CLEFS, FLAT, SHARP, type Picture, type Sign } from '../sheet/glyphs.ts';
 import type { Grey } from '../sheet/ink.ts';
 
 /** The staves of a system by the heights of their first lines, and where they begin and end. */
@@ -84,7 +85,42 @@ export class Page {
     return this;
   }
 
-  /** A clef is taller than the staff and as wide as two notes, with paper inside. */
+  /** A sign from its picture in squares a quarter of a space wide, `size` of them to one of its own; `x`, `y` top left. */
+  private picture({ rows }: Picture, x: number, y: number, size: number): void {
+    const unit = (this.gap / 4) * size;
+    const at = (row: number, col: number): number => Number(rows[row]?.[col] ?? 0) || 0;
+    for (let down = 0; down < rows.length * unit; down++)
+      for (let right = 0; right < (rows[0]?.length ?? 0) * unit; right++) {
+        const [row, col] = [(down + 0.5) / unit - 0.5, (right + 0.5) / unit - 0.5];
+        const [r, c] = [Math.floor(row), Math.floor(col)];
+        const upper = at(r, c) * (c + 1 - col) + at(r, c + 1) * (col - c);
+        const lower = at(r + 1, c) * (c + 1 - col) + at(r + 1, c + 1) * (col - c);
+        if (upper * (r + 1 - row) + lower * (row - r) > 4) this.fill(x + right, y + down, x + right + 1, y + down + 1);
+      }
+  }
+
+  /** A treble or a bass clef as it is printed; one that changes another is smaller. */
+  sign(sign: Sign, x: number, top: number, size = 1): this {
+    const picture = CLEFS[0]?.[sign];
+    // Its height is kept at the line it names.
+    const line = sign === 'G' ? 12 : 4;
+    if (picture !== undefined)
+      this.picture(picture, x, top + 1 + ((line + (picture.from - line) * size) * this.gap) / 4, size);
+    return this;
+  }
+
+  /** A key of so many sharps, or flats below zero, from `x` on, behind a clef. */
+  key(count: number, x: number, top: number, sign: Sign): this {
+    const picture = count > 0 ? SHARP : FLAT;
+    const places = count > 0 ? [0, 3, -1, 2, 5, 1, 4] : [4, 1, 5, 2, 6, 3, 7];
+    places.slice(0, Math.abs(count)).forEach((place, k) => {
+      const y = top + 1 + ((place + (sign === 'F' ? 2 : 0)) * this.gap) / 2;
+      this.picture(picture, x + k * this.gap, y + (picture.from * this.gap) / 4, 1);
+    });
+    return this;
+  }
+
+  /** Something as tall as a clef and as wide as two notes, with paper inside, that is like no clef. */
   clef(x: number, top: number): this {
     const { gap } = this;
     this.fill(x - 1, top - gap, x + 2, top + 5 * gap);
@@ -185,6 +221,44 @@ export class Page {
         const col = Math.round(x + slope * (y - this.h / 2));
         if (row >= 0 && row < this.h && col >= 0 && col < this.w)
           page.data[y * this.w + x] = this.data[row * this.w + col] ?? 255;
+      }
+    return page;
+  }
+
+  /**
+   * The same page as a photograph has it. It bends down by `bow` points in the middle, or up below zero, and by `more`
+   * more at its foot and less at its head; seen from below it is larger at its foot, wider there by `aslant` of its
+   * width than at its head.
+   */
+  photographed({ bow = 0, more = 0, aslant = 0 }): Page {
+    const page = new Page(this.h, this.w);
+    for (let y = 0; y < this.h; y++) {
+      const deep = y / this.h - 0.5;
+      const wide = 1 + aslant * deep;
+      for (let x = 0; x < this.w; x++) {
+        const flat = y - (bow + 2 * more * deep) * Math.sin((Math.PI * x) / this.w);
+        const row = Math.round(this.h / 2 + (flat - this.h / 2) / wide);
+        const col = Math.round(this.w / 2 + (x - this.w / 2) / wide);
+        if (row >= 0 && row < this.h && col >= 0 && col < this.w)
+          page.data[y * this.w + x] = this.data[row * this.w + col] ?? 255;
+      }
+    }
+    return page;
+  }
+
+  /**
+   * This page and `right` side by side on one picture, `right` lower by so many points, as an open book is scanned. A
+   * `shadow` lies in the fold, black for so many points and grey for as many on both sides.
+   */
+  beside(right: Page, { lower = 0, shadow = 0 } = {}): Page {
+    const page = new Page(Math.max(this.h, right.h + lower), this.w + right.w);
+    for (let y = 0; y < this.h; y++) page.data.set(this.data.subarray(y * this.w, (y + 1) * this.w), y * page.w);
+    for (let y = 0; y < right.h; y++)
+      page.data.set(right.data.subarray(y * right.w, (y + 1) * right.w), (y + lower) * page.w + this.w);
+    for (let y = 0; y < page.h; y++)
+      for (let x = this.w - 1.5 * shadow; x < this.w + 1.5 * shadow; x++) {
+        const light = Math.max(0, Math.abs(x - this.w) / shadow - 0.5);
+        page.data[y * page.w + x] = (page.data[y * page.w + x] ?? 255) * light;
       }
     return page;
   }
