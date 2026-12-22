@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Label_GmailState, LabelSchema } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
-import { MailFlow_Outcome, MailFlow_Stage } from '@ziyixi/proto/mailsort/ui/v2/flow_pb';
 import { Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { MAILS } from '../fakes/fixtures.ts';
 import { DAY, HOUR, MINUTE, op, reasonOf, rejection, startHarness, T0, type Harness } from './harness.ts';
@@ -130,7 +129,7 @@ describe('fixed priority labels and owner corrections', () => {
     expect((await h.api.listLedgerEntries({})).ledgerEntries.some((row) => row.messageId === id)).toBe(false);
   });
 
-  it('records a current Gmail priority correction with flow counters, without a learning example', async () => {
+  it('records a current Gmail priority correction, without a learning example', async () => {
     const id = 'abc0000000000204';
     await classified(id, 'p2');
     // A historical example of the same mail is neither moved nor deleted by the new verdict; withdrawing it deletes it.
@@ -150,15 +149,6 @@ describe('fixed priority labels and owner corrections', () => {
     ]);
     expect((await h.api.listExamples({ label: 'labels/p3' })).examples).toEqual([]);
     expect((await h.api.getLabel({ name: 'labels/p3' })).trustedDomains).toEqual([]);
-    const flow = await h.api.getMailFlow({ name: 'mailFlows/today' });
-    expect(
-      flow.counts.find(
-        (row) =>
-          row.stage === MailFlow_Stage.CLAUDE &&
-          row.outcome === MailFlow_Outcome.CORRECTED &&
-          row.label === 'labels/p2',
-      )?.mailCount,
-    ).toBeGreaterThan(0);
     const report = await h.api.getLabelReport({ name: 'labelReport' });
     expect(report.labels.find((row) => row.label === 'labels/p2')?.gmailCorrectionCount).toBeGreaterThan(0);
     // Returning to the applied label withdraws this correction and the mail's historical example.

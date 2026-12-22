@@ -51,7 +51,6 @@ import {
 import type { ModelBinding } from '@ziyixi/model-router-client';
 import { deleteExample, deleteExamplesOfLabel } from './examples.ts';
 import { setVerdict } from './feedback.ts';
-import { FLOW_RANGES, readFlow } from './flow.ts';
 import { GoogleError, type GmailClient } from './gmail.ts';
 import { newEtag, shortId } from './ids.ts';
 import { canonicalDecision, canonicalReview, effectiveLedgerRow } from './label-identity.ts';
@@ -65,7 +64,7 @@ import {
   UNDO_BATCH,
   UNDO_RANGE_MAX_MS,
 } from './limits.ts';
-import { exampleMessage, flowMessage, labelMessage, ledgerMessage, replayMessage, reviewMessage } from './model.ts';
+import { exampleMessage, labelMessage, ledgerMessage, replayMessage, reviewMessage } from './model.ts';
 import { labelIdFor, ownerPath, treeConflict } from './paths.ts';
 import { bad, maskPaths, notFound, sortError } from './reasons.ts';
 import { replaySummary } from './replay.ts';
@@ -599,8 +598,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
         if (request.etag !== '' && request.etag !== row.etag)
           throw sortError('ETAG_MISMATCH', [{ schema: LabelSchema, message: labelOut(ctx, row) }]);
         store.run(`DELETE FROM labels WHERE id = ?`, id);
-        // Retired: decisions, review items, the ledger and the flow counters keep naming it, so no new label may take
-        // the ID and inherit that history (its report, its flow counts, its sender history).
+        // Retired: decisions, review items, the ledger and the old flow counters keep naming it, so no new label may
+        // take the ID and inherit that history (its report, its sender history).
         store.run(`INSERT OR REPLACE INTO retired_labels (id, retire_time) VALUES (?, ?)`, id, ctx.now);
         store.run(`DELETE FROM trusted_domains WHERE label_id = ?`, id);
         deleteExamplesOfLabel(store, id);
@@ -903,16 +902,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
         nextResumeToken: remaining > 0 && !stopped ? encodePageToken(last, { label }) : '',
       });
     });
-  },
-
-  // the flow
-
-  getMailFlow(request, ctx) {
-    const range = request.name.startsWith('mailFlows/') ? request.name.slice('mailFlows/'.length) : '';
-    const days = Object.hasOwn(FLOW_RANGES, range) ? FLOW_RANGES[range] : undefined;
-    if (days === undefined) notFound();
-    const { start, end, counts } = readFlow(ctx.store, days, ctx.now);
-    return Promise.resolve(flowMessage(range, start, end, counts));
   },
 
   // the overview

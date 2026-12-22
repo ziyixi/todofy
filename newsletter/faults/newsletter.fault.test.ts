@@ -332,16 +332,6 @@ serviceTest('without its news sources the edition leaves', async (context) => {
   expect(news.calls).toHaveLength(1);
 });
 
-serviceTest('without Notion the edition leaves', async (context) => {
-  const { mail } = world(context);
-  oneMail(mail);
-  for (const method of ['GET', 'POST', 'PATCH'])
-    onCall(context.mockHost('https://api.notion.com', method, '/*')).willByDefault(blackhole());
-  const env = { NEWSLETTER_NOTION: 'notion', NOTION_TOKEN: 'synthetic-notion-token-0001' };
-  const service = await context.start({ timeScale: 0.1, env });
-  succeeded(await look(service));
-});
-
 serviceTest('without the login keys the console says so, and the edition leaves', async (context) => {
   const { mail, keys } = world(context);
   oneMail(mail);

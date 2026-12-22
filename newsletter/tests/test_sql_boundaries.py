@@ -1,45 +1,12 @@
-"""Repository extraction preserves lazy scans and atomic replay receipts."""
+"""Repository extraction preserves atomic replay receipts."""
 
-import json
 import sqlite3
 
 import pytest
 
-import newsletter.collection.repository as collection_repository
 import newsletter.contracts as contracts
-import newsletter.store as newsletter_store
 import newsletter.types as types
 import newsletter.workflow.story_replay_repository as replay_repository
-
-
-def add_run(
-    store: newsletter_store.Store, identifier: str, state: str, body: str
-) -> None:
-    with store.transaction():
-        store.db.execute(
-            "INSERT INTO collection_runs VALUES(?,?,?,?,?,?)",
-            (identifier, identifier, "synthetic-hash", state, body, "[]"),
-        )
-
-
-def test_priority_scan_keeps_lazy_decoding(store):
-    runs = collection_repository.RunRepository(store)
-    add_run(store, "first", "queued", '{"id":"first"}')
-    add_run(store, "corrupt-later", "collecting", "invalid-json")
-    pending = runs.queued_collecting()
-    assert next(pending) == {"id": "first"}
-    with pytest.raises(json.JSONDecodeError):
-        next(pending)
-
-
-def test_priority_scan_uses_one_locked_row_snapshot(store):
-    runs = collection_repository.RunRepository(store)
-    add_run(store, "first", "queued", '{"id":"first"}')
-    pending = runs.queued_collecting()
-    assert next(pending) == {"id": "first"}
-    add_run(store, "new", "queued", '{"id":"new"}')
-    assert list(pending) == []
-    assert list(runs.queued_collecting()) == [{"id": "first"}, {"id": "new"}]
 
 
 def receipt() -> types.Payload:

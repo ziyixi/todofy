@@ -21,8 +21,6 @@ import newsletter.delivery as delivery
 import newsletter.deployment_client as client
 import newsletter.drain as drain
 import newsletter.editor as editor
-import newsletter.notion_journal as notion_journal
-import newsletter.notion_sync as notion_sync
 import newsletter.settings as settings
 import newsletter.store as storage
 import newsletter.worker as worker
@@ -61,7 +59,6 @@ def service_worker(database, tmp_path):
     return worker.Worker(
         database,
         editor.MockEditor(),
-        adapters.DisabledNotion(),
         tmp_path / "jobs",
         30,
     )
@@ -610,57 +607,12 @@ def test_response_rejects_extra_content_and_resumed_begin(store):
         client.validate_response(resumed, "begin", "release")
 
 
-@pytest.mark.parametrize(
-    "table,predicate",
-    [
-        ("workflow_attempts", "state='running'"),
-        ("notion_entities", "create_state='creating'"),
-        ("notion_versions", "state='appending'"),
-    ],
-)
-def test_freeze_checks_provider_ledgers_without_activity(
-    store, table, predicate
-):
-    column, state = predicate.split("=")
-    store.db.execute(f"CREATE TABLE {table} ({column} TEXT NOT NULL)")
-    store.db.execute(f"INSERT INTO {table} VALUES ({state})")
+def test_freeze_checks_the_attempt_ledger_without_activity(store):
+    store.db.execute("CREATE TABLE workflow_attempts (state TEXT NOT NULL)")
+    store.db.execute("INSERT INTO workflow_attempts VALUES ('running')")
     store.deployment.begin("release")
     with pytest.raises(drain.DrainError, match="deployment_busy"):
         store.deployment.freeze("release")
-
-
-async def test_notion_patch_is_tracked_even_without_submitting_row(store):
-    journal = notion_journal.NotionJournal(
-        store, {"materials": "synthetic", "editions": "synthetic"}
-    )
-    journal.execute(
-        "INSERT INTO notion_entities "
-        "(key,kind,page_id,create_state,properties) "
-        "VALUES ('synthetic','material','page','ready','{}')"
-    )
-    entered, finish = asyncio.Event(), asyncio.Event()
-    calls = []
-
-    class Workspace:
-        async def patch(self, kind, page, properties):
-            calls.append(page)
-            entered.set()
-            await finish.wait()
-
-    consumer = notion_sync.NotionSync(
-        journal, Workspace(), include_personal=False
-    )
-    pending = asyncio.create_task(consumer.step())
-    await entered.wait()
-    store.deployment.begin("release")
-    assert store.deployment.status()["inflight"]["notion_entities"] == 0
-    with pytest.raises(drain.DrainError, match="deployment_busy"):
-        store.deployment.freeze("release")
-    finish.set()
-    assert await pending
-    store.deployment.freeze("release")
-    assert not await consumer.step()
-    assert calls == ["page"]
 
 
 def test_real_service_reopens_the_gate_its_predecessor_stopped_with(tmp_path):
@@ -722,7 +674,6 @@ async def test_remote_timeout_and_failed_cleanup_hold_outer_worker_activity(
             ExecutingEditor(
                 editor_support.live_editor(tmp_path, timeout_seconds=0.03)
             ),
-            adapters.DisabledNotion(),
             tmp_path / "jobs",
             30,
         )
@@ -763,7 +714,6 @@ async def test_a_failed_close_is_retried_until_confirmed_without_restart(
             ExecutingEditor(
                 editor_support.live_editor(tmp_path, timeout_seconds=0.03)
             ),
-            adapters.DisabledNotion(),
             tmp_path / "jobs",
             30,
         )
@@ -835,7 +785,6 @@ async def test_outer_timeout_during_remote_close_cannot_clear_uncertainty(
             ExecutingEditor(
                 editor_support.live_editor(tmp_path, timeout_seconds=0.03)
             ),
-            adapters.DisabledNotion(),
             tmp_path / "jobs",
             0.1,
         )

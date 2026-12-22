@@ -80,7 +80,6 @@ it('recovers consumed-history recent mail and an old read skip without reopening
     T0 + MINUTE,
     T0 + 2 * MINUTE,
   );
-  await h.sql(`INSERT INTO flow (day, stage, outcome, label, n) VALUES ('2026-10-01', 'skipped', 'not_inbox', '', 1)`);
   await h.sql(
     `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, decider, unsure_reason)
     VALUES (?, ?, ?, ?, 'skipped', 'skip', 'before_install')`,
@@ -88,9 +87,6 @@ it('recovers consumed-history recent mail and an old read skip without reopening
     preInstallSkip.id,
     T0 - MINUTE,
     T0 + 2 * MINUTE,
-  );
-  await h.sql(
-    `INSERT INTO flow (day, stage, outcome, label, n) VALUES ('2026-10-01', 'skipped', 'before_install', '', 1)`,
   );
   for (const [id, outcome] of [
     [13, 'suggested'],
@@ -111,8 +107,6 @@ it('recovers consumed-history recent mail and an old read skip without reopening
   await h.step(T0 + 3 * MINUTE);
   expect(inputs()).toEqual([missed.id, skipped.id, preInstallSkip.id]);
   expect(await decision(h, skipped.id)).toMatchObject({ outcome: 'applied', label_id: 'p2' });
-  expect(await h.sql(`SELECT n FROM flow WHERE stage = 'skipped' AND outcome = 'not_inbox'`)).toEqual([{ n: 0 }]);
-  expect(await h.sql(`SELECT n FROM flow WHERE stage = 'skipped' AND outcome = 'before_install'`)).toEqual([{ n: 0 }]);
   expect(
     await h.sql(
       `SELECT message_id, outcome FROM decisions WHERE message_id IN (?, ?, ?) ORDER BY message_id`,
@@ -147,17 +141,14 @@ it('leaves terminal model failures frozen: recent intake never reopens them or c
       T0 + 2 * MINUTE,
     );
   }
-  await h.sql(`INSERT INTO flow (day, stage, outcome, label, n) VALUES ('2026-10-01', 'no_model', 'unsure', '', 2)`);
   await h.sql(`UPDATE meta SET value = ? WHERE key = 'history_cursor'`, String(h.up.gmail.historyId));
   const decisions = await h.sql(`SELECT * FROM decisions ORDER BY message_id`);
-  const flow = await h.sql(`SELECT * FROM flow ORDER BY day, stage, outcome, label`);
   const counted = await h.sql(`SELECT day, decided, applied, unsure FROM usage ORDER BY day`);
   expect(await h.step(T0 + 3 * MINUTE)).toMatchObject({ decided: 0, applied: 0 });
   expect(inputs()).toEqual([]);
   expect(modifies(h)).toEqual([]);
   expect(await h.sql(`SELECT count(*) AS n FROM pending`)).toEqual([{ n: 0 }]);
   expect(await h.sql(`SELECT * FROM decisions ORDER BY message_id`)).toEqual(decisions);
-  expect(await h.sql(`SELECT * FROM flow ORDER BY day, stage, outcome, label`)).toEqual(flow);
   expect(await h.sql(`SELECT day, decided, applied, unsure FROM usage ORDER BY day`)).toEqual(counted);
   expect(gmailLabels(h, read.id)).toEqual(['INBOX']);
   expect(gmailLabels(h, unread.id)).toEqual(['INBOX', 'UNREAD']);

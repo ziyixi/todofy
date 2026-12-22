@@ -66,11 +66,8 @@ def citations(value: object) -> set[str]:
 class NotionIntake:
     """Import bounded batches using the journal's frozen read models."""
 
-    def __init__(
-        self, journal: notion_journal.NotionJournal, *, include_personal: bool
-    ) -> None:
+    def __init__(self, journal: notion_journal.NotionJournal) -> None:
         self.journal = journal
-        self.include_personal = include_personal
         self.bootstrap_at = journal.bootstrap_time()
 
     def historical(self, created_at: str) -> bool:
@@ -80,11 +77,7 @@ class NotionIntake:
         ) < datetime.datetime.fromisoformat(self.bootstrap_at)
 
     async def run(self) -> None:
-        """Import frozen artifacts until cancelled, writing nothing to Notion.
-
-        The journal-only mode (``NEWSLETTER_NOTION=journal``): the notes
-        archive copies what the journal holds; no consumer projects it.
-        """
+        """Import frozen artifacts until cancelled, for the notes archive."""
         while True:
             try:
                 with self.journal.store.deployment.activity(
@@ -93,7 +86,7 @@ class NotionIntake:
                     imported = self.scan() if admitted else 0
             except asyncio.CancelledError:
                 raise
-            # Keep source data out of diagnostics, as the projection does.
+            # Keep source data out of diagnostics.
             except Exception as exc:  # noqa: BLE001
                 diagnostics.record_failure(
                     logger, phase="notion_intake", error=exc
@@ -237,7 +230,7 @@ class NotionIntake:
                     edition,
                     run_id=run_id,
                     packets=packets,
-                    include_personal=self.include_personal,
+                    include_personal=j.include_personal,
                     edition_type=edition_type,
                     figures=j.figures(run_id),
                 )

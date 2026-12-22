@@ -1,6 +1,6 @@
 /**
  * MailsortState's SQL API (SqlStorage) over Node's own SQLite, in memory, for unit tests of code that reads and writes
- * the store without a Durable Object (the import plan, the flow counters, the schema's migration). The workerd suites
+ * the store without a Durable Object (the import plan, the schema's migration). The workerd suites
  * run the real thing; this only has to give the same rows for the statements store.ts sends.
  */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';

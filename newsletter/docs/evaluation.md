@@ -54,7 +54,7 @@ bazel run //newsletter/scripts:evaluate_prompts -- \
   --allow-model-calls
 ```
 
-工具不加载 `.env`，不读写服务数据库，不连接 Notion 或邮件服务，也不部署更改。`--model` 必须写明：生产用哪个模型只写在 [content-config/models.yaml](../content-config/models.yaml)，工具不替你选。同一组对比应保持模型、输入、输出结构和超时相同。
+工具不加载 `.env`，不读写服务数据库，不连接笔记应用或邮件服务，也不部署更改。`--model` 必须写明：生产用哪个模型只写在 [content-config/models.yaml](../content-config/models.yaml)，工具不替你选。同一组对比应保持模型、输入、输出结构和超时相同。
 
 测试集的顶层是包含 `cases` 数组的 JSON 对象。每项需要 `id`、`kind`、`prompt`、`instructions`、`schema` 和 `validation`，可选 `allow_web`（默认 false）。`discovery` 必须设置 `allow_web: true` 才能执行所需的搜索和来源访问；其余两个阶段的固定输入对比保持 false。`schema` 必须与生产阶段兼容；各阶段的校验字段如下：
 

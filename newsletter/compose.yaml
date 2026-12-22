@@ -12,7 +12,6 @@ services:
       NEWSLETTER_MODE: mock
       NEWSLETTER_EDITOR: mock
       NEWSLETTER_MAIL: fake
-      NEWSLETTER_NOTION: fake
       NEWSLETTER_TODOFY: fake
       NEWSLETTER_EDITOR_TOKEN: ${NEWSLETTER_EDITOR_TOKEN:?Set an editor token}
       NEWSLETTER_SEND_TOKEN: ${NEWSLETTER_SEND_TOKEN:?Set a send token}

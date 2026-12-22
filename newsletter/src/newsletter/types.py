@@ -20,7 +20,6 @@ DeliveryState = Literal[
     "rejected",
     "unknown",
 ]
-ProjectionState = Literal["pending", "submitting", "done", "failed", "unknown"]
 DigestState = Literal["current", "empty", "unavailable", "disabled"]
 Role = Literal["editor", "send"]
 

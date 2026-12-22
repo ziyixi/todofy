@@ -6,7 +6,6 @@ import dataclasses
 import fastapi.testclient as testclient
 import pytest
 
-import newsletter.adapters as adapters
 import newsletter.app as app
 import newsletter.collection.collector as newsletter_collection_collector
 import newsletter.collection.instructions as newsletter_collection_instructions
@@ -34,7 +33,6 @@ def settings(tmp_path):
         instructions_dir=instructions,
         editor_token="e" * 32,
         send_token="s" * 32,
-        notion_backend="fake",
     )
 
 
@@ -54,7 +52,7 @@ def drain(client):
     pytest.fail("queue did not drain")
 
 
-def test_trigger_runs_snapshot_collection_notion_editor_preview_without_send(
+def test_trigger_runs_snapshot_collection_editor_preview_without_send(
     settings,
 ):
     collector = CountingCollector()
@@ -92,7 +90,6 @@ def test_trigger_runs_snapshot_collection_notion_editor_preview_without_send(
             edition["state"] == "ready"
             and edition["delivery_state"] == "not_requested"
         )
-        assert len(list((settings.data_dir / "notion").glob("*.json"))) == 2
         assert not list(settings.data_dir.rglob("*.eml"))
         assert (
             client.post(
@@ -156,36 +153,6 @@ def test_trigger_rejects_invalid_or_extra_fields(settings, bad):
         assert (
             client.post("/v1/runs", json=bad, headers=AUTH).status_code == 400
         )
-
-
-def test_failed_notion_does_not_start_editor_or_retry(settings):
-    class FailingNotion:
-        calls = 0
-
-        async def project(self, packet):
-            self.calls += 1
-            raise adapters.AdapterError("notion_unavailable", ambiguous=True)
-
-    class NeverEditor:
-        async def prepare(self, *args):
-            pytest.fail("editor ran before confirmed projection")
-
-    notion = FailingNotion()
-    with testclient.TestClient(
-        app.create_app(
-            settings, notion=notion, editor=NeverEditor(), start_worker=False
-        )
-    ) as client:
-        run = client.post("/v1/runs", json=REQUEST, headers=AUTH).json()
-        drain(client)
-        result = client.get("/v1/runs/" + run["id"], headers=AUTH).json()
-        assert (
-            result["state"] == "blocked"
-            and result["error_code"] == "notion_projection_unconfirmed"
-        )
-        calls = notion.calls
-        drain(client)
-        assert notion.calls == calls
 
 
 def test_honest_no_findings_is_not_a_fake_edition(settings):
@@ -372,8 +339,6 @@ async def test_internal_edition_key_conflict_blocks_run_not_killing_worker(
     assert await pipeline.collect_next()
     collected = runs.get(run["id"])
     packet_ids = collected["directions"][0]["packet_ids"]
-    for packet_id in packet_ids:
-        store.projection_result(packet_id, "done")
     store.prepare(
         {
             "request_key": "collection:" + run["id"],
@@ -387,24 +352,6 @@ async def test_internal_edition_key_conflict_blocks_run_not_killing_worker(
     assert failed["error_code"]
 
 
-async def test_restart_does_not_reissue_uncertain_notion_projection(
-    environment,
-):
-    store, runs, pipeline, run = environment
-    assert await pipeline.collect_next()
-    packet = store.claim_projection()
-    assert packet is not None
-    store.recover()
-    runs.recover()
-    assert pipeline.advance()
-    blocked = runs.get(run["id"])
-    assert blocked["state"] == "blocked"
-    assert blocked["error_code"] == "notion_projection_unconfirmed"
-    assert blocked["edition_id"] == ""
-    assert store.claim_projection() is None
-    assert not pipeline.advance()
-
-
 async def test_crash_between_edition_creation_and_run_link_reuses_one_edition(
     environment,
 ):
@@ -412,8 +359,6 @@ async def test_crash_between_edition_creation_and_run_link_reuses_one_edition(
     assert await pipeline.collect_next()
     collected = runs.get(run["id"])
     packet_ids = collected["directions"][0]["packet_ids"]
-    for packet_id in packet_ids:
-        store.projection_result(packet_id, "done")
     edition = store.prepare(
         {
             "request_key": "collection:" + run["id"],

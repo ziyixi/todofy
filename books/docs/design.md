@@ -34,8 +34,11 @@ its picture do not count, for they are often wrong). Its pages are read by a mod
    go on over a page, notes, and figures cut out of the page. The model's boxes are off by up to a line, so the ink of
    the page says where a figure or a formula ends (`cut.py`); a formula whose box shows something else is set as its
    words.
-3. A reading is kept (`books-files`, `{book}/read/`) under the picture, the model and the prompt that made it. A conversion
-   that broke off, or one made again, pays only for pages it has not read. A new prompt or model reads anew.
+3. A model that cannot make a page out does not say so: it writes something that sounds right, and something else the
+   next time, or one line for ever. So a page is read twice (`worker/src/readings.ts`), and where the two differ in more
+   than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten times the price.
+4. A reading is kept (`books-files`, `{book}/read/`) under the picture, the models and the prompt that made it. A
+   conversion that broke off, or one made again, pays only for pages it has not read. A new prompt or model reads anew.
 
 Nobody checks the words against the page, so the page stays one press away as in every book. Nothing the model says is
 trusted: four tags get through, all else is text. A page it cannot read after two tries is shown as its picture; a book
@@ -46,20 +49,21 @@ without a word in it ends as pictures only.
 | The Router, the model or the binding is away | Goes back to the queue for ten minutes and loses no try; `conversion_stuck` reports it after two hours |
 | The month's budget for `books` is spent (`model-router/settings/budget.json`) | Fails and says so; converted again next month, it goes on where it stopped |
 
-A page costs about 0.08 cent, a book of 300 pages about 0.25 US dollars, and such a book takes four to five minutes
-(measured on December 22, 2026 with gpt-6-luna: 281 English pages with formulas for 0.21 dollars, 132 pages of vertical
-Chinese for 0.11). The settings page says what was spent, from the table `readings`. A book with a text of its own asks
-no model.
+Two readings of a page cost about 0.12 cent, the better model's about 1 cent (measured on December 22, 2026). A book of 300
+pages in clear print comes to about 0.4 US dollars; one in small vertical print of a century ago, where most pages need
+the better model, to about 3. The settings page says what was spent, from the table `readings`; the Model Router stops at
+the month's budget. A book with a text of its own asks no model.
 
-| Compared with the true text | Wrong |
-| --- | --- |
-| English of 1910, 1,000 words | none |
-| Simplified Chinese in two typefaces, 327 characters on pages made for the test | none |
-| Traditional Chinese of 1918, vertical, 2,391 characters | about 2 in 100, with other spellings of a character counted |
+| Compared with the page | gpt-6-luna alone | Its two readings differ by |
+| --- | --- | --- |
+| English of 1910, 1,000 words of true text | no mistake | 0 to 6 in 100 runs of three letters |
+| Modern Chinese, a gazette of 1980, one page of 600 characters | no mistake | 0 to 5 |
+| Vertical Chinese of 1918, a novel it knows, 2,391 characters of true text | about 2 in 100 letters | 3 to 24 |
+| The same print in small type, a report it does not know, 169 characters | 15 to 18 in 100, whole phrases made up | 39; gpt-6.1-terra: 2 in 100 |
 
-gpt-6.1-terra makes about 0.7 mistakes in 100 of the last, at ten times the price; a higher effort, wider pictures and
-half pages do not help. The model knows famous books by heart: it once wrote on past the end of a page. The prompt
-forbids that, and the converter takes off a page's end that the next page opens with.
+A higher effort, wider pictures and parts of a page did not help the cheap model with small old print. The models know
+famous books by heart: one once wrote on past the end of a page. The prompt forbids that, and the converter takes off a
+page's end that the next page opens with.
 
 ## Storage
 

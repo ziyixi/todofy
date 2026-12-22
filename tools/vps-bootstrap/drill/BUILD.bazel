@@ -15,6 +15,7 @@ py_library(
         "registry.py",
         "rows.py",
         "services_drill.py",
+        "verdict.py",
     ],
     data = [
         "//packages/model-router-client/src:caller-models.json",

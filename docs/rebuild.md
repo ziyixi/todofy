@@ -348,7 +348,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 恢复进空的临时对象核对（`restore_drill` 见各应用手册），结果进各自的 Ops 状态；Tasks、Links 自己的恢复代码只有本地
 workerd 证据。其余 DO 的完整历史恢复也未完成。
 新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)在 GitHub 的全新 Ubuntu 24.04 runner 上持续核对
-（安装路径变更时和每周；合成备份、本地镜像仓库和替身服务），main 上失败时 Home 报 `actions_vps_drill_failed`。
+（改到安装路径或 VPS 服务的分支合并前必过，main 上变更时和每周再跑；合成备份、本地镜像仓库和替身服务），main 上失败时 Home 报 `actions_vps_drill_failed`。
 换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）持续核对：
 为合成账户改写配置、用示例私有输入跑 `prepare`/`check`、从空状态离线计划 bootstrap HCL（只许 create）、导出“已应用”的结果并
 生成 VPS 私有文件，再跑所有输入变了的测试，要求旧账户的 ID 不留在生成范围外（main 上重建路径变更时、每周和手动触发；分支推送

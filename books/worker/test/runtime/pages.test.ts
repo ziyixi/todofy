@@ -22,14 +22,15 @@ const USAGE = { available: true, inputTokens: 4000, outputTokens: 900, estimated
 
 let h: Harness;
 let asked: GenerateRequest[];
-let says: MessageInitShape<typeof GenerationSchema>;
+type Says = MessageInitShape<typeof GenerationSchema>;
+let says: Says | ((nth: number) => Says);
 beforeEach(async () => {
   asked = [];
   says = { output: JSON.stringify({ blocks: BLOCKS }), usage: USAGE };
   h = await startHarness(undefined, async (request) => {
     const { message } = fromWire(GenerateRequestSchema, await request.json());
     asked.push(message);
-    const answer = create(GenerationSchema, says);
+    const answer = create(GenerationSchema, typeof says === 'function' ? says(asked.length) : says);
     answer.name = 'requests/1';
     answer.model = message.model;
     return Response.json(toWire(GenerationSchema, answer));
@@ -89,7 +90,7 @@ it('tells a page it cannot read from a reader that is away and from money that i
     const response = await send(lease);
     return [response.status, reasonOf(await response.json())];
   };
-  // A picture without its place, which is paid for all the same.
+  // A picture without its place, twice; both are paid for all the same.
   says = { output: JSON.stringify({ blocks: [{ ...BLOCKS[1], box: [] }] }), usage: USAGE };
   expect(await answer()).toEqual([409, 'PAGE_UNREADABLE']);
   says = failed('MODEL_TIMEOUT', Code.DEADLINE_EXCEEDED);
@@ -99,7 +100,58 @@ it('tells a page it cannot read from a reader that is away and from money that i
   says = failed('MODEL_BUSY', Code.UNAVAILABLE);
   expect(await answer()).toEqual([503, 'READER_AWAY']);
   expect(await h.keys('FILES', `${A}/read/`)).toEqual([]);
-  expect(await book()).toMatchObject({ readPageCount: 0, readCostMicrousd: 850 });
+  expect(await book()).toMatchObject({ readPageCount: 0, readCostMicrousd: 1700 });
+});
+
+/** A page that is all one paragraph of these words. */
+const pageOf = (text: string): Says => ({
+  output: JSON.stringify({ blocks: [{ kind: 'text', text, level: 0, continued: false, box: [] }] }),
+  usage: USAGE,
+});
+const LAMP = 'The lamp stood in the window of the tower, and nobody in the town could say who had lit it that night.';
+const GATE =
+  'The gate stood open to the river at noon, and somebody from the village would tell how the boat had sunk.';
+
+const answered = async () => {
+  const response = await send(await claim());
+  const { blocks } = await response.json<{ blocks?: { text: string }[] }>();
+  return [response.status, blocks?.[0]?.text, asked.map(({ model }) => model)];
+};
+const [USUAL, BETTER] = ['openai/gpt-6-luna', 'openai/gpt-6.1-terra'];
+
+it('reads a page of words twice, and takes it when both say the same', async () => {
+  says = pageOf(LAMP);
+  expect(await answered()).toEqual([200, LAMP, [USUAL, USUAL]]);
+  expect(await book()).toMatchObject({ readPageCount: 1, readCostMicrousd: 1700 });
+});
+
+it('asks a better model where two readings differ, and keeps what that one says', async () => {
+  says = (nth) => pageOf([LAMP, GATE, `${LAMP} So it was.`][nth - 1] ?? '');
+  expect(await answered()).toEqual([200, `${LAMP} So it was.`, [USUAL, USUAL, BETTER]]);
+  expect(await book()).toMatchObject({ readPageCount: 1, readCostMicrousd: 2550 });
+  expect(await h.keys('FILES', `${A}/read/`)).toHaveLength(1);
+});
+
+it('asks the better model where the usual one is of no use', async () => {
+  const useless = failed('MODEL_OUTPUT_LIMIT', Code.RESOURCE_EXHAUSTED);
+  says = (nth) => (nth === 1 ? useless : pageOf(LAMP));
+  expect(await answered()).toEqual([200, LAMP, [USUAL, BETTER]]);
+  await h.state('shift', 11 * 60_000);
+  asked = [];
+  says = (nth) => (nth === 2 ? useless : pageOf(nth === 1 ? LAMP : GATE));
+  expect((await send(await claim(), PICTURE, 2)).status).toBe(200);
+  expect(asked.map(({ model }) => model)).toEqual([USUAL, USUAL, BETTER]);
+});
+
+it('keeps the first reading when the better one is of no use, and none when the reader is away', async () => {
+  const lease = await claim();
+  says = (nth) => [pageOf(LAMP), pageOf(GATE), failed('MODEL_INVALID_ANSWER', Code.INTERNAL)][nth - 1] ?? {};
+  expect(await (await send(lease)).json()).toMatchObject({ blocks: [{ text: LAMP }] });
+  asked = [];
+  says = (nth) => (nth === 1 ? pageOf(LAMP) : failed('MODEL_BUSY', Code.UNAVAILABLE));
+  expect(reasonOf(await (await send(lease, PICTURE, 2)).json())).toBe('READER_AWAY');
+  expect(await h.keys('FILES', `${A}/read/`)).toHaveLength(1);
+  expect(await book()).toMatchObject({ readPageCount: 1, readCostMicrousd: 3 * 850 });
 });
 
 it('lets a book wait for its reader without losing a try, and ends it when the money is spent', async () => {

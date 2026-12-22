@@ -334,14 +334,7 @@ def test_a_journal_without_the_consumers_table_is_all_waiting(world):
 
 
 def test_edition_kinds_follow_the_journals_type_rules(world):
-    journal = notion_journal.NotionJournal(
-        world.store,
-        {
-            "materials": console_world.uid(9001),
-            "editions": console_world.uid(9002),
-            "include_personal": False,
-        },
-    )
+    journal = notion_journal.NotionJournal(world.store, include_personal=False)
     editions = world.reader.list_editions(
         service_pb.ListEditionsRequest()
     ).editions
@@ -457,19 +450,14 @@ def test_queued_and_in_flight_work_agree_with_the_gate(world):
             "INSERT INTO deployment_activities VALUES ('synthetic','run',"
             "'active')"
         )
-        for table, state in (
-            ("workflow_attempts", "state='running'"),
-            ("notion_entities", "create_state='creating'"),
-            ("notion_versions", "state='appending'"),
-        ):
-            db.execute(
-                f"UPDATE {table} SET {state} "
-                f"WHERE rowid=(SELECT MIN(rowid) FROM {table})"
-            )
+        db.execute(
+            "UPDATE workflow_attempts SET state='running' "
+            "WHERE rowid=(SELECT MIN(rowid) FROM workflow_attempts)"
+        )
     gate = world.store.deployment.status()
     service = world.reader.overview(healthy=True).service
     assert service.queued_count == sum(gate["queued"].values()) >= 2
-    assert service.inflight_count == sum(gate["inflight"].values()) >= 6
+    assert service.inflight_count == sum(gate["inflight"].values()) >= 4
     # The run counts stay the collection runs' own.
     assert service.running_run_count == 1
 
