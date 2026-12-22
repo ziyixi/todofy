@@ -6,16 +6,21 @@ import json
 import tempfile
 import unittest
 import warnings
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
 import research_datasets
-from research_datasets import build_server_training_bundle
+from research_datasets import build_server_training_bundle, clocks, training
+from research_datasets import training_reuse as reuse
+from research_datasets.materialize import sec_clock_version
+from research_datasets.stores import Anchors, MacroStore, PriceStore, Stores, build_event_store, build_fund_store
 from tests.test_sdk_v27 import _build_rich_synthetic_version
 from tests.test_stores_and_materialize import _SyntheticVersion
 
@@ -91,6 +96,10 @@ def _assert_frames_bitwise_equal(tc: unittest.TestCase, left: pd.DataFrame, righ
     for col in left.columns:
         a = left[col].to_numpy()
         b = right[col].to_numpy()
+        tc.assertEqual(a.dtype, b.dtype)
+        np.testing.assert_array_equal(left[col].isna(), right[col].isna())
+        if a.dtype.kind in "biufmM":
+            tc.assertEqual(a.tobytes(), b.tobytes(), msg=f"Byte mismatch: {col}")
         if a.dtype.kind == "f" or b.dtype.kind == "f":
             np.testing.assert_array_equal(a.astype(np.float64), b.astype(np.float64))
         else:
@@ -134,6 +143,157 @@ def _slice_version_to_sessions(
     ver.manifest_sha256 = f"sha-{dataset_id}-{cutoff}"
     ver._client = SimpleNamespace(cache_dir=cache_dir)
     return ver
+
+
+def _feature_cut(
+    name: str, row: dict[str, Any], *, time_policy: str = "public_reconstructed", sec_clock: str = "acceptance"
+) -> str | None:
+    """One Friday anchor and fixed stores isolate a single raw-family change."""
+    days = [date(2024, 12, 27), date(2024, 12, 30)]
+    version = _SyntheticVersion(
+        calendar=days,
+        universe=[],
+        prices_adj=pd.DataFrame(),
+        prices_raw=pd.DataFrame(),
+        families={name: pd.DataFrame([row])},
+    )
+    anchors = Anchors(
+        order_sha256="fixed",
+        assets=("A",),
+        sessions=tuple(days),
+        sampling="weekly",
+        benchmark_id="",
+        time_policy=time_policy,
+        frame=pd.DataFrame(
+            {
+                "asset_id": ["A"],
+                "signal_session": [days[0]],
+                "entry_session": [days[1]],
+                "decision_at": [clocks.decision_at(days[1])],
+            }
+        ),
+    )
+    cal = clocks.Calendar(days)
+    empty = SimpleNamespace(manifest={})
+    stores = Stores(
+        anchors=anchors,
+        prices=PriceStore(np.ones((1, 2, 1), dtype=np.float32), assets=["A"], sessions=days, channels=["close_raw"]),
+        macro=MacroStore(np.zeros((2, 1), dtype=np.float32), sessions=days, columns=["macro"], time_policy=time_policy),
+        events=build_event_store(empty, [], time_policy=time_policy, cal=cal),
+        fundamentals=build_fund_store(empty, [], time_policy=time_policy, cal=cal),
+    )
+    hasher = reuse.PrefixHasher(
+        sec_clock_version(version, {"sec_clock": sec_clock}), stores, anchors, config_fingerprint="stable"
+    )
+    return hasher.causal_fingerprint(days[0].isoformat())
+
+
+class TestPrefixInputs(unittest.TestCase):
+    def test_every_family_is_protected_or_explicitly_excluded(self) -> None:
+        features = {name for name, use in reuse.FAMILY_USES.items() if use.feature}
+        labels = {name for name, use in reuse.FAMILY_USES.items() if use.label}
+        excluded = {name for name, use in reuse.FAMILY_USES.items() if use.excluded.strip()}
+        self.assertEqual(features | labels | excluded, set(research_datasets.FAMILY_SPECS))
+        self.assertFalse((features | labels) & excluded)
+        self.assertEqual(len(excluded), 10)
+        self.assertIn("evaluation_only", reuse.FAMILY_USES["factor_returns"].excluded)
+        self.assertTrue({"daily_returns", "reference_series", "universe_membership"} <= features & labels)
+        self.assertIn("delistings", labels)
+
+    def test_one_historical_field_invalidates_each_direct_feature_input(self) -> None:
+        instant = "2024-12-26T16:00:00Z"
+        public = {"public_at": instant, "public_time_precision": "second"}
+        interval = {"valid_from": "2024-01-01", "observed_at": "2025-02-01T00:00:00Z"}
+        available = {"available_at": instant}
+        filing = {"accepted_at": instant, "filing_date": "2024-12-26"}
+        rows = {
+            "short_interest": (available, "days_to_cover"),
+            "financial_checks": ({"checked_at": instant}, "check_sequence"),
+            "issuer_profiles": ({"observed_at": "2025-02-01T00:00:00Z"}, "sic"),
+            "share_classes": (public, "value"),
+            "symbol_history": (interval, "symbol"),
+            "issuer_history": (interval, "cik"),
+            "reference_checks": ({"checked_at": instant}, "unit_key"),
+            "insider_transactions": (available, "shares"),
+            "text_changes": (available, "cosine"),
+            "release_documents": (filing, "sequence"),
+            "extraction_results": ({"recorded_at": "2025-02-01T00:00:00Z"}, "run_index"),
+            "extraction_facts": (filing, "value_low_base"),
+            "fundamentals": (public, "value"),
+            "corporate_actions": ({"effect_date": "2024-12-26"}, "split_ratio"),
+            "earnings_announcements": (public, "volume_ratio_reaction"),
+            "earnings_observations": ({"observed_at": instant}, "eps_actual"),
+            "event_observations": (public, "observation_sequence"),
+            "news_versions": ({"observed_at": instant}, "story_key"),
+            "source_checks": ({"checked_at": instant}, "status"),
+            "sec_8k_events": (filing, "ev8k_mna_sentiment"),
+            "sec_filing_diffs": (filing, "diff_item1a_new_risk_sev"),
+            "sec_item1_embeddings": (filing, "embedding"),
+            "universe_membership": ({"effective_month": "2024-12"}, "observation_sequence"),
+            "reference_series": ({"date": "2024-12-26", **available}, "value"),
+        }
+        self.assertEqual(set(rows), set(reuse._FEATURE_INPUTS))
+        for family, (fields, column) in rows.items():
+            with self.subTest(family=family):
+                before = _feature_cut(family, {**fields, column: 1})
+                self.assertIsNotNone(before)
+                self.assertNotEqual(before, _feature_cut(family, {**fields, column: 40}))
+
+    def test_future_intervals_and_unobserved_rows_do_not_change_the_cut(self) -> None:
+        for name, start, value in (
+            ("issuer_history", "valid_from", "cik"),
+            ("symbol_history", "valid_from", "symbol"),
+            ("universe_membership", "effective_month", "member"),
+            ("source_checks", "checked_start", "status"),
+            ("reference_checks", "period_start", "status"),
+            ("corporate_actions", "effect_date", "split_ratio"),
+        ):
+            with self.subTest(name=name):
+                fields = {start: "2025-01-01", "observed_at": "2024-12-26T16:00:00Z"}
+                self.assertEqual(_feature_cut(name, {**fields, value: 1}), _feature_cut(name, {**fields, value: 2}))
+        for stamp in (None, "2024-12-30T09:00:01-05:00"):
+            data = {"available_at": "2024-12-26T16:00:00Z", "observed_at": stamp}
+            self.assertEqual(
+                _feature_cut("short_interest", {**data, "days_to_cover": 1}, time_policy="observed_content"),
+                _feature_cut("short_interest", {**data, "days_to_cover": 40}, time_policy="observed_content"),
+            )
+
+    def test_next_session_cut_is_inclusive_and_respects_reader_clocks(self) -> None:
+        for family, clock, metric in (
+            ("sec_8k_events", "accepted_at", "ev8k_mna_sentiment"),
+            ("sec_filing_diffs", "accepted_at", "diff_item1a_tone_shift"),
+            ("earnings_announcements", "public_at", "volume_ratio_reaction"),
+            ("release_documents", "accepted_at", "sequence"),
+            ("short_interest", "available_at", "days_to_cover"),
+        ):
+            for time, visible in (("05:59:59", True), ("06:00:00", True), ("06:00:01", False)):
+                with self.subTest(family=family, time=time):
+                    fields = {clock: f"2024-12-30T{time}-05:00", "filing_date": "2024-12-30"}
+                    a = _feature_cut(family, {**fields, metric: 1})
+                    b = _feature_cut(family, {**fields, metric: 2})
+                    self.assertEqual(a != b, visible)
+        # Public SEC timing moves an acceptance to the later filing date.
+        item = {"accepted_at": "2024-12-27T16:00:00-05:00", "filing_date": "2024-12-31", "ev8k_mna_sentiment": 1}
+        changed = {**item, "ev8k_mna_sentiment": 2}
+        self.assertNotEqual(_feature_cut("sec_8k_events", item), _feature_cut("sec_8k_events", changed))
+        self.assertEqual(
+            _feature_cut("sec_8k_events", item, sec_clock="public"),
+            _feature_cut("sec_8k_events", changed, sec_clock="public"),
+        )
+        # The SEC group allows capture grace, but release documents require the actual observation.
+        for family, captured, visible in (
+            ("sec_8k_events", "recorded_at", True),
+            ("release_documents", "observed_at", False),
+        ):
+            metric = "sequence" if family == "release_documents" else "ev8k_mna_sentiment"
+            fields = {
+                "accepted_at": "2024-12-27T16:00:00-05:00",
+                "filing_date": "2024-12-27",
+                captured: "2024-12-30T07:00:00-05:00",
+            }
+            a = _feature_cut(family, {**fields, metric: 1}, time_policy="observed_content")
+            b = _feature_cut(family, {**fields, metric: 2}, time_policy="observed_content")
+            self.assertEqual(a != b, visible)
 
 
 class TestTrainingBundleReuse(unittest.TestCase):
@@ -223,21 +383,22 @@ class TestTrainingBundleReuse(unittest.TestCase):
             v2_inc = _slice_version_to_sessions(base, all_sessions, dataset_id="ds-w2", cache_dir=root / "c2-inc")
             b2_inc_dir = root / "b2-inc"
             idx2_path = b2_inc_dir / "reuse_index.json"
-            m2_inc = build_server_training_bundle(
-                v2_inc,
-                b2_inc_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2-inc",
-                x_rows_per_part=20,
-                prior_bundle={
-                    "dataset_id": "ds-w1",
-                    "bundle_meta": m1,
-                    "reuse_index": idx1,
-                    "artifact_paths": _artifact_map(b1_dir, m1),
-                },
-                reuse_index_out=idx2_path,
-                reuse_tail_sessions=15,
-            )
+            with patch.object(training, "_stream_tier1_x_shards", wraps=training._stream_tier1_x_shards) as compute:
+                m2_inc = build_server_training_bundle(
+                    v2_inc,
+                    b2_inc_dir,
+                    recipe_yaml=_COMPACT_RECIPE,
+                    cache_dir=root / "sc2-inc",
+                    x_rows_per_part=20,
+                    prior_bundle={
+                        "dataset_id": "ds-w1",
+                        "bundle_meta": m1,
+                        "reuse_index": idx1,
+                        "artifact_paths": _artifact_map(b1_dir, m1),
+                    },
+                    reuse_index_out=idx2_path,
+                    reuse_tail_sessions=15,
+                )
             idx2 = json.loads(idx2_path.read_text("utf-8"))
             stats = idx2["reuse_stats"]
             self.assertEqual(stats["mode"], "prefix")
@@ -245,6 +406,11 @@ class TestTrainingBundleReuse(unittest.TestCase):
             self.assertGreater(stats["rebuilt_x_rows"], 0)
             self.assertGreater(stats["reused_label_rows"], 0)
             self.assertGreater(stats["reused_bytes"], 0)
+            self.assertEqual(idx2["schema_version"], 3)
+            compute.assert_called_once()
+            tail = compute.call_args.args[1]
+            self.assertEqual(len(tail), stats["rebuilt_x_rows"])
+            self.assertTrue((tail["signal_session"].astype(str) > stats["x_cutoff_session"]).all())
             self.assertTrue(stats["x_cutoff_session"])
             self.assertTrue(stats["label_cutoff_session"])
 
@@ -288,6 +454,82 @@ class TestTrainingBundleReuse(unittest.TestCase):
                 _concat_parts(b2_inc_dir, m2_inc["artifacts"]["anchors_parts"]),
                 _concat_parts(b2_cold_dir, m2_cold["artifacts"]["anchors_parts"]),
             )
+
+    def test_cross_year_terminal_revision_changes_only_the_affected_label_prefix(self) -> None:
+        days = [
+            d
+            for d in pd.bdate_range("2024-10-01", "2025-05-16").date
+            if d not in research_datasets.nyse_holidays(d.year)
+        ]
+        base = _build_rich_synthetic_version(sessions=days)
+        aid = base._universe[0]["asset_id"]
+        other = base._universe[1]["asset_id"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def build(
+                name: str, settlement: float, later: float, prior: dict[str, Any] | None = None
+            ) -> tuple[dict[str, Any], pd.DataFrame]:
+                dest = root / name
+                calendar = days[:-10] if name == "first" else days
+                version = _slice_version_to_sessions(base, calendar, dataset_id=name, cache_dir=root / f"cache-{name}")
+                dr = version._families["daily_returns"].copy()
+                dr.loc[dr["asset_id"] == aid, ["open_raw", "close_raw", "tr_index"]] = 100.0
+                for security, exit_day, amount in (
+                    (aid, "2025-01-03", settlement),
+                    (other, days[-11].isoformat(), later),
+                ):
+                    hit = dr["asset_id"] == security
+                    row = hit & (dr["date"] == exit_day)
+                    self.assertEqual(int(row.sum()), 1)
+                    dr.loc[row, ["row_kind", "terminal_basis", "tr_status", "tr_index", "cash_amount"]] = [
+                        "terminal",
+                        "cash",
+                        "terminal",
+                        amount,
+                        100.0,
+                    ]
+                    dr = dr.loc[~(hit & (dr["date"] > exit_day))].copy()
+                version._families["daily_returns"] = dr.reset_index(drop=True)
+                path = dest / "reuse_index.json"
+                meta = build_server_training_bundle(
+                    version,
+                    dest,
+                    recipe_yaml=_COMPACT_RECIPE,
+                    cache_dir=root / f"parts-{name}",
+                    x_rows_per_part=20,
+                    reuse_index_out=path,
+                    prior_bundle=prior,
+                    reuse_tail_sessions=15,
+                )
+                bundle = {
+                    "dataset_id": name,
+                    "bundle_meta": meta,
+                    "reuse_index": json.loads(path.read_text("utf-8")),
+                    "artifact_paths": _artifact_map(dest, meta),
+                }
+                return bundle, _concat_parts(dest, meta["artifacts"]["labels_parts"])
+
+            previous, first = build("first", 100, 100)
+            corrected, merged = build("corrected", 60, 100, previous)
+            _, cold = build("cold", 60, 100)
+            for frame, expected in ((first, 0.0), (merged, -0.4), (cold, -0.4)):
+                signal = (frame["asset_id"] == aid) & (frame["signal_session"].astype(str) == "2024-12-27")
+                self.assertEqual(int(signal.sum()), 1)
+                self.assertAlmostEqual(float(frame.loc[signal, "h5_asset_return"].iloc[0]), expected, places=7)
+            _assert_frames_bitwise_equal(self, merged, cold)
+            stats = corrected["reuse_index"]["reuse_stats"]
+            self.assertLess(stats["label_cutoff_session"], "2024-12-27")
+            self.assertGreater(stats["reused_label_rows"], 0)
+            self.assertGreater(stats["reused_x_rows"], 0)
+            late, _ = build("late", 100, 60, previous)
+            cutoff = late["reuse_index"]["reuse_stats"]["label_cutoff_session"]
+            latest = next(
+                cp for cp in previous["reuse_index"]["label_session_checkpoints"] if cp["max_signal_session"] == cutoff
+            )
+            self.assertGreaterEqual(cutoff, "2024-12-27")
+            self.assertLess(latest["max_exit_session"], days[-11].isoformat())
 
     def test_historical_mutation_invalidates_prefix_and_matches_cold(self) -> None:
         all_sessions = self._sessions()
@@ -444,6 +686,29 @@ class TestTrainingBundleReuse(unittest.TestCase):
                 "reuse_index": idx1,
                 "artifact_paths": _artifact_map(b1_dir, m1),
             }
+
+            # A v2 index is ineligible even when all its static fields and artifact hashes match.
+            legacy = {**prior, "reuse_index": {**idx1, "schema_version": 2}}
+            self.assertIsNone(
+                reuse.try_reuse_whole_bundle(
+                    v1, root / "legacy", prior_bundle=legacy, whole_bundle_fingerprint=idx1["whole_bundle_fingerprint"]
+                )
+            )
+            next_version = _slice_version_to_sessions(base, all_sessions, dataset_id="new", cache_dir=root / "next")
+            next_index = root / "new" / "reuse_index.json"
+            build_server_training_bundle(
+                next_version,
+                root / "new",
+                recipe_yaml=_COMPACT_RECIPE,
+                cache_dir=root / "new-cache",
+                x_rows_per_part=20,
+                prior_bundle=legacy,
+                reuse_index_out=next_index,
+                reuse_tail_sessions=15,
+            )
+            rebuilt = json.loads(next_index.read_text("utf-8"))
+            self.assertEqual(rebuilt["schema_version"], 3)
+            self.assertEqual(rebuilt["reuse_stats"]["mode"], "cold")
 
             # 1. Recipe change -> cold rebuild.
             v2_alt = _slice_version_to_sessions(base, all_sessions, dataset_id="ds-w2-alt", cache_dir=root / "c2-alt")
