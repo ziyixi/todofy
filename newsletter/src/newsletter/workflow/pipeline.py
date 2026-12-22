@@ -440,7 +440,7 @@ class DagPipeline:
         except workflow_publication.PublicationError as error:
             self.runs.update(run["id"], state="blocked", error_code=error.code)
             return
-        required = adopted_packets(result["draft"])
+        required = adopted_packets(result["draft"], result.get("figures", ()))
         edition = self.runs.store.prepare(
             {
                 "request_key": "collection:" + run["id"],
@@ -621,7 +621,9 @@ class DagPipeline:
         return changed
 
 
-def adopted_packets(draft: types.Payload) -> list[str]:
+def adopted_packets(
+    draft: types.Payload, figures: Sequence[types.Payload] = ()
+) -> list[str]:
     """Return every packet cited by body text, charts or reading cards."""
     references = [
         ref
@@ -631,7 +633,11 @@ def adopted_packets(draft: types.Payload) -> list[str]:
     ]
     references += [
         ref
-        for point in draft.get("chart", {}).get("points", [])
+        for chart in [
+            draft.get("chart", {}),
+            *(item["chart"] for item in figures),
+        ]
+        for point in chart.get("points", [])
         for ref in point["citations"]
     ]
     if draft.get("recommended_reading"):

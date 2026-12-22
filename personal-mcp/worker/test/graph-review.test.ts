@@ -237,6 +237,57 @@ it('passes an in_conflict item on with the set of links it cannot be true with',
   expect(heldPage.result?.structuredContent).toMatchObject({ items: [{ held_by: 'tie_ended', reader: 'x4.3' }] });
 });
 
+it('passes on the sentence shown for a new link and an insight with the passages it rests on', async () => {
+  const link: ReviewItem = {
+    ...ITEM,
+    stratum: 'new_link',
+    reason: 'new_link',
+    shown_text: 'Synthetic Acme 提供产品或服务 Widget Pro',
+  };
+  const insight: ReviewItem = {
+    ...ITEM,
+    assertion_id: SECOND,
+    stratum: 'insight',
+    reason: 'insight',
+    predicate: 'hidden_link',
+    source: { ...ITEM.source, source_id: '', evidence_kind: '' },
+    shown_text: 'Synthetic Acme 使用 Widget Pro；Widget Pro 又依赖 Synthetic Mine。',
+    evidence: [
+      {
+        untrusted_statement: 'Acme uses Widget Pro.',
+        untrusted_verbatim_quote: 'We run on Widget Pro.',
+        status: 'fact',
+        untrusted_when: '',
+        canonical_url: 'https://example.com/news/1',
+        reliability_grade: 'B_OFFICIAL',
+        document_day: DAY,
+      },
+    ],
+  };
+  const measurement = { ...PAGE.measurement, insights: { hidden_link: { supported: 2, judged: 3 } } };
+  const client = tools({ getReviewPack: { ...PAGE, measurement, items: [link, insight] } });
+  const page = await client.call('graph_review_pack', { day: DAY, page_size: 2 });
+  expect(page.result?.structuredContent).toMatchObject({
+    items: [
+      { stratum: 'new_link', shown_text: link.shown_text },
+      { stratum: 'insight', predicate: 'hidden_link', shown_text: insight.shown_text, evidence: insight.evidence },
+    ],
+    measurement: { insights: { hidden_link: { supported: 2, judged: 3 } } },
+  });
+});
+
+it('takes a wrong wording with supported and a trivial insight with not_supported', async () => {
+  const answer = { accepted: 2, already_judged: 0, not_in_pack: 0, judged_items: 2, total_items: 2 };
+  const client = tools({ submitReviewVerdicts: answer });
+  const verdicts = [
+    { assertion_id: FIRST, verdict: 'supported', problem: 'wording' },
+    { assertion_id: SECOND, verdict: 'not_supported', problem: 'trivial' },
+  ];
+  const reply = await client.call('graph_review_submit', { day: DAY, reviewer: 'r', verdicts });
+  expect(reply.result?.structuredContent).toEqual(answer);
+  expect(client.seen).toEqual([['submitReviewVerdicts', { day: DAY, reviewer: 'r', verdicts }]]);
+});
+
 it('leaves verdicts with their problems and notes, a missing problem as none', async () => {
   const client = tools({
     submitReviewVerdicts: { accepted: 2, already_judged: 0, not_in_pack: 0, judged_items: 2, total_items: 2 },
@@ -295,10 +346,14 @@ it('refuses malformed input before the binding', async () => {
     ],
     ['graph_review_submit', { day: DAY, reviewer: 'r', verdicts: [] }],
     ['graph_review_submit', { day: DAY, reviewer: 'r', verdicts: [{ assertion_id: FIRST, verdict: 'not_supported' }] }],
-    [
-      'graph_review_submit',
-      { day: DAY, reviewer: 'r', verdicts: [{ assertion_id: FIRST, verdict: 'supported', problem: 'object' }] },
-    ],
+    ...[
+      { verdict: 'supported', problem: 'object' },
+      { verdict: 'not_supported', problem: 'wording' },
+      { verdict: 'cannot_tell', problem: 'wording' },
+    ].map(
+      (entry) =>
+        ['graph_review_submit', { day: DAY, reviewer: 'r', verdicts: [{ assertion_id: FIRST, ...entry }] }] as const,
+    ),
     [
       'graph_review_submit',
       {
