@@ -96,10 +96,6 @@ unittest_test(
 unittest_test(
     name = "test_vps_record_test",
     srcs = ["test_vps_record.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-release:python_sources",
-    ],
     imports = [
         ".",
         "..",

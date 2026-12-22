@@ -1068,7 +1068,7 @@ class SdkV28Tests(unittest.TestCase):
 
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _PublishHandler)
         port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
         try:
             # Missing score_formula is rejected up-front
@@ -1245,7 +1245,7 @@ class SdkV28Tests(unittest.TestCase):
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
         try:
             with tempfile.TemporaryDirectory() as tmp:
@@ -1328,7 +1328,7 @@ class SdkV28Tests(unittest.TestCase):
                 pass
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
         try:
             with (
