@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   backupNowFactsRefusal,
+  backupVerifyFactsRefusal,
   DAY_MS,
   HOUR_MS,
   jobOpHost,
@@ -37,6 +38,17 @@ describe('backupNowFactsRefusal', () => {
     expect(twice(NO_ARGUMENTS, { ...READY, lastComplete: null }, 0, NOW)).toBeNull();
     expect(backupNowFactsRefusal(1)(NO_ARGUMENTS, READY, 1, NOW)).toBe('daily_cap');
   });
+});
+
+it('backupVerifyFactsRefusal names the bucket, then a missing backup, the daily cap and a job in hand', () => {
+  const once = backupVerifyFactsRefusal(1);
+  const nothing = { configured: false, active: true, lastComplete: null };
+  expect(once({ target: undefined, until: 'synthetic' }, nothing, 5, NOW)).toBe('invalid_argument');
+  expect(once(NO_ARGUMENTS, nothing, 5, NOW)).toBe('backup_unconfigured');
+  expect(once(NO_ARGUMENTS, { ...nothing, configured: true }, 5, NOW)).toBe('backup_missing');
+  expect(once(NO_ARGUMENTS, { ...READY, active: true }, 1, NOW)).toBe('daily_cap');
+  expect(once(NO_ARGUMENTS, { ...READY, active: true }, 0, NOW)).toBe('busy');
+  expect(once(NO_ARGUMENTS, READY, 0, NOW)).toBeNull();
 });
 
 /** A job the test drives: what the host was asked, and what it answers next. */

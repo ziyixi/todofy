@@ -3,11 +3,18 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "The backup pieces the apps' Workers share: reading a backup back and checking it against its manifest, compiled into each app.",
+  "description": "An app's daily backup in its own private bucket: the job, its second copy, the check, the restore and its drills, and what Home hears of them, compiled into each app.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./host": "./src/host.ts"
+  },
+  "dependencies": {
+    "@ziyixi/backup-copy": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*"
   },
   "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
     "typecheck": "bazel test //packages/backup-kit:typecheck_tests",
     "test": "bazel test //packages/backup-kit:unit_tests",
     "check": "bazel test //packages/backup-kit:check"

@@ -12,7 +12,7 @@
  * once when the object has no backup state yet. A cursor moves only after its part is stored, so a failed step repeats
  * from there and overwrites the same keys. BACKUP_MAX_ERRORS failed steps in a row fail the job, which starts again
  * BACKUP_FAILED_RETRY_MS later, or at the next daily start after BACKUP_MAX_FAILED_JOBS failed jobs in a row. A job never
- * touches another backup; after its manifest, all but the newest BACKUP_KEEP complete scheduled backups (and, for an app
+ * touches another backup; after its manifest, all but the newest BACKUP_KEEP (or the app's larger `keep`) complete scheduled backups (and, for an app
  * with manual backups, the newest complete manual one) are deleted with every incomplete prefix older than it, from one
  * listing.
  *
@@ -24,7 +24,7 @@
  * runs across a release goes on. Logs carry keys, counts and codes only, never row content.
  */
 import { drillRecord, provenBackup } from './drill.ts';
-import { type CheckedPart, MANIFEST, sha256Hex } from './verify.ts';
+import { type CheckedPart, type Families, MANIFEST, sha256Hex } from './verify.ts';
 
 export const BACKUP_ROOT = 'backups/';
 export const LATEST = 'latest.json';
@@ -104,10 +104,18 @@ export interface ManualEnd {
   counters: Record<string, number>;
 }
 
+/** How to read an app's manifest: its `format`, and where it lists the parts. */
+export interface ManifestShape {
+  readonly format: string;
+  readonly families: Families;
+}
+
 /** What a job backs up, and how its manifest holds it. */
-export interface BackupSource<J extends JobBase> {
+export interface BackupSource<J extends JobBase> extends ManifestShape {
   /** The UTC minute of the day the daily job starts (05:23 → 323). */
   readonly runMinute: number;
+  /** Complete scheduled backups kept; BACKUP_KEEP, which the retention contract's cases check, when absent, never fewer. */
+  readonly keep?: number | undefined;
   /** Manual backups: a manifest's metadata says what started its job, and retention keeps the newest manual one. */
   readonly manual?: boolean | undefined;
   /** No row to back up (a new object waiting for its restore): no job starts that day. */
@@ -125,7 +133,7 @@ export interface BackupSource<J extends JobBase> {
 }
 
 /** One app's backup job, bound to its source. */
-export interface BackupJob {
+export interface BackupJob extends ManifestShape {
   /** The next daily start after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
   nextRun: (now: number, skipToday?: boolean) => number;
   /** The facts status and Ops report, and when the next step is due: Infinity without the binding. */
@@ -336,7 +344,8 @@ async function finish<J extends JobBase>(
   const rows = total(parts, 'rows');
   backupLog({ done: job.prefix, rows, ...(source.manual ? { trigger } : {}) });
   try {
-    await applyRetention(bucket, job.prefix, BACKUP_KEEP, source.manual ? job.manual !== undefined : undefined, pinned);
+    const keep = Math.max(source.keep ?? BACKUP_KEEP, BACKUP_KEEP);
+    await applyRetention(bucket, job.prefix, keep, source.manual ? job.manual !== undefined : undefined, pinned);
   } catch (error) {
     // The backup is complete; the next one retries the cleanup.
     backupLog({ retention_error: error instanceof Error ? error.name : 'unknown' });
@@ -399,6 +408,8 @@ export function backupJob<J extends JobBase>(source: BackupSource<J>): BackupJob
   }
 
   return {
+    format: source.format,
+    families: source.families,
     nextRun: (now, skipToday = false) => nextDaily(now, source.runMinute, skipToday),
     backupStatus,
     manualFacts(storage, bucket) {

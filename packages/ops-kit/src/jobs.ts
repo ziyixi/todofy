@@ -48,6 +48,31 @@ export function backupNowFactsRefusal(perUtcDay: number): FactsRefusal<BackupNow
     );
 }
 
+/** What backup_verify decides by, read at the moment of the decision. */
+export interface BackupVerifyFacts {
+  /** The BACKUPS bucket is bound. */
+  readonly configured: boolean;
+  /** When the last complete backup finished (ms), or null: nothing to check. */
+  readonly lastComplete: number | null;
+  /** A backup job or a verification runs. */
+  readonly active: boolean;
+}
+
+/**
+ * backup_verify's refusal over BackupVerifyFacts with the operation's daily cap, in the order every app answers:
+ * `invalid_argument`, `backup_unconfigured`, `backup_missing` before the first complete backup, `daily_cap`, `busy`; or
+ * null.
+ */
+export function backupVerifyFactsRefusal(perUtcDay: number): FactsRefusal<BackupVerifyFacts> {
+  return (input, facts, startedToday) => {
+    if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
+    if (!facts.configured) return 'backup_unconfigured';
+    if (facts.lastComplete === null) return 'backup_missing';
+    if (startedToday >= perUtcDay) return 'daily_cap';
+    return facts.active ? 'busy' : null;
+  };
+}
+
 /** The app's side of an operation a job carries on. */
 export interface JobHost<Facts> {
   /** What the operation's refusal reads, at the moment of the decision. */
