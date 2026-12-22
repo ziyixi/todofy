@@ -18,7 +18,7 @@ A branch that only merged `main`'s changes to that path skips it, since `main`'s
 4. The platform namespace's [workload admission policy](../../../platform/k3s/admission/README.md), which the install
    applied with the foundation and bound with Deny, holds on a real node ([admission_drill.py](admission_drill.py)):
    it compiled without type warnings and the node supports `supplementalGroupsPolicy`; every Deployment with replicas
-   is ready; a Pod from every workload template of the bundle and of this commit's platform kustomization (Codex
+   is ready; a Pod from every workload template of the bundle and of this commit's service kustomizations (Codex
    gateway and KV store included, which the drill bundle leaves out) is admitted in a server dry run; one Job from
    each CronJob but `platform-backup` (its Job already ran) starts its Pod and is deleted; the bundle's repair Job is
    admitted; and every crafted case of [admission_cases.py](../../../platform/checks/admission_cases.py) gets the

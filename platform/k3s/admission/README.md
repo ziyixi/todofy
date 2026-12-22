@@ -77,9 +77,9 @@ identities and before the restore Job, so a rebuilt host has it from its install
 under the field manager the release identity's server-side applies use (`personal-cloud-actions`), so a later delivery
 changes them without a field-ownership conflict. An installed host gets it from GitHub, with no step on the host: first
 from the Private administration `host-arm` operation, then from Deploy's Observer workload access job, under the release's
-own identity, before each VPS deploy Deploy releases: the paired platform release and the Codex gateway's and the KV
-store's own, each of which waits for it, and a change to the policy alone selects a platform release. Both, with that
-wiring, come with later changes.
+own identity, before each platform release, which waits for it; a change to the policy alone selects a platform
+release. Both, with that wiring, come with later changes. A service [Flux](../../flux/README.md) releases does not wait
+for it.
 
 Until then a host keeps the policy it was installed with: none on a host installed before the policy, that commit's on
 one installed since. On the latter the API server refuses the new Pod templates of a release that needs a later

@@ -348,7 +348,7 @@ class BootstrapBoundaries(unittest.TestCase):
         )
 
     def test_readonly_rootfs_containers_declare_writable_scratch_mounts(self):
-        for manifest in sorted((ROOT / "k3s/newsletter").glob("*.yaml")):
+        for manifest in sorted((ROOT / "k3s").glob("*/*.yaml")):
             for resource in yaml.safe_load_all(manifest.read_text()):
                 if not isinstance(resource, dict):
                     continue
