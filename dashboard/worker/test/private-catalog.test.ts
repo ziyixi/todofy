@@ -8,8 +8,10 @@ import {
   homeCatalog,
   joinPrivateCatalog,
   parsePrivateCatalog,
+  PRIVATE_CAPABILITY_REPORTS_MAX,
   PRIVATE_CATALOG_CHUNK_BYTES,
   PRIVATE_CATALOG_CHUNK_NAMES,
+  PRIVATE_CATALOG_ENTRIES_MAX,
   PRIVATE_CATALOG_ERROR,
   PRIVATE_CATALOG_MAX_BYTES,
   PRIVATE_CATALOG_TOO_LARGE,
@@ -170,6 +172,24 @@ describe('optional private registration', () => {
     });
   });
 
+  it('takes a full catalogue, one probe an entry, within the budgets of a tick and a refresh, and none beyond', () => {
+    const sized = (count: number): string => {
+      const value = structuredClone(fixture);
+      const probed = first(value.registry.entries);
+      for (let index = value.registry.entries.length; index < count; index++) {
+        // Its Worker is demo-one's own, so the others report no error rate.
+        const text = JSON.stringify({ ...probed, order: probed.order + index }).replace(',"error_rate":true', '');
+        value.registry.entries.push(JSON.parse(text.replaceAll('demo-one', `demo-n${String(index)}`)) as typeof probed);
+      }
+      return JSON.stringify(value);
+    };
+    const { registry } = homeCatalog(sized(PRIVATE_CATALOG_ENTRIES_MAX));
+    expect(registry.entries).toHaveLength(REGISTRY.entries.length + PRIVATE_CATALOG_ENTRIES_MAX);
+    // The fixture's second entry is a link without a probe.
+    expect(outboundPerTick(registry)).toBe(outboundPerTick() + PRIVATE_CATALOG_ENTRIES_MAX - 1);
+    expect(() => parsePrivateCatalog(sized(PRIVATE_CATALOG_ENTRIES_MAX + 1))).toThrow(PRIVATE_CATALOG_ERROR);
+  });
+
   it("adds the private apps' capability reports, each from one of its own entries read as an ops-v1 status", () => {
     const edit = (change: (value: Record<string, unknown> & typeof fixture) => void): string => {
       const value = structuredClone(fixture) as Record<string, unknown> & typeof fixture;
@@ -201,7 +221,10 @@ describe('optional private registration', () => {
       [{ ...one, counter: 'Not a counter' }],
       [{ ...one, extra: true }],
       [one, one],
-      Array.from({ length: 25 }, (_, index) => ({ ...one, counter: `c${String(index)}` })),
+      Array.from({ length: PRIVATE_CAPABILITY_REPORTS_MAX + 1 }, (_, index) => ({
+        ...one,
+        counter: `c${String(index)}`,
+      })),
     ])
       expect(() =>
         parsePrivateCatalog(
