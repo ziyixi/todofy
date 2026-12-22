@@ -61,26 +61,26 @@ function StepBody({ step, index }: { step: Step; index: number }) {
 
 function StepBox({ step, index }: { step: Step; index: number }) {
   const body = <StepBody step={step} index={index} />;
-  const state = step.state ?? 'ok';
+  const shared = {
+    className: 'pc-step',
+    'data-state': step.state ?? 'ok',
+    ...(step.current === true ? { 'aria-current': 'step' as const } : {}),
+  };
   if (step.href !== undefined) {
     return (
-      <a className="pc-step" data-state={state} href={step.href}>
+      <a {...shared} href={step.href}>
         {body}
       </a>
     );
   }
   if (step.pick !== undefined) {
     return (
-      <button type="button" className="pc-step" data-state={state} onClick={step.pick}>
+      <button {...shared} type="button" onClick={step.pick}>
         {body}
       </button>
     );
   }
-  return (
-    <div className="pc-step" data-state={state}>
-      {body}
-    </div>
-  );
+  return <div {...shared}>{body}</div>;
 }
 
 export function Steps({ label, items }: { label: string; items: readonly Step[] }) {
