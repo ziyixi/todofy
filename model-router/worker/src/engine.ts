@@ -5,7 +5,7 @@
  * bounded batch per step once no job is copying; once that is done too, it runs the monthly restore drill (backup.ts
  * drillTurn) a page per step.
  */
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, waitUntil } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
@@ -153,6 +153,8 @@ interface SpendCache {
   syncedAt: number;
   /** What this isolate counted that D1 does not hold: failed writes, and reserved amounts of unknown usage. */
   unrecorded: number;
+  /** Every cost this isolate added to the month: its growth during a read of D1 is what the answer may lack. */
+  added: number;
 }
 /** The private route's estimates: the account's per provider (key `<provider>`), each private caller's (`<app>:<provider>`). */
 const privateSpend = new Map<string, SpendCache>();
@@ -163,9 +165,10 @@ function spendUnreadable(): RpcError {
 }
 
 /**
- * One estimate of the private route: the cached one while fresh, else D1's recorded total plus the rollups still in
- * memory (`pending`) and what this isolate could not record, never below the cached one. A failed read keeps the
- * month's cached estimate for another interval; with none (a new isolate, a new month) the call fails closed.
+ * One estimate of the private route: the cached one while fresh, else D1's recorded total plus what it may lack: the
+ * rollups still in memory (`pending`), what this isolate could not record and the costs it added during the read. It
+ * falls when D1 does: another isolate may have settled a batch reserved here. A failed read keeps the month's cached
+ * estimate for another interval; with none (a new isolate, a new month) the call fails closed.
  */
 async function syncedSpend(
   key: string,
@@ -180,6 +183,7 @@ async function syncedSpend(
   };
   const before = cached();
   if (before && now - before.syncedAt < PRIVATE_CACHE_SYNC_MS) return before.costMicrousd;
+  const missing = pending() + (before?.unrecorded ?? 0) - (before?.added ?? 0);
   let recorded: number;
   try {
     recorded = await read();
@@ -191,9 +195,10 @@ async function syncedSpend(
   }
   // Read again: another request may have added its cost meanwhile.
   const current = cached();
+  const added = current?.added ?? 0;
+  const costMicrousd = recorded + missing + added;
   const unrecorded = current?.unrecorded ?? 0;
-  const costMicrousd = Math.max(current?.costMicrousd ?? 0, recorded + pending() + unrecorded);
-  privateSpend.set(key, { month: monthSuffix, costMicrousd, syncedAt: now, unrecorded });
+  privateSpend.set(key, { month: monthSuffix, costMicrousd, syncedAt: now, unrecorded, added });
   return costMicrousd;
 }
 
@@ -201,11 +206,14 @@ async function syncedSpend(
 function addSpend(key: string, monthSuffix: string, cost: number, recordedInD1: boolean): void {
   const cache = privateSpend.get(key);
   const current =
-    cache?.month === monthSuffix ? cache : { month: monthSuffix, costMicrousd: 0, syncedAt: 0, unrecorded: 0 };
+    cache?.month === monthSuffix
+      ? cache
+      : { month: monthSuffix, costMicrousd: 0, syncedAt: 0, unrecorded: 0, added: 0 };
   privateSpend.set(key, {
     ...current,
     costMicrousd: current.costMicrousd + cost,
     unrecorded: current.unrecorded + (recordedInD1 ? 0 : cost),
+    added: current.added + cost,
   });
 }
 
@@ -327,6 +335,7 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
     cancelBatch: (name, caller) => cancelBatch(name, caller, env, store, hooks),
   };
   const result = await modelApi.handle(request, { engine: target, app, owner: false }, crypto.randomUUID());
+  waitUntil(store.flushPrivateLater());
   return result?.response ?? new Response(null, { status: 404 });
 }
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import {
   startHarness,
@@ -168,6 +168,39 @@ it('tolerates D1 write errors on private-app without dropping responses and roll
     await harness.dispose();
   }
 }, 30000);
+
+it('writes the last buffered private calls to D1 without a later call', async () => {
+  const harness = await startHarness();
+  try {
+    const client = harness.forCaller('private-app');
+    // An isolate's first eight calls are rows of their own; the others wait in memory for their hourly row.
+    for (let i = 0; i < 9; i += 1) {
+      const answer = await client.generate({ model: api, input: `Synthetic call ${i}`, maxOutputTokens: 128 });
+      expect(answer.error).toBeUndefined();
+    }
+    harness.openaiReplies.push({ status: 400, body: { error: { code: 'invalid_request' } } });
+    expect(
+      (await client.generate({ model: api, input: 'Synthetic refused call', maxOutputTokens: 128 })).error,
+    ).toBeDefined();
+    const rows = async () =>
+      (
+        await harness.db
+          .prepare(
+            "SELECT state, count(*) AS calls, sum(json_extract(generation_json,'$.generation.usage.estimated_cost_microusd')) AS cost FROM requests GROUP BY state ORDER BY state",
+          )
+          .all()
+      ).results;
+    expect(await rows()).toEqual([{ state: 'succeeded', calls: 8, cost: 8 * 662 }]);
+    await vi.waitFor(async () => {
+      expect(await rows()).toEqual([
+        { state: 'failed', calls: 1, cost: 0 },
+        { state: 'succeeded', calls: 9, cost: 9 * 662 },
+      ]);
+    }, 20_000);
+  } finally {
+    await harness.dispose();
+  }
+}, 40_000);
 
 describe('Claude research contexts', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
