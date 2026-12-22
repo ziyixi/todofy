@@ -50,8 +50,10 @@ function daySlot(runs: readonly RunSummary[], checks: readonly Receipt[], at: nu
   const until = (time: string | null) => Date.parse(time ?? '') < end;
   const [ranBy, checkedBy] = [runs.filter((run) => until(run.createdAt)), checks.filter((c) => until(c.checkedAt))];
   const state = SLOT_STATE[dailyState(ranBy, checkedBy, Math.min(now, end - 1))];
-  const tried = ranBy.map((run) => Date.parse(run.createdAt)).filter((time) => time >= at);
   const checked = checkedBy.map((check) => Date.parse(check.checkedAt ?? '')).filter((time) => time >= at);
+  const done = state === 'done' ? Math.min(...checked) : Infinity;
+  // A run after the day's check is a code push or a change of the content, not a try at this job.
+  const tried = ranBy.map((run) => Date.parse(run.createdAt)).filter((time) => time >= at && time < done);
   return {
     at,
     state,
@@ -60,7 +62,7 @@ function daySlot(runs: readonly RunSummary[], checks: readonly Receipt[], at: nu
     next: at,
     started: tried.length > 0 ? Math.min(...tried) : 0,
     tried: Math.max(0, ...tried),
-    ended: state === 'done' ? Math.min(...checked) : state === 'missed' ? Math.min(now, end) : 0,
+    ended: state === 'done' ? done : state === 'missed' ? Math.min(now, end) : 0,
     counts: {},
   };
 }

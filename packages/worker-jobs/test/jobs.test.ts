@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  alarmLate,
   type Job,
   jobKey,
   newestSlot,
@@ -50,6 +51,15 @@ interface Cases {
 const CASES = JSON.parse(
   readFileSync(join(import.meta.dirname, '..', '..', 'go-jobkit', 'durable', 'testdata', 'slots.json'), 'utf8'),
 ) as Cases;
+
+it.each([
+  ['none is set', null, 5, true],
+  ['the set one comes later', 9, 5, true],
+  ['the set one comes in time', 5, 5, false],
+  ['nothing is due', 9, Infinity, false],
+])('tells an object that starts whether to set its Alarm: %s', async (_name, set, due, late) => {
+  expect(await alarmLate({ getAlarm: () => Promise.resolve(set) }, due)).toBe(late);
+});
 
 describe('the rules shared with the VPS', () => {
   it.each(CASES.clock)('reads $name', ({ schedule, time_zone, now, newest, next }) => {

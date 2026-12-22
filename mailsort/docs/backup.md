@@ -191,10 +191,10 @@ goes on from the part it stopped at. After `verification_failed`, start again fr
 ### A backup of the former layout
 
 `mailsort-backup-v1` backups end with the release of December 2026, and the last of them leaves the bucket 30 backups
-later. Commit `42146c912f73539b3708b064ab940fa9b0918913` is the one to restore them with: its code for this is the last release's
-that wrote them. On this machine it loads the backup into a local store, this release opens that store and writes a backup
-in today's layout, and that one is restored as above. Nothing reaches Gmail: both Workers run with the synthetic values of
-`.dev.vars.example`.
+later. Two commits restore them, both on this machine. `42146c912f73539b3708b064ab940fa9b0918913` has the code of the last release
+that wrote them: it loads the backup into a local store. `60bac51520e7aa426fa5bd33e560cc54f14194e8` opens that store and writes a
+backup in today's layout, which is then restored as above. Nothing reaches Gmail: both Workers run with the synthetic
+values of `.dev.vars.example`.
 
 1. Check the old release out outside the repository and fetch the backup with its own tool:
    ```sh
@@ -213,12 +213,14 @@ in today's layout, and that one is restored as above. Nothing reaches Gmail: bot
      -d '{"name":"backupStatus","backup":"backups/<job start>/"}'
    ```
    Stop it once `http://127.0.0.1:8795/api/v1/backupStatus` shows `restore.state` `succeeded`.
-3. In this checkout, with the same `.dev.vars`, start this release on the same store with the same command and open that
-   address once more: it answers a new `last_backup` within a minute. Stop it and fetch that backup:
+3. Check `60bac51520e7aa426fa5bd33e560cc54f14194e8` out in the same way as `$PRIV/between`. With the same `.dev.vars`,
+   start it on the same store with the same command and open that address once more: it answers a new `last_backup`
+   within a minute. Stop it and fetch that backup, with the tool of this checkout:
    ```sh
    node tools/backup-restore.ts download --out "$PRIV/restore" --local --persist-to "$PRIV/store"
    ```
-4. Go on with steps 2 to 6 above: `$PRIV/restore` is the backup to upload. Then `git worktree remove --force "$PRIV/old"`.
+4. Go on with steps 2 to 6 above: `$PRIV/restore` is the backup to upload. Then remove both worktrees with
+   `git worktree remove --force`.
 
 ### What the restored state does, and does not
 
