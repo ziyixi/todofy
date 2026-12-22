@@ -15,7 +15,9 @@ Follow the parent repository rules. Read README.md before changes.
   retired) and of the code backup (`code-retention.ts`: the same keep, and never a file a staying run's manifest
   names); Mail Hero (BackupObjects `retire`) and the KV store (the fixed `KV_BACKUP_KEY` batch commit) publish their
   own, pinning any drill-proven backup as a root. Every plan goes through the same checks, trash and grace period. No
-  operation starts a cleanup (Home only moves a trashed batch back, `restore_trash`). Never delete by age, through an
-  application key or another BackupObjects call, or outside `/namespaces/<namespace>/`.
+  operation starts a cleanup (Home only moves a trashed batch back, `restore_trash`, and the namespace then rests until
+  the owner switches its cleanup on). The one other delete is of an emptied backup folder a plan might retire
+  (`copy-retention.ts`). Never delete by age, through an application key or another BackupObjects call, or outside
+  `/namespaces/<namespace>/`.
 - Provider requests go only to native Dropbox hosts; loopback fakes require the explicit local development bypass.
 - Keep namespace/prefix binding on cursors and reject paths that could escape the credential's server-owned prefix.
