@@ -11,7 +11,7 @@ export interface Build {
   readonly base: string;
   /** Whether a version waits until the page asks it to take over. */
   readonly waits: boolean;
-  /** The files under `<base>assets/` that the page names. An answer without them is another version's page, or a login's. */
+  /** The files of this version under `<base>assets/` that the page names. Without them it is another's, or a login's. */
   readonly marks: readonly string[];
   /** The page and what it needs to start, kept when the version installs. */
   readonly first: readonly string[];

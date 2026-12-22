@@ -139,6 +139,28 @@ describe('a Worker writing the rows into its page', () => {
     expect(assets.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('answers 404 for a built file that is not there, never the page, and asks Home nothing for it', async () => {
+    const assets = { fetch: () => Promise.resolve(page()) };
+    const home = source([ROW]);
+    const get = (path: string, init?: RequestInit) =>
+      shellAssets(assets, home).fetch(new Request(`https://app.example${path}`, init));
+    for (const path of ['/assets/index-old.js', '/_/assets/index-old.css']) {
+      const missing = await get(path);
+      expect([missing.status, missing.headers.get('cache-control'), await missing.text()], path).toEqual([
+        404,
+        'no-store',
+        'Not Found',
+      ]);
+      expect(missing.headers.get('content-type'), path).toBe('text/plain; charset=utf-8');
+    }
+    const head = await get('/assets/index-old.js', { method: 'HEAD' });
+    expect([head.status, head.body]).toEqual([404, null]);
+    expect(home.privateApps).not.toHaveBeenCalled();
+    // A view is still the page, whatever it is called.
+    for (const path of ['/', '/assets', '/report/2026.12.22', '/assets/a/b'])
+      expect((await get(path)).status, path).toBe(200);
+  });
+
   it('asks for the rows while the page is read when a browser opens one, once', async () => {
     const asked: string[] = [];
     const rows = { privateApps: () => Promise.resolve(asked.push('rows') && [ROW]) };

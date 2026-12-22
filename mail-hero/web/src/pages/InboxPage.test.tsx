@@ -63,9 +63,9 @@ it('groups the letters by tier with their sentence, and opens the first beside t
       .getByRole('link', { name: /原文、附件和投递记录/ })
       .getAttribute('href'),
   ).toBe(`/messages/${MESSAGE_ID}`);
-  expect(fake.firstCallOf('annotateMessages')).toMatchObject({
-    names: [`messages/${OTHER_ID}`, `messages/${MESSAGE_ID}`],
-  });
+  // The notes are asked for beside the list, by the same page of it.
+  const { filter, pageSize, pageToken } = fake.firstCallOf('listMessages');
+  expect(fake.firstCallOf('annotateMessages')).toMatchObject({ names: [], filter, pageSize, pageToken });
   fireEvent.click(invoice);
   await within(reader()).findByRole('heading', { name: 'Synthetic invoice' });
   expect(invoice.getAttribute('aria-current')).toBe('true');

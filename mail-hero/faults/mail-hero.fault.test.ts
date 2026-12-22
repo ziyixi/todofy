@@ -164,13 +164,16 @@ serviceTest('lists the inbox without the notes of neighbours that are silent or 
   await delivered(service);
   const api = service.client(MailHeroUiService);
   const { messages } = await api.listMessages({});
-  const names = messages.map(({ name }) => name);
   const briefs = context.mockRoute('briefs', 'GET', '/api/mail/v1/mailItems:batchGet');
-  expect(names).toHaveLength(1);
+  expect(messages).toHaveLength(1);
   for (const fault of [blackhole, fail]) {
     expectCall(context.binding('TIERS')).willRepeatedly(fault());
     expectCall(briefs).willRepeatedly(fault());
-    expect(await api.annotateMessages({ names })).toMatchObject({ notes: [], tiersKnown: false, briefsKnown: false });
+    expect(await api.annotateMessages({ pageSize: 100 })).toMatchObject({
+      notes: [],
+      tiersKnown: false,
+      briefsKnown: false,
+    });
   }
 });
 

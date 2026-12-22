@@ -6,8 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router';
 import { RefreshCw, Search } from 'lucide-react';
 import type { Message } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
-import { api, idOf, messageName } from '../api/client';
-import { notesQuery, settingsQuery } from '../api/queries';
+import { idOf, messageName } from '../api/client';
+import { letterNotesQuery, lettersQuery, settingsQuery } from '../api/queries';
 import { letterBins, letterHours, messageDaysQuery, messageHoursQuery, within } from '../components/days';
 import { groupLetters, type LetterGroup } from '../components/letters';
 import { useNarrow } from '../components/useNarrow';
@@ -37,13 +37,10 @@ const NO_GROUPS: readonly LetterGroup[] = [];
 
 /** The page's letters, and what the neighbours know of them: the list waits for both, so it is grouped once. */
 function useLetters({ filter, span, cursor }: Place) {
-  const timed = [filter, ...within('receive_time', span)].filter(Boolean).join(' AND ');
-  const list = useQuery({
-    queryKey: ['messages', timed, cursor],
-    queryFn: () => api.listMessages({ filter: timed, pageToken: cursor, pageSize: 100 }),
-  });
+  const page = { filter: [filter, ...within('receive_time', span)].filter(Boolean).join(' AND '), pageToken: cursor };
+  const list = useQuery(lettersQuery(page));
+  const notes = useQuery(letterNotesQuery(page));
   const messages = list.data?.messages ?? NO_MESSAGES;
-  const notes = useQuery(notesQuery(messages.map((message) => message.name)));
   const groups = useMemo(() => groupLetters(messages, notes.data), [messages, notes.data]);
   const pending = list.isPending || (messages.length > 0 && notes.isPending);
   const after = list.data?.nextPageToken ?? '';

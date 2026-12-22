@@ -501,18 +501,25 @@ message ListMessagesResponse {
   string next_page_token = 2;
 }
 
-// Input of AnnotateMessages.
+// Input of AnnotateMessages: the messages by name, or as a page of ListMessages, which can then be asked for at the same
+// time. Both at once is BAD_REQUEST.
 message AnnotateMessagesRequest {
-  // 1 to 100 distinct messages/{message}, a page of ListMessages; one that does not exist is left out of the answer.
+  // At most 100 distinct messages/{message}; one that does not exist is left out of the answer. None: the page below.
   repeated string names = 1 [
-    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = OPTIONAL,
     (google.api.resource_reference).type = "mail-hero.ziyixi.science/Message"
   ];
+  // The page's `page_size` in ListMessages.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The page's `page_token` in ListMessages.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The page's `filter` in ListMessages.
+  string filter = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of AnnotateMessages.
 message AnnotateMessagesResponse {
-  // The messages a neighbour knows something of, in the request's order.
+  // The messages a neighbour knows something of, in the order of the names, or newest first.
   repeated MessageNote notes = 1;
   // Mailsort answered: a message without a tier has none yet. False: nothing is known about any tier.
   bool tiers_known = 2;

@@ -39,6 +39,7 @@ import {
   SummarizeMessagesResponseSchema,
   TestEndpointResponseSchema,
   UnblockEndpointResponseSchema,
+  type ListMessagesRequest,
   type MailHeroUiService,
   type SummarizeMessagesRequest,
 } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
@@ -80,9 +81,10 @@ import {
   reparseMessage,
   sendMessage,
   type MessageFilter,
+  type MessageQuery,
 } from './api-messages.ts';
 import { deliveryDays, deliveryHours, messageDays, messageHours, type DeliveryCounts } from './api-days.ts';
-import { messageNotes } from './api-notes.ts';
+import { namedNotes, pageNotes } from './api-notes.ts';
 import {
   changeDelivery,
   getAttempt,
@@ -472,6 +474,13 @@ const messageFilter = (filter: string): MessageFilter =>
     };
   });
 
+/** The page that ListMessages answers. */
+const messagePage = (asked: Pick<ListMessagesRequest, 'filter' | 'pageSize' | 'pageToken'>): MessageQuery => ({
+  ...messageFilter(asked.filter),
+  limit: pageSize(asked.pageSize),
+  cursor: cursorOf(asked.pageToken, { filter: asked.filter }),
+});
+
 /** ListDeliveries' and SummarizeDeliveries' filter. */
 const deliveryFilter = (filter: string): DeliveryFilter =>
   reading(filter, ({ literals, restrictions }) => {
@@ -652,13 +661,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, Call> 
   },
 
   async listMessages(request, { env }) {
-    const parameters = { filter: request.filter };
-    const query = messageFilter(request.filter);
-    const limit = pageSize(request.pageSize);
-    const page = await listMessages(env, { ...query, limit, cursor: cursorOf(request.pageToken, parameters) });
+    const page = await listMessages(env, messagePage(request));
     return create(ListMessagesResponseSchema, {
       messages: page.items.map(toMessage),
-      nextPageToken: tokenOf(page.next, parameters),
+      nextPageToken: tokenOf(page.next, { filter: request.filter }),
     });
   },
 
@@ -679,9 +685,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, Call> 
   },
 
   async annotateMessages(request, { env }) {
-    const ids = [...new Set(request.names)].map((name) => idOf(name, 'messages'));
-    if (ids.length === 0 || ids.length > MAX_PAGE) bad();
-    const { notes, tiersKnown, briefsKnown } = await messageNotes(env, ids);
+    const { names, pageSize: size, pageToken, filter } = request;
+    const ids = [...new Set(names)].map((name) => idOf(name, 'messages'));
+    if (ids.length > MAX_PAGE || (ids.length > 0 && (size !== 0 || `${pageToken}${filter}` !== ''))) bad();
+    const { notes, tiersKnown, briefsKnown } =
+      ids.length > 0 ? await namedNotes(env, ids) : await pageNotes(env, messagePage(request));
     return create(AnnotateMessagesResponseSchema, { notes: notes.map(toNote), tiersKnown, briefsKnown });
   },
 
