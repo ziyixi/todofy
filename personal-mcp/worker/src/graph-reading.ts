@@ -139,7 +139,7 @@ export function registerGraphReadingTools(server: McpServer, env: GraphReviewToo
           .min(1)
           .max(MAX_ANSWERS)
           .refine((values) => new Set(values.map((value) => value.call_id)).size === values.length, {
-            message: 'List each call once.',
+            error: 'List each call once.',
           }),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

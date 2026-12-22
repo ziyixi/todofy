@@ -502,7 +502,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
   const declared = assistantCatalog.tables.flatMap((table) => table.tools.map((tool) => tool.name));
-  expect(tools.tools).toHaveLength(74 + declared.length);
+  expect(tools.tools).toHaveLength(77 + declared.length);
   expect(tools.tools.map((tool) => tool.name)).toEqual(
     expect.arrayContaining([
       ...declared,
