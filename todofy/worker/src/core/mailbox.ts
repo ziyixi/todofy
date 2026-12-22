@@ -2,11 +2,11 @@
  * Mail's domain rules (docs/mail-api.md): what the Mail entry answers about a mail Todofy keeps.
  */
 import { sha256Hex } from './backup.ts';
+import { isContentNotice } from './render.ts';
 
 export const BRIEF_SOURCE_CHARS = 600;
 export const MAX_BRIEF_CHARS = 60;
 
-const NOTICE = '正文不完整：';
 const HEADERS = ['**FROM:', '**DATE:', '**RECEIVED:', '**SUBJECT:'] as const;
 const RULE = /^([=\-*_])\1{2,}$/;
 const LEADING_MARK = /^(?:[-*>]|\d{1,3}[.)])\s+/;
@@ -97,7 +97,7 @@ export function briefOf(text: string): string {
     const line = raw.trim();
     if (
       !line ||
-      line.startsWith(NOTICE) ||
+      isContentNotice(line) ||
       HEADERS.some((header) => line.startsWith(header)) ||
       RULE.test(line) ||
       isHeading(line)
@@ -114,6 +114,12 @@ export function briefOf(text: string): string {
     return sentence;
   }
   return '';
+}
+
+/** The brief of a stored mail: the one its summary step kept, else (none kept, or a content notice, which releases up
+ * to December 2026 kept for mail over 48 KiB) the one its summary's head gives. */
+export function storedBrief(kept: string, head: string): string {
+  return kept && !isContentNotice(kept) ? kept : briefOf(head);
 }
 
 export const NO_ACTION = [

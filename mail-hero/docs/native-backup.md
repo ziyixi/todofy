@@ -35,6 +35,12 @@
 4. 成功后才轮转：保留7个不同UTC日及4个不同ISO周；旧 v1 副本同样保留兼容。
    Home 经 Ops 入口的 `backup_now` 操作发起的手动快照（成功记录带 `trigger=manual`）不占这些位置，只另外保留最新一份；
    它也不改动每日计划，结束后定时快照按原时间执行（该时间已在其间经过时随即执行）。
+5. 最后把这份快照已收录、超过60天的删除记录从 `deletion-journal/` 移进归档 `deletion-archive/`（一个文件至多1,000条），
+   此时租约早已释放。每份快照因此只带最近60天的删除记录（上限40,000条，按默认收件上限每天300封、每封两条也够用），
+   更早的删除在快照的数据库里已有标记，60天也长于 D1 Time Travel 的30天。记录只移动、从不丢弃：
+   `GET /artifacts/deletions` 先答日志再答归档，恢复任何一份旧快照都能取得全部删除。移动失败只记
+   `archive_failed`，不影响这份快照，下一份快照再移。删除时间同时写在对象元数据里，快照列清单即可读到，不再逐条读取；
+   没有元数据的旧记录仍逐条读，直到移进归档。
 
 ### 每次 Alarm 做多少
 
@@ -78,7 +84,8 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
   `second_copy_failed`（计入失败码）和 `second_copy_stale`（所复制的快照已超过 `backup_stale` 的 36 小时）。
   没有绑定就不复制、不报告。状态在 DO 的键值存储（`second_copy`、`second_copy_newest`），不在任何快照里。
 - 滚动保留在最新 7 份完整快照之外还固定 Storage 最近一次演练通过的快照。每天一次，在 Alarm 没有别的事、副本空闲且最新快照
-  已复制完时，列出 `snapshots-v2/`，留下最新 7 个 manifest（含刚复制的那份）；第 7 个所在的那天整天保留（快照名只按天
+  已复制完时，列出 `snapshots-v2/`（每步至多 40 页，没列完下一步接着列，只记每份快照的一个文件，要退役的日期再单独列一次），
+  留下最新 7 个 manifest（含刚复制的那份）；第 7 个所在的那天整天保留（快照名只按天
   排序，同一天的 id 是随机的，见 `contracts/backup-retention-v1`）。通过 `BackupObjects.provenBackup` 读取演练通过的前缀，
   仅退役更早日期中未固定的快照。固定清单缺失或清单根超过 8 个时暂停退役。再列 `objects/`，退役没有任何保留清单引用的对象。
   清单从 `BACKUP_STORE` 读，固定的清单若已轮换则从副本读回并核对版本。任一份读不到或内容哈希不符就不退役对象文件。
@@ -114,8 +121,10 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 | `POST /native/run` | `{version:2,request_id:<UUID>}` 请求一次；同ID在30天内去重，更早的请求记录自动清理 |
 | `GET /artifacts/list-v2` | 已完成副本清单 |
 | `GET /artifacts/list-v2-objects`、`GET/HEAD /artifacts/object` | 已鉴权下载，精确路径、no-store/nosniff |
+| `GET /artifacts/deletions` | 全部删除记录，分页；日志之后是归档 |
 
 另有 `GET /writers` 列出 API 写入租约，`POST /reconcile-writer` 只在维护模式下按精确 ID 清理遗留租约。
+请求中断（浏览器关掉、对象重启）留下的租约不用手动清：快照等待写入排空时，超过 15 分钟的租约算遗留，直接删掉再继续。
 旧 v1 收集器的采集接口（begin、status、各导出、finish、cancel）已删除；快照导出只由 DO 内的执行器调用。
 
 [下载/恢复工具](../deploy/backup/README.md)把快照保存到新的私有目录，校验后恢复到隔离目录。
