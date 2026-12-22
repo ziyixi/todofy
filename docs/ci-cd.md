@@ -1086,14 +1086,18 @@ Green CI does not prove a release works in production, so every Worker release c
 version at 100% is this commit's (`tools/deploy-probes/production.sh`), Access answers anonymous requests, the app's own
 probes pass and `control.py record` verifies the provider identities. When any of those, or a later deploy of the same
 release, fails, the recipe's last step puts the Workers back
-([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes
-the version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed
-first, back to those versions with `wrangler rollback` and reads each deployment until that version serves 100%. A
-Worker stays on its new version, and every Worker deployed before it with it, when the release applied a D1 migration
-to it (the old code may not read the new schema, so it is fixed forward), when it served no single version before (a
-first deploy or a split deployment) or when Cloudflare refuses the rollback (a Durable Object class change). The log
-gets only fixed codes, Worker names and version ids (`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`,
-`WORKER_ROLLBACK_SKIPPED <worker> reason=…`, `WORKER_ROLLBACK_FAILED <worker> reason=…`).
+([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes the
+version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed first,
+back to those versions with `wrangler rollback` and reads each deployment until that version serves 100%. A Worker stays
+on its new version, and every Worker deployed before it with it, when the release applied a D1 migration to it (the old
+code may not read the new schema, so it is fixed forward), when it served no single version before (a first deploy or a
+split deployment), when the version before was deployed with an owner's switch that allows more than its GitHub variable
+does now (`reason=owner_stop`) or when Cloudflare refuses the rollback (a Durable Object class change). A version
+carries the variables and secrets it was deployed with, so the switches are compared first: a failed release never ends
+a pause it brought. A Worker counts as still on its previous version (`already_previous`, a deploy that never went
+through) only when Cloudflare answers that after every wait. The log gets only fixed codes, Worker names and version ids
+(`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`, `WORKER_ROLLBACK_SKIPPED <worker> reason=…`,
+`WORKER_ROLLBACK_FAILED <worker> reason=…`).
 
 The release job stays failed and writes no receipt. The next record reads that run's release jobs (the run that
 releases names itself in `desired.json`'s `run`) and marks the unit `failed` with its count (`failures`): it is not
@@ -1102,6 +1106,10 @@ run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=…
 `actions_deploy_failed`, which the ops fix runs take up, and 发布 shows the unit 卡住. A newer desired commit (the fix
 merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,
 R2, KV) are never rolled back.
+
+The daily repair keeps to the same rule. A Worker kept on its new version has no receipt, so the repair selects the
+commit before it; when the database's newest applied migration is not in that source it changes nothing and stops with
+`D1_AHEAD_OF_SOURCE`, and the next release of the newer commit fixes it forward.
 
 A VPS release verifies on the VPS itself: the daemon marks it ready only once the running digests, build and health
 match. When its images do not come up (it stopped again while installing, applying or verifying them after

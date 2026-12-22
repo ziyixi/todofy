@@ -218,6 +218,7 @@ gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" -f oper
 | 数据库、桶、DO 或 PVC 身份缺失/变化 | 进入恢复，普通 repair 不创建空资源替代 |
 | 修复事务 held/failed | 处理错误后运行下方修复 resume，填写该修复的原 `releases/<UUID>` |
 | 普通发布 held/failed | 处理错误；daemon 在重试时间后自己继续它（见下方） |
+| `D1_AHEAD_OF_SOURCE` | 一次发布已迁移 D1 但检查失败、留在新版本：repair 不放回旧代码，由 Deploy 重试或修复后的新提交向前修好 |
 | daemon、K3s 或 Tunnel 不可达 | 恢复宿主入口 |
 
 Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较属性值和 SHA：重新计划后地址或动作不同会拒绝，只有值变化不会。
