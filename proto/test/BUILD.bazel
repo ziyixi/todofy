@@ -290,7 +290,7 @@ vitest_test(
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
         "//contracts:newsletter-ui-v1/fixtures/editions.json_data",
         "//contracts:newsletter-ui-v1/fixtures/model-calls.json_data",
-        "//contracts:newsletter-ui-v1/fixtures/model-usage-30d.json_data",
+        "//contracts:newsletter-ui-v1/fixtures/model-usage.json_data",
         "//contracts:newsletter-ui-v1/fixtures/overview.json_data",
         "//contracts:newsletter-ui-v1/fixtures/recent-days.json_data",
         "//contracts:newsletter-ui-v1/fixtures/run-blocked-selection-timeout.json_data",

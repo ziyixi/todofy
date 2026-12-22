@@ -64,7 +64,7 @@ export function world(overrides: Record<string, Answer> = {}): Record<string, An
     [`/api/v1/${EDITION}/rendering`]: fixture('edition-rendering'),
     '/api/v1/sourceCatalog': fixture('source-catalog'),
     '/api/v1/archiveStatus': fixture('archive-status'),
-    [USAGE]: fixture('model-usage-30d'),
+    [USAGE]: fixture('model-usage'),
     ...overrides,
   };
 }

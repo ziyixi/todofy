@@ -5,9 +5,22 @@
     {"name": "home", "path": "/#/"},
     {"name": "detail", "path": "/#/?open=direction-01-ai-ml"},
     {"name": "issues", "path": "/#/issues"},
+    {"name": "issues-subject", "path": "/#/issues?topic=world"},
+    {"name": "story", "path": "/#/issues?open=00000000-0000-4000-8000-000000000027.1"},
+    {"name": "issue", "path": "/#/issues/00000000-0000-4000-8000-000000000027"},
     {"name": "runs", "path": "/#/runs"},
+    {"name": "runs-open", "path": "/#/runs?open=00000000-0000-4000-8000-000000002800"},
+    {"name": "run", "path": "/#/runs/00000000-0000-4000-8000-000000002700"},
+    {"name": "run-must", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=must"},
+    {"name": "run-stories", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=stories"},
+    {"name": "run-calls", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=calls"},
+    {"name": "run-outside", "path": "/#/runs/00000000-0000-4000-8000-000000002700?part=outside"},
     {"name": "sources", "path": "/#/sources"},
+    {"name": "sources-direction", "path": "/#/sources?show=01-ai-ml"},
+    {"name": "sources-open", "path": "/#/sources?show=03-world&open=synthetic-world-feed"},
+    {"name": "sources-config", "path": "/#/sources?show=config"},
     {"name": "models", "path": "/#/models"},
+    {"name": "models-open", "path": "/#/models?open=discovery"},
     {"name": "backup", "path": "/#/backup"},
     {"name": "backup-day", "path": "/#/backup?open=2026-10-27"}
   ],
@@ -1199,10 +1212,6 @@
             "state": "ready",
             "create_time": "2026-10-29T15:00:00Z",
             "end_time": "2026-10-29T15:20:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "89abcdef0123456789abcdef0123456789abcdef",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000291",
             "delivery_state": "not_requested",
             "usage": {}
@@ -1215,10 +1224,6 @@
             "create_time": "2026-10-29T14:00:00Z",
             "start_time": "2026-10-29T14:00:01Z",
             "end_time": "2026-10-29T14:30:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "89abcdef0123456789abcdef0123456789abcdef",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000029",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1228,25 +1233,7 @@
               "output_tokens": 5400,
               "estimated_cost_microusd": 5700,
               "complete": true
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "seed_count": 7,
-              "failures": [
-                {
-                  "source_id": "synthetic-world-feed",
-                  "issue_date": "2026-10-29",
-                  "code": "http_error",
-                  "entry_count": 0,
-                  "accepted_count": 0,
-                  "seed_count": 0
-                }
-              ]
-            },
-            "candidate_count": 4,
-            "selected_count": 2
+            }
           },
           {
             "name": "runs/00000000-0000-4000-8000-000000002800",
@@ -1257,10 +1244,6 @@
             "create_time": "2026-10-28T14:00:00Z",
             "start_time": "2026-10-28T14:00:01Z",
             "end_time": "2026-10-28T14:07:42Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "failure": {
               "node_id": "selection",
               "error_code": "timeout",
@@ -1276,14 +1259,7 @@
               "input_tokens": 24000,
               "cached_input_tokens": 8000,
               "output_tokens": 1800
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "failures": [{"source_id": "synthetic-arxiv", "issue_date": "2026-10-28", "code": "timeout"}]
-            },
-            "candidate_count": 5
+            }
           },
           {
             "name": "runs/00000000-0000-4000-8000-000000002700",
@@ -1293,10 +1269,6 @@
             "create_time": "2026-10-27T14:00:00Z",
             "start_time": "2026-10-27T14:00:01Z",
             "end_time": "2026-10-27T14:18:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000027",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1306,25 +1278,7 @@
               "output_tokens": 5400,
               "estimated_cost_microusd": 5700,
               "complete": true
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "seed_count": 7,
-              "failures": [
-                {
-                  "source_id": "synthetic-world-feed",
-                  "issue_date": "2026-10-27",
-                  "code": "http_error",
-                  "entry_count": 0,
-                  "accepted_count": 0,
-                  "seed_count": 0
-                }
-              ]
-            },
-            "candidate_count": 4,
-            "selected_count": 2
+            }
           },
           {
             "name": "runs/00000000-0000-4000-8000-000000002600",
@@ -1333,10 +1287,6 @@
             "state": "ready",
             "create_time": "2026-10-26T18:00:00Z",
             "end_time": "2026-10-26T18:05:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000026",
             "delivery_state": "simulated",
             "usage": {}
@@ -1349,10 +1299,6 @@
             "create_time": "2026-10-25T14:00:00Z",
             "start_time": "2026-10-25T14:00:01Z",
             "end_time": "2026-10-25T14:30:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000025",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1361,15 +1307,7 @@
               "cached_input_tokens": 12000,
               "output_tokens": 2700,
               "complete": true
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "failures": [{"source_id": "synthetic-world-feed", "issue_date": "2026-10-25", "code": "http_error"}]
-            },
-            "candidate_count": 4,
-            "selected_count": 2
+            }
           },
           {
             "name": "runs/00000000-0000-4000-8000-000000002400",
@@ -1379,10 +1317,6 @@
             "create_time": "2026-10-24T14:00:00Z",
             "start_time": "2026-10-24T14:00:01Z",
             "end_time": "2026-10-24T14:30:00Z",
-            "deadline_seconds": 5400,
-            "requested_model": "gpt-6.1-sol",
-            "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000024",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1391,18 +1325,9 @@
               "cached_input_tokens": 12000,
               "output_tokens": 2700,
               "complete": true
-            },
-            "feeds": {
-              "source_count": 3,
-              "ok_count": 2,
-              "failed_count": 1,
-              "failures": [{"source_id": "synthetic-world-feed", "issue_date": "2026-10-24", "code": "http_error"}]
-            },
-            "candidate_count": 4,
-            "selected_count": 2
+            }
           }
-        ],
-        "month": "2026-10"
+        ]
       }
     },
     "GET /api/v1/runs/00000000-0000-4000-8000-000000002800": {
@@ -2255,7 +2180,7 @@
         ]
       }
     },
-    "GET /api/v1/runs/00000000-0000-4000-8000-000000002700/modelCalls": {
+    "GET /api/v1/runs/00000000-0000-4000-8000-000000002700/modelCalls?page_size=200": {
       "status": 200,
       "body": {
         "model_calls": [
@@ -2381,6 +2306,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "not_requested"},
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
             "archive": {"state": "waiting"}
           },
           {
@@ -2396,6 +2322,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-29T14:31:07.500Z"},
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
             "archive": {"state": "stored", "store_time": "2026-10-29T14:32:00Z"}
           },
           {
@@ -2410,6 +2337,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-28T02:05:00Z", "verification_count": 1},
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
             "archive": {"state": "outdated", "store_time": "2026-10-28T02:00:30Z"}
           },
           {
@@ -2429,6 +2357,50 @@
               "update_time": "2026-10-27T14:20:12.345Z",
               "verification_count": 1
             },
+            "sections": [
+              {
+                "kind": "world",
+                "heading": "合成世界简报",
+                "paragraphs": [{"text": "合成段落，含不可信文本 <img src=x onerror=alert(1)>。"}],
+                "chart": {
+                  "kind": "bar",
+                  "question": "合成：两港吞吐",
+                  "metric": "吞吐",
+                  "unit": "万标箱",
+                  "period": "2026 年 10 月",
+                  "caption": "合成图注：两港一周的吞吐。",
+                  "alt_text": "合成图表替代文本。",
+                  "points": [{"label": "甲港", "decimal_value": "12.5"}, {"label": "乙港", "decimal_value": "8"}]
+                },
+                "lead_reference": {
+                  "title": "合成报告：港口吞吐",
+                  "url": "https://example.org/report",
+                  "access_scope": "abstract",
+                  "publication_date": "2026-10-26"
+                },
+                "reference_count": 2
+              },
+              {
+                "kind": "feature",
+                "heading": "合成研究进展",
+                "paragraphs": [{"text": "合成研究段落。"}],
+                "chart": {
+                  "kind": "steps",
+                  "question": "合成：推理改了哪一步",
+                  "period": "2026 年 10 月",
+                  "caption": "合成图注：只有中间一步变了。",
+                  "alt_text": "合成图表替代文本。",
+                  "points": [{"label": "旧方法：读入 → 逐词写 → 输出"}, {"label": "新方法：读入 → 新：并行写 → 输出"}]
+                },
+                "lead_reference": {
+                  "title": "合成论文：小模型推理",
+                  "url": "https://example.org/report",
+                  "access_scope": "abstract",
+                  "publication_date": "2026-10-26"
+                },
+                "reference_count": 1
+              }
+            ],
             "archive": {"state": "stored", "store_time": "2026-10-27T14:22:00Z"}
           },
           {
@@ -2444,6 +2416,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "simulated", "update_time": "2026-10-26T18:04:30Z"},
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
             "archive": {"state": "removed", "store_time": "2026-10-26T18:06:00Z"}
           },
           {
@@ -2459,6 +2432,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-25T14:31:00Z"},
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
             "archive": {
               "state": "retrying",
               "error_code": "notes_archive_unavailable",
@@ -2479,6 +2453,7 @@
             "topics": ["合成标题"],
             "section_count": 1,
             "delivery": {"state": "provider_accepted", "update_time": "2026-10-24T14:31:00Z"},
+            "sections": [{"kind": "world", "heading": "合成标题", "paragraphs": [{"text": "合成段落。"}]}],
             "archive": {"state": "waiting"}
           }
         ],
@@ -2505,12 +2480,66 @@
             "kind": "world",
             "heading": "合成世界简报",
             "paragraphs": [{"text": "合成段落，含不可信文本 <img src=x onerror=alert(1)>。", "reference_numbers": [1, 2]}],
-            "limitations": "合成边界说明。"
+            "limitations": "合成边界说明。",
+            "chart": {
+              "kind": "bar",
+              "question": "合成：两港吞吐",
+              "metric": "吞吐",
+              "unit": "万标箱",
+              "period": "2026 年 10 月",
+              "caption": "合成图注：两港一周的吞吐。",
+              "alt_text": "合成图表替代文本。",
+              "points": [
+                {
+                  "label": "甲港",
+                  "decimal_value": "12.5",
+                  "reference_numbers": [1]
+                },
+                {
+                  "label": "乙港",
+                  "decimal_value": "8",
+                  "reference_numbers": [1]
+                }
+              ]
+            },
+            "lead_reference": {
+              "number": 1,
+              "title": "合成报告：港口吞吐",
+              "url": "https://example.org/report",
+              "access_scope": "abstract",
+              "publication_date": "2026-10-26"
+            },
+            "reference_count": 2
           },
           {
             "kind": "feature",
             "heading": "合成研究进展",
-            "paragraphs": [{"text": "合成研究段落。", "reference_numbers": [3]}, {"text": "无引用段落。"}]
+            "paragraphs": [{"text": "合成研究段落。", "reference_numbers": [3]}, {"text": "无引用段落。"}],
+            "chart": {
+              "kind": "steps",
+              "question": "合成：推理改了哪一步",
+              "period": "2026 年 10 月",
+              "caption": "合成图注：只有中间一步变了。",
+              "alt_text": "合成图表替代文本。",
+              "points": [
+                {
+                  "label": "旧方法：读入 → 逐词写 → 输出",
+                  "reference_numbers": [3]
+                },
+                {
+                  "label": "新方法：读入 → 新：并行写 → 输出",
+                  "reference_numbers": [3]
+                }
+              ]
+            },
+            "lead_reference": {
+              "number": 3,
+              "title": "合成论文：小模型推理",
+              "url": "https://example.org/report",
+              "access_scope": "abstract",
+              "publication_date": "2026-10-26"
+            },
+            "reference_count": 1
           }
         ],
         "chart": {
@@ -2902,18 +2931,18 @@
         "unprepared_count": 1
       }
     },
-    "GET /api/v1/runs:summarizeModelUsage?day_count=7": {
+    "GET /api/v1/runs:summarizeModelUsage?first_issue_date=2026-09-30&last_issue_date=2026-10-29": {
       "status": 200,
       "body": {
-        "first_issue_date": "2026-10-23",
+        "first_issue_date": "2026-10-25",
         "last_issue_date": "2026-10-29",
         "totals": {
-          "call_count": 19,
+          "call_count": 16,
           "failed_count": 1,
           "partial_count": 1,
-          "input_tokens": 218000,
-          "cached_input_tokens": 72000,
-          "output_tokens": 18000,
+          "input_tokens": 182000,
+          "cached_input_tokens": 60000,
+          "output_tokens": 15300,
           "estimated_cost_microusd": 11400
         },
         "days": [
@@ -2980,10 +3009,10 @@
           {
             "node_id": "discovery",
             "usage": {
-              "call_count": 6,
-              "input_tokens": 72000,
-              "cached_input_tokens": 24000,
-              "output_tokens": 5400,
+              "call_count": 4,
+              "input_tokens": 48000,
+              "cached_input_tokens": 16000,
+              "output_tokens": 3600,
               "complete": true
             },
             "budget_seconds": 240
@@ -3007,12 +3036,12 @@
           {
             "node_id": "selection",
             "usage": {
-              "call_count": 3,
+              "call_count": 2,
               "failed_count": 1,
               "partial_count": 1,
-              "input_tokens": 24000,
-              "cached_input_tokens": 8000,
-              "output_tokens": 1800
+              "input_tokens": 12000,
+              "cached_input_tokens": 4000,
+              "output_tokens": 900
             },
             "budget_seconds": 420
           },

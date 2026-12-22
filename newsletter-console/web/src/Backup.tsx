@@ -126,7 +126,7 @@ function Archive({ status, day }: { status: ArchiveStatus; day: string | undefin
         </Panel>
         <FailedPanel status={status} />
       </Board>
-      <p className="muted backup-note" role="note">
+      <p className="muted page-note" role="note">
         {AUTHORITY}
         {status.includes_personal ? '个人事项也一起存。' : '个人事项不存进去，只在这里和邮件里看得到。'}
       </p>

@@ -57,8 +57,8 @@ message Overview {
   ServiceState service = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The content configuration in effect.
   ConfigState config = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Model usage over the 7 issue dates ending with the newest that has a run: SummarizeModelUsage's `totals` for
-  // day_count 7, so the two agree.
+  // Model usage over the 7 issue dates ending with the newest that has a run: SummarizeModelUsage's `totals` for the
+  // same dates, so the two agree.
   UsageTotals week_usage = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The external interfaces over the latest run and the archive's records, in `Dependency.Kind` order.
   repeated Dependency dependencies = 12 [(google.api.field_behavior) = OUTPUT_ONLY];

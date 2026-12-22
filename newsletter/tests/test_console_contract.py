@@ -29,7 +29,7 @@ TYPES = {
     "run-ready": _OUTPUTS["GetRun"],
     "recent-days": _OUTPUTS["SummarizeRecentDays"],
     "model-calls": _OUTPUTS["ListModelCalls"],
-    "model-usage-30d": _OUTPUTS["SummarizeModelUsage"],
+    "model-usage": _OUTPUTS["SummarizeModelUsage"],
     "editions": _OUTPUTS["ListEditions"],
     "edition": _OUTPUTS["GetEdition"],
     "edition-rendering": _OUTPUTS["GetEditionRendering"],

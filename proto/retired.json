@@ -48,7 +48,12 @@
     {"field": "watch.ui.v1.ServiceStatus.restore", "number": 20, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
     {"field": "newsletter.ui.v1.Overview.backup", "number": 10, "since": "2026-12-22", "reason": "the console reads GetArchiveStatus"},
     {"field": "newsletter.ui.v1.Edition.backup", "number": 13, "since": "2026-12-22", "reason": "Edition.archive replaced it"},
-    {"field": "newsletter.ui.v1.PersonalDigest.backup_included", "number": 8, "since": "2026-12-22", "reason": "PersonalDigest.archive_included replaced it"}
+    {"field": "newsletter.ui.v1.PersonalDigest.backup_included", "number": 8, "since": "2026-12-22", "reason": "PersonalDigest.archive_included replaced it"},
+    {"field": "newsletter.ui.v1.ListRunsRequest.month", "number": 3, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
+    {"field": "newsletter.ui.v1.ListRunsResponse.month", "number": 3, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
+    {"field": "newsletter.ui.v1.ListRunsResponse.earlier_month", "number": 4, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
+    {"field": "newsletter.ui.v1.ListRunsResponse.later_month", "number": 5, "since": "2026-12-22", "reason": "ListRuns answers every recorded run; the console chooses the time"},
+    {"field": "newsletter.ui.v1.SummarizeModelUsageRequest.day_count", "number": 1, "since": "2026-12-22", "reason": "first_issue_date and last_issue_date replaced it"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},

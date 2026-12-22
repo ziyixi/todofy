@@ -22,7 +22,7 @@ COMMON_TEST_DATA = [
     "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
     "//contracts:newsletter-ui-v1/fixtures/editions.json_data",
     "//contracts:newsletter-ui-v1/fixtures/model-calls.json_data",
-    "//contracts:newsletter-ui-v1/fixtures/model-usage-30d.json_data",
+    "//contracts:newsletter-ui-v1/fixtures/model-usage.json_data",
     "//contracts:newsletter-ui-v1/fixtures/overview.json_data",
     "//contracts:newsletter-ui-v1/fixtures/recent-days.json_data",
     "//contracts:newsletter-ui-v1/fixtures/run-blocked-selection-timeout.json_data",
@@ -39,6 +39,7 @@ COMMON_TEST_DEPS = [
     "//newsletter-console/web:node_modules/react-dom",
     "//newsletter-console/web:node_modules/vitest",
     ":src__App",
+    ":src__Art",
     ":src__Backup",
     ":src__Issues",
     ":src__Mark",
@@ -48,18 +49,24 @@ COMMON_TEST_DEPS = [
     ":src__Reader",
     ":src__RunDetail",
     ":src__Runs",
-    ":src__Service",
     ":src__Sources",
+    ":src__StoryChart",
+    ":src__StoryDetail",
     ":src__Timeline",
     ":src__TodayDetail",
     ":src__api",
     ":src__archive",
-    ":src__chart",
+    ":src__feed",
     ":src__format",
     ":src__outcome",
     ":src__route",
+    ":src__runs",
+    ":src__sources",
+    ":src__times",
     ":src__today",
+    ":src__usage",
     ":src__windows",
+
 ]
 
 exports_files(
@@ -84,6 +91,7 @@ copied_source_files(
     srcs = [
         "App.test.tsx",
         "App.tsx",
+        "Art.tsx",
         "Backup.test.tsx",
         "Backup.tsx",
         "Issues.test.tsx",
@@ -100,18 +108,19 @@ copied_source_files(
         "RunDetail.tsx",
         "Runs.test.tsx",
         "Runs.tsx",
-        "Service.test.tsx",
-        "Service.tsx",
         "Sources.test.tsx",
         "Sources.tsx",
+        "StoryChart.test.tsx",
+        "StoryChart.tsx",
+        "StoryDetail.tsx",
         "Timeline.test.tsx",
         "Timeline.tsx",
         "TodayDetail.test.tsx",
         "TodayDetail.tsx",
         "api.ts",
         "archive.ts",
-        "chart.test.ts",
-        "chart.ts",
+        "feed.test.ts",
+        "feed.ts",
         "format.test.ts",
         "format.ts",
         "main.tsx",
@@ -119,12 +128,21 @@ copied_source_files(
         "outcome.ts",
         "route.test.ts",
         "route.ts",
+        "runs.test.ts",
+        "runs.ts",
         "setup.ts",
+        "sources.test.ts",
+        "sources.ts",
+        "times.test.ts",
+        "times.ts",
         "today.test.ts",
         "today.ts",
+        "usage.test.ts",
+        "usage.ts",
         "vite-env.d.ts",
         "windows.test.ts",
         "windows.ts",
+
     ] + ["//newsletter-console/web/src/test:typecheck_project_srcs"],
 )
 
@@ -200,20 +218,20 @@ ts_source_library(
     name = "src__Issues",
     srcs = [":Issues.tsx"],
     deps = [
+        ":src__Art",
         ":src__Mark",
+        ":src__StoryChart",
+        ":src__StoryDetail",
         ":src__api",
+        ":src__feed",
         ":src__format",
         ":src__route",
         "//newsletter-console/web:node_modules/@tanstack/react-query",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-kit",
         "//newsletter-console/web:node_modules/react",
         "//proto/newsletter/ui/v1:ts",
     ],
-)
-
-ts_source_library(
-    name = "src__chart",
-    srcs = [":chart.ts"],
-    deps = ["//proto/newsletter/ui/v1:ts"],
 )
 
 ts_source_library(
@@ -221,11 +239,15 @@ ts_source_library(
     srcs = [":Models.tsx"],
     deps = [
         ":src__api",
-        ":src__archive",
-        ":src__chart",
         ":src__format",
         ":src__route",
+        ":src__runs",
+        ":src__times",
+        ":src__today",
+        ":src__usage",
+        ":src__windows",
         "//newsletter-console/web:node_modules/@tanstack/react-query",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
         "//newsletter-console/web:node_modules/react",
         "//proto/newsletter/ui/v1:ts",
     ],
@@ -236,17 +258,6 @@ ts_source_library(
     srcs = [":outcome.ts"],
     deps = [
         ":src__format",
-        "//proto/newsletter/ui/v1:ts",
-    ],
-)
-
-ts_source_library(
-    name = "src__Service",
-    srcs = [":Service.tsx"],
-    deps = [
-        ":src__Mark",
-        ":src__format",
-        "//newsletter-console/web:node_modules/react",
         "//proto/newsletter/ui/v1:ts",
     ],
 )
@@ -327,8 +338,10 @@ ts_source_library(
     srcs = [":Reader.tsx"],
     deps = [
         ":src__Mark",
+        ":src__StoryChart",
         ":src__api",
         ":src__archive",
+        ":src__feed",
         ":src__format",
         ":src__route",
         "//newsletter-console/web:node_modules/@tanstack/react-query",
@@ -353,12 +366,13 @@ ts_source_library(
     srcs = [":RunDetail.tsx"],
     deps = [
         ":src__Mark",
-        ":src__Service",
         ":src__Timeline",
         ":src__api",
         ":src__format",
         ":src__route",
+        ":src__runs",
         "//newsletter-console/web:node_modules/@tanstack/react-query",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
         "//newsletter-console/web:node_modules/react",
         "//proto/newsletter/ui/v1:ts",
     ],
@@ -368,13 +382,16 @@ ts_source_library(
     name = "src__Runs",
     srcs = [":Runs.tsx"],
     deps = [
-        ":src__Mark",
-        ":src__Service",
         ":src__api",
         ":src__format",
         ":src__outcome",
         ":src__route",
+        ":src__runs",
+        ":src__times",
+        ":src__today",
         "//newsletter-console/web:node_modules/@tanstack/react-query",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-kit",
         "//newsletter-console/web:node_modules/react",
         "//proto/newsletter/ui/v1:ts",
     ],
@@ -384,11 +401,103 @@ ts_source_library(
     name = "src__Sources",
     srcs = [":Sources.tsx"],
     deps = [
-        ":src__Mark",
         ":src__api",
         ":src__format",
+        ":src__route",
+        ":src__sources",
+        ":src__today",
+        ":src__windows",
         "//newsletter-console/web:node_modules/@tanstack/react-query",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
         "//newsletter-console/web:node_modules/react",
+        "//proto/newsletter/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__Art",
+    srcs = [":Art.tsx"],
+    deps = ["//newsletter-console/web:node_modules/react"],
+)
+
+ts_source_library(
+    name = "src__StoryChart",
+    srcs = [":StoryChart.tsx"],
+    deps = [
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
+        "//newsletter-console/web:node_modules/react",
+        "//proto/newsletter/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__StoryDetail",
+    srcs = [":StoryDetail.tsx"],
+    deps = [
+        ":src__Art",
+        ":src__StoryChart",
+        ":src__api",
+        ":src__feed",
+        ":src__format",
+        ":src__route",
+        "//newsletter-console/web:node_modules/@tanstack/react-query",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-kit",
+        "//newsletter-console/web:node_modules/react",
+        "//proto/newsletter/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__feed",
+    srcs = [":feed.ts"],
+    deps = [
+        ":src__format",
+        ":src__route",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
+        "//newsletter-console/web:node_modules/react",
+        "//proto/newsletter/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__runs",
+    srcs = [":runs.ts"],
+    deps = [
+        ":src__format",
+        ":src__outcome",
+        ":src__times",
+        ":src__today",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
+        "//proto/newsletter/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__sources",
+    srcs = [":sources.ts"],
+    deps = [
+        ":src__format",
+        ":src__route",
+        ":src__today",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
+        "//proto/newsletter/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__times",
+    srcs = [":times.ts"],
+    deps = ["//newsletter-console/web:node_modules/@ziyixi/ui-charts"],
+)
+
+ts_source_library(
+    name = "src__usage",
+    srcs = [":usage.ts"],
+    deps = [
+        ":src__format",
+        ":src__times",
+        "//newsletter-console/web:node_modules/@ziyixi/ui-charts",
         "//proto/newsletter/ui/v1:ts",
     ],
 )
@@ -439,6 +548,7 @@ js_library(
     name = "lib",
     deps = [
         ":src__App",
+        ":src__Art",
         ":src__Backup",
         ":src__Issues",
         ":src__Mark",
@@ -448,18 +558,23 @@ js_library(
         ":src__Reader",
         ":src__RunDetail",
         ":src__Runs",
-        ":src__Service",
         ":src__Sources",
+        ":src__StoryChart",
+        ":src__StoryDetail",
         ":src__Timeline",
         ":src__TodayDetail",
         ":src__api",
         ":src__archive",
-        ":src__chart",
+        ":src__feed",
         ":src__format",
         ":src__main",
         ":src__outcome",
         ":src__route",
+        ":src__runs",
+        ":src__sources",
+        ":src__times",
         ":src__today",
+        ":src__usage",
         ":src__windows",
     ],
 )
@@ -578,17 +693,6 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
-    name = "src__chart_test",
-    config = "//newsletter-console/web:test_config",
-    data = COMMON_TEST_DATA,
-    project = "newsletter-console/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":chart.test.ts"],
-    deps = COMMON_TEST_DEPS + ["//proto/newsletter/ui/v1:ts"],
-)
-
-proto_vitest_test(
     name = "src__format_test",
     config = "//newsletter-console/web:test_config",
     data = [
@@ -612,17 +716,6 @@ proto_vitest_test(
         "//newsletter-console/web:node_modules/@testing-library/jest-dom",
         "//newsletter-console/web:node_modules/vitest",
     ],
-)
-
-proto_vitest_test(
-    name = "src__Service_test",
-    config = "//newsletter-console/web:test_config",
-    data = COMMON_TEST_DATA,
-    project = "newsletter-console/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":Service.test.tsx"],
-    deps = COMMON_TEST_DEPS,
 )
 
 proto_vitest_test(
@@ -680,6 +773,72 @@ proto_vitest_test(
     deps = COMMON_TEST_DEPS,
 )
 
+proto_vitest_test(
+    name = "src__StoryChart_test",
+    config = "//newsletter-console/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "newsletter-console/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":StoryChart.test.tsx"],
+    deps = COMMON_TEST_DEPS + ["//proto/newsletter/ui/v1:ts"],
+)
+
+proto_vitest_test(
+    name = "src__feed_test",
+    config = "//newsletter-console/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "newsletter-console/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":feed.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/newsletter/ui/v1:ts"],
+)
+
+proto_vitest_test(
+    name = "src__runs_test",
+    config = "//newsletter-console/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "newsletter-console/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":runs.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/newsletter/ui/v1:ts"],
+)
+
+proto_vitest_test(
+    name = "src__sources_test",
+    config = "//newsletter-console/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "newsletter-console/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":sources.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/newsletter/ui/v1:ts"],
+)
+
+proto_vitest_test(
+    name = "src__times_test",
+    config = "//newsletter-console/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "newsletter-console/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":times.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__usage_test",
+    config = "//newsletter-console/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "newsletter-console/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":usage.test.ts"],
+    deps = COMMON_TEST_DEPS + ["//proto/newsletter/ui/v1:ts"],
+)
+
 source_audit_files(
     exclude = SOURCE_AUDIT_EXCLUDES,
     patterns = ["**"],
@@ -697,15 +856,19 @@ test_suite(
         ":src__Reader_test",
         ":src__RunDetail_test",
         ":src__Runs_test",
-        ":src__Service_test",
         ":src__Sources_test",
+        ":src__StoryChart_test",
         ":src__Timeline_test",
         ":src__TodayDetail_test",
-        ":src__chart_test",
+        ":src__feed_test",
         ":src__format_test",
         ":src__outcome_test",
         ":src__route_test",
+        ":src__runs_test",
+        ":src__sources_test",
+        ":src__times_test",
         ":src__today_test",
+        ":src__usage_test",
         ":src__windows_test",
         "//newsletter-console/web/src/test:check",
     ],
@@ -723,15 +886,19 @@ test_suite(
         ":src__Reader_test",
         ":src__RunDetail_test",
         ":src__Runs_test",
-        ":src__Service_test",
         ":src__Sources_test",
+        ":src__StoryChart_test",
         ":src__Timeline_test",
         ":src__TodayDetail_test",
-        ":src__chart_test",
+        ":src__feed_test",
         ":src__format_test",
         ":src__outcome_test",
         ":src__route_test",
+        ":src__runs_test",
+        ":src__sources_test",
+        ":src__times_test",
         ":src__today_test",
+        ":src__usage_test",
         ":src__windows_test",
         "//newsletter-console/web/src/test:unit_tests",
     ],

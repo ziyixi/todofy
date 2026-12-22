@@ -84,7 +84,10 @@ describe('阅读: the edition from its structured body', () => {
   it("states the chart's values as the email's table does, a missing value with its reason", async () => {
     serve(world());
     show(`#/issues/${ID}`);
-    const chart = within((await article()).getByRole('figure'));
+    // Each story's own chart stands in its section; the frozen one with the table is the edition's.
+    const figures = (await article()).getAllByRole('figure');
+    expect(figures).toHaveLength(3);
+    const chart = within(figures.find((figure) => figure.querySelector('table'))!);
     expect(chart.getByText('指标：吞吐（万标箱） · 范围：2026 年 9 月', { exact: false })).toBeVisible();
     const rows = chart.getAllByRole('row');
     expect(rows[0]).toHaveTextContent('甲港12.5[1]');

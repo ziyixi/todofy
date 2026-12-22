@@ -8,7 +8,7 @@ import type {
   EditionSection,
   PersonalDigest,
 } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
-import { read } from './api.ts';
+import { editionQuery, read } from './api.ts';
 import { copyWords } from './archive.ts';
 import {
   EDITION_DELIVERY,
@@ -27,8 +27,10 @@ import {
   webUrl,
   type Word,
 } from './format.ts';
+import { subjectColour } from './feed.ts';
 import { Mark } from './Mark.tsx';
 import { issueHref, issuesHref, runHref, type ReaderView } from './route.ts';
+import { drawable, StoryChart } from './StoryChart.tsx';
 
 /**
  * The frozen email's own policy, put before its markup: no scripts, fetches, fonts, forms or base, only its embedded
@@ -118,6 +120,7 @@ function Section({ section, index, references }: { section: EditionSection; inde
           <Cites numbers={paragraph.reference_numbers} references={references} />
         </p>
       ))}
+      {drawable(section.chart) ? <StoryChart chart={section.chart} colour={subjectColour(section.kind)} /> : null}
       {section.limitations ? <p className="reader-limit">边界：{section.limitations}</p> : null}
     </section>
   );
@@ -519,7 +522,7 @@ const VIEWS: readonly { value: ReaderView; name: string }[] = [
 
 export function IssuePage({ id, view }: { id: string; view: ReaderView }) {
   const name = `editions/${id}`;
-  const edition = useQuery({ queryKey: ['edition', name], queryFn: () => read.edition(name) });
+  const edition = useQuery(editionQuery(name));
   if (edition.isPending) return <p className="muted">正在读取这一期…</p>;
   if (edition.data === undefined) {
     return (
@@ -536,7 +539,7 @@ export function IssuePage({ id, view }: { id: string; view: ReaderView }) {
     <div className="page issue">
       <div className="issue-bar">
         <p className="crumb">
-          <a href={issuesHref(data.issue_date?.slice(0, 7) ?? '')}>← 全部期刊</a>
+          <a href={issuesHref({ month: data.issue_date?.slice(0, 7) ?? '' })}>← 全部期刊</a>
         </p>
         <nav className="segmented" aria-label="阅读方式">
           {VIEWS.map((item) => (

@@ -789,6 +789,57 @@ def draft(title: str) -> Payload:
     }
 
 
+def figures() -> list[Payload]:
+    """The 10-27 stories' own charts, frozen beside the draft."""
+    text = {
+        "metric": "",
+        "unit": "",
+        "period": "2026 年 10 月",
+        "alt_text": "合成图表替代文本。",
+        "limitations": "",
+    }
+    return [
+        {
+            "section": 0,
+            "chart": {
+                **text,
+                "kind": "bar",
+                "question": "合成：两港吞吐",
+                "metric": "吞吐",
+                "unit": "万标箱",
+                "caption": "合成图注：两港一周的吞吐。",
+                "points": [
+                    {
+                        "label": label,
+                        "decimal_value": value,
+                        "citations": ["packet-world/s1"],
+                    }
+                    for label, value in (("甲港", "12.5"), ("乙港", "8"))
+                ],
+            },
+        },
+        {
+            "section": 1,
+            "chart": {
+                **text,
+                "kind": "steps",
+                "question": "合成：推理改了哪一步",
+                "caption": "合成图注：只有中间一步变了。",
+                "points": [
+                    {
+                        "label": "旧方法：读入 → 逐词写 → 输出",
+                        "citations": ["packet-research/s1"],
+                    },
+                    {
+                        "label": "新方法：读入 → 新：并行写 → 输出",
+                        "citations": ["packet-research/s1"],
+                    },
+                ],
+            },
+        },
+    ]
+
+
 def rendered(title: str) -> Payload:
     """A frozen email; the console shows these bytes, it never renders."""
     html = (
@@ -1257,7 +1308,8 @@ class _Writer:
                                 "priority": 2,
                             },
                         ],
-                    }
+                    },
+                    "figures": figures(),
                 }
             ),
             "0" * 64,

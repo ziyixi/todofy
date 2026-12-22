@@ -1,134 +1,183 @@
-import { useQuery } from '@tanstack/react-query';
+/**
+ * 期刊: the stories of every issue as cards, a day at a time, the newest first, with the subjects beside them. A card
+ * opens its story in one window; the address holds the subject, the month the feed starts from and the open story.
+ */
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { Rail } from '@ziyixi/ui-charts/react';
+import { Button } from '@ziyixi/ui-kit';
+import { useEffect, useMemo, useState } from 'react';
 import type { Edition } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
-import { read } from './api.ts';
-import { EDITION_DELIVERY, archiveState, deliveryState, editionKind, issueDate, month } from './format.ts';
+import { editionsQuery } from './api.ts';
+import { Art } from './Art.tsx';
+import {
+  feedIssues,
+  feedRail,
+  issueTrouble,
+  neighbours,
+  openingOf,
+  originWords,
+  storyId,
+  subjectStyle,
+  TESTS,
+  type FeedIssue,
+  type Story,
+} from './feed.ts';
+import { editionKind, issueDate, month, sectionKind } from './format.ts';
 import { Mark } from './Mark.tsx';
-import { issueHref, issuesHref, runsHref, type IssueFilter } from './route.ts';
+import { issueHref, issuesHref, openWindow, type FeedPlace } from './route.ts';
+import { drawable, SmallChart } from './StoryChart.tsx';
+import { StoryWindow } from './StoryDetail.tsx';
 
-/**
- * Deliveries that certainly left no mail: not requested, refused, or written by the local fake adapter. Anything else,
- * an unconfirmed or submitting send and a state this console does not know included, may have gone out.
- */
-const UNSENT = new Set(['not_requested', 'rejected', 'simulated']);
+/** How many days the page draws at first and with every 「再看几天」, and how many cards of one subject. */
+const DAYS = 5;
+const CARDS = 24;
 
-/**
- * The month's filters. 未发出 is an issue that is not a test and whose delivery certainly left no mail; an unconfirmed
- * result is never counted, since the mail may have gone out (it is checked first, never resent).
- */
-export const FILTERS: readonly {
-  value: IssueFilter;
-  name: string;
-  test: (edition: Edition) => boolean;
-  empty: string;
-}[] = [
-  { value: 'all', name: '全部', test: () => true, empty: '这个月没有期刊。' },
-  {
-    value: 'delivered',
-    name: '已投递',
-    test: (edition) => edition.delivery?.state === 'provider_accepted',
-    empty: '这个月没有交给邮件服务的期刊。',
-  },
-  {
-    value: 'unsent',
-    name: '未发出',
-    test: (edition) => edition.kind !== 'test' && UNSENT.has(edition.delivery?.state ?? ''),
-    empty: '这个月没有生成后未发出的期刊。运行停止、没有生成期刊的日子见「运行」。',
-  },
-  { value: 'test', name: '测试', test: (edition) => edition.kind === 'test', empty: '这个月没有测试期刊。' },
-];
-
-function IssueCard({ edition }: { edition: Edition }) {
-  const topics = edition.topics ?? [];
-  const sections = edition.section_count ?? topics.length;
+function StoryCard({ story, href, lead, dated }: { story: Story; href: string; lead: boolean; dated: boolean }) {
+  const { section } = story;
+  const { source, date } = originWords(section);
+  const charted = drawable(section.chart);
+  const names = ['story-card', lead && 'lead', charted && 'charted'].filter(Boolean).join(' ');
   return (
-    <li>
-      <a className="issue-card" href={issueHref(edition.name)}>
-        <span className="issue-meta">
-          <span className="issue-date">{issueDate(edition.issue_date, true)}</span>
-          <span className={`chip${edition.kind === 'daily' ? '' : ' quiet'}`}>{editionKind(edition.kind)}</span>
+    <li className={names} style={subjectStyle(section.kind)}>
+      <a href={href}>
+        <span className="story-picture">
+          {drawable(section.chart) ? (
+            <SmallChart chart={section.chart} />
+          ) : (
+            <Art kind={section.kind} seed={section.heading ?? ''} />
+          )}
         </span>
-        <span className="issue-title">{edition.title || edition.subject || '未命名期刊'}</span>
-        {edition.introduction ? <span className="issue-intro">{edition.introduction}</span> : null}
-        <span className="issue-topics">
-          {sections} 个栏目{topics.length ? ` · ${topics.join('、')}` : ''}
-        </span>
-        <span className="issue-marks">
-          <span>
-            <span className="issue-mark-label">投递</span>
-            <Mark word={deliveryState(edition.delivery?.state, EDITION_DELIVERY)} />
-          </span>
-          {edition.archive ? (
+        <span className="story-body">
+          <span className="story-heading">{section.heading || '未命名的一条'}</span>
+          <span className="story-meta">
+            {dated ? (
+              <span>{issueDate(story.date)}</span>
+            ) : (
+              <span className="story-kind">{sectionKind(section.kind)}</span>
+            )}
             <span>
-              <span className="issue-mark-label">思源存档</span>
-              <Mark word={archiveState(edition.archive.state)} />
+              {source}
+              {date ? <time>{date}</time> : null}
             </span>
-          ) : null}
+          </span>
+          <span className="story-summary">{openingOf(section)}</span>
         </span>
       </a>
     </li>
   );
 }
 
-export function IssuesPage({ month: wanted, filter }: { month: string; filter: IssueFilter }) {
-  const list = useQuery({ queryKey: ['editions', wanted], queryFn: () => read.editions(wanted) });
-  const shown = list.data?.month ?? wanted;
-  const editions = list.data?.editions ?? [];
-  const current = FILTERS.find((item) => item.value === filter) ?? FILTERS[0]!;
-  const visible = editions.filter(current.test);
+function DayHead({ edition, tests }: { edition: Edition; tests: boolean }) {
+  const trouble = issueTrouble(edition);
   return (
-    <div className="page issues">
-      <header className="page-head">
-        <div>
-          <h2>{shown ? month(shown) : '期刊'}</h2>
-          <p className="muted">每期的正文、投递与存档，都来自 Newsletter 自己的记录。</p>
-        </div>
-        <nav className="month-nav" aria-label="其他月份">
-          {list.data?.earlier_month ? (
-            <a href={issuesHref(list.data.earlier_month, filter)}>‹ {month(list.data.earlier_month)}</a>
-          ) : (
-            <span className="muted">‹ 没有更早的期刊</span>
-          )}
-          {list.data?.later_month ? (
-            <a href={issuesHref(list.data.later_month, filter)}>{month(list.data.later_month)} ›</a>
-          ) : null}
-        </nav>
-      </header>
-      <nav className="segmented" aria-label="筛选期刊">
-        {FILTERS.map((item) => {
-          const n = list.isSuccess ? editions.filter(item.test).length : null;
-          return (
-            <a
-              key={item.value}
-              href={issuesHref(shown, item.value)}
-              aria-current={item.value === current.value ? 'page' : undefined}
-              aria-label={n === null ? undefined : `${item.name} ${String(n)} 期`}
-            >
-              {item.name}
-              {n === null ? null : <span className="segment-count">{n}</span>}
-            </a>
-          );
-        })}
-      </nav>
-      {list.isPending ? <p className="muted">正在读取期刊…</p> : null}
-      {list.isError ? <p className="notice">期刊暂时读不到，稍后刷新。</p> : null}
-      {list.isSuccess && visible.length === 0 ? (
-        <p className="card empty">
-          {current.empty}
-          {current.value === 'unsent' ? (
-            <>
-              {' '}
-              <a href={runsHref(shown)}>查看这个月的运行 →</a>
-            </>
-          ) : null}
-        </p>
-      ) : null}
-      {visible.length > 0 ? (
-        <ol className="issue-grid" aria-label={`${month(shown)}的期刊`}>
-          {visible.map((edition) => (
-            <IssueCard key={edition.name} edition={edition} />
-          ))}
-        </ol>
-      ) : null}
+    <header className="feed-day">
+      <h2>{issueDate(edition.issue_date, true)}</h2>
+      {tests ? <span className="muted">{edition.title}</span> : null}
+      {edition.kind === 'correction' ? <span className="chip quiet">{editionKind(edition.kind)}</span> : null}
+      {trouble ? <Mark word={trouble} /> : null}
+      <a href={issueHref(edition.name)} aria-label={`读整期，${issueDate(edition.issue_date)}`}>
+        读整期
+      </a>
+    </header>
+  );
+}
+
+function Days({
+  issues,
+  tests,
+  hrefOf,
+}: {
+  issues: readonly FeedIssue[];
+  tests: boolean;
+  hrefOf: (story: Story) => string;
+}) {
+  return issues.map(({ edition, stories }) => (
+    <section key={edition.name} aria-label={issueDate(edition.issue_date, true)}>
+      <DayHead edition={edition} tests={tests} />
+      {stories.length === 0 ? <p className="muted">这一期没有留下正文。</p> : null}
+      <ul className="story-grid day">
+        {stories.map((story, index) => (
+          <StoryCard key={storyId(story)} story={story} href={hrefOf(story)} lead={index === 0} dated={false} />
+        ))}
+      </ul>
+    </section>
+  ));
+}
+
+const NOTHING: readonly Edition[] = [];
+
+/** What stands where the cards would, when there are none. */
+function emptyWords(pending: boolean, failed: boolean, topic: string): string {
+  if (pending) return '正在读取期刊…';
+  if (failed) return '期刊暂时读不到，稍后刷新。';
+  return topic === '' ? '还没有期刊。' : '这个栏目还没有内容。';
+}
+
+export function IssuesPage({ topic = '', month: start = '', open }: FeedPlace) {
+  const list = useInfiniteQuery(editionsQuery(start));
+  const editions = useMemo(() => list.data?.pages.flatMap((page) => page.editions ?? []) ?? NOTHING, [list.data]);
+  const issues = useMemo(() => feedIssues(editions, topic), [editions, topic]);
+  const rail = useMemo(() => feedRail(editions), [editions]);
+  const [pages, setPages] = useState(1);
+  const grouped = topic === '' || topic === TESTS;
+  const stories = useMemo(() => issues.flatMap((issue) => issue.stories), [issues]);
+  const days = issues.slice(0, pages * DAYS);
+  const cards = stories.slice(0, pages * CARDS);
+  const all = grouped ? days.length === issues.length : cards.length === stories.length;
+  const short = grouped ? days.length < pages * DAYS : cards.length < pages * CARDS;
+  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = list;
+  // A month that has just begun holds few issues, and a page asked for more: the month before comes with them.
+  useEffect(() => {
+    if (short && hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
+  }, [short, hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
+
+  const place = { topic, month: start };
+  const hrefOf = (story: Story) => issuesHref({ ...place, open: storyId(story) });
+  const beside = open === undefined ? {} : neighbours(stories, open);
+  return (
+    <div className="pc-railed feed">
+      <Rail
+        label="看哪个栏目"
+        current={topic === '' ? undefined : topic}
+        all={{ name: '全部', href: issuesHref({ month: start }) }}
+        groups={rail}
+      />
+      <div className="feed-main">
+        {start ? (
+          <p className="muted">
+            从{month(start)}往前看。<a href={issuesHref({ topic })}>回到最近</a>
+          </p>
+        ) : null}
+        {stories.length === 0 && issues.length === 0 ? (
+          <p className={list.isPending ? 'muted' : 'notice'}>{emptyWords(list.isPending, list.isError, topic)}</p>
+        ) : null}
+        {grouped ? (
+          <Days issues={days} tests={topic === TESTS} hrefOf={hrefOf} />
+        ) : (
+          <ul className="story-grid" aria-label={sectionKind(topic)}>
+            {cards.map((story) => (
+              <StoryCard key={storyId(story)} story={story} href={hrefOf(story)} lead={false} dated />
+            ))}
+          </ul>
+        )}
+        {all && !hasNextPage ? null : (
+          <p className="feed-more">
+            <Button disabled={isFetchingNextPage} onClick={() => setPages(pages + 1)}>
+              {isFetchingNextPage ? '正在读取' : '再往前看'}
+            </Button>
+          </p>
+        )}
+      </div>
+      {open === undefined ? null : (
+        <StoryWindow
+          id={open}
+          listed={stories.find((story) => storyId(story) === open)}
+          before={beside.before}
+          after={beside.after}
+          onOpen={(story) => openWindow(hrefOf(story))}
+          onClose={() => openWindow(issuesHref(place))}
+        />
+      )}
     </div>
   );
 }

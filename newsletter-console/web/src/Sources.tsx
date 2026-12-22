@@ -1,417 +1,267 @@
+/**
+ * 来源: the directions a run looks in, beside the page about the picked one: what it found each day and how each of its
+ * sources did. The settings the runs start with are the list's last entry. The address holds the choice and the source
+ * whose window is open.
+ */
 import { useQuery } from '@tanstack/react-query';
-import type { SourceOutcome } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
-import type {
-  ConfigRevision,
-  ConfigState,
-  Direction,
-  FeedSource,
-  NodeBudget,
-  SourceCatalog,
-} from '@ziyixi/proto/newsletter/ui/v1/source_catalog_wire';
-import { sourceCatalogQuery } from './api.ts';
+import { bars, columns, heat, matrix, type ColumnsOptions } from '@ziyixi/ui-charts';
+import { Board, Chart, Detail, Facts, Legend, Panel, Rail, Records, StateMark } from '@ziyixi/ui-charts/react';
+import { useMemo } from 'react';
+import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
+import type { Direction, FeedSource, SourceCatalog } from '@ziyixi/proto/newsletter/ui/v1/source_catalog_wire';
+import { recentDaysQuery, sourceCatalogQuery } from './api.ts';
+import { configState, editorialLimit, editorialOrder, nodeState, short, sourceKind, time, webUrl } from './format.ts';
+import { goTo, openWindow, runHref, sourcesHref, type SourcesPlace } from './route.ts';
 import {
-  SHAPES,
-  budgetSeconds,
-  configState,
-  count,
-  editorialLimit,
-  editorialOrder,
-  issueDate,
-  nodeNameById,
-  nodeState,
-  short,
-  sourceCode,
-  sourceKind,
-  time,
-  webUrl,
-  wholeSeconds,
-  type Word,
-} from './format.ts';
-import { Mark } from './Mark.tsx';
+  budgetBars,
+  directionHeat,
+  directionTitle,
+  failedSources,
+  OTHERS,
+  outcomeRows,
+  revisionRows,
+  SETTINGS,
+  sourceColumns,
+  sourceFacts,
+  sourceRail,
+  sourcesOf,
+} from './sources.ts';
+import { daysOf, stateOf, type Day } from './today.ts';
+import { directionBars, directionDays, sourceGrid } from './windows.ts';
 
-/*
- * 来源 shows where each run's inputs come from: the content configuration, the researcher's feeds, the discovery
- * directions, the optional personal input and the history. The archive is an output of the record, never an
- * input, so it has no place on this page.
- */
+const goToDirection = (show: string): void => goTo(sourcesHref({ show }));
+const openSource = (source: FeedSource): void =>
+  openWindow(sourcesHref({ show: source.direction_id || OTHERS, open: source.id ?? '' }));
 
-/**
- * A source's outcome in one run, in words: 4 条线索（14 条中 6 条可用）, or why it failed. A reference source gives no
- * leads, only the events the run is checked against.
- */
-export function outcomeText(outcome: SourceOutcome | undefined, reference = false): string {
-  if (outcome === undefined) return '尚无运行记录';
-  const word = sourceCode(outcome.code);
-  if (outcome.code !== 'ok') return `${word.label}${word.label === outcome.code ? '' : `（${outcome.code ?? ''}）`}`;
-  if (reference) return `正常 · 参照 ${String(outcome.entry_count ?? 0)} 条事件，不产生线索`;
-  if (outcome.seed_count === undefined) return '正常 · 线索数上线前未记录';
-  if (outcome.seed_count === 0) return '正常 · 没有新线索';
-  const found =
-    outcome.entry_count === undefined
-      ? ''
-      : `（${String(outcome.entry_count)} 条中 ${String(outcome.accepted_count ?? 0)} 条可用）`;
-  return `${String(outcome.seed_count)} 条线索${found}`;
+const legendOf = (options: ColumnsOptions) =>
+  options.series.filter(({ values }) => values.some(Boolean)).map(({ name, colour = 1 }) => ({ name, colour }));
+
+/** What a chart over the days shows until they are read. */
+function Waiting({ failed }: { failed: boolean }) {
+  return <p className="muted">{failed ? '最近的运行暂时读不到。' : '正在读取最近的运行…'}</p>;
 }
 
-/** The latest runs' outcomes as marks, oldest to newest, with each in words for a screen reader. */
-function Recent({ recent }: { recent: readonly SourceOutcome[] }) {
-  if (recent.length === 0) return <span className="muted small">尚无运行记录</span>;
-  const ordered = recent.toReversed();
-  const label = `最近 ${String(recent.length)} 次：${ordered.map((item) => `${issueDate(item.issue_date)} ${sourceCode(item.code).label}`).join('；')}`;
+interface DaysProps {
+  readonly days: readonly Day[];
+  readonly read: boolean;
+  readonly failed: boolean;
+}
+
+function AllDirections({ catalog, days, read, failed }: DaysProps & { catalog: SourceCatalog }) {
+  const grid = useMemo(() => heat(directionHeat(catalog.directions ?? [], days, goToDirection)), [catalog, days]);
+  const newest = days.findLast(({ run }) => run?.funnel?.length)?.run;
+  const today = useMemo(
+    () =>
+      newest &&
+      bars(
+        directionBars(
+          newest,
+          '最近一次各方向的线索',
+          (row) => (row.pooled_count ?? 0) + (row.dropped_count ?? 0),
+          (row) => `${row.pooled_count ?? 0} 条进候选`,
+          ({ id }) => goToDirection(id),
+        ),
+      ),
+    [newest],
+  );
+  const failures = useMemo(() => failedSources(catalog, openSource), [catalog]);
   return (
-    <span className="recent" role="img" aria-label={label} title={label}>
-      {ordered.map((item, index) => {
-        const word = sourceCode(item.code);
-        return (
-          <span key={index} className={`shape ${word.tone}`} aria-hidden="true">
-            {SHAPES[word.tone]}
-          </span>
-        );
-      })}
-    </span>
+    <>
+      <Facts items={sourceFacts(catalog)} />
+      <Board>
+        <Panel title="每个方向每天有多少条进候选" note="颜色越深越多；点一行看这个方向">
+          {read ? <Chart drawing={grid} /> : <Waiting failed={failed} />}
+        </Panel>
+        <Panel title="最近一次，每个方向找到多少线索" span={failures.length > 0 ? 7 : 12}>
+          {today ? <Chart drawing={today} /> : <Waiting failed={failed} />}
+        </Panel>
+        {failures.length > 0 ? (
+          <Panel title="没读到的订阅源" note="点一个看它最近几次" span={5}>
+            <Records label="没读到的订阅源" groups={failures} />
+          </Panel>
+        ) : null}
+      </Board>
+    </>
   );
 }
 
-function SourceRow({ source }: { source: FeedSource }) {
-  const latest = source.recent?.[0];
+function SourcePanel({ sources }: { sources: readonly FeedSource[] }) {
+  const drawing = useMemo(() => {
+    const open = (id: string) => {
+      const source = sources.find((each) => each.id === id);
+      if (source) openSource(source);
+    };
+    const grid = sourceGrid(sources, open);
+    return grid && matrix(grid);
+  }, [sources]);
+  return (
+    <Panel title="它读的订阅源" note="最近几次有没有读到；点一个看它自己">
+      {sources.length === 0 ? <p className="muted">没有订阅源，只由模型去找。</p> : null}
+      {sources.length > 0 && drawing === null ? <p className="muted">还没有读过。</p> : null}
+      {drawing ? <Chart drawing={drawing} /> : null}
+    </Panel>
+  );
+}
+
+function OneDirection({
+  direction,
+  sources,
+  days,
+  read,
+  failed,
+}: DaysProps & { direction: Direction; sources: readonly FeedSource[] }) {
+  const options = useMemo(() => {
+    const openDay = ({ id }: { id: string }) => {
+      const run = days.find(({ date }) => date === id)?.status.run;
+      if (run) goTo(runHref(run));
+    };
+    return directionDays(days, direction.id ?? '', openDay);
+  }, [days, direction.id]);
+  const drawing = useMemo(() => columns(options), [options]);
+  const word = direction.latest_state ? nodeState(direction.latest_state) : null;
+  return (
+    <Board>
+      <Panel
+        title={directionTitle(direction)}
+        note="每天找到的线索去了哪里；点一天看那次运行"
+        aside={<Legend items={legendOf(options)} />}
+      >
+        <p className="direction-state">
+          <StateMark state={word ? stateOf(word.tone) : 'idle'} />
+          最近一次{word ? word.label : '没有运行'}，{direction.latest_candidate_count ?? 0} 条候选
+        </p>
+        {read ? <Chart drawing={drawing} /> : <Waiting failed={failed} />}
+        {direction.instructions ? (
+          <details className="twin">
+            <summary>给模型的检索说明</summary>
+            <div className="instructions">{direction.instructions}</div>
+          </details>
+        ) : null}
+      </Panel>
+      <SourcePanel sources={sources} />
+    </Board>
+  );
+}
+
+function SourceWindow({ source, onClose }: { source: FeedSource; onClose: () => void }) {
+  const drawing = useMemo(() => {
+    const options = sourceColumns(source);
+    return options && columns(options);
+  }, [source]);
   const href = webUrl(source.url);
-  const reference = source.kind === 'current_events';
-  const limits = reference
-    ? '前一天（UTC）的事件，只用来核对运行'
-    : [
-        source.max_seeds ? `每次最多 ${String(source.max_seeds)} 条线索` : null,
-        source.max_age_days ? `只看 ${String(source.max_age_days)} 天内` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ');
+  const limits = [
+    sourceKind(source.kind),
+    source.kind === 'current_events' && '前一天（UTC）的事件，只用来核对运行',
+    source.max_seeds && `每次最多取 ${source.max_seeds} 条线索`,
+    source.max_age_days && `只看 ${source.max_age_days} 天内的`,
+    source.enabled ? null : '现在停用，运行不读它',
+  ].filter(Boolean);
   return (
-    <li className={source.enabled ? undefined : 'paused'}>
-      <div className="source-name">
-        <strong>{source.display_name || source.id}</strong>
-        <span className="chip quiet">{sourceKind(source.kind)}</span>
-        {source.enabled ? null : <span className="chip quiet">已停用</span>}
-      </div>
-      <div className="source-outcome">
-        {source.enabled ? <Recent recent={source.recent ?? []} /> : null}
-        <span className={latest && latest.code !== 'ok' ? 'source-last bad' : 'source-last'}>
-          {source.enabled ? outcomeText(latest, reference) : '运行不读取'}
-        </span>
-      </div>
-      <div className="source-meta">
-        {limits ? <span>{limits}</span> : null}
-        {href ? (
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            {source.id}
-          </a>
-        ) : (
-          <code>{source.id}</code>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function DirectionCard({ direction, sources }: { direction: Direction | null; sources: readonly FeedSource[] }) {
-  const id = `direction-${direction?.id ?? 'other'}`;
-  const number = /^(\d{2})-/.exec(direction?.id ?? '')?.[1];
-  const word = direction?.latest_state
-    ? nodeState(direction.latest_state)
-    : ({ label: '最近一次未运行', tone: 'none' } as Word);
-  return (
-    <section className="card direction" aria-labelledby={id}>
-      <header className="direction-head">
-        {number ? (
-          <span className="direction-number" aria-hidden="true">
-            {number}
-          </span>
-        ) : null}
-        <h3 id={id}>{direction ? direction.title || direction.id : '未归入方向的订阅源'}</h3>
-        {direction ? (
-          <p className="direction-state">
-            <Mark word={word} />
-            <span className="muted small">最近一次每日运行 · {direction.latest_candidate_count ?? 0} 个候选</span>
-          </p>
-        ) : null}
-      </header>
-      {sources.length > 0 ? (
-        <ul className="source-rows">
-          {sources.map((source) => (
-            <SourceRow key={source.id} source={source} />
-          ))}
-        </ul>
-      ) : (
-        <p className="muted small">没有订阅源，只由模型检索。</p>
-      )}
-      {direction?.instructions ? (
-        <details className="twin">
-          <summary>检索说明</summary>
-          <div className="instructions">{direction.instructions}</div>
-        </details>
+    <Detail title={source.display_name || (source.id ?? '')} onClose={onClose}>
+      <p className="pc-detail-lead">{limits.join('，')}。</p>
+      {drawing ? (
+        <>
+          <h3>最近几次送来的条数</h3>
+          <Chart drawing={drawing} />
+        </>
       ) : null}
-    </section>
-  );
-}
-
-function Inputs({ catalog }: { catalog: SourceCatalog }) {
-  const sources = catalog.sources ?? [];
-  const enabled = sources.filter((source) => source.enabled);
-  const newest =
-    enabled
-      .map((source) => source.recent?.[0]?.issue_date ?? '')
-      .sort()
-      .at(-1) ?? '';
-  const latest = enabled
-    .map((source) => source.recent?.[0])
-    .filter((item) => item !== undefined && item.issue_date === newest);
-  const failed = latest.filter((item) => item?.code !== 'ok').length;
-  const directions = catalog.directions ?? [];
-  const candidates = directions.reduce((sum, direction) => sum + (direction.latest_candidate_count ?? 0), 0);
-  const personal = catalog.personal_input;
-  return (
-    <section className="inputs" aria-labelledby="inputs-title">
-      <header className="card-head section-head">
-        <h2 id="inputs-title">输入从哪里来</h2>
-        <p className="muted">每次运行读取这四类输入；订阅源与搜集方向在下方逐一列出</p>
-      </header>
-      <dl className="tiles four">
-        <div>
-          <dt>订阅源 · 研究员</dt>
-          <dd className="value">
-            {enabled.length}
-            <span className="unit"> / {sources.length} 启用</span>
-          </dd>
-          <dd>
-            {newest
-              ? `${issueDate(newest)}：${String(latest.length - failed)} 个正常，${String(failed)} 个失败`
-              : '尚无运行记录'}
-          </dd>
-        </div>
-        <div>
-          <dt>搜集方向 · 模型检索</dt>
-          <dd className="value">
-            {directions.length}
-            <span className="unit"> 个方向</span>
-          </dd>
-          <dd>最近一次每日运行找到 {candidates} 个候选</dd>
-        </div>
-        <div>
-          <dt>个人事项 · Todofy，可选</dt>
-          <dd className="value">{personal?.enabled ? '已启用' : '未启用'}</dd>
-          <dd>
-            {personal?.last_error_code ? (
-              <>
-                <code>{personal.last_error_code}</code> ·{' '}
-              </>
-            ) : null}
-            {personal?.last_fetch_time ? `最近读取 ${time(personal.last_fetch_time, true)}` : '尚无读取'} · 仅你可见
-          </dd>
-        </div>
-        <div>
-          <dt>历史去重</dt>
-          <dd className="value">
-            {count(catalog.history_candidate_count ?? 0)}
-            <span className="unit"> 条</span>
-          </dd>
-          <dd>记住的候选，搜集时跳过</dd>
-        </div>
-      </dl>
-    </section>
-  );
-}
-
-function History({ history, active }: { history: readonly ConfigRevision[]; active: string | undefined }) {
-  return (
-    <section className="card history" aria-labelledby="history-title">
-      <h2 id="history-title">最近运行冻结的版本</h2>
-      {history.length === 0 ? (
-        <p className="muted">还没有运行冻结过配置。</p>
+      {source.recent?.length ? (
+        <Records label="最近几次的结果" groups={outcomeRows(source)} />
       ) : (
-        <ol className="history-rows">
-          {history.map((revision) => (
-            <li key={revision.revision}>
-              <span>
-                <code title={revision.revision}>{short(revision.revision)}</code>
-                {revision.revision === active ? <span className="chip">生效中</span> : null}
-              </span>
-              <span className="muted">
-                {revision.first_issue_date === revision.last_issue_date
-                  ? issueDate(revision.first_issue_date)
-                  : `${issueDate(revision.first_issue_date)} – ${issueDate(revision.last_issue_date)}`}{' '}
-                · {revision.run_count ?? 0} 次运行
-              </span>
-            </li>
-          ))}
-        </ol>
+        <p className="muted">还没有读过。</p>
       )}
-      <p className="muted small">每次运行的预算与规则都取自它冻结的版本，之后的发布不改变它。</p>
-    </section>
+      {href ? (
+        <p className="detail-links">
+          <a href={href} target="_blank" rel="noopener noreferrer">
+            打开订阅源
+          </a>
+        </p>
+      ) : null}
+    </Detail>
   );
 }
 
-/**
- * How a node's recent runs used its budget: an overrun against the budget each run froze, else today's budget. A
- * longest time past today's budget without an overrun (a run that froze a larger one) would not fit it now.
- */
-export function budgetMark(budget: NodeBudget): Word {
-  if (budget.overrun_count) return { label: `超出 ${String(budget.overrun_count)} 次`, tone: 'bad' };
-  if (!budget.budget_seconds) return { label: '无单独预算', tone: 'none' };
-  if (budget.recent_max_seconds === undefined) return { label: '尚无记录', tone: 'none' };
-  if (budget.recent_max_seconds > budget.budget_seconds) return { label: '超过当前预算', tone: 'warn' };
-  if (budget.recent_max_seconds > budget.budget_seconds * 0.8) return { label: '接近预算', tone: 'warn' };
-  return { label: '在预算内', tone: 'ok' };
-}
-
-const seconds = (value: number | undefined): string => (value === undefined ? '—' : budgetSeconds(value));
-
-function Budgets({ budgets }: { budgets: readonly NodeBudget[] }) {
-  return (
-    <section className="card budgets" aria-labelledby="budgets-title">
-      <header className="card-head">
-        <h2 id="budgets-title">节点预算</h2>
-        <p className="muted">预算是当前配置；「超出」按每次运行开始时冻结的预算计，最近至多 7 次每日运行</p>
-      </header>
-      <div className="table-scroll" role="region" aria-label="节点预算表格" tabIndex={0}>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">节点</th>
-              <th scope="col" className="num">
-                预算
-              </th>
-              <th scope="col" className="num">
-                中位用时
-              </th>
-              <th scope="col" className="num">
-                最长用时
-              </th>
-              <th scope="col" className="num">
-                运行
-              </th>
-              <th scope="col">状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {budgets.map((budget) => (
-              <tr key={budget.node_id}>
-                <th scope="row">{nodeNameById(budget.node_id)}</th>
-                <td className="num">{budget.budget_seconds ? wholeSeconds(budget.budget_seconds) : '—'}</td>
-                <td className="num">{seconds(budget.recent_median_seconds)}</td>
-                <td className="num">{seconds(budget.recent_max_seconds)}</td>
-                <td className="num">{budget.recent_run_count ?? 0} 次</td>
-                <td>
-                  <Mark word={budgetMark(budget)} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
-function Rules({ limits }: { limits: Readonly<Record<string, number>> }) {
-  const entries = editorialOrder(Object.entries(limits));
-  return (
-    <section className="card rules" aria-labelledby="rules-title">
-      <h2 id="rules-title">编辑规则</h2>
-      {entries.length === 0 ? (
-        <p className="muted">配置没有编辑规则。</p>
-      ) : (
-        <dl className="facts compact">
-          {entries.map(([key, value]) => (
-            <div key={key}>
-              <dt>{editorialLimit(key)}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </section>
-  );
-}
-
-function ConfigCard({ config }: { config: ConfigState | undefined }) {
+function VersionPanel({ catalog }: { catalog: SourceCatalog }) {
+  const { config } = catalog;
   const state = configState(config?.state);
-  const revision = webUrl(config?.revision_url);
+  const page = webUrl(config?.revision_url);
   return (
-    <section className="card config" aria-labelledby="config-title">
-      <h2 id="config-title">内容配置</h2>
-      <p className="config-state">
-        <Mark word={state} />
+    <Panel title="内容配置" note={state.guidance} span={5}>
+      <p className="direction-state">
+        <StateMark state={stateOf(state.tone)} />
+        {state.label}，
+        {config?.last_sync_attempt_time ? `最近检查 ${time(config.last_sync_attempt_time, true)}` : '还没有检查过'}
+        {config?.sync_error_code ? `（${config.sync_error_code}）` : ''}
       </p>
-      <p className="muted small">{state.guidance} 每次运行开始时冻结当时生效的配置。</p>
-      <dl className="facts compact">
-        <div>
-          <dt>生效版本</dt>
-          <dd>
-            {revision ? (
-              <a href={revision} rel="noopener noreferrer">
-                <code>{short(config?.active_revision)}</code>
-              </a>
-            ) : (
-              <code>{short(config?.active_revision)}</code>
-            )}
-            {config?.pinned ? ' · 固定' : ''}
-          </dd>
-        </div>
-        <div>
-          <dt>上次检查目标</dt>
-          <dd>
-            <code>{short(config?.wanted_revision)}</code>
-          </dd>
-        </div>
-        <div>
-          <dt>最近检查</dt>
-          <dd>{time(config?.last_sync_attempt_time, true)}</dd>
-        </div>
-        <div>
-          <dt>错误码</dt>
-          <dd>{config?.sync_error_code ? <code>{config.sync_error_code}</code> : '无错误记录'}</dd>
-        </div>
-      </dl>
-    </section>
+      <Records label="最近用过的版本" groups={revisionRows(catalog.config_history ?? [], config?.active_revision)} />
+      {page ? (
+        <p className="detail-links">
+          <a href={page} rel="noopener noreferrer">
+            看现在的版本 {short(config?.active_revision)}
+          </a>
+        </p>
+      ) : null}
+    </Panel>
   );
 }
 
-export function SourcesPage() {
-  const catalog = useQuery(sourceCatalogQuery);
-  if (catalog.isPending) return <p className="muted">正在读取来源…</p>;
-  if (catalog.data === undefined) return <p className="notice">来源暂时读不到，稍后刷新。</p>;
-  const data = catalog.data;
-  const directions = data.directions ?? [];
-  const sources = data.sources ?? [];
-  const known = new Set(directions.map((direction) => direction.id));
-  const unrouted = sources.filter((source) => !known.has(source.direction_id));
+function Settings({ catalog }: { catalog: SourceCatalog }) {
+  const options = useMemo(() => budgetBars(catalog.budgets ?? []), [catalog]);
+  const drawing = useMemo(() => bars(options), [options]);
+  const rules = editorialOrder(Object.entries(catalog.editorial_limits ?? {}));
   return (
-    <div className="page sources">
-      <header className="page-head">
-        <div>
-          <h2>来源</h2>
-          <p className="muted">
-            下一次运行会读取的输入，以及它们在最近几次每日运行中的结果。读取于 {time(data.generate_time, true)}。
-          </p>
-        </div>
-      </header>
-      <div className="pair">
-        <ConfigCard config={data.config} />
-        <History history={data.config_history ?? []} active={data.config?.active_revision} />
+    <>
+      <Facts items={rules.map(([key, value]) => ({ name: editorialLimit(key), value: String(value) }))} />
+      <Board>
+        <Panel title="每一步最慢的一次离时限多远" note="最近至多 7 次每日运行；没有单独时限的步骤不在这里" span={7}>
+          {options.parts.length === 0 ? <p className="muted">还没有记录。</p> : <Chart drawing={drawing} />}
+        </Panel>
+        <VersionPanel catalog={catalog} />
+      </Board>
+      <p className="muted small page-note">每次运行开始时定下当时的配置，之后的发布不改变它。</p>
+    </>
+  );
+}
+
+const NO_DAYS: NonNullable<Overview['days']> = [];
+
+/** The page beside the list, by what was picked in it; anything unknown is the page about all of them. */
+function Picked({ show, catalog, ...days }: DaysProps & { show: string; catalog: SourceCatalog }) {
+  if (show === SETTINGS) return <Settings catalog={catalog} />;
+  const sources = sourcesOf(catalog, show);
+  const direction = catalog.directions?.find(({ id }) => id === show);
+  if (direction !== undefined) return <OneDirection {...{ direction, sources }} {...days} />;
+  if (show === OTHERS && sources.length > 0) return <SourcePanel sources={sources} />;
+  return <AllDirections catalog={catalog} {...days} />;
+}
+
+export function SourcesPage({ show = '', open, overview }: SourcesPlace & { overview: Overview }) {
+  const query = useQuery(sourceCatalogQuery);
+  const recent = useQuery(recentDaysQuery);
+  const days = useMemo(() => daysOf(overview.days ?? NO_DAYS, recent.data?.runs ?? []), [overview.days, recent.data]);
+  const catalog = query.data;
+  const rail = useMemo(() => (catalog === undefined ? [] : sourceRail(catalog)), [catalog]);
+  if (catalog === undefined) {
+    return (
+      <p className={query.isPending ? 'muted' : 'notice'}>
+        {query.isPending ? '正在读取来源…' : '来源暂时读不到，稍后刷新。'}
+      </p>
+    );
+  }
+  const current = rail.flatMap(({ items }) => items).find(({ id }) => id === show)?.id;
+  const source = catalog.sources?.find(({ id }) => id === open);
+  return (
+    <div className="pc-railed sources">
+      <Rail
+        label="看哪个方向"
+        {...(current === undefined ? {} : { current })}
+        all={{ name: '全部', href: sourcesHref() }}
+        groups={rail}
+      />
+      <div className="sources-main">
+        <Picked show={show} catalog={catalog} days={days} read={recent.data !== undefined} failed={recent.isError} />
       </div>
-      <Inputs catalog={data} />
-      <div className="directions">
-        {directions.map((direction) => (
-          <DirectionCard
-            key={direction.id}
-            direction={direction}
-            sources={sources.filter((source) => source.direction_id === direction.id)}
-          />
-        ))}
-        {unrouted.length > 0 ? <DirectionCard direction={null} sources={unrouted} /> : null}
-      </div>
-      <div className="pair lean">
-        <Budgets budgets={data.budgets ?? []} />
-        <Rules limits={data.editorial_limits ?? {}} />
-      </div>
+      {source === undefined ? null : <SourceWindow source={source} onClose={() => openWindow(sourcesHref({ show }))} />}
     </div>
   );
 }

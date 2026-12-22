@@ -141,17 +141,17 @@ function Page({ route, overview }: { route: Route; overview: Overview }) {
     case 'overview':
       return <OverviewPage overview={overview} open={route.open} />;
     case 'issues':
-      return <IssuesPage month={route.month} filter={route.filter} />;
+      return <IssuesPage key={`${route.topic ?? ''}/${route.month ?? ''}`} {...route} />;
     case 'issue':
       return <IssuePage key={route.id} id={route.id} view={route.view} />;
     case 'runs':
-      return <RunsPage month={route.month} overview={overview} />;
+      return <RunsPage {...route} overview={overview} />;
     case 'run':
-      return <RunPage key={route.id} id={route.id} />;
+      return <RunPage key={route.id} id={route.id} part={route.part} />;
     case 'sources':
-      return <SourcesPage />;
+      return <SourcesPage {...route} overview={overview} />;
     case 'models':
-      return <ModelsPage days={route.days} />;
+      return <ModelsPage {...route} overview={overview} />;
     case 'backup':
       return <BackupPage day={route.day} />;
   }

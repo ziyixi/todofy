@@ -164,12 +164,24 @@ py_library(
 )
 
 py_library(
+    name = "console_history",
+    srcs = ["console_history.py"],
+    imports = [".."],
+    deps = [
+        ":console_views",
+        ":package",
+        "//proto/newsletter/ui/v1:python",
+    ],
+)
+
+py_library(
     name = "console_read",
     srcs = ["console_read.py"],
     imports = [".."],
     deps = [
         ":config_sync",
         ":console_archive",
+        ":console_history",
         ":console_views",
         ":content_config",
         ":monitoring_api",
@@ -189,6 +201,7 @@ py_library(
     srcs = ["console_views.py"],
     imports = [".."],
     deps = [
+        ":figures",
         ":package",
         ":trigger",
         "//newsletter/src/newsletter/workflow:content",
@@ -775,6 +788,7 @@ py_library(
         ":console_access",
         ":console_api",
         ":console_archive",
+        ":console_history",
         ":console_read",
         ":console_views",
         ":content_config",

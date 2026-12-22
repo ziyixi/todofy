@@ -76,7 +76,7 @@ const ANSWERS = {
   'run-ready': NewsletterUiService.method.getRun,
   'recent-days': NewsletterUiService.method.summarizeRecentDays,
   'model-calls': NewsletterUiService.method.listModelCalls,
-  'model-usage-30d': NewsletterUiService.method.summarizeModelUsage,
+  'model-usage': NewsletterUiService.method.summarizeModelUsage,
   editions: NewsletterUiService.method.listEditions,
   edition: NewsletterUiService.method.getEdition,
   'edition-rendering': NewsletterUiService.method.getEditionRendering,
@@ -112,11 +112,11 @@ describe('newsletter.ui.v1', () => {
     });
     const paths = [
       '/api/v1/overview',
-      '/api/v1/runs?month=2026-10&page_size=10',
+      '/api/v1/runs?page_size=10',
       '/api/v1/runs/r1',
       '/api/v1/runs:summarizeRecentDays',
       '/api/v1/runs/r1/modelCalls',
-      '/api/v1/runs:summarizeModelUsage?day_count=30',
+      '/api/v1/runs:summarizeModelUsage?first_issue_date=2026-10-25',
       '/api/v1/editions?month=2026-10',
       '/api/v1/editions/e1',
       '/api/v1/editions/e1/rendering',
@@ -129,11 +129,11 @@ describe('newsletter.ui.v1', () => {
       );
     expect(called).toEqual([
       'GetOverview {"name":"overview"}',
-      'ListRuns {"page_size":10,"month":"2026-10"}',
+      'ListRuns {"page_size":10}',
       'GetRun {"name":"runs/r1"}',
       'SummarizeRecentDays {}',
       'ListModelCalls {"parent":"runs/r1"}',
-      'SummarizeModelUsage {"day_count":30}',
+      'SummarizeModelUsage {"first_issue_date":"2026-10-25"}',
       'ListEditions {"month":"2026-10"}',
       'GetEdition {"name":"editions/e1"}',
       'GetEditionRendering {"name":"editions/e1/rendering"}',

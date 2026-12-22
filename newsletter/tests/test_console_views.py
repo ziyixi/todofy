@@ -887,11 +887,6 @@ def test_frozen_usage_and_usage_groupings():
             },
         ),
     ]
-    days = views.usage_days(calls)
-    assert [(d.issue_date, d.model, d.usage.call_count) for d in days] == [
-        ("2026-10-28", "rep-model", 1),
-        ("2026-10-28", "req-model", 1),
-    ]
     nodes = views.usage_nodes(calls, GRAPH)
     assert [(n.node_id, n.purpose, n.budget_seconds) for n in nodes] == [
         ("discovery", "discovery", 240),
@@ -964,24 +959,20 @@ def test_story_outcomes_and_edition_body():
                     "published_at": "2026-10-28",
                 }
             ],
-            "chart": {
-                "kind": "bar",
-                "question": "Q",
-                "metric": "M",
-                "unit": "U",
-                "period": "P",
-                "caption": "C",
-                "alt_text": "A",
-                "limitations": ["CL"],
-                "rows": [
-                    {
-                        "label": "R1",
-                        "value": "10",
-                        "missing_reason": "",
-                        "references": [{"number": 1}],
-                    }
-                ],
+            "draft": {
+                "chart": {
+                    "kind": "bar",
+                    "question": "Q",
+                    "points": [
+                        {
+                            "label": "R1",
+                            "decimal_value": "10",
+                            "citations": ["p1/s1"],
+                        }
+                    ],
+                }
             },
+            "chart": {"limitations": ["CL"]},
             "reading": {
                 "reference": {"number": 1},
                 "reason": "Read this",
@@ -992,4 +983,6 @@ def test_story_outcomes_and_edition_body():
     )
     assert rich["references"][0].access_scope == "full_text"
     assert rich["chart"].points[0].reference_numbers == (1,)
+    assert rich["chart"].limitations == "CL"
+    assert rich["sections"][0].lead_reference == rich["references"][0]
     assert rich["recommended_reading"].reference_number == 1

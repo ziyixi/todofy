@@ -525,10 +525,14 @@ def test_the_catalog_reads_the_active_bundle_and_recent_runs(world):
     [
         service_pb.ListRunsRequest(page_size=-1),
         service_pb.ListRunsRequest(page_token="next"),
-        service_pb.ListRunsRequest(month="2026-13"),
-        service_pb.ListRunsRequest(month="2026-1"),
+        service_pb.ListEditionsRequest(month="2026-13"),
+        service_pb.ListEditionsRequest(month="2026-1"),
         service_pb.ListEditionsRequest(month="october"),
-        service_pb.SummarizeModelUsageRequest(day_count=5),
+        service_pb.SummarizeModelUsageRequest(first_issue_date="2026-10-32"),
+        service_pb.SummarizeModelUsageRequest(last_issue_date="today"),
+        service_pb.SummarizeModelUsageRequest(
+            first_issue_date="2026-10-29", last_issue_date="2026-10-28"
+        ),
         service_pb.ListModelCallsRequest(
             parent="runs/" + console_world.RUN_27, page_token="x"
         ),
@@ -547,17 +551,59 @@ def test_requests_outside_the_bounds_are_refused(world, request_):
         readers[type(request_)](request_)
 
 
-def test_months_page_and_name_their_neighbours(world):
-    october = world.reader.list_runs(service_pb.ListRunsRequest())
+def test_every_run_is_listed_as_its_own_read_tells_it(world):
+    runs = world.reader.list_runs(service_pb.ListRunsRequest()).runs
+    assert len(runs) == 7
+    assert runs[0].issue_date == "2026-10-29"
+    listed = (
+        *("name", "issue_date", "trigger", "state", "stop_reason"),
+        *("create_time", "start_time", "end_time", "edition"),
+        *("delivery_state", "failure", "usage"),
+    )
+    for run in runs:
+        whole = world.reader.get_run(service_pb.GetRunRequest(name=run.name))
+        # Summed in SQL here and in Python there, from the same calls.
+        assert run == run_pb.Run(
+            **{field: getattr(whole, field) for field in listed}
+        )
+    assert {run.failure.node_id for run in runs if run.failure} >= {"selection"}
+    two = world.reader.list_runs(service_pb.ListRunsRequest(page_size=2))
+    assert two.runs == runs[:2]
+
+
+def test_a_month_of_editions_names_its_neighbours(world):
+    october = world.reader.list_editions(service_pb.ListEditionsRequest())
     assert october.month == "2026-10"
     assert (october.earlier_month, october.later_month) == ("", "")
-    assert len(october.runs) == 7
-    assert october.runs[0].issue_date == "2026-10-29"
-    two = world.reader.list_runs(service_pb.ListRunsRequest(page_size=2))
-    assert two.runs == october.runs[:2]
-    empty = world.reader.list_runs(service_pb.ListRunsRequest(month="2026-09"))
-    assert empty.runs == ()
+    empty = world.reader.list_editions(
+        service_pb.ListEditionsRequest(month="2026-09")
+    )
+    assert empty.editions == ()
     assert (empty.month, empty.later_month) == ("2026-09", "2026-10")
+
+
+def test_a_listed_issue_shows_each_story_with_its_source_and_chart(world):
+    name = "editions/" + console_world.EDITION_27
+    editions = world.reader.list_editions(service_pb.ListEditionsRequest())
+    listed = next(e for e in editions.editions if e.name == name)
+    whole = world.reader.get_edition(service_pb.GetEditionRequest(name=name))
+    assert [s.heading for s in listed.sections] == list(listed.topics)
+    for short, full in zip(listed.sections, whole.sections, strict=True):
+        assert [p.text for p in short.paragraphs] == [full.paragraphs[0].text]
+        assert short.reference_count == full.reference_count > 0
+        assert short.lead_reference.url == full.lead_reference.url
+        assert (short.lead_reference.number, short.chart.kind) == (
+            0,
+            full.chart.kind,
+        )
+    ports, model = whole.sections
+    assert ports.lead_reference == whole.references[0]
+    assert [p.decimal_value for p in ports.chart.points] == ["12.5", "8"]
+    assert ports.chart.points[0].reference_numbers == (1,)
+    assert model.chart.kind == "steps"
+
+
+def test_model_calls_are_one_bounded_page(world):
     calls = world.reader.list_model_calls(
         service_pb.ListModelCallsRequest(
             parent="runs/" + console_world.RUN_27, page_size=1
@@ -580,23 +626,37 @@ def test_unknown_names_are_not_found(world, name):
         )
 
 
-def test_week_usage_is_the_seven_day_summary(world):
-    overview = world.reader.overview(healthy=True)
-    week = world.reader.summarize_model_usage(
-        service_pb.SummarizeModelUsageRequest(day_count=7)
+def test_usage_sums_a_range_and_draws_every_day(world):
+    read = world.reader.summarize_model_usage
+    week = read(
+        service_pb.SummarizeModelUsageRequest(first_issue_date="2026-10-23")
     )
-    assert overview.week_usage == week.totals
-    month = world.reader.summarize_model_usage(
-        service_pb.SummarizeModelUsageRequest(day_count=30)
+    assert world.reader.overview(healthy=True).week_usage == week.totals
+    everything = read(service_pb.SummarizeModelUsageRequest())
+    assert everything.first_issue_date == "2026-10-24"
+    assert everything.last_issue_date == "2026-10-29"
+    # The days are the whole history whatever the range, and add up to it.
+    assert everything.days == week.days
+    assert everything.totals.call_count == sum(
+        day.usage.call_count for day in everything.days
     )
-    assert month.first_issue_date == "2026-09-30"
-    assert month.last_issue_date == "2026-10-29"
     # Calls recorded before purposes and times were kept their own rows.
     legacy = [
-        n for n in month.nodes if n.node_id == "selection" and not n.purpose
+        n
+        for n in everything.nodes
+        if n.node_id == "selection" and not n.purpose
     ]
     assert legacy[0].timed_call_count == 0
     assert legacy[0].median_seconds is None
+    day = read(
+        service_pb.SummarizeModelUsageRequest(
+            first_issue_date="2026-10-27", last_issue_date="2026-10-27"
+        )
+    )
+    # Summed in SQL for the day and in Python for the range.
+    (only,) = [d for d in day.days if d.issue_date == "2026-10-27"]
+    assert only.usage == day.totals
+    assert only.model == console_world.REPORTED
 
 
 def test_a_missing_database_is_unavailable(tmp_path):
@@ -686,9 +746,7 @@ def _every_answer(reader):
         reader.get_run(service_pb.GetRunRequest(name=run)),
         reader.summarize_recent_days(),
         reader.list_model_calls(service_pb.ListModelCallsRequest(parent=run)),
-        reader.summarize_model_usage(
-            service_pb.SummarizeModelUsageRequest(day_count=90)
-        ),
+        reader.summarize_model_usage(service_pb.SummarizeModelUsageRequest()),
         reader.list_editions(service_pb.ListEditionsRequest()),
         reader.get_edition(service_pb.GetEditionRequest(name=edition)),
         reader.get_edition_rendering(

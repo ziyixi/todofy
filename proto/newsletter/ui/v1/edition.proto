@@ -17,7 +17,8 @@ option java_multiple_files = true;
 option java_outer_classname = "EditionProto";
 option java_package = "science.ziyixi.newsletter.ui.v1";
 
-// One edition. ListEditions answers the list view: `name` to `backup` (fields 1-13); GetEdition answers every field.
+// One edition. ListEditions answers the list view: `name` to `delivery`, `archive`, and `sections` in their list view.
+// GetEdition answers every field.
 message Edition {
   reserved 13;
   reserved "backup";
@@ -73,7 +74,7 @@ message Edition {
   Delivery delivery = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The sections, in the email's order.
   repeated EditionSection sections = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The chart, absent when the issue has none.
+  // The issue's one chart, absent when the issue has none (issues since 2026-12 have a chart per story instead).
   EditionChart chart = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The chart as the email embedded it (PNG); empty without a chart.
   // (-- api-linter: core::0140::base64=disabled
@@ -156,9 +157,10 @@ message StoryOutcome {
   string result = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// One section of the body.
+// One section of the body: one story. ListEditions answers its list view: `paragraphs` holds the opening paragraph
+// only, without reference numbers.
 message EditionSection {
-  // world, feature or context.
+  // The subject: world, ai_ml, science, economy, technology or health; feature or context in older issues.
   string kind = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The heading.
   string heading = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -166,6 +168,13 @@ message EditionSection {
   repeated EditionParagraph paragraphs = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The section's limitations.
   string limitations = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The story's own small chart, frozen with the issue; absent when it has none. Its points' reference numbers are
+  // answered by GetEdition only.
+  EditionChart chart = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The source the story cites first, with `number` 0 in the list view; absent when it cites none.
+  EditionReference lead_reference = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many different sources the story cites.
+  int32 reference_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One paragraph and the references it cites.
@@ -176,9 +185,10 @@ message EditionParagraph {
   repeated int32 reference_numbers = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// The issue's chart, as structured data.
+// A chart, as structured data: a story's, or the one an older issue had for the whole issue.
 message EditionChart {
-  // bar or line.
+  // bar, line, share (the parts of one whole) or steps (each point's label is `who：step → step`, a changed step opening
+  // with `新：`, without values).
   string kind = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The question it answers.
   string question = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -222,7 +232,7 @@ message EditionReading {
 
 // One numbered source the edition cites.
 message EditionReference {
-  // The number the email shows (`[n]`), from 1.
+  // The number the email shows (`[n]`), from 1; 0 where the answer does not number references.
   int32 number = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The source's title (untrusted).
   string title = 2 [(google.api.field_behavior) = OUTPUT_ONLY];

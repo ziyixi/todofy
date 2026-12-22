@@ -45,8 +45,8 @@ def answers(reader: console_read.ConsoleReader) -> dict[str, bytes]:
         "model-calls": reader.list_model_calls(
             service_pb.ListModelCallsRequest(parent="runs/" + world.RUN_27)
         ),
-        "model-usage-30d": reader.summarize_model_usage(
-            service_pb.SummarizeModelUsageRequest(day_count=30)
+        "model-usage": reader.summarize_model_usage(
+            service_pb.SummarizeModelUsageRequest(first_issue_date="2026-10-25")
         ),
         "editions": reader.list_editions(service_pb.ListEditionsRequest()),
         "edition": reader.get_edition(

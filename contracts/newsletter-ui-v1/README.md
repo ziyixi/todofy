@@ -57,12 +57,12 @@ that login expires.
 
 ## Wire
 
-- Methods: `google.api.http` bindings under `/api/v1/`, all `GET`. Lists are one calendar month of issue dates as one
-  page (Fleet's `ListNodes` precedent): `page_token` is reserved and must be empty, and the answer names the nearest
-  earlier and later months with records. Issue dates and months are counted in the service's time zone
-  (`Overview.time_zone`).
-- Query parameters are integers and strings only, the kinds Newsletter's Python decoder reads: the usage range is
-  `day_count` (7, 30 or 90), a month is `YYYY-MM`.
+- Methods: `google.api.http` bindings under `/api/v1/`, all `GET`. A list is one page: `page_token` is reserved and
+  must be empty. `ListEditions` answers one calendar month of issue dates (Fleet's `ListNodes` precedent) and names the
+  nearest earlier and later months with records; `ListRuns` answers every run, which the console draws on one time
+  axis. Issue dates and months are counted in the service's time zone (`Overview.time_zone`).
+- Query parameters are integers and strings only, the kinds Newsletter's Python decoder reads: a month is `YYYY-MM`,
+  and the usage range is `first_issue_date` and `last_issue_date` (`YYYY-MM-DD`, each open when it is left out).
 - JSON is the wire JSON profile ([`proto/README.md`](../../proto/README.md#wire-json-profile)). Every output field
   is `OUTPUT_ONLY` and written only when it has a value; Newsletter never writes `null`. Newsletter writes each
   answer with the codec's `to_wire` and compact `json.dumps(..., ensure_ascii=False, separators=(",", ":"))`, which
@@ -82,7 +82,9 @@ that login expires.
 | --- | --- |
 | `Overview.days` | The last 14 issue dates up to today, newest first |
 | `SummarizeRecentDays` | The runs of `Overview.days`, at most 14: the list view with `nodes`, `funnel` and `stories` without their reasons |
-| `ListRuns`, `ListEditions` | One month, at most 64 (0 means 64) |
+| `ListRuns` | Every run in the list view, the newest 1000 at most (0 means 1000) |
+| `ListEditions` | One month, at most 64 (0 means 64) |
+| `EditionSection` in `ListEditions` | Its opening paragraph only, with its first reference, how many there are, and its chart |
 | `ListModelCalls` | One run, at most 200 |
 | `ModelCall.reported_models`, `ModelCall.router_requests` | 4 each |
 | `RunNode.items` | 64 over the whole run |
@@ -90,7 +92,7 @@ that login expires.
 | `Run.consensus_leads` | 3 (the candidates node offers at most three) |
 | `Run.must_know_candidates` | 5 per discovery direction of the run's graph (each hands off at most five candidates) |
 | `ReferenceCheck.events` | 30; `source_urls` 2 each |
-| `SummarizeModelUsage` | 7, 30 or 90 issue dates, ending with the newest that has a run |
+| `SummarizeModelUsage` | `totals` and `nodes` over the asked range; `days` over every recorded issue date |
 | `SourceCatalog.config_history` | 10 revisions |
 | `FeedSource.recent` | The latest 7 scheduled runs |
 | `ArchiveStatus.issues` | 800, newest first |
@@ -118,8 +120,9 @@ that login expires.
   correction is 修订, an edition of any run but its issue date's scheduled run is 测试, and the rest are 日常. The archived
   document's type follows the same rules (it also files the editions from before the journal began as 测试), so the two
   agree for every edition created after it began.
-- **Model usage.** `Overview.week_usage` is `SummarizeModelUsage`'s `totals` for 7 issue dates: both count the
-  consecutive calendar dates ending with the newest issue date that has a run. An edition's `usage` is the summary
+- **Model usage.** `Overview.week_usage` is `SummarizeModelUsage`'s `totals` for the 7 consecutive calendar dates ending
+  with the newest issue date that has a run. `days` does not change with the range, so one answer draws the whole time
+  axis and the part of it that is read. An edition's `usage` is the summary
   frozen into its email, which has calls, tokens and completeness but no failure, partial or cost counts.
 - **Shared with Fleet and Home.** The unknown-record counts use the monitoring snapshot's predicates, the latest
   delivery (`Overview.latest_delivery`) its query, the drain state the deployment gate's rows, and the queued and

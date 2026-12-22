@@ -29,8 +29,10 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 
 每个回答是一个短的只读快照：独立连接、`mode=ro`、`query_only`、不信任 schema、只允许读取的 authorizer，一个读事务后关闭；
 在工作线程里运行，同时最多两个。它不取 `service.lock`/`store.lock`，不登记部署活动，也不写任何表（连监控快照记录的
-`monitoring_unknowns` 也不写），所以 drain、frozen 期间照常回答；Pod 重建期间不可用。查询都有上限且按键读取：一个月的运行或
-期刊（最多 64）、最近 14 天每天一次的运行、一次运行的调用（最多 200），冻结输入只取需要的 JSON 标量。
+`monitoring_unknowns` 也不写），所以 drain、frozen 期间照常回答；Pod 重建期间不可用。查询都有上限且按键读取：一个月的
+期刊（最多 64）、最近 14 天每天一次的运行、一次运行的调用（最多 200），冻结输入只取需要的 JSON 标量。`ListRuns` 和
+`SummarizeModelUsage` 覆盖全部历史（控制台把它们画在一条时间轴上），由 `console_history.py` 用几条聚合查询一次读完，
+只有没写成的运行才逐个读节点来说明原因。
 
 回答由线编解码器写成紧凑 JSON（`console_api.encode`），与 TypeScript 的 `toWire` 字节相同，控制台 Worker 不解析直接转发。
 错误是 `google.rpc.Status`，只带 `common.errors.v1` 原因和固定文字；日志只记异常类和散列引用，从不记录断言、请求或记录内容。

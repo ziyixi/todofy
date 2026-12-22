@@ -22,6 +22,7 @@ import ziyixi_proto.newsletter.ui.v1.overview_pb as overview_pb
 import ziyixi_proto.newsletter.ui.v1.run_pb as run_pb
 import ziyixi_proto.newsletter.ui.v1.source_catalog_pb as catalog_pb
 
+import newsletter.figures as newsletter_figures
 import newsletter.trigger as trigger
 import newsletter.workflow.content as content
 import newsletter.workflow.researcher as researcher
@@ -999,23 +1000,6 @@ def call_seconds(record: Row) -> float | None:
     return seconds(record.get("started_at"), record.get("finished_at"))
 
 
-def usage_days(
-    calls: Sequence[tuple[str, Row]],
-) -> list[model_call_pb.ModelUsageDay]:
-    """Per issue date and model (the first reported, else the requested)."""
-    groups: dict[tuple[str, str], list[Row]] = {}
-    for issue_date, record in calls:
-        models = reported_models(record)
-        model = models[0] if models else text(record.get("model"))
-        groups.setdefault((issue_date, model), []).append(record)
-    return [
-        model_call_pb.ModelUsageDay(
-            issue_date=day, model=model, usage=usage_totals(records)
-        )
-        for (day, model), records in sorted(groups.items())
-    ]
-
-
 def usage_nodes(
     calls: Sequence[tuple[str, Row]],
     definition: Sequence[Row],
@@ -1168,7 +1152,105 @@ def story_outcomes(
     ]
 
 
-def edition_body(context: Row | None, draft: Row) -> dict[str, Any]:
+def _chart(
+    chart: Row, numbers: Mapping[str, int], limitations: str
+) -> edition_pb.EditionChart:
+    """A chart as the draft or the snapshot holds it, its points numbered."""
+    return edition_pb.EditionChart(
+        kind=text(chart.get("kind")),
+        question=text(chart.get("question")),
+        metric=text(chart.get("metric")),
+        unit=text(chart.get("unit")),
+        period=text(chart.get("period")),
+        caption=text(chart.get("caption")),
+        alt_text=text(chart.get("alt_text")),
+        limitations=limitations,
+        points=tuple(
+            edition_pb.EditionChartPoint(
+                label=text(point.get("label")),
+                decimal_value=text(point.get("decimal_value")),
+                missing_reason=text(point.get("missing_reason")),
+                reference_numbers=tuple(
+                    numbers[citation]
+                    for citation in point.get("citations") or []
+                    if citation in numbers
+                ),
+            )
+            for point in rows(chart.get("points"))
+        ),
+    )
+
+
+def section_charts(
+    figures: Sequence[Row], numbers: Mapping[str, int]
+) -> dict[int, edition_pb.EditionChart]:
+    """Each story's frozen chart, left out when the email could not draw it."""
+    charts = {}
+    for figure in figures:
+        index, chart = figure.get("section"), _mapping(figure.get("chart"))
+        try:
+            newsletter_figures.layout(dict(chart))
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            continue
+        if isinstance(index, int):
+            charts[index] = _chart(
+                chart, numbers, text(chart.get("limitations"))
+            )
+    return charts
+
+
+def listed_sections(
+    sections: Sequence[Row], packets: Sequence[Row], figures: Sequence[Row]
+) -> tuple[edition_pb.EditionSection, ...]:
+    """An issue's stories as a list shows them.
+
+    Each by its opening paragraph, the source it cites first and its chart;
+    the numbers of the references belong to the whole issue (edition_body).
+    """
+    sources = {
+        f"{packet.get('id')}/{source.get('id')}": source
+        for packet in packets
+        for source in rows(_mapping(packet.get("content")).get("sources"))
+    }
+    charts = section_charts(figures, {})
+    listed = []
+    for index, section in enumerate(sections):
+        paragraphs = rows(section.get("paragraphs"))
+        cited = list(
+            dict.fromkeys(
+                citation
+                for paragraph in paragraphs
+                for citation in paragraph.get("citations") or []
+                if citation in sources
+            )
+        )
+        lead = sources[cited[0]] if cited else None
+        listed.append(
+            edition_pb.EditionSection(
+                kind=text(section.get("kind")),
+                heading=text(section.get("heading")),
+                paragraphs=tuple(
+                    edition_pb.EditionParagraph(text=text(p.get("text")))
+                    for p in paragraphs[:1]
+                ),
+                chart=charts.get(index),
+                lead_reference=edition_pb.EditionReference(
+                    title=text(lead.get("title")),
+                    url=http_url(lead.get("url")),
+                    access_scope=text(lead.get("access_scope")),
+                    publication_date=text(lead.get("published_at")),
+                )
+                if lead
+                else None,
+                reference_count=len(cited),
+            )
+        )
+    return tuple(listed)
+
+
+def edition_body(
+    context: Row | None, draft: Row, figures: Sequence[Row] = ()
+) -> dict[str, Any]:
     """The structured body and its numbered references.
 
     Or the draft's text without numbers when the email's numbering cannot be
@@ -1194,56 +1276,57 @@ def edition_body(context: Row | None, draft: Row) -> dict[str, Any]:
         for source in packet["content"].get("sources", []):
             scopes[f"{packet['id']}/{source['id']}"] = source["access_scope"]
 
-    def numbers(references: Iterable[Row]) -> tuple[int, ...]:
-        return tuple(int(ref["number"]) for ref in references)
+    references = {
+        int(ref["number"]): edition_pb.EditionReference(
+            number=int(ref["number"]),
+            title=text(ref["title"]),
+            url=http_url(ref["url"]),
+            access_scope=text(scopes.get(ref["citation"])),
+            publication_date=text(ref.get("published_at")),
+        )
+        for ref in context["references"]
+    }
+    numbered = {
+        ref["citation"]: int(ref["number"]) for ref in context["references"]
+    }
+    charts = section_charts(figures, numbered)
+
+    def numbers(cited: Iterable[Row]) -> tuple[int, ...]:
+        return tuple(int(ref["number"]) for ref in cited)
+
+    def section(index: int, value: Row) -> edition_pb.EditionSection:
+        paragraphs = tuple(
+            edition_pb.EditionParagraph(
+                text=p["text"], reference_numbers=numbers(p["references"])
+            )
+            for p in value["paragraphs"]
+        )
+        cited = list(
+            dict.fromkeys(n for p in paragraphs for n in p.reference_numbers)
+        )
+        return edition_pb.EditionSection(
+            kind=value["kind"],
+            heading=value["heading"],
+            paragraphs=paragraphs,
+            limitations="\n".join(value["limitations"]),
+            chart=charts.get(index),
+            lead_reference=references[cited[0]] if cited else None,
+            reference_count=len(cited),
+        )
 
     body: dict[str, Any] = {
         "sections": tuple(
-            edition_pb.EditionSection(
-                kind=section["kind"],
-                heading=section["heading"],
-                paragraphs=tuple(
-                    edition_pb.EditionParagraph(
-                        text=p["text"],
-                        reference_numbers=numbers(p["references"]),
-                    )
-                    for p in section["paragraphs"]
-                ),
-                limitations="\n".join(section["limitations"]),
-            )
-            for section in context["sections"]
+            section(index, value)
+            for index, value in enumerate(context["sections"])
         ),
-        "references": tuple(
-            edition_pb.EditionReference(
-                number=int(ref["number"]),
-                title=text(ref["title"]),
-                url=http_url(ref["url"]),
-                access_scope=text(scopes.get(ref["citation"])),
-                publication_date=text(ref.get("published_at")),
-            )
-            for ref in context["references"]
-        ),
+        "references": tuple(references.values()),
     }
     chart = context.get("chart")
     if chart:
-        body["chart"] = edition_pb.EditionChart(
-            kind=text(chart.get("kind")),
-            question=text(chart.get("question")),
-            metric=text(chart.get("metric")),
-            unit=text(chart.get("unit")),
-            period=text(chart.get("period")),
-            caption=text(chart.get("caption")),
-            alt_text=text(chart.get("alt_text")),
-            limitations="\n".join(chart.get("limitations") or []),
-            points=tuple(
-                edition_pb.EditionChartPoint(
-                    label=text(row["label"]),
-                    decimal_value=text(row.get("value")),
-                    missing_reason=text(row.get("missing_reason")),
-                    reference_numbers=numbers(row["references"]),
-                )
-                for row in chart["rows"]
-            ),
+        body["chart"] = _chart(
+            context["draft"]["chart"],
+            numbered,
+            "\n".join(chart.get("limitations") or []),
         )
     reading = context.get("reading")
     if reading:
