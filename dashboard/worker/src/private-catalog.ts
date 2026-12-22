@@ -44,9 +44,11 @@ export const PRIVATE_CATALOG_MAX_BYTES = PRIVATE_CATALOG_CHUNK_BYTES * PRIVATE_C
  * At most this many entries in a registration, each with at most one probe: Home's public registry keeps room for them in
  * every refresh and tick (test/registry.test.ts), so a public change never leaves a private catalogue over budget.
  */
-export const PRIVATE_CATALOG_ENTRIES_MAX = 8;
-/** At most this many capability reports in a registration (three capabilities for each of its entries). */
-export const PRIVATE_CAPABILITY_REPORTS_MAX = 24;
+export const PRIVATE_CATALOG_ENTRIES_MAX = 16;
+/** At most this many capability reports in a registration: three capabilities for each of its entries. */
+export const PRIVATE_CAPABILITY_REPORTS_MAX = 3 * PRIVATE_CATALOG_ENTRIES_MAX;
+/** At most this many resources in a registration: three for each of its entries. Its Workers are at most one for each. */
+export const PRIVATE_RESOURCES_MAX = 3 * PRIVATE_CATALOG_ENTRIES_MAX;
 /** At most this many private workflows tracked via salted digests. */
 export const PRIVATE_WORKFLOWS_MAX = 16;
 
@@ -449,9 +451,9 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
       Array.isArray(registration.entries) &&
         registration.entries.length <= PRIVATE_CATALOG_ENTRIES_MAX &&
         Array.isArray(registration.workers) &&
-        registration.workers.length <= 8 &&
+        registration.workers.length <= PRIVATE_CATALOG_ENTRIES_MAX &&
         Array.isArray(registration.resources) &&
-        registration.resources.length <= 24,
+        registration.resources.length <= PRIVATE_RESOURCES_MAX,
     );
     for (const entry of registration.entries) checkEntry(entry);
     const entryIds = new Set(registration.entries.map((entry: Record<string, unknown>) => entry.id));
