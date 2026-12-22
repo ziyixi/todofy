@@ -2268,7 +2268,7 @@ def test_authored_email_preserves_context_and_optional_sections(
     newsroom_config, limitation
 ):
     draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
-    chart = draft.pop("chart")
+    chart = copy.deepcopy(rendering.SAMPLE_CHART)
     chart.update(limitations="", unit="%", points=chart["points"][:2])
     draft["sections"][0]["limitations"] = ""
     draft["sections"][1]["limitations"] = limitation

@@ -237,10 +237,10 @@ User-Agent 按维基媒体政策写明公开仓库地址。不用 In the news（
 ## 模板与邮件兼容
 
 模板使用有限 Jinja：if、for、set、非递归宏及少量已有过滤器。不允许 import/include、
-任意函数调用、文件／网络访问、脚本、事件属性或 CSS 外部资源。只允许已冻结图表的 CID 图片，
+任意函数调用、文件／网络访问、脚本、事件属性、图片或 CSS 外部资源；
 引用链接仍遵循公开 HTTPS URL 规则。HTML源码最多64KiB，渲染输出最多1MiB；循环也有预算。
 校验会离线渲染完整和可选栏目缺席两种输入，检查章节、图表解释、来源、阅读卡、私人事件和用量页脚没有丢失。
-不引用 `chart` 的模板按新版面检查：每条新闻的 `section.group`（题材小标题，同题材只在第一条给出）、
+每条新闻的 `section.group`（题材小标题，同题材只在第一条给出）、
 `section.sources`（按网站名列出的来源）和 `section.figure`（四种小图，见[工作流](workflow.md#选什么怎样讲清楚)）
 都要画出来；个人事项用 `personal.rows`（左侧的时间或类别、正文、并排的名称）、`personal.legend` 和 `personal.coming`（接下来几天，左侧是日期），位置不限，用量页脚仍在最后。
 使用 email-safe 表格和内联样式；不依赖 JavaScript、远程字体或邮件客户端不一致支持的折叠组件。

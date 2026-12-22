@@ -29,7 +29,6 @@ py_wheel(
         "httpx",
         "protobuf",
         "jinja2",
-        "pillow",
         "pyyaml",
         "PyJWT",
         "cryptography",
@@ -44,12 +43,6 @@ py_wheel(
     tags = ["manual"],
     version = "0.1.0",
     deps = [":wheel_files"],
-)
-
-pkg_tar(
-    name = "image_font_layer",
-    tags = ["manual"],
-    deps = ["@newsletter_fonts//:data.tar.xz"],
 )
 
 python_service_image(
@@ -68,9 +61,7 @@ python_service_image(
     entrypoint = ["newsletter"],
     env = {
         "NEWSLETTER_DATA_DIR": "/var/lib/newsletter",
-        "NEWSLETTER_CHART_FONT": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     },
-    layers = [":image_font_layer"],
     library = "//newsletter/src/newsletter:library",
     ports = [
         "8080",

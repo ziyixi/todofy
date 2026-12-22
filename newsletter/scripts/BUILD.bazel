@@ -22,12 +22,10 @@ py_library(
         name = script + "_test",
         srcs = ["//tools/bazel/python:newsletter_smoke_test.py"],
         config = "//newsletter:pyproject.toml",
-        data = ["//tools/bazel/python:noto_cjk_font"],
         env = {
             "BAZEL_COPY_WORKSPACE": "1",
             "BAZEL_CHILD_PYTHON": "1",
             "NEWSLETTER_SMOKE_MODULE": script,
-            "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
         },
         imports = [
             ".",
@@ -55,7 +53,6 @@ pytest_test(
         "//packages/py-access:wheel",
         "//packages/py-tracing:wheel",
         "//proto:python_wheel",
-        "//tools/bazel/python:noto_cjk_font",
     ],
     env = {
         "NEWSLETTER_PROJECT": "$(rootpath //newsletter:pyproject.toml)",
@@ -66,7 +63,6 @@ pytest_test(
         "NEWSLETTER_CLIENT_WHEEL": "$(rootpath //packages/model-router-client/python:wheel)",
         "NEWSLETTER_ACCESS_WHEEL": "$(rootpath //packages/py-access:wheel)",
         "NEWSLETTER_TRACING_WHEEL": "$(rootpath //packages/py-tracing:wheel)",
-        "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
     },
     imports = ["."],
     deps = ["@python_deps//packaging"],

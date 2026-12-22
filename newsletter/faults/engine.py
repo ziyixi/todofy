@@ -40,7 +40,6 @@ NAMES = {
 }
 ROOT = pathlib.Path(__file__).parents[2]
 SAMPLE = ROOT / "newsletter/tests/fixtures/content-config"
-FONT = ROOT / "tools/bazel/python/NotoSansCJK-Regular.ttc"
 DIRECTION = "03-world"
 EDITORIAL = """\
 max_public_items: 1
@@ -158,7 +157,6 @@ def main() -> None:
     for variable, name in NAMES.items():
         hosts[name] = os.environ[variable]
         os.environ[variable] = name
-    os.environ["NEWSLETTER_CHART_FONT"] = str(FONT)
     configuration = pathlib.Path(os.environ["NEWSLETTER_DATA_DIR"], "config")
     os.environ["NEWSLETTER_CONTENT_CONFIG_DIR"] = str(configuration)
     scale = float(os.environ.get("SERVICE_TIME_SCALE", "1"))

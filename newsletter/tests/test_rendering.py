@@ -3,45 +3,33 @@
 import base64
 import copy
 import hashlib
-import io
 import json
-import re
 
-import PIL.Image as Image
-import PIL.ImageDraw as ImageDraw
 import pytest
 
 import newsletter.adapters as adapters
-import newsletter.charts as newsletter_charts
 import newsletter.contracts as contracts
 import newsletter.rendering as newsletter_rendering
 import newsletter.todofy as todofy
-import tests.support.charts as charts
+import tests.support.notion_content as notion_content
 import tests.support.rendering as rendering
-
-
-def sample_without_chart():
-    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
-    draft.pop("chart")
-    return draft
 
 
 def test_safe_static_email_and_plain_text_sources():
     result = rendering.render_edition(
-        rendering.SAMPLE_DRAFT, rendering.SAMPLE_PACKETS, "2026-09-05"
+        rendering.SAMPLE_DRAFT,
+        rendering.SAMPLE_PACKETS,
+        "2026-09-05",
+        figures=[rendering.SAMPLE_FIGURE],
     )
     parsed = rendering.ParsedEmail(result["html"])
     assert not {"script", "svg", "details", "summary", "iframe"}.intersection(
         parsed.tags
     )
-    assert parsed.images[0]["src"] == newsletter_rendering.CHART_CID
-    assert (
-        parsed.images[0]["alt"] == rendering.SAMPLE_DRAFT["chart"]["alt_text"]
-    )
-    assert "图表原始数据" in result["html"]
-    assert (
-        "42" in result["text"] and "另一组：缺失（尚未公布）" in result["text"]
-    )
+    assert not parsed.images
+    for point in rendering.SAMPLE_FIGURE["chart"]["points"]:
+        assert point["label"] in "".join(parsed.text)
+        assert point["label"] in result["text"]
     assert "[1] 模拟调查：工具使用与流程变化" in result["text"]
     assert "https://example.org/research/methods" in result["text"]
     assert result["html"].count("研究介绍") == 1
@@ -65,98 +53,14 @@ def test_render_does_not_mutate_inputs_and_is_byte_deterministic():
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode()
     assert hashlib.sha256(canonical).hexdigest() == first["render_hash"]
-    image = Image.open(io.BytesIO(base64.b64decode(first["chart_png"])))
-    assert image.format == "PNG" and image.width == 1280
-    assert "timestamp" not in image.info
-
-
-def test_rendered_png_contains_chart_context_and_only_its_own_source_titles(
-    monkeypatch,
-):
-    records = charts.record_draw_text(monkeypatch)
-    rendered = rendering.render_edition(
-        rendering.SAMPLE_DRAFT, rendering.SAMPLE_PACKETS, "2026-09-05"
-    )
-    image = Image.open(io.BytesIO(base64.b64decode(rendered["chart_png"])))
-    drawn = "".join(
-        record["text"] for record in charts.final_text(records, image)
-    )
-    chart = rendering.SAMPLE_DRAFT["chart"]
-    for field in ("question", "caption", "limitations"):
-        assert charts.compact(chart[field]) in charts.compact(drawn)
-    assert charts.compact(
-        newsletter_charts.chart_metadata(chart)
-    ) in charts.compact(drawn)
-    assert "来源：[1]" in drawn
-    assert "模拟调查：工具使用与流程变化" in drawn
-    assert "2026-09-04" in drawn
-    assert "模拟方法说明：为什么采用率不是生产率" not in drawn
-    assert "模拟数据 · 试刊样张" in drawn
-
-
-@pytest.mark.parametrize("kind", ["bar", "line"])
-def test_graph_card_without_images_or_body_preserves_explanation_and_data(
-    kind,
-):
-    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
-    chart = draft["chart"]
-    chart.update(
-        kind=kind,
-        question="虚构两组训练后，测试成绩差异意味着什么？",
-        caption=(
-            "离线样张比较测试组与参照组。Cohen's d "
-            "用组内分散程度衡量均值差异：正值表示测试组分数较高，"
-            "零表示均值相同；这不是百分比或真实疗效。"
-        ),
-        metric="成绩均值标准化差异（Cohen's d）",
-        unit="Cohen's d",
-        period="虚构短期测试，非长期随访",
-        limitations="仅用于绘图测试；不能推断真实人群、持久效果或通用效应阈值。",
-    )
-    chart["points"][0]["decimal_value"] = "-0.4"
-    chart["points"][1]["decimal_value"] = "0"
-    chart["points"][2]["decimal_value"] = "0.7"
-    rendered = rendering.render_edition(
-        draft, rendering.SAMPLE_PACKETS, "2026-09-05"
-    )
-    degraded_html = re.sub(
-        r"<style\b[^>]*>.*?</style>|<img\b[^>]*>",
-        "",
-        rendered["html"],
-        flags=re.S,
-    )
-    card_html = degraded_html.split("一图看懂 / 数据视角", 1)[1].split(
-        "研究介绍", 1
-    )[0]
-    parsed = rendering.ParsedEmail(card_html)
-    visible = "".join(parsed.text)
-    assert not parsed.images
-    assert "图表原始数据" in card_html
-    for field in ("question", "caption", "limitations"):
-        assert chart[field] in visible
-    assert newsletter_charts.chart_metadata(chart) in visible
-    assert "Cohen's d）（Cohen's d）" not in visible
-    assert "来源：[1] 模拟调查：工具使用与流程变化 · 2026-09-04" in visible
-    for point in chart["points"]:
-        assert point["label"] in visible
-        expected = point.get(
-            "decimal_value", f"缺失（{point.get('missing_reason')}）"
-        )
-        assert expected in visible
-    assert "小效应" not in visible and "大效应" not in visible
-    for section in draft["sections"]:
-        assert section["paragraphs"][0]["text"] not in visible
 
 
 @pytest.mark.parametrize("with_chart", [False, True])
-def test_legacy_frozen_artifacts_never_use_the_current_chart_or_template(
+def test_legacy_frozen_artifacts_never_use_the_current_template(
     monkeypatch, with_chart
 ):
     # A synthetic old-format payload: no current renderer is used to build it.
-    buffer = io.BytesIO()
-    if with_chart:
-        Image.new("RGB", (2, 2), "white").save(buffer, format="PNG")
-    png = buffer.getvalue()
+    png = notion_content.PNG if with_chart else b""
     rendered = {
         "html": "<p>离线旧版样张</p>"
         + ('<img src="cid:newsletter-chart" alt="旧图">' if png else ""),
@@ -174,7 +78,6 @@ def test_legacy_frozen_artifacts_never_use_the_current_chart_or_template(
         )
 
     monkeypatch.setattr("newsletter.rendering.render_edition", fail_rerender)
-    monkeypatch.setattr("newsletter.charts.render_chart_png", fail_rerender)
     assert adapters._frozen(edition) == (
         "离线旧版样张",
         rendered["html"],
@@ -249,9 +152,6 @@ def test_edition_context_numbers_references_exactly_as_the_email():
                 f"[{ref['number']}]" for ref in paragraph["references"]
             )
             assert paragraph["text"] + markers in text
-    for row in edition["chart"]["rows"]:
-        markers = "".join(f"[{ref['number']}]" for ref in row["references"])
-        assert row["label"] in text and markers in text
     reading = edition["reading"]
     assert f"原文与方法 [{reading['reference']['number']}]" in text
     assert [ref["number"] for ref in reading["supporting_references"]] == [3]
@@ -268,7 +168,7 @@ def test_edition_context_numbers_references_exactly_as_the_email():
 
 def small_chart(**changes):
     return {
-        **copy.deepcopy(rendering.SAMPLE_DRAFT["chart"]),
+        **copy.deepcopy(rendering.SAMPLE_CHART),
         "question": "虚构两组相差一倍",
         "unit": "%",
         "caption": "仅供测试。",
@@ -286,7 +186,7 @@ def small_chart(**changes):
 
 
 def test_a_story_chart_is_measured_inside_its_own_section():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     figures = [{"section": 1, "chart": small_chart()}]
     before = copy.deepcopy(figures)
     edition = newsletter_rendering.edition_context(
@@ -309,7 +209,7 @@ def test_a_story_chart_is_measured_inside_its_own_section():
 
 
 def test_a_frozen_chart_that_no_longer_draws_never_blocks_the_issue():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     chart = small_chart(question="长" * 61)
     rendered = rendering.render_edition(
         draft,
@@ -322,7 +222,7 @@ def test_a_frozen_chart_that_no_longer_draws_never_blocks_the_issue():
 
 
 def test_sections_name_their_subject_once_and_link_each_source_by_site():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     section = draft["sections"][0]
     section["paragraphs"][0]["citations"] = [
         "sample-packet/survey",
@@ -367,7 +267,7 @@ def test_personal_titles_split_into_a_margin_label_text_and_chips():
 
 
 def test_edition_context_without_chart_or_reading_and_unknown_citation():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     draft.pop("recommended_reading")
     edition = newsletter_rendering.edition_context(
         draft, rendering.SAMPLE_PACKETS
@@ -379,7 +279,7 @@ def test_edition_context_without_chart_or_reading_and_unknown_citation():
 
 
 def test_html_injection_is_text_not_markup():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     attack = '<img src="x" onerror="alert(1)"> & <script>alert(2)</script>'
     draft["title"] = attack
     draft["sections"][0]["paragraphs"][0]["text"] = attack
@@ -408,67 +308,32 @@ def test_unsafe_source_url_rejected(url):
     packets = copy.deepcopy(rendering.SAMPLE_PACKETS)
     packets[0]["content"]["sources"][0]["url"] = url
     with pytest.raises(contracts.ContractError, match="public HTTP"):
-        rendering.render_edition(sample_without_chart(), packets, "2026-09-05")
+        rendering.render_edition(
+            copy.deepcopy(rendering.SAMPLE_DRAFT), packets, "2026-09-05"
+        )
 
 
 def test_unknown_citation_rejected():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     draft["sections"][0]["paragraphs"][0]["citations"] = ["unknown/source"]
     with pytest.raises(contracts.ContractError, match="Citation"):
         rendering.render_edition(draft, rendering.SAMPLE_PACKETS, "2026-09-05")
 
 
-def test_chart_zero_and_missing_are_distinct():
+def test_the_one_chart_of_an_old_issue_is_read_but_never_drawn_again():
     draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
-    draft["chart"]["points"][0]["decimal_value"] = "0"
-    result = rendering.render_edition(
-        draft, rendering.SAMPLE_PACKETS, "2026-09-05"
+    draft["chart"] = copy.deepcopy(rendering.SAMPLE_CHART)
+    edition = newsletter_rendering.edition_context(
+        draft, rendering.SAMPLE_PACKETS
     )
-    assert "试用过：0[" in result["text"]
-    assert "另一组：缺失（尚未公布）" in result["text"]
-    changed = copy.deepcopy(draft)
-    changed["chart"]["points"][-1] = {
-        "label": "另一组",
-        "decimal_value": "0",
-        "citations": ["sample-packet/survey"],
-    }
-    assert (
-        rendering.render_edition(
-            changed, rendering.SAMPLE_PACKETS, "2026-09-05"
-        )["chart_png"]
-        != result["chart_png"]
-    )
-
-
-def test_line_chart_breaks_at_missing_instead_of_connecting(monkeypatch):
-    chart = copy.deepcopy(rendering.SAMPLE_DRAFT["chart"])
-    chart["kind"] = "line"
-    chart["points"] = [
-        {"label": "甲", "decimal_value": "10"},
-        {"label": "乙", "missing_reason": "未公布"},
-        {"label": "丙", "decimal_value": "10"},
-    ]
-    segments = []
-    original = ImageDraw.ImageDraw.line
-
-    def line(draw, xy, *args, **kwargs):
-        if kwargs.get("fill") == "#28604e":
-            segments.append(xy)
-        return original(draw, xy, *args, **kwargs)
-
-    monkeypatch.setattr(ImageDraw.ImageDraw, "line", line)
-    newsletter_charts.render_chart_png(chart, False)
-    # Observe data segments, not a pixel strip whose Y coordinates move with
-    # self-contained chart headers. Missing resets the previous point.
-    assert segments == []
-    chart["points"][1] = {"label": "乙", "decimal_value": "10"}
-    newsletter_charts.render_chart_png(chart, False)
-    assert len(segments) == 2
-    assert segments[0][2:] == segments[1][:2]
+    last = edition["chart"]["rows"][-1]
+    assert (last["value"], last["missing_reason"]) == (None, "尚未公布")
+    with pytest.raises(ValueError, match="figures"):
+        rendering.render_edition(draft, rendering.SAMPLE_PACKETS, "2026-09-05")
 
 
 def test_without_chart_or_reading_is_valid_and_no_fixture_claim_without_flag():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     draft.pop("recommended_reading")
     packets = copy.deepcopy(rendering.SAMPLE_PACKETS)
     packets[0]["is_fixture"] = False
@@ -480,7 +345,7 @@ def test_without_chart_or_reading_is_valid_and_no_fixture_claim_without_flag():
 
 
 def test_optional_protojson_defaults_are_rendered_consistently():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     draft.pop("introduction")
     draft.pop("limitations")
     absent = rendering.render_edition(
@@ -503,7 +368,7 @@ def test_source_title_and_query_attribute_are_escaped():
         'https://example.org/?q="quoted"&x=1'
     )
     rendered = rendering.render_edition(
-        sample_without_chart(), packets, "2026-09-05"
+        copy.deepcopy(rendering.SAMPLE_DRAFT), packets, "2026-09-05"
     )
     parsed = rendering.ParsedEmail(rendered["html"])
     assert "b" not in parsed.tags
@@ -512,7 +377,7 @@ def test_source_title_and_query_attribute_are_escaped():
 
 
 def test_research_card_paragraphs_preserve_plain_text_and_escape_markup():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     attack = '<script>alert(1)</script> & <img src="x" onerror="alert(2)">'
     first = "问题：这份模拟研究测了什么？\n方法：比较两个测试组。"
     second = "结果与边界：" + attack
@@ -538,7 +403,7 @@ def test_research_card_paragraphs_preserve_plain_text_and_escape_markup():
 
 
 def test_research_card_keeps_full_contract_length_without_silent_truncation():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     reason = "研" * 1000
     draft["recommended_reading"]["reason"] = reason
     result = rendering.render_edition(
@@ -637,7 +502,7 @@ def test_eight_topics_have_independent_titles_bodies_and_local_boundaries():
 
 
 def test_topic_boundary_preserves_newlines_and_escapes_markup():
-    draft = sample_without_chart()
+    draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     draft.pop("recommended_reading")
     draft["sections"] = [
         {

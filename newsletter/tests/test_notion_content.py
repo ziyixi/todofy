@@ -22,6 +22,7 @@ import newsletter.settings as newsletter_settings
 import newsletter.store as store
 import newsletter.worker as worker
 import tests.support.notion_content as notion_content
+import tests.support.rendering as rendering
 
 
 def property_text(projection, name):
@@ -253,6 +254,38 @@ def test_edition_keeps_sections_reading_chart_sources_and_topics():
     )
     assert result.key == "edition:edition-fixture"
     assert "material_ids" not in result.properties
+
+
+def test_each_story_keeps_its_own_chart_as_text_beside_it():
+    value = notion_content.edition()
+    del value["draft"]["chart"]
+    value["rendered"]["chart_png"] = ""
+    snapshots = [notion_content.packet()]
+    plain = newsletter_notion_content.edition_projection(
+        value, packets=snapshots
+    )
+    result = newsletter_notion_content.edition_projection(
+        value, packets=snapshots, figures=[rendering.SAMPLE_FIGURE]
+    )
+    text = notion_content.block_text(result.blocks)
+    chart = rendering.SAMPLE_FIGURE["chart"]
+    heading = value["draft"]["sections"][1]["heading"]
+    assert text.index(heading) < text.index("图：" + chart["question"])
+    assert "试用过：42%" in text and chart["caption"] in text
+    assert result.chart_png is None
+    added = [block for block in result.blocks if block not in plain.blocks]
+    assert len(result.blocks) == len(plain.blocks) + 1 and len(added) == 1
+    # A chart that no longer draws leaves the archived story as it is.
+    broken = {
+        "section": 1,
+        "chart": {**chart, "question": "长" * 61},
+    }
+    assert (
+        newsletter_notion_content.edition_projection(
+            value, packets=snapshots, figures=[broken]
+        ).blocks
+        == plain.blocks
+    )
 
 
 def test_public_default_ignores_private_email_and_payload():

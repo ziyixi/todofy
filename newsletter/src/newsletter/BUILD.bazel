@@ -23,7 +23,6 @@ py_library(
         "@python_deps//httpx",
         "@python_deps//jinja2",
         "@python_deps//markupsafe",
-        "@python_deps//pillow",
         "@python_deps//protobuf",
         "@python_deps//pyyaml",
         "@python_deps//starlette",

@@ -20,7 +20,7 @@
 
 除第一行外，路径均相对于 `src/newsletter/`。包内 `instructions/` 只供离线演示的假流程；提示词、政策、模板、流程和模型只在 `content-config/`，测试用的一份固定样本在 `tests/fixtures/content-config/`。新增供应商先实现现有 Protocol，再在 `lifecycle.py` 显式选择；同步补 settings 校验、启用时的 preflight 和离线故障测试。新增公开字段先改公共 proto，由公共仓库生成、验证并发布 `ziyixi-protos` GitHub Release wheel，再更新 newsletter 的精确版本/URL/uv 锁；本仓库不生成或复制 protobuf。
 
-`lifecycle.py` 统一拥有目录锁、Store、后端和 worker：先检查，再启动；关闭时先取消并等待 worker，再关闭 Store。它不承载 HTTP 路由。`model_io.py` 仅处理模型数据边界，不成为通用 utils 集合。`charts.py` 仅负责 PNG 与字体；引用编号、正文和冻结 hash 仍由 renderer 管理。
+`lifecycle.py` 统一拥有目录锁、Store、后端和 worker：先检查，再启动；关闭时先取消并等待 worker，再关闭 Store。它不承载 HTTP 路由。`model_io.py` 仅处理模型数据边界，不成为通用 utils 集合。`figures.py` 仅把一条新闻的小图换算成表格的宽高与文字；引用编号、正文和冻结 hash 仍由 renderer 管理。
 
 一期简报的每一步（`workflow.<节点类型>`、`edition.prepare`、`edition.send`）和每次对外调用都记进[请求追踪](../../traces/README.md)，只有名称、时间、状态和刊期、运行的编号；新增步骤或对外调用时用 [`packages/py-tracing`](../../packages/py-tracing/README.md) 的 `step` 和 `call`。收集服务不应答时，写稿和寄信照常。
 
@@ -87,7 +87,7 @@ schema、模板安全与冻结配置校验仍留在各自调用边界。
 
 GitHub wheel URL 属于 `tool.uv.sources`，不是 PyPI 索引。只把 newsletter wheel 交给普通 `pip install`，无法自动发现这个仅在 GitHub 发布的依赖；部署使用本仓库的 `uv.lock`。Bazel wheel smoke 使用声明的锁定运行依赖层和三个共享/应用 wheel，在源码目录外的新空环境中验证分包、资源和合成 demo，不调用安装解析器或下载。
 
-移动渲染逻辑时，在同一环境保留改动前的 HTML/text/PNG/hash 并逐字比较；字体差异意味着跨系统 PNG hash 不宜硬编码成统一 golden。模型流程重构同时比较提示词、公共模型参数和 schema 字段顺序，不能只看新代码自己的测试是否通过。
+移动渲染逻辑时，保留改动前的 HTML/text/hash 并逐字比较。模型流程重构同时比较提示词、公共模型参数和 schema 字段顺序，不能只看新代码自己的测试是否通过。
 
 源码与资源在 src/，回归在 tests/，可重复运行的验证工具在 scripts/。本机缓存、dist、demo 和一次性对比证据只进被忽略的 `.artifacts/`；保留一个 `.venv`。凭据、登录缓存、真实服务数据与预览使用仓库和同步盘之外的私有目录。不要把临时调查脚本提升为长期工具，除非确实需要重复运行。
 

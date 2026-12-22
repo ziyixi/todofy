@@ -38,8 +38,6 @@ _CONTEXT_KEYS = frozenset(
         "draft",
         "sections",
         "references",
-        "chart",
-        "chart_cid",
         "reading",
         "issue_date",
         "date_label",
@@ -457,14 +455,13 @@ class _EmailHTML(parser.HTMLParser):
         self.in_style = False
         self.in_title = False
         self.count = 0
-        self.images: list[dict[str, str | None]] = []
         self.allowed_links = allowed_links
 
     def handle_starttag(
         self, tag: str, attrs: list[tuple[str, str | None]]
     ) -> None:
         self.count += 1
-        if self.count > 10000 or tag not in _TAGS | {"img"}:
+        if self.count > 10000 or tag not in _TAGS:
             raise TemplateValidationError(
                 "Email template HTML element is unsupported"
             )
@@ -499,25 +496,14 @@ class _EmailHTML(parser.HTMLParser):
                 continue
             if tag == "a" and name == "rel" and value == "noopener noreferrer":
                 continue
-            if tag == "img" and (
-                name == "alt"
-                or (name == "src" and value == "cid:newsletter-chart")
-            ):
-                continue
             if tag == "meta" and name in {"charset", "name", "content"}:
                 continue
             raise TemplateValidationError(
                 "Email template has an unsupported HTML attribute"
             )
-        if tag == "img" and dict(attrs).get("src") != "cid:newsletter-chart":
-            raise TemplateValidationError(
-                "Email template images must use the frozen chart CID"
-            )
-        if tag == "img":
-            self.images.append(dict(attrs))
 
     def handle_endtag(self, tag: str) -> None:
-        if tag not in _TAGS | {"img"}:
+        if tag not in _TAGS:
             raise TemplateValidationError(
                 "Email template HTML element is unsupported"
             )
@@ -571,13 +557,6 @@ def _render(template: jinja2.Template, context: dict[str, Any]) -> str:
         if not {"html", "body", "table"}.issubset(parsed.tags):
             raise TemplateValidationError(
                 "Email template must provide a complete table-based email"
-            )
-        chart = context["chart"]
-        if len(parsed.images) != (1 if chart else 0) or (
-            chart and parsed.images[0].get("alt") != chart["alt_text"]
-        ):
-            raise TemplateValidationError(
-                "Email template must preserve its chart and description"
             )
         return html
     except TemplateValidationError:
@@ -644,14 +623,8 @@ def _figure_markers() -> list[str]:
 _FIGURE_TEXT = ("TITLE", "NOTE")
 
 
-def _fixture_context(
-    *, full: bool, own_figures: bool = False
-) -> dict[str, Any]:
-    """Exercise the renderer contract with synthetic markers, not live data.
-
-    ``own_figures`` gives every story its own chart; the older layout has one
-    shared chart image instead.
-    """
+def _fixture_context(*, full: bool) -> dict[str, Any]:
+    """Exercise the renderer contract with synthetic markers, not live data."""
     reference = {
         "number": 1,
         "citation": "fixture/source",
@@ -673,7 +646,7 @@ def _fixture_context(
         "figure": None,
     }
     sections = [section]
-    if full and own_figures:
+    if full:
         sections += [
             {**section, "group": "", "figure": _fixture_figure(*chart)}
             for chart in _FIXTURE_CHARTS
@@ -687,35 +660,6 @@ def _fixture_context(
         },
         "sections": sections,
         "references": [reference],
-        "chart": {
-            "kind": "bar",
-            "question": "VALIDATE_CHART_QUESTION",
-            "metric": "VALIDATE_CHART_METRIC",
-            "unit": "%",
-            "period": "模拟",
-            "caption": "VALIDATE_CHART_CAPTION",
-            "alt_text": "VALIDATE_CHART_ALT",
-            "metadata": "VALIDATE_CHART_METADATA",
-            "source_note": "VALIDATE_CHART_SOURCE",
-            "limitations": ["VALIDATE_CHART_LIMITATION"],
-            "rows": [
-                {
-                    "label": "VALIDATE_POINT",
-                    "value": "12",
-                    "missing_reason": "",
-                    "references": [reference],
-                },
-                {
-                    "label": "VALIDATE_MISSING",
-                    "value": None,
-                    "missing_reason": "VALIDATE_MISSING_REASON",
-                    "references": [],
-                },
-            ],
-        }
-        if full and not own_figures
-        else None,
-        "chart_cid": "cid:newsletter-chart",
         "reading": {
             "reference": reference,
             "supporting_references": [reference],
@@ -774,63 +718,39 @@ _PERSONAL_MARKERS = (
 )
 
 
-def _required_markers(*, full: bool, own_figures: bool) -> list[str]:
-    """What a reader must find, in the layout this template is written for."""
+def _required_markers(*, full: bool) -> list[str]:
+    """What a reader must find in the email."""
     required = ["VALIDATE_TITLE", "VALIDATE_HEADING", "VALIDATE_PARAGRAPH"]
-    required += (
-        ["VALIDATE_GROUP", "VALIDATE_SITE"]
-        if own_figures
-        else ["VALIDATE_INTRODUCTION", "VALIDATE_SOURCE"]
-    )
+    required += ["VALIDATE_GROUP", "VALIDATE_SITE"]
     if not full:
         return required
-    required += [
+    return [
+        *required,
         "VALIDATE_LIMITATION",
         "VALIDATE_READING",
         *_PERSONAL_MARKERS,
         "VALIDATE_TOKEN_FOOTER",
+        *_figure_markers(),
+        "VALIDATE_LEAD",
+        "VALIDATE_CHIP",
+        "VALIDATE_OPEN_CHIP",
+        "VALIDATE_LEGEND",
     ]
-    if own_figures:
-        return [
-            *required,
-            *_figure_markers(),
-            "VALIDATE_LEAD",
-            "VALIDATE_CHIP",
-            "VALIDATE_OPEN_CHIP",
-            "VALIDATE_LEGEND",
-        ]
-    return [
-        *required,
-        "VALIDATE_CHART_QUESTION",
-        "VALIDATE_CHART_CAPTION",
-        "VALIDATE_CHART_METADATA",
-        "VALIDATE_CHART_SOURCE",
-        "VALIDATE_POINT",
-        "VALIDATE_MISSING_REASON",
-        "VALIDATE_CHART_LIMITATION",
-    ]
-
-
-def _draws_own_figures(source: str) -> bool:
-    """Whether a template draws each story's chart, not one shared image."""
-    names = meta.find_undeclared_variables(_environment().parse(source))
-    return "chart" not in names
 
 
 @functools.lru_cache(maxsize=16)
 def validate_template(source: str) -> None:
     """Compile and exercise required and optional layout branches offline."""
     template = _compile(source)
-    own_figures = _draws_own_figures(source)
     for full in (False, True):
-        context = _fixture_context(full=full, own_figures=own_figures)
+        context = _fixture_context(full=full)
         html = _render(template, context)
         parsed = _EmailHTML(
             frozenset(reference["url"] for reference in context["references"])
         )
         parsed.feed(html)
         visible = "".join(parsed.visible)
-        required = _required_markers(full=full, own_figures=own_figures)
+        required = _required_markers(full=full)
         if any(marker not in visible for marker in required):
             raise TemplateValidationError(
                 "Email template omits required edition content"

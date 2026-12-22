@@ -224,6 +224,17 @@ def layout(chart: types.Payload) -> types.Payload:
     }
 
 
+def chart_metadata(chart: types.Payload) -> str:
+    """Describe the measure without repeating units included in its name."""
+    metric, unit = chart["metric"].strip(), chart["unit"].strip()
+    included = metric == unit or any(
+        metric.endswith(f"{left}{unit}{right}")
+        for left, right in (("（", "）"), ("(", ")"))
+    )
+    measure = metric if included else f"{metric}（{unit}）"
+    return f"指标：{measure} · 范围：{chart['period']}"
+
+
 def repeats_body(chart: types.Payload, texts: list[str]) -> bool:
     """Whether the story's text already gives every number in the chart."""
     if chart["kind"] == "steps":
