@@ -144,9 +144,7 @@ export const DISPLAY_NAME_MAX = 100;
 export const DESCRIPTION_MAX = 300;
 /** Reserved former grouping root, used only while reading legacy paths. */
 export const LEGACY_LABEL_ROOT = '分拣';
-/** The flow counters (flow.ts) are kept this many UTC days, like the daily usage. */
-export const FLOW_KEPT_DAYS = 400;
-/** GetMailFlow answers at most this many counters. */
-export const FLOW_COUNTS_MAX = 2000;
+/** The daily usage is kept this many UTC days (store.ts prune). */
+export const USAGE_KEPT_DAYS = 400;
 /** The model's option for "no label fits"; never a label ID. */
 export const NONE = 'none';
