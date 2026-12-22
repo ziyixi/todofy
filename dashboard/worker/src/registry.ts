@@ -428,6 +428,36 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['ingest_not_configured', 'ingest_silent', 'archive_late', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 6,
   },
+  {
+    id: 'books',
+    name: '书架',
+    description: '把 PDF 变成好读的书：书架、翻页阅读、批注，各设备接着读',
+    domain: 'info',
+    group: 'apps',
+    icon: 'book-open',
+    accent: 'amber',
+    url: 'https://books.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'BOOKS', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured', 'maintenance_mode', 'conversion_stuck', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    order: 38,
+  },
+  {
+    id: 'books-convert',
+    name: '书架转换',
+    description: '把上传的 PDF 转成可以重新排版的书',
+    domain: 'info',
+    group: 'hidden',
+    icon: 'book-open',
+    accent: 'slate',
+    url: null,
+    access: false,
+    status: { type: 'none', reason: 'via_fleet', note: '运行状态由服务器监控上报' },
+    tile_metric: null,
+    app_only_signals: [],
+    order: 7,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -471,6 +501,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'ui', entry: 'ui', role: '组件库' },
   { script: 'money', entry: 'money', role: '收账、对账与流向图' },
   { script: 'traces', entry: 'traces', role: '请求追踪的接收与归档' },
+  { script: 'books', entry: 'books', role: '书架、翻页阅读与批注' },
   // END service-catalog workers
 ];
 

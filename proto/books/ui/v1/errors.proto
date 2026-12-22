@@ -1,0 +1,36 @@
+// The errors of BooksUiService (AIP-193).
+//
+// Every error is a google.rpc.Status in Google's HTTP JSON form, written by the shared transcoder
+// (proto/ts/http-transcoder.ts), with an ErrorInfo whose domain is "books.ziyixi.science", a zh-CN LocalizedMessage and
+// a RequestInfo.
+//
+// The UI branches on ErrorInfo.reason only: a value name without its prefix, of ErrorReason below (the reading app's own
+// reasons) or of common.errors.v1.CommonReason (the reasons every API shares). A reason the UI does not know is shown
+// with the LocalizedMessage, never read as success.
+
+syntax = "proto3";
+
+package books.ui.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ErrorsProto";
+option java_package = "science.ziyixi.books.ui.v1";
+
+// The reading app's own reasons: ErrorInfo.reason is the value's name without `ERROR_REASON_`. The HTTP status follows
+// the google.rpc.Code listed for each value (the AIP-193 mapping).
+enum ErrorReason {
+  // Never sent.
+  ERROR_REASON_UNSPECIFIED = 0;
+  // INVALID_ARGUMENT (400): the file is empty or larger than the app takes (Book.size_bytes).
+  ERROR_REASON_FILE_TOO_LARGE = 1;
+  // FAILED_PRECONDITION (400): the shelf holds as many books as it can (Shelf.items).
+  ERROR_REASON_SHELF_FULL = 2;
+  // FAILED_PRECONDITION (400): parts of the file are missing (Book.uploaded_parts).
+  ERROR_REASON_PARTS_MISSING = 3;
+  // FAILED_PRECONDITION (400): the book is not in a state the call works on.
+  ERROR_REASON_WRONG_STATE = 4;
+  // ABORTED (409): the shelf changed on another device since it was read (Shelf.etag).
+  ERROR_REASON_SHELF_CHANGED = 5;
+  // FAILED_PRECONDITION (400): the book holds as many marks as it can (2000).
+  ERROR_REASON_TOO_MANY_MARKS = 6;
+}

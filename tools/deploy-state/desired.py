@@ -10,7 +10,7 @@ for a rebuild) names the Workers it built archives for: each should be released 
 the dispatch started (the VPS images it built count the same). A unit runs what it should when its receipt's commit
 (state.py) is that commit or a newer one; the private application should run the newest green commit, and runs the
 one the private lane last settled. Each VPS unit also records the image it should run: the one CI published for that
-commit (`ghcr.io/<repository>-<unit>:service-<commit>`), pinned by digest and kept only when its build provenance says
+commit (`ghcr.io/<repository>-<unit>:service-<commit>`, or its own tag in the platform's package), pinned by digest and kept only when its build provenance says
 main's CI built it from that commit, so a release (tools/flux-release) never runs an image another run pushed under
 that tag.
 
@@ -49,6 +49,9 @@ import releases
 import state
 from api import Api, Reader, ReleaseError
 from deployments import VPS_UNITS
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloud-config"))
+from cloud_profile import image_package, image_tag
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config" / "deploy.toml"
@@ -459,12 +462,13 @@ def attested(repository: str, image: str, source: str) -> bool:
 
 
 def registry_images(repository: str, verify: Callable[[str, str, str], bool] = attested) -> Images:
-    """The pinned image CI published for one VPS unit and commit: `ghcr.io/<repository>-<unit>@<digest>` of the tag
-    `service-<commit>`, only when its provenance checks out (else DEPLOY_IMAGE_UNVERIFIED)."""
+    """The pinned image CI published for one VPS unit and commit: `ghcr.io/<repository>-<package>@<digest>` of the tag
+    image.py gave it, only when its provenance checks out (else DEPLOY_IMAGE_UNVERIFIED)."""
 
     def find(unit: str, source: str) -> str:
-        name = f"{repository.lower()}-{unit}"
-        image = f"{REGISTRY}/{name}@{registry_digest(name, 'service-' + source)}"
+        package = image_package(ROOT, unit)
+        name = f"{repository.lower()}-{package}"
+        image = f"{REGISTRY}/{name}@{registry_digest(name, f'{image_tag(package, unit)}-{source}')}"
         if not verify(repository, image, source):
             raise DesiredError("DEPLOY_IMAGE_UNVERIFIED")
         return image
@@ -473,8 +477,9 @@ def registry_images(repository: str, verify: Callable[[str, str, str], bool] = a
 
 
 def pinned(value: object, unit: str) -> bool:
-    """Whether `value` names one pinned image of `unit`."""
-    return isinstance(value, str) and IMAGE.fullmatch(value) is not None and value.split("@")[0].endswith("-" + unit)
+    """Whether `value` names one pinned image in the package of `unit`'s images."""
+    package = image_package(ROOT, unit)
+    return isinstance(value, str) and IMAGE.fullmatch(value) is not None and value.split("@")[0].endswith("-" + package)
 
 
 def attach_images(desired: dict, find: Images) -> list[str]:

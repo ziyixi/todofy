@@ -1,0 +1,46 @@
+# Backup and restore
+
+Marks, notes, places and the shelf's order exist nowhere else, and a PDF may be gone from the device it came from. The
+backup holds both; the converted books are in none, because the converter makes them again. The layers are the shared ones
+([backup-kit](../../packages/backup-kit/README.md), [backup-copy](../../packages/backup-copy/README.md)), set up in
+`worker/src/backup.ts`.
+
+## Daily backup
+
+`BooksState`'s Alarm writes every table but `jobs` and `passages` into the private bucket `books-backups` (binding
+`BACKUPS`) at 07:29 UTC. The newest 30 complete backups stay
+([retention contract](../../contracts/backup-retention-v1/README.md)).
+
+- Format `books-backup-v1`: `backups/<job start>/tables/<table>/<n>.ndjson.gz`, the manifest last, then `latest.json`.
+- The owner's files are in the same bucket, once each, under `evidence/originals/<book>/<part>`. The manifest names those
+  of every book that is whole, with size and SHA-256.
+- A new table is backed up without a change here; it needs a primary key. A change of a table raises `SCHEMA_VERSION` in
+  `worker/src/store.ts`.
+
+## Second copy
+
+After each backup the Alarm copies it into the Dropbox namespace `books-copies` through Storage's `BackupObjects` (binding
+`BACKUP_COPIES`), the owner's files once each. Storage keeps the newest seven backups and the files they name
+([second copies](../../docs/backup-second-copies.md)).
+
+## Drill
+
+Storage restores the newest copy every month into a scratch database and checks every part, row count and file
+([restore drills](../../storage/docs/restore-drill.md)). A failure is a warning on Storage's tile.
+`worker/test/runtime/backup.test.ts` restores a backup into the app's real tables.
+
+## Restore
+
+The object restores itself. An empty one looks for the newest backup in its bucket, and on a new account first brings the
+newest copy back from Dropbox; until then every call answers `RESTORE_RUNNING`. After a restore every book goes back to the
+converter, and opens as soon as its text is there again. A restore that failed is tried again every hour, and Home shows
+`maintenance_mode`.
+
+A restore fills only an empty store. To name another backup than the newest, call it before the object has data:
+
+```sh
+cloudflared access login https://books.ziyixi.science
+cloudflared access curl https://books.ziyixi.science/api/v1/backupStatus:restoreBackup -X POST \
+  -H 'origin: https://books.ziyixi.science' -H 'x-csrf-token: 1' -H 'content-type: application/json' --data '{"backup":""}'
+cloudflared access curl https://books.ziyixi.science/api/v1/backupStatus
+```

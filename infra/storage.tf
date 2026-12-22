@@ -32,6 +32,8 @@ locals {
     "storage-backups"             = "storage (STORAGE_BACKUPS)"
     "money-backups"               = "money (BACKUPS)"
     "traces-backups"              = "traces (BACKUPS)"
+    "books-backups"               = "books (BACKUPS)"
+    "books-files"                 = "books (FILES)"
   }
 }
 

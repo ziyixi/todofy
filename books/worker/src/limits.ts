@@ -1,0 +1,61 @@
+/** Every bound of the shelf (../../docs/design.md "Limits"); the protos state the ones a caller meets. */
+
+/** The largest file of a book (Book.size_bytes). */
+export const FILE_MAX_BYTES = 512 * 1024 * 1024;
+/** A file travels and is kept in parts of this size: small enough for one request and for one object of a second copy. */
+export const PART_BYTES = 16 * 1024 * 1024;
+/** The most books the shelf holds, the deleted ones included, and the most places on it. */
+export const BOOKS_MAX = 1000;
+/** The most marks a book holds. */
+export const MARKS_MAX = 2000;
+/** The devices whose last place a book remembers, the newest first. */
+export const DEVICES_MAX = 8;
+/** The most stretches one RecordReading holds, and the longest time and age it may state. */
+export const STRETCHES_MAX = 200;
+export const READ_SECONDS_MAX = 3600;
+export const AGE_SECONDS_MAX = 31_536_000;
+/** Letters between two read stretches that still count as read: the end of a page, a picture's words. */
+export const STRETCH_SLACK = 40;
+
+/** Text bounds, in UTF-16 code units. */
+export const TITLE_MAX = 300;
+export const FOLDER_TITLE_MAX = 60;
+export const BLOCK_MAX = 40;
+export const DEVICE_MAX = 40;
+export const QUOTE_MAX = 4000;
+export const NOTE_MAX = 8000;
+export const QUERY_MAX = 100;
+
+/** The paragraphs of a book a search counts, those it shows, and the letters it shows on each side of a match. */
+export const MATCHES_COUNTED = 500;
+export const MATCHES_SHOWN = 6;
+export const MATCH_AROUND = 48;
+/** The longest range QueryReadingDays reads, in days. */
+export const DAYS_MAX = 3661;
+
+export const MINUTE_MS = 60_000;
+export const DAY_MS = 86_400_000;
+/** The converter keeps a book this long after its last call about it. */
+export const LEASE_MS = 10 * MINUTE_MS;
+/** A conversion that ended without a result is tried this often in all. */
+export const CONVERT_TRIES = 3;
+/** A book that has waited longer for the converter is reported (ops-status.ts). */
+export const STUCK_MS = 120 * MINUTE_MS;
+/** The largest converted file, and the most of them a book has. */
+export const CONVERTED_FILE_MAX_BYTES = 32 * 1024 * 1024;
+export const CONVERTED_FILES_MAX = 20_000;
+/** The converter's largest JSON request. */
+export const CONVERT_BODY_BYTES = 64 * 1024;
+
+/** A deleted book comes back until then. */
+export const PURGE_MS = 30 * DAY_MS;
+/** The files of an older conversion stay this long: another device may have the book open. */
+export const OLD_FILES_MS = DAY_MS;
+/** A purged book's own file stays in the bucket as long as a backup there may name it: 30 daily ones, and some days. */
+export const ORIGINAL_MS = 35 * DAY_MS;
+
+/** The owner API's largest request body: the shelf's order with every book, a long note. */
+export const MAX_BODY_BYTES = 256 * 1024;
+/** The Alarm's steps come at least this far apart, and this long after a failed one. */
+export const ALARM_STEP_MS = 1000;
+export const ALARM_RETRY_MS = MINUTE_MS;

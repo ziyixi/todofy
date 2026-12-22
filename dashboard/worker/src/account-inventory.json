@@ -1,5 +1,6 @@
 {
   "workers": [
+    "books",
     "fleet",
     "home",
     "links",

@@ -7,6 +7,7 @@
 // prettier-ignore
 export const VPS_APPS: Readonly<Record<string, string>> = {
   // BEGIN service-catalog vps-apps
+  'books-convert': '书架转换',
   'codex-gateway': 'Codex 推理',
   'kv-store': 'KV 存储',
   'newsletter': 'Newsletter 引擎',

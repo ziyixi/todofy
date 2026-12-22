@@ -6,6 +6,7 @@ package(default_visibility = ["//tools/flux-release:__subpackages__"])
 # The services Flux releases: tools/service-catalog/catalog.py writes them from each app.toml.
 # BEGIN service-catalog released-services
 _RELEASED = [
+    "books-convert",
     "codex-gateway",
     "kv-store",
     "newsletter",

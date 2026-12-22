@@ -1,0 +1,8 @@
+load("//proto/bazel:package.bzl", "api_package")
+
+package(default_visibility = [
+    "//books:__subpackages__",
+    "//proto:__subpackages__",
+])
+
+api_package()

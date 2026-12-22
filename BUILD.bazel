@@ -94,6 +94,8 @@ source_audit_files(
 # The apps' directories: tools/service-catalog/catalog.py writes them from each app.toml.
 # BEGIN service-catalog app-roots
 APP_ROOTS = [
+    "//books",
+    "//books-convert",
     "//codex-gateway",
     "//dashboard",
     "//fleet",

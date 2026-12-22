@@ -52,6 +52,8 @@ constraint-dependencies = [
   "pillow==13.0.0",
   "protobuf==7.37.1",
   "pyarrow==26.0.1",
+  # From 2.0 it brings a model runtime and page-layout models that the converter does not use.
+  "pymupdf==1.28.2",
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
   "pytest-xdist==3.9.0",
@@ -68,7 +70,7 @@ constraint-dependencies = [
 build-constraint-dependencies = ["setuptools==84.2.1"]
 
 [tool.uv.workspace]
-members = ["newsletter", "codex-gateway", "todofy", "proto/python", "packages/model-router-client/python", "packages/py-access", "packages/py-tracing", "packages/research-datasets"]
+members = ["books-convert", "newsletter", "codex-gateway", "todofy", "proto/python", "packages/model-router-client/python", "packages/py-access", "packages/py-tracing", "packages/research-datasets"]
 
 [tool.uv.sources]
 # Workers vendor real package files, rather than an editable .pth reference.

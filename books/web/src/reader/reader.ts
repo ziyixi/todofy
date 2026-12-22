@@ -1,0 +1,346 @@
+/**
+ * The open book: one chapter at a time on a sheet, turned page by page. It knows where the reader is, takes them
+ * elsewhere, and keeps what was read; what lies around the page (marks, panels, the original) listens to it.
+ */
+import { toast } from '@ziyixi/ui-dom';
+import { deviceKind, deviceName, setting } from '../device.ts';
+import type { Reading } from '../reading.ts';
+import {
+  chapterAt,
+  chapterOfBlock,
+  chapterRows,
+  clamp,
+  percent,
+  printed,
+  share,
+  wordsOf,
+  type Span,
+  type Text,
+} from '../text.ts';
+import type { Frame } from './frame.ts';
+import { geometry, type Geometry } from './geometry.ts';
+import { pageFor, spotOn, type Leaf, type Spot } from './position.ts';
+import { lay, sheetOf } from './sheet.ts';
+
+const TURN = 'transform 230ms cubic-bezier(.22,.7,.25,1)';
+const TURN_MS = 240;
+/** A page open this long counts as read. */
+const READ_MS = 1300;
+/** A page nobody turns counts for no longer than this. */
+const STILL_MS = 180_000;
+/** Letters by which a place may miss the one it was kept as, before it is found by its letter instead. */
+const DRIFT = 3000;
+/** Letters another device must be ahead before it is worth saying. */
+const FAR = 400;
+
+/** Where to go: a spot, a letter of the book, or an end of a chapter. */
+type Aim = Spot | 'start' | 'end';
+
+/** A spot whose letter is known: it stays the reader's place, whatever else its page shows. */
+const known = (aim: Aim): Spot | null => (typeof aim === 'string' || aim.letter === 0 ? null : aim);
+
+const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export class Reader {
+  readonly text: Text;
+  readonly frame: Frame;
+  readonly reading: Reading;
+  leaf: Leaf | null = null;
+  page = 0;
+  spot: Spot | null = null;
+  geo: Geometry;
+  /** Where the words searched for are, for the strip. */
+  hits: readonly number[] = [];
+  /** Ends every listener of this reader. */
+  readonly closed: AbortSignal;
+  private readonly closing = new AbortController();
+  private readonly watchers: (() => void)[] = [];
+  private entering = 0;
+  private way: Spot | null = null;
+  /** Page turns the way back stays for. */
+  private wayTurns = 0;
+  private opened = { at: 0, spot: null as Spot | null };
+  private readTimer: ReturnType<typeof setTimeout> | undefined;
+  private fresh: Span[] = [];
+
+  constructor(text: Text, frame: Frame, reading: Reading) {
+    this.text = text;
+    this.frame = frame;
+    this.reading = reading;
+    this.closed = this.closing.signal;
+    this.geo = geometry(frame.stage, text.lang, setting());
+    const { signal } = this.closing;
+    frame.way.addEventListener('click', () => this.goBack(), { signal });
+    document.addEventListener('visibilitychange', () => this.seen(), { signal });
+    const observer = new ResizeObserver(() => this.relaySoon());
+    observer.observe(frame.stage);
+    signal.addEventListener('abort', () => observer.disconnect());
+  }
+
+  /** Runs `watcher` whenever another page is shown. */
+  watch(watcher: () => void): void {
+    this.watchers.push(watcher);
+  }
+
+  close(): void {
+    this.leavePage();
+    clearTimeout(this.readTimer);
+    this.entering++;
+    this.closing.abort();
+  }
+
+  // ---- showing ----------------------------------------------------------------------------------------------------
+
+  private shift(leaf: Leaf, page: number, pull = 0): void {
+    const gone = -page * this.geo.step;
+    leaf.sheet.style.transform = this.geo.upright
+      ? `translate3d(0,${String(gone)}px,0)`
+      : `translate3d(${String(gone + pull)}px,0,0)`;
+  }
+
+  /** Moves the open page with the finger that pulls it. */
+  pull(by: number): void {
+    if (this.leaf === null || this.geo.upright) return;
+    this.leaf.sheet.style.transition = 'none';
+    this.shift(this.leaf, this.page, by);
+  }
+
+  /** Shows a page of the open sheet; `at` is a spot already known, which stays as it is. */
+  show(page: number, turning = true, at: Spot | null = null): void {
+    const { leaf } = this;
+    if (leaf === null) return;
+    this.leavePage();
+    this.page = clamp(page, 0, leaf.pages - 1);
+    const moves = turning && !calm();
+    leaf.sheet.style.transition = moves && !this.geo.upright ? TURN : 'none';
+    this.shift(leaf, this.page);
+    if (moves && this.geo.upright) leaf.sheet.animate([{ opacity: 0.2 }, { opacity: 1 }], 200);
+    const first = spotOn(this.text, leaf, this.page, this.geo);
+    this.spot = at ?? first;
+    this.openPage(first);
+    this.label();
+    for (const watcher of this.watchers) watcher();
+  }
+
+  private async enter(chapter: number, aim: Aim, way: -1 | 0 | 1 = 0): Promise<void> {
+    const mine = ++this.entering;
+    let leaf: Leaf;
+    try {
+      leaf = await sheetOf(this.text, chapter);
+    } catch {
+      toast('这一章没有打开，检查一下网络再翻', { tone: 'danger' });
+      return;
+    }
+    if (mine !== this.entering) return;
+    const old = this.leaf;
+    const oldPage = this.page;
+    this.leavePage();
+    this.geo = geometry(this.frame.stage, this.text.lang, setting());
+    this.leaf = leaf;
+    this.frame.leaves.append(leaf.sheet);
+    lay(leaf, this.text.lang, setting(), this.geo);
+    const page = this.pageOf(leaf, aim);
+    if (old !== null && way !== 0 && !calm() && !this.geo.upright) {
+      // The new sheet comes in from the side while the old one leaves.
+      leaf.sheet.style.transition = 'none';
+      this.shift(leaf, page, way * this.geo.w);
+      leaf.sheet.getBoundingClientRect();
+      old.sheet.style.transition = TURN;
+      this.shift(old, oldPage, -way * this.geo.w);
+      void wait(TURN_MS).then(() => old.sheet.remove());
+      this.show(page);
+    } else {
+      old?.sheet.remove();
+      this.show(page, false, known(aim));
+    }
+    // The next chapter is there before its first page is asked for.
+    void chapterRows(this.text, chapter + 1).catch(() => undefined);
+  }
+
+  private pageOf(leaf: Leaf, aim: Aim): number {
+    if (aim === 'start') return 0;
+    if (aim === 'end') return leaf.pages - 1;
+    const page = pageFor(leaf, aim, this.geo);
+    const chapter = this.text.chapters[leaf.chapter];
+    if (chapter === undefined) return 0;
+    if (page !== null) {
+      const there = spotOn(this.text, leaf, page, this.geo);
+      if (aim.letter === 0 || Math.abs(there.letter - aim.letter) < DRIFT) return page;
+    }
+    // The book was converted again since: its blocks have other names, its letters are about where they were.
+    const part = aim.letter === 0 ? 0 : share(aim.letter - chapter.s, Math.max(1, chapter.n));
+    return clamp(Math.floor(part * leaf.pages), 0, leaf.pages - 1);
+  }
+
+  /** Sets the sheet again: other letters, another window. The spot stays. */
+  relay(): void {
+    const { leaf, spot } = this;
+    if (leaf === null || spot === null) return;
+    this.geo = geometry(this.frame.stage, this.text.lang, setting());
+    lay(leaf, this.text.lang, setting(), this.geo);
+    this.show(pageFor(leaf, spot, this.geo) ?? this.pageOf(leaf, spot), false, spot);
+  }
+
+  private relayTimer: ReturnType<typeof setTimeout> | undefined;
+  private relaySoon(): void {
+    clearTimeout(this.relayTimer);
+    this.relayTimer = setTimeout(() => {
+      const { clientWidth, clientHeight } = this.frame.stage;
+      if (!this.closed.aborted && (clientWidth !== this.geo.w || clientHeight !== this.geo.h)) this.relay();
+    }, 120);
+  }
+
+  /** The words around the page: the book, the chapter, how far. */
+  private label(): void {
+    const { frame, text, leaf, spot } = this;
+    if (leaf === null || spot === null) return;
+    const title = text.chapters[leaf.chapter]?.t ?? '';
+    const number = printed(text, spot.page);
+    const part = percent(share(spot.letter, text.n));
+    const last = this.atEnd;
+    frame.title.textContent = text.title;
+    frame.chapter.textContent = title;
+    frame.runningTitle.textContent = title;
+    frame.progress.textContent = last ? '读完' : part;
+    frame.pageButton.textContent = number === null ? '看原页' : `原书第 ${String(number)} 页`;
+    frame.chapterCount.textContent = `本章第 ${String(this.page + 1)} 页，共 ${String(leaf.pages)} 页`;
+    frame.bookCount.textContent = last ? '全书读完' : `全书 ${part}`;
+  }
+
+  private get atEnd(): boolean {
+    const { leaf } = this;
+    return leaf !== null && leaf.chapter === this.text.chapters.length - 1 && this.page === leaf.pages - 1;
+  }
+
+  // ---- what was read ----------------------------------------------------------------------------------------------
+
+  private openPage(first: Spot): void {
+    this.opened = { at: Date.now(), spot: first };
+    this.fresh = [];
+    clearTimeout(this.readTimer);
+    this.readTimer = setTimeout(() => {
+      const { leaf } = this;
+      if (leaf === null) return;
+      const chapter = this.text.chapters[leaf.chapter];
+      const next = this.page + 1 < leaf.pages ? spotOn(this.text, leaf, this.page + 1, this.geo).letter : undefined;
+      const to = next ?? (chapter === undefined ? first.letter : chapter.s + chapter.n);
+      this.fresh = [[first.letter, Math.max(to, first.letter + 1)]];
+      // The place is known soon after the turn, not only at the next one.
+      this.report(0);
+    }, READ_MS);
+  }
+
+  /** Hands over the page's place and how long it was open. */
+  private report(seconds: number): void {
+    const { spot } = this.opened;
+    if (spot === null) return;
+    const { block, offset, chapter, page, letter } = spot;
+    const place = { block, offset, chapter, page, letter, finished: this.atEnd, device: deviceName(), at: Date.now() };
+    if (block !== '') this.reading.turned(place, this.fresh, seconds);
+    this.fresh = [];
+  }
+
+  /** The open page is left: turned, closed or hidden. */
+  private leavePage(): void {
+    clearTimeout(this.readTimer);
+    const open = Date.now() - this.opened.at;
+    if (open >= READ_MS) this.report(Math.min(open, STILL_MS) / 1000);
+    this.opened = { at: 0, spot: null };
+  }
+
+  private seen(): void {
+    if (document.visibilityState === 'hidden') this.leavePage();
+    else if (this.leaf !== null && this.opened.spot === null)
+      this.openPage(spotOn(this.text, this.leaf, this.page, this.geo));
+  }
+
+  // ---- going somewhere --------------------------------------------------------------------------------------------
+
+  /** One page on (1) or back (-1), into the next chapter when this one ends. */
+  turn(by: -1 | 1): void {
+    const { leaf } = this;
+    if (leaf === null) return;
+    getSelection()?.removeAllRanges();
+    if (--this.wayTurns === 0) this.offer(null);
+    const page = this.page + by;
+    if (page >= 0 && page < leaf.pages) {
+      this.show(page);
+      return;
+    }
+    const chapter = leaf.chapter + by;
+    if (this.text.chapters[chapter] === undefined) {
+      this.show(this.page);
+      toast(by > 0 ? '已经是最后一页' : '已经是第一页', { tone: 'info' });
+    } else void this.enter(chapter, by > 0 ? 'start' : 'end', by);
+  }
+
+  /** Whether there is a page on that side. */
+  canTurn(by: -1 | 1): boolean {
+    const { leaf } = this;
+    if (leaf === null) return false;
+    const page = this.page + by;
+    return (page >= 0 && page < leaf.pages) || this.text.chapters[leaf.chapter + by] !== undefined;
+  }
+
+  async open(spot: Spot): Promise<void> {
+    const chapter = clamp(spot.chapter, 0, this.text.chapters.length - 1);
+    const same = spot.block !== '' && chapterOfBlock(this.text, spot.block) === chapter;
+    await this.enter(same ? chapter : chapterAt(this.text, spot.letter), spot);
+  }
+
+  async goTo(spot: Spot, remember = true): Promise<void> {
+    if (remember && this.spot !== null) this.offer(this.spot);
+    if (this.leaf !== null && spot.chapter === this.leaf.chapter)
+      this.show(this.pageOf(this.leaf, spot), false, known(spot));
+    else await this.enter(spot.chapter, spot);
+  }
+
+  goBlock(block: string): Promise<void> {
+    return this.goTo({ chapter: chapterOfBlock(this.text, block), block, offset: 0, page: 0, letter: 0 });
+  }
+
+  /** To a letter of the book, as the strip names it. */
+  async goLetter(letter: number): Promise<void> {
+    if (this.spot !== null) this.offer(this.spot);
+    const chapter = chapterAt(this.text, letter);
+    if (this.leaf?.chapter !== chapter) await this.enter(chapter, 'start');
+    const { leaf } = this;
+    const here = this.text.chapters[chapter];
+    if (leaf === null || here === undefined) return;
+    this.show(Math.floor(share(letter - here.s, Math.max(1, here.n)) * 0.9999 * leaf.pages), false);
+  }
+
+  /** To the first words of a page of the file. */
+  async goPage(page: number): Promise<void> {
+    const rows = await wordsOf(this.text);
+    const row = rows.find((each) => each[2] >= page) ?? rows.at(-1);
+    if (row !== undefined) await this.goBlock(row[1]);
+  }
+
+  // ---- the way back -----------------------------------------------------------------------------------------------
+
+  private offer(spot: Spot | null, label = ''): void {
+    this.way = spot;
+    this.wayTurns = 4;
+    const number = spot === null ? null : printed(this.text, spot.page);
+    this.frame.way.textContent = label || (number === null ? '回到刚才' : `回到第 ${String(number)} 页`);
+    this.frame.way.hidden = spot === null;
+  }
+
+  private goBack(): void {
+    const { way } = this;
+    this.offer(null);
+    if (way !== null) void this.goTo(way, false);
+  }
+
+  /** Another device read on: its place is offered, the page never jumps by itself. */
+  offerElsewhere(): void {
+    const place = this.reading.elsewhere();
+    if (place === null || this.spot === null || Math.abs(place.letter - this.spot.letter) < FAR) return;
+    const number = printed(this.text, place.page);
+    const where = number === null ? '' : `第 ${String(number)} 页`;
+    this.offer(place, `${deviceKind(place.device)} 上读到${where || '了别处'}，去那里`);
+    this.wayTurns = 8;
+  }
+}

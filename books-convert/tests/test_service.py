@@ -1,0 +1,72 @@
+"""The loop and its health answer."""
+
+import contextlib
+import io
+import json
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from unittest import mock
+
+from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
+
+from books_convert import __main__ as subject
+from books_convert.shelf import ShelfError
+
+
+class ServiceTest(unittest.TestCase):
+    def test_health_follows_the_loop(self) -> None:
+        pulse = subject.Pulse()
+        with mock.patch.dict(subject.os.environ, {"BOOKS_CONVERT_RELEASE_REQUEST_ID": "request-1"}):
+            server = subject.health_server(pulse, 0)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        address = f"http://127.0.0.1:{server.server_address[1]}/healthz"
+        with urllib.request.urlopen(address) as answer:
+            said = json.load(answer)
+        self.assertEqual((said["service"], said["status"]), ("books-convert", "ok"))
+        self.assertEqual(said["release_request_id"], "request-1")
+        with mock.patch.object(subject, "SILENT_SECONDS", -1), self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(address)
+        self.assertEqual(caught.exception.code, 503)
+        caught.exception.close()
+
+    def test_the_loop_outlives_a_shelf_that_is_away(self) -> None:
+        stop = threading.Event()
+        book = pb.ClaimBookResponse(book_id="b-0123456789", lease="lease-1", part_count=1, size_bytes=1)
+        shelf = mock.Mock()
+        shelf.claim.side_effect = [ShelfError("UNREACHABLE"), ShelfError("UNREACHABLE"), None, book, book]
+        done: list[str] = []
+
+        def turn(_shelf: object, taken: pb.ClaimBookResponse, _folder: object, **_: object) -> dict[str, object]:
+            done.append(taken.book_id)
+            if len(done) == 1:
+                raise ShelfError("UNREACHABLE")
+            stop.set()
+            return {"event": "converted"}
+
+        with (
+            mock.patch.object(subject, "POLL_SECONDS", 0),
+            mock.patch.object(subject, "AWAY_SECONDS", 0),
+            mock.patch.object(subject, "turn", turn),
+            mock.patch.object(subject, "log") as log,
+        ):
+            subject.serve(shelf, stop, subject.Pulse())
+        self.assertEqual(len(done), 2)
+        events = [call.args[0]["event"] for call in log.call_args_list]
+        self.assertEqual(events, ["shelf_away", "gave_up", "converted"], "a shelf that stays away is named once")
+
+    def test_it_does_not_start_without_a_key(self) -> None:
+        for environment in ({}, {"FLEET_REPORT_HMAC_KEY": "short"}):
+            with mock.patch.dict(subject.os.environ, environment, clear=True), mock.patch.object(subject, "log"):
+                self.assertEqual(subject.run(), 1)
+
+    def test_a_book_goes_through_where_the_image_runs(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(subject.probe(), 0)
+        self.assertEqual(json.loads(said.getvalue())["pages"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

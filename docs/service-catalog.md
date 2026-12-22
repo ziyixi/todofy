@@ -188,7 +188,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | --- | --- | --- |
 | `work` | 做事 | `tasks` |
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
-| `info` | 信息 | `newsletter`, `newsletter-console`, `recall`, `watch` |
+| `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `recall`, `watch` |
 | `money` | 钱 | `money` |
 | `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
 <!-- END service-catalog domain-table -->
@@ -370,6 +370,8 @@ profile or state does not need):
 <!-- BEGIN service-catalog platform-table -->
 | App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `books` | owner-app | stateful | binding `BACKUPS` | `books-copies` | by storage | 8 | — |
+| `books-convert` | vps-service | stateless | — | — | — | — | — |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
 | `dashboard` | owner-app | stateful | binding `BACKUPS` | `home-copies` | by storage | 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | 2 | — |
@@ -424,6 +426,9 @@ What every public app stores (generated from those declarations by `catalog.py`)
 <!-- BEGIN service-catalog data-table -->
 | App | Data | Store | If lost | At most |
 | --- | --- | --- | --- | --- |
+| `books` | 书架、阅读进度与批注 | Durable Object `BooksState` | irreplaceable | 1 GB |
+| `books` | 原书文件与书架备份 | R2 `books-backups` | irreplaceable | 20 GB |
+| `books` | 转换后的书 | R2 `books-files` | rebuildable | 10 GB |
 | `codex-gateway` | Codex 登录 | volume `newsletter-auth` | rebuildable | 1 GB |
 | `dashboard` | Home 巡检与运维状态 | Durable Object `HomeState` | irreplaceable | 0.5 GB |
 | `dashboard` | Home 运行时设置 | D1 `home` | rebuildable | 0.1 GB |
@@ -467,7 +472,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 6.7 GB in 14; R2 15.3 GB in 16; volume 63.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 7.7 GB in 15; R2 45.3 GB in 18; volume 63.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has

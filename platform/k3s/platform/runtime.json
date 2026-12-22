@@ -10,6 +10,13 @@
   ],
   "workloads": [
     {
+      "workload_key": "books-convert",
+      "deployment": "books-convert",
+      "container": "books-convert",
+      "release_configmap": "books-convert-release",
+      "adapter": "service"
+    },
+    {
       "workload_key": "codex-gateway",
       "deployment": "codex-gateway",
       "container": "codex-gateway",

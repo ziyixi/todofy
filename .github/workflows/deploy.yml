@@ -64,6 +64,7 @@ jobs:
             /*/app.toml
             /config/deploy.toml
             /tools/bazel/ci/
+            /tools/cloud-config/cloud_profile.py
             /tools/cloud-release/
             /tools/deploy-state/
       - name: Read and print
@@ -99,6 +100,9 @@ jobs:
       # private commit the platform unit's cluster operations run from.
       platform_gitlink: ${{ steps.record.outputs.platform_gitlink }}
       # BEGIN service-catalog vps-outputs
+      books_convert_deploy: ${{ steps.record.outputs.books_convert_deploy }}
+      books_convert_source: ${{ steps.record.outputs.books_convert_source }}
+      books_convert_image: ${{ steps.record.outputs.books_convert_image }}
       codex_gateway_deploy: ${{ steps.record.outputs.codex_gateway_deploy }}
       codex_gateway_source: ${{ steps.record.outputs.codex_gateway_source }}
       codex_gateway_image: ${{ steps.record.outputs.codex_gateway_image }}
@@ -113,6 +117,9 @@ jobs:
       platform_image: ${{ steps.record.outputs.platform_image }}
       # END service-catalog vps-outputs
       # BEGIN service-catalog controlled-outputs
+      books_deploy: ${{ steps.record.outputs.books_deploy }}
+      books_source: ${{ steps.record.outputs.books_source }}
+      books_run: ${{ steps.record.outputs.books_run }}
       dashboard_deploy: ${{ steps.record.outputs.dashboard_deploy }}
       dashboard_source: ${{ steps.record.outputs.dashboard_source }}
       dashboard_run: ${{ steps.record.outputs.dashboard_run }}
@@ -183,6 +190,7 @@ jobs:
             /.github/scripts/private_source.py
             /config/deploy.toml
             /tools/bazel/ci/
+            /tools/cloud-config/cloud_profile.py
             /tools/cloud-release/
             /tools/deploy-state/
       # The deploy variables that let the VPS units release (desired.py VPS_SWITCHES), each by name.
@@ -654,12 +662,41 @@ jobs:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
       FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
+
+  books-deploy:
+    name: books deploy
+    needs: [record, storage-deploy, ui-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.books_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: books
+      source_sha: ${{ needs.record.outputs.books_source }}
+      artifact_run_id: ${{ needs.record.outputs.books_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+      FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+      FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
   # END service-catalog controlled-deploys
 
   # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy, books-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -679,6 +716,7 @@ jobs:
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false')
       && (needs.traces-deploy.result == 'success' || needs.record.outputs.traces_deploy == 'false')
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.dashboard_deploy == 'true'
       && needs.record.outputs.dashboard_private_pending == 'false' }}
@@ -812,6 +850,41 @@ jobs:
 
   # The other VPS services, from their app.toml (tools/service-catalog/vps_jobs.py).
   # BEGIN service-catalog vps-deploys
+  books-convert-deploy:
+    name: books-convert deploy
+    needs: [record, books-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.books_convert_deploy == 'true'
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: read # the release tools and the released commit's manifests
+      actions: read # main's CI run at the released commit
+      packages: write # pushes the release artifact beside the platform image
+      id-token: write # signs the artifact's provenance, which Flux checks
+      attestations: write # records that provenance on GitHub
+      deployments: write # reads the newest verified release and records this one
+    concurrency:
+      group: books-convert-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release books-convert
+        uses: ./.github/actions/deploy-flux
+        with:
+          unit: books-convert
+          source-sha: ${{ needs.record.outputs.books_convert_source }}
+          image: ${{ needs.record.outputs.books_convert_image }}
+          platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
+          platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+
   codex-gateway-deploy:
     name: codex-gateway deploy
     needs: [record, fleet-deploy]
