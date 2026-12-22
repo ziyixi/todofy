@@ -1,3 +1,4 @@
+import { keeping } from '@ziyixi/offline-shell/quick';
 import { createHttpClient, HttpResponseError, RpcStatusError, type HttpCall } from '@ziyixi/proto/http-client';
 import { TasksUiService, type Catalog as ApiCatalog } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import type { Task as ApiTask, Project, Section, Label, SavedFilter } from '@ziyixi/proto/tasks/ui/v1/task_pb';
@@ -34,7 +35,9 @@ export const EMPTY_CATALOG: Catalog = {
   filters: [],
   timeZone: '',
 };
-export async function send(call: HttpCall): Promise<Response> {
+/** A read that did not reach Tasks; the page itself opens from the device without a connection. */
+class NotReached extends Error {}
+async function ask(call: HttpCall): Promise<Response> {
   const mutation = !['GET', 'HEAD'].includes(call.httpMethod);
   const headers = new Headers({ Accept: 'application/json' });
   if (mutation || call.body !== undefined) headers.set('Content-Type', 'application/json');
@@ -46,13 +49,18 @@ export async function send(call: HttpCall): Promise<Response> {
     credentials: 'same-origin',
     cache: 'no-store',
     redirect: 'error',
+  }).catch((cause: unknown) => {
+    throw mutation ? cause : new NotReached('Tasks could not be reached', { cause });
   });
   await checkBuild(response);
   return response;
 }
+/** No answer is kept: the page opens from the device, so a login that ran out is found and renewed here. */
+export const send = keeping(ask, { never: [/^/] });
 export const api = createHttpClient(TasksUiService, send);
 export function describeError(reason: unknown): string {
   if (isOutdated()) return 'Tasks was updated. Reload to continue.';
+  if (reason instanceof NotReached) return 'Tasks could not be reached. Check your connection and try again.';
   if (reason instanceof RpcStatusError) return reason.status.localizedMessage?.message || reason.status.message;
   if (reason instanceof HttpResponseError && (reason.httpStatus === 401 || reason.httpStatus === 403))
     return 'Your session needs attention. Refresh to sign in again.';

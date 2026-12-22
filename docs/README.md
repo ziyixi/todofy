@@ -13,7 +13,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Change a Cloudflare owner API or cross-app contract / 修改接口 | [proto](../proto/README.md) and [contracts](../contracts/README.md); Newsletter's machine/control contracts stay in its app docs |
 | Let the assistant use an app / 给助理加一个应用的工具 | [An app's tools](../tools/assistant/README.md): a table in the app's own directory, no code |
 | Change auth behavior / 修改鉴权 | [edge-auth SPEC](../packages/edge-auth/SPEC.md) |
-| Let a page start and work without a network / 让网页断网也能用 | [Offline shell](../packages/offline-shell/README.md): the service worker, its Vite plugin and what the app adds |
+| Make a page open at once, or work without a network / 网页打开快、断网也能用 | [Offline shell](../packages/offline-shell/README.md): the service worker, the answers it keeps and what the app adds |
 | Check or release code / 检查与发布 | [CI/CD](ci-cd.md), then the application's runbook |
 | Change a model or a prompt / 换模型或改提示词 | [Exams](../tools/evals/README.md): sit the feature's exam before and after |
 | Keep documents current / 文档跟上代码 | [Doc upkeep](doc-upkeep.md): what the weekly run checks and fixes; [AGENTS](../AGENTS.md) indexes every agent's instructions |

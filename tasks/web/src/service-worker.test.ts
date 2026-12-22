@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
 
-// The service worker itself (public/sw.js), run with the few globals its notification handler uses.
-const source = readFileSync(join(import.meta.dirname, '../public/sw.js'), 'utf8');
+// Tasks' part of its service worker, run with the few globals its notification handler uses.
+const source = readFileSync(join(import.meta.dirname, '../push-worker.js'), 'utf8');
 const ORIGIN = 'https://tasks.example.test';
 
 afterEach(() => vi.useRealTimers());

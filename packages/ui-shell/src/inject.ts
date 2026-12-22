@@ -136,7 +136,17 @@ export interface PageSource {
   fetch(request: Request): Promise<Response>;
 }
 
-/** `assets` with the private rows written into every page it serves (withShellApps), for a front door that takes one. */
+/**
+ * `assets` with the private rows written into every page it serves (withShellApps), for a front door that takes one. A
+ * browser that opens a page says so: Home is then asked while the page is read, not after it.
+ */
 export function shellAssets(assets: PageSource, source: ShellAppsSource | undefined): PageSource {
-  return { fetch: async (request) => withShellApps(await assets.fetch(request), source) };
+  return {
+    fetch: async (request) => {
+      const opens = source !== undefined && request.headers.get('sec-fetch-mode') === 'navigate';
+      const rows = opens ? privateShellApps(source) : undefined;
+      const response = await assets.fetch(request);
+      return rows === undefined ? withShellApps(response, source) : withPageMeta(response, SHELL_APPS_META, () => rows);
+    },
+  };
 }

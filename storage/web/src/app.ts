@@ -100,8 +100,11 @@ function oneWindow(): OneWindow {
   };
 }
 
-/** Mounts the console into `root`; resolves when the first page is drawn. */
-export function mountApp(root: HTMLElement): Promise<void> {
+/**
+ * Mounts the console into `root`; resolves when the first page is drawn. `mounted` gets what reads and draws it again,
+ * for when it opened with a kept answer and another one came.
+ */
+export function mountApp(root: HTMLElement, mounted?: (redraw: () => Promise<void>) => void): Promise<void> {
   const main = el('main', {});
   const go = (path: string) => {
     window.location.hash = path.replace(/^\/?#/, '');
@@ -224,6 +227,7 @@ export function mountApp(root: HTMLElement): Promise<void> {
     }
   }
 
+  mounted?.(reload);
   paint();
   return reload();
 }

@@ -617,6 +617,13 @@ describe('the launcher pages', () => {
     expect(reasonOf(await (await h.fetch('/_/other')).json())).toBe('NOT_FOUND');
     expect((await h.fetch('/_/', { method: 'POST' })).status).toBe(405);
   });
+
+  it('come with the service worker that opens them from the device, asked anew each time', async () => {
+    const worker = await h.fetch('/_/sw.js');
+    expect(worker.status).toBe(200);
+    expect(worker.headers.get('content-type')).toBe('text/javascript');
+    expect(worker.headers.get('cache-control')).toBe('private, no-store');
+  });
 });
 
 describe('the schema', () => {

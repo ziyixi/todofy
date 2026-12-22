@@ -1,14 +1,56 @@
 # Offline shell
 
-Lets an app's page start and work without a network. It keeps the page and its built files on the device; the app's own
-data is the app's business (IndexedDB, for example). There are three parts: a service worker (`src/worker.ts`), the Vite
-plugin that writes it to `dist/sw.js` (`@ziyixi/offline-shell/vite`), and the page's half (`@ziyixi/offline-shell`).
+Opens an app's page from the device, without waiting for the network. There are three parts: a service worker
+(`src/worker.ts`), the Vite plugin that writes it to `dist/sw.js` (`@ziyixi/offline-shell/vite`), and the page's half.
+An app uses it in one of two ways:
 
-## Use it in an app
+- **[It opens at once](#an-app-that-opens-at-once)** (`@ziyixi/offline-shell/quick`): every owner app. The page and its
+  files are on the device, what it showed last is there at once, and the network is asked behind it.
+- **[It works without a network](#an-app-that-works-without-a-network)** (`@ziyixi/offline-shell`): 书架 and 练琴. The app
+  keeps its own data (IndexedDB, for example) and offers a new version when it suits the owner.
 
-1. Add `"@ziyixi/offline-shell": "workspace:*"` to the web package.json and `@ziyixi/offline-shell` to `npm` of its
-   `web_package`.
-2. Add the plugin to vite.config.ts. `base` must be `/`, and `index.html` the only page:
+## An app that opens at once
+
+1. Add `"@ziyixi/offline-shell": "workspace:*"` to the web package.json.
+2. Add `offlineShell({ waits: false })` to the plugins of vite.config.ts: a new version then takes over by itself.
+   `base` may be a path (Links' `/_/`). `network` names the service's own paths that are never the page, `more` a plain
+   script of the app that its worker runs besides (Tasks' notifications).
+3. Put `keeping` around the transport of every client of the page, and leave out what must never be on the device:
+
+   ```ts
+   import { keeping } from '@ziyixi/offline-shell/quick';
+
+   const api = createHttpClient(MailHeroUiService, keeping(send, { never: [/\/messages\/[^/?]/] }));
+   ```
+
+4. Call `startQuick` once, when the page has drawn itself, with what makes it read again:
+
+   ```ts
+   startQuick({ refresh: () => void client.invalidateQueries() }); // react-query
+   startQuick({ redraw: render }); // a page that draws itself anew; resolves when it is drawn
+   startQuick(); // no answers are kept
+   ```
+
+What the page then does (`src/answers.ts`, `src/quick.ts`):
+
+- **The first read of an address in a page load is answered with the kept answer** while the service is asked. When what
+  came differs, or nothing came, the page reads again and is given what just came. A page that draws itself anew does so
+  once, when all of its reads are there, and never while a window is open or a field is in hand.
+- **Only what was read is kept,** as it came, in this browser's cache of this site: 7 days at most, 80 answers, none for
+  the addresses in `never`. Any change the page sends drops all of it, and so does a new build, since it may read other
+  fields. A time in the address counts by its distance from now, so "the last 24 hours" is found again tomorrow.
+- **A login that ran out** is found by the page's own reads, since the page came from the device. It goes to renew it,
+  as a page load did before, unless something is typed, a window is open or nobody is looking. From the refusal until the
+  next login nothing kept is shown.
+- **A new release** is looked for at each open. While the owner has not touched the page it loads itself again into it, at
+  most once a minute; else the next open shows it.
+
+An app that must not keep answers uses `never: [/^/]`, for the login alone: Tasks and 浏览记录 do.
+
+## An app that works without a network
+
+1. Add `"@ziyixi/offline-shell": "workspace:*"` to the web package.json.
+2. Add the plugin to vite.config.ts. `index.html` must be the only page, and `base` be `/` for an app with `copies`:
 
    ```ts
    import { offlineShell } from '@ziyixi/offline-shell/vite';
@@ -47,13 +89,15 @@ plugin that writes it to `dist/sw.js` (`@ziyixi/offline-shell/vite`), and the pa
    Where a browser has no service workers it says nothing, and `apply()` only loads the page again.
 
 4. Name the new files in the UI's `<app>/web/dist-rules.js`, or the build's last check refuses them: `also` takes a
-   pattern for each path outside `assets/` (`sw.js`, the manifest, icons, copies), `inert` one for each absolute address
-   in the code that is a name and is never fetched.
+   pattern for each path outside `assets/` (the manifest, icons, copies; `sw.js` is known), `inert` one for each absolute
+   address in the code that is a name and is never fetched.
 
-The app's Worker must
+## What the app's Worker must do
 
-- answer `/sw.js` as JavaScript with `Cache-Control: no-cache`, and each `/assets/` file and copy under its own type;
-- allow in its CSP `worker-src 'self'`, `manifest-src 'self'` and, for WebAssembly, `script-src 'self' 'wasm-unsafe-eval'`;
+- answer `/sw.js` as JavaScript with `Cache-Control: no-cache` or `no-store`, and each `/assets/` file and copy under its
+  own type;
+- allow the worker in its CSP (`script-src 'self'` does), and `manifest-src 'self'` and, for WebAssembly, `script-src
+  'self' 'wasm-unsafe-eval'` where the app has them;
 - not depend on being asked for the page: a kept page starts without the login being checked, so every byte of data stays
   behind the API's own check;
 - go on answering the page of the version before, which stays until the next one has taken over. The page's own data on
@@ -76,10 +120,10 @@ without the login.
 - **Later files** are in one cache that outlives versions. Each is kept when it is first read, or all of them by
   `keepLater()`, which says whether it has them all and does not read again what is there. On a device that has any, a new
   version installs only with all of its own: an update takes away nothing that worked without a network.
-- **Left alone:** `/api`, `/upload`, `/files`, `/cdn-cgi`, `/health`, what the app's `network` names, every request but
+- **Left alone:** `/api`, `/upload`, `/files`, `/cdn-cgi`, `/health` (under the page's own path), what the app's `network` names, every request but
   a GET, a request for part of a file, and other origins. They are neither answered nor kept. Any other file that no
   version keeps comes from the network and is not kept.
-- **A new version waits.** The page looks for one when it is shown again, at most once an hour, and `onUpdate` offers it.
+- **A new version waits,** unless the app said `waits: false`. The page looks for one when it is shown again, at most once an hour, and `onUpdate` offers it.
   `apply()` ends what the running version still reads (`keepLater()` then answers false), lets the new one take over and
   loads the page again, once. Other windows stay on their version, are told as well, and still get all of their files; an
   earlier version is deleted at the first page load after its last window is gone.
@@ -87,4 +131,4 @@ without the login.
 The same files give the same `sw.js`, byte for byte, so a release that changes nothing is not offered.
 
 `bazel test //packages/offline-shell:check` runs the type check, lint and tests: the worker in a stand-in browser, the
-page's half in jsdom, and the plugin in real Vite builds.
+page's half and the kept answers in jsdom, and the plugin in real Vite builds.

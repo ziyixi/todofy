@@ -16,10 +16,13 @@ import { dirname, extname, join, relative } from 'node:path';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-/** The service worker as a browser runs it: worker.ts without its types, after the build it is for. */
-export function workerScript(build) {
+/**
+ * The service worker as a browser runs it: worker.ts without its types, after the build it is for. `more` is what the
+ * app has its worker do besides, a plain script that shares no names with it.
+ */
+export function workerScript(build, more = '') {
   const code = stripTypeScriptTypes(readFileSync(new URL('./worker.ts', import.meta.url), 'utf8'));
-  return `const BUILD = ${JSON.stringify(build)};\n${code}`;
+  return `const BUILD = ${JSON.stringify(build)};\n${code}${more === '' ? '' : `\n{\n${more}\n}\n`}`;
 }
 
 /** Every file under `dir`, relative, in one order everywhere. */
@@ -56,20 +59,23 @@ function resolveCopy(root, { package: name, to, env, directories, leaveOut = [] 
 const UNASKED = [/^[_.]/, /\.map$/, /(?:^|\/)LICENSE[^/]*$/];
 
 /** What the service worker is told, from every file of the build and its digest. */
-export function buildOf(built, page, isLater, { pageKeeps = [], network = [] } = {}) {
+export function buildOf(built, page, isLater, { base = '/', waits = true, pageKeeps = [], network = [] } = {}) {
   const paths = [...built.keys()]
     .filter((name) => name !== 'index.html' && !UNASKED.some((pattern) => pattern.test(name)))
     .sort();
   const other = paths.find((name) => name.endsWith('.html'));
   if (other !== undefined) throw new Error(`offline-shell: ${other}: only one page, index.html, is kept`);
-  const marks = [...page.matchAll(/\b(?:src|href)="(\/assets\/[^"]+)"/g)].map(([, path]) => path);
+  const named = [...page.matchAll(/\b(?:src|href)="([^"]+)"/g)].map(([, path]) => path);
+  const marks = named.filter((path) => path.startsWith(`${base}assets/`));
   // Without one the worker could not tell the page from a login page.
-  if (marks.length === 0) throw new Error('offline-shell: index.html names no file under /assets/');
-  const all = paths.map((name) => encodeURI(`/${name}`));
+  if (marks.length === 0) throw new Error(`offline-shell: index.html names no file under ${base}assets/`);
+  const all = paths.map((name) => encodeURI(`${base}${name}`));
   return {
     version: digest(JSON.stringify([...built].sort(([a], [b]) => (a < b ? -1 : 1)))).slice(0, 16),
+    base,
+    waits,
     marks,
-    first: ['/', ...all.filter((path) => !isLater(path))],
+    first: [base, ...all.filter((path) => !isLater(path))],
     later: all.filter(isLater),
     pageKeeps,
     network,
@@ -80,9 +86,18 @@ export function buildOf(built, page, isLater, { pageKeeps = [], network = [] } =
 const assetFileNames = ({ names }) =>
   extname(names[0] ?? '') === '.mjs' ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]';
 
-export function offlineShell({ later = [], copies = [], pageKeeps = [], network = [] } = {}) {
+export function offlineShell({
+  later = [],
+  copies = [],
+  pageKeeps = [],
+  network = [],
+  waits = true,
+  more = null,
+} = {}) {
   let resolved = [];
   let publicDir = '';
+  let base = '/';
+  let root = '';
   return {
     name: 'offline-shell',
     enforce: 'post',
@@ -94,8 +109,10 @@ export function offlineShell({ later = [], copies = [], pageKeeps = [], network 
       };
     },
     configResolved(config) {
-      if (config.base !== '/') throw new Error('offline-shell: the page must be at /, where the service worker is');
-      publicDir = config.publicDir;
+      if (!/^\/(?:[^/]+\/)*$/.test(config.base))
+        throw new Error('offline-shell: the page must be on this site, in a path');
+      if (config.base !== '/' && copies.length > 0) throw new Error('offline-shell: copies need the page at /');
+      ({ base, publicDir, root } = config);
     },
     configureServer(server) {
       const served = new Map(resolved.flatMap((copy) => copy.files.map(([name, from]) => [`/${name}`, from])));
@@ -122,12 +139,13 @@ export function offlineShell({ later = [], copies = [], pageKeeps = [], network 
           built.set(fileName, digest(source));
           copied.add(`/${fileName}`);
         }
+        const added = more === null ? '' : readFileSync(join(root, more), 'utf8');
         // The worker's own code is part of its version.
-        built.set('_worker', digest(workerScript(null)));
+        built.set('_worker', digest(workerScript(null, added)));
         const isLater = (path) => copied.has(path) || later.some((pattern) => pattern.test(path));
         const page = String(bundle['index.html']?.source ?? '');
-        const build = buildOf(built, page, isLater, { pageKeeps, network });
-        this.emitFile({ type: 'asset', fileName: 'sw.js', source: workerScript(build) });
+        const build = buildOf(built, page, isLater, { base, waits, pageKeeps, network });
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: workerScript(build, added) });
       },
     },
   };

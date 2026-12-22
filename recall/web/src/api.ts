@@ -5,6 +5,7 @@ import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import type { ErrorReason } from '@ziyixi/proto/recall/ui/v1/errors_pb';
 import { RecallUiService } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
+import { keeping } from '@ziyixi/offline-shell/quick';
 import { sameOriginSend, toApiError as toOwnerError, withApiErrors, type ApiError } from '@ziyixi/owner-client';
 
 export { ApiError, errorMessage, listAll, newRequestId, withRetry } from '@ziyixi/owner-client';
@@ -24,5 +25,10 @@ export function toApiError(error: unknown): ApiError {
   return toOwnerError(error, { messages: MESSAGES });
 }
 
-/** RecallUiService: `api.getPage({ name: 'pages/…' })` resolves to a Page. */
-export const api = withApiErrors(createHttpClient(RecallUiService, sameOriginSend()), { messages: MESSAGES });
+/**
+ * RecallUiService: `api.getPage({ name: 'pages/…' })` resolves to a Page. The page opens from the device, so a login
+ * that ran out is found and renewed here; no answer is ever kept.
+ */
+export const api = withApiErrors(createHttpClient(RecallUiService, keeping(sameOriginSend(), { never: [/^/] })), {
+  messages: MESSAGES,
+});

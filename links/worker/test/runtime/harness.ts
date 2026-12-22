@@ -110,6 +110,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     const { pathname } = new URL(request.url);
     assetRequests.push(pathname);
     if (pathname === '/_/') return new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    if (pathname === '/_/sw.js') return new Response('', { headers: { 'content-type': 'text/javascript' } });
     return new Response('not found', { status: 404 });
   };
   const { logs, handleStructuredLogs } = logCapture();

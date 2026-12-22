@@ -1,7 +1,7 @@
 import { accessRelogin, createOwnerAppAuth, STRICT_CSP, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { Code } from '@ziyixi/proto/rpc-status';
 import { extract } from '@ziyixi/tracing';
-import { withShellApps } from '@ziyixi/ui-shell/inject';
+import { shellAssets } from '@ziyixi/ui-shell/inject';
 import { STATE_NAME, type Env } from './env.ts';
 import { errorResponse, failure } from './errors.ts';
 import { machineGate } from './machine-gate.ts';
@@ -15,7 +15,7 @@ const owner = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST ?? null);
  */
 async function asset(request: Request, env: Env, url: URL): Promise<Response | null> {
   if (url.pathname.startsWith('/api/') || (request.method !== 'GET' && request.method !== 'HEAD')) return null;
-  return withPrivateHeaders(await withShellApps(await env.ASSETS.fetch(request), env.SHELL), { csp: STRICT_CSP });
+  return withPrivateHeaders(await shellAssets(env.ASSETS, env.SHELL).fetch(request), { csp: STRICT_CSP });
 }
 
 /**

@@ -1,0 +1,353 @@
+// @vitest-environment jsdom
+/** What a page shows of the answers it was given last, and what it does when the login has run out. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ANSWERS, Answers, KEEP_LENGTH, KEEP_MOST, KEEP_MS, LOGIN_AGAIN_MS, keyOf } from '../src/answers.ts';
+
+const NOTES = '/api/v1/notes';
+const NOW = Date.parse('2026-12-22T19:00:00Z');
+
+interface Call {
+  readonly httpMethod: string;
+  readonly url: string;
+}
+const get = (url: string): Call => ({ httpMethod: 'GET', url });
+
+/** The browser's cache, by the whole address. */
+class FakeCaches {
+  readonly all = new Map<string, Map<string, Response>>();
+  open(name: string) {
+    const kept = this.all.get(name) ?? new Map<string, Response>();
+    this.all.set(name, kept);
+    const key = (asked: string | { url: string }) => (typeof asked === 'string' ? asked : asked.url);
+    return Promise.resolve({
+      put: (asked: string, answer: Response) => Promise.resolve(void kept.set(asked, answer)),
+      match: (asked: { url: string }) => Promise.resolve(kept.get(key(asked))?.clone()),
+      delete: (asked: { url: string }) => Promise.resolve(kept.delete(key(asked))),
+      keys: () => Promise.resolve([...kept.keys()].map((url) => ({ url }))),
+    });
+  }
+  match(url: string, { cacheName }: { cacheName: string }) {
+    return Promise.resolve(this.all.get(cacheName)?.get(url)?.clone());
+  }
+  delete(name: string) {
+    return Promise.resolve(this.all.delete(name));
+  }
+  names(): string[] {
+    return [...(this.all.get(ANSWERS)?.keys() ?? [])];
+  }
+}
+
+let kept: FakeCaches;
+/** What the service answers now, and what it was asked. */
+let service: Map<string, string | number>;
+let asked: string[];
+/** Answers held back until `release`. */
+let held: (() => void)[] | null;
+
+const send = async ({ httpMethod, url }: Call): Promise<Response> => {
+  asked.push(httpMethod === 'GET' ? url : `${httpMethod} ${url}`);
+  const { [0]: path = '' } = url.split('?');
+  // A network is slower than the device.
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  if (held !== null) await new Promise<void>((resolve) => held?.push(resolve));
+  const answer = service.get(path) ?? 404;
+  if (answer === 0) throw new TypeError('no network');
+  return typeof answer === 'number'
+    ? new Response('{}', { status: answer })
+    : new Response(answer, { headers: { 'content-type': 'application/json' } });
+};
+
+/** A page load: the page's answers, the transport in front of the service, and what it was told. */
+function load() {
+  const answers = new Answers();
+  const left: string[] = [];
+  const onFresh = vi.fn();
+  answers.onFresh = onFresh;
+  answers.leave = (address) => left.push(address);
+  const through = answers.keeping(send, { never: [/\/secret$/] });
+  const read = (url = NOTES): Promise<string> => through(get(url)).then((answer) => answer.text());
+  return { answers, left, onFresh, through, read };
+}
+
+const settle = (ms = 50): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
+
+/** Lets the answers that were held back come. */
+async function release(): Promise<void> {
+  const waiting = held ?? [];
+  held = null;
+  for (const go of waiting) go();
+  await settle();
+}
+
+/** The page is of this build. */
+function script(name: string): void {
+  const built = document.createElement('script');
+  built.type = 'module';
+  built.src = `/assets/${name}.js`;
+  document.head.replaceChildren(built);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  kept = new FakeCaches();
+  vi.stubGlobal('caches', kept);
+  service = new Map([[NOTES, 'old']]);
+  asked = [];
+  held = null;
+  script('app-1');
+});
+
+afterEach(async () => {
+  // What is still under way belongs to this test.
+  await settle();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  document.body.replaceChildren();
+  history.replaceState(null, '', '/');
+});
+
+describe('the first read of a page load', () => {
+  it('is answered with what came last while the service is asked, and the page is told of another answer', async () => {
+    expect(await load().read()).toBe('old');
+    await settle();
+    service.set(NOTES, 'new');
+    held = [];
+    const page = load();
+    expect(await page.read()).toBe('old');
+    expect(asked).toEqual([NOTES, NOTES]);
+    expect(page.onFresh).not.toHaveBeenCalled();
+    await release();
+    expect(page.onFresh).toHaveBeenCalledOnce();
+    // The page reads again, and the service is not asked a third time.
+    expect(await page.read()).toBe('new');
+    expect(asked).toHaveLength(2);
+    // Later reads are the service's again.
+    await settle(2_000);
+    service.set(NOTES, 'newest');
+    expect(await page.read()).toBe('newest');
+    expect(await load().read()).toBe('newest');
+  });
+
+  it('says nothing when the same came', async () => {
+    await load().read();
+    await settle();
+    const page = load();
+    expect(await page.read()).toBe('old');
+    await settle();
+    expect(page.onFresh).not.toHaveBeenCalled();
+  });
+
+  it('leaves it to the page to ask again and say what is wrong when nothing came', async () => {
+    await load().read();
+    await settle();
+    service.set(NOTES, 500);
+    const page = load();
+    expect(await page.read()).toBe('old');
+    await settle();
+    expect(page.onFresh).toHaveBeenCalledOnce();
+    expect((await page.through(get(NOTES))).status).toBe(500);
+  });
+
+  it('is asked once for two readers', async () => {
+    held = [];
+    const page = load();
+    const both = Promise.all([page.read(), page.read()]);
+    await release();
+    expect(await both).toEqual(['old', 'old']);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('tells a page that draws itself anew once everything it asked for is there', async () => {
+    service.set('/api/v1/people', 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read('/api/v1/people')]);
+    await settle();
+    service.set(NOTES, 'new');
+    const page = load();
+    page.answers.whole = true;
+    expect(await page.read()).toBe('old');
+    held = [];
+    expect(await page.read('/api/v1/people')).toBe('nobody');
+    await settle();
+    expect(page.onFresh).not.toHaveBeenCalled();
+    await release();
+    expect(page.onFresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe('what is kept', () => {
+  it('counts a time in the address by its distance from now', () => {
+    const day = (now: number): string =>
+      `${NOTES}?start_time=${encodeURIComponent(new Date(now - 86_400_000).toISOString())}&size=5`;
+    expect(keyOf(day(NOW), NOW)).toBe(keyOf(day(NOW + 7_000_000), NOW + 7_000_100));
+    expect(keyOf(day(NOW), NOW)).not.toBe(keyOf(day(NOW - 86_400_000), NOW));
+    expect(keyOf(`${NOTES}?day=2026-12-22`, NOW)).toBe(`${NOTES}?day=2026-12-22`);
+  });
+
+  it('is not what the app leaves out, a refusal or a very long answer', async () => {
+    const page = load();
+    service.set('/api/v1/secret', 'key');
+    service.set('/api/v1/long', 'x'.repeat(KEEP_LENGTH + 1));
+    for (const url of ['/api/v1/secret', '/api/v1/long', '/api/v1/unknown']) await page.read(url);
+    await settle();
+    expect(kept.names()).toEqual([]);
+  });
+
+  it('goes with every change, and what was asked before the change is not kept', async () => {
+    const page = load();
+    await page.read();
+    await settle();
+    held = [];
+    const late = page.read();
+    const changed = page.through({ httpMethod: 'POST', url: NOTES });
+    await release();
+    await Promise.all([late, changed]);
+    await settle();
+    expect(kept.names()).toEqual([]);
+    service.set(NOTES, 'changed');
+    expect(await page.read()).toBe('changed');
+    await settle();
+    expect(kept.names()).toEqual([NOTES]);
+  });
+
+  it('is asked for again after a change, also while a read from before it is under way', async () => {
+    const page = load();
+    held = [];
+    const before = page.read();
+    const change = page.through({ httpMethod: 'POST', url: `${NOTES}:sort` });
+    const after = page.read();
+    await settle();
+    expect(asked).toEqual([NOTES, `POST ${NOTES}:sort`, NOTES]);
+    await release();
+    await Promise.all([before, change, after]);
+  });
+
+  it('is shown for a week, and by another build only when it came just now', async () => {
+    await load().read();
+    await settle();
+    service.set(NOTES, 'new');
+    script('app-2');
+    held = [];
+    const reloaded = load();
+    expect(await reloaded.read()).toBe('old');
+    await release();
+    await settle(120_000);
+    script('app-3');
+    service.set(NOTES, 'newer');
+    expect(await load().read()).toBe('newer');
+    await settle();
+    service.set(NOTES, 'newest');
+    vi.setSystemTime(Date.now() + KEEP_MS);
+    expect(await load().read()).toBe('newest');
+  });
+
+  it('is tidied up: the old and the most of too many go', async () => {
+    const page = load();
+    service.set('/api/v1/first', 'first');
+    await page.read('/api/v1/first');
+    await settle();
+    vi.setSystemTime(NOW + KEEP_MS);
+    for (let at = 0; at < KEEP_MOST + 2; at += 1) {
+      service.set(`/api/v1/note-${String(at)}`, 'note');
+      await page.read(`/api/v1/note-${String(at)}`);
+      await settle(1);
+    }
+    await page.answers.tidy();
+    const names = kept.names();
+    expect(names).toHaveLength(KEEP_MOST);
+    expect(names).not.toContain('/api/v1/first');
+    expect(names).not.toContain('/api/v1/note-1');
+    expect(names).toContain('/api/v1/note-2');
+  });
+
+  it('is nothing in a browser without caches, where the page works as before', async () => {
+    vi.unstubAllGlobals();
+    expect(await load().read()).toBe('old');
+    service.set(NOTES, 'new');
+    const page = load();
+    expect(await page.read()).toBe('new');
+    service.set(NOTES, 401);
+    expect((await page.through(get(NOTES))).status).toBe(401);
+    expect(page.left).toEqual([]);
+  });
+});
+
+describe('a login that has run out', () => {
+  const access = (): void => {
+    service.set(NOTES, 0);
+    // What a page sees of Access sending it to the login.
+    vi.stubGlobal('fetch', () => Promise.resolve({ type: 'opaqueredirect', status: 0 }));
+  };
+
+  it('is renewed by going there, with what came last on the page meanwhile', async () => {
+    history.replaceState(null, '', '/notes?tab=2');
+    await load().read();
+    await settle();
+    access();
+    const page = load();
+    expect(await page.read()).toBe('old');
+    await settle();
+    expect(page.left).toEqual([`${location.origin}/notes?tab=2&login=1`]);
+    // It does not say that anything failed: the page is about to go.
+    expect(page.onFresh).not.toHaveBeenCalled();
+    // Back from there: the network gave the page, so it may show it again.
+    history.replaceState(null, '', '/notes?tab=2&login=1');
+    expect(await load().read()).toBe('old');
+  });
+
+  it('shows nothing that was kept until a login or an answer came', async () => {
+    await load().read();
+    await settle();
+    service.set(NOTES, 401);
+    const page = load();
+    await page.read();
+    await settle();
+    expect(page.left).toHaveLength(1);
+    await settle(LOGIN_AGAIN_MS);
+    service.set(NOTES, 'new');
+    expect(await load().read()).toBe('new');
+    await settle();
+    service.set(NOTES, 'newer');
+    expect(await load().read()).toBe('new');
+  });
+
+  it('is not asked for twice in a minute, nor over what the owner is at', async () => {
+    service.set(NOTES, 401);
+    const first = load();
+    void first.read();
+    await settle();
+    expect(first.left).toHaveLength(1);
+    // The login led back here without one.
+    const second = load();
+    expect((await second.through(get(NOTES))).status).toBe(401);
+    expect(second.left).toEqual([]);
+    await settle(LOGIN_AGAIN_MS);
+    const third = load();
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect((await third.through(get(NOTES))).status).toBe(401);
+    expect(third.left).toEqual([]);
+  });
+
+  it('waits until somebody looks at the page', async () => {
+    service.set(NOTES, 401);
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const page = load();
+    expect((await page.through(get(NOTES))).status).toBe(401);
+    expect(page.left).toEqual([]);
+    state.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(page.left).toHaveLength(1);
+  });
+
+  it('is not what a network that is away means', async () => {
+    service.set(NOTES, 0);
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network')));
+    const page = load();
+    await expect(page.through(get(NOTES))).rejects.toThrow('no network');
+    expect(page.left).toEqual([]);
+  });
+});

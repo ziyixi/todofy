@@ -1,0 +1,122 @@
+/**
+ * For an app that needs the network but should open at once: the page starts from the device (index.ts), shows the
+ * answers it was given last (answers.ts) and reads again behind them. The app wraps its transport and calls startQuick
+ * once; its plugin has `waits: false`.
+ */
+import { Answers, type KeepOptions } from './answers.ts';
+import { loginAddress, startOffline } from './index.ts';
+
+export type { KeepOptions } from './answers.ts';
+
+/** When the page last loaded itself again into a new release, and how soon it may do so again. */
+const RELOADED = 'app-reloaded';
+const RELOAD_AGAIN_MS = 60_000;
+/** The page is tidied up when it has long been there. */
+const TIDY_AFTER_MS = 20_000;
+/** How often a page that is to draw itself anew looks whether the owner has put down what they were at. */
+const LOOK_MS = 500;
+
+export interface QuickOptions {
+  /**
+   * What came is not what the page shows: read everything it shows again (react-query: `client.invalidateQueries()`).
+   * The reads are answered from what just came, not by the service a second time.
+   */
+  readonly refresh?: () => void;
+  /** The same for a page that draws itself anew: called once all of its reads are there, and resolves when it is drawn. */
+  readonly redraw?: () => Promise<void>;
+  /** The page's path when it is not `/`: Vite's `base`. */
+  readonly base?: string;
+}
+
+const answers = new Answers();
+
+/** `send` with the kept answers in front of it, for `createHttpClient`: every client of the page through this one. */
+export function keeping<C extends { readonly httpMethod: string; readonly url: string }>(
+  send: (call: C) => Promise<Response>,
+  options?: KeepOptions,
+): (call: C) => Promise<Response> {
+  return answers.keeping(send, options);
+}
+
+/** Whether the owner has a window open or a field in hand, which drawing the page anew would take away. */
+function inHand(): boolean {
+  const { activeElement } = document;
+  return (
+    document.querySelector('dialog[open], :popover-open') !== null ||
+    activeElement instanceof HTMLInputElement ||
+    activeElement instanceof HTMLTextAreaElement ||
+    activeElement instanceof HTMLSelectElement
+  );
+}
+
+/** Draws the page anew without a blank moment in between, where the browser can hold the old picture meanwhile. */
+async function drawAnew(draw: () => Promise<void>): Promise<void> {
+  const { scrollX, scrollY } = window;
+  const drawn = async (): Promise<void> => {
+    await draw();
+    window.scrollTo(scrollX, scrollY);
+  };
+  if (!('startViewTransition' in document)) {
+    await drawn();
+    return;
+  }
+  const change = document.startViewTransition(drawn);
+  // Only the held picture is wanted, not the fade.
+  change.ready.catch(() => undefined);
+  await change.updateCallbackDone.finally(() => change.skipTransition());
+}
+
+function redrawing(draw: () => Promise<void>): () => void {
+  let waiting = false;
+  const now = (): void => {
+    if (inHand()) {
+      waiting = true;
+      setTimeout(now, LOOK_MS);
+      return;
+    }
+    waiting = false;
+    drawAnew(draw).catch(() => undefined);
+  };
+  return () => {
+    if (!waiting) now();
+  };
+}
+
+/** The page loads again into a new release by itself while the owner has not touched it, and else at its next open. */
+function untouched(): () => boolean {
+  let touched = false;
+  const touch = (): void => {
+    touched = true;
+  };
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove'])
+    window.addEventListener(type, touch, { capture: true, passive: true });
+  return () => {
+    if (touched) return false;
+    try {
+      if (Date.now() - Number(sessionStorage.getItem(RELOADED) ?? 0) < RELOAD_AGAIN_MS) return false;
+      sessionStorage.setItem(RELOADED, String(Date.now()));
+      return true;
+    } catch {
+      // Without a note of it, it could go on for ever.
+      return false;
+    }
+  };
+}
+
+export function startQuick({ refresh, redraw, base = '/' }: QuickOptions = {}): void {
+  if (redraw !== undefined) {
+    answers.whole = true;
+    answers.onFresh = redrawing(redraw);
+  } else if (refresh !== undefined) answers.onFresh = refresh;
+  const mayReload = untouched();
+  startOffline({
+    base,
+    lookNow: true,
+    // The new version does not wait to be asked, but Chromium lets it take over only once the running one has been idle
+    // for a while. Its page is the network's until then, and its files are kept already.
+    onUpdate: () => {
+      if (mayReload()) answers.leave(loginAddress());
+    },
+  });
+  setTimeout(() => void answers.tidy().catch(() => undefined), TIDY_AFTER_MS);
+}

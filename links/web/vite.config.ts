@@ -1,10 +1,14 @@
 /// <reference types="vitest/config" />
+import { offlineShell } from '@ziyixi/offline-shell/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
   // Served by the Worker "links" under /_/ (../wrangler.toml [assets]): the page at /_/ (dist/_/index.html) and its
   // hashed files at /_/assets/, the one path that reaches the asset layer without the Worker.
   base: '/_/',
+  // The page opens from the device, and a new release shows at the next open (packages/offline-shell). A key's own
+  // path is the Worker's: it goes on to the link when there is one.
+  plugins: [offlineShell({ waits: false, network: ['/_/k'] })],
   build: {
     outDir: 'dist/_',
     emptyOutDir: true,

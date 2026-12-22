@@ -7,7 +7,11 @@
 export interface Build {
   /** Made of every file's bytes and the worker's own code: another build is another version. */
   readonly version: string;
-  /** The files under /assets/ that the page names. An answer without them is another version's page, or a login's. */
+  /** The page's path, with its last slash: `/`, or the path under which the app has the page and all of its files. */
+  readonly base: string;
+  /** Whether a version waits until the page asks it to take over. */
+  readonly waits: boolean;
+  /** The files under `<base>assets/` that the page names. An answer without them is another version's page, or a login's. */
   readonly marks: readonly string[];
   /** The page and what it needs to start, kept when the version installs. */
   readonly first: readonly string[];

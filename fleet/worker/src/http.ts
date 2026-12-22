@@ -1,5 +1,5 @@
 /** Owner HTTP surface: authenticate first, then the shared, read-only IDL transcoder. */
-import { withShellApps } from '@ziyixi/ui-shell/inject';
+import { shellAssets } from '@ziyixi/ui-shell/inject';
 import { accessRelogin, createOwnerAppAuth, withPrivateHeaders, STRICT_CSP } from '@ziyixi/edge-auth';
 import {
   FleetUiService,
@@ -154,5 +154,5 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (url.pathname.startsWith('/api/')) {
     return withPrivateHeaders(new Response('Not found', { status: 404 }));
   }
-  return withPrivateHeaders(await withShellApps(await env.ASSETS.fetch(request), env.SHELL), { csp: STRICT_CSP });
+  return withPrivateHeaders(await shellAssets(env.ASSETS, env.SHELL).fetch(request), { csp: STRICT_CSP });
 }

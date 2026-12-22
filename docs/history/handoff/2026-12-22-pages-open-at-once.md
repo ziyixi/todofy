@@ -1,0 +1,44 @@
+# Owner pages that open at once
+
+Branch: claude/project-thread-21w4lz
+Status: merged
+Updated: 2026-12-22
+Archived: 2026-12-22
+
+## Done
+
+The owner said on 2026-12-22 that every page takes seconds to load. Measured signed in, on the live pages, the time to
+real content was 0.7–2.4 s for each open, first or repeated, and it went one step after another: the login of the app
+(about 1.6 s, once a day per app), the connection, the page from a cold Worker (300–1000 ms), the scripts after a
+release, and then the page's own requests (250–1000 ms).
+
+- **Pages open from the device.** `packages/offline-shell` has a second way of use, `waits: false`: the page and its
+  files are kept by a service worker, and a visit starts without the network. Fourteen apps use it; Books and Piano keep
+  the first way, which waits before it takes a new version ([README](../../../packages/offline-shell/README.md)).
+- **The last answers show first.** `keeping` wraps an app's transport: a read answers from what the page showed last
+  time, asks again behind it, and the page changes only when the new answer differs. A mutation forgets what is kept.
+  Message bodies, single deliveries, model requests, mail events and key values are never kept; Recall and Tasks keep
+  no answer at all.
+- **Login stays as it was.** Every read still passes Access and the Worker's own check. What a page keeps is only in the
+  browser profile that was logged in, for a week at most and never past the next release. A read refused for want of a
+  login opens the login, and nothing kept is shown again before it.
+- **A new release arrives by itself.** The page looks for one when it opens and loads it if nothing was typed.
+- **The first open is less serial.** A Worker asks Home for the switcher's rows while the page is read, not after.
+
+## Decided
+
+- The certificates of Access are not shared between apps through the edge cache: a shared, writable anchor of trust would
+  loosen the login for about 290 ms on a cold isolate.
+- Sessions of Access keep their length. A longer one would remove the daily 1.6 s per app and is the owner's to choose.
+
+## Evidence
+
+- A simulated phone (4G, a four times slower processor) opening each app again: the first paint went from 1.1–1.4 s to
+  0.25–0.6 s and real content from 1.2–2.6 s to 0.3–1.15 s. The very first open stays as it was.
+- In Chromium with a live service worker: changed content replaces kept content without a blank moment, an expired
+  login opens the login and comes back, and a new release ends on its own script.
+- Unit tests of the package, the `ui_check` of each page, and the browser tests of Tasks.
+
+## After release
+
+Measure again on the live pages, the same way.

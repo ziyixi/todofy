@@ -9,6 +9,7 @@ import { readDetail, type Status } from '@ziyixi/proto/rpc-status';
 import type { ErrorReason } from '@ziyixi/proto/watch/ui/v1/errors_pb';
 import { WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { keeping } from '@ziyixi/offline-shell/quick';
 import { ApiError, sameOriginSend, withApiErrors, type ErrorCopy } from '@ziyixi/owner-client';
 
 export { ApiError, errorMessage, newRequestId, withRetry } from '@ziyixi/owner-client';
@@ -37,11 +38,14 @@ export function conflictWatch(error: unknown): Watch | null {
   return error instanceof ApiError ? (error as ApiError<Watch>).detail : null;
 }
 
+/** The pages open with the answers they showed last. */
+const send = keeping(sameOriginSend());
+
 /** WatchUiService: `api.getWatch({ name: 'watches/kettle' })` resolves to a Watch. */
-export const api = withApiErrors(createHttpClient(WatchUiService, sameOriginSend()), COPY);
+export const api = withApiErrors(createHttpClient(WatchUiService, send), COPY);
 
 /** The app's own backup, common.backup.v1's BackupService: `backupApi.restoreBackup({ name: 'backupStatus', backup })`. */
-export const backupApi = withApiErrors(createHttpClient(BackupService, sameOriginSend()), COPY);
+export const backupApi = withApiErrors(createHttpClient(BackupService, send), COPY);
 
 /** Every watch, page by page (at most WATCHES_MAX in all). */
 export async function listAllWatches(filter = ''): Promise<Watch[]> {

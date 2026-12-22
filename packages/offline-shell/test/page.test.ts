@@ -88,6 +88,12 @@ describe('startOffline', () => {
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
+  it('registers the worker of a page under a path for that path alone', async () => {
+    startOffline({ base: '/_/' });
+    await settle();
+    expect(workers.register.mock.calls).toEqual([['/_/sw.js', { scope: '/_/', updateViaCache: 'none' }]]);
+  });
+
   it('does not wait for a look for a newer version that hangs, and offers what it finds', async () => {
     const onReady = vi.fn();
     const onUpdate = vi.fn();
@@ -211,6 +217,13 @@ describe('a newer version', () => {
     vi.advanceTimersByTime(TAKE_OVER_MS);
     workers.dispatchEvent(new Event('controllerchange'));
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('is looked for at once when the app asks for that', async () => {
+    workers.registration.update.mockRejectedValue(new Error('no login'));
+    startOffline({ lookNow: true });
+    await settle();
+    expect(workers.registration.update).toHaveBeenCalledOnce();
   });
 
   it('is looked for when the page is shown again, at most once an hour and not without a network', async () => {

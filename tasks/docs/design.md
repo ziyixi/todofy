@@ -540,8 +540,11 @@ Owner requests validate Access before body parsing and exact Origin, a bounded n
 mutation decoding. The current client sends the keyless header directly; there is no expiring CSRF cookie or signing
 secret. The dated compatibility route is separate from the current write path.
 API responses, HTML, manifest and service worker use private no-store headers. Hashed JS/CSS can use the
-browser's private immutable cache. The service worker only supplies a clear offline page; it does not cache
-private tasks, credentials or writes. The installed PWA needs a connection to use task data.
+browser's private immutable cache. The service worker (`@ziyixi/offline-shell`, with Tasks' own `web/push-worker.js`)
+opens the page and its files from the device, so an open does not wait for the network; it does not cache private tasks,
+credentials or writes. Task data needs a connection, and the page says so without one. A page opened from the device
+goes over to a new release by itself while it is untouched, and otherwise asks for a reload as before; when the login
+ran out, it goes to renew it unless something is typed or a dialog is open.
 
 ## Reminders
 

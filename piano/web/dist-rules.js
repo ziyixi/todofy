@@ -2,7 +2,6 @@
 
 /** What makes it an app that starts offline (@ziyixi/offline-shell), and the files pdf.js reads by itself. */
 export const also = [
-  /^sw\.js$/,
   /^manifest\.webmanifest$/,
   /^icons\/[\w-]+\.(?:svg|png)$/,
   /^pdf-[\d.]+\/(?:wasm|cmaps|fonts)\/[\w-]+(?:\.(?:wasm|bcmap|pfb|ttf))?$/,

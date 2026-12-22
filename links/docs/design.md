@@ -40,7 +40,9 @@ or a delete.
 `wrangler.toml` sends every request to the Worker first except `/_/assets/*` (`run_worker_first = ["/*",
 "!/_/assets/*"]`) and sets no `not_found_handling`: with the single-page-application fallback a key path that is not a
 file would be answered with the launcher's `index.html` by the asset layer. The launcher's files carry their headers
-through `_headers` (`web/_headers`, copied to `web/dist/_headers` by the build).
+through `_headers` (`web/_headers`, copied to `web/dist/_headers` by the build). `/_/sw.js`, the service worker that
+opens the launcher from the device (`@ziyixi/offline-shell`), goes through the Worker like the page; its path keeps it
+from ever answering a short link, and it leaves `/_/k/` to the network.
 
 ## 3. Targets and passthrough
 

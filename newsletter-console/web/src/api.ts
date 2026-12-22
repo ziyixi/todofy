@@ -24,12 +24,15 @@ import type {
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import type { SourceCatalog } from '@ziyixi/proto/newsletter/ui/v1/source_catalog_wire';
-import { createHttpClient } from '@ziyixi/proto/http-client';
+import { keeping } from '@ziyixi/offline-shell/quick';
+import { createHttpClient, type HttpCall } from '@ziyixi/proto/http-client';
 import { toWire } from '@ziyixi/proto/wire-json';
 
-export const client = createHttpClient(NewsletterUiService, (call) =>
-  fetch(call.url, { method: call.httpMethod, body: call.body, credentials: 'same-origin', redirect: 'error' }),
-);
+const send = (call: HttpCall): Promise<Response> =>
+  fetch(call.url, { method: call.httpMethod, body: call.body, credentials: 'same-origin', redirect: 'error' });
+
+/** The pages open with the answers they showed last. */
+export const client = createHttpClient(NewsletterUiService, keeping(send));
 
 /**
  * The reads the pages make, as wire JSON (snake_case fields, enum names): the client reads each answer leniently into

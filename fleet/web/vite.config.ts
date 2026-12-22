@@ -2,6 +2,7 @@
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { parse } from 'smol-toml';
+import { offlineShell } from '@ziyixi/offline-shell/vite';
 import { defineConfig } from 'vite';
 
 const { vars } = parse(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8')) as {
@@ -9,7 +10,8 @@ const { vars } = parse(readFileSync(new URL('../wrangler.toml', import.meta.url)
 };
 
 export default defineConfig({
-  plugins: [react()],
+  // The page opens from the device, and a new release shows at the next open (packages/offline-shell).
+  plugins: [react(), offlineShell({ waits: false })],
   // @ziyixi/ui-kit is linked from the workspace with React as a peer: one copy of React, the app's own.
   resolve: { dedupe: ['react', 'react-dom'] },
   // Public navigation (Home, the Newsletter console), declared in ../wrangler.toml, never written in UI source.

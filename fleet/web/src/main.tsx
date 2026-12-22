@@ -1,3 +1,4 @@
+import { startQuick } from '@ziyixi/offline-shell/quick';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,3 +11,5 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+// What it showed last stands until what came since is there.
+startQuick({ refresh: () => void client.invalidateQueries() });

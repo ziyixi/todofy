@@ -24,6 +24,10 @@ export interface OfflineOptions {
   readonly onUpdate?: () => void;
   /** In place of `location.reload()`. */
   readonly reload?: () => void;
+  /** The page's path when it is not `/`: Vite's `base`. */
+  readonly base?: string;
+  /** Look for a newer version as soon as the page is there; the browser itself takes a few seconds longer. */
+  readonly lookNow?: boolean;
 }
 
 export interface Offline {
@@ -105,7 +109,7 @@ async function loaded(): Promise<void> {
 
 export function startOffline(options: OfflineOptions = {}): Offline {
   dropLogin();
-  const reload = options.reload ?? (() => location.reload());
+  const { base = '/', reload = () => location.reload() } = options;
   const workers = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
   if (workers === undefined) return { apply: reload, keepLater: () => Promise.resolve(false) };
 
@@ -118,7 +122,8 @@ export function startOffline(options: OfflineOptions = {}): Offline {
     // Not registered again: that would wait for a look for a newer version that is under way, on a network that hangs.
     // Undefined from a test browser that blocks workers.
     const own: ServiceWorkerRegistration | undefined =
-      (await workers.getRegistration()) ?? (await workers.register('/sw.js', { scope: '/', updateViaCache: 'none' }));
+      (await workers.getRegistration()) ??
+      (await workers.register(`${base}sw.js`, { scope: base, updateViaCache: 'none' }));
     if (own === undefined) return;
     registration = own;
     const newer = (worker: ServiceWorker): void => {
@@ -137,6 +142,7 @@ export function startOffline(options: OfflineOptions = {}): Offline {
     workers.addEventListener('controllerchange', () => void compare());
     await workers.ready;
     options.onReady?.();
+    if (options.lookNow === true) own.update().catch(() => undefined);
     await compare();
   };
   start().catch(() => undefined);

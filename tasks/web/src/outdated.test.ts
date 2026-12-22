@@ -39,6 +39,20 @@ it('gives the page up once a newer build does not know one of its routes', async
   expect(result.current).toBe('gone');
 });
 
+it('gives a page that just opened from the device the time to go over to the new build by itself', async () => {
+  vi.useFakeTimers({ now: 0 });
+  vi.stubGlobal('navigator', { serviceWorker: { controller: {} } });
+  try {
+    await outdated.checkBuild(answer(200, 'newer-build'));
+    expect(outdated.isOutdated()).toBe(false);
+    vi.advanceTimersByTime(outdated.OWN_RELOAD_MS);
+    expect(outdated.isOutdated()).toBe(true);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('takes an unknown route for an update only when an answer names no build', async () => {
   // The same build answering an unknown route is a bug in this bundle, which a reload would not fix.
   await outdated.checkBuild(answer(404, 'unit-test-build', UNKNOWN_ROUTE));

@@ -177,6 +177,10 @@ export class Worker {
     return this.give('activate');
   }
 
+  push(): Promise<void> {
+    return this.give('push');
+  }
+
   /** A page's message; the answer on its port, when one came. */
   async say(type: string, from = ''): Promise<unknown> {
     const answers: unknown[] = [];

@@ -464,6 +464,9 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -589,6 +592,9 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -693,6 +699,9 @@ importers:
 
   links/web:
     dependencies:
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/owner-client':
         specifier: workspace:*
         version: link:../../packages/owner-client
@@ -788,6 +797,9 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -904,6 +916,9 @@ importers:
 
   mailsort/web:
     dependencies:
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/owner-client':
         specifier: workspace:*
         version: link:../../packages/owner-client
@@ -1008,6 +1023,9 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -1145,6 +1163,9 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/owner-client':
         specifier: workspace:*
         version: link:../../packages/owner-client
@@ -1273,6 +1294,9 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -2167,6 +2191,9 @@ importers:
 
   recall/web:
     dependencies:
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/owner-client':
         specifier: workspace:*
         version: link:../../packages/owner-client
@@ -2253,6 +2280,9 @@ importers:
 
   storage/web:
     dependencies:
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/owner-client':
         specifier: workspace:*
         version: link:../../packages/owner-client
@@ -2363,6 +2393,9 @@ importers:
       '@dnd-kit/react':
         specifier: 'catalog:'
         version: 0.5.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/planning-ui':
         specifier: workspace:*
         version: link:../../packages/planning-ui
@@ -2534,6 +2567,9 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -2783,6 +2819,9 @@ importers:
 
   ui/web:
     dependencies:
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/ui-charts':
         specifier: workspace:*
         version: link:../../packages/ui-charts
@@ -2890,6 +2929,9 @@ importers:
 
   watch/web:
     dependencies:
+      '@ziyixi/offline-shell':
+        specifier: workspace:*
+        version: link:../../packages/offline-shell
       '@ziyixi/owner-client':
         specifier: workspace:*
         version: link:../../packages/owner-client

@@ -55,8 +55,15 @@ const ROUTES: readonly (readonly [RegExp, View])[] = [
   [/^\/new\/whole$/, renderWhole],
 ];
 
-/** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
-export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
+/**
+ * Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. `mounted` gets
+ * what draws the page anew, for when it opened with kept answers and other ones came.
+ */
+export function mountApp(
+  root: HTMLElement,
+  host: Host = browserHost,
+  mounted?: (redraw: () => Promise<void>) => void,
+): Promise<void> {
   const main = el('main', { id: 'view' });
   // The 阅读 suite's bar, with 添加 as the page's action (not a tab).
   const bar = mountSuiteBar({ app: 'watch', route: () => window.location.pathname, go: (path) => go(path) });
@@ -97,5 +104,6 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
   window.addEventListener('popstate', () => {
     void render();
   });
+  mounted?.(render);
   return render();
 }
