@@ -442,11 +442,20 @@ describe('model failures', () => {
       { attempts: 0, not_before: T0 + 12 * MINUTE },
     ]);
     expect(await nextModelAt()).toBe(T0 + 12 * MINUTE);
+    const recorded = await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'claude_error_detail'`);
+    expect(JSON.parse(recorded[0]?.value ?? '')).toEqual({
+      code: 'claude_rate_limit',
+      since: T0 + 2 * MINUTE,
+      reason: 'MODEL_RATE_LIMIT',
+      rpcCode: 8,
+    });
     await h.step(T0 + 7 * MINUTE);
     expect(h.up.claude.calls).toHaveLength(1);
     fail('', 0);
     expect(await h.step(T0 + 12 * MINUTE)).toMatchObject({ decided: 2, applied: 2 });
-    expect(await h.sql(`SELECT value FROM meta WHERE key = 'model_deferrals'`)).toEqual([]);
+    expect(
+      await h.sql(`SELECT value FROM meta WHERE key IN ('model_deferrals', 'claude_error', 'claude_error_detail')`),
+    ).toEqual([]);
   });
 
   it('keeps mail through an outage longer than five hours, backing off from 5 minutes to an hour', async () => {

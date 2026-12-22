@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
@@ -436,7 +437,8 @@ export async function harness(
     namespace: string,
     access?: 'read_only' | 'read_write',
   ): Promise<{ readonly name: string; readonly api_key: string }>;
-  restart(): Promise<void>;
+  /** Stops the runtime and starts it again on its stored state, which `edit` may change in between, to age it. */
+  restart(edit?: (database: DatabaseSync) => void): Promise<void>;
   dispose(): Promise<void>;
 }> {
   const temporary = await mkdtemp(join(tmpdir(), 'storage-runtime-'));
@@ -596,8 +598,18 @@ export async function harness(
       if (!response.ok) throw new Error('synthetic key create failed: ' + (await response.text()));
       return await response.json<{ name: string; api_key: string }>();
     },
-    async restart() {
+    async restart(edit) {
       await mf.dispose();
+      if (edit !== undefined) {
+        // StorageState's database is the one with its metadata table.
+        for (const name of await readdir(temporary, { recursive: true })) {
+          if (!name.endsWith('.sqlite')) continue;
+          const database = new DatabaseSync(join(temporary, name));
+          if (database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'metadata'").get() !== undefined)
+            edit(database);
+          database.close();
+        }
+      }
       mf = start();
     },
     async dispose() {

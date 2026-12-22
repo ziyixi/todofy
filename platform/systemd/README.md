@@ -66,6 +66,8 @@ durable sequence and pending receipt remain unchanged. An unreadable probe write
 
 Disk usage comes from statvfs on the main container's own PVC and the two directory mounts above;
 on ZFS each describes its dataset (its used bytes plus the pool's free space), not the whole storage pool.
+The heartbeat's `disk_used_percent` is the fuller of the root and K3s filesystems, never the observer's own PVC,
+which as its own dataset always reads as 0%.
 Only the summed byte counters of physical interfaces (`en*`, `eth*`, `wl*`, `ww*`) are sent, never their names.
 Per-workload CPU and memory come from the cluster's metrics API (K3s's bundled metrics-server), read with a
 namespaced `list` of `pods.metrics.k8s.io`; there is no node proxy, kubelet stats or node-metrics permission.

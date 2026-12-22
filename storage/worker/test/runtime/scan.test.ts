@@ -1,3 +1,4 @@
+import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, it } from 'vitest';
 import { harness } from './harness.ts';
 
@@ -29,6 +30,17 @@ afterEach(async () => {
   current = undefined;
 });
 
+/** The overview once its scan is as `done` says, or as it stands after ten seconds. */
+async function settled(done: (scan: Scan | undefined) => boolean): Promise<Overview | undefined> {
+  let overview: Overview | undefined;
+  for (let attempt = 0; attempt < 200; attempt++) {
+    overview = await (await current?.owner('overview'))?.json<Overview>();
+    if (done(overview?.object_scan)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return overview;
+}
+
 it('counts every namespace in a Durable Object alarm and changes no file', async () => {
   current = await harness();
   await current.connect();
@@ -52,12 +64,7 @@ it('counts every namespace in a Durable Object alarm and changes no file', async
   const started = await current.owner('objectScan:start', 'POST', {});
   expect(started.status).toBe(200);
   expect(await started.json<Scan>()).toMatchObject({ state: 'running' });
-  let overview: Overview | undefined;
-  for (let attempt = 0; attempt < 200; attempt++) {
-    overview = await (await current.owner('overview')).json<Overview>();
-    if (overview.object_scan?.state !== 'running') break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+  const overview = await settled((scan) => scan !== undefined && scan.state !== 'running');
   expect(overview?.object_scan).toMatchObject({
     state: 'succeeded',
     page_count: 3,
@@ -91,4 +98,28 @@ it('counts every namespace in a Durable Object alarm and changes no file', async
   expect((await current.owner('dropbox:disconnect', 'POST', {})).status).toBe(200);
   expect(await (await current.owner('overview')).json<Overview>()).not.toHaveProperty('object_scan');
   expect((await current.owner('objectScan:start', 'POST', {})).status).toBe(400);
+});
+
+it('repeats by itself once the totals are six days old', async () => {
+  current = await harness();
+  await current.connect();
+  current.provider.files.set('/namespaces/alpha/one.bin', { bytes: new Uint8Array(5), revision: 'reva' });
+  // A new connection has no scan yet: its first waits an hour.
+  expect(await (await current.owner('overview')).json<Overview>()).not.toHaveProperty('object_scan');
+  const day = 86_400_000;
+  /** Moves the connection and the totals' last reconcile back in time. */
+  const age = (days: number) => (database: DatabaseSync) => {
+    const write = database.prepare('INSERT OR REPLACE INTO metadata(key, value) VALUES (?, ?)');
+    const row = database.prepare("SELECT value FROM metadata WHERE key = 'connection'").get();
+    const connection = JSON.parse(String(row?.value)) as Record<string, unknown>;
+    write.run('connection', JSON.stringify({ ...connection, connectTime: Date.now() - 30 * day }));
+    write.run('quota_reconciled', JSON.stringify(Date.now() - days * day));
+  };
+  await current.restart(age(5));
+  expect(await (await current.owner('overview')).json<Overview>()).not.toHaveProperty('object_scan');
+  await current.restart(age(6));
+  const overview = await settled((scan) => scan !== undefined && scan.state !== 'running');
+  expect(overview?.object_scan).toMatchObject({ state: 'succeeded', object_count: 1, total_bytes: 5 });
+  // Done, it waits for its next turn; the listing was one page.
+  expect(current.provider.calls.map((call) => call.path)).toEqual(['/2/files/list_folder']);
 });
