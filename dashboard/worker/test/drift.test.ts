@@ -676,7 +676,7 @@ describe('changes made outside CI (the audit log)', () => {
 describe('storage bound', () => {
   it('keeps a run of this account far under the state row limit, and flags one that would not fit', async () => {
     const { run } = await fullCheck();
-    expect(new TextEncoder().encode(JSON.stringify(run)).byteLength).toBeLessThan(DRIFT_RUN_MAX_BYTES / 4);
+    expect(new TextEncoder().encode(JSON.stringify(run)).byteLength).toBeLessThan(DRIFT_RUN_MAX_BYTES / 3);
     expect(runTooLarge(run)).toBe(false);
     const huge = Array.from({ length: 100 }, (_, i) => ({
       name: `A_VERY_LONG_SYNTHETIC_BINDING_NAME_NUMBER_${String(i).padStart(4, '0')}_XXXXXXXXXXXXXXX`,

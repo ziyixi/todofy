@@ -407,6 +407,18 @@ def migrations_ahead(cloud: Api, directory: Path, config: dict) -> list[dict[str
     return ahead
 
 
+def never_released(changes: list[dict[str, str]], desired: dict) -> bool:
+    """Whether the live Worker has none of its bindings: the stand-in the release of a Worker that calls it uploaded
+    (placeholders.py), which its own first release replaces, secrets included."""
+    missing = {
+        change["field"]
+        for change in changes
+        if change["reason"] in {"BINDING_MISSING", "DEPLOY_SECRET_MISSING", "SECRET_MISSING"}
+    }
+    required = {binding["name"] for binding in desired["bindings"] if not binding.get("optional")}
+    return bool(required) and required <= missing
+
+
 # The release workflow's test (.github/scripts/test_worker_release_workflow.py) passes the two clients positionally.
 def preflight(  # noqa: PLR0917
     source: Path, app: str, sha: str, repair: bool, cloud: Api, github: Api, check_only: bool = False
@@ -443,6 +455,10 @@ def preflight(  # noqa: PLR0917
             if str(error) != "PROVIDER_HTTP_404" or repair:
                 raise
             found = [{"field": "script", "reason": "FIRST_DEPLOYMENT"}]
+        if not repair and never_released(found, desired[config["name"]]):
+            for change in found:
+                if change["reason"] == "SECRET_MISSING":
+                    change["reason"] = "FIRST_DEPLOYMENT"
         if repair and any(change["reason"] == "BUILD_IDENTITY_CHANGED" for change in found):
             found += migrations_ahead(cloud, (source / path).parent, config)
         found += routes_differences(
