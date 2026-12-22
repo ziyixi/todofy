@@ -1,7 +1,8 @@
 /* @ziyixi/ui-shell: the shared frame pieces, drawn only with @ziyixi/ui-tokens (import tokens.css first).
    .pc-chip      an app's identity: its icon on its hue (only place a hue appears).
    .pc-switcher  the app name in an app's bar, opening the list of every owner app.
-   .pc-appbar    the app bar for apps that adopt the shared frame: name, tabs, actions on the right.
+   .pc-appbar    the app bar for apps that adopt the shared frame: name, tabs, actions on the right. As wide as the
+                 window, so the name stands on the same pixels in every app.
    .pc-tabs      underline tabs (at most six; actions are buttons, not tabs).
    .pc-subtabs   the current tab's pages, a slim row under the app bar that reads as the top of the page.
    .pc-suite     the bar of an app in a suite (suite-bar.ts): both rows; on a phone the tabs are a bar at the bottom. */
@@ -185,6 +186,9 @@
 
 /* ---- the shared app bar and tabs ------------------------------------------------------------------------------ */
 
+/* The bar is as wide as the window, not as the page under it: going from app to app, the switcher at its left edge must
+   not move, whatever a page's own width is and whether it is long enough to scroll. An app never sets its own edge;
+   ui_check measures it. 任务 has its switcher in its side column, on the same left edge. */
 .pc-appbar {
   background: var(--pc-surface);
   border-bottom: 1px solid var(--pc-border);
@@ -196,10 +200,13 @@
   display: flex;
   align-items: center;
   gap: var(--pc-space-3);
-  max-width: var(--pc-content);
   min-height: 56px;
-  margin: 0 auto;
-  padding: 0 var(--pc-space-4);
+  padding: 0 23px;
+}
+
+/* A page that grows past the window while it loads does not shift by its scroll bar. */
+html:has(.pc-appbar) {
+  scrollbar-gutter: stable;
 }
 
 .pc-appbar-end {
@@ -292,6 +299,13 @@
   .pc-appbar-inner {
     min-height: 64px;
     gap: var(--pc-space-6);
+  }
+}
+
+/* Room for the longest name, so the tabs beside it start at one place too. */
+@media (min-width: 1000px) {
+  .pc-appbar .pc-switcher {
+    min-width: 162px;
   }
 }
 

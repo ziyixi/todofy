@@ -1,6 +1,7 @@
 {
   "origin": "https://tasks.test",
   "now": "2026-12-11T17:00:00Z",
+  "switcher": "own",
   "pages": [
     {"name": "today", "path": "/#/today"},
     {"name": "inbox", "path": "/#/inbox"},
