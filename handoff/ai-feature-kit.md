@@ -12,16 +12,23 @@ Area: mailsort, packages, tools
 
 ## Remaining
 
-- The owner reads the one-page design before this merges or any other app moves.
-- Mailsort's first exam: add `mailsort/worker/ai/classify.scorecards.json` and drop `unexamined` in the BUILD file.
+- The owner has approved the format, and the roll-out to every app after Mailsort. An app has moved only when its own
+  calling code is deleted. The Router's provider routes stay.
+- The service framework is getting plugins (its own branch). `:<feature>_needs` is this side of the agreed interface.
+  When its rule lands: `tools/ai/testing` with the fault scripts, and Mailsort's Router dependency in `app.toml`.
+- Mailsort's scorecard, from the exam runner's branch: `mailsort/worker/ai/classify.scorecards.json`. The declared
+  default is only the fallback for old settings and stays `unexamined` until somebody examines it.
 
 ## Merge order
 
-- Nothing waits on this branch. It changes no proto, no Router code and no stored data.
+- After the console redesign (#961): both change `pnpm-lock.yaml`. Regenerate it with
+  `pnpm install --lockfile-only --ignore-scripts`.
+- It changes no proto, no Router code and no stored data.
 
 ## Evidence
 
-- The old and the new code sent byte-identical requests for 288 synthetic batches (providers, saved texts, models,
+- The old and the new code sent byte-identical requests for all 636 exam questions with the live model settings, and
+  for 288 synthetic batches (providers, saved texts, models,
   batch sizes, spam). 358 synthetic answers and failures were handled alike.
 - One label differs: an outage reason that arrives with a contradicting code is now shown as unavailable, not as a bad
   request. Both versions wait and charge no mail.
