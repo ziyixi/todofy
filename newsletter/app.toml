@@ -74,7 +74,7 @@ attempts = 1
 [[dependencies]]
 id = "todofy"
 app = "todofy"
-# The reports, the owner's notes and their archive, on paths other systems use too (todofy/docs/gateway-contract.md).
+no_proto = "reports and the owner's notes on paths other systems use too (todofy/docs/gateway-contract.md)"
 host = "daily"
 via = "http"
 name = "TODO_API_BASE"

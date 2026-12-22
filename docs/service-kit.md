@@ -118,17 +118,17 @@ deadline_ms = 120000                         # all attempts and the waits betwee
 attempts = 1
 ```
 
-An application of ours without a proto service at that address, as Todofy's older machine routes are, takes `host`, its
-name under the domain, in the place of `service`. A Python program states its own limits, and a test of its own holds
-them to the section ([the Newsletter's](../newsletter/tests/test_dependencies_declared.py)).
+An application of ours reached without a proto service, as Todofy's older machine routes are, says why in `no_proto`
+in the place of `service`. `host` picks one of an application's several addresses.
 
-A Worker's or Go program's code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)) or gets them with
-`declared.<Name>.Open(key)` in Go. Both follow the same rules: only a GET, a HEAD and what the caller says may run twice
-is asked again, after 429, 5xx or no answer; the wait doubles from 100 ms or is what `Retry-After` asks for; nothing
-outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's entrypoint)
-is called through `within`; `limited` puts the same limit on every call of a binding. A Durable Object's alarm needs that
-most: while it waits for a binding that never answers, no other alarm of the object runs, so a queue it works through
-stands still without an error.
+A Worker's code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)); a Go program gets
+them with `declared.<Name>.Open(key)`; a Python program states its own, and a test of its own holds them to the section
+([the Newsletter's](../newsletter/tests/test_dependencies_declared.py)). The first two follow the same rules: only a
+GET, a HEAD and what the caller says may run twice is asked again, after 429, 5xx or no answer; the wait doubles from
+100 ms or is what `Retry-After` asks for; nothing outlives the deadline or the caller's own request. A binding that takes
+no signal (D1, R2, another Worker's entrypoint) is called through `within`; `limited` puts the same limit on every call
+of a binding. A Durable Object's alarm needs that most: while it waits for a binding that never answers, no other alarm
+of the object runs, so a queue it works through stands still without an error.
 
 `tools/service-catalog/catalog.py --check` compares the section with `wrangler.toml`: a Worker that declares one
 dependency declares every service binding.
