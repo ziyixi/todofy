@@ -92,8 +92,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    [`worker_rollback.py`](worker_rollback.py) `rollback`: each Worker the release noted just before its deploy
    (`worker_rollback.py note`: the version it served at 100% and whether a D1 migration was just applied) goes back to
    that version, the last deployed first, and is read until the version serves. A migrated database, no single previous
-   version or a refused rollback keeps that Worker and those deployed before it on the new version
-   ([CI/CD](../../docs/ci-cd.md#rollback)). The job stays failed and records nothing.
+   version, a previous version that would end a stop the owner's GitHub variable sets (its switches are read with
+   `wrangler versions view` and ordered in `SWITCHES`) or a refused rollback keeps that Worker and those deployed
+   before it on the new version ([CI/CD](../../docs/ci-cd.md#rollback)). The job stays failed and records nothing.
 
 `prepare` appends `source_sha` to `GITHUB_OUTPUT` and `BUILD_SOURCE_SHA` to `GITHUB_ENV`. For Home it also appends
 `private_sha`: the private commit a repaired or completed receipt recorded, empty for a normal release (which reads
@@ -127,13 +128,17 @@ The CLI runs only on `refs/heads/main`. It uses the runner's `GITHUB_REPOSITORY`
 recording, and a placeholder's upload. Deployment steps use their existing app-specific credentials. Tokens are environment inputs, never CLI
 arguments.
 The current owner pause and maintenance switches remain authoritative during repair.
-Normal releases apply the owner's GitHub operational variables. When changing a live switch manually,
+Normal releases apply the owner's GitHub operational variables. Home's passkey registration window is compared as its
+deploy wrapper sends it: unset, empty or an instant already past is `closed`. When changing a live switch manually,
 update its GitHub variable as documented in the app's runbook; check/repair stops on a mismatch.
 
 `config/cloud.toml` and `config/resources.toml` identify the environment. An old source checkout
 cannot repair a different repository, zone, Access issuer, Cloudflare account, or zone ID.
 Repair also requires the recorded Wrangler configuration hashes and persistent resource identities
 to match. A missing D1 database, R2 bucket, or recorded DO namespace stops the release.
+A repair also stops (`D1_AHEAD_OF_SOURCE`) when the Worker serves other code than the recorded source and its D1
+database's newest applied migration is not in that source: a release that migrated it stayed live after a failed check,
+and the recorded code may not read the new schema.
 The helper does not restore data or recreate persistent resources.
 
 Missing required secrets, undeclared bindings, changed binding types, changed operational switches,
