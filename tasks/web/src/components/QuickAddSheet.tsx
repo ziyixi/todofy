@@ -1,36 +1,18 @@
 import { useRef, useState } from 'react';
 import { ArrowUp, Maximize2 } from 'lucide-react';
-import { api, describeError, type Catalog, type Task, type TaskDraft } from '../api';
+import { describeError, type Catalog, type Task, type TaskDraft } from '../api';
 import { useKeyboardInset } from '../phone';
+import { typedSchedule } from '../task-date-actions';
+import { newDraft, type KeptDraft } from '../task-draft';
+import { standaloneDraft } from '../task-planning';
+import { scheduledDate, scheduledTime } from '../task-schedule';
+import { useTypedTime } from '../useTypedTime';
 import { Dialog } from './Dialog';
 import { LabelPicker } from './LabelPicker';
 import { PriorityPicker } from './PriorityPicker';
 import { ProjectPicker } from './ProjectPicker';
 import { SchedulePicker } from './SchedulePicker';
 import './quick-add-sheet.css';
-
-/** A new task's whole draft, as the details dialog starts one, with the page's defaults (project, today). */
-export function newDraft(defaults: Partial<TaskDraft> = {}): TaskDraft {
-  return {
-    title: '',
-    description: '',
-    projectId: '',
-    sectionId: '',
-    parentId: '',
-    labelIds: [],
-    priority: 4,
-    dueDate: '',
-    dueDatetime: '',
-    dueTimezone: '',
-    deadline: '',
-    durationMinutes: 0,
-    recurrence: '',
-    kind: 'task',
-    effort: '',
-    keyResultId: '',
-    ...defaults,
-  };
-}
 
 type Property = 'date' | 'priority' | 'labels' | 'project';
 
@@ -39,29 +21,36 @@ type Property = 'date' | 'priority' | 'labels' | 'project';
  * Quick add on a phone: a sheet above the keyboard with the name, a description and the everyday properties as
  * chips (date, priority, labels, project), as phone task apps capture. Add saves and keeps the sheet open, with its
  * project, date, priority and labels, for the next task; More opens the details dialog with what was typed. The name
- * is plain text: nothing in it is read as a date, project or label.
+ * is plain text: nothing in it is read as a date, project or label. Closing it with something typed keeps the draft.
  */
 export function QuickAddSheet({
   catalog,
   defaults,
   onSave,
   onMore,
+  onKeep,
   onClose,
 }: {
   catalog: Catalog;
   defaults?: Partial<TaskDraft>;
-  onSave: (draft: TaskDraft) => Promise<Task>;
+  onSave: (draft: KeptDraft) => Promise<Task>;
   /** Continue in the details dialog with this draft. */
-  onMore: (draft: TaskDraft) => void;
+  onMore: (draft: KeptDraft) => void;
+  /** The sheet closed with this in it, for the next Add task. */
+  onKeep: (draft: KeptDraft) => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState(() => newDraft(defaults));
-  const [dateText, setDateText] = useState('');
+  // Made Standalone to keep a typed time; without the time it is an ordinary task again.
+  const [standalone, setStandalone] = useState(false);
+  const planning = standalone && draft.dueDatetime ? standaloneDraft() : undefined;
   const [open, setOpen] = useState<Property | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [added, setAdded] = useState(0);
   const title = useRef<HTMLInputElement>(null);
+  // Closed while an add was on its way: the sheet goes once the task is added.
+  const closing = useRef(false);
   useKeyboardInset(true);
   const patch = (values: Partial<TaskDraft>) => setDraft((current) => ({ ...current, ...values }));
   const change = (property: Property) => (next: boolean) =>
@@ -71,20 +60,28 @@ export function QuickAddSheet({
     setSaving(true);
     setError('');
     try {
-      await onSave({ ...draft, title: draft.title.trim() });
+      await onSave({ draft: { ...draft, title: draft.title.trim() }, planning });
       // The next task keeps where and when this one went; only its words start over.
       patch({ title: '', description: '' });
       setAdded((count) => count + 1);
       title.current?.focus();
+      if (closing.current) onClose();
     } catch (reason) {
       setError(describeError(reason));
     } finally {
+      closing.current = false;
       setSaving(false);
     }
   }
+  function close() {
+    closing.current = saving;
+    if (saving) return;
+    onKeep({ draft, planning });
+    onClose();
+  }
   return (
     // surface: quick.add
-    <Dialog title="Add task" onClose={onClose} className="quick-add-sheet">
+    <Dialog title="Add task" onClose={close} className="quick-add-sheet">
       <form
         className="quick-add-form"
         onSubmit={(event) => {
@@ -122,12 +119,8 @@ export function QuickAddSheet({
           open={open}
           change={change}
           patch={patch}
-          dateText={dateText}
-          setDateText={setDateText}
-          onParsed={() => {
-            setDateText('');
-            setOpen(null);
-          }}
+          standalone={Boolean(planning)}
+          onStandalone={() => setStandalone(true)}
         />
         {error && (
           <p className="quick-add-error" role="alert">
@@ -147,20 +140,24 @@ export function QuickAddSheet({
           <span className="spacer" role="status" aria-live="polite">
             {added > 0 && !draft.title ? `${added} added` : ''}
           </span>
-          <button
-            type="button"
-            className="icon-button quick-add-more"
-            aria-label="More options"
-            onClick={() => onMore(draft)}
-          >
-            <Maximize2 size={17} />
-          </button>
-          <button className="quick-add-send" aria-label="Add task" disabled={saving || !draft.title.trim()}>
-            <ArrowUp size={20} strokeWidth={2.4} />
-          </button>
+          <QuickAddSend ready={!saving && Boolean(draft.title.trim())} onMore={() => onMore({ draft, planning })} />
         </footer>
       </form>
     </Dialog>
+  );
+}
+
+/** More options, then the round Add button. */
+function QuickAddSend({ ready, onMore }: { ready: boolean; onMore: () => void }) {
+  return (
+    <>
+      <button type="button" className="icon-button quick-add-more" aria-label="More options" onClick={onMore}>
+        <Maximize2 size={17} />
+      </button>
+      <button className="quick-add-send" aria-label="Add task" disabled={!ready}>
+        <ArrowUp size={20} strokeWidth={2.4} />
+      </button>
+    </>
   );
 }
 
@@ -172,9 +169,8 @@ function QuickAddChips({
   open,
   change,
   patch,
-  dateText,
-  setDateText,
-  onParsed,
+  standalone,
+  onStandalone,
 }: {
   draft: TaskDraft;
   catalog: Catalog;
@@ -182,10 +178,22 @@ function QuickAddChips({
   open: Property | null;
   change: (property: Property) => (next: boolean) => void;
   patch: (values: Partial<TaskDraft>) => void;
-  dateText: string;
-  setDateText: (text: string) => void;
-  onParsed: () => void;
+  /** Whether the task keeps a time; `onStandalone` makes it one that does. */
+  standalone: boolean;
+  onStandalone: () => void;
 }) {
+  const [dateText, setDateText] = useState('');
+  const zone = draft.dueTimezone || catalog.timeZone;
+  const time = scheduledTime(draft.dueDatetime, zone);
+  function close() {
+    setDateText('');
+    change('date')(false);
+  }
+  const { typedTime, setDropped } = useTypedTime(draft.dueDate, standalone, (clock) => {
+    patch(clock);
+    onStandalone();
+    close();
+  });
   return (
     <div className="quick-add-chips">
       <SchedulePicker
@@ -195,17 +203,21 @@ function QuickAddChips({
         value={draft.dueDate}
         disabled={saving}
         timeZone={catalog.timeZone}
-        onChange={(dueDate) =>
-          patch({ dueDate, dueDatetime: '', dueTimezone: '', ...(!dueDate && { recurrence: '' }) })
-        }
+        onChange={async (dueDate) => {
+          const schedule = await scheduledDate(dueDate, time, zone);
+          patch({ ...schedule, ...(!dueDate && { recurrence: '' }) });
+        }}
         text={dateText}
         onTextChange={setDateText}
         onParse={async () => {
-          // A new task is not a standalone action yet, so a time in the text is left for task details.
-          const result = await api.previewDate({ text: dateText, timeZone: catalog.timeZone });
-          patch({ dueDate: result.dueDate, dueDatetime: '', dueTimezone: '', recurrence: result.recurrence });
-          onParsed();
+          const { values, dropped } = await typedSchedule(dateText, catalog.timeZone, standalone);
+          patch(values);
+          setDropped(dropped);
+          // The picker stays while it says that the time is not kept.
+          if (!dropped) close();
         }}
+        typedTime={typedTime}
+        time={time}
         recurrence={draft.recurrence}
       />
       <PriorityPicker

@@ -34,7 +34,9 @@ export function NewsletterConfigView({
       name: '上次检查到的',
       values: [`版本 ${short(config?.wanted_revision)}`, `摘要 ${short(config?.wanted_digest)}`],
     },
-    ...(config?.pinned_digest ? [{ key: 'pinned', name: '固定的', values: [`摘要 ${short(config.pinned_digest)}`] }] : []),
+    ...(config?.pinned_digest
+      ? [{ key: 'pinned', name: '固定的', values: [`摘要 ${short(config.pinned_digest)}`] }]
+      : []),
     ...(config?.error ? [{ key: 'error', name: '错误码', values: [config.error] }] : []),
     {
       key: 'checked',

@@ -11,9 +11,9 @@ type Workload = NodeStatus['workloads'][number];
 /** Wanted beside running; the image and the last check are named only when they disagree. */
 function workloadRow(item: Workload): Row {
   const { desired, actual, observed_generation: checked } = item.release;
-  const same = desired !== undefined && desired.source_sha === actual?.source_sha;
-  const image = desired !== undefined && actual !== undefined && desired.image_digest !== actual.image_digest;
-  const behind = desired !== undefined && checked !== undefined && desired.generation !== checked;
+  const same = desired?.source_sha !== undefined && desired.source_sha === actual?.source_sha;
+  const image = desired != null && actual != null && desired.image_digest !== actual.image_digest;
+  const behind = desired != null && checked != null && desired.generation !== checked;
   return {
     key: item.workload_key,
     name: appTitle(item.workload_key),

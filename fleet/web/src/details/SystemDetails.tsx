@@ -106,7 +106,9 @@ export function TunnelDetail({ data }: { data: ServerData }) {
               series: (['receive', 'transmit'] as const).map((side) => ({
                 name: side === 'receive' ? '收' : '发',
                 area: side === 'receive',
-                values: (grid.mean.get(`network_${side}_bytes_per_second`) ?? []).map((v) => (v === null ? null : v / MB)),
+                values: (grid.mean.get(`network_${side}_bytes_per_second`) ?? []).map((v) =>
+                  v === null ? null : v / MB,
+                ),
               })),
             },
           }),
@@ -191,7 +193,11 @@ export function JobsDetail({ data, only }: { data: ServerData; only: 'all' | 'co
     <>
       <p className="pc-detail-lead">
         {only === 'copies' ? '每天留一份备份，恢复演练证明它能用。' : '每行一项任务，每格一天。'}
-        {failed ? '读不到运行记录。' : recorded ? '短横线是还没开始记录的日子，点一行看它每次用了多久。' : '还没有运行记录。'}
+        {failed
+          ? '读不到运行记录。'
+          : recorded
+            ? '短横线是还没开始记录的日子，点一行看它每次用了多久。'
+            : '还没有运行记录。'}
       </p>
       <Chart drawing={drawing} />
       <h3>上次跑得怎么样</h3>

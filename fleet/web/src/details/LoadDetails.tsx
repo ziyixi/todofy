@@ -5,15 +5,7 @@ import { Chart } from '@ziyixi/ui-charts/react';
 import { useGrid } from '../data.ts';
 import { bytes, bytesOf, cores, percent, span, time } from '../format.ts';
 import type { MetricKind } from '../links.ts';
-import {
-  filesystemPercent,
-  labelsOf,
-  lastValue,
-  memoryPercent,
-  orderRoles,
-  roleName,
-  type Grid,
-} from '../metrics.ts';
+import { filesystemPercent, labelsOf, lastValue, memoryPercent, orderRoles, roleName, type Grid } from '../metrics.ts';
 import { partTitle } from '../names.ts';
 import { DAY, diskForecast, forecastWords, moments, partsOf, peakOf, sumOf, type ServerApp } from '../server.ts';
 import { Rows, type Row, type ServerData } from './shared.tsx';
@@ -129,7 +121,8 @@ function DiskDetail({ data }: { data: ServerData }) {
     const free = lastValue(grid?.mean.get(`filesystem_available_bytes:${role}`));
     const taken = lastValue(used) ?? 0;
     const forecast = diskForecast(used, free);
-    const pace = forecast === null ? [] : [`每天 ${forecast.perDay < 0 ? '−' : '+'}${bytes(Math.abs(forecast.perDay))}`];
+    const pace =
+      forecast === null ? [] : [`每天 ${forecast.perDay < 0 ? '−' : '+'}${bytes(Math.abs(forecast.perDay))}`];
     return {
       key: role,
       name: roleName(role),
@@ -171,13 +164,15 @@ export function MomentDetail({ data, at }: { data: ServerData; at: number }) {
   };
   const [cpu, memory] = [of('workload_cpu_cores', cores), of('workload_memory_bytes', bytes)];
   const step = (grid?.stepSeconds ?? 0) * 1000;
-  const active = runs.filter((run) => run.from < at + step && (run.to ?? (run.state === 'running' ? now : run.from)) >= at);
+  const active = runs.filter(
+    (run) => run.from < at + step && (run.to ?? (run.state === 'running' ? now : run.from)) >= at,
+  );
   if (cpu === null || memory === null) return <p className="pc-detail-lead">这个时间不在{data.window}里。</p>;
   return (
     <>
       <p className="pc-detail-lead">
-        {time(new Date(at).toISOString())} 起的 {span(step)}：CPU {percent(grid?.mean.get('cpu_percent')?.[index])}，内存{' '}
-        {percent(grid === null ? null : memoryPercent(grid)[index])}。
+        {time(new Date(at).toISOString())} 起的 {span(step)}：CPU {percent(grid?.mean.get('cpu_percent')?.[index])}
+        ，内存 {percent(grid === null ? null : memoryPercent(grid)[index])}。
       </p>
       <div className="pc-detail-columns">
         <div>

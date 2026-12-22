@@ -11,7 +11,7 @@
  *
  * Mobile first, light and dark from the system (the shared tokens), plain DOM (no framework), and nothing but the page's own API.
  */
-import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
+import { mountSuiteBar } from '@ziyixi/ui-shell';
 import { confirmDialog, type ConfirmOptions, el, emptyState, toastRegion } from '@ziyixi/ui-dom';
 import { renderAdd } from './views/add.ts';
 import { renderDetail } from './views/detail.ts';
@@ -48,32 +48,12 @@ const ROUTES: readonly (readonly [RegExp, View])[] = [
   [/^\/new$/, renderAdd],
 ];
 
-const TABS: readonly (readonly [string, string])[] = [
-  ['/', '变化'],
-  ['/watches', '监视'],
-  ['/status', '运行'],
-];
-
-/** "监视 · 网页监视": the page, then the app, as every app names its browser tab. */
-function pageTitle(path: string): string {
-  const page =
-    path === '/new' ? '添加' : TABS.find(([target]) => (target === '/' ? path === '/' : path.startsWith(target)))?.[1];
-  return page === undefined ? appName('watch') : `${page} · ${appName('watch')}`;
-}
-
 /** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
 export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
   const main = el('main', { id: 'view' });
-  const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' });
-  const end = el('div', { class: 'pc-appbar-end' });
-  // The shared app bar: the app switcher in place of the name, the tabs, and 添加 as the page's action (not a tab).
-  const brand = el('span', { class: 'pc-switcher' });
-  root.replaceChildren(
-    el('header', { class: 'pc-appbar top' }, el('div', { class: 'pc-appbar-inner' }, brand, nav, end)),
-    main,
-    toastRegion(),
-  );
-  mountAppSwitcher(brand, { current: 'watch' });
+  // The 阅读 suite's bar, with 添加 as the page's action (not a tab).
+  const bar = mountSuiteBar({ app: 'watch', route: () => window.location.pathname, go: (path) => go(path) });
+  root.replaceChildren(bar.element, main, toastRegion());
 
   const link = (target: string, label: string, active: boolean, className: string) => {
     const node = el('a', { href: target, class: className, ...(active ? { 'aria-current': 'page' } : {}) }, label);
@@ -86,16 +66,11 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
 
   const render = async (): Promise<void> => {
     const path = window.location.pathname;
-    nav.replaceChildren(
-      ...TABS.map(([target, label]) =>
-        link(target, label, target === '/' ? path === '/' : path.startsWith(target), 'pc-tab'),
-      ),
-    );
+    bar.paint();
     // 添加 is a link drawn as the kit's primary button.
     const add = link('/new', '添加', path === '/new', 'pc-btn add');
     add.dataset.kind = 'primary';
-    end.replaceChildren(add);
-    document.title = pageTitle(path);
+    bar.end.replaceChildren(add);
     const route = ROUTES.map(([pattern, view]) => [pattern.exec(path), view] as const).find(
       ([match]) => match !== null,
     );

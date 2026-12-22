@@ -18,7 +18,7 @@ export function toRuns(rows: readonly JobRun[] | undefined): Run[] {
     const from = ms(row.schedule_time);
     const job = /^jobs\/([^/]+)\/runs\//.exec(row.name ?? '')?.[1];
     const { state } = row;
-    if (from === null || job === undefined || state === undefined || state === 'state_unspecified') return [];
+    if (from === null || job === undefined || state === undefined) return [];
     return [{ job, from, to: ms(row.end_time), state, failure: row.failure ?? null, exitCode: row.exit_code ?? null }];
   });
 }
@@ -39,7 +39,11 @@ export function runMark(
   const took = run.to === null ? [] : [{ name: '用时', value: span(run.to - run.from) }];
   const tip = {
     title,
-    rows: [{ name: '开始', value: time(new Date(run.from).toISOString()) }, ...took, { name: '结果', value: OUTCOMES[run.state] }],
+    rows: [
+      { name: '开始', value: time(new Date(run.from).toISOString()) },
+      ...took,
+      { name: '结果', value: OUTCOMES[run.state] },
+    ],
     ...(reason === null ? {} : { note: reason }),
   };
   if (run.state === 'failed') return { from: run.from, to: run.from, colour: 'danger', shape: 'diamond', tip, pick };
@@ -50,7 +54,10 @@ export function runMark(
 /** A service counts as busy from a quarter of a core on; a step's gap inside a stretch does not split it. */
 export const BUSY_CORES = 0.25;
 
-export function busySpans(grid: Grid, values: readonly (number | null)[]): { from: number; to: number; peak: number }[] {
+export function busySpans(
+  grid: Grid,
+  values: readonly (number | null)[],
+): { from: number; to: number; peak: number }[] {
   const out: { from: number; to: number; peak: number }[] = [];
   const width = grid.stepSeconds * 1000;
   values.forEach((value, index) => {

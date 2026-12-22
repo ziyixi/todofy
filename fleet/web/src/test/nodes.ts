@@ -69,3 +69,53 @@ export function daySummary(end = Date.parse('2026-10-03T00:05:00Z'), gap: readon
     ],
   };
 }
+
+/** What k3s runs, in the report's wire JSON: made-up apps and jobs. */
+export const INVENTORY = {
+  state: 'observed',
+  workloads: [
+    { workload_key: 'newsletter', app: 'newsletter' },
+    { workload_key: 'platform-runtime', app: 'platform' },
+    { workload_key: 'services-tunnel' },
+  ].map((item) => ({
+    ...item,
+    state: 'ready',
+    desired_count: 1,
+    ready_count: 1,
+    restart_count: 0,
+    readiness_probe: item.workload_key !== 'services-tunnel',
+  })),
+  jobs: [
+    { workload_key: 'newsletter-backup', app: 'newsletter' },
+    { workload_key: 'newsletter-daily', app: 'newsletter' },
+  ].map((item) => ({
+    ...item,
+    state: 'ready',
+    suspended: false,
+    last_schedule_time: '2026-10-02T09:00:00Z',
+    last_success_time: '2026-10-02T09:04:00Z',
+  })),
+};
+
+export const JOB_RUNS = [
+  {
+    name: 'jobs/newsletter-daily/runs/1790935200',
+    schedule_time: '2026-10-02T10:00:00Z',
+    end_time: '2026-10-02T10:12:00Z',
+    state: 'failed',
+    failure: 'oom_killed',
+    exit_code: 137,
+  },
+  {
+    name: 'jobs/newsletter-backup/runs/1790931600',
+    schedule_time: '2026-10-02T09:00:00Z',
+    end_time: '2026-10-02T09:04:00Z',
+    state: 'succeeded',
+  },
+  {
+    name: 'jobs/newsletter-daily/runs/1790913600',
+    schedule_time: '2026-10-02T04:00:00Z',
+    end_time: '2026-10-02T04:20:00Z',
+    state: 'succeeded',
+  },
+] as const;

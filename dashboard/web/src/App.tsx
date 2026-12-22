@@ -1,4 +1,4 @@
-import { mountAppSwitcher } from '@ziyixi/ui-shell';
+import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { HomeView as HomeViewData, ShellFields } from '../../worker/src/api-types.ts';
@@ -7,11 +7,10 @@ import { useOpsInbox, useRefreshHome, useRegistry, useView } from './api/queries
 import { AttentionStrip } from './components/AttentionStrip';
 import { AttentionFeedback, AttentionProvider } from './components/AttentionActions';
 import { ownerWaiting } from './components/OpsCards';
-import { TabBar, tabLabel } from './components/TabBar';
 import { Button, Notice, useNow } from './components/ui';
 import { browserTimeZone, formatRelative, refreshDeclinedText, refreshWaitText } from './lib/format';
 import type { Reg } from './lib/registry';
-import { TAB_VIEW, useRoute, type Route, type TabId } from './router';
+import { TAB_VIEW, useRoute, type Route } from './router';
 import { AppsView } from './views/AppsView';
 import { BackupsView } from './views/BackupsView';
 import { ReleasesView } from './views/ReleasesView';
@@ -19,13 +18,6 @@ import { CloudflareView } from './views/CloudflareView';
 import { FlowsView } from './views/FlowsView';
 import { HomeView } from './views/HomeView';
 import { ItemsView } from './views/ItemsView';
-
-/** Home's name in its bar: the shared app switcher (@ziyixi/ui-shell), which opens every owner app. */
-function Brand() {
-  const slot = useRef<HTMLDivElement>(null);
-  useEffect(() => (slot.current ? mountAppSwitcher(slot.current, { current: 'home' }) : undefined), []);
-  return <div className="brand" ref={slot} />;
-}
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.requestId ? `${error.message}（请求 ${error.requestId}）` : error.message;
@@ -37,19 +29,6 @@ function dataAt(shell: ShellFields): string | null {
   const { last_tick_at: tick, last_refresh_at: refresh } = shell.refresh;
   if (tick && refresh) return new Date(tick) > new Date(refresh) ? tick : refresh;
   return tick ?? refresh;
-}
-
-/** The tab bar's counts: the shell's, and the inbox items waiting for the owner on 事项. */
-function tabBadges(shell: ShellFields | undefined, waiting: number): Record<TabId, number> {
-  return {
-    home: shell?.badges.home ?? 0,
-    items: waiting,
-    apps: shell?.badges.ops ?? 0,
-    usage: shell?.badges.cloudflare ?? 0,
-    backups: 0,
-    releases: 0,
-    flows: shell?.badges.flows ?? 0,
-  };
 }
 
 export function App() {
@@ -68,16 +47,14 @@ export function App() {
   const inbox = useOpsInbox(tab === 'home' || tab === 'items');
   const views = { home, flows, cloudflare, ops };
   const active = views[shellView];
-  // The strip never says 全部正常 over what the inbox has for the owner (the badge's count, the same read); an item that
-  // only waits for Home to close it (its condition recovered, a security item too) asks nothing, so neither counts it.
+  // The strip never says 全部正常 over what the inbox has for the owner; an item that
+  // only waits for Home to close it (its condition recovered, a security item too) asks nothing, so it does not count.
   const owner = inbox.data ? ownerWaiting(inbox.data) : undefined;
   const shell: ShellFields | undefined = active.data;
-  const badges = tabBadges(shell, owner?.count ?? 0);
   const main = useRef<HTMLElement>(null);
   const firstView = useRef(true);
 
   useEffect(() => {
-    document.title = tab === 'home' ? '个人控制台' : `${tabLabel(tab)} · 个人控制台`;
     if (firstView.current) {
       firstView.current = false;
       return;
@@ -98,13 +75,9 @@ export function App() {
       <a className="skip-link" href="#main" onClick={skipToMain}>
         跳到主要内容
       </a>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Brand />
-          <TabBar current={tab} badges={badges} />
-          <TopRefresh shell={shell} home={home.data} now={now} />
-        </div>
-      </header>
+      <SuiteBar app="home" route={tab === 'home' ? '/#/' : `/#/${tab}`}>
+        <TopRefresh shell={shell} home={home.data} now={now} />
+      </SuiteBar>
 
       <AttentionFeedback />
       <main id="main" ref={main} tabIndex={-1} aria-busy={active.isFetching}>
@@ -181,7 +154,7 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
       {active.isError && !active.data ? (
         <div className="load-error">
           <Notice tone="danger" alert>
-            无法加载{tabLabel(tab)}数据：{errorMessage(active.error)}
+            无法加载数据：{errorMessage(active.error)}
           </Notice>
           <Button onClick={() => void active.refetch()}>重试</Button>
         </div>

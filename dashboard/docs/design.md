@@ -1296,5 +1296,7 @@ side by side and one day's course. The tick writes it last, from the same states
 `status_days` holds one row per UTC day: per entry 48 letters, one per half-hour slot (`o` ok, `h` held, `w` warning,
 `u` unknown, `c` critical, `-` for a slot no tick wrote), and how many ticks each reason held (at most six reasons; the
 rest count as `other`). When two ticks fall in one slot the worse state stays. An entry without a level of its own (a
-link, an unmonitored one) is left out, and an owner's refresh between ticks writes nothing. A tick reads and rewrites
-that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.
+link, an unmonitored one) is left out, and an owner's refresh between ticks writes nothing. Beside them stand the
+status's daily counters, those named `…today…` or `…24h…` (at most sixteen), each at the highest value a tick read that
+day, so a day's count misses at most what came after its last tick; a status read on an earlier day adds none. A tick
+reads and rewrites that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.

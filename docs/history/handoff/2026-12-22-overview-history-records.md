@@ -10,7 +10,8 @@ keeping it; the pages that read it follow in their own pull requests.
 
 ## Done
 
-- Home: `status_days` in HomeState, every entry's level at each half-hour tick, 90 days (dashboard/docs/design.md §21).
+- Home: `status_days` in HomeState, every entry's level at each half-hour tick and its daily counters' highest values,
+  90 days (dashboard/docs/design.md §21).
 - Fleet: `job_runs` in FleetState, one row per scheduled run the reports showed, 90 days (fleet/README.md).
 - Storage: `namespace_days` in StorageState, every namespace's opening byte total of a UTC day, 365 days
   (storage/README.md).

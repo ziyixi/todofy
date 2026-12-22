@@ -40,10 +40,24 @@ export function JobDetail({ data, job }: { data: ServerData; job: string }) {
   const rows: Row[] = [
     ...(app === undefined
       ? []
-      : [{ key: 'app', name: `属于${app.name}`, values: ['看整个应用'], pick: () => data.open({ kind: 'app', key: app.id }) }]),
+      : [
+          {
+            key: 'app',
+            name: `属于${app.name}`,
+            values: ['看整个应用'],
+            pick: () => data.open({ kind: 'app', key: app.id }),
+          },
+        ]),
     ...(lastFailure === undefined
       ? []
-      : [{ key: 'failure', name: '最近一次失败', state: 'danger' as const, values: [reason, time(iso(lastFailure.from))] }]),
+      : [
+          {
+            key: 'failure',
+            name: '最近一次失败',
+            state: 'danger' as const,
+            values: [reason, time(iso(lastFailure.from))],
+          },
+        ]),
     { key: 'success', name: '最近一次成功', values: [time(item?.last_success_time)] },
     ...(usual === undefined ? [] : [{ key: 'usual', name: '一般用时', values: [span(usual)] }]),
   ];

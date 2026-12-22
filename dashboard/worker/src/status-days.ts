@@ -3,10 +3,12 @@
  * day. The tick writes its slot from the same states the home view shows (evaluate.ts entryState); a refresh between
  * ticks writes nothing, so a day has at most 48 observations per entry.
  *
- * A day holds, per entry, 48 letters (LEVEL_LETTERS; `-` for a slot no tick wrote) and how many ticks each reason held.
- * Entries without a level of their own (link, unmonitored) are left out.
+ * A day holds, per entry, 48 letters (LEVEL_LETTERS; `-` for a slot no tick wrote), how many ticks each reason held, and
+ * the highest value each of its status's daily counters reached (`dailyCounts`): what went through the app that day, up
+ * to the day's last tick. Entries without a level of their own (link, unmonitored) are left out.
  */
 import { LEVEL_RANK, type EntryState, type RollupLevel } from './api-types.ts';
+import type { StatusDoc } from './docs.ts';
 import type { ReadRows } from './items/audit.ts';
 import { DAY_MS, MINUTE_MS, startOfUtcDay, utcDay } from './time.ts';
 
@@ -17,6 +19,10 @@ export const SLOTS_PER_DAY = DAY_MS / SLOT_MS;
 /** An entry's distinct reasons kept per day; later ones count as `other`. */
 export const REASONS_MAX = 6;
 const OTHER = 'other';
+/** An entry's daily counters kept, by name. */
+export const COUNTS_MAX = 16;
+/** A counter of the UTC day so far (`requests_today`, `ingest_today_messages`) or of the last 24 hours (`received_24h`). */
+const DAILY = /(?:^|_)(?:today|24h)(?:_|$)/;
 /** A slot no tick wrote. */
 export const NO_SLOT = '-';
 const EMPTY = NO_SLOT.repeat(SLOTS_PER_DAY);
@@ -46,6 +52,8 @@ export interface EntryDay {
   readonly slots: string;
   /** Ticks per reason, for the ticks that were not ok. */
   readonly reasons: Readonly<Record<string, number>>;
+  /** The day's highest value per daily counter; absent before the first status read that day. */
+  readonly counts?: Readonly<Record<string, number>>;
 }
 
 /** One stored day: its entries by id. */
@@ -61,9 +69,26 @@ export function withTick(before: EntryDay, slot: number, level: RollupLevel, rea
   const held = levelOf(before.slots[slot]);
   if (held !== null && LEVEL_RANK[held] >= LEVEL_RANK[level]) return before;
   const slots = before.slots.slice(0, slot) + LEVEL_LETTERS[level] + before.slots.slice(slot + 1);
-  if (level === 'ok' || reason === null) return { slots, reasons: before.reasons };
+  if (level === 'ok' || reason === null) return { ...before, slots };
   const key = reason in before.reasons || Object.keys(before.reasons).length < REASONS_MAX ? reason : OTHER;
-  return { slots, reasons: { ...before.reasons, [key]: (before.reasons[key] ?? 0) + 1 } };
+  return { ...before, slots, reasons: { ...before.reasons, [key]: (before.reasons[key] ?? 0) + 1 } };
+}
+
+/**
+ * The daily counters of a status read on the UTC day of `now`; null for one read earlier (its app was not reached since,
+ * and its counters are the day before's).
+ */
+export function dailyCounts(doc: Pick<StatusDoc, 'status' | 'status_at'>, now: number): Record<string, number> | null {
+  if (doc.status === null || doc.status_at === null || utcDay(doc.status_at) !== utcDay(now)) return null;
+  const daily = Object.entries(doc.status.counters).filter(([name]) => DAILY.test(name));
+  return Object.fromEntries(daily.sort(([a], [b]) => a.localeCompare(b)).slice(0, COUNTS_MAX));
+}
+
+/** The entry's day with the counters a tick read. */
+export function withCounts(before: EntryDay, counts: Readonly<Record<string, number>>): EntryDay {
+  const highest = { ...before.counts };
+  for (const [name, value] of Object.entries(counts)) highest[name] = Math.max(highest[name] ?? value, value);
+  return { ...before, counts: highest };
 }
 
 /** HomeState's reader and writer of `status_days`. */
@@ -76,14 +101,20 @@ export class StatusDays {
     this.readRows = readRows;
   }
 
-  /** The tick at `now`: every entry's state into its slot of the day. */
-  record(states: readonly EntryState[], now: number): void {
+  /** The tick at `now`: every entry's state into its slot of the day, and its daily counters (`counts`, by entry). */
+  record(
+    states: readonly EntryState[],
+    now: number,
+    counts: Readonly<Record<string, Readonly<Record<string, number>>>> = {},
+  ): void {
     const day = utcDay(now);
     const slot = Math.floor((now - startOfUtcDay(now)) / SLOT_MS);
     const entries = { ...this.days(day, day)[0]?.entries };
     for (const { id, level, reason } of states) {
       if (level === 'link' || level === 'unmonitored') continue;
-      entries[id] = withTick(entries[id] ?? NO_DAY, slot, level, reason);
+      const ticked = withTick(entries[id] ?? NO_DAY, slot, level, reason);
+      const read = counts[id];
+      entries[id] = read === undefined || Object.keys(read).length === 0 ? ticked : withCounts(ticked, read);
     }
     this.sql.exec(
       'INSERT INTO status_days (day, doc) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET doc = excluded.doc',

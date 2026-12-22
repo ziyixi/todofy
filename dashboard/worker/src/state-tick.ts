@@ -74,6 +74,7 @@ import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { RENEWAL_CODE, renewalConditions } from './connection-renewal.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
+import { dailyCounts } from './status-days.ts';
 import { HOME_OPERATIONS, type HomeOperation, type RunOutcome } from './op-queue.ts';
 import { POLICY_INVALID_CODE, policyConditions, type OpsPolicy } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, NEWSLETTER_BATCH_CODES, type AttentionCondition } from './attention-state.ts';
@@ -384,12 +385,17 @@ export abstract class HomeTick extends HomeViews {
     return observed;
   }
 
-  /** The tick's slot of the status history (status-days.ts): every entry's state as the home view shows it now. */
+  /** The tick's slot of the status history (status-days.ts): every entry as the home view shows it, and its day's counts. */
   protected recordStatuses(now: number): void {
     const input = this.evalInput(now);
+    const counts = Object.entries(input.statuses).flatMap(([id, doc]) => {
+      const read = dailyCounts(doc, now);
+      return read === null ? [] : [[id, read] as const];
+    });
     this.statusDays.record(
       this.registry.entries.map((entry) => entryState(entry, input, this.registry)),
       now,
+      Object.fromEntries(counts),
     );
   }
 

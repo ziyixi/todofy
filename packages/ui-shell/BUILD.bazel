@@ -11,6 +11,7 @@ exports_files(
     [
         "package.json",
         "tsconfig.json",
+        "vitest.config.ts",
     ],
     visibility = ["//packages/ui-shell:__subpackages__"],
 )
@@ -64,9 +65,15 @@ js_library(
     srcs = ["package.json"],
 )
 
+js_library(
+    name = "vitest_config",
+    srcs = ["vitest.config.ts"],
+)
+
 ts_config(
     name = "compiler_config",
     src = "tsconfig.json",
+    deps = ["//tools/config:web_react_tsconfig"],
 )
 
 test_suite(
@@ -89,8 +96,19 @@ ts_project(
     no_emit = True,
     tsconfig = "//packages/ui-shell:compiler_config",
     deps = [
+        "//:node_modules/vitest",
+        "//packages/ui-shell:node_modules/@testing-library/dom",
+        "//packages/ui-shell:node_modules/@testing-library/jest-dom",
+        "//packages/ui-shell:node_modules/@testing-library/react",
         "//packages/ui-shell:node_modules/@types/node",
+        "//packages/ui-shell:node_modules/@types/react",
+        "//packages/ui-shell:node_modules/@types/react-dom",
+        "//packages/ui-shell:node_modules/@vitejs/plugin-react",
         "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
+        "//packages/ui-shell:node_modules/jsdom",
+        "//packages/ui-shell:node_modules/react",
+        "//packages/ui-shell:node_modules/react-dom",
+        "//packages/ui-shell:node_modules/vite",
         "//packages/ui-shell:node_modules/vitest",
     ],
 )
@@ -102,8 +120,20 @@ alias(
 
 package_lint(
     deps = [
+        "//:node_modules/vitest",
+        "//packages/ui-shell:node_modules/@testing-library/dom",
+        "//packages/ui-shell:node_modules/@testing-library/jest-dom",
+        "//packages/ui-shell:node_modules/@testing-library/react",
         "//packages/ui-shell:node_modules/@types/node",
+        "//packages/ui-shell:node_modules/@types/react",
+        "//packages/ui-shell:node_modules/@types/react-dom",
+        "//packages/ui-shell:node_modules/@vitejs/plugin-react",
         "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
+        "//packages/ui-shell:node_modules/jsdom",
+        "//packages/ui-shell:node_modules/react",
+        "//packages/ui-shell:node_modules/react-dom",
+        "//packages/ui-shell:node_modules/vite",
         "//packages/ui-shell:node_modules/vitest",
+        "//tools/config:web_tsconfig_files",
     ],
 )

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
 import { api, describeError, type Catalog, type Task, type TaskDraft } from '../api';
 import { scheduledDate, scheduledTime } from '../task-schedule';
-import { taskScheduleFromText } from '../task-date-actions';
+import { typedSchedule } from '../task-date-actions';
+import { isSchedulable, standaloneChanges, type planningChanges } from '../task-planning';
+import { useTypedTime } from '../useTypedTime';
 import { LabelPicker } from './LabelPicker';
 import { PriorityPicker } from './PriorityPicker';
 import { ProjectPicker } from './ProjectPicker';
@@ -43,6 +45,8 @@ function useQuickEditDraft(task: Task) {
   const [original, setOriginal] = useState<Task>();
   const [draft, setDraft] = useState<TaskDraft>(() => draftOf(task));
   const [error, setError] = useState('');
+  /** Made Standalone to keep a typed time. */
+  const [standalone, setStandalone] = useState(false);
   const touched = useRef(new Set<keyof TaskDraft>());
   useEffect(() => {
     let active = true;
@@ -69,13 +73,16 @@ function useQuickEditDraft(task: Task) {
     for (const key of Object.keys(values) as (keyof TaskDraft)[]) touched.current.add(key);
     setDraft((current) => ({ ...current, ...values }));
   }
-  return { original, draft, error, setError, patch };
+  /** What the save adds for a task made Standalone here, unless its time was taken out again. */
+  const planning = original && standalone && draft.dueDatetime ? standaloneChanges(original) : undefined;
+  const keeps = standalone || isSchedulable(original ?? task);
+  return { original, draft, error, setError, patch, keeps, setStandalone, planning };
 }
 
 /** Date (typed or picked), deadline, priority and labels. */
 function QuickEditChips({
-  task,
-  original,
+  keeps,
+  onStandalone,
   catalog,
   draft,
   patch,
@@ -84,8 +91,9 @@ function QuickEditChips({
   change,
   close,
 }: {
-  task: Task;
-  original: Task | undefined;
+  /** Whether the task keeps a time; `onStandalone` makes it one that does. */
+  keeps: boolean;
+  onStandalone: () => void;
   catalog: Catalog;
   draft: TaskDraft;
   patch: Patch;
@@ -95,6 +103,12 @@ function QuickEditChips({
   close: () => void;
 }) {
   const [dateText, setDateText] = useState('');
+  const { typedTime, setDropped } = useTypedTime(draft.dueDate, keeps, (clock) => {
+    patch(clock);
+    onStandalone();
+    setDateText('');
+    close();
+  });
   const zone = draft.dueTimezone || catalog.timeZone;
   return (
     <div className="quick-edit-chips">
@@ -112,11 +126,15 @@ function QuickEditChips({
         text={dateText}
         onTextChange={setDateText}
         onParse={async () => {
-          const result = await taskScheduleFromText(original ?? task, dateText, catalog.timeZone);
-          patch(result.values);
+          const { values, dropped } = await typedSchedule(dateText, catalog.timeZone, keeps);
+          patch(values);
+          setDropped(dropped);
+          // The picker stays while it says that the time is not kept.
+          if (dropped) return;
           setDateText('');
           close();
         }}
+        typedTime={typedTime}
         time={scheduledTime(draft.dueDatetime, zone)}
         recurrence={draft.recurrence}
       />
@@ -221,11 +239,11 @@ export function TaskQuickEdit({
 }: {
   task: Task;
   catalog: Catalog;
-  onSave: (draft: TaskDraft, original: Task) => Promise<unknown>;
+  onSave: (draft: TaskDraft, original: Task, planning?: ReturnType<typeof planningChanges>) => Promise<unknown>;
   onClose: () => void;
   onOpenDetails: () => void;
 }) {
-  const { original, draft, error, setError, patch } = useQuickEditDraft(task);
+  const { original, draft, error, setError, patch, keeps, setStandalone, planning } = useQuickEditDraft(task);
   const [open, setOpen] = useState<Property | null>(null);
   const [saving, setSaving] = useState(false);
   const title = useRef<HTMLInputElement>(null);
@@ -245,7 +263,7 @@ export function TaskQuickEdit({
     setSaving(true);
     setError('');
     try {
-      await onSave({ ...draft, title: draft.title.trim() }, original);
+      await onSave({ ...draft, title: draft.title.trim() }, original, planning);
       onClose();
     } catch (reason) {
       setError(describeError(reason));
@@ -301,8 +319,8 @@ export function TaskQuickEdit({
         onChange={(event) => patch({ description: event.target.value })}
       />
       <QuickEditChips
-        task={task}
-        original={original}
+        keeps={keeps}
+        onStandalone={() => setStandalone(true)}
         catalog={catalog}
         draft={draft}
         patch={patch}

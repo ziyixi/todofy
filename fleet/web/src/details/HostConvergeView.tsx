@@ -4,7 +4,8 @@ import { daemonName } from '../names.ts';
 import { Rows, type Row } from './shared.tsx';
 
 function agentRow({ armed, agent }: HostConvergeObservation): Row {
-  if (!agent) return { key: 'agent', name: '自动更新', state: 'unknown', values: [armed ? '已启用' : '未启用', '还没跑过'] };
+  if (!agent)
+    return { key: 'agent', name: '自动更新', state: 'unknown', values: [armed ? '已启用' : '未启用', '还没跑过'] };
   return {
     key: 'agent',
     name: '自动更新',

@@ -18,17 +18,17 @@ A chart is a value: `columns({ label, at, series, pick })` returns a `Drawing`, 
 React's `<Chart drawing={…}>`) paints it at its host's width, again whenever the width or the drawing changes. Keep the
 drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 
-| Drawing | For |
-| --- | --- |
-| `columns` | amounts by day or hour, stacked by series, with a dashed limit |
-| `timeline` | lines over lanes of runs on one time axis; reading line, zoom |
-| `flow` | where an amount went, column to column (a Sankey diagram) |
-| `matrix` | one row per thing, one cell per day, by state |
-| `heat` | weekday by hour, light to dark |
-| `ring` | parts of a total with its number in the middle and a row each |
-| `bars` | a ranking, or how much of a limit is used and where it will stand |
-| `split` | one thin line of parts against a limit |
-| `spark` | one small line without axes |
+| Drawing    | For                                                               |
+| ---------- | ----------------------------------------------------------------- |
+| `columns`  | amounts by day or hour, stacked by series, with a dashed limit    |
+| `timeline` | lines over lanes of runs on one time axis; reading line, zoom     |
+| `flow`     | where an amount went, column to column (a Sankey diagram)         |
+| `matrix`   | one row per thing, one cell per day, by state                     |
+| `heat`     | weekday by hour, light to dark                                    |
+| `ring`     | parts of a total with its number in the middle and a row each     |
+| `bars`     | a ranking, or how much of a limit is used and where it will stand |
+| `split`    | one thin line of parts against a limit                            |
+| `spark`    | one small line without axes                                       |
 
 ## Rules
 

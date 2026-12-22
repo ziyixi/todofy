@@ -89,10 +89,7 @@ function NetworkFigure({ data }: { data: ServerData }) {
   const [into, out] = ['receive', 'transmit'].map((side) =>
     grid === null ? null : totalOf(grid, `network_${side}_bytes_per_second`),
   );
-  const [down, up] = [
-    values.get('network_receive_bytes_per_second'),
-    values.get('network_transmit_bytes_per_second'),
-  ];
+  const [down, up] = [values.get('network_receive_bytes_per_second'), values.get('network_transmit_bytes_per_second')];
   return (
     <Figure
       title="网络"
@@ -117,7 +114,14 @@ function DiskFigure({ data }: { data: ServerData }) {
   const drawing = useSpark(data, { label: '最近 180 天的磁盘', grid, values: line, format: percent, metric: 'disk' });
   if (disk === null) {
     // PR 953: an older report's one percentage is of whichever filesystem was fuller.
-    return <Figure title="磁盘" span={3} number={percent(report.disk_used_percent)} sub="系统与 k3s 数据中较满的一个，只有百分比" />;
+    return (
+      <Figure
+        title="磁盘"
+        span={3}
+        number={percent(report.disk_used_percent)}
+        sub="系统与 k3s 数据中较满的一个，只有百分比"
+      />
+    );
   }
   const history = grid?.mean.get(`filesystem_used_bytes:${role}`) ?? NONE;
   const free = lastValue(grid?.mean.get(`filesystem_available_bytes:${role}`)) ?? disk.free;

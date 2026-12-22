@@ -29,7 +29,11 @@ export function NewsletterView({ newsletter, now }: { newsletter: Newsletter; no
       values: [healthy === true ? '健康' : healthy === false ? '异常' : '未知'],
     },
     { key: 'gate', name: '接收发布', values: [label(newsletter.drain_state)] },
-    { key: 'queued', name: '排队 / 进行中', values: [`${count(newsletter.queued_count)} / ${count(newsletter.inflight_count)}`] },
+    {
+      key: 'queued',
+      name: '排队 / 进行中',
+      values: [`${count(newsletter.queued_count)} / ${count(newsletter.inflight_count)}`],
+    },
     { key: 'unknown', name: '没有确认完成的记录', values: [count(newsletter.unknown_count)] },
     ...Object.entries(newsletter.unknown_by_kind ?? {})
       .filter(([, value]) => value > 0)

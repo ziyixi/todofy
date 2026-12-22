@@ -86,7 +86,8 @@ export function serviceRow(item: WorkloadObservation, app: ServerApp, pick?: () 
 export function jobRow(item: WorkloadObservation, app: ServerApp, now: number, pick: () => void): Row {
   const last = item.last_schedule_time;
   const suspended = item.suspended === true;
-  const failure = item.state === 'degraded' ? (failureWords(item.last_failure, item.last_exit_code) ?? '上次失败') : null;
+  const failure =
+    item.state === 'degraded' ? (failureWords(item.last_failure, item.last_exit_code) ?? '上次失败') : null;
   return {
     key: item.workload_key,
     name: partTitle(item.workload_key, app.id),

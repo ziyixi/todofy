@@ -1,6 +1,6 @@
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
+import { useEffect, useMemo, useState } from 'react';
+import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { toWire } from '@ziyixi/proto/wire-json';
 import type { FleetStatus } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_wire';
 import { FleetStatusSchema, ListNodesResponseSchema } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
@@ -15,10 +15,6 @@ import '@ziyixi/ui-charts/charts.css';
 import './style.css';
 
 type View = 'overview' | 'resources';
-const TABS: readonly { view: View; hash: string; name: string }[] = [
-  { view: 'overview', hash: '#/', name: '概览' },
-  { view: 'resources', hash: '#/resources', name: '资源' },
-];
 const viewOf = (hash: string): View => (hash.startsWith('#/resources') ? 'resources' : 'overview');
 
 /** Hash routing: no Worker route per view, and a reload keeps the tab. */
@@ -32,18 +28,8 @@ function useView(): View {
   return view;
 }
 
-/** The app's name in its bar: the shared app switcher, which opens every owner app. */
-function Brand() {
-  const slot = useRef<HTMLDivElement>(null);
-  useEffect(() => (slot.current ? mountAppSwitcher(slot.current, { current: 'fleet' }) : undefined), []);
-  return <div ref={slot} />;
-}
-
 export function App() {
   const view = useView();
-  useEffect(() => {
-    document.title = `${TABS.find((tab) => tab.view === view)?.name ?? ''} · ${appName('fleet')}`;
-  }, [view]);
   const queryClient = useQueryClient();
   const fetching = useIsFetching() > 0;
   const status = useQuery({
@@ -65,32 +51,11 @@ export function App() {
 
   return (
     <>
-      <header className="pc-appbar">
-        <div className="pc-appbar-inner">
-          <Brand />
-          <nav className="pc-tabs" aria-label="视图">
-            {TABS.map((tab) => (
-              <a
-                key={tab.view}
-                className="pc-tab"
-                href={tab.hash}
-                aria-current={view === tab.view ? 'page' : undefined}
-              >
-                {tab.name}
-              </a>
-            ))}
-          </nav>
-          <div className="pc-appbar-end">
-            <button
-              type="button"
-              disabled={fetching}
-              onClick={() => void queryClient.refetchQueries({ type: 'active' })}
-            >
-              刷新状态
-            </button>
-          </div>
-        </div>
-      </header>
+      <SuiteBar app="fleet" route={view === 'resources' ? '/#/resources' : '/#/'}>
+        <button type="button" disabled={fetching} onClick={() => void queryClient.refetchQueries({ type: 'active' })}>
+          刷新状态
+        </button>
+      </SuiteBar>
       <main>
         {view === 'resources' ? (
           <ResourcesView nodes={nodes.data ?? []} apps={apps} loading={nodes.isPending} failed={nodes.isError} />

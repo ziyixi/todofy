@@ -90,7 +90,8 @@ function Server({ view, report, nodes, nodesError, now }: OverviewProps & { repo
       <Facts items={factsOf({ view, node, values, now })} />
       {fresh ? null : (
         <p role="status" className="notice">
-          最近一次上报在 {ago(view.receive_time, now)}：下面是当时的样子，不代表现在。可能是服务器、网络或上报程序出了问题。
+          最近一次上报在 {ago(view.receive_time, now)}
+          ：下面是当时的样子，不代表现在。可能是服务器、网络或上报程序出了问题。
         </p>
       )}
       <Steps label="服务器各部分" items={steps} />
@@ -209,7 +210,10 @@ function MemoryRing({ data }: { data: ServerData }) {
       label: '内存用在哪',
       parts: [...parts, { ...rest, pick: () => open({ kind: 'metric', metric: 'memory' }) }],
       dots: true,
-      centre: { value: `${String(Math.round((100 * use.used) / use.total))}%`, lines: [`已用 ${bytes(use.used)}`, `一共 ${bytes(use.total)}`] },
+      centre: {
+        value: `${String(Math.round((100 * use.used) / use.total))}%`,
+        lines: [`已用 ${bytes(use.used)}`, `一共 ${bytes(use.total)}`],
+      },
     });
   }, [values, apps, open]);
   if (drawing !== null) return <Chart drawing={drawing} />;

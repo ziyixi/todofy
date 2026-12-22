@@ -51,7 +51,12 @@ function AppCharts({ data, app }: { data: ServerData; app: ServerApp }) {
         runs: runs
           .filter((run) => run.job === key)
           .map((run) =>
-            runMark(run, { title: partTitle(key, app.id), colour: app.colour, now, pick: () => open({ kind: 'job', key }) }),
+            runMark(run, {
+              title: partTitle(key, app.id),
+              colour: app.colour,
+              now,
+              pick: () => open({ kind: 'job', key }),
+            }),
           ),
       }));
     return timeline({
@@ -135,7 +140,12 @@ export function ServicesDetail({ data }: { data: ServerData }) {
         };
       }),
     );
-    return bars({ label: '每个服务占多少内存', parts: parts.toSorted((a, b) => b.value - a.value), columns: 2, dots: true });
+    return bars({
+      label: '每个服务占多少内存',
+      parts: parts.toSorted((a, b) => b.value - a.value),
+      columns: 2,
+      dots: true,
+    });
   }, [apps, values, open]);
   const services = apps.flatMap((app) =>
     app.services.map((item) => {

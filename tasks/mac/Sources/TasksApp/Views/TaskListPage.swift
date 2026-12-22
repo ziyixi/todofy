@@ -33,7 +33,7 @@ struct TaskListPage: View {
                             KitLoading(text: "Loading tasks…").padding(.vertical, 14)
                         }
                         groups
-                        if !model.loading, model.listError.isEmpty, !model.catalogLoading, model.tasks.isEmpty { empty }
+                        if !model.loading, model.listError.isEmpty, !model.catalogLoading, model.tasks.isEmpty, sections.isEmpty { empty }
                         if model.route.page != .completed {
                             // feature: task.add
                             Button {
@@ -63,13 +63,6 @@ struct TaskListPage: View {
                                 .buttonStyle(.kit(.secondary, small: true))
                                 .disabled(model.loading)
                                 .padding(.vertical, 8)
-                        }
-                        if model.route.page == .project {
-                            ForEach(model.catalog.sections.filter { $0.projectId == model.route.id && !$0.archived }, id: \.id) { section in
-                                Button("Edit section: \(section.title)") { model.editCatalog(.section, id: section.id) }
-                                    .buttonStyle(.kitLink)
-                                    .padding(.vertical, 2)
-                            }
                         }
                         if model.route.page == .completed {
                             // feature: view.completed.history
@@ -251,6 +244,11 @@ struct TaskListPage: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
     }
 
+    /// The project's sections, in order: each has a heading, with its tools, even while it is empty.
+    private var sections: [TaskSection] {
+        model.route.page == .project ? model.catalog.sections.filter { $0.projectId == model.route.id && !$0.archived } : []
+    }
+
     /// Rows grouped as TaskList does: by date on Upcoming ("Overdue · …", "… · Weekday", No date last), by section in
     /// a project, otherwise one group.
     @ViewBuilder
@@ -261,13 +259,18 @@ struct TaskListPage: View {
         case .today: "today"
         default: "none"
         }
-        ForEach(TaskGrouping.groups(model.tasks, by: groupBy, today: model.today), id: \.key) { group in
+        ForEach(TaskGrouping.groups(model.tasks, by: groupBy, today: model.today, sections: sections), id: \.key) { group in
             if groupBy != "none", !group.key.isEmpty {
                 // ui: lists/group.heading
+                let overdue = TaskGrouping.isOverdue(group.key, by: groupBy, today: model.today)
                 SectionHeading(title: heading(group.key, by: groupBy), count: group.tasks.count,
-                               color: (groupBy == "date" && group.key < model.today && group.key != TaskGrouping.noDate)
-                                   || group.key == TaskGrouping.overdue ? Palette.tasksOverdue : Palette.fg)
-                    .padding(.bottom, 2)
+                               color: overdue ? Palette.tasksOverdue : Palette.fg) {
+                    if overdue { RescheduleOverdue(tasks: group.tasks) }
+                    if groupBy == "section", let section = sections.first(where: { $0.id == group.key }) {
+                        SectionTools(section: section)
+                    }
+                }
+                .padding(.bottom, 2)
             }
             ForEach(group.tasks, id: \.id) { task in
                 TaskTreeRow(task: task, peers: group.tasks, context: context,
@@ -301,38 +304,57 @@ struct TaskListPage: View {
     }
 }
 
-/// TaskList's grouping, kept apart from the view so it is unit-tested against the same rules.
-enum TaskGrouping {
-    static let noDate = "No date"
-    static let overdue = "Overdue"
+// ui: lists/group.reschedule
+/// An overdue group's Reschedule: one date for all of its open tasks, at once and with one Undo.
+private struct RescheduleOverdue: View {
+    @Environment(AppModel.self) private var model
+    let tasks: [TaskItem]
+    @State private var anchor = KitAnchorBox()
 
-    /// `today`: Today's overdue tasks apart from today's, only while something is overdue (the key is empty otherwise).
-    static func groups(_ tasks: [TaskItem], by groupBy: String, today: String = "") -> [(key: String, tasks: [TaskItem])] {
-        var order: [String] = []
-        var buckets: [String: [TaskItem]] = [:]
-        let late = { (task: TaskItem) in !TaskDates.due(task).isEmpty && TaskDates.due(task) < today }
-        // feature: view.today.overdue
-        let split = groupBy == "today" && tasks.contains(where: late)
-        for task in tasks {
-            let key: String
-            switch groupBy {
-            case "date": key = TaskDates.due(task).isEmpty ? noDate : TaskDates.due(task)
-            case "section": key = task.sectionId
-            case "today" where split: key = late(task) ? overdue : "Today"
-            default: key = ""
-            }
-            if buckets[key] == nil { order.append(key) }
-            buckets[key, default: []].append(task)
+    var body: some View {
+        let ids = tasks.filter { !$0.completed }.map(\.id)
+        if !ids.isEmpty {
+            Button("Reschedule") { openDate(ids) }
+                .buttonStyle(.kitLink)
+                .kitAnchor(anchor)
+                .disabled(ids.contains(where: model.busyIds.contains))
+                .accessibilityLabel("Reschedule \(ids.count) overdue \(ids.count == 1 ? "task" : "tasks")")
         }
-        if split { order.sort { left, right in left == overdue && right != overdue } }
-        if groupBy == "date" {
-            order.sort { left, right in
-                if left == noDate { return false }
-                if right == noDate { return true }
-                return left < right
+    }
+
+    private func openDate(_ ids: [String]) {
+        let model = model
+        let overlays = Overlays.shared
+        // surface: date.panel
+        overlays.show("reschedule-overdue", at: overlays.rect(of: anchor.view)) {
+            DatePanel(value: DateChoice(), typedTime: TypedTimeRule(kept: false, asks: true)) { choice, done in
+                guard done else { return }
+                overlays.close()
+                Task { await model.rescheduleOverdue(ids, date: choice.date) }
             }
         }
-        return order.map { ($0, buckets[$0] ?? []) }
+    }
+}
+
+// ui: lists/group.section-tools
+/// A section's own Add task and Edit, beside its heading.
+private struct SectionTools: View {
+    @Environment(AppModel.self) private var model
+    let section: TaskSection
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button { model.editCatalog(.section, id: section.id) } label: { Image(systemName: "pencil") }
+                .buttonStyle(.kitIcon(size: 26))
+                .help("Edit section")
+                .accessibilityLabel("Edit section \(section.title)")
+            Button { model.addTask(in: section) } label: { Image(systemName: "plus") }
+                .buttonStyle(.kitIcon(size: 26))
+                .help("Add task to this section")
+                .accessibilityLabel("Add task to \(section.title)")
+        }
+        // The heading stays as tall as one without tools.
+        .padding(.vertical, -5)
     }
 }
 
@@ -527,7 +549,7 @@ struct SelectionBar: View {
         let anchor = deadline ? deadlineAnchor : dateAnchor
         // surface: date.panel
         overlays.show(deadline ? "selection-deadline" : "selection-date", at: overlays.rect(of: anchor.view)) {
-            DatePanel(value: DateChoice(), deadline: deadline) { choice, done in
+            DatePanel(value: DateChoice(), deadline: deadline, typedTime: TypedTimeRule(kept: false, asks: true)) { choice, done in
                 guard done else { return }
                 overlays.close()
                 Task { await model.batch(deadline ? .deadline : .date, value: choice.date) }

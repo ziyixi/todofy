@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { filesystemPercent, labelsOf, latestValues, nodeFreshness, orderRoles, toGrid } from './metrics.ts';
+import {
+  filesystemPercent,
+  fullest,
+  labelsOf,
+  latestValues,
+  memoryPercent,
+  nodeFreshness,
+  orderRoles,
+  toGrid,
+} from './metrics.ts';
 import { daySummary, NODE } from './test/nodes.ts';
 
 describe('node telemetry model', () => {
@@ -41,6 +50,26 @@ describe('node telemetry model', () => {
     expect(orderRoles(labelsOf(values.keys(), 'filesystem_used_bytes'))).toEqual(['root', 'k3s']);
     expect(orderRoles(['zfs', 'state', 'root'])).toEqual(['root', 'state', 'zfs']);
     expect(latestValues(undefined).size).toBe(0);
+  });
+  it('reads memory as a share, with a gap where the total is missing', () => {
+    const summary = daySummary();
+    const series = summary.series.map((s) =>
+      s.metric === 'memory_total_bytes' ? { ...s, points: s.points.slice(1) } : s,
+    );
+    const grid = toGrid({ ...summary, series });
+    if (!grid) throw new Error('no grid');
+    expect(memoryPercent(grid)[0]).toBeNull();
+    expect(memoryPercent(grid)[1]).toBeCloseTo(37.8, 1);
+  });
+  it('picks the filesystem that is fullest, not the largest', () => {
+    const values = new Map([
+      ['filesystem_used_bytes:k3s', 100],
+      ['filesystem_available_bytes:k3s', 900],
+      ['filesystem_used_bytes:root', 40],
+      ['filesystem_available_bytes:root', 60],
+    ]);
+    expect(fullest(values)).toEqual({ role: 'root', used: 40, free: 60 });
+    expect(fullest(new Map())).toBeNull();
   });
   it('judges node freshness like the server', () => {
     const received = '2026-10-03T00:00:00Z';
