@@ -73,13 +73,14 @@ function watch(registration: ServiceWorkerRegistration, found: (worker: ServiceW
     // The first version of all waits for nobody.
     if (worker !== null && registration.active !== null) found(worker);
   };
-  waits(registration.waiting);
-  registration.addEventListener('updatefound', () => {
-    const coming = registration.installing;
+  const follow = (coming: ServiceWorker | null): void => {
     coming?.addEventListener('statechange', () => {
       if (coming.state === 'installed') waits(coming);
     });
-  });
+  };
+  waits(registration.waiting);
+  follow(registration.installing);
+  registration.addEventListener('updatefound', () => follow(registration.installing));
 }
 
 /** Looks for a newer version when the page is shown again: an installed app stays open for days. */
@@ -114,11 +115,10 @@ export function startOffline(options: OfflineOptions = {}): Offline {
 
   const start = async (): Promise<void> => {
     await loaded();
+    // Not registered again: that would wait for a look for a newer version that is under way, on a network that hangs.
     // Undefined from a test browser that blocks workers.
-    const own: ServiceWorkerRegistration | undefined = await workers.register('/sw.js', {
-      scope: '/',
-      updateViaCache: 'none',
-    });
+    const own: ServiceWorkerRegistration | undefined =
+      (await workers.getRegistration()) ?? (await workers.register('/sw.js', { scope: '/', updateViaCache: 'none' }));
     if (own === undefined) return;
     registration = own;
     const newer = (worker: ServiceWorker): void => {
@@ -158,6 +158,8 @@ export function startOffline(options: OfflineOptions = {}): Offline {
       };
       const late = setTimeout(leave, TAKE_OVER_MS);
       workers.addEventListener('controllerchange', leave);
+      // While the running worker still reads files, no other can take over.
+      if (registration?.active) tell(registration.active, 'offline-shell:make-way');
       tell(waiting, 'offline-shell:take-over');
     },
     keepLater: async () => {

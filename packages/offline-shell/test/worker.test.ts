@@ -1,12 +1,14 @@
 /** The service worker's script, as the plugin writes it out, in a stand-in of its global scope. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loginAddress } from '../src/index.ts';
 import type { Build } from '../src/shapes.ts';
 import { workerScript } from '../src/vite.mjs';
 import { Browser, ORIGIN, Site, type Worker } from './browser.ts';
 
-const page = (version: string): string => `<script type="module" src="/assets/app-${version}.js"></script>`;
-const build = (version: string, later: readonly string[] = ['/fonts-1/a.pfb', '/fonts-1/b.pfb']): Build => ({
+const FONTS = ['/fonts-1/a.pfb', '/fonts-1/b.pfb'];
+const page = (version: string, written = ''): string =>
+  `${written}<script type="module" src="/assets/app-${version}.js"></script>`;
+const build = (version: string, later: readonly string[] = FONTS): Build => ({
   version,
   marks: [`/assets/app-${version}.js`],
   first: ['/', `/assets/app-${version}.js`, '/icons/icon.svg'],
@@ -19,12 +21,12 @@ let site: Site;
 let browser: Browser;
 
 /** The server has this version from now on, and only this one. */
-function publish(version: string): void {
+function publish(version: string, later: readonly string[] = FONTS): void {
   site.files.clear();
   site.files.set('/', { body: page(version), type: 'text/html; charset=utf-8' });
   site.files.set(`/assets/app-${version}.js`, { body: `app ${version}` });
   site.files.set('/icons/icon.svg', { body: '<svg/>', type: 'image/svg+xml' });
-  for (const name of ['a', 'b']) site.files.set(`/fonts-1/${name}.pfb`, { body: name, type: 'font/x' });
+  for (const path of later) site.files.set(path, { body: path, type: 'font/x' });
 }
 
 const worker = (version: string, later?: readonly string[]): Worker =>
@@ -43,7 +45,7 @@ async function running(version: string): Promise<Worker> {
 
 /** The next version, installed and waiting. */
 async function waiting(version: string, later?: readonly string[]): Promise<Worker> {
-  publish(version);
+  publish(version, later);
   const next = worker(version, later);
   await next.install();
   site.asked.length = 0;
@@ -56,12 +58,13 @@ beforeEach(() => {
 });
 
 describe('a version installs', () => {
-  it('starts the page without a network, and does not ask the network when there is one', async () => {
+  it('starts the page without a network, and does not wait for the network when there is one', async () => {
     const app = await running('1');
     expect(await app.open('/')).toBe(page('1'));
     expect(await app.open('/?piece=3#bar-4')).toBe(page('1'));
     expect(await app.ask('/assets/app-1.js')).toBe('app 1');
-    expect(site.asked).toEqual([]);
+    // Each time the page alone, behind the answer.
+    expect(site.asked).toEqual(['/', '/']);
     site.reachable = false;
     expect(await app.open('/')).toBe(page('1'));
     expect(await app.ask('/icons/icon.svg')).toBe('<svg/>');
@@ -83,14 +86,58 @@ describe('a version installs', () => {
     expect(await app.ask('/assets/app-1.js')).toBe('app 1');
   });
 
-  it('goes on where an install broke off', async () => {
-    publish('1');
-    site.files.delete('/icons/icon.svg');
-    await expect(worker('1').install()).rejects.toThrow('/icons/icon.svg did not come as itself');
-    publish('1');
+  it('goes on where an install broke off, also when the page was loaded in between', async () => {
+    const app = await running('1');
+    await app.say('offline-shell:keep-later');
+    const fonts = ['/fonts-2/a.pfb', '/fonts-2/b.pfb'];
+    publish('2', fonts);
+    site.files.delete('/fonts-2/b.pfb');
+    await expect(worker('2', fonts).install()).rejects.toThrow('a later file did not come');
+    await app.open('/', 'two');
+    publish('2', fonts);
     site.asked.length = 0;
-    await worker('1').install();
-    expect(site.asked).toEqual(['/icons/icon.svg']);
+    await worker('2', fonts).install();
+    expect(site.asked).toEqual(['/fonts-2/b.pfb']);
+  });
+});
+
+describe('the kept page', () => {
+  it('has at the next start what the server writes into it now', async () => {
+    const app = await running('1');
+    const written = page('1', '<meta name="rows" content="new">');
+    site.files.set('/', { body: written, type: 'text/html' });
+    expect(await app.open('/')).toBe(page('1'));
+    site.reachable = false;
+    expect(await app.open('/')).toBe(written);
+  });
+
+  it.each([
+    ['a login page', { body: '<h1>Sign in</h1>', type: 'text/html' }],
+    ['a redirect to the login', { body: page('1'), type: 'text/html', redirected: true }],
+    ['the page of another version', { body: page('2'), type: 'text/html' }],
+  ])('is not changed for %s', async (_name, answer) => {
+    const app = await running('1');
+    site.files.set('/', answer);
+    await app.open('/');
+    expect(await app.open('/')).toBe(page('1'));
+  });
+
+  it("is the network's when it was lost, not that of a version before", async () => {
+    const app = await running('1');
+    await app.open('/', 'two');
+    const next = await waiting('2');
+    await next.activate();
+    browser.caches.delete('offline-shell-2');
+    expect(await next.open('/')).toBe(page('2'));
+  });
+
+  it('and its files come back when the caches were cleared', async () => {
+    const app = await running('1');
+    browser.caches.clear();
+    expect(await app.open('/')).toBe(page('1'));
+    site.reachable = false;
+    expect(await app.open('/')).toBe(page('1'));
+    expect(await app.ask('/assets/app-1.js')).toBe('app 1');
   });
 });
 
@@ -123,11 +170,12 @@ describe('the network', () => {
     expect(await app.open('/apiary')).toBe(page('1'));
   });
 
-  it('answers a page load when the cache was emptied', async () => {
+  it('answers what the page asks for and no version keeps, and that is not kept', async () => {
     const app = await running('1');
-    browser.caches.clear();
-    expect(await app.open('/')).toBe(page('1'));
-    expect(site.asked).toEqual(['/']);
+    site.files.set('/new.json', { body: '{}' });
+    await (await browser.storage().open('notes-of-the-app')).put('/new.json', new Response('old'));
+    expect(await app.ask('/new.json')).toBe('{}');
+    expect(browser.paths('offline-shell-1')).toEqual(['/', '/assets/app-1.js', '/icons/icon.svg']);
   });
 });
 
@@ -152,13 +200,40 @@ describe('what the page keeps by itself', () => {
 describe('the later files', () => {
   it('are kept the first time each is read, and outlive the version', async () => {
     const app = await running('1');
-    expect(browser.paths('offline-shell-later')).toBeUndefined();
-    expect(await app.ask('/fonts-1/a.pfb')).toBe('a');
+    expect(browser.paths('offline-shell-later')).toEqual([]);
+    expect(await app.ask('/fonts-1/a.pfb')).toBe('/fonts-1/a.pfb');
+    site.reachable = false;
+    await expect(app.ask('/fonts-1/b.pfb')).rejects.toThrow('no network');
+    site.reachable = true;
     const next = await waiting('2');
     await next.activate();
     site.reachable = false;
-    expect(await next.ask('/fonts-1/a.pfb')).toBe('a');
-    await expect(next.ask('/fonts-1/b.pfb')).rejects.toThrow('no network');
+    expect(await next.ask('/fonts-1/a.pfb')).toBe('/fonts-1/a.pfb');
+  });
+
+  it('come with a new version on a device that has some, or it does not install', async () => {
+    const app = await running('1');
+    await app.say('offline-shell:keep-later');
+    const fonts = ['/fonts-1/b.pfb', '/fonts-2/a.pfb'];
+    publish('2', fonts);
+    site.files.delete('/fonts-2/a.pfb');
+    await expect(worker('2', fonts).install()).rejects.toThrow('a later file did not come');
+    site.reachable = false;
+    expect(await app.ask('/fonts-1/a.pfb')).toBe('/fonts-1/a.pfb');
+    site.reachable = true;
+    const next = await waiting('2', fonts);
+    // The app was closed: nothing holds the version before any more.
+    browser.windows.clear();
+    await next.activate();
+    site.reachable = false;
+    expect(await next.open('/')).toBe(page('2'));
+    expect(await next.ask('/fonts-2/a.pfb')).toBe('/fonts-2/a.pfb');
+  });
+
+  it('do not come with a new version on a device that has none', async () => {
+    await running('1');
+    await waiting('2', ['/fonts-2/a.pfb']);
+    expect(browser.paths('offline-shell-later')).toEqual([]);
   });
 
   it('are not kept when something else came', async () => {
@@ -189,7 +264,8 @@ describe('the later files', () => {
     const next = await waiting('2', ['/fonts-1/b.pfb', '/fonts-2/a.pfb']);
     await next.say('offline-shell:take-over', 'one');
     await next.activate();
-    expect(browser.paths('offline-shell-later')).toEqual(['/fonts-1/b.pfb']);
+    await next.open('/');
+    expect(browser.paths('offline-shell-later')).toEqual(['/fonts-1/b.pfb', '/fonts-2/a.pfb']);
   });
 });
 
@@ -206,8 +282,45 @@ describe('a newer version', () => {
     expect(next.skipped).toBe(1);
     await next.activate();
     expect(next.claimed).toBe(1);
-    expect([...browser.caches.keys()].sort()).toEqual(['notes-of-the-app', 'offline-shell-2', 'offline-shell-later']);
     expect(await next.open('/')).toBe(page('2'));
+    expect([...browser.caches.keys()].sort()).toEqual(['notes-of-the-app', 'offline-shell-2', 'offline-shell-later']);
+  });
+
+  it('does not have to wait for what the running one still reads', async () => {
+    const app = await running('1');
+    for (const path of ['/', '/fonts-1/b.pfb']) site.hanging.add(path);
+    const opened = app.open('/', 'two');
+    const kept = app.say('offline-shell:keep-later');
+    await vi.waitFor(() => expect(site.asked).toContain('/fonts-1/b.pfb'));
+    await app.say('offline-shell:make-way');
+    expect(await opened).toBe(page('1'));
+    expect(await kept).toBe(false);
+    expect(await app.say('offline-shell:keep-later')).toBe(false);
+    expect(browser.paths('offline-shell-later')).toEqual(['/fonts-1/a.pfb']);
+  });
+
+  it('takes over while another window is still loading', async () => {
+    const app = await running('1');
+    await app.open(loginAddress(`${ORIGIN}/`), 'two');
+    browser.loading.add('two');
+    const next = await waiting('2');
+    await next.activate();
+    expect(next.claimed).toBe(1);
+  });
+
+  it('does not have to wait for a window that is still loading either', async () => {
+    const app = await running('1');
+    await app.open(loginAddress(`${ORIGIN}/`), 'two');
+    browser.loading.add('two');
+    const opened = app.open('/', 'three');
+    await vi.waitFor(() => expect(site.asked).toContain('/'));
+    await app.say('offline-shell:make-way');
+    expect(await opened).toBe(page('1'));
+    // Both windows show this version. The newer one has it from this one's notes alone.
+    browser.loading.add('three');
+    const next = await waiting('2');
+    await next.activate();
+    for (const window of ['two', 'three']) expect(await next.say('offline-shell:left-behind', window)).toBe(true);
   });
 
   it('keeps the old files while another window shows the old page', async () => {
@@ -237,6 +350,40 @@ describe('a newer version', () => {
     await next.activate();
     expect(await next.ask('/assets/app-1.js')).toBe('app 1');
     expect(await next.say('offline-shell:left-behind', 'two')).toBe(true);
+  });
+
+  it('keeps every file of the old page, whatever its path', async () => {
+    const app = await running('1');
+    await app.say('offline-shell:keep-later');
+    await app.open('/', 'two');
+    await (await browser.storage().open('offline-shell-1')).put('/data-1.json', new Response('data 1'));
+    const next = await waiting('2', ['/fonts-2/a.pfb']);
+    await next.say('offline-shell:take-over', 'one');
+    await next.activate();
+    await next.open('/', 'three');
+    expect(await next.ask('/fonts-1/a.pfb')).toBe('/fonts-1/a.pfb');
+    expect(await next.ask('/data-1.json')).toBe('data 1');
+  });
+
+  it('counts a window that was loaded past the worker as one of the version before', async () => {
+    await running('1');
+    // Shift and reload: no worker sees it.
+    browser.windows.add('two');
+    const next = await waiting('2');
+    await next.say('offline-shell:take-over', 'one');
+    await next.activate();
+    await next.open('/', 'three');
+    expect(await next.say('offline-shell:left-behind', 'two')).toBe(true);
+    expect(await next.ask('/assets/app-1.js')).toBe('app 1');
+  });
+
+  it('is not offered to the window that shows it when the first visit broke off before it came out', async () => {
+    publish('1');
+    site.files.delete('/icons/icon.svg');
+    await expect(worker('1').install()).rejects.toThrow();
+    const app = await running('2');
+    expect(browser.paths('offline-shell-1')).toBeDefined();
+    expect(await app.say('offline-shell:left-behind', 'one')).toBe(false);
   });
 
   it('counts the window that renewed its login as one of the version that ran then', async () => {

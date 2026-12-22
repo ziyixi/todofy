@@ -20,12 +20,13 @@ export interface Build {
 }
 
 /**
- * What a page asks of a worker. The two can be of different versions, so these names stay. Two are questions, answered
- * with a boolean on the port that comes with them: `keep-later` whether every later file is kept now, `left-behind`
- * whether an earlier version gave the asking window its page.
+ * What a page asks of a worker. The two can be of different versions, so these names stay. `make-way` goes to the running
+ * worker and `take-over` to the one that waits. Two are questions, answered with a boolean on the port that comes with
+ * them: `keep-later` whether every later file is kept now, `left-behind` whether an earlier version gave the asking
+ * window its page.
  */
 export interface ToWorker {
-  readonly type: 'offline-shell:take-over' | 'offline-shell:keep-later' | 'offline-shell:left-behind';
+  readonly type: `offline-shell:${'make-way' | 'take-over' | 'keep-later' | 'left-behind'}`;
 }
 
 interface Extendable {

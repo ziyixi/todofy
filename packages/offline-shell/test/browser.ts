@@ -16,12 +16,21 @@ export interface Answer {
 export class Site {
   readonly files = new Map<string, Answer>();
   readonly asked: string[] = [];
+  /** Paths the network never answers. */
+  readonly hanging = new Set<string>();
   reachable = true;
 
   readonly fetch = (input: string | Request, init: RequestInit = {}): Promise<Response> => {
     const path = new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname;
     this.asked.push(path);
     if (!this.reachable) return Promise.reject(new TypeError('no network'));
+    const { signal } = init;
+    if (signal?.aborted === true) return Promise.reject(new Error('aborted'));
+    if (this.hanging.has(path)) {
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    }
     const answer = this.files.get(path) ?? { body: 'no such file', status: 404 };
     if (answer.redirected === true && init.redirect === 'error') return Promise.reject(new TypeError('redirected'));
     const response = new Response(answer.body, {
@@ -61,6 +70,8 @@ class Kept {
 export class Browser {
   readonly caches = new Map<string, Kept>();
   readonly windows = new Set<string>();
+  /** The windows that wait for their page: Chromium says nothing of one before it is there. */
+  readonly loading = new Set<string>();
   /** The versions behind the one that runs. */
   readonly registration: { installing: object | null; waiting: object | null } = { installing: null, waiting: null };
   readonly site: Site;
@@ -86,9 +97,9 @@ export class Browser {
       },
       keys: () => Promise.resolve([...caches.keys()]),
       delete: (name: string) => Promise.resolve(caches.delete(name)),
-      match: async (key: string) => {
-        for (const kept of caches.values()) {
-          const found = await kept.match(key);
+      match: async (key: string, { cacheName }: { cacheName?: string } = {}) => {
+        for (const [name, kept] of caches) {
+          const found = cacheName === undefined || cacheName === name ? await kept.match(key) : undefined;
           if (found !== undefined) return found;
         }
         return undefined;
@@ -121,8 +132,14 @@ export class Worker {
           this.claimed += 1;
           return Promise.resolve();
         },
-        get: (id) => Promise.resolve(browser.windows.has(id) ? { id } : undefined),
-        matchAll: () => Promise.resolve([...browser.windows].map((id) => ({ id }))),
+        get: (id) =>
+          browser.loading.has(id)
+            ? new Promise(() => undefined)
+            : Promise.resolve(browser.windows.has(id) ? { id } : undefined),
+        matchAll: () => {
+          const there = [...browser.windows].filter((id) => !browser.loading.has(id));
+          return Promise.resolve(there.map((id) => ({ id })));
+        },
       },
       skipWaiting: () => {
         this.skipped += 1;

@@ -42,12 +42,14 @@ class FakeRegistration extends EventTarget {
 
 class FakeContainer extends EventTarget {
   readonly registration = new FakeRegistration();
+  /** The worker was registered by an earlier page. */
+  known = false;
   readonly register = vi.fn<(script: string, options: object) => Promise<unknown>>(() =>
     Promise.resolve(this.registration),
   );
   ready: Promise<unknown> = Promise.resolve(this.registration);
   getRegistration(): Promise<unknown> {
-    return Promise.resolve(this.registration);
+    return Promise.resolve(this.known ? this.registration : undefined);
   }
 }
 
@@ -84,6 +86,22 @@ describe('startOffline', () => {
     expect(workers.register.mock.calls).toEqual([['/sw.js', { scope: '/', updateViaCache: 'none' }]]);
     expect(onReady).toHaveBeenCalledOnce();
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not wait for a look for a newer version that hangs, and offers what it finds', async () => {
+    const onReady = vi.fn();
+    const onUpdate = vi.fn();
+    workers.known = true;
+    // As browsers do while they read the worker or its files.
+    workers.register.mockReturnValue(new Promise(() => undefined));
+    const coming = new FakeWorker('installing');
+    workers.registration.installing = coming;
+    startOffline({ onReady, onUpdate });
+    await settle();
+    expect(onReady).toHaveBeenCalledOnce();
+    expect(onUpdate).not.toHaveBeenCalled();
+    coming.become('installed');
+    expect(onUpdate).toHaveBeenCalledOnce();
   });
 
   it('waits for the page to load', async () => {
@@ -138,6 +156,8 @@ describe('a newer version', () => {
     offline.apply();
     offline.apply();
     expect(next.said.map(({ type }) => type)).toEqual(['offline-shell:take-over']);
+    // What the running one still reads would hold the newer one up.
+    expect(workers.registration.active?.said.at(-1)?.type).toBe('offline-shell:make-way');
     expect(reload).not.toHaveBeenCalled();
     workers.dispatchEvent(new Event('controllerchange'));
     workers.dispatchEvent(new Event('controllerchange'));
