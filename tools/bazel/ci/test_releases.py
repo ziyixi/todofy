@@ -2316,10 +2316,16 @@ class PrivateAncestorTests(unittest.TestCase):
         self.assertEqual((found, reads), (("", "NOT_BRANCH_PUSH"), []))
         ancestors.assert_not_called()
 
-    def merged(self, runs, pulls, *, env=MAIN_PUSH, verified="false", error=None):
+    def merged(self, runs, pulls, *, env=MAIN_PUSH, verified="false", error=None, left_later=()):
         get, reads = self.answers(runs, error=error, pulls=pulls)
+
+        def planned(_number, head, main, base):
+            self.assertEqual((main, base), (env["GITHUB_SHA"], "b" * 40))
+            return head not in left_later
+
         with (
             mock.patch.object(releases, "merged_commits", return_value=list(pulls)) as commits,
+            mock.patch.object(releases, "planned_since", side_effect=planned),
             contextlib.redirect_stdout(io.StringIO()) as printed,
         ):
             heads = releases.private_merged(
@@ -2348,6 +2354,8 @@ class PrivateAncestorTests(unittest.TestCase):
         self.assertEqual(printed, "PRIVATE_MERGED_HEADS commits=4 heads=2 lookup=complete\n")
         found, printed, _ = self.merged(runs, pulls, error=urllib.error.URLError("down"))
         self.assertEqual((found, printed), ([], "PRIVATE_MERGED_HEADS commits=4 heads=0 lookup=LOOKUP_FAILED\n"))
+        found, printed, _ = self.merged(runs, pulls, left_later=[heads[0]])
+        self.assertEqual((found, printed), ([heads[2]], "PRIVATE_MERGED_HEADS commits=4 heads=1 lookup=complete\n"))
         for name, options in (
             ("a branch push", {"env": BRANCH_PUSH}),
             ("sha mode", {"env": {**MAIN_PUSH, "CI_REUSE_MODE": "sha"}}),
@@ -2355,6 +2363,40 @@ class PrivateAncestorTests(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.assertEqual(self.merged(runs, pulls, **options), ([], "", []))
+
+    def test_a_head_that_left_main_after_the_base_did_not_plan_what_main_changed_before(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+
+            def git(*arguments):
+                return subprocess.run(
+                    ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", *arguments],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            def commit(file, *start):
+                if start:
+                    git("checkout", "--quiet", "--detach", *start)
+                Path(file).write_text(file)
+                git("add", file)
+                git("commit", "--quiet", "-m", file)
+                return git("rev-parse", "HEAD")
+
+            git("init", "--quiet", "--initial-branch=main")
+            before = commit("before")
+            base = commit("base")
+            # The run of this commit never judged it: a newer push replaced it, or it failed.
+            later = commit("later")
+            main = commit("newest")
+            heads = {name: commit(name, start) for name, start in (("x", before), ("y", base), ("z", later))}
+            self.assertEqual(
+                [name for name, head in heads.items() if releases.planned_since(1, head, main, base)], ["x", "y"]
+            )
+            # Without a green main run every private leaf is selected, and no head's run planned them all.
+            self.assertFalse(releases.planned_since(1, heads["x"], main, ""))
+            # A head that is not here and has no pull ref is left out.
+            self.assertFalse(releases.planned_since(1, "9" * 40, main, base))
 
     def test_only_the_private_preparation_asks(self):
         values = {"base": "b" * 40}
