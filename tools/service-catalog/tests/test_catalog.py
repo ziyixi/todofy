@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -934,6 +935,15 @@ guard = false
         """The fixture with an ops_v1 status on Home's (synthetic) binding of the Ops entrypoint."""
         root = self.operations_fixture(operations, test, f'type = "ops_v1"\nbinding = "DEMO"\nguard = {guard}')
         return load_bound(root, DEMO_BINDING)
+
+    def test_homes_dependencies_are_the_ops_bindings_with_the_worker_that_answers(self):
+        region = catalog.ops_dependencies_region(self.guarded("", guard="false"))
+        [declared] = tomllib.loads(region)["dependencies"]
+        self.assertEqual(
+            {key: declared[key] for key in ("app", "service", "via", "name")},
+            {"app": "demo", "service": "ops.v1.OpsService", "via": "binding", "name": "DEMO"},
+        )
+        self.assertLessEqual(declared["attempt_ms"], declared["deadline_ms"])
 
     def test_operations_are_normalized_onto_the_entry_home_calls(self):
         loaded = catalog.load_catalog(self.operations_fixture(self.OPERATION))

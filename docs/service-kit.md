@@ -51,7 +51,8 @@ without stored data reports to Home with [`statelessStatus`](../packages/ops-kit
 data one Durable Object holds says `api: { object: (env) => … }` and answers there with `objectApi` and the same
 handlers ([`money/worker/src/state.ts`](../money/worker/src/state.ts)). An older app with downloads, a machine API of its
 own or a maintenance mode names them in the same call
-([`mail-hero/worker/src/owner.ts`](../mail-hero/worker/src/owner.ts), [worker-kit](../packages/worker-kit/README.md)).
+([`mail-hero/worker/src/owner.ts`](../mail-hero/worker/src/owner.ts), [worker-kit](../packages/worker-kit/README.md)); one
+that answers two proto services gives a list ([`dashboard/worker/src/http.ts`](../dashboard/worker/src/http.ts)).
 
 ## A Worker's build files
 
@@ -65,9 +66,13 @@ own or a maintenance mode names them in the same call
 | [`links/worker/test/BUILD.bazel`](../links/worker/test/BUILD.bazel) | `worker_tests`: unit tests and tests in workerd |
 | [`links/deploy/BUILD.bazel`](../links/deploy/BUILD.bazel) | `worker_deploy`: the release wrapper and its tests |
 | [`links/faults/BUILD.bazel`](../links/faults/BUILD.bazel) | `worker_faults`: the tests below |
+| [`dashboard/web/src/BUILD.bazel`](../dashboard/web/src/BUILD.bazel) | `web_sources` ([`web.bzl`](../tools/service-kit/web.bzl)): the web UI's sources as one library, its tests as one target |
 
 A macro finds files by where they are, so a new source file needs no edit. The release bundle is the same file, byte for
-byte, as the hand-written build files gave.
+byte, as the hand-written build files gave. What a large app adds is one argument each: `worker_sources(web_types = …)`
+for the types its pages import from the Worker, `worker_app(tools = …)` for the programs its release job runs, and
+`worker_deploy` and `worker_faults(worker_name = …)` for a Worker whose name is not its directory's. Home uses them all
+([`dashboard/BUILD.bazel`](../dashboard/BUILD.bazel)).
 
 ## A Go program
 
@@ -171,6 +176,10 @@ comes in over another Worker's service binding, with the `props` that binding ca
 'Ops' }, 'status')` calls one method of an entrypoint. `service.receiveMail({ from, to, raw })` hands it a mail as Email
 Routing does. `service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one
 that only another Worker binds goes by its class name. `streamed(text)` as an argument arrives as a stream.
+
+`dependencies` in the test's context lists what app.toml declares, so that one test can hold every dependency to a rule:
+Home's tests let each of its apps be silent, slow or wrong in turn, and count the calls of one round
+([`home.fault.test.ts`](../dashboard/faults/home.fault.test.ts)).
 
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.

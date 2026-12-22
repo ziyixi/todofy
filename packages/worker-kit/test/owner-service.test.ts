@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OperationSchema, OperationsService } from '@ziyixi/proto/common/operations/v1/operations_pb';
+import { ListSettingsResponseSchema, SettingsService } from '@ziyixi/proto/common/settings/v1/settings_pb';
 import { create } from '@ziyixi/proto/protobuf';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { DependencyTimeout } from '../src/dependency.ts';
@@ -188,6 +189,52 @@ describe('an owner app from its proto', () => {
       local,
     );
     expect([other.status, await reason(other)]).toEqual([500, 'INTERNAL']);
+  });
+
+  it('answers several services, and checks a mutation where it knows the method and before it reads the body', async () => {
+    const operations = ownerApi<typeof OperationsService.method, Env>(OperationsService, {
+      getOperation: (request) => Promise.resolve(create(OperationSchema, { name: request.name })),
+      cancelOperation: (request) => Promise.resolve(create(OperationSchema, { name: request.name })),
+    });
+    const settings = ownerApi<typeof SettingsService.method, Env>(SettingsService, {
+      listSettings: () => Promise.resolve(create(ListSettingsResponseSchema, { nextPageToken: 'more' })),
+    });
+    const pages = () => ({ fetch: () => Promise.resolve(new Response('page')) });
+    const app = ownerService<Env>({
+      app: 'synthetic',
+      domain: HOST,
+      maxBodyBytes: 32,
+      api: [operations, settings],
+      pages,
+    });
+    const send = (path: string, init: RequestInit = {}) =>
+      app.fetch(new Request(`${LOCAL}/api/v1/${path}`, init), local);
+    expect(await (await send('operations/a')).json()).toEqual({ name: 'operations/a' });
+    expect(await (await send('settings')).json()).toEqual({ next_page_token: 'more' });
+    // None of these carries the CSRF header: a path or a method that is not there is refused before it is asked for.
+    const refused = [];
+    for (const path of ['nothing', 'operations/a', 'operations/a:cancel'])
+      refused.push((await send(path, { method: 'POST', body: '{}' })).status);
+    expect(refused).toEqual([404, 405, 403]);
+    // A body without a length is read up to the limit only.
+    const headers = { origin: LOCAL, 'content-type': 'application/json', 'x-csrf-token': '1' };
+    let sent = 0;
+    const body = new ReadableStream({
+      pull: (controller) => {
+        controller.enqueue(new Uint8Array(16).fill(32));
+        sent += 1;
+      },
+    });
+    const large = await send('operations/a:cancel', { method: 'POST', headers, body, duplex: 'half' } as RequestInit);
+    expect([large.status, sent < 10]).toEqual([400, true]);
+  });
+
+  it('has no CSRF token to give, and logs which check refused a login', async () => {
+    expect((await ask('/api/csrf')).status).toBe(404);
+    await service.fetch(new Request(`https://${HOST}/api/v1/operations/one`), env);
+    const [missing, refused] = logs.map((line): unknown => JSON.parse(line));
+    expect(missing).toMatchObject({ status: 404, reason: 'NOT_FOUND' });
+    expect(refused).toMatchObject({ status: 401, reason: 'UNAUTHORIZED' });
   });
 
   it('says whether an owner request can be verified', async () => {
