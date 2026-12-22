@@ -12,46 +12,26 @@ exports_files(
     visibility = ["//website:__subpackages__"],
 )
 
+# The empty site has no posts, so every case of translations.spec.ts would be skipped there.
 website_browser_test(
-    name = "empty_site_browser_test",
+    name = "empty_browser_test",
     mode = "empty",
     site = "//website:empty_site",
-    spec = ":site.spec.ts",
+    specs = [
+        ":deployment.spec.ts",
+        ":site.spec.ts",
+    ],
 )
 
 website_browser_test(
-    name = "empty_translations_browser_test",
-    mode = "empty",
-    site = "//website:empty_site",
-    spec = ":translations.spec.ts",
-)
-
-website_browser_test(
-    name = "empty_deployment_browser_test",
-    mode = "empty",
-    site = "//website:empty_site",
-    spec = ":deployment.spec.ts",
-)
-
-website_browser_test(
-    name = "fixture_site_browser_test",
+    name = "fixture_browser_test",
     mode = "fixture",
     site = "//website:fixture_site",
-    spec = ":site.spec.ts",
-)
-
-website_browser_test(
-    name = "fixture_translations_browser_test",
-    mode = "fixture",
-    site = "//website:fixture_site",
-    spec = ":translations.spec.ts",
-)
-
-website_browser_test(
-    name = "fixture_deployment_browser_test",
-    mode = "fixture",
-    site = "//website:fixture_site",
-    spec = ":deployment.spec.ts",
+    specs = [
+        ":deployment.spec.ts",
+        ":site.spec.ts",
+        ":translations.spec.ts",
+    ],
 )
 
 playwright.playwright_binary(name = "playwright")
@@ -62,12 +42,8 @@ test_suite(
     name = "tests",
     tags = ["browser"],
     tests = [
-        ":empty_deployment_browser_test",
-        ":empty_site_browser_test",
-        ":empty_translations_browser_test",
-        ":fixture_deployment_browser_test",
-        ":fixture_site_browser_test",
-        ":fixture_translations_browser_test",
+        ":empty_browser_test",
+        ":fixture_browser_test",
     ],
     visibility = ["//website:__pkg__"],
 )

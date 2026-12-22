@@ -12,9 +12,13 @@ import { closeStores } from './backup-fixture.ts';
 import { DAY, FIX, HOUR, MINUTE, newItem, request, ROUND, setSwitches } from './guardrails-fixture.ts';
 import type { JsonObject } from './ops-policy-fixture.ts';
 import {
+  approve,
   call,
+  code,
   CODE_PLAN,
   draftPolicy,
+  end,
+  escalate,
   item,
   lease,
   LEASE_END,
@@ -22,42 +26,44 @@ import {
   PLAN,
   queueStep,
   reset,
+  run,
   selftestItem,
   setUp,
+  write,
 } from './ops-agent-fixture.ts';
 
 afterAll(closeStores);
 
 const iso = (at: number): string => new Date(at).toISOString();
 
+const MAIL_HERO_PLAN = { ...CODE_PLAN, recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' } };
+/** The answer to an approved code change. */
+const PENDING_FIX = { ok: true, item: { state: 'approved_pending_fix' } };
+
 describe("Home's self-test item", () => {
   it('is created, then reset to new with its runs gone, from either connection while its switch is not off and a policy is loaded', async () => {
     const c = await setUp(draftPolicy);
     // The synthetic policy's switches default to off: no round starts, and the owner's reset is refused.
-    expect(outcome(await call(c, 'agent', 'checkin', { action: 'start' }, ROUND))).toBe('agent_off');
-    expect(outcome(await call(c, 'owner', 'resetSelftest', { request_id: request(2), scenario: 't1_op' }))).toBe(
-      'switch_off',
-    );
+    expect(await code(c, 'agent', 'checkin', { action: 'start' }, ROUND)).toBe('agent_off');
+    expect(await code(c, 'owner', 'resetSelftest', { request_id: request(2), scenario: 't1_op' })).toBe('switch_off');
     setSwitches(c.h, 'read_only', 'read_only');
     // The agent's reset is a write of its round: without the round's lease it is malformed, with another token refused.
     const round = await lease(c);
-    expect(outcome(await call(c, 'agent', 'resetSelftest', { request_id: request(1), scenario: 't1_op' }))).toBe(
+    expect(await code(c, 'agent', 'resetSelftest', { request_id: request(1), scenario: 't1_op' })).toBe(
       'invalid_input',
     );
     expect(
-      outcome(
-        await call(c, 'agent', 'resetSelftest', {
-          request_id: request(1),
-          scenario: 't1_op',
-          lease_id: round.lease_id,
-          token: 'b'.repeat(64),
-        }),
-      ),
+      await code(c, 'agent', 'resetSelftest', {
+        request_id: request(1),
+        scenario: 't1_op',
+        lease_id: round.lease_id,
+        token: 'b'.repeat(64),
+      }),
     ).toBe('lease_invalid');
     // The owner's has no lease.
-    expect(
-      outcome(await call(c, 'owner', 'resetSelftest', { request_id: request(6), scenario: 't1_op', ...round })),
-    ).toBe('invalid_input');
+    expect(await code(c, 'owner', 'resetSelftest', { request_id: request(6), scenario: 't1_op', ...round })).toBe(
+      'invalid_input',
+    );
     const first = await reset(c, 't1_op', round);
     expect(first.state).toBe('new');
     const created = selftestItem(c);
@@ -70,17 +76,7 @@ describe("Home's self-test item", () => {
       evidence: { metrics: { selftest_case: 1 } },
     });
     // A run of its rule, then a reset: the same item, new, with a new etag and no run left.
-    expect(
-      outcome(
-        await call(c, 'agent', 'runItemOp', {
-          ...round,
-          item_id: first.id,
-          etag: first.etag,
-          rule_id: 'R-selftest-1',
-          op_id: SELFTEST_RUN,
-        }),
-      ),
-    ).toBe('ok');
+    expect(outcome(await run(c, round, first, { rule: 'R-selftest-1', op: SELFTEST_RUN }))).toBe('ok');
     expect(c.h.readRows('SELECT run_id FROM ops_runs WHERE item = ?', created.number)).toHaveLength(1);
     const again = await reset(c, 'harmless', 'owner', 3, ROUND + 2 * MINUTE);
     expect(again.id).toBe(first.id);
@@ -94,51 +90,35 @@ describe("Home's self-test item", () => {
       evidence: { metrics: { selftest_case: 3 } },
     });
     // The owner's replay answers its first result and resets nothing; its id with another scenario is a conflict.
-    const started = item(
-      await call(
-        c,
-        'agent',
-        'writeItem',
-        { ...round, item_id: again.id, etag: again.etag, event: { kind: 'start' } },
-        ROUND + 3 * MINUTE,
-      ),
-    );
+    const started = item(await write(c, round, again, { kind: 'start' }, { now: ROUND + 3 * MINUTE }));
     expect(
       await call(c, 'owner', 'resetSelftest', { request_id: request(3), scenario: 'harmless' }, ROUND + 4 * MINUTE),
     ).toEqual({ ok: true, code: null, item: again });
     expect(selftestItem(c)).toMatchObject({ etag: started.etag, state: 'in_progress' });
     expect(
-      outcome(
-        await call(c, 'owner', 'resetSelftest', { request_id: request(3), scenario: 't1_op' }, ROUND + 4 * MINUTE),
-      ),
+      await code(c, 'owner', 'resetSelftest', { request_id: request(3), scenario: 't1_op' }, ROUND + 4 * MINUTE),
     ).toBe('request_conflict');
     // Without a policy nothing is reset, and an unknown scenario is malformed.
     c.h.state = POLICY_MISSING;
     expect(
-      outcome(
-        await call(
-          c,
-          'agent',
-          'resetSelftest',
-          { request_id: request(4), scenario: 't1_op', ...round },
-          ROUND + 5 * MINUTE,
-        ),
+      await code(
+        c,
+        'agent',
+        'resetSelftest',
+        { request_id: request(4), scenario: 't1_op', ...round },
+        ROUND + 5 * MINUTE,
       ),
     ).toBe('agent_off');
     expect(
-      outcome(
-        await call(c, 'owner', 'resetSelftest', { request_id: request(4), scenario: 't1_op' }, ROUND + 5 * MINUTE),
-      ),
+      await code(c, 'owner', 'resetSelftest', { request_id: request(4), scenario: 't1_op' }, ROUND + 5 * MINUTE),
     ).toBe('policy_unavailable');
     expect(
-      outcome(
-        await call(
-          c,
-          'agent',
-          'resetSelftest',
-          { request_id: request(5), scenario: 'synthetic', ...round },
-          ROUND + 5 * MINUTE,
-        ),
+      await code(
+        c,
+        'agent',
+        'resetSelftest',
+        { request_id: request(5), scenario: 'synthetic', ...round },
+        ROUND + 5 * MINUTE,
       ),
     ).toBe('invalid_input');
     // Each reset is audited by its connection, its request id and the agent's lease, a refusal on the item once there is one.
@@ -164,29 +144,11 @@ describe("Home's self-test item", () => {
     const round = await lease(c);
     const self = await reset(c, 't1_op', round);
     // A real item stays read-only for the agent under a draft.
-    expect(
-      outcome(
-        await call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event: { kind: 'start' } }),
-      ),
-    ).toBe('agent_read_only');
-    expect(
-      outcome(
-        await call(c, 'agent', 'runItemOp', {
-          ...round,
-          item_id: real.id,
-          etag: real.etag,
-          rule_id: 'R-mail-hero-46',
-          op_id: 'synthetic_retry',
-        }),
-      ),
-    ).toBe('agent_read_only');
-    const ran = await call(c, 'agent', 'runItemOp', {
-      ...round,
-      item_id: self.id,
-      etag: self.etag,
-      rule_id: 'R-selftest-1',
-      op_id: SELFTEST_RUN,
-    });
+    expect(outcome(await write(c, round, real, { kind: 'start' }))).toBe('agent_read_only');
+    expect(outcome(await run(c, round, real, { rule: 'R-mail-hero-46', op: 'synthetic_retry' }))).toBe(
+      'agent_read_only',
+    );
+    const ran = await run(c, round, self, { rule: 'R-selftest-1', op: SELFTEST_RUN });
     expect(ran).toMatchObject({ ok: true, kind: 'run', item: { state: 'fixed_pending_verify' } });
     // The queue ends it without a call.
     expect(await queueStep(c, ROUND + 2 * MINUTE)).toEqual([]);
@@ -195,45 +157,21 @@ describe("Home's self-test item", () => {
     ]);
     // Its verification waits for Home's next tick, at which its condition recovers.
     const fixed = item(ran);
-    expect(
-      outcome(
-        await call(
-          c,
-          'agent',
-          'writeItem',
-          { ...round, item_id: fixed.id, etag: fixed.etag, event: { kind: 'verified' } },
-          ROUND + 3 * MINUTE,
-        ),
-      ),
-    ).toBe('verify_pending');
+    expect(outcome(await write(c, round, fixed, { kind: 'verified' }, { now: ROUND + 3 * MINUTE }))).toBe(
+      'verify_pending',
+    );
     c.h.docs.putDoc(
       'meta',
       { last_tick_at: ROUND + 4 * MINUTE, last_tick_scheduled: ROUND + 4 * MINUTE, last_refresh_at: null },
       ROUND + 4 * MINUTE,
     );
     c.h.items.update(selftestItem(c), { active: false });
-    const verified = await call(
-      c,
-      'agent',
-      'writeItem',
-      { ...round, item_id: fixed.id, etag: fixed.etag, event: { kind: 'verified' } },
-      ROUND + 5 * MINUTE,
-    );
+    const verified = await write(c, round, fixed, { kind: 'verified' }, { now: ROUND + 5 * MINUTE });
     expect(verified).toMatchObject({ ok: true, item: { state: 'closed' } });
     // At off nothing is taken, the self-test item's writes neither.
     setSwitches(c.h, 'off', 'read_only');
     const off = await reset(c, 'harmless', 'owner', 2, ROUND + 6 * MINUTE);
-    expect(
-      outcome(
-        await call(
-          c,
-          'agent',
-          'writeItem',
-          { ...round, item_id: off.id, etag: off.etag, event: { kind: 'start' } },
-          ROUND + 6 * MINUTE,
-        ),
-      ),
-    ).toBe('agent_off');
+    expect(outcome(await write(c, round, off, { kind: 'start' }, { now: ROUND + 6 * MINUTE }))).toBe('agent_off');
   });
 
   it("takes a harmless verdict, a proposal and the owner's approval at read-only under a draft, and the owner's writes on nothing else", async () => {
@@ -242,83 +180,33 @@ describe("Home's self-test item", () => {
     const round = await lease(c);
     // A harmless verdict by its rule.
     const harmless = await reset(c, 'harmless', round);
-    const started = item(
-      await call(c, 'agent', 'writeItem', {
-        ...round,
-        item_id: harmless.id,
-        etag: harmless.etag,
-        event: { kind: 'start' },
-      }),
-    );
+    const started = item(await write(c, round, harmless, { kind: 'start' }));
     expect(
-      await call(c, 'agent', 'writeItem', {
-        ...round,
-        item_id: started.id,
-        etag: started.etag,
-        rule_id: 'R-selftest-3',
-        event: { kind: 'harmless', reason: 'selftest' },
-      }),
+      await write(c, round, started, { kind: 'harmless', reason: 'selftest' }, { rule: 'R-selftest-3' }),
     ).toMatchObject({ ok: true, item: { state: 'harmless' } });
     // A proposal of its T2 operation, approved by the owner once the round is past its lease maximum.
     const proposal = await reset(c, 't2_proposal', round, 2, ROUND + 2 * MINUTE);
-    const proposed = await call(
-      c,
-      'agent',
-      'runItemOp',
-      {
-        ...round,
-        item_id: proposal.id,
-        etag: proposal.etag,
-        rule_id: 'R-selftest-2',
-        op_id: SELFTEST_CHANGE,
-        plan: PLAN,
-      },
-      ROUND + 3 * MINUTE,
-    );
+    const proposed = await run(c, round, proposal, {
+      rule: 'R-selftest-2',
+      op: SELFTEST_CHANGE,
+      plan: PLAN,
+      now: ROUND + 3 * MINUTE,
+    });
     expect(proposed).toMatchObject({ ok: true, kind: 'proposal', item: { state: 'needs_owner' } });
-    expect(
-      outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 4 * MINUTE)),
-    ).toBe('ok');
+    expect(await end(c, round, ROUND + 4 * MINUTE)).toBe('ok');
     // The round has ended: its lease resets nothing.
     expect(
-      outcome(
-        await call(
-          c,
-          'agent',
-          'resetSelftest',
-          { request_id: request(3), scenario: 'harmless', ...round },
-          ROUND + 5 * MINUTE,
-        ),
+      await code(
+        c,
+        'agent',
+        'resetSelftest',
+        { request_id: request(3), scenario: 'harmless', ...round },
+        ROUND + 5 * MINUTE,
       ),
     ).toBe('lease_invalid');
-    const read = await call(c, 'owner', 'readItem', { item_id: proposal.id }, LEASE_END);
-    const owner = read.owner as {
-      etag: string;
-      approvable: { plan_id: string; fingerprint: string; home_only: boolean }[];
-      token: { token: string } | null;
-    };
-    expect(owner.approvable).toHaveLength(1);
-    expect(owner.approvable[0]?.home_only).toBe(false);
-    expect(owner.token).not.toBeNull();
-    const option = owner.approvable[0];
-    if (option === undefined || owner.token === null) throw new Error('no synthetic option');
-    const approved = await call(
-      c,
-      'owner',
-      'decide',
-      {
-        request_id: request(7),
-        item_id: proposal.id,
-        etag: owner.etag,
-        decision: {
-          kind: 'approve',
-          plan_id: option.plan_id,
-          fingerprint: option.fingerprint,
-          token: owner.token.token,
-        },
-      },
-      LEASE_END + MINUTE,
-    );
+    const read = (await call(c, 'owner', 'readItem', { item_id: proposal.id }, LEASE_END)).owner;
+    expect((read as { approvable: unknown[] }).approvable).toMatchObject([{ home_only: false }]);
+    const approved = await approve(c, proposal.id, 7, LEASE_END);
     expect(approved).toMatchObject({ ok: true, item: { state: 'in_progress' } });
     expect(await queueStep(c, LEASE_END + 2 * MINUTE)).toEqual([]);
     expect(c.h.readRows('SELECT state, via FROM ops_runs WHERE run_id = ?', String(approved.run_id))).toEqual([
@@ -331,25 +219,21 @@ describe("Home's self-test item", () => {
       token: null,
     });
     expect(
-      outcome(
-        await call(
-          c,
-          'owner',
-          'decide',
-          { request_id: request(8), item_id: real.id, etag: real.etag, decision: { kind: 'reject' } },
-          LEASE_END + 3 * MINUTE,
-        ),
+      await code(
+        c,
+        'owner',
+        'decide',
+        { request_id: request(8), item_id: real.id, etag: real.etag, decision: { kind: 'reject' } },
+        LEASE_END + 3 * MINUTE,
       ),
     ).toBe('switch_read_only');
     expect(
-      outcome(
-        await call(
-          c,
-          'owner',
-          'decide',
-          { request_id: request(9), item_id: proposal.id, etag: item(approved).etag, decision: { kind: 'reject' } },
-          LEASE_END + 3 * MINUTE,
-        ),
+      await code(
+        c,
+        'owner',
+        'decide',
+        { request_id: request(9), item_id: proposal.id, etag: item(approved).etag, decision: { kind: 'reject' } },
+        LEASE_END + 3 * MINUTE,
       ),
     ).toBe('invalid_transition');
   });
@@ -359,49 +243,9 @@ describe("Home's self-test item", () => {
     setSwitches(c.h, 'read_only', 'read_only');
     const round = await lease(c);
     const self = await reset(c, 'needs_owner', round);
-    const started = item(
-      await call(c, 'agent', 'writeItem', { ...round, item_id: self.id, etag: self.etag, event: { kind: 'start' } }),
-    );
-    const escalated = item(
-      await call(c, 'agent', 'writeItem', {
-        ...round,
-        item_id: started.id,
-        etag: started.etag,
-        rule_id: 'R-selftest-4',
-        event: { kind: 'escalate', plan: CODE_PLAN },
-      }),
-    );
-    expect(escalated.state).toBe('needs_owner');
-    expect(
-      outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 2 * MINUTE)),
-    ).toBe('ok');
-    const read = await call(c, 'owner', 'readItem', { item_id: self.id }, LEASE_END);
-    const owner = read.owner as {
-      etag: string;
-      approvable: { plan_id: string; fingerprint: string }[];
-      token: { token: string };
-    };
-    const option = owner.approvable[0];
-    if (option === undefined) throw new Error('no synthetic option');
-    expect(
-      await call(
-        c,
-        'owner',
-        'decide',
-        {
-          request_id: request(5),
-          item_id: self.id,
-          etag: owner.etag,
-          decision: {
-            kind: 'approve',
-            plan_id: option.plan_id,
-            fingerprint: option.fingerprint,
-            token: owner.token.token,
-          },
-        },
-        LEASE_END + MINUTE,
-      ),
-    ).toMatchObject({ ok: true, item: { state: 'approved_pending_fix' } });
+    expect((await escalate(c, round, self, 'R-selftest-4', CODE_PLAN)).state).toBe('needs_owner');
+    expect(await end(c, round, ROUND + 2 * MINUTE)).toBe('ok');
+    expect(await approve(c, self.id, 5, LEASE_END)).toMatchObject(PENDING_FIX);
     expect(await call(c, 'agent', 'readFixes', {}, FIX)).toEqual({
       ok: false,
       code: 'not_yet_available',
@@ -418,68 +262,14 @@ describe("Home's self-test item", () => {
     }, true);
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
-    const escalate = async (target: { id: string; etag: string }, rule: string, plan: unknown): Promise<void> => {
-      const started = item(
-        await call(c, 'agent', 'writeItem', {
-          ...round,
-          item_id: target.id,
-          etag: target.etag,
-          event: { kind: 'start' },
-        }),
-      );
-      expect(
-        item(
-          await call(c, 'agent', 'writeItem', {
-            ...round,
-            item_id: started.id,
-            etag: started.etag,
-            rule_id: rule,
-            event: { kind: 'escalate', plan },
-          }),
-        ).state,
-      ).toBe('needs_owner');
-    };
-    const approve = async (id: string, n: number, now: number): Promise<void> => {
-      const owner = (await call(c, 'owner', 'readItem', { item_id: id }, now)).owner as {
-        etag: string;
-        approvable: { plan_id: string; fingerprint: string }[];
-        token: { token: string } | null;
-      };
-      const option = owner.approvable[0];
-      if (option === undefined || owner.token === null) throw new Error('no synthetic option');
-      expect(
-        await call(
-          c,
-          'owner',
-          'decide',
-          {
-            request_id: request(n),
-            item_id: id,
-            etag: owner.etag,
-            decision: {
-              kind: 'approve',
-              plan_id: option.plan_id,
-              fingerprint: option.fingerprint,
-              token: owner.token.token,
-            },
-          },
-          now,
-        ),
-      ).toMatchObject({ ok: true, item: { state: 'approved_pending_fix' } });
-    };
     // The self-test item's code change is approved first, so it is the older one waiting.
     const self = await reset(c, 'needs_owner', round);
-    await escalate(self, 'R-selftest-4', CODE_PLAN);
+    expect((await escalate(c, round, self, 'R-selftest-4', CODE_PLAN)).state).toBe('needs_owner');
     const real = newItem(c.h, 'synthetic_capacity', { object: 'fix-real', metrics: { percent: 99 } });
-    await escalate(real, 'R-mail-hero-43', {
-      ...CODE_PLAN,
-      recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' },
-    });
-    expect(
-      outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 2 * MINUTE)),
-    ).toBe('ok');
-    await approve(self.id, 5, LEASE_END);
-    await approve(real.id, 6, LEASE_END + MINUTE);
+    expect((await escalate(c, round, real, 'R-mail-hero-43', MAIL_HERO_PLAN)).state).toBe('needs_owner');
+    expect(await end(c, round, ROUND + 2 * MINUTE)).toBe('ok');
+    expect(await approve(c, self.id, 5, LEASE_END)).toMatchObject(PENDING_FIX);
+    expect(await approve(c, real.id, 6, LEASE_END + MINUTE)).toMatchObject(PENDING_FIX);
     // The condition went away after the plan was written, and its last evidence is not the plan's.
     const evidence = { codes: [], metrics: { percent: 91 }, times: { recovered: iso(LEASE_END + HOUR) }, ids: {} };
     const approved = c.h.items.get(real.number);
@@ -515,22 +305,7 @@ describe("Home's self-test item", () => {
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
     const real = newItem(c.h, 'synthetic_capacity', { object: 'fix-policy', metrics: { percent: 99 } });
-    const started = item(
-      await call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event: { kind: 'start' } }),
-    );
-    const escalated = item(
-      await call(c, 'agent', 'writeItem', {
-        ...round,
-        item_id: started.id,
-        etag: started.etag,
-        rule_id: 'R-mail-hero-43',
-        event: {
-          kind: 'escalate',
-          plan: { ...CODE_PLAN, recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' } },
-        },
-      }),
-    );
-    expect(escalated.state).toBe('approved_pending_fix');
+    expect((await escalate(c, round, real, 'R-mail-hero-43', MAIL_HERO_PLAN)).state).toBe('approved_pending_fix');
     const agent = await call(c, 'agent', 'readItem', { item_id: real.id });
     expect(agent).toMatchObject({ ok: true, agent: { item: { id: real.id, state: 'approved_pending_fix' } } });
     const approved = (agent.agent as { item: { approved: Record<string, unknown> } }).item.approved;
@@ -546,39 +321,16 @@ describe("Home's self-test item", () => {
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
     const self = await reset(c, 't1_op', round);
-    expect(
-      await call(c, 'agent', 'runItemOp', {
-        ...round,
-        item_id: self.id,
-        etag: self.etag,
-        rule_id: 'R-selftest-1',
-        op_id: SELFTEST_RUN,
-      }),
-    ).toMatchObject({ ok: true, kind: 'run' });
+    expect(await run(c, round, self, { rule: 'R-selftest-1', op: SELFTEST_RUN })).toMatchObject({
+      ok: true,
+      kind: 'run',
+    });
     const real = newItem(c.h, 'synthetic_backup_late');
-    expect(
-      outcome(
-        await call(c, 'agent', 'runItemOp', {
-          ...round,
-          item_id: real.id,
-          etag: real.etag,
-          rule_id: 'R-mail-hero-41',
-          op_id: 'backup_now',
-        }),
-      ),
-    ).toBe('ok');
+    expect(outcome(await run(c, round, real, { rule: 'R-mail-hero-41', op: 'backup_now' }))).toBe('ok');
     // With the real caps used up, the self-test still runs, and no cap's item opens.
     const again = await reset(c, 't1_op', round, 2, ROUND + 2 * MINUTE);
     expect(
-      outcome(
-        await call(
-          c,
-          'agent',
-          'runItemOp',
-          { ...round, item_id: again.id, etag: again.etag, rule_id: 'R-selftest-1', op_id: SELFTEST_RUN },
-          ROUND + 2 * MINUTE,
-        ),
-      ),
+      outcome(await run(c, round, again, { rule: 'R-selftest-1', op: SELFTEST_RUN, now: ROUND + 2 * MINUTE })),
     ).toBe('ok');
     expect(c.h.guard.switches.stored().agent_mode?.value).toBe('allow_t1');
     expect(c.h.guard.switches.incidents()).toEqual({});
@@ -590,11 +342,7 @@ describe("Home's self-test item", () => {
     const real = newItem(c.h, 'synthetic_slow', { severity: 'critical' });
     const round = await lease(c);
     const self = await reset(c, 'harmless', round);
-    expect(
-      outcome(
-        await call(c, 'agent', 'writeItem', { ...round, item_id: self.id, etag: self.etag, event: { kind: 'start' } }),
-      ),
-    ).toBe('ok');
+    expect(outcome(await write(c, round, self, { kind: 'start' }))).toBe('ok');
     const overview = await call(c, 'agent', 'readOverview', {});
     expect(overview.states).toEqual({ new: 1 });
     expect(overview.agent_mode).toBe('read_only');
@@ -664,9 +412,7 @@ describe('an item a scheduled loop takes', () => {
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
     const real = newItem(c.h, 'synthetic_capacity', { object: 'loop-policy', metrics: { percent: 50, ratio: 0.001 } });
-    const started = item(
-      await call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event: { kind: 'start' } }),
-    );
+    const started = item(await write(c, round, real, { kind: 'start' }));
     const read = await call(c, 'agent', 'readItem', { item_id: real.id });
     expect(read).toMatchObject({
       ok: true,
@@ -679,16 +425,16 @@ describe('an item a scheduled loop takes', () => {
     });
     // A round that escalates it anyway against its harmless rule leaves it to the owner: no fix run is given it.
     const escalated = item(
-      await call(c, 'agent', 'writeItem', {
-        ...round,
-        item_id: started.id,
-        etag: started.etag,
-        rule_id: 'R-mail-hero-42',
-        event: {
+      await write(
+        c,
+        round,
+        started,
+        {
           kind: 'escalate',
-          plan: { ...CODE_PLAN, recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' } },
+          plan: MAIL_HERO_PLAN,
         },
-      }),
+        { rule: 'R-mail-hero-42' },
+      ),
     );
     expect(escalated.state).toBe('needs_owner');
     expect(c.h.readRows("SELECT count(*) AS n FROM ops_audit WHERE op = 'auto_approve'")).toEqual([{ n: 0 }]);

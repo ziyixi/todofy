@@ -329,12 +329,12 @@ export async function startFlows(
     async answer(app, method, entry) {
       const rest = Object.fromEntries(Object.entries(scenarios[app]).filter(([name]) => name !== method));
       scenarios[app] = entry === undefined ? rest : { ...rest, [method]: entry };
-      await harness.scenario(app, scenarios[app]);
+      await harness.scenarios({ [app]: scenarios[app] });
     },
     async redeploy(bindings) {
       for (const app of Object.keys(scenarios) as StubApp[]) pending[app].push(...(await harness.calls(app)));
       await harness.rebind(bindings);
-      for (const app of Object.keys(scenarios) as StubApp[]) await harness.scenario(app, scenarios[app]);
+      await harness.scenarios(scenarios);
     },
     async prove(purpose) {
       if (owner === null) {
