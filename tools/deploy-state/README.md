@@ -13,7 +13,7 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 - `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, private lane, reconcile, Infra apply and Infra
   auto apply run, every six hours and on demand; on any other branch it only reads and prints.
 - Home's 发布 tab reads the branch (`desired.json` beside `releases.json`) and shows each unit's desired commit next to
-  the one it runs ([Home design §4.4](../../dashboard/docs/design.md#44-production-ledger-for-发布)).
+  the one it runs ([Home design §4.4](../../dashboard/docs/design.md#44-releases)).
 
 ## What the branch holds
 
