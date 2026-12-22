@@ -231,11 +231,6 @@ class VpsReleaseTests(unittest.TestCase):
             ],
         )
 
-    def test_a_slow_stop_is_not_a_failed_release(self):
-        for stop, seconds in ((60, None), (360, None), (2700, 3000)):
-            made = workloads(release(stop_seconds=stop))["demo"]
-            self.assertEqual(made["spec"].get("progressDeadlineSeconds"), seconds)
-
     def test_every_container_gets_the_released_image(self):
         made = releases.manifests(release(jobs=(MAIL,), **WIDER))
         images, request = yaml.safe_load(made["kustomization.yaml"])["replacements"]

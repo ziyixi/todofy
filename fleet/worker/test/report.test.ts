@@ -685,7 +685,7 @@ describe('pinned host components', () => {
 });
 
 describe('Codex gateway process projection', () => {
-  function gatewayReport(health: string = 'healthy', process: string = 'running') {
+  function gatewayReport(health: string = 'healthy') {
     const source = fixture.runtime.workloads[0];
     if (!source) throw new Error('missing synthetic runtime');
     const key = 'codex-gateway';
@@ -693,12 +693,10 @@ describe('Codex gateway process projection', () => {
       ...source,
       name: `workloads/${key}`,
       workload_key: key,
-      process_state: process,
       admission_state: 'unsupported',
       health_state: health,
       release: {
         ...source.release,
-        state: process === 'running' ? source.release.state : 'degraded',
         desired: { ...source.release.desired, workload_key: key },
         actual: { ...source.release.actual, workload_key: key },
       },
@@ -728,12 +726,6 @@ describe('Codex gateway process projection', () => {
     const status = snapshot('codex-gateway', gatewayReport('unknown'));
     expect(status.health).toBe('degraded');
     expect(status.signals.map((item) => item.code)).toEqual(['codex_gateway_unavailable', 'deployment_pending']);
-  });
-  it('calls a release that waits for the open conversations pending, not an outage', () => {
-    const codes = (health: string) =>
-      snapshot('codex-gateway', gatewayReport(health, 'starting')).signals.map((item) => item.code);
-    expect(codes('healthy')).toEqual(['deployment_pending']);
-    expect(codes('unknown')).toEqual(['codex_gateway_unavailable', 'deployment_pending']);
   });
   it('shows a degraded gateway as its login, not as an outage or a pending release', () => {
     const report = gatewayReport('degraded');

@@ -10,7 +10,6 @@ spec:
   replicas: 1
   strategy:
     type: Recreate
-  progressDeadlineSeconds: 3000
   selector:
     matchLabels:
       app: codex-gateway

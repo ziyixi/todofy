@@ -10,7 +10,6 @@ spec:
   replicas: 1
   strategy:
     type: Recreate
-  progressDeadlineSeconds: 2400
   selector:
     matchLabels:
       app: newsletter
@@ -193,7 +192,6 @@ spec:
   replicas: 1
   strategy:
     type: Recreate
-  progressDeadlineSeconds: 2400
   selector:
     matchLabels:
       app: newsletter-config-sync
