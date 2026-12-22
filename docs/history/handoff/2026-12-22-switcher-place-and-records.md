@@ -16,10 +16,13 @@ Archived: 2026-12-22
 - **Many records over time** (`packages/ui-charts`): `RangeBar`, `history`, `Records`, and `Rail` for one of many
   beside its page, shown on the component site (`很多条记录`). The pages of requests, letters, deliveries, events and runs
   move onto them in their own changes.
+- Columns far above the rest are cut and written out (`cut`, `figures`); `timeline` takes named groups of lanes,
+  `systemMap` narrower stops, `Steps` the one shown now; a phone's page row starts at the current page.
 
 ## Checked
 
-- `ui_check` of all thirteen public web UIs, `//packages/ui-charts:check`, `//packages/ui-shell:check`.
+- `ui_check` of all thirteen public web UIs, `//packages/ui-charts:check`, `//packages/ui-shell:check`,
+  `//tools/css:check`, `//ui/web:check`.
 
 ## After the release
 
