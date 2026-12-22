@@ -47,5 +47,6 @@ def options_browser_test(name):
         data = ["//recall/extension:extension_artifact", "//recall/extension:node_modules/@playwright/test", "options-browser.mjs", "options-browser-fixture.mjs", ":" + name + "_setup"],
         patch_node_fs = False,
         size = "large",
-        tags = ["browser", "exclusive"],
+        # `webkit`: the CI group with this test installs WebKit's OS libraries too (tools/bazel/ci/browser_host.py).
+        tags = ["browser", "exclusive", "webkit"],
     )
