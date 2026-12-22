@@ -126,13 +126,7 @@
     "source": "86148d186e1e56bb699c9ef6e2f84c83ec222b01",
     "tree": "9c58c1f49559c7b3f1fe34c9082e0f99d9c3642c"
   },
-  "holds": [
-    {
-      "unit": "private:c034e5e1c379cbd6",
-      "until": "2026-12-22T13:00:00Z",
-      "why": "One private application stays where it runs until the morning"
-    }
-  ],
+  "holds": [],
   "units": {
     "codex-gateway": {
       "image": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:2734bff0a965cf3a0145dde62a9aefb36d1f9b8868a9ceccc6b70c0b4363579d",
