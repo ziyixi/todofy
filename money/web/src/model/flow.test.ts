@@ -1,6 +1,6 @@
 import { SAMPLE_BOOK as book } from '../test/sample.ts';
 import { income, inRange, spending, type Row } from './book.ts';
-import { flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
+import { brief, flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
 import { monthOf } from './months.ts';
 import { moves } from './savings.ts';
 
@@ -121,6 +121,17 @@ describe('a crowded ledger', () => {
     const accounts = all.stops.filter(({ id }) => id.startsWith('account:')).map(({ name }) => name);
     expect(accounts).toHaveLength(7);
     expect(accounts).toContain(OTHER_ACCOUNTS);
+  });
+});
+
+describe('brief', () => {
+  it.each([
+    ['公司工资', '公司工资'],
+    ['Example Llc Payroll', 'Example…'],
+    ['Paymentservices', 'Paymentse…'],
+    ['某某有限公司的工资', '某某有限…'],
+  ])('writes %s as %s', (name, short) => {
+    expect(brief(name)).toBe(short);
   });
 });
 

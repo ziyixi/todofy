@@ -91,7 +91,26 @@ function largest(sums: readonly [string, number][], most: number, smallest = 0):
   return [shown, rest - shown.reduce((sum, [, cents]) => sum + cents, 0)];
 }
 
-function sources(sketch: Sketch, rows: readonly Row[]): void {
+/** So much room the first column has on a narrow page, in letters; a Chinese character takes two. */
+const NARROW_LETTERS = 9;
+
+/** The start of a name that is too long for a narrow page, whole words where it has any. */
+export function brief(name: string): string {
+  const letters = (text: string) => [...text].reduce((sum, letter) => sum + (letter > '\u2e7f' ? 2 : 1), 0);
+  if (letters(name) <= NARROW_LETTERS + 1) return name;
+  const startOf = (parts: readonly string[], joint: string) => {
+    let start = '';
+    for (const part of parts) {
+      const longer = start === '' ? part : `${start}${joint}${part}`;
+      if (letters(longer) > NARROW_LETTERS) break;
+      start = longer;
+    }
+    return start;
+  };
+  return `${startOf(name.split(' '), ' ') || startOf([...name], '')}…`;
+}
+
+function sources(sketch: Sketch, rows: readonly Row[], short: boolean): void {
   const earned = ranked(
     sumBy(
       rows.filter((row) => row.kind === 'income'),
@@ -103,7 +122,7 @@ function sources(sketch: Sketch, rows: readonly Row[]): void {
   const [shown, rest] = largest(earned, SHOWN_SOURCES);
   for (const [name, cents] of rest > 0 ? [...shown, ['其他收入', rest] as [string, number]] : shown) {
     const id = `source:${name}`;
-    sketch.stop({ id, name, column: 0, colour: PLAIN }, { view: 'source', name });
+    sketch.stop({ id, name: short ? brief(name) : name, column: 0, colour: PLAIN }, { view: 'source', name });
     sketch.link(id, 'in', cents, PLAIN);
   }
 }
@@ -243,7 +262,7 @@ export function flowGraph(book: Book, { range, moves, by, short = false }: Graph
   const spent = rows.filter((row) => row.kind === 'spending');
   const [earned, cost] = [income(rows), spending(rows)];
   const sketch = new Sketch();
-  sources(sketch, rows);
+  sources(sketch, rows, short);
   sketch.stop({ id: 'in', name: '到手的钱', column: 1, colour: PLAIN }, { view: 'all' });
   const byAccount = by === 'account';
   const nameOf = accountNames(spent);
