@@ -13,10 +13,11 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { addBook, ready, reasonOf, startHarness, type Harness } from './harness.ts';
 
 const A = 'invented-book-a';
-const PICTURE = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+/** The head of a JPEG of 500 by 2000 pixels. */
+const PICTURE = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0x07, 0xd0, 0x01, 0xf4, 1, 1, 0x11, 0]);
 const BLOCKS = [
   { kind: 'heading', text: 'One', level: 1, continued: false, box: [] },
-  { kind: 'picture', text: '', level: 0, continued: false, box: [100, 200, 900, 500] },
+  { kind: 'picture', text: '', level: 0, continued: false, box: [50, 400, 450, 2010] },
 ];
 const USAGE = { available: true, inputTokens: 4000, outputTokens: 900, estimatedCostMicrousd: 850, billingKind: 'api' };
 
@@ -63,14 +64,16 @@ it('reads a picture once, whatever becomes of the conversion, and says what it c
   expect(reading).toEqual({
     blocks: [
       { kind: 'heading', text: 'One', level: 1 },
-      { kind: 'picture', box: [100, 200, 900, 500] },
+      // In thousandths of the page, and none of it past the page's end.
+      { kind: 'picture', box: [100, 200, 900, 1000] },
     ],
   });
   expect(asked[0]).toMatchObject({
-    model: 'openai/gpt-6-luna',
+    model: 'claude-haiku-5-5',
     feature: 'books.read-page',
-    pictures: [{ mimeType: 'image/jpeg', dataBase64: '/9j/4AECAw==' }],
+    pictures: [{ mimeType: 'image/jpeg', dataBase64: btoa(String.fromCharCode(...PICTURE)) }],
   });
+  expect(asked[0]?.input).toContain('500 pixels wide and 2000 pixels high');
   await h.converter.failBook({ lease, cause: Cause.CONVERTER });
   expect(await (await send(await claim())).json()).toEqual(reading);
   expect(asked).toHaveLength(1);
@@ -81,6 +84,7 @@ it('takes only a picture it can send on, from the converter that has the book', 
   const lease = await claim();
   expect(reasonOf(await (await send('another-lease')).json())).toBe('LEASE_LOST');
   expect(reasonOf(await (await send(lease, new Uint8Array(1_500_001))).json())).toBe('BAD_REQUEST');
+  expect(reasonOf(await (await send(lease, new Uint8Array(100))).json())).toBe('BAD_REQUEST');
   expect(asked).toHaveLength(0);
 });
 
@@ -117,7 +121,7 @@ const answered = async () => {
   const { blocks } = await response.json<{ blocks?: { text: string }[] }>();
   return [response.status, blocks?.[0]?.text, asked.map(({ model }) => model)];
 };
-const [USUAL, BETTER] = ['openai/gpt-6-luna', 'openai/gpt-6.1-terra'];
+const [USUAL, BETTER] = ['claude-haiku-5-5', 'claude-sonnet-5-5'];
 
 it('reads a page of words twice, and takes it when both say the same', async () => {
   says = pageOf(LAMP);

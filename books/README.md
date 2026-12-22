@@ -3,7 +3,7 @@
 The owner's PDFs as books: a shelf with folders, pages that turn instead of scroll, text laid out for the screen it is
 on, marks and notes, and the same place on every device. The reader draws its own pages; a PDF is only where the text
 comes from, and its original page is one press away. A scanned book has its pages
-[read by a model](docs/design.md#scanned-books) first, for about 0.12 cent a page, or 1 cent where the print is hard to
+[read by a model](docs/design.md#scanned-books) first, for about 0.3 cent a page, or 3 cents where the print is hard to
 read.
 
 | Read | For |

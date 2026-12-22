@@ -26,19 +26,21 @@ again; one that never came can be asked for again.
 A file whose pages hold fewer than 20 letters to be seen is a scan (the median of a sample; letters a scanner hid behind
 its picture do not count, for they are often wrong). Its pages are read by a model that takes pictures, one at a time:
 
-1. The converter draws a page in grey, as large as the model looks at (2,500 squares of 32 px), and sends it to the Worker
-   (`ReadPage`, `worker/src/pages.ts`). The Worker asks through the Model Router; the prompt is
+1. The converter draws a page in grey, as large as the model looks at (4,784 squares of 28 px, no side past 2,576), and
+   sends it to the Worker (`ReadPage`, `worker/src/pages.ts`). The Worker asks through the Model Router; the prompt is
    [`worker/ai/read-page.prompt`](../worker/ai/read-page.prompt). Six pages are read at a time.
 2. The model answers with the page's blocks: headings, text, list items, code, tables, formulas, captions, notes, running
-   heads, and boxes where pictures are. The converter makes of them what it makes of any page: chapters, paragraphs that
-   go on over a page, notes, and figures cut out of the page. The model's boxes are off by up to a line, so the ink of
-   the page says where a figure or a formula ends (`cut.py`). One box in twenty is that of the piece before, so the
-   page's rows are also dealt out to all pieces in their order, by how much ink so many letters take (`place.py`); a
-   piece the model saw in the rows of another one is cut where its own are. Lines that touch are two rows, and so are
-   formulas side by side. A formula with no place of its own is set as its words.
+   heads, and boxes where pictures are, in pixels of the picture, for Claude is worse at shares of it; the Worker makes
+   them shares of the page (`worker/src/jpeg.ts` reads the picture's size). The converter makes of the blocks what it
+   makes of any page: chapters, paragraphs that go on over a page, notes, and figures cut out of the page. A model's
+   boxes are off by up to a line, so the ink of the page says where a figure or a formula ends (`cut.py`). One box in
+   twenty was that of the piece before, so the page's rows are also dealt out to all pieces in their order, by how much
+   ink so many letters take (`place.py`); a piece the model saw in the rows of another one is cut where its own are.
+   Lines that touch are two rows, and so are formulas side by side. A formula with no place of its own is set as its
+   words.
 3. A model that cannot make a page out does not say so: it writes something that sounds right, and something else the
    next time, or one line for ever. So a page is read twice (`worker/src/readings.ts`), and where the two differ in more
-   than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten times the price.
+   than about one letter in thirty, or an answer is of no use, claude-sonnet-5-5 reads it, at twenty times the price.
 4. A reading is kept (`books-files`, `{book}/read/`) under the picture, the models and the prompt that made it. A
    conversion that broke off, or one made again, pays only for pages it has not read. A new prompt or model reads anew.
 
@@ -51,10 +53,12 @@ without a word in it ends as pictures only.
 | The Router, the model or the binding is away | Goes back to the queue for ten minutes and loses no try; `conversion_stuck` reports it after two hours |
 | The month's budget for `books` is spent (`model-router/settings/budget.json`) | Fails and says so; converted again next month, it goes on where it stopped |
 
-Two readings of a page cost about 0.12 cent, the better model's about 1 cent (measured on December 22, 2026). A book of 300
-pages in clear print comes to about 0.4 US dollars; one in small vertical print of a century ago, where most pages need
-the better model, to about 3. The settings page says what was spent, from the table `readings`; the Model Router stops at
-the month's budget. A book with a text of its own asks no model.
+By the price list two readings of a page cost about 0.3 cent, the better model's about 3 cents. The settings page says
+what was spent, from the table `readings`; the Model Router stops at the month's budget. A book with a text of its own
+asks no model.
+
+Until December 22, 2026 the two models were OpenAI's gpt-6-luna and gpt-6.1-terra, at 0.12 cent for two readings and 1
+cent for the better one. The reading twice comes from what was measured with them:
 
 | Compared with the page | gpt-6-luna alone | Its two readings differ by |
 | --- | --- | --- |

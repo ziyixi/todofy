@@ -64,7 +64,7 @@ export const PAGE_PICTURE_BYTES = 1_500_000;
  */
 export const CHECKED_LETTERS = 60;
 export const APART = 0.1;
-export const CLOSER_MODEL = 'openai/gpt-6.1-terra';
+export const CLOSER_MODEL = 'claude-sonnet-5-5';
 /** How long the usual model may look at a page, so that time is left for the better one; no look begins with less. */
 export const LOOK_MS = { usual: 45_000, least: 15_000 };
 /** A book whose scanned pages nobody could read just now waits this long before the converter gets it again. */

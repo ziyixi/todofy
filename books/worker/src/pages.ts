@@ -16,6 +16,7 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
 import { readPage } from '../ai/read-page.ts';
 import { booksState, type Env } from './env.ts';
+import { sizeOf, type Size } from './jpeg.ts';
 import { APART, CHECKED_LETTERS, CLOSER_MODEL, LOOK_MS, PAGE_PICTURE_BYTES } from './limits.ts';
 import { apart, lettersOf } from './readings.ts';
 import { booksError, type Reason } from './reasons.ts';
@@ -41,10 +42,14 @@ const KINDS: Readonly<Record<Reading['blocks'][number]['kind'], Kind>> = {
 export const usable = ({ blocks }: Reading): boolean =>
   blocks.every(({ kind, box }) => box.length === 4 || (box.length === 0 && kind !== 'picture'));
 
-const messageOf = ({ blocks }: Reading): PageReading =>
-  create(PageReadingSchema, {
-    blocks: blocks.map(({ kind, box, ...block }) => ({ ...block, kind: KINDS[kind], box: [...box] })),
+/** What the model says as the converter takes it: a box in thousandths of the page, not in pixels of the picture. */
+function messageOf({ blocks }: Reading, { width, height }: Size): PageReading {
+  const share = (pixels: number, side: number) => Math.round((1000 * Math.min(Math.max(pixels, 0), side)) / side);
+  const placed = (box: readonly number[]) => box.map((pixels, at) => share(pixels, at % 2 === 0 ? width : height));
+  return create(PageReadingSchema, {
+    blocks: blocks.map(({ kind, box, ...block }) => ({ ...block, kind: KINDS[kind], box: placed(box) })),
   });
+}
 
 /** Why no reading came, for the converter: the month's money is spent, or everything waits until the reader is back. */
 const reasonOf = ({ code }: AiError): Reason => (code === 'spend_limit' ? 'READING_LIMIT' : 'READER_AWAY');
@@ -59,7 +64,7 @@ interface Bill {
  * and something else the next time, or it says one line for ever. So it is asked twice, and a better one reads the page
  * where the two differ or one of them is of no use.
  */
-async function read(env: Env, picture: Uint8Array, bill: Bill): Promise<PageReading | undefined> {
+async function read(env: Env, picture: Uint8Array, size: Size, bill: Bill): Promise<PageReading | undefined> {
   const ends = Date.now() + readPage.timeoutMs;
   /** One reading; undefined for an answer of no use, and for one that came too late or would. */
   const look = async (model: string, most: number): Promise<PageReading | undefined> => {
@@ -67,14 +72,14 @@ async function read(env: Env, picture: Uint8Array, bill: Bill): Promise<PageRead
     if (left < LOOK_MS.least) return undefined;
     try {
       const { output, usage } = await ask(env.MODEL_ROUTER, readPage, {
-        vars: {},
+        vars: size,
         pictures: [{ mimeType: 'image/jpeg', bytes: picture }],
         accept: usable,
         model,
         timeoutMs: Math.min(left, most),
       });
       bill.micros += usage?.costMicros ?? 0;
-      return messageOf(output);
+      return messageOf(output, size);
     } catch (error) {
       if (!(error instanceof AiError)) throw error;
       // An answer that is of no use is paid for all the same.
@@ -95,7 +100,7 @@ async function read(env: Env, picture: Uint8Array, bill: Bill): Promise<PageRead
 
 /** Where the reading of a picture is kept: by everything the answer depends on. */
 async function keyOf(book: string, page: string, picture: Uint8Array<ArrayBuffer>): Promise<string> {
-  const by = `${readPage.model} ${CLOSER_MODEL} ${String(APART)} ${readPage.digest}`;
+  const by = `${readPage.model} ${readPage.effort} ${CLOSER_MODEL} ${String(APART)} ${readPage.digest}`;
   const asked = new TextEncoder().encode(`${await sha256Hex(picture)} ${by}`);
   return `${book}/read/${page}-${await sha256Hex(asked)}.json`;
 }
@@ -113,13 +118,15 @@ export async function converterPages(
   if (!(length > 0 && length <= PAGE_PICTURE_BYTES))
     return fail(booksError('BAD_REQUEST', 'the picture has no length, or is too large'));
   const picture = new Uint8Array(await request.arrayBuffer());
+  const size = sizeOf(picture);
+  if (size === undefined) return fail(booksError('BAD_REQUEST', 'the picture is no JPEG'));
   const key = await keyOf(book, page, picture);
   const kept = await env.FILES.get(key);
   if (kept !== null) return { response: new Response(kept.body, { headers: { 'content-type': JSON_TYPE } }) };
   const bill: Bill = { micros: 0 };
   let pages = 0;
   try {
-    const reading = await read(env, picture, bill);
+    const reading = await read(env, picture, size, bill);
     if (reading === undefined) return fail(booksError('PAGE_UNREADABLE'));
     const body = JSON.stringify(toWire(PageReadingSchema, reading));
     await env.FILES.put(key, body, { httpMetadata: { contentType: JSON_TYPE } });
