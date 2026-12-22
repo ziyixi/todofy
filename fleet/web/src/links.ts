@@ -15,6 +15,9 @@ export type Opened =
   | { readonly kind: 'metric'; readonly metric: MetricKind }
   | { readonly kind: 'moment'; readonly at: number };
 
+/** Not a window: the map further down the overview. */
+export const MAP_HASH = '#/map';
+
 const ALIAS = /^(-|[a-z][a-z0-9_-]{0,31})$/;
 
 export function parseOpened(hash: string): Opened | null {

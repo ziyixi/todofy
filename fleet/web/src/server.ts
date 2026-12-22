@@ -146,7 +146,8 @@ function hostStep(report: HostReport): Omit<Step, 'pick' | 'href'> {
   return step('主机', '正常');
 }
 
-const UNREADY = new Set(['degraded', 'starting']);
+/** How a service that does not serve yet, or no more, is reported. */
+export const UNREADY: ReadonlySet<string> = new Set(['degraded', 'starting']);
 
 function servicesStep(report: HostReport): Omit<Step, 'pick' | 'href'> {
   const inventory = report.workload_inventory;

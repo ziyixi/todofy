@@ -111,7 +111,8 @@ describe('the server page', () => {
   it('opens a step, then a job inside the same window, and closes back to the page', async () => {
     mock();
     const user = show();
-    await user.click(await screen.findByRole('button', { name: /数据备份/ }));
+    const strip = await screen.findByRole('list', { name: '服务器各部分' });
+    await user.click(within(strip).getByRole('button', { name: /数据备份/ }));
     const dialog = await screen.findByRole('dialog', { name: '备份和恢复演练' });
     const list = within(dialog).getByRole('list', { name: '上次跑得怎么样' });
     await user.click(within(list).getByRole('button', { name: 'Newsletter 引擎 · 备份' }));
@@ -128,6 +129,13 @@ describe('the server page', () => {
     show();
     expect(await screen.findByText(/负载曲线暂时读不到/)).toBeVisible();
     expect(figure('CPU')).toHaveTextContent('13%');
+  });
+  it('goes from the apps on the map to their windows', async () => {
+    mock();
+    const user = show();
+    const map = await screen.findByRole('region', { name: '服务器里面现在怎么转' });
+    await user.click(within(map).getByRole('button', { name: /^Newsletter 引擎/ }));
+    expect(await screen.findByRole('dialog', { name: 'Newsletter 引擎' })).toBeVisible();
   });
   it('opens the longer history on its own page', async () => {
     mock();

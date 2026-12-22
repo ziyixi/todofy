@@ -1,4 +1,5 @@
-/** The server's first screen: the load and who was running on one time axis, where the memory goes, four figures. */
+/** The server's first screen: the load and who was running on one time axis, where the memory goes, four figures.
+ * Under it, the map of what goes on inside. */
 import { useMemo, useState } from 'react';
 import { ring, seriesColour, timeline, type TimelineSeries } from '@ziyixi/ui-charts';
 import { Board, Chart, Facts, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
@@ -14,6 +15,7 @@ import { ago, bytes, duration, percent, time } from './format.ts';
 import { serverLanes } from './lanes.ts';
 import { useOpened, type Opened } from './links.ts';
 import { filesystemPercent, fullest, latestValues, memoryPercent, nodeFreshness, type Grid } from './metrics.ts';
+import { ServerMap } from './ServerMap.tsx';
 import { DAY, HOUR, memoryUse, moments, serverApps, serverSteps, type Run } from './server.ts';
 
 type WindowName = 'day' | 'week';
@@ -108,6 +110,7 @@ function Server({ view, report, nodes, nodesError, now }: OverviewProps & { repo
           <MemoryRing data={data} />
         </Panel>
         <Figures data={data} />
+        <ServerMap data={data} />
       </Board>
       {opened === null ? null : <DetailWindow data={data} opened={opened} close={close} />}
     </>
