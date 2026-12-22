@@ -40,7 +40,9 @@ def _declared(macro: str, app: str, call: str) -> str:
     canary = re.search(r"^    canary = True,$", call, re.MULTILINE) is not None
     named = re.search(r'\bworker_name = "([^"]+)"', call)
     lists = dict(re.findall(r"^\s*(?:worker_\w+\()?(\w+) = (\[[^\[\]]*\])", call, re.MULTILINE))
-    body = _bodies()[macro].replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
+    named = re.search(r'\bworker_name = "([^"]+)"', call)
+    body = _bodies()[macro].replace('" + (worker_name or app)', f'{named[1] if named else app}"')
+    body = body.replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
     body = body.replace(CANARY, '["recipe-canary:worker"]' if canary else "[]")
     workers = [app, *re.findall(r'"//([^"]+)"', lists.get("parts", ""))]
     body = re.sub(

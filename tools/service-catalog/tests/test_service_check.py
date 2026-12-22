@@ -73,6 +73,9 @@ class Platform(unittest.TestCase):
 
     def test_a_call_to_another_service_is_a_dependency(self):
         self.assertIn("绑定 TASKS", check(tomllib.loads(MANIFEST), [WITH_TASKS], [BUNDLE], [AI])[0])
+        of_a_plugin = {**WITH_TASKS, "services": [{"binding": "ASSISTANT_WATCH", "service": "watch"}]}
+        found = check(tomllib.loads(MANIFEST), [of_a_plugin], [BUNDLE], [AI])
+        self.assertFalse(any("ASSISTANT_WATCH" in problem for problem in found))
 
     def test_what_one_of_two_workers_has_the_app_has(self):
         core = tomllib.loads('name = "notes-core"\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "notes"\n')

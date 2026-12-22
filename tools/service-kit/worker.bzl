@@ -64,7 +64,7 @@ def _export_sources(app, deps = []):
     )
     source_audit_files(deps = deps, exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES, patterns = ["**"])
 
-def _worker_root(name, manifest = [], web = None, tools = [], parts = [], files_only = False, visibility = None):
+def _worker_root(name, visibility, manifest = [], web = None, tools = [], parts = [], files_only = False):
     """A Worker's configuration, its bundle and what of them a release takes, in the Worker's own directory."""
     app = _app()
     own = _own(app)
@@ -76,7 +76,7 @@ def _worker_root(name, manifest = [], web = None, tools = [], parts = [], files_
         name = "config",
         srcs = manifest + ["wrangler.toml"] + migrations,
         data = [part + ":config" for part in parts],
-        visibility = ["//visibility:public"],
+        visibility = visibility,
     )
     native.filegroup(name = "migrations", srcs = migrations, visibility = own)
     if native.glob(["wrangler.test.toml"], allow_empty = True):

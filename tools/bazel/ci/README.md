@@ -64,10 +64,10 @@ so only a run of the same commit can.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
 workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
-duration over four shards, and the browser leaves over two (`browser-1`, `browser-2`); each family's shards run on
-separate runners: heaviest first, each leaf goes to the least loaded shard, weighed by its
+duration over four shards, the browser leaves over two (`browser-1`, `browser-2`) and the Node leaves, every ESLint
+run among them, over three (`node-1` to `-3`); each family's shards run on separate runners: heaviest first, each leaf goes to the least loaded shard, weighed by its
 median seconds in `test_durations.json` (a leaf without an entry weighs the median of all entries; ties go to the label,
-then the lower shard). `metrics.py durations` records both families. The matrix starts the groups in `GROUPS` order,
+then the lower shard). `metrics.py durations` records the workerd and browser families; Node leaves deal round-robin. The matrix starts the groups in `GROUPS` order,
 longest first, so the ones a branch run's `max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit CI
 step; owner browser profiles are never used. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails
 to build does not stop the group's other targets from being built and tested; the new-account drill's groups use it,
@@ -112,7 +112,7 @@ checkouts extracts it once.
 
 Each check group saves its action cache on a `main` push that missed its exact entry, keyed by the lockfiles, the
 UTC ISO week and the group, so a group writes at most one entry a week per lockfile set. Shards of a family
-(`workerd-1` to `-4`, `browser-1` and `-2`) run at once and keep an entry each: a key they shared took only the first
+(`workerd-1` to `-4`, `node-1` to `-3`, `browser-1` and `-2`) run at once and keep an entry each: a key they shared took only the first
 shard's save (the others logged "Unable to reserve cache") and then hit for the rest of the week. A group without
 its entry restores the newest of its family from the same week, then from the same lockfiles, then any. Entries
 were 170 to 490 MB on 2026-12-15; past the 10 GB quota GitHub evicts the least recently used. Branch, artifact and private jobs only restore. Artifact jobs restore just the repositories: their stamped builds

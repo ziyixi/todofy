@@ -120,7 +120,7 @@ class ShardsTest(unittest.TestCase):
         # Every workerd and browser shard, and the check group (go_test, build_test) the first plan forgot.
         self.assertEqual(
             set(document["groups"]),
-            {"python", "node", "check", *plan.WORKERD_SHARDS, *plan.BROWSER_SHARDS},
+            {"python", "node-1", "check", *plan.WORKERD_SHARDS, *plan.BROWSER_SHARDS},
         )
         self.assertEqual(document["groups"]["check"], ["//a:build", "//a:go"])
         self.assertEqual(json.loads(outputs["matrix"]), plan.ci_matrix(document["groups"]))
@@ -191,8 +191,8 @@ class ShardsTest(unittest.TestCase):
         document = json.loads((self.work / "plan.json").read_text())
         for name, change, expected in (
             ("dropped", lambda groups: groups["python"].clear(), "GROUP_EMPTY"),
-            ("unplanned", lambda groups: groups["node"].append("//a:other"), "SHARDS_DO_NOT_COVER_THE_PLAN"),
-            ("twice", lambda groups: groups["node"].append("//a:python"), "TEST_IN_TWO_GROUPS"),
+            ("unplanned", lambda groups: groups["node-1"].append("//a:other"), "SHARDS_DO_NOT_COVER_THE_PLAN"),
+            ("twice", lambda groups: groups["node-1"].append("//a:python"), "TEST_IN_TWO_GROUPS"),
             ("unknown", lambda groups: groups.update(fast=groups.pop("python")), "GROUP_UNKNOWN"),
         ):
             with self.subTest(change=name):
@@ -230,7 +230,7 @@ class ShardsTest(unittest.TestCase):
             ({}, [], None),
             ({"python": ["//a:x"]}, ["//a:x", "//a:y"], "SHARDS_DO_NOT_COVER_THE_PLAN"),
             ({"python": ["//a:x", "//a:y"]}, ["//a:x"], "SHARDS_DO_NOT_COVER_THE_PLAN"),
-            ({"python": ["//a:x"], "node": ["//a:x"]}, ["//a:x"], "TEST_IN_TWO_GROUPS"),
+            ({"python": ["//a:x"], "node-1": ["//a:x"]}, ["//a:x"], "TEST_IN_TWO_GROUPS"),
             ({"python": []}, [], "GROUP_EMPTY"),
             ({"workerd": ["//a:x"]}, ["//a:x"], "GROUP_UNKNOWN"),
         ):
