@@ -1,17 +1,7 @@
 {
   "comment": "Hashed keys (audit.py finding_key) of the findings known when this file was last written.",
   "findings": [
-    "09db82586e1dac6dde7ad379d9750b36",
-    "1b5086f709dfd79abbe24cf080c902c2",
-    "220fa4cd81a47aab0c6ee569c6536a96",
-    "2fb9c0b520960ebd88bcfc65553ad139",
-    "3cfdb2fbb6459043c2562370b38f3817",
-    "4ac109b56de294e95a03c7bab78e3931",
-    "654e5df984101e3612620f6b5197e4bd",
-    "7387f15c485bae964bd2302a5114b2af",
-    "776545cbd37311123d6672e7aea52a2b",
-    "aa3991533948f2ae64c31182b8df3acb",
-    "d9d2a4c52fb844c1f212e50c12997b22",
-    "fe0638580fa47bf456820031645b1246"
+    "88faccbc3e527ec6fa1f8addf15d906c",
+    "a1cd5dd88b92157792a6ee6208d1fe65"
   ]
 }
