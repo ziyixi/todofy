@@ -59,11 +59,11 @@
     },
     "mailsort": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50943390085",
-      "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
-      "verified_at": "2026-12-22T01:29:57Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
+      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
+      "verified_at": "2026-12-22T03:34:06Z",
       "versions": {
-        "mailsort": "ac72463b-6cc6-4789-9021-b0fffbcdde74"
+        "mailsort": "19542360-8ecf-4c42-9858-de23daa59fb2"
       }
     },
     "model-router": {
@@ -77,20 +77,20 @@
     },
     "newsletter-console": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50872785899",
-      "source": "c30f705270863e699c45f6486bd57510df62864d",
-      "verified_at": "2026-12-21T18:48:11Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
+      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
+      "verified_at": "2026-12-22T03:39:57Z",
       "versions": {
-        "newsletter-console": "fbb1f83c-efb6-4439-b93b-8b05c0f692a7"
+        "newsletter-console": "38807afa-387e-44df-b791-53d6418e234b"
       }
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50953849636",
-      "source": "ec11d9a52a28e8eb4133435c8fd440412f5480ed",
-      "verified_at": "2026-12-22T02:39:44Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
+      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
+      "verified_at": "2026-12-22T03:50:57Z",
       "versions": {
-        "personal-mcp": "83aaacef-d2ac-4c26-86ef-b736d2e8ef73"
+        "personal-mcp": "1833b528-3e87-4570-8368-66258aa656cb"
       }
     },
     "platform": {
@@ -109,27 +109,27 @@
       "private_units": {
         "b1d258fae267e79d": {
           "action": "released",
-          "desired": "eeb744a500f338fffd5b54fc0a9166518abd7230",
+          "desired": "616f9f4f1f18b056e989bc0648b066b3267b89f0",
           "reason": "changed",
-          "run_id": "50954596178",
-          "source": "eeb744a500f338fffd5b54fc0a9166518abd7230",
-          "verified_at": "2026-12-22T02:59:50Z"
+          "run_id": "50961255662",
+          "source": "616f9f4f1f18b056e989bc0648b066b3267b89f0",
+          "verified_at": "2026-12-22T03:33:38Z"
         },
         "c034e5e1c379cbd6": {
           "action": "released",
-          "desired": "eeb744a500f338fffd5b54fc0a9166518abd7230",
+          "desired": "616f9f4f1f18b056e989bc0648b066b3267b89f0",
           "reason": "changed",
-          "run_id": "50954596178",
-          "source": "eeb744a500f338fffd5b54fc0a9166518abd7230",
-          "verified_at": "2026-12-22T02:59:50Z"
+          "run_id": "50961255662",
+          "source": "616f9f4f1f18b056e989bc0648b066b3267b89f0",
+          "verified_at": "2026-12-22T03:33:38Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "released",
-          "desired": "eeb744a500f338fffd5b54fc0a9166518abd7230",
+          "desired": "616f9f4f1f18b056e989bc0648b066b3267b89f0",
           "reason": "changed",
-          "run_id": "50954596178",
-          "source": "eeb744a500f338fffd5b54fc0a9166518abd7230",
-          "verified_at": "2026-12-22T02:59:50Z"
+          "run_id": "50961255662",
+          "source": "616f9f4f1f18b056e989bc0648b066b3267b89f0",
+          "verified_at": "2026-12-22T03:33:38Z"
         }
       },
       "run": "https://github.com/ziyixi/todofy/actions/runs/50954596178",
@@ -190,11 +190,11 @@
     },
     "watch": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50871028275",
-      "source": "4854c9dfdddfb2e683ed6d6547d3885cf5c9e1b2",
-      "verified_at": "2026-12-21T18:38:00Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
+      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
+      "verified_at": "2026-12-22T03:39:54Z",
       "versions": {
-        "watch": "fe91dbec-a1e0-4050-b176-bb5963a6b112"
+        "watch": "da84d85f-c97b-42ed-84ed-a231870e55b9"
       }
     },
     "website": {
