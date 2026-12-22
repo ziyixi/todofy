@@ -78,8 +78,9 @@ def commit_times(api: Reader, repository: str, source: str) -> dict[str, str | N
     """When `source` was merged into main and when main's CI finished it."""
     times: dict[str, str | None] = {"merged_at": None, "checked_at": None}
     try:
-        commit = api.call(f"/repos/{repository}/commits/{source}")
-        committer = commit.get("commit", {}).get("committer", {}) if isinstance(commit, dict) else {}
+        # The commit object: /commits/<sha> adds the patch of every changed file, too large to read for a big commit.
+        commit = api.call(f"/repos/{repository}/git/commits/{source}")
+        committer = commit.get("committer", {}) if isinstance(commit, dict) else {}
         times["merged_at"] = _instant(committer.get("date"))
         query = f"branch=main&event=push&head_sha={source}&per_page=5"
         answer = api.call(f"/repos/{repository}/actions/workflows/ci.yml/runs?{query}")
