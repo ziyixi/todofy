@@ -14,7 +14,7 @@ The Claude project's own scheduled runs go from forty a week to seventeen, and t
 - The runbooks: one weekly upkeep does branches, CI health, rules and documents in one run; ordinary dependency
   upgrades only in the month's first run, and Renovate's own window is the month's first Monday; "the last seven days"
   is now "since the last run", so a missed week is not lost; state files and suggestions have one place.
-- `run_report` knows the run `weekly_upkeep`. Branch cleanup runs early on Monday (UTC) in both repositories.
+- `run_report` knows the run `weekly_upkeep`. Branch cleanup runs early on Monday (UTC).
 
 ## After merging
 

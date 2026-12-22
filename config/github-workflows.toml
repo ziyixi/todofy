@@ -252,6 +252,6 @@ file = "branch-cleanup.yml"
 repository = "private"
 name = "private_branch_cleanup"
 purpose = "Weekly deletion of the private repository's finished branches."
-schedule = ["27 5 * * 1"]
+schedule = ["27 23 * * 1"]
 watch = "none"
 why = "Home's read-only Actions token reads this repository only; the weekly upkeep checks its last run."
