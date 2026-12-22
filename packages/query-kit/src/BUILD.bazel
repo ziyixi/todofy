@@ -13,6 +13,7 @@ exports_files(
 )
 
 _SOURCES = [
+    ":change.ts",
     ":index.ts",
     ":mutation.ts",
     ":page.tsx",

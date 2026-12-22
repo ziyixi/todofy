@@ -1,7 +1,7 @@
 /** One memory: what it says, where it comes from, every earlier wording with a way back, and what can be done to it. */
 import { Memory_State as State, type Memory } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { timeline } from '@ziyixi/ui-charts';
-import { Chart, Detail } from '@ziyixi/ui-charts/react';
+import { Chart, Detail, DetailRows } from '@ziyixi/ui-charts/react';
 import { Button, useKit } from '@ziyixi/ui-kit';
 import { useMemo } from 'react';
 import { deleteMemory, rollbackMemory, saveMemory } from './api.ts';
@@ -24,19 +24,6 @@ const STATE_WORDS: Readonly<Partial<Record<State, string>>> = {
 };
 
 const CHANGE_WORDS = ['', '记下', '改过', '作废', '恢复'] as const;
-
-function Rows({ items }: { items: readonly (readonly [name: string, value: string])[] }) {
-  return (
-    <ul className="pc-detail-rows">
-      {items.map(([name, value]) => (
-        <li key={name}>
-          <span>{name}</span>
-          <span>{value}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 function Actions({ memory, onClose, onEdit }: Pick<WindowProps, 'memory' | 'onClose' | 'onEdit'>) {
   const { confirm, toast } = useKit();
@@ -118,7 +105,7 @@ export function MemoryWindow({ memory, changes, now, onClose, onEdit }: WindowPr
         <div>
           <h3>怎么来的</h3>
           <p className="pc-detail-lead">{quote === '' ? '助理推断的，没有你的原话。' : `「${quote}」`}</p>
-          <Rows
+          <DetailRows
             items={[
               ['从哪天起', dayWord(memory.firstDay, now)],
               ['最后是谁写的', writerWord(memory.writer)],
@@ -128,7 +115,7 @@ export function MemoryWindow({ memory, changes, now, onClose, onEdit }: WindowPr
         </div>
         <div>
           <h3>怎么用</h3>
-          <Rows
+          <DetailRows
             items={[
               ['算哪一类', `${memory.topic} · ${kindWord(memory.kind)}`],
               ['到什么时候', lastDay === '' ? '一直算数' : dayWord(lastDay, now)],

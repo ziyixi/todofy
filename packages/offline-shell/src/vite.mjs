@@ -150,3 +150,16 @@ export function offlineShell({
     },
   };
 }
+
+/** What the Vite configuration of every such React page says alike; `port` is the app's own `wrangler dev`. */
+export function ownerPage(port) {
+  const target = `http://127.0.0.1:${String(port)}`;
+  return {
+    // One React for the page and the shared packages' components.
+    resolve: { dedupe: ['react', 'react-dom'] },
+    // The Worker's CSP allows only same-origin scripts, so nothing may be inlined as a data: module.
+    build: { assetsInlineLimit: 0 },
+    // Local owner API stays on a loopback origin; production JWT cannot be bypassed remotely.
+    server: { proxy: { '/api': { target, changeOrigin: true, headers: { origin: target } } } },
+  };
+}

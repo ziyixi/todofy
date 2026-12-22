@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { Memory } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import type { MemoryUse } from '@ziyixi/proto/memory/ui/v1/memory_ui_service_pb';
 import { Button, EmptyState, Loading, shiftDay } from '@ziyixi/ui-kit';
-import { AppSwitcher } from '@ziyixi/ui-shell/react';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { AppSwitcher, go, useHash } from '@ziyixi/ui-shell/react';
+import { useCallback, useMemo, useState } from 'react';
 import { ApiError, errorMessage, listChanges, listMemories, listUses } from './api.ts';
 import { MemoryForm } from './MemoryForm.tsx';
 import { ALL_TOPICS, MemoryList } from './MemoryList.tsx';
@@ -12,24 +12,11 @@ import { changesOf, DAYS_SHOWN, today } from './model.ts';
 import { Overview } from './Overview.tsx';
 
 const REFRESH_MS = 60_000;
+/** The address names the open window: a memory's (`#memories/…`), its form's (`#edit/…`), a new one's (`#new`). */
 const NEW = '#new';
 const EDIT = '#edit/';
 const MEMORY = '#memories/';
 
-/** The address names the open window: a memory's (`#memories/…`), its form's (`#edit/…`), a new one's (`#new`). */
-function useHash(): string {
-  return useSyncExternalStore(
-    (changed) => {
-      window.addEventListener('hashchange', changed);
-      return () => window.removeEventListener('hashchange', changed);
-    },
-    () => window.location.hash,
-  );
-}
-
-const go = (hash: string): void => {
-  window.location.hash = hash;
-};
 const close = () => go('');
 const add = () => go(NEW);
 const open = (id: string) => go(`${MEMORY}${id}`);

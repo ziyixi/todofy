@@ -68,6 +68,7 @@ INTERFACES = {
     "MailIntake": "mailhero.intake.v1.MailIntakeService",
     "MailTiers": "mailsort.tiers.v1.MailTiersService",
     "MailsortUiApi": "mailsort.ui.v2.MailsortUiService",
+    "MemoryUiApi": "memory.ui.v1.MemoryUiService",
     "ModelsApi": "modelrouter.inference.v1.ModelService",
     "MoneyUiApi": "money.ui.v1.MoneyUiService",
     "NotesApi": "notes.v1.NotesService",

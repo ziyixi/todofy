@@ -49,3 +49,10 @@ export function buildOf(
   isLater: (path: string) => boolean,
   paths?: Partial<Pick<Build, 'base' | 'waits' | 'pageKeeps' | 'network'>>,
 ): Build;
+
+/** What the Vite configuration of every such React page says alike; `port` is the app's own `wrangler dev`. */
+export function ownerPage(port: number): {
+  resolve: { dedupe: string[] };
+  build: { assetsInlineLimit: number };
+  server: { proxy: Record<string, { target: string; changeOrigin: boolean; headers: { origin: string } }> };
+};

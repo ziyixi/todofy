@@ -1,11 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MEETINGS, serve, show } from './test/world.tsx';
 
-beforeEach(() => {
-  vi.useFakeTimers({ now: new Date('2026-12-22T18:00:00Z'), toFake: ['Date'] });
-  window.location.hash = '';
-});
-
 /** The window that is open; jsdom has no layout. */
 const inWindow = (name: string | RegExp) => within(screen.getByRole('dialog', { name }));
 const row = async (name: RegExp) =>

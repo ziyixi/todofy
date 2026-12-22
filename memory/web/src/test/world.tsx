@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { KitProvider } from '@ziyixi/ui-kit';
+import { stubApi, type ApiAnswers, type SeenCall } from '@ziyixi/ui-kit/testing';
 import { vi } from 'vitest';
 import { App } from '../App.tsx';
 
@@ -51,17 +52,9 @@ export const TRIP = {
 };
 export const LAMP = { ...TRIP, name: 'memories/lamp', summary: '灯不用修了', last_day: '', state: 'retired' };
 
-interface Seen {
-  readonly call: string;
-  readonly body: unknown;
-}
-
-/** What each `VERB path` answers: a JSON body, or a whole Response. */
-export type Answers = Readonly<Record<string, () => unknown>>;
-
 /** Answers the page's calls and records those that change something. */
-export function serve(more: Answers = {}): Seen[] {
-  const answers: Answers = {
+export function serve(more: ApiAnswers = {}): SeenCall[] {
+  const answers: ApiAnswers = {
     'GET /api/v1/memories': () => ({ memories: [LAMP, MEETINGS, TRIP] }),
     'GET /api/v1/memories/-:listRevisions': () => ({ memories: [TRIP, LAMP, MEETINGS, EARLIER] }),
     'GET /api/v1/memories:queryMemoryUse': () => ({
@@ -73,19 +66,15 @@ export function serve(more: Answers = {}): Seen[] {
     'POST /api/v1/memories:saveMemory': () => ({ outcome: 'changed', memory: MEETINGS }),
     ...more,
   };
-  const seen: Seen[] = [];
-  vi.stubGlobal('fetch', (input: string, init: RequestInit = {}) => {
-    const url = new URL(input, 'https://memory.example.test');
-    const call = `${init.method ?? 'GET'} ${url.pathname}`;
-    const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
-    if (!call.startsWith('GET')) seen.push({ call: `${call}${url.search}`, body });
-    const answer = answers[call]?.();
-    return Promise.resolve(answer instanceof Response ? answer : Response.json(answer ?? {}));
-  });
+  const seen: SeenCall[] = [];
+  vi.stubGlobal('fetch', stubApi(answers, seen));
   return seen;
 }
 
-export function show() {
+/** The page at `hash`, on the day of the invented memories. */
+export function show(hash = '') {
+  vi.useFakeTimers({ now: new Date(NOW), toFake: ['Date'] });
+  window.location.hash = hash;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>

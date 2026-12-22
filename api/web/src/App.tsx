@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Directory, Program } from '@ziyixi/proto/api/ui/v1/program_pb';
 import { Button, EmptyState, Loading, Tag } from '@ziyixi/ui-kit';
-import { AppSwitcher } from '@ziyixi/ui-shell/react';
-import { useState, useSyncExternalStore } from 'react';
+import { AppSwitcher, go, useHash } from '@ziyixi/ui-shell/react';
+import { useState } from 'react';
 import { ApiError, errorMessage, getDirectory, listPrograms } from './api.ts';
 import { Calls } from './Calls.tsx';
 import { when } from './format.ts';
@@ -11,22 +11,8 @@ import { KeyDialog } from './KeyDialog.tsx';
 import { ProgramDialog } from './ProgramDialog.tsx';
 
 const REFRESH_MS = 60_000;
-const NEW = '#new';
-
 /** The address names the open window: a program's (`#programs/…`), the new one's (`#new`), or none. */
-function useHash(): string {
-  return useSyncExternalStore(
-    (changed) => {
-      window.addEventListener('hashchange', changed);
-      return () => window.removeEventListener('hashchange', changed);
-    },
-    () => window.location.hash,
-  );
-}
-
-const go = (hash: string): void => {
-  window.location.hash = hash;
-};
+const NEW = '#new';
 
 function Failure({ error }: { error: Error }) {
   const expired = error instanceof ApiError && error.reason === 'UNAUTHORIZED';

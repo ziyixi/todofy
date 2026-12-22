@@ -28,7 +28,8 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   the framework-free interfaces. React is an optional peer, so a plain-DOM app installs the kit without it.
 - **`withViewTransition(update, flush?)`** runs a page change inside the browser's view transition, and plainly where the
   browser has none or the reader prefers reduced motion. React apps pass `flushSync` as `flush`.
-- **`@ziyixi/ui-kit/testing`** (tests only): `chooseOption(user, trigger, option)` opens a `Select` and picks an
+- **`@ziyixi/ui-kit/testing`** (tests only): `stubApi(answers, seen)` is a `fetch` that answers a page's API calls;
+  `chooseOption(user, trigger, option)` opens a `Select` and picks an
   option by its text, and `chooseDay(user, trigger, 'YYYY-MM-DD')` picks a day in a `DateField`, the way the owner
   does. `showDialogs()` in a test setup file opens modal dialogs in jsdom, which has no top layer.
 - **`components.toml`** lists each component once: its class, its React exports, its `@ziyixi/ui-dom` builder and its
