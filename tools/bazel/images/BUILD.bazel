@@ -67,10 +67,4 @@ unittest_test(
     ],
 )
 
-py_binary(
-    name = "platform_identity",
-    srcs = ["platform_identity.py"],
-    legacy_create_init = False,
-)
-
 source_audit_files()
