@@ -1,0 +1,220 @@
+// The piano app's owner API: the HTTP/JSON interface between its page (piano/web) and the Worker "piano" (piano/worker),
+// whose Durable Object PianoState holds the shelf and the owner's notes (piano/docs/design.md).
+//
+// Callers. Only the page calls it (same origin, piano.ziyixi.science). Every device keeps a whole copy of the shelf, so
+// that practising never waits for a network: a device sends what it changed and reads what others changed when it can.
+// Every change therefore names what it makes, and sending one twice changes nothing, unless another device took it back
+// in between.
+//
+// Transport. google.api.http bindings under /api/v1, served by the shared transcoder (proto/ts/http-transcoder.ts, run
+// inside PianoState) and called through the shared client (proto/ts/http-client.ts). Bodies, query parameters and
+// responses are JSON in the wire JSON profile (proto/README.md). Inputs are read strictly, outputs leniently. Request
+// bodies are at most 1 MiB. Errors: errors.proto (this app's reasons) and common/errors/v1/errors.proto (the reasons
+// every API shares).
+//
+// Files are no messages: the page sends a piece's files in parts with `PUT /upload/{piece}/{part}`, each with its
+// SHA-256 in `x-part-sha256`, and reads them back, one right after the other, at `GET /files/{piece}`.
+//
+// Authentication, in front of the transcoder (packages/edge-auth): the whole host is behind Cloudflare Access, and every
+// route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header and a custom
+// CSRF header.
+//
+// buf lint. The methods that answer a resource carry two `buf:lint:ignore` lines: RPC_RESPONSE_STANDARD_NAME and
+// RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard method answers the resource itself, so one message
+// answers several methods; api-linter checks those names instead). Exceptions stay beside each method.
+
+syntax = "proto3";
+
+package piano.ui.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/field_mask.proto";
+import "piano/ui/v1/notes.proto";
+import "piano/ui/v1/score.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "PianoUiServiceProto";
+option java_package = "science.ziyixi.piano.ui.v1";
+
+// The owner's shelf of scores, and their notes on each piece.
+// (-- api-linter: core::0121::resource-must-support-list=disabled
+//     aip.dev/not-precedent: the shelf answers every piece, which is bounded, so a page opens with one API request. --)
+// (-- api-linter: core::0121::resource-must-support-get=disabled
+//     aip.dev/not-precedent: as above: a piece is read with the shelf. --)
+service PianoUiService {
+  option (google.api.default_host) = "piano.ziyixi.science";
+
+  // The shelf with every piece, the deleted ones included (AIP-131, AIP-156).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetShelf(GetShelfRequest) returns (Shelf) {
+    option (google.api.http) = {get: "/api/v1/{name=shelf}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Makes a place on the shelf for a piece, whose files the page then sends in parts (AIP-133). Repeating it with the
+  // same `piece_id` and sizes answers the piece as it is, so a broken upload goes on with the parts that are missing.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CreatePiece(CreatePieceRequest) returns (Piece) {
+    option (google.api.http) = {
+      post: "/api/v1/pieces"
+      body: "piece"
+    };
+    option (google.api.method_signature) = "piece,piece_id";
+  }
+
+  // Says that every part is here (AIP-136); on a piece that is READY it changes nothing. PARTS_MISSING while one is not.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc FinishUpload(FinishUploadRequest) returns (Piece) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=pieces/*}:finishUpload"
+      body: "*"
+    };
+  }
+
+  // Changes the fields the mask names; the last change of each wins (AIP-134).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UpdatePiece(UpdatePieceRequest) returns (Piece) {
+    option (google.api.http) = {
+      patch: "/api/v1/{piece.name=pieces/*}"
+      body: "piece"
+    };
+    option (google.api.method_signature) = "piece,update_mask";
+  }
+
+  // Takes a piece off the shelf and keeps it, with its notes, for 30 days (AIP-164).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DeletePiece(DeletePieceRequest) returns (Piece) {
+    option (google.api.http) = {delete: "/api/v1/{name=pieces/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Puts a deleted piece back on the shelf (AIP-164).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UndeletePiece(UndeletePieceRequest) returns (Piece) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=pieces/*}:undelete"
+      body: "*"
+    };
+  }
+
+  // The owner's notes on a piece (AIP-131, AIP-156).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetNotes(GetNotesRequest) returns (Notes) {
+    option (google.api.http) = {get: "/api/v1/{name=pieces/*/notes}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Adds and takes away what one device changed in a piece's notes, all of it or nothing (AIP-136): BAD_REQUEST when a
+  // part of it is out of its bounds, NOTES_FULL or COUNTS_FULL when the notes cannot hold it.
+  rpc ChangeNotes(ChangeNotesRequest) returns (ChangeNotesResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=pieces/*/notes}:change"
+      body: "*"
+    };
+  }
+}
+
+// Input of GetShelf.
+message GetShelfRequest {
+  // Always `shelf`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "piano.ziyixi.science/Shelf"
+  ];
+}
+
+// Input of CreatePiece.
+message CreatePieceRequest {
+  // The piece: its title, what its files are and their sizes, and any field UpdatePiece changes.
+  Piece piece = 1 [(google.api.field_behavior) = REQUIRED];
+  // The `{piece}` of its name, which the page makes once for each piece.
+  string piece_id = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Input of FinishUpload.
+message FinishUploadRequest {
+  // The piece.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "piano.ziyixi.science/Piece"
+  ];
+}
+
+// Input of UpdatePiece.
+message UpdatePieceRequest {
+  // The piece with its new values.
+  Piece piece = 1 [(google.api.field_behavior) = REQUIRED];
+  // Any of `title`, `composer`, `beats_per_minute`, `beats_per_bar`, `skip_repeats`, `bar_number_offset`, `place` and
+  // `open_time`; all of them when it is empty. An `open_time` older than the piece's own leaves it, and the `place` sent
+  // with it. One more than 5 minutes ahead of the server's clock counts as unset, which is before any time.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of DeletePiece.
+// (-- api-linter: core::0135::force-field=disabled
+//     aip.dev/not-precedent: the notes go with the piece and come back with it when it is taken out of the bin, so a
+//     delete never asks. --)
+message DeletePieceRequest {
+  // The piece.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "piano.ziyixi.science/Piece"
+  ];
+}
+
+// Input of UndeletePiece.
+message UndeletePieceRequest {
+  // The deleted piece.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "piano.ziyixi.science/Piece"
+  ];
+}
+
+// Input of GetNotes.
+message GetNotesRequest {
+  // `pieces/{piece}/notes`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "piano.ziyixi.science/Notes"
+  ];
+}
+
+// Input of ChangeNotes.
+message ChangeNotesRequest {
+  // `pieces/{piece}/notes`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "piano.ziyixi.science/Notes"
+  ];
+  // Passages that are new or changed, whole. One practised before the one that is kept changes nothing of it but a
+  // smaller `round_count`. At most 200.
+  repeated Passage passages = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The ids of passages that are gone; one that is not there is no error. At most 200.
+  repeated string removed_passage_ids = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Lines that are new; one that is there already is left as it is. At most 500.
+  repeated Stroke strokes = 4 [(google.api.field_behavior) = OPTIONAL];
+  // The ids of lines that are gone; one that is not there is no error. At most 5000.
+  repeated string removed_stroke_ids = 5 [(google.api.field_behavior) = OPTIONAL];
+  // What this device counted: the days that changed, and every bar unless it is empty. A number smaller than the one
+  // kept for the device leaves that one.
+  PracticeCount practice_count = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ChangeNotes.
+message ChangeNotesResponse {
+  // Piece.notes_revision before the change: a device whose copy has this number has the others' changes too.
+  int32 previous_revision = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Piece.notes_revision now.
+  int32 revision = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

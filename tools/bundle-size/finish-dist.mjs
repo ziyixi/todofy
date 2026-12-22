@@ -8,6 +8,9 @@
 // - for a UI with a <web>/_headers (the headers of the files the asset layer serves without the Worker): the file goes
 //   to dist/_headers, and dist/ holds nothing but the page and its files under assets/, since a file anywhere else would
 //   only be reachable through the Worker, which serves no other file.
+// What one UI may hold or name beyond that is in its <web>/dist-rules.js: `also`, the further files its Worker serves (an
+// installed app's service worker, manifest and icons, files a library reads by itself), and `inert`, the addresses a
+// library names and never asks for. Both are patterns of the whole name or address.
 import { copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { assetsJsSize, jsBudgetProblem as sharedGuard } from './bundle-size.mjs';
@@ -32,11 +35,22 @@ function escape(text) {
   return text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 }
 
-/** The addresses of other sites in a file. */
-function foreign(text) {
+/** Two measures of JavaScript (assetsJsSize) as one. */
+function added(a, b) {
+  return { raw: a.raw + b.raw, gzip: a.gzip + b.gzip, files: [...a.files, ...b.files] };
+}
+
+/** Whether the Worker serves this file of dist/: the page, its headers, its assets and what the UI names itself. */
+function placed(name, base, also) {
+  const assets = new RegExp(`^${escape(base)}assets/[^/]+\\.(?:js|css)$`);
+  return ['_headers', `${base}index.html`].includes(name) || [assets, ...also].some((pattern) => pattern.test(name));
+}
+
+/** The addresses of other sites in a file, without those only named (`inert`). */
+function foreign(text, inert) {
   return [...text.matchAll(/(?:https?:)?\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s"'`)<>]*/gi)]
     .map(([url]) => url)
-    .filter((url) => !INERT.some((pattern) => pattern.test(url.replace(/['%].*$/, ''))));
+    .filter((url) => ![...INERT, ...inert].some((pattern) => pattern.test(url.replace(/['%].*$/, ''))));
 }
 
 /** The page's scripts and stylesheets that are not files under /<base>assets/. */
@@ -56,24 +70,30 @@ function tags(text, base) {
 /**
  * Checks what a build wrote to `<web>/<dist>`: the problems (empty when it keeps every rule) and the size of its
  * JavaScript. A `dist` below dist/ is the path the Worker serves the page under ('dist/_' for Links' /_/).
- * With `linksElsewhere` its scripts may name other sites. `jsBudgetProblem` is the size check (null when the size fits;
- * the shared guard unless a test passes its own).
+ * With `linksElsewhere` its scripts may name other sites; `rules` are the UI's own `also` and `inert` (above).
+ * `jsBudgetProblem` is the size check (null when the size fits; the shared guard unless a test passes its own).
  */
-export function checkDist({ web, dist: page = 'dist', linksElsewhere = false, jsBudgetProblem = sharedGuard }) {
+export function checkDist({
+  web,
+  dist: page = 'dist',
+  linksElsewhere = false,
+  rules = {},
+  jsBudgetProblem = sharedGuard,
+}) {
   const base = page.slice('dist/'.length) && `${page.slice('dist/'.length)}/`;
   const dist = join(web, 'dist');
   const headers = join(web, '_headers');
   const native = existsSync(headers);
   if (native) copyFileSync(headers, join(dist, '_headers'));
-  const assets = new RegExp(`^${escape(base)}assets/[^/]+\\.(?:js|css)$`);
+  const { also = [], inert = [] } = rules;
   const problems = [];
   for (const path of files(dist)) {
     const name = relative(dist, path).split('\\').join('/');
-    if (native && name !== '_headers' && name !== `${base}index.html` && !assets.test(name))
-      problems.push(`${name}: not where the Worker serves the UI from`);
-    if (!/\.(?:html|js|css)$/.test(path)) continue;
+    if (native && !placed(name, base, also)) problems.push(`${name}: not where the Worker serves the UI from`);
+    if (!/\.(?:html|js|css|svg|webmanifest)$/.test(path)) continue;
     const text = readFileSync(path, 'utf8').replaceAll('%2F', '/').replaceAll('%3A', ':');
-    problems.push(...foreign(linksElsewhere && path.endsWith('.js') ? '' : text).map((url) => `${name}: ${url}`));
+    const named = linksElsewhere && path.endsWith('.js') ? [] : foreign(text, inert);
+    problems.push(...named.map((url) => `${name}: ${url}`));
     if (path.endsWith('.html')) problems.push(...tags(text, base).map((problem) => `${name}: ${problem}`));
     if (/data:(?:text|application)\/javascript/i.test(text)) problems.push(`${name}: data: script`);
   }
@@ -82,7 +102,8 @@ export function checkDist({ web, dist: page = 'dist', linksElsewhere = false, js
     problems.push(`${base}assets/: missing`);
     return { problems, js: { raw: 0, gzip: 0, files: [] } };
   }
-  const js = assetsJsSize(assetsDir);
+  // The service worker of an installed app lies beside the page.
+  const js = added(assetsJsSize(assetsDir), assetsJsSize(dist));
   const budget = jsBudgetProblem(js);
   if (budget !== null) problems.push(budget);
   return { problems, js };

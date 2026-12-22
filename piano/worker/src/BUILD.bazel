@@ -1,0 +1,18 @@
+load("//tools/service-kit:worker.bzl", "worker_sources")
+
+package(default_visibility = ["//piano:__subpackages__"])
+
+worker_sources(
+    plugins = [
+        "//packages/backup-copy",
+        "//packages/backup-kit",
+        "//packages/edge-auth",
+        "//packages/ops-kit",
+        "//packages/worker-jobs",
+    ],
+    protos = [
+        "//proto/common/backup/v1:ts",
+        "//proto/piano/ui/v1:ts",
+        "//proto/ts:http-client",
+    ],
+)

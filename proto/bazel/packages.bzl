@@ -110,6 +110,7 @@ API_PACKAGES = {
     "notes/v1": _api(files = ["notes_service"], imports = ["common/wire/v1"], wire = True),
     "ops/catalog/v1": _api(files = ["op_catalog"], imports = ["common/wire/v1"], wire = True, python = True),
     "ops/v1": _api(files = ["ops"], imports = ["common/wire/v1"], wire = True, python = True),
+    "piano/ui/v1": _api(files = ["errors", "notes", "piano_ui_service", "score"]),
     "platform/ops/v1": _api(
         files = ["errors", "ops_command_service"],
         imports = ["common/wire/v1"],
