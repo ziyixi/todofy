@@ -32,7 +32,7 @@ import {
 } from '@ziyixi/ops-kit';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
-import { backupReport, type BackupReport } from '@ziyixi/backup-kit/host';
+import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
 import { outboxOps, type OutboxOps } from '@ziyixi/notify-kit';
 import { activePause, pauseMeta } from './op-runs.ts';
 import { publicHost, type Env } from './env.ts';
@@ -154,7 +154,7 @@ export function watchStatus(
   store: Store,
   env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown },
   now: number,
-  { backup: backups, drill }: { readonly backup: BackupReport; readonly drill: DrillRecord | null },
+  { backup: backups, drill }: { readonly backup: StoreReport; readonly drill: DrillRecord | null },
 ): wire.OpsStatus {
   return writeStatus(
     {
@@ -178,9 +178,10 @@ export function watchStatus(
       const tasks = outboxOps(store, now);
       const ledger = store.ledger(utcDay(now));
       const signals = stateSignals(store, now, watches, tasks, guard);
-      // The daily backup and its second copy (@ziyixi/backup-kit host.ts): backup_stale (critical), backup_failed,
-      // second_copy_failed and second_copy_stale (warnings), and their counters.
-      const backup = backupReport(backups, now);
+      // The backup and its second copy (@ziyixi/backup-kit store.ts): maintenance_mode while the store waits for a
+      // restore and backup_stale (critical), backup_failed, second_copy_failed and second_copy_stale (warnings), and
+      // their counters.
+      const backup = storeReport(backups, now);
       const lastBackup = backups.backup?.last_backup_at;
       for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics ?? {}));
       // Its monthly restore drill (restore.ts; @ziyixi/backup-kit drill.ts): restore_drill_failed and
@@ -201,7 +202,8 @@ export function watchStatus(
         ...drills.counters,
       };
       return {
-        modes: { maintenance: false, notifications: env.TASKS !== undefined },
+        down: backups.restoring,
+        modes: { maintenance: backups.restoring, notifications: env.TASKS !== undefined },
         guard,
         signals,
         counters,

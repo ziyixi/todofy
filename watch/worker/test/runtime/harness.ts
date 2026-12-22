@@ -98,6 +98,8 @@ export interface HarnessOptions {
   readonly evidence?: boolean;
   /** Bind a local private R2 bucket for the daily backups (BACKUPS). */
   readonly backups?: boolean;
+  /** Leaves a store with BACKUPS as it starts, empty and yet to look for its backup; otherwise it looked and found none. */
+  readonly unsettled?: boolean;
   /** Bind BACKUP_COPIES to a fake BackupObjects (the worker `storage`, @ziyixi/backup-copy/testing). */
   readonly copies?: boolean;
   /** Persist into this directory (made by the caller, deleted by dispose) instead of a new one: buckets prepared there. */
@@ -463,8 +465,21 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       await rm(temp, { recursive: true, force: true });
     },
   };
+  if (options.backups === true && options.unsettled !== true) await settleEmpty(harness);
   await harness.clock(T0);
   return harness;
+}
+
+/**
+ * The first steps of a new object, whose bucket and second copy hold nothing to restore; a day before the tests' first
+ * clock, so that the first daily backup is due at it.
+ */
+async function settleEmpty(harness: Harness): Promise<void> {
+  const settled = async () => ((await harness.kv('restore_checked')) as { done?: boolean } | null)?.done === true;
+  for (let step = 0; !(await settled()); step++) {
+    if (step > 10) throw new Error('the new object did not settle');
+    await harness.step(T0 - DAY + step * 1000);
+  }
 }
 
 /** Deletes every watch (between tests that share a harness) and forgets the fake sites' routes and requests. */

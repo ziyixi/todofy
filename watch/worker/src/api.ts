@@ -31,18 +31,8 @@ import {
   WatchUiService,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { copyStale } from '@ziyixi/backup-copy';
-import {
-  BACKUP_STALE_MS,
-  backupStatusView,
-  RESTORE_REFUSALS,
-  restoreView,
-  secondCopyView,
-  type StartedRestore,
-} from '@ziyixi/backup-kit';
-import type { BackupReport } from '@ziyixi/backup-kit/host';
-import { BackupStatusSchema, type BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
-import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
+import type { StoreHost } from '@ziyixi/backup-kit/store';
+import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { readPlan } from './block-read.ts';
 import { browserAllowed } from './browser.ts';
 import type { PickedBefore } from './capture.ts';
@@ -79,7 +69,8 @@ import type { ChangeStateName, Store, WatchRow } from './store.ts';
 
 /** What every handler gets from WatchState. */
 export interface ApiContext {
-  readonly privateApi?: boolean;
+  /** The call came over a private service binding (service.ts), not from the owner. */
+  readonly privateApi: boolean;
   readonly evidenceStore?: R2Bucket | undefined;
   readonly store: Store;
   /** The request's time (epoch milliseconds). */
@@ -90,12 +81,8 @@ export interface ApiContext {
   readonly transact: <T>(fn: () => T) => T;
   /** Throws as `transact` does, for a write outside one (a preview's etiquette rows). */
   readonly writable: () => void;
-  /** What the daily backup and its second copy say of themselves. */
-  readonly backup: () => BackupReport;
-  /** The last restore into this store, or null (restore.ts). */
-  readonly restored: () => ReturnType<typeof restoreView> | null;
-  /** Starts a restore of `backup` (empty: the newest) into this empty store. */
-  readonly restore: (backup: string) => Promise<StartedRestore>;
+  /** The daily backup, its second copy and the last restore into this store, as BackupService answers them. */
+  readonly backup: () => ReturnType<StoreHost['status']>;
   /** Brings the alarm forward (a new watch, a resume, a check). */
   readonly wake: () => Promise<void>;
   readonly alarmAt: () => Promise<number | null>;
@@ -170,7 +157,7 @@ function message(ctx: ApiContext, row: WatchRow, counts = newCounts(ctx)): Watch
   );
   result.latestSnapshot = latestEvidence(ctx.store, row.id);
   // Up to 4,000 characters that only Watch can read: another app's caller gets the block without them.
-  if (ctx.privateApi === true && result.source?.block !== undefined) result.source.block.fingerprint = '';
+  if (ctx.privateApi && result.source?.block !== undefined) result.source.block.fingerprint = '';
   return result;
 }
 
@@ -660,38 +647,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   },
 };
 
-/**
- * BackupService (common.backup.v1): WatchState's own backup and the owner's restore of one into this empty store
- * (restore.ts; the private binding is refused in state.ts), beside WatchUiService on the same host and gates.
- */
-export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiContext> = {
-  getBackupStatus(request, ctx) {
-    if (request.name !== 'backupStatus') notFound();
-    return Promise.resolve(backupStatusMessage(ctx));
-  },
-
-  async restoreBackup(request, ctx) {
-    if (request.name !== 'backupStatus') notFound();
-    // Reading the backup bucket failed: a dependency, worth repeating.
-    const started = await ctx.restore(request.backup).catch(() => {
-      throw watchError('UNAVAILABLE');
-    });
-    if (!started.ok) throw watchError(RESTORE_REFUSALS[started.code].reason);
-    await ctx.wake();
-    return backupStatusMessage(ctx);
-  },
-};
-
-/** WatchState's backup (GetBackupStatus, RestoreBackup's answer and the health view's `backup`). */
-function backupStatusMessage(ctx: ApiContext): BackupStatus {
-  const { backup, copy } = ctx.backup();
-  const view = backupStatusView(backup, {
-    restore: ctx.restored(),
-    ...(copy === null ? {} : { second_copy: secondCopyView(copy, copyStale(copy, ctx.now, BACKUP_STALE_MS)) }),
-  });
-  return fromWire(BackupStatusSchema, view).message;
-}
-
 /** The health view's facts (GetServiceStatus), its backup's status among them. */
 async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
   const rows = ctx.store.watches();
@@ -716,6 +671,6 @@ async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
     lastAlarmTime: lastAlarm === null ? undefined : timestampFromMs(Number(lastAlarm)),
     fetchCountToday: ledger.fetches,
     build: ctx.build,
-    backup: backupStatusMessage(ctx),
+    backup: fromWire(BackupStatusSchema, ctx.backup()).message,
   });
 }
