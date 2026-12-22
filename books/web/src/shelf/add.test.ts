@@ -79,7 +79,7 @@ describe('the window for an address', () => {
       await vi.waitFor(() => expect(asked).toHaveLength(2));
       await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull());
       expect(asked[0]?.what).toMatch(/^POST \/api\/v1\/books\?book_id=b-[0-9a-f]{20}$/);
-      expect(asked[0]?.body).toEqual({ title: '1', source_uri: 'https://arxiv.org/pdf/1' });
+      expect(asked[0]?.body).toEqual({ title: '1', size_bytes: 0, source_uri: 'https://arxiv.org/pdf/1' });
     }
     expect(library.books.get(LAKE)?.title).toBe('The Lake');
   });
