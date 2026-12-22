@@ -497,8 +497,6 @@ def manifests(release: Release) -> dict[str, str]:
     }
 
 
-
-
 def flux_release(release: Release) -> str:
     """platform/flux/releases/<app>.yaml: where the service's artifact is, who must have attested it, and as whom Flux
     applies it (platform/flux/README.md)."""
