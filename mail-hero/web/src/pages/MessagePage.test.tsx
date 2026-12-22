@@ -25,6 +25,7 @@ afterEach(() => {
 function open(
   fields: MessageInitShape<typeof MessageSchema>,
   body: MessageInitShape<typeof MessageContentSchema> = { text: 'Synthetic retained text' },
+  search = '',
 ): FakeServer {
   const fake = installFakeServer({
     messages: [message({ subject: 'Synthetic body policy', ...fields })],
@@ -34,9 +35,15 @@ function open(
     `messages/${MESSAGE_ID}/content`,
     create(MessageContentSchema, { name: `messages/${MESSAGE_ID}/content`, ...body }),
   );
-  renderAt(<MessagePage />, `/messages/${MESSAGE_ID}`, '/messages/:id');
+  renderAt(<MessagePage />, `/messages/${MESSAGE_ID}${search}`, '/messages/:id');
   return fake;
 }
+
+it('goes back to the inbox as it was left', async () => {
+  open({}, undefined, '?q=%E7%A7%9F%E7%BA%A6&range=all');
+  const back = await screen.findByRole('link', { name: /返回收件箱/ });
+  expect(back.getAttribute('href')).toBe('/inbox?q=%E7%A7%9F%E7%BA%A6&range=all');
+});
 
 it('makes incomplete body and omitted attachment visible without a broken download link', async () => {
   open(

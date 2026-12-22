@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Select } from '@ziyixi/ui-kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -45,6 +45,8 @@ import {
   SectionTitle,
   Status,
 } from '../components/UI';
+import { useNarrow } from '../components/useNarrow';
+import { listSearch } from './inboxPlace';
 
 function addressText(value: readonly Address[] | string): string {
   if (typeof value === 'string') return value || '—';
@@ -687,10 +689,13 @@ function MessageHead({
   send: (() => void) | null;
   rawAvailable: boolean;
 }) {
+  const { search } = useLocation();
+  // The inbox of a phone opens the letter its address names as this page again.
+  const narrow = useNarrow();
   return (
     <>
       <div className="back-line">
-        <Link to="/inbox">
+        <Link to={`/inbox${narrow ? listSearch(search) : search}`}>
           <ArrowLeft size={16} /> 返回收件箱
         </Link>
         <span>邮件 / {id.slice(0, 8)}</span>
