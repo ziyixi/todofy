@@ -82,9 +82,9 @@ bazel test //recall/worker:smoke_test --nocache_test_results
 bazel test //recall/extension:browser_tests
 ```
 
-The root artifact collects the compiled Worker/UI and both extension packages. `//recall:worker_artifact` and
-`//recall:extension_artifact` remain independent publication units. Package build/test/type/lint scripts are thin
-Bazel aliases. The smoke test runs the real Worker, extension upload code and fake Dropbox on loopback, checks the
+`//recall:recall` (the Worker) and `//recall:extension_artifact` are published independently. Package build/test/type/lint
+scripts are thin Bazel aliases. The fault tests in `faults/` run the release bundle while R2, Dropbox, Access or Home
+fails or is silent. The smoke test runs the real Worker, extension upload code and fake Dropbox on loopback, checks the
 archive contract and deletion tombstone, and uses no production browsing data.
 
 For interactive development, follow [workspace setup](../docs/dependencies.md), copy `.dev.vars.example` to ignored

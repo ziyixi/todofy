@@ -226,7 +226,6 @@ jobs:
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
         run: |
           case "$RELEASE_APP" in
-            recall) target=//recall:worker_artifact ;;
             website-relay) target=//website:relay ;;
             *) target="//$RELEASE_APP" ;;
           esac

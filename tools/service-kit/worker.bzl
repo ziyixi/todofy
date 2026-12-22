@@ -66,6 +66,8 @@ def worker_app(checks = [], web = None, operations_test = None, release = []):
     native.exports_files(["app.toml", "wrangler.toml"], visibility = own)
     js_library(name = "config", srcs = ["app.toml", "wrangler.toml"] + migrations, visibility = public)
     native.filegroup(name = "migrations", srcs = migrations, visibility = own)
+    if native.glob(["wrangler.test.toml"], allow_empty = True):
+        js_library(name = "test_config", srcs = ["wrangler.test.toml"], visibility = own)
     worker_artifact(
         name = app,
         srcs = _links(app) + [
@@ -155,8 +157,9 @@ def worker_sources(protos = [], plugins = [], deps = [], web_limits = False):
     _export_sources(app, deps = [package + ":source_audit_files" for package in own])
 
 def worker_tests(vitest, data = {}, npm = []):
-    """`<app>/worker/test/`: the unit tests (`*.test.ts`), the tests in workerd (`runtime/*.test.ts`) and what they share
-    (any other file here or in a directory of its own).
+    """`<app>/worker/test/`: the unit tests (`*.test.ts`), the tests in workerd (`runtime/*.test.ts`), the inputs of the
+    smoke run (`smoke/smoke.mts`, a target of worker_code's `smoke_test`) and what the tests share: `fixtures/` and any
+    other file here or in a directory of its own.
 
     Args:
       vitest: the Worker package's `vitest.vitest_test`.
@@ -172,7 +175,8 @@ def worker_tests(vitest, data = {}, npm = []):
     unit_data = shared + [worker + ":package_json", worker + ":node_modules/vitest"] + [worker + ":node_modules/" + name for name in npm]
     files = native.glob(["*.test.ts"], allow_empty = True)
     helpers = native.glob(["**/*.ts"], allow_empty = True, exclude = ["**/*.test.ts", "runtime/**"])
-    js_library(name = "test_support", srcs = helpers, types = helpers)
+    fixtures = native.glob(["fixtures/**"], allow_empty = True, exclude = ["**/*.ts"])
+    js_library(name = "test_support", srcs = helpers + fixtures, types = helpers)
     groups = {"unit": [file for file in files if file not in data]}
     groups.update({file.removesuffix(".test.ts"): [file] for file in files if file in data})
     unit_tests = []
@@ -216,8 +220,13 @@ def worker_tests(vitest, data = {}, npm = []):
     js_library(name = "source_runtime_tsconfig_json", srcs = ["runtime/tsconfig.json"])
     copied_source_files(name = "types_srcs", srcs = native.glob(["**/*.ts"], allow_empty = True, exclude = ["runtime/**"]))
     copied_source_files(name = "runtime_types_srcs", srcs = native.glob(["runtime/**/*.ts"]))
-    copied_source_files(name = "lint_sources", srcs = native.glob(["**/*.ts"]))
-    copied_source_files(name = "lint_data", srcs = ["runtime/tsconfig.json"])
+    copied_source_files(name = "lint_sources", srcs = native.glob(["**/*.ts"]) + native.glob(["**/*.mts"], allow_empty = True))
+    copied_source_files(name = "lint_data", srcs = native.glob(["*/tsconfig.json"]))
+    smoke = native.glob(["smoke/**"], allow_empty = True)
+    if smoke:
+        js_library(name = "source_smoke_tsconfig_json", srcs = ["smoke/tsconfig.json"])
+        js_library(name = "smoke_support", srcs = smoke)
+        copied_source_files(name = "smoke_types_srcs", srcs = native.glob(["smoke/**/*.mts"]))
     native.test_suite(name = "unit_tests", tests = unit_tests)
     native.test_suite(name = "runtime_tests", tests = runtime_tests)
     native.test_suite(name = "check", tests = unit_tests + runtime_tests)

@@ -77,7 +77,7 @@ test_suite(
         ":lint",
         "//packages/notify-kit/test:check",
     ],
-    visibility = ["//visibility:public"],
+    visibility = ["//:__pkg__"],
 )
 
 source_audit_files(

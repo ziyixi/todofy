@@ -42,7 +42,7 @@ export class FakeDropbox {
   readonly accountId = 'dbid:AASyntheticAccount0000000000000000';
   displayName = '合成 Dropbox';
   /** The app folder: path (with its leading /) to bytes. */
-  readonly files = new Map<string, Uint8Array>();
+  readonly files = new Map<string, Uint8Array<ArrayBuffer>>();
   readonly calls: DropboxCall[] = [];
   /** Answers for the next calls to an endpoint, first in first out (then the real answer again). */
   readonly failures: { endpoint: string; answer: () => Response }[] = [];
