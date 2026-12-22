@@ -14,6 +14,8 @@ const DROPBOX = {
 // account_info.read is used only for users/get_space_usage; a connection authorized without it keeps every file operation.
 const SCOPES = 'account_info.read files.metadata.read files.content.read files.content.write';
 const PROVIDER_TIMEOUT = 30_000;
+/** What a file's bytes may take on top of that: 100 KB a second is far below what Dropbox sends. */
+const SLOWEST_BYTES_PER_MS = 100;
 const PROVIDER_ERROR_WRITE_INTERVAL = 60_000;
 const SPACE_TTL = 10 * 60_000;
 const SPACE_TIMEOUT = 5_000;
@@ -87,6 +89,17 @@ async function providerError(response: Response): Promise<{ summary: string; err
     /* A provider failure never exposes its response body. */
   }
   return { summary, error: recordOf(body.error) };
+}
+
+/** Dropbox's JSON; one that breaks off or cannot be read is an outage of Dropbox, never the caller's bad request. */
+async function providerAnswer(response: Response, limit = JSON_ANSWER_BYTES): Promise<Record<string, unknown>> {
+  let answer: unknown;
+  try {
+    answer = await readJson(response, limit);
+  } catch {
+    throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+  }
+  return record(answer);
 }
 
 /** The answer to a 409 whose meaning is known; null for any other conflict. */
@@ -189,6 +202,47 @@ export interface Download {
   readonly metadata: Record<string, unknown>;
 }
 
+/**
+ * A download's bytes, which must all come within what a slow line needs for a file of its size: Dropbox may answer and
+ * then let them drip. Every file Storage reads for itself, or hands an app over a binding, goes through this. The timer
+ * ends with the bytes, so it does not keep the object in memory.
+ */
+export function inTime({ response, metadata }: Download): ReadableStream<Uint8Array> | null {
+  if (response.body === null) return null;
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+  const size = typeof metadata.size === 'number' ? metadata.size : 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      timer = setTimeout(
+        () => {
+          const late = failure(Code.UNAVAILABLE, 'UNAVAILABLE');
+          controller.error(late);
+          void reader.cancel(late).catch(() => undefined);
+        },
+        PROVIDER_TIMEOUT + size / SLOWEST_BYTES_PER_MS,
+      );
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) {
+          controller.enqueue(value);
+          return;
+        }
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+      clearTimeout(timer);
+    },
+    cancel(reason) {
+      clearTimeout(timer);
+      return reader.cancel(reason);
+    },
+  });
+}
+
 /** The native API transport and its one in-memory, generation-bound access token. */
 export class Dropbox {
   private readonly store: Pick<Store, 'get' | 'set' | 'delete' | 'connection'>;
@@ -214,11 +268,6 @@ export class Dropbox {
     this.origins = endpoints(env);
   }
 
-  /** The provider's response within the timeout; reading its body is the caller's and is not covered. */
-  private fetch(url: string, init: RequestInit, timeoutMs = PROVIDER_TIMEOUT): Promise<Response> {
-    return this.exchange(url, init, timeoutMs, (response) => Promise.resolve(response));
-  }
-
   /** Sends a request and reads its answer within one timeout, so a body that stalls cannot hold the caller either. */
   private async exchange<T>(
     url: string,
@@ -241,6 +290,13 @@ export class Dropbox {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  /** The JSON Dropbox answers a call with, or its refusal. */
+  private asked(url: string, init: RequestInit, upload = false): Promise<Record<string, unknown>> {
+    return this.exchange(url, init, PROVIDER_TIMEOUT, (response) =>
+      response.ok ? providerAnswer(response) : this.refused(response, upload),
+    );
   }
 
   /** Maps a refused provider response; expected absent objects and create conflicts are not provider errors. */
@@ -274,13 +330,14 @@ export class Dropbox {
     this.repeated = null;
   }
 
-  private async oauth(fields: Record<string, string>): Promise<Record<string, unknown>> {
-    const response = await this.fetch(this.origins.api + '/oauth2/token', {
+  private oauth(fields: Record<string, string>): Promise<Record<string, unknown>> {
+    const init = {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(fields).toString(),
-    });
-    if (!response.ok) {
+    };
+    return this.exchange(this.origins.api + '/oauth2/token', init, PROVIDER_TIMEOUT, async (response) => {
+      if (response.ok) return providerAnswer(response);
       if (response.status === 429) return this.refused(response);
       await response.body?.cancel();
       throw this.recordFailure(
@@ -289,8 +346,7 @@ export class Dropbox {
           response.status >= 500 ? 'UNAVAILABLE' : 'CONNECTION_INVALID',
         ),
       );
-    }
-    return record(await readJson(response));
+    });
   }
 
   async connect(appKey: string, redirectUri: string): Promise<string> {
@@ -458,14 +514,15 @@ export class Dropbox {
     // A refused refresh token or a 400/401/403 revoke means Dropbox already revoked it; only the local copy remains.
     const token = await this.usableToken();
     if (token !== null) {
-      const response = await this.fetch(this.origins.api + '/2/auth/token/revoke', {
+      const init = {
         method: 'POST',
         headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
         body: 'null',
+      };
+      await this.exchange(this.origins.api + '/2/auth/token/revoke', init, PROVIDER_TIMEOUT, async (response) => {
+        if (!response.ok && ![400, 401, 403].includes(response.status)) await this.refused(response);
+        await response.body?.cancel();
       });
-      if (!response.ok && response.status !== 400 && response.status !== 401 && response.status !== 403)
-        await this.refused(response);
-      await response.body?.cancel();
     }
     this.forget(connection);
   }
@@ -505,14 +562,13 @@ export class Dropbox {
   }
 
   /**
-   * One listing page of the owner's object scan. Its refusals are the scan's own, not provider errors. A page that
-   * breaks off or cannot be read is Dropbox's answer, retried like an outage, never the owner's bad request.
+   * One listing page of the owner's object scan. Its refusals are the scan's own, not provider errors.
    */
   async scanPage(
     method: 'files/list_folder' | 'files/list_folder/continue',
     args: unknown,
   ): Promise<Record<string, unknown>> {
-    const page = await this.exchange(
+    return this.exchange(
       this.origins.api + '/2/' + method,
       {
         method: 'POST',
@@ -522,14 +578,9 @@ export class Dropbox {
       PROVIDER_TIMEOUT,
       async (response) => {
         if (!response.ok) throw await providerFailure(response);
-        try {
-          return await readJson(response, SCAN_PAGE_BYTES);
-        } catch {
-          throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
-        }
+        return providerAnswer(response, SCAN_PAGE_BYTES);
       },
     );
-    return record(page);
   }
 
   /** One JSON call; a move or a delete waits its turn in the line (write-queue.ts). */
@@ -548,18 +599,21 @@ export class Dropbox {
   }
 
   private async call(method: string, args: unknown): Promise<Record<string, unknown>> {
-    const response = await this.fetch(this.origins.api + '/2/' + method, {
+    return this.asked(this.origins.api + '/2/' + method, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
       body: JSON.stringify(args),
     });
-    if (!response.ok) return this.refused(response);
-    return record(await readJson(response, JSON_ANSWER_BYTES));
   }
 
-  /** Sends bytes to Dropbox's content host; the answer, or its refusal. */
-  private async send(method: string, args: unknown, body: ReadableStream): Promise<Response> {
-    return this.fetch(this.origins.content + '/2/' + method, {
+  /** Sends bytes to Dropbox's content host; its answer, or its refusal. */
+  private async send(
+    method: string,
+    args: unknown,
+    body: ReadableStream,
+    upload = false,
+  ): Promise<Record<string, unknown>> {
+    const init = {
       method: 'POST',
       headers: {
         authorization: 'Bearer ' + (await this.token()),
@@ -567,13 +621,12 @@ export class Dropbox {
         'dropbox-api-arg': apiArg(args),
       },
       body,
-    });
+    };
+    return this.asked(this.origins.content + '/2/' + method, init, upload);
   }
 
-  async appendBatch(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
-    const response = await this.send('files/upload_session/append_batch', args, body);
-    if (!response.ok) return this.refused(response);
-    return record(await readJson(response, JSON_ANSWER_BYTES));
+  appendBatch(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
+    return this.send('files/upload_session/append_batch', args, body);
   }
 
   /**
@@ -592,15 +645,19 @@ export class Dropbox {
     return answers.map(record);
   }
 
+  /** A file, whose bytes the caller hands on to its client or reads through `inTime`. */
   async download(path: string, range: string | null): Promise<Download> {
     const headers = new Headers({
       authorization: 'Bearer ' + (await this.token()),
       'dropbox-api-arg': apiArg({ path }),
     });
     if (range !== null) headers.set('range', range);
-    const response = await this.fetch(this.origins.content + '/2/files/download', { method: 'GET', headers });
+    const url = this.origins.content + '/2/files/download';
+    const init = { method: 'GET', headers };
+    const response = await this.exchange(url, init, PROVIDER_TIMEOUT, async (answer) =>
+      answer.ok || answer.status === 416 ? answer : this.refused(answer),
+    );
     if (response.status === 416) return { response, metadata: {} };
-    if (!response.ok) return this.refused(response);
     let metadata: Record<string, unknown>;
     try {
       const value = response.headers.get('dropbox-api-result');
@@ -623,7 +680,7 @@ export class Dropbox {
     body: ReadableStream,
     lane: Lane = 'queue',
   ): Promise<Record<string, unknown>> {
-    if (lane === 'direct') return this.writes.observe(() => this.uploadAtOnce(file, body));
+    if (lane === 'direct') return this.writes.observe(() => this.send('files/upload', file, body, true));
     this.writes.admit();
     const { content_hash, ...commit } = file;
     const session_id = await this.writes.observe(() => this.session(content_hash, body));
@@ -633,18 +690,10 @@ export class Dropbox {
     return this.writes.observe(() => Promise.reject(refused));
   }
 
-  private async uploadAtOnce(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
-    const response = await this.send('files/upload', args, body);
-    if (!response.ok) return this.refused(response, true);
-    return record(await readJson(response));
-  }
-
   /** One file's bytes in a closed upload session, which becomes a file only with its commit; its ID. */
   private async session(content_hash: string | undefined, body: ReadableStream): Promise<string> {
     const args = { close: true, ...(content_hash === undefined ? {} : { content_hash }) };
-    const response = await this.send('files/upload_session/start', args, body);
-    if (!response.ok) return this.refused(response);
-    const { session_id } = record(await readJson(response));
+    const { session_id } = await this.send('files/upload_session/start', args, body);
     if (typeof session_id !== 'string' || session_id.length === 0 || session_id.length > 1024)
       throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
     return session_id;

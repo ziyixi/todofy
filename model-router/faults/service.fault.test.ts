@@ -1,11 +1,24 @@
 /** The Router's batches, page and daily backup while it, Home or R2 fails. */
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
-import { blackhole, callReal, crash, expect, expectCall, onCall, replyHttp, serviceTest } from '@ziyixi/service-test';
+import {
+  blackhole,
+  callReal,
+  crash,
+  expect,
+  expectCall,
+  onCall,
+  replyHttp,
+  serviceTest,
+  trickle,
+  type Action,
+  type RawReply,
+  type RawRequest,
+} from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
-import { claude } from './providers.ts';
+import { claude, codex } from './providers.ts';
 
 const BATCH = {
   batchId: '3f8e4c1a-6f0b-4d52-9a55-0f6f2f0f7b11',
@@ -32,6 +45,28 @@ serviceTest(
     expect((await caller.createBatch(BATCH)).name).toBe(`batches/${BATCH.batchId}`);
   },
 );
+
+const SILENCES: Record<string, Action<RawRequest, RawReply>> = {
+  silent: blackhole(),
+  'letting its answer trickle in': trickle(),
+};
+for (const [name, silence] of Object.entries(SILENCES))
+  serviceTest(`gives up on a Codex gateway that is ${name}, for a new context and an old one`, async (context) => {
+    const opened = context.mockRoute('codex_gateway', 'POST', '/api/codex/v1/model/conversations');
+    const closed = context.mockRoute('codex_gateway', 'POST', '/api/codex/v1/model/conversations/*');
+    const done = replyHttp(200, '{}', { 'content-type': 'application/json' });
+    const service = await context.start({ timeScale: 0.02 });
+    const models = service.client(ModelService);
+    const open = () => models.createConversation({ name: `conversations/${crypto.randomUUID()}`, model: codex.model });
+    const away = { status: { status: 'UNAVAILABLE' } };
+    expectCall(opened).willOnce(silence).willOnce(done);
+    await expect(open()).rejects.toMatchObject(away);
+    const name = `conversations/${crypto.randomUUID()}`;
+    await models.createConversation({ name, model: codex.model });
+    expectCall(closed).willOnce(silence).willOnce(done);
+    await expect(models.closeConversation({ name })).rejects.toMatchObject(away);
+    await models.closeConversation({ name });
+  });
 
 serviceTest('shows its page in time while Home is silent', async ({ binding, start }) => {
   expectCall(binding('SHELL')).willRepeatedly(blackhole());

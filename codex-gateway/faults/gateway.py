@@ -9,8 +9,7 @@ import os
 import pathlib
 from typing import Any
 
-import jwt
-from ziyixi_access import AccessVerifier
+from ziyixi_access import AccessKeys, AccessVerifier
 
 from codex_gateway import __main__ as server
 from codex_gateway import app, modelrouter
@@ -22,8 +21,7 @@ CODEX = "https://codex.example.com"
 
 def verifier() -> AccessVerifier:
     hosts = json.loads(os.environ["SERVICE_HOSTS"])
-    keys = jwt.PyJWKClient(hosts[ISSUER] + "/cdn-cgi/access/certs", timeout=5)
-    return AccessVerifier(ISSUER, AUDIENCE, caller="service", jwks_client=keys)
+    return AccessVerifier(ISSUER, AUDIENCE, caller="service", jwks_client=AccessKeys(hosts[ISSUER]))
 
 
 def main() -> None:

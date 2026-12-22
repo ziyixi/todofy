@@ -1,9 +1,11 @@
 """The Access assertion check for both callers: what is admitted, what is refused, key outages and policy files."""
 
+import http.server
 import json
 import os
 import pathlib
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -120,6 +122,30 @@ class VerifyTests(unittest.TestCase):
             self.assertNotIn("synthetic-private-upstream", repr(raised.exception))
         finally:
             patch.stop()
+
+    def test_certificates_that_drip_are_late(self):
+        ended = threading.Event()
+
+        class Drip(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                while not ended.wait(0.02):
+                    self.wfile.write(b" ")
+
+            def log_message(self, *args):
+                pass
+
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            keys = access.AccessKeys(f"http://127.0.0.1:{server.server_port}", timeout=0.2)
+            verifier = access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller="identity", jwks_client=keys)
+            started = time.monotonic()
+            with self.assertRaises(access.AccessKeysUnavailableError):
+                verifier.verify(fx.assertion())
+            self.assertLess(time.monotonic() - started, 5)
+            ended.set()
+            server.shutdown()
 
     def test_the_policy_itself_is_checked(self):
         cases = [

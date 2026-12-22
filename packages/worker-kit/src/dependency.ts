@@ -28,9 +28,28 @@ export async function within<T>(dependency: string, limitMs: number, call: Promi
 }
 
 /**
+ * What `send` answers to the request, whose body must have come by then too: a `fetch` answers with the first byte, and
+ * the rest may drip in for ever. Reading a body that is not there in time throws a TimeoutError.
+ */
+async function answered(
+  dependency: string,
+  limitMs: number,
+  request: Request,
+  send: (request: Request) => Promise<Response>,
+): Promise<Response> {
+  const late = AbortSignal.timeout(limitMs);
+  const limited = new Request(request, { signal: AbortSignal.any([request.signal, late]) });
+  try {
+    return await within(dependency, limitMs, send(limited));
+  } catch (error) {
+    throw late.aborted ? new DependencyTimeout(dependency, limitMs) : error;
+  }
+}
+
+/**
  * A binding whose every call answers a promise (an R2 bucket, a KV namespace, another Worker) with each call within
- * `limitMs`. A Durable Object gives its bindings to its code this way: an alarm that waits for a silent one does nothing
- * else until the platform ends it 15 minutes later.
+ * `limitMs`, the body of a `fetch` included. A Durable Object gives its bindings to its code this way: an alarm that
+ * waits for a silent one does nothing else until the platform ends it 15 minutes later.
  */
 export function limited<T extends object>(dependency: string, binding: T, limitMs: number): T {
   return new Proxy(binding, {
@@ -38,8 +57,10 @@ export function limited<T extends object>(dependency: string, binding: T, limitM
       const member: unknown = Reflect.get(target, name);
       if (typeof member !== 'function') return member;
       // A method of another Worker has no `apply` of its own: it would name a method called apply.
-      return (...args: unknown[]) =>
-        within(dependency, limitMs, Reflect.apply(member, target, args) as PromiseLike<unknown>);
+      const call = (...args: unknown[]) => Reflect.apply(member, target, args) as Promise<unknown>;
+      if (name !== 'fetch') return (...args: unknown[]) => within(dependency, limitMs, call(...args));
+      return (input: RequestInfo | URL, init?: RequestInit) =>
+        answered(dependency, limitMs, new Request(input, init), (request) => call(request) as Promise<Response>);
     },
   });
 }
@@ -85,12 +106,8 @@ export function outbound(dependency: string, upstream: Upstream, limits: CallLim
   const repeatable = options.repeatable ?? (({ method }) => method === 'GET' || method === 'HEAD');
   const send = options.send ?? unchanged;
 
-  async function attempt(request: Request, limitMs: number): Promise<Response> {
-    const signal = AbortSignal.timeout(limitMs);
-    const limited = new Request(request, { signal: AbortSignal.any([request.signal, signal]) });
-    const answer = send(limited, (sent) => upstream.fetch(sent));
-    return within(dependency, limitMs, answer);
-  }
+  const attempt = (request: Request, limitMs: number): Promise<Response> =>
+    answered(dependency, limitMs, request, (limited) => send(limited, (sent) => upstream.fetch(sent)));
 
   return {
     async fetch(request: Request): Promise<Response> {

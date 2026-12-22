@@ -11,6 +11,7 @@ import {
   replyHttp,
   reply,
   resetConnection,
+  trickle,
 } from '../src/actions.ts';
 import { HttpFake } from '../src/http-fake.ts';
 import { expectCall, Mocks } from '../src/mock.ts';
@@ -71,6 +72,25 @@ describe('an HTTP fake', { concurrent: false }, () => {
     const started = performance.now();
     expect(await (await get('/files/a')).text()).toBe('late');
     expect(performance.now() - started).toBeGreaterThan(0);
+  });
+
+  it('lets an answer trickle in without an end, until the caller gives up', async () => {
+    const files = fake.route('GET', '/files/a');
+    expectCall(files)
+      .willOnce(trickle(reply({ body: 'ab', headers: { 'content-length': '2' } })))
+      .willOnce(trickle());
+    const answer = await get('/files/a');
+    expect(answer.headers.get('content-length')).toBeNull();
+    let text = '';
+    for await (const piece of answer.body ?? []) {
+      text += new TextDecoder().decode(piece as Uint8Array);
+      if (text.length > 3) break;
+    }
+    expect(text).toMatch(/^ab\n\n/);
+    expect(await files.abandoned()).toBeGreaterThan(0);
+    const json = await get('/files/a', 400);
+    expect([json.status, json.headers.get('content-type')]).toEqual([200, 'application/json']);
+    await expect(json.text()).rejects.toThrow();
   });
 
   it('ends the service instead of answering a crash', async () => {
