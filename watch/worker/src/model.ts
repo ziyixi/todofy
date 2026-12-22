@@ -59,6 +59,9 @@ const SUPPRESSION: Readonly<Record<string, Change_SuppressionReason>> = {
   BELOW_THRESHOLD: Change_SuppressionReason.BELOW_THRESHOLD,
   TRIGGER_NOT_MET: Change_SuppressionReason.TRIGGER_NOT_MET,
   FLICKER: Change_SuppressionReason.FLICKER,
+  SELF_CHANGING: Change_SuppressionReason.SELF_CHANGING,
+  WORDING_ONLY: Change_SuppressionReason.WORDING_ONLY,
+  FORMAT_ONLY: Change_SuppressionReason.FORMAT_ONLY,
 };
 
 /** The FailureReason value of a failure code (the codes are its names). */
@@ -132,7 +135,7 @@ export function changeMessage(row: ChangeRow, displayName: string): Change {
   return create(ChangeSchema, {
     name: `watches/${row.watch_id}/changes/${row.id}`,
     state: CHANGE_STATE[row.state],
-    suppressionReason: suppressionReason(row.suppression),
+    suppressionReason: suppressionReason(row.small_reason ?? row.suppression),
     shadow: row.shadow === 1,
     classifier: row.classifier === 'AI' ? Change_Classifier.AI : Change_Classifier.RULE,
     triggerKind: triggerKind(row.trigger_kind),
@@ -157,5 +160,6 @@ export function changeMessage(row: ChangeRow, displayName: string): Change {
     contextTruncated: row.context_truncated === 1,
     beforeSnapshot: row.before_evidence ?? '',
     afterSnapshot: row.after_evidence ?? '',
+    repeatCount: row.repeats,
   });
 }

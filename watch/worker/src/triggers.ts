@@ -12,7 +12,7 @@
  * the page (its values travel in previous_value and current_value, its lines in the diff).
  */
 import type { TriggerConfig, TriggerKind } from './config.ts';
-import type { Content } from './content.ts';
+import { sameLines, type Content } from './content.ts';
 import { diffLines, type DiffResult } from './diff.ts';
 import { AVAILABLE } from './extract/structured.ts';
 import {
@@ -23,8 +23,11 @@ import {
   DIFF_LINE_MAX,
   DIFF_LINES_KEPT,
 } from './limits.ts';
+import type { SmallReason } from './real-change.ts';
 
 export type SuppressionCode = 'BELOW_THRESHOLD' | 'TRIGGER_NOT_MET' | 'FLICKER';
+/** Why a change was dropped: by the trigger, or as a small one (a judged page, evaluate-reads.ts). */
+export type Reason = SuppressionCode | SmallReason;
 
 export interface Evaluation {
   readonly beforeContext: readonly string[];
@@ -33,7 +36,7 @@ export interface Evaluation {
   readonly kind: TriggerKind;
   readonly fired: boolean;
   /** Why it did not fire (null when it fired). */
-  readonly reason: SuppressionCode | null;
+  readonly reason: Reason | null;
   readonly added: number;
   readonly removed: number;
   readonly diff: DiffResult;
@@ -79,7 +82,8 @@ function contains(lines: readonly string[], text: string): boolean {
   return lines.some((line) => line.toLowerCase().includes(needle));
 }
 
-function counts(added: number, removed: number): string {
+/** The summary of a diff: how many lines came and went. */
+export function counts(added: number, removed: number): string {
   if (added > 0 && removed > 0) return `新增 ${String(added)} 行，删除 ${String(removed)} 行`;
   if (added > 0) return `新增 ${String(added)} 行`;
   if (removed > 0) return `删除 ${String(removed)} 行`;
@@ -153,6 +157,19 @@ function changeContext(before: Content, after: Content, diff: DiffResult) {
   };
 }
 
+/** What every evaluation of two texts holds, whatever its trigger decides. */
+export function compared(kind: TriggerKind, before: Content, after: Content, diff: DiffResult) {
+  return {
+    kind,
+    added: diff.added.length,
+    removed: diff.removed.length,
+    diff,
+    previous: '',
+    current: '',
+    ...changeContext(before, after, diff),
+  };
+}
+
 /** Whether `value` crossed a bound since the `before` value, or moved the trigger's percentage from `notified`. */
 function numberMoves(
   trigger: Extract<TriggerConfig, { kind: 'number' }>,
@@ -198,13 +215,22 @@ function numberVerdict(
   return { fired: rose || fell || moved, summary, values: { previous: compared ?? '', current: current.number } };
 }
 
+/**
+ * The text a change's diff starts at: the notified one. An edge back at that very text (a second restock) starts at the
+ * previous check's, or it would show nothing.
+ */
+function shownFrom(trigger: TriggerConfig, baseline: Content, previous: Content, current: Content): Content {
+  const edge = trigger.kind !== 'any_change' && trigger.kind !== 'new_item';
+  return edge && sameLines(baseline.lines, current.lines) ? previous : baseline;
+}
+
 /** The trigger on `current`, against the notified `baseline` and the `previous` check's text. */
 export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Content, current: Content): Evaluation {
-  const diff = diffLines(baseline.lines, current.lines);
+  const before = shownFrom(trigger, baseline, previous, current);
+  const diff = diffLines(before.lines, current.lines);
   const added = diff.added.length;
   const removed = diff.removed.length;
-  const context = changeContext(baseline, current, diff);
-  const base = { kind: trigger.kind, added, removed, diff, previous: '', current: '', ...context };
+  const base = compared(trigger.kind, before, current, diff);
   const result = (
     fired: boolean,
     reason: SuppressionCode,

@@ -281,12 +281,14 @@ message AvailabilityTrigger {
 
 // The confirmation of a change of an HTML source: a second fetch about `confirm_delay_minutes` later must see
 // the same change before it is confirmed. A page that went back (A to B to A) within the window is a flicker:
-// suppressed for AnyChangeTrigger, confirmed as `reverted` for the typed triggers (a restock that sold out
-// again in a quarter of an hour is still news). Feeds and structured sources are never confirmed.
+// suppressed for AnyChangeTrigger and NewItemTrigger, confirmed as `reverted` for the other triggers (a restock
+// that sold out again in a minute is still news). For those two only what both fetches show counts. Feeds and
+// structured sources are never confirmed.
 message Stability {
   // Confirm at once, without the second fetch.
   bool skip_confirmation = 1 [(google.api.field_behavior) = OPTIONAL];
-  // Minutes until the confirmation fetch: 0 means 15; otherwise 15 to 120.
+  // Minutes until the confirmation fetch: 0 means 1; otherwise 15 to 120. A site is asked twice within 15
+  // minutes only for this one fetch.
   int32 confirm_delay_minutes = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 

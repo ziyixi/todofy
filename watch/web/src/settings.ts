@@ -547,7 +547,10 @@ function policyFields({ draft, box, onInput }: Controls): Child[] {
       ),
     ),
     draft.source === 'html'
-      ? check(box('skipConfirmation', '不等待二次确认'), '默认约 15 分钟后再抓一次，确认变化不是一闪而过')
+      ? check(
+          box('skipConfirmation', '不等待二次确认'),
+          '默认约 1 分钟后再打开一次，只报两次都在的变化；关掉后，自己在变的内容也会报',
+        )
       : null,
     check(box('urgent', '紧急提醒'), '每次确认的变化立即建一个 Tasks 任务'),
     draft.urgent ? null : check(box('digest', '每日摘要进 Tasks'), '不勾时变化只在这里的变化列表和助理晨报里出现'),

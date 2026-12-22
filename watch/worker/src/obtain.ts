@@ -18,7 +18,8 @@
  * - the page itself, by the watch's fetcher: a plain GET (fetcher.ts) or a browser render (browser.ts, its ledger);
  * - every external request counts against the caller's budget (an alarm's ALARM_FETCH_BUDGET) and the day's ledger,
  *   and the watched URL's fetch time is kept (`url_fetches`): the same URL is never fetched again within
- *   URL_MIN_SPACING_MS, by a check or a preview.
+ *   URL_MIN_SPACING_MS, by a check or a preview, but for the one second read of a page that differs (or of a new
+ *   watch's first text), REREAD_SPACING_MS later (record.ts confirmRead).
  *
  * Whether a check may start now (the host's spacing and backoff, the page's own 15 minutes) is asked first by the
  * caller (etiquette.ts earliestFetch); the gate asks again for every hop, because time passes and lanes run side by

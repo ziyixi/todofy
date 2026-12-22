@@ -43,24 +43,40 @@ export const MIN_CHANGED_LINES_MAX = 1000;
 export const MIN_NEW_ITEMS_MAX = 100;
 export const CHANGE_PERCENT_MAX = 10_000;
 
-/** Stability: the confirmation fetch of HTML sources. */
-export const CONFIRM_DELAY = { defaultMinutes: 15, min: 15, max: 120 } as const;
-/** A pending change seen as a third version this many times is decided against its latest version. */
+/**
+ * Stability: how long after a page differs it is read again, in minutes. The default is the one read sooner than
+ * URL_MIN_SPACING_MS (docs/design.md §4); the owner may set a longer delay.
+ */
+export const CONFIRM_DELAY = { defaultMinutes: 1, min: 15, max: 120 } as const;
+/** A pending change whose confirmation shows another version this many times is decided against its latest version. */
 export const CONFIRM_ATTEMPTS_MAX = 3;
 /**
- * The confirmation window of a pending change, in confirmation delays from its detection (plus the URL's spacing):
+ * The confirmation window of a pending change, in confirmation delays (each at least the URL's spacing) from its
+ * detection, plus the URL's spacing:
  * within it a failed confirmation fetch is retried at the confirmation pace and A -> B -> A is a flicker; past it the
  * watch returns to its regular interval and the change is decided as it was seen.
  */
 export const CONFIRM_WINDOW_DELAYS = CONFIRM_ATTEMPTS_MAX + 1;
+
+/** The reads of a judged page that are remembered since its last report, the notified state included (reads.ts). */
+export const READS_KEPT = 8;
+/** A new notified state's own second read, a minute later, teaches what moves by itself; after this it is a check. */
+export const LEARNING_MS = 10 * MINUTE;
+/** A judged page interrupts at most this often within a day; what it reports after that waits for the digest. */
+export const URGENT_PER_DAY = 2;
 
 /** Shadow mode runs this long from the write that sets it. */
 export const SHADOW_PERIOD_MS = 7 * DAY;
 
 // ---- etiquette (docs/design.md §4) ------------------------------------------------------------------------------
 
-/** The same URL is never fetched again sooner than this (a confirmation fetch, an owner's check included). */
+/** The same URL is never fetched again sooner than this (an owner's check included), but for one reread. */
 export const URL_MIN_SPACING_MS = 15 * MINUTE;
+/**
+ * The one exception: a page that differs, or a watch's first text, is read once more this long after. Never twice in a
+ * row (`watches.reread` is cleared as the request is made), so a URL is asked at most twice in URL_MIN_SPACING_MS.
+ */
+export const REREAD_SPACING_MS = MINUTE;
 /** One request at a time per host, and this long between the starts of two requests to it. */
 export const HOST_SPACING_MS = 30 * SECOND;
 /** A 429 or 503 without a usable Retry-After backs off this long, doubling per repeat up to the cap. */
@@ -113,10 +129,13 @@ export const MOJIBAKE_RATIO = 0.01;
 export const BROKEN_AFTER_FAILURES = 3;
 /** A watch broken this long is paused by the Worker. */
 export const AUTO_PAUSE_AFTER_MS = 14 * DAY;
-/** The lines one snapshot keeps, each at most LINE_MAX characters; a snapshot is at most SNAPSHOT_MAX_GZIP bytes. */
+/**
+ * The lines one snapshot keeps, each at most LINE_MAX characters; a snapshot is at most SNAPSHOT_MAX_GZIP bytes, which
+ * holds the whole text of nearly every page of FETCH_MAX_BYTES (a row holds 2 MB at most).
+ */
 export const LINES_MAX = 5000;
 export const LINE_MAX = 2000;
-export const SNAPSHOT_MAX_GZIP = 64 * 1024;
+export const SNAPSHOT_MAX_GZIP = 512 * 1024;
 /** Snapshots kept per watch (the notified state and a pending candidate are always kept besides). */
 export const SNAPSHOTS_KEPT = 20;
 /** Feed and JSON items kept per snapshot. */

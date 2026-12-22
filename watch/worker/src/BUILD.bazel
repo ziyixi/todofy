@@ -25,6 +25,7 @@ copied_source_files(
         "diff.ts",
         "env.ts",
         "etiquette.ts",
+        "evaluate-reads.ts",
         "evidence.ts",
         "evidence-extract.ts",
         "extract/charset.ts",
@@ -33,6 +34,7 @@ copied_source_files(
         "extract/html.ts",
         "extract/index.ts",
         "extract/jsonpath.ts",
+        "extract/long.ts",
         "extract/markdown.ts",
         "extract/number.ts",
         "extract/structured.ts",
@@ -43,6 +45,7 @@ copied_source_files(
         "ids.ts",
         "index.ts",
         "judge.ts",
+        "judged-check.ts",
         "limits.ts",
         "model.ts",
         "normalize.ts",
@@ -53,10 +56,14 @@ copied_source_files(
         "ops-status.ts",
         "pipeline.ts",
         "preview.ts",
+        "reads.ts",
+        "real-change.ts",
         "reasons.ts",
+        "record.ts",
         "restore.ts",
         "robots.ts",
         "scheduler.ts",
+        "sense.ts",
         "service.ts",
         "snapshot.ts",
         "state.ts",
@@ -100,7 +107,10 @@ ts_source_library(
 ts_source_library(
     name = "extract_jsonpath",
     srcs = [":extract/jsonpath.ts"],
-    deps = [":limits"],
+    deps = [
+        ":extract_long",
+        ":limits",
+    ],
 )
 
 ts_source_library(
@@ -146,10 +156,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "extract_long",
+    srcs = [":extract/long.ts"],
+    deps = [":limits"],
+)
+
+ts_source_library(
     name = "extract_html",
     srcs = [":extract/html.ts"],
     deps = [
         ":extract_entities",
+        ":extract_long",
         ":limits",
     ],
 )
@@ -175,7 +192,10 @@ ts_source_library(
 ts_source_library(
     name = "extract_markdown",
     srcs = [":extract/markdown.ts"],
-    deps = [":limits"],
+    deps = [
+        ":extract_long",
+        ":limits",
+    ],
 )
 
 ts_source_library(
@@ -220,11 +240,32 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "sense",
+    srcs = [":sense.ts"],
+    deps = [":normalize"],
+)
+
+ts_source_library(
+    name = "real-change",
+    srcs = [":real-change.ts"],
+    deps = [":sense"],
+)
+
+ts_source_library(
     name = "store",
     srcs = [":store.ts"],
     deps = [
         ":limits",
         "//packages/worker-kit:lib",
+    ],
+)
+
+ts_source_library(
+    name = "reads",
+    srcs = [":reads.ts"],
+    deps = [
+        ":limits",
+        ":store",
     ],
 )
 
@@ -377,6 +418,19 @@ ts_source_library(
         ":diff",
         ":extract_structured",
         ":limits",
+        ":real-change",
+    ],
+)
+
+ts_source_library(
+    name = "evaluate-reads",
+    srcs = [":evaluate-reads.ts"],
+    deps = [
+        ":config",
+        ":content",
+        ":diff",
+        ":real-change",
+        ":triggers",
     ],
 )
 
@@ -387,6 +441,7 @@ ts_source_library(
         ":config",
         ":content",
         ":etiquette",
+        ":evaluate-reads",
         ":extract_index",
         ":extract_number",
         ":limits",
@@ -484,6 +539,44 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "record",
+    srcs = [":record.ts"],
+    deps = [
+        ":activity",
+        ":config",
+        ":content",
+        ":etiquette",
+        ":evaluate-reads",
+        ":evidence",
+        ":health",
+        ":ids",
+        ":judge",
+        ":limits",
+        ":obtain",
+        ":reads",
+        ":snapshot",
+        ":store",
+        ":triggers",
+    ],
+)
+
+ts_source_library(
+    name = "judged-check",
+    srcs = [":judged-check.ts"],
+    deps = [
+        ":config",
+        ":content",
+        ":evaluate-reads",
+        ":limits",
+        ":reads",
+        ":record",
+        ":snapshot",
+        ":store",
+        ":triggers",
+    ],
+)
+
+ts_source_library(
     name = "notify",
     srcs = [":notify.ts"],
     deps = [":store"],
@@ -497,14 +590,15 @@ ts_source_library(
         ":config",
         ":content",
         ":etiquette",
+        ":evaluate-reads",
         ":evidence",
         ":evidence-extract",
         ":extract_index",
-        ":health",
-        ":ids",
-        ":judge",
+        ":judged-check",
         ":limits",
         ":obtain",
+        ":reads",
+        ":record",
         ":snapshot",
         ":store",
         ":triggers",
@@ -550,6 +644,7 @@ ts_source_library(
         ":pipeline",
         ":preview",
         ":reasons",
+        ":record",
         ":restore",
         ":second-copy",
         ":store",

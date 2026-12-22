@@ -249,7 +249,7 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
       ),
       el('dl', { class: 'facts' }, ...facts.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)])),
       watch.health?.pendingConfirmation === true
-        ? el('p', { class: 'hint' }, '有一个变化等待约 15 分钟后的二次确认。')
+        ? el('p', { class: 'hint' }, '有一个变化，约 1 分钟后再打开一次确认。')
         : null,
       watchActions(ctx, watch, { name, reload: () => void load() }),
     );

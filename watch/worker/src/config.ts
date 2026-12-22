@@ -271,7 +271,8 @@ function readFetching(watch: Watch, source: SourceConfig) {
   if (interval < range.min || interval > range.max) return 'INVALID_INTERVAL';
   const locale = watch.requestLocale.trim();
   if (locale.length > LOCALE_MAX || !LOCALE_PATTERN.test(locale)) return 'BAD_REQUEST';
-  // The confirmation fetch is for pages only: feeds and structured sources are what the site publishes.
+  // The confirmation fetch (a minute later by default) is for pages only: feeds and structured sources are what the
+  // site publishes.
   const confirm =
     source.kind === 'html' && watch.stability?.skipConfirmation !== true
       ? delay === 0

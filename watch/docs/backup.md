@@ -11,7 +11,7 @@ Every table of the object's SQLite, all rows, and every evidence object its read
 
 | Table | Holds |
 | --- | --- |
-| `watches`, `snapshots`, `changes` | the settings and scheduler state, the normalized texts (BLOBs), every change kept |
+| `watches`, `snapshots`, `changes` | the settings and scheduler state (the reads a page is compared with included), the normalized texts (BLOBs, at most 512 KiB each), every change kept |
 | `notifications`, `intents` | the outbox and event feed, the task requests to Tasks with their state |
 | `evidence_snapshots`, `evidence_deletions` | the evidence index, and the keys queued for deletion in `watch-evidence` |
 | `hosts`, `robots`, `ledger`, `url_fetches`, `requests` | the etiquette per host (backoff included), robots.txt verdicts, the daily request and browser ledger, the URLs' 15 minutes, the AIP-155 request log |

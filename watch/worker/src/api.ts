@@ -390,6 +390,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
         baseline_id: null,
         baseline_read_hash: null,
         pending_change: null,
+        reads: null,
+        reread: 0,
       });
       return message(ctx, existing(ctx, id));
     });
@@ -429,8 +431,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       const intervalChanged = (next.checkIntervalMinutes || 0) !== oldInterval;
       let nextCheck = current.next_check_at;
       if (current.state !== 'paused' && checkChanged) nextCheck = ctx.now;
-      else if (current.state !== 'paused' && intervalChanged)
-        nextCheck = nextCheckAt(id, ctx.now, config.intervalMinutes, current.last_fetch_at);
+      else if (current.state !== 'paused' && intervalChanged) {
+        const regular = nextCheckAt(id, ctx.now, config.intervalMinutes, current.last_fetch_at);
+        // A pending change keeps its confirmation, which comes sooner than the page's regular checks.
+        nextCheck = current.pending_change === null ? regular : Math.min(regular, nextCheck ?? regular);
+      }
       // A pending change stays: its confirmation fetch evaluates it under the new settings, or, when what is read
       // changed, confirms it as it was seen with a note (pipeline.ts). It is never dropped unseen.
       ctx.store.updateWatch(id, {

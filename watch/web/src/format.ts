@@ -45,6 +45,9 @@ export const SUPPRESSION: Readonly<Record<number, string>> = {
   [Change_SuppressionReason.BELOW_THRESHOLD]: '变化太小',
   [Change_SuppressionReason.TRIGGER_NOT_MET]: '未满足触发条件',
   [Change_SuppressionReason.FLICKER]: '很快又恢复了（闪变）',
+  [Change_SuppressionReason.SELF_CHANGING]: '自己在变的部分',
+  [Change_SuppressionReason.WORDING_ONLY]: '只换了说法',
+  [Change_SuppressionReason.FORMAT_ONLY]: '只换了写法或排列',
 };
 
 export const TRIGGERS: Readonly<Record<number, string>> = {

@@ -28,7 +28,8 @@ message Change {
   enum State {
     // Never written.
     STATE_UNSPECIFIED = 0;
-    // The trigger fired on an HTML source; a second fetch about Stability.confirm_delay_minutes later decides.
+    // The page differs from the notified state on an HTML source; a second fetch about
+    // Stability.confirm_delay_minutes later decides.
     STATE_PENDING_CONFIRMATION = 1;
     // A change for the owner: the inbox (ListChanges `state = NEW`) until acknowledged. The notified state
     // moved to it.
@@ -49,6 +50,14 @@ message Change {
     SUPPRESSION_REASON_TRIGGER_NOT_MET = 2;
     // The confirmation fetch saw the page back at its notified state (A to B to A) within the window.
     SUPPRESSION_REASON_FLICKER = 3;
+    // A page watched for any change or new items: only parts that move by themselves differ (they differ
+    // between two reads a minute apart, or take turns).
+    SUPPRESSION_REASON_SELF_CHANGING = 4;
+    // The same page says the same in other words (a label's wording, a relative time).
+    SUPPRESSION_REASON_WORDING_ONLY = 5;
+    // The same page holds the same text written or arranged differently (punctuation, case, spaces, line
+    // breaks, order, the format of a date or number).
+    SUPPRESSION_REASON_FORMAT_ONLY = 6;
   }
 
   // What decided the change.
@@ -144,6 +153,9 @@ message Change {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "watch.ziyixi.science/Snapshot"
   ];
+  // SUPPRESSION_REASON_SELF_CHANGING: how many more times within a day the page moved by itself; those are
+  // counted here instead of being recorded as changes of their own.
+  int32 repeat_count = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One line of a change's difference.

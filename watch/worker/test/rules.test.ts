@@ -20,13 +20,14 @@ import { detectCharset, decodeBody, headerCharset, mediaType, sniffCharset } fro
 import { decodeEntities } from '../src/extract/entities.ts';
 import { parseFeed } from '../src/extract/feed.ts';
 import { canonicalJson, evaluatePath, parsePath, valueKey } from '../src/extract/jsonpath.ts';
+import { longLines } from '../src/extract/long.ts';
 import { markdownLines } from '../src/extract/markdown.ts';
 import { findNumber, parseNumber } from '../src/extract/number.ts';
 import { jsonValues, readJsonLd } from '../src/extract/structured.ts';
 import { contentTypeFits, isChallenge, isMojibake, isTooShort, statusFailure } from '../src/health.ts';
 import { DAY, HOUR, MINUTE } from '../src/limits.ts';
 import { parseRobots, robotsAllows, robotsFromAnswer } from '../src/robots.ts';
-import { decodeSnapshot, encodeSnapshot, gzip } from '../src/snapshot.ts';
+import { alignKeys, alike, decodeSnapshot, encodeSnapshot, gzip, isOutdated } from '../src/snapshot.ts';
 import { checkRedirect, checkUri } from '../src/url-policy.ts';
 
 const T = Date.parse('2026-10-01T10:00:00Z');
@@ -228,11 +229,37 @@ describe('JSONPath and structured data', () => {
         { url: 'https://x.example/1', name: 'a' },
       ],
     };
-    expect(evaluatePath(document, parsePath('$.items[*].name') ?? [])).toEqual(['b', 'a']);
+    expect(evaluatePath(document, parsePath('$.items[*].name') ?? [])).toEqual({
+      values: ['b', 'a'],
+      truncated: false,
+    });
     const values = jsonValues(document, '$.items');
     expect(values?.items.map((item) => item.key)).toEqual(['id:2', 'url:https://x.example/1']);
     expect(canonicalJson({ b: 1, a: [true, null] })).toBe('{"a":[true,null],"b":1}');
-    expect(valueKey('plain')).toBe('plain');
+    expect(valueKey('plain')).toEqual({ key: 'plain', named: true });
+    expect(valueKey('a plain text')).toEqual({ key: 'a plain text', named: false });
+  });
+
+  it('reads a value too long for one line by its members, whole, and says when values were dropped', () => {
+    const jobs = Array.from({ length: 40 }, (_, i) => ({ title: `Job ${String(i)} ${'text '.repeat(20)}`.trim() }));
+    const document = { jobs, note: { by: 'office', at: '2026-10-01' }, status: 'open' };
+    const open = jsonValues(document, '');
+    expect(open?.truncated).toBe(false);
+    expect(open?.items).toHaveLength(1);
+    expect(open?.lines).toHaveLength(42);
+    expect(open?.lines[0]).toBe(`jobs[]: {"title":"${jobs[0]?.title ?? ''}"}`);
+    expect(open?.lines.slice(-2)).toEqual(['note: {"at":"2026-10-01","by":"office"}', 'status: open']);
+    // A change behind the first 2,000 characters is a change of its own line only.
+    const closed = jsonValues({ ...document, status: 'closed' }, '');
+    expect(closed?.lines.filter((line) => open?.lines.includes(line) !== true)).toEqual(['status: closed']);
+
+    const prose = `First sentence. ${'Another sentence of a long text. '.repeat(100)}The last one.`;
+    expect(jsonValues({ text: prose }, '$.text')?.lines.at(-1)).toBe('The last one.');
+    const many = Array.from({ length: 501 }, (_, i) => i);
+    expect(jsonValues(many, '')?.lines).toHaveLength(500);
+    expect(jsonValues(many, '')?.truncated).toBe(true);
+    expect(jsonValues({ many }, '$.many[*]')?.truncated).toBe(true);
+    expect(jsonValues(many.slice(1), '')?.truncated).toBe(false);
   });
 
   it('reads JSON-LD products and offers with their availability, @graph and arrays included', () => {
@@ -272,12 +299,20 @@ describe('feeds', () => {
       '<rss><channel><item><title><![CDATA[A &amp; B]]></title><link>https://n.example/1</link><guid>g1</guid><description>&lt;p&gt;Hi&lt;/p&gt;</description></item></channel></rss>',
       true,
     );
-    expect(rss).toEqual({ ok: true, items: [{ key: 'g1', text: 'A & B — https://n.example/1 — Hi' }] });
+    expect(rss).toEqual({
+      ok: true,
+      items: [{ key: 'g1', text: 'A & B — https://n.example/1 — Hi', named: true }],
+      truncated: false,
+    });
     const atom = parseFeed(
       '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:1</id><title>T</title><link rel="alternate" href="https://a.example/1"/></entry></feed>',
       false,
     );
-    expect(atom).toEqual({ ok: true, items: [{ key: 'tag:1', text: 'T — https://a.example/1' }] });
+    expect(atom).toEqual({
+      ok: true,
+      items: [{ key: 'tag:1', text: 'T — https://a.example/1', named: true }],
+      truncated: false,
+    });
     const json = parseFeed(
       JSON.stringify({
         version: 'https://jsonfeed.org/version/1.1',
@@ -285,8 +320,30 @@ describe('feeds', () => {
       }),
       false,
     );
-    expect(json).toEqual({ ok: true, items: [{ key: 'https://j.example/1', text: 'J — https://j.example/1' }] });
+    expect(json).toEqual({
+      ok: true,
+      items: [{ key: 'https://j.example/1', text: 'J — https://j.example/1', named: true }],
+      truncated: false,
+    });
     expect(parseFeed('<html><body>no</body></html>', false)).toEqual({ ok: false });
+  });
+
+  it('says when a feed holds more items than are kept, and an item keyed by its title only', () => {
+    const items = Array.from({ length: 501 }, (_, i) => `<item><title>Item ${String(i)}</title></item>`);
+    const feed = parseFeed(`<rss><channel>${items.join('')}</channel></rss>`, false);
+    expect(feed.ok && [feed.items.length, feed.truncated, feed.items[0]?.named]).toEqual([500, true, false]);
+  });
+
+  it.each([
+    ['a run of <', `<rss><channel><item><title>${'<'.repeat(400_000)}</title></item></channel></rss>`],
+    ['unclosed items', `<rss><channel>${'<item>'.repeat(100_000)}`],
+    ['unclosed titles', `<rss><channel><item>${'<title>'.repeat(100_000)}</item></channel></rss>`],
+    ['open CDATA', `<rss><channel><item><title>${'<![CDATA['.repeat(60_000)}</title></item></channel></rss>`],
+    ['a prefix without an end', `<rss><channel><item><${'a'.repeat(400_000)}</item></channel></rss>`],
+  ])('reads a hostile feed in linear time: %s', (_, body) => {
+    const start = performance.now();
+    parseFeed(body, true);
+    expect(performance.now() - start).toBeLessThan(1_500);
   });
 });
 
@@ -299,6 +356,26 @@ describe('markdown, numbers and entities', () => {
     );
     expect(lines).toEqual(['Title', 'Bold item with a link <https://m.example.com/x>', 'a | b', '1 | 2']);
   });
+
+  it('splits a long paragraph after its sentences, and one without any at the length of a line', () => {
+    const base = 'https://m.example.com/doc';
+    const sentences = Array.from({ length: 80 }, (_, i) => `Sentence ${String(i)} of a very long paragraph.`);
+    expect(markdownLines(sentences.join(' '), false, base)).toEqual({ lines: sentences, truncated: false });
+    expect(longLines('句子一。句子二！'.repeat(400))).toHaveLength(800);
+    expect(longLines('字'.repeat(4_500)).map((line) => line.length)).toEqual([2000, 2000, 500]);
+    expect(longLines('short. text')).toEqual(['short. text']);
+    const pages = markdownLines('x y. '.repeat(5_100), false, base);
+    expect([pages.lines.length, pages.truncated]).toEqual([5000, true]);
+  });
+
+  it.each(['[', '![', '<!--', '<a', '](', '[a](', '`', '*', '[a](b "'])(
+    'reads a hostile run of %s in linear time',
+    (part) => {
+      const start = performance.now();
+      markdownLines(part.repeat(Math.ceil(400_000 / part.length)), true, 'https://m.example.com/doc');
+      expect(performance.now() - start).toBeLessThan(1_500);
+    },
+  );
 
   it('reads numbers with separators, signs and a decimal comma; after a label', () => {
     expect(parseNumber('1,299.00')).toBe(1299);
@@ -354,6 +431,37 @@ describe('the health gate', () => {
     ).toBe(false);
   });
 
+  it('reads an ordinary page that carries a protection product, and still knows its block page', () => {
+    const article = `<p>${'A full paragraph of the ordinary page. '.repeat(12)}</p>`;
+    const challenge = (status: number, html: string) =>
+      isChallenge(status, new Headers(), new TextEncoder().encode(html));
+    for (const mark of [
+      '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>',
+      '<script src="/_Incapsula_Resource?SWJIYLWA=1"></script>',
+      '<title>Release notes | reCAPTCHA | Example</title>',
+      '<script src="https://x.token.awswaf.com/challenge.js"></script>',
+      '<script>var bm-verify = 1</script>',
+    ]) {
+      expect(challenge(200, `<html><head>${mark}</head><body>${article}</body></html>`), mark).toBe(false);
+      // The same mark on a page with nothing of its own, or on an error answer, is the block page.
+      expect(challenge(200, `<html><head>${mark}</head><body><p>One moment.</p></body></html>`), mark).toBe(true);
+      expect(challenge(403, `<html><head>${mark}</head><body>${article}</body></html>`), mark).toBe(true);
+    }
+    // A challenge's own marks tell it whatever else the page says; text inside scripts is not the page's.
+    for (const mark of [
+      '<title>Just a moment...</title>',
+      '<div id="cf-chl-widget"></div>',
+      '<script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script>',
+      '<div id="px-captcha"></div>',
+    ])
+      expect(challenge(200, `<html><body>${mark}${article}</body></html>`), mark).toBe(true);
+    const script = `<script>_incapsula_resource;${'word '.repeat(200)}</script>`;
+    expect(challenge(200, `<html><body>${script}</body></html>`)).toBe(true);
+    const start = performance.now();
+    challenge(200, `<i>_incapsula_resource</i>${'<script>'.repeat(30_000)}`);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
   it('checks the content type per source, mojibake, too short and the status', () => {
     const html = { kind: 'html', include: [], exclude: [], keepLinks: false, keepLandmarks: false } as const;
     expect(contentTypeFits(html, 'text/html', true)).toBe(true);
@@ -382,17 +490,48 @@ describe('snapshots', () => {
     expect((await decodeSnapshot(bytes)).truncated).toBe(true);
   });
 
-  it('round-trip, and keep only the first lines of a text over 64 KiB compressed', async () => {
+  it('the first format compares by its lines, and is outdated when it may have lost text', () => {
+    const old = (lines: string[], truncated = false) => ({
+      lines,
+      keys: ['id:⟨随机串⟩'],
+      number: null,
+      availability: null,
+      truncated,
+      legacy: true,
+    });
+    const now = { lines: ['a', 'b'], keys: ['id:1', 'id:2'], number: null, availability: null };
+    const [baseline, view] = alignKeys(old(['a']), now);
+    expect([baseline.keys, view.keys]).toEqual([['a'], ['a', 'b']]);
+    expect(alignKeys(now, now)).toEqual([now, now]);
+    expect(isOutdated(old(['a'], true), 1_000)).toBe(false);
+    expect(isOutdated(old(['a'], true), 40_000)).toBe(true);
+    expect(isOutdated(old(['a', 'x'.repeat(1_990)]), 1_000)).toBe(true);
+    expect(isOutdated({ ...now, lines: ['x'.repeat(2_000)] }, 40_000)).toBe(false);
+  });
+
+  it('a text that a snapshot could not keep whole is compared up to where it was cut', () => {
+    const content = (lines: string[]) => ({ lines, keys: lines, number: null, availability: null });
+    const cut = { ...content(['a', 'b']), cut: true };
+    expect(alike(cut, content(['a', 'b', 'c', 'd']))[1].lines).toEqual(['a', 'b']);
+    expect(alike(content(['a', 'b', 'c']), cut)[0].keys).toEqual(['a', 'b']);
+    const whole = content(['a', 'b', 'c']);
+    expect(alike(whole, whole)[1]).toBe(whole);
+  });
+
+  it('round-trip, and keep only the first lines of a text over 512 KiB compressed', async () => {
     const content = { lines: ['a', 'b'], keys: ['k1'], number: '12', availability: 'InStock' };
     const { bytes, lines } = await encodeSnapshot(content);
     expect(lines).toBe(2);
     expect(await decodeSnapshot(bytes)).toEqual({ ...content, truncated: false });
-    const random = Array.from({ length: 3000 }, (_, i) => `${String(i)} ${crypto.randomUUID()} ${crypto.randomUUID()}`);
+    const random = Array.from({ length: 5000 }, (_, i) =>
+      Array.from({ length: 8 }, () => crypto.randomUUID()).join(String(i)),
+    );
     const big = await encodeSnapshot({ lines: random, keys: random, number: null, availability: null });
-    expect(big.bytes.byteLength).toBeLessThanOrEqual(64 * 1024);
-    expect(big.lines).toBeLessThan(3000);
+    expect(big.bytes.byteLength).toBeLessThanOrEqual(512 * 1024);
+    expect(big.lines).toBeLessThan(5000);
     expect((await decodeSnapshot(big.bytes)).lines).toEqual(random.slice(0, big.lines));
-    expect((await decodeSnapshot(big.bytes)).truncated).toBe(true);
+    const back = await decodeSnapshot(big.bytes);
+    expect([back.truncated, back.cut, back.legacy]).toEqual([true, true, undefined]);
   });
 });
 
@@ -401,7 +540,8 @@ describe('snapshots', () => {
 import { decodeCell, encodeCell } from '../src/backup.ts';
 import { jpegDimensions } from '../src/browser.ts';
 import { selectorOf, supportedSelector, type Frame } from '../src/extract/html.ts';
-import { confirmWindowMs, decideAsSeen, storedConfig, type CheckDeps } from '../src/pipeline.ts';
+import { storedConfig } from '../src/pipeline.ts';
+import { confirmWindowMs, decideAsSeen, type CheckDeps } from '../src/record.ts';
 import { errorCode, laneOf } from '../src/scheduler.ts';
 import type { ChangeRow, WatchRow } from '../src/store.ts';
 
@@ -521,7 +661,7 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
     expect(laneOf({ ...baseRow, settings: '{invalid-json' })).toBe('news.example.com');
   });
 
-  it('computes confirmWindowMs and settles pending changes with decideAsSeen in pipeline.ts', () => {
+  it('computes confirmWindowMs and settles pending changes with decideAsSeen in record.ts', () => {
     const cfg = storedConfig({
       settings: JSON.stringify({
         display_name: 'Shop',

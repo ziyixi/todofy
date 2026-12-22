@@ -10,9 +10,14 @@ function random(length: number): string {
   return Array.from(bytes, (byte) => ALPHABET[byte % 36] ?? '0').join('');
 }
 
-/** A change ID for a change created at `now` (base 36 epoch milliseconds, 9 digits, until the year 5188). */
+/** What every change ID made at `now` starts with (base 36 epoch milliseconds, 9 digits, until the year 5188). */
+export function changeIdAt(now: number): string {
+  return Math.max(0, Math.floor(now)).toString(36).padStart(9, '0').slice(-9);
+}
+
+/** A change ID for a change created at `now`. */
 export function changeId(now: number): string {
-  return `${Math.max(0, Math.floor(now)).toString(36).padStart(9, '0').slice(-9)}${random(7)}`;
+  return `${changeIdAt(now)}${random(7)}`;
 }
 
 /** A watch ID: `w` and 9 random characters (AIP-122, Watch.name's rule). */

@@ -32,7 +32,8 @@ import {
   WAKE_MS,
 } from './limits.ts';
 import { REQUESTS_PER_CHECK, type Budget } from './obtain.ts';
-import { recordInternalError, runCheck, storedConfig, type CheckDeps, type CheckOutcome } from './pipeline.ts';
+import { recordInternalError, runCheck, storedConfig } from './pipeline.ts';
+import type { CheckDeps, CheckOutcome } from './record.ts';
 import type { WatchRow } from './store.ts';
 import { activeShed, SHED_CHECK_SPACING_MS } from './ops-status.ts';
 import { activePause } from './op-runs.ts';

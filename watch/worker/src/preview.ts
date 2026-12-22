@@ -24,7 +24,8 @@ import {
   type PreviewWatchResponse,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { acceptFor, type WatchConfig } from './config.ts';
-import { buildContent, viewOf } from './content.ts';
+import { buildContent, viewOf, type Content } from './content.ts';
+import { evaluateReads, isJudged } from './evaluate-reads.ts';
 import { extract } from './extract/index.ts';
 import { findNumber } from './extract/number.ts';
 import { cleanLine } from './normalize.ts';
@@ -40,9 +41,9 @@ import {
 } from './limits.ts';
 import { failureReason, suppressionReason, triggerKind } from './model.ts';
 import { obtain, REQUESTS_PER_CHECK, type AnswerMeta, type Budget, type Obtained, type ObtainDeps } from './obtain.ts';
-import { decodeSnapshot, gunzip, gzip } from './snapshot.ts';
+import { alignKeys, alike, decodeSnapshot, gunzip, gzip } from './snapshot.ts';
 import { utcDay } from './etiquette.ts';
-import { evaluate } from './triggers.ts';
+import { evaluate, type Evaluation } from './triggers.ts';
 import type { Store } from './store.ts';
 
 export interface PreviewDeps extends ObtainDeps {
@@ -187,6 +188,13 @@ export interface Comparison {
   readonly seenId: number | null;
 }
 
+/** What the watch would say of the page as it reads now; a judged page's change still needs its second read. */
+function evaluatePreview(config: WatchConfig, baseline: Content, previous: Content, now: Content): Evaluation {
+  if (isJudged(config)) return evaluateReads(config, [baseline], [now]);
+  const [told, view] = alignKeys(baseline, now);
+  return evaluate(config.trigger, told, previous, view);
+}
+
 /** The preview of `config`, compared with an existing watch's texts when `comparison` is given. */
 export async function preview(
   deps: PreviewDeps,
@@ -258,9 +266,10 @@ export async function preview(
     const snapshot = deps.store.snapshot(comparison.baselineId);
     const seen = comparison.seenId === null ? undefined : deps.store.snapshot(comparison.seenId);
     if (snapshot !== undefined) {
-      const baseline = viewOf(await decodeSnapshot(snapshot.body), ignored).content;
+      const [told, text] = alike(await decodeSnapshot(snapshot.body), built.content);
+      const baseline = viewOf(told, ignored).content;
       const previous = seen === undefined ? baseline : viewOf(await decodeSnapshot(seen.body), ignored).content;
-      const evaluation = evaluate(config.trigger, baseline, previous, view.content);
+      const evaluation = evaluatePreview(config, baseline, previous, viewOf(text, ignored).content);
       response.trigger = create(PreviewTriggerSchema, {
         fired: evaluation.fired,
         triggerKind: triggerKind(evaluation.kind),

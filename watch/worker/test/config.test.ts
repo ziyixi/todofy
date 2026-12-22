@@ -25,7 +25,7 @@ describe('readConfig', () => {
       host: 'example.com',
       source: { kind: 'html', include: [], exclude: [] },
       trigger: { kind: 'any_change', minLines: 1, minPercent: 0 },
-      confirmDelayMinutes: 15,
+      confirmDelayMinutes: 1,
       intervalMinutes: 360,
       fetcher: 'http',
       notify: 'digest',

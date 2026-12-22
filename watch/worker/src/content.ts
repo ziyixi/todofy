@@ -3,7 +3,8 @@
  * snapshots keep, diffs compare and triggers read. Pure (but for the hash).
  *
  * - lines: the normalized lines (normalize.ts: NFKC, zero-width, whitespace, the default masks);
- * - keys: what NewItemTrigger compares: the items' keys (feeds, JSON), else the normalized lines;
+ * - keys: what NewItemTrigger compares: the items' keys (feeds, JSON), else the normalized lines. A key that is an id
+ *   or a link keeps all but a request's own query values: the masks would make two items with random ids one;
  * - number: NumberTrigger's number, read from the cleaned but unmasked lines (null when the trigger is another);
  * - availability: the first offer's schema.org availability (JSON-LD), or null.
  *
@@ -17,11 +18,15 @@
 import { sha256Hex, type NormalizeConfig, type TriggerConfig } from './config.ts';
 import type { RawPage } from './extract/index.ts';
 import { findNumber, numberText } from './extract/number.ts';
-import { cleanLine, maskLine, normalizeLines } from './normalize.ts';
+import { cleanLine, maskKey, maskLine, normalizeLines } from './normalize.ts';
 
 export interface Content {
   /** Extraction or snapshot lost lines; older callers may not carry a completeness marker. */
   readonly truncated?: boolean;
+  /** Read back from a snapshot that kept only the first lines and keys (snapshot.ts). */
+  readonly cut?: boolean;
+  /** Read back from a snapshot of the first format: masked keys, long lines cut short. */
+  readonly legacy?: boolean;
   readonly lines: readonly string[];
   readonly keys: readonly string[];
   readonly number: string | null;
@@ -47,7 +52,11 @@ export function buildContent(raw: RawPage, normalize: NormalizeConfig, trigger: 
     raw.items === null
       ? normalized.lines
       : raw.items
-          .map((item) => maskLine(cleanLine(item.key), false, normalize.defaultMasks).text)
+          .map((item) => {
+            const key = cleanLine(item.key);
+            if (!normalize.defaultMasks) return key;
+            return item.named ? maskKey(key) : maskLine(key, false).text;
+          })
           .filter((key) => key !== '');
   return {
     ok: true,
@@ -77,7 +86,23 @@ export function viewOf(
   };
 }
 
+/** Whether a trigger reads the items' keys: an id made anew for every request is no difference to the other triggers. */
+export function readsKeys(trigger: TriggerConfig): boolean {
+  return trigger.kind === 'new_item';
+}
+
+export function sameLines(a: readonly string[], b: readonly string[]): boolean {
+  return a === b || (a.length === b.length && a.every((line, index) => line === b[index]));
+}
+
+/** Whether two compared texts say the same to `trigger`, line for line (and key for key). */
+export function sameContent(a: Content, b: Content, trigger: TriggerConfig): boolean {
+  if (a.number !== b.number || a.availability !== b.availability) return false;
+  return sameLines(a.lines, b.lines) && (!readsKeys(trigger) || sameLines(a.keys, b.keys));
+}
+
 /** The hash a check compares (the "seen" and notified states). */
-export function contentSha(content: Content): Promise<string> {
-  return sha256Hex(JSON.stringify([content.lines, content.keys, content.number, content.availability]));
+export function contentSha(content: Content, trigger: TriggerConfig): Promise<string> {
+  const keys = readsKeys(trigger) ? content.keys : null;
+  return sha256Hex(JSON.stringify([content.lines, keys, content.number, content.availability]));
 }

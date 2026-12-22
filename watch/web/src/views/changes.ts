@@ -57,6 +57,7 @@ function badgesOf(change: Change): (HTMLElement | false | null)[] {
     change.state === Change_State.SUPPRESSED || change.shadow
       ? chip('chip muted', SUPPRESSION[change.suppressionReason])
       : null,
+    change.repeatCount > 0 && chip('chip muted', `一天内又动了 ${String(change.repeatCount)} 次`),
     chip('chip muted', TRIGGERS[change.triggerKind]),
   ];
 }

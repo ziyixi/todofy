@@ -273,7 +273,7 @@ async function seed(object: string, options: { largeRequests?: number; evidence?
     `INSERT INTO robots VALUES ('a.example.com', 'allow', ${String(T + DAY)})`,
     `INSERT INTO ledger VALUES ('2026-10-27', 12, 30000, 0)`,
     `INSERT INTO requests VALUES ('11111111-1111-4111-8111-111111111111', 'CreateWatch', 'watches', '{"name":"watches/w1"}', ${String(T - 1000)})`,
-    `INSERT INTO url_fetches VALUES ('https://a.example.com/p', ${String(T - 1000)})`,
+    `INSERT INTO url_fetches (url, at) VALUES ('https://a.example.com/p', ${String(T - 1000)})`,
     `INSERT INTO previews VALUES ('cache-key', 1, '{}', randomblob(100))`,
     `INSERT INTO meta (key, value) VALUES ('pruned_at', '5'), ('digest_day', '2026-10-27'), ('watch_events_floor', '1'), ('last_alarm_at', '${String(T - 60_000)}')`,
     `INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at, counters) VALUES ('op-2026-10-27-0000aaaa', '{"run_id":"op-2026-10-27-0000aaaa"}', 'backup_now', '2026-10-27', 1, 'succeeded', NULL, 2, '{"rows":1}'),
@@ -327,7 +327,7 @@ describe('the daily backup', () => {
     expect(latest.key).toBe('backups/2026-10-28T112300Z/');
     const manifest = await json<Manifest>(`${latest.key}manifest.json`);
     expect(manifest.format).toBe(BACKUP_FORMAT);
-    expect(manifest.schema_version).toBe(8);
+    expect(manifest.schema_version).toBe(9);
     expect(manifest.trigger).toBe('scheduled');
     expect(Object.keys(manifest.excluded).sort()).toEqual(['backup_evidence', 'previews']);
     expect(manifest.tables.map((table) => table.name)).toEqual([
