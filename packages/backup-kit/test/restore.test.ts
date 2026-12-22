@@ -229,6 +229,16 @@ it('refuses what it cannot restore, and resumes or refuses an unfinished restore
     ok: false,
     code: 'backup_not_found',
   });
+  // A bucket whose latest.json is broken, or names a backup that is not complete, is not one without a backup.
+  for (const latest of ['{"key"', 'null', '{"key":"backups/"}', '{"key":"backups/2026-11-27T052300Z/"}']) {
+    const copy = new Bucket();
+    for (const [key, value] of bucket.objects) copy.objects.set(key, value);
+    await copy.bucket.put(LATEST, latest);
+    expect(await restore.startRestore(empty(), copy.bucket, '', NOW), latest).toEqual({
+      ok: false,
+      code: 'backup_unreadable',
+    });
+  }
   await refuse('backup_unreadable', () => 'not a manifest');
   await refuse('backup_unreadable', (manifest) => ({ ...manifest, format: 'other-v1' }));
   await refuse('backup_unreadable', (manifest) => ({ ...manifest, created_at: 'yesterday' }));
