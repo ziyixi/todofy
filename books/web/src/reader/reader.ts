@@ -3,6 +3,7 @@
  * elsewhere, and keeps what was read; what lies around the page (marks, panels, the original) listens to it.
  */
 import { toast } from '@ziyixi/ui-dom';
+import { wait } from '../again.ts';
 import { deviceKind, deviceName, setting } from '../device.ts';
 import type { Reading } from '../reading.ts';
 import {
@@ -40,7 +41,6 @@ type Aim = Spot | 'start' | 'end';
 const known = (aim: Aim): Spot | null => (typeof aim === 'string' || aim.letter === 0 ? null : aim);
 
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class Reader {
   readonly text: Text;

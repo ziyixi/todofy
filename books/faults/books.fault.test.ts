@@ -4,7 +4,7 @@
  */
 import { Book_Failure, Book_State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
-import { blackhole, expect, expectCall, fail, reply, serviceTest, waitFor } from '@ziyixi/service-test';
+import { blackhole, callReal, expect, expectCall, fail, reply, serviceTest, waitFor } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { status, statusFaults } from '@ziyixi/service-test/status';
@@ -95,6 +95,23 @@ serviceTest('says that the contents of a book cannot be read while R2 is silent,
     return answer;
   });
   expect(passages[0]?.text).toBe('An invented paragraph.');
+});
+
+serviceTest('gives the page a file of the book although R2 failed once, or said nothing once', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  expectCall(test.binding('FILES'), { method: 'get', key: /cover\.webp$/ })
+    .willOnce(fail())
+    .willOnce(callReal())
+    .willOnce(blackhole())
+    .willRepeatedly(callReal());
+  const service = await test.start({ timeScale: 0.1 });
+  await addBook(service);
+  await finish(service, (await converter(service).claimBook({})).lease);
+  for (const after of ['a failure', 'silence']) {
+    const answer = await service.fetch(`/files/${BOOK}/1/cover.webp`);
+    expect(answer.status, after).toBe(200);
+    expect(await answer.text()).toBe('a picture');
+  }
 });
 
 serviceTest('asks a silent site again, and has the file although the machine died meanwhile', async (test) => {

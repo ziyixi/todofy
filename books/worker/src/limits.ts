@@ -99,3 +99,5 @@ export const ALARM_RETRY_MS = MINUTE_MS;
  * until the platform ends it 15 minutes later; a step that failed is tried again.
  */
 export const BUCKET_WAIT_MS = 30_000;
+/** How long the page waits for R2 to give a converted file, twice at most. */
+export const FILE_WAIT_MS = 10_000;

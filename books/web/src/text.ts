@@ -1,4 +1,5 @@
 /** A converted book as the reader takes it (books-convert's files.py writes these files), and the questions asked of it. */
+import { fetchFile } from './again.ts';
 
 export interface Chapter {
   /** Its file. */
@@ -56,7 +57,7 @@ const files = new Map<string, Promise<unknown>>();
 function load<T>(url: string): Promise<T> {
   let answer = files.get(url);
   if (answer === undefined) {
-    answer = fetch(url, { credentials: 'same-origin', redirect: 'error' }).then((response) => {
+    answer = fetchFile(url).then((response) => {
       if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
       return response.json();
     });

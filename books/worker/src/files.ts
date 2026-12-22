@@ -9,9 +9,10 @@
  * - the converter's `GET …/books/{book}/parts/{part}` and `PUT …/books/{book}/files/{path}`, under a lease.
  */
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
+import { within } from '@ziyixi/worker-kit/dependency';
 import { PART_SHA256_HEADER, partKey as keyBelow, pouredParts, putPart } from '@ziyixi/worker-kit/file-parts';
 import { booksState, type Env } from './env.ts';
-import { CONVERTED_FILE_MAX_BYTES } from './limits.ts';
+import { CONVERTED_FILE_MAX_BYTES, FILE_WAIT_MS } from './limits.ts';
 import { booksError } from './reasons.ts';
 
 type Context = RouteContext<Env>;
@@ -48,7 +49,9 @@ function upload(context: Context, book: string, part: number): Promise<Routed> {
 }
 
 async function converted({ env, fail, head }: Context, key: string, type: string): Promise<Routed> {
-  const object = await env.FILES.get(key);
+  const read = (): Promise<R2ObjectBody | null> => within('R2', FILE_WAIT_MS, env.FILES.get(key));
+  // R2 fails now and then, and a picture that failed stays broken on the page.
+  const object = await read().catch(read);
   if (object === null) return fail(booksError('NOT_FOUND'));
   const headers = { 'content-type': TYPES[type] ?? '', etag: object.httpEtag };
   return { response: new Response(head ? null : object.body, { headers }), asset: true };

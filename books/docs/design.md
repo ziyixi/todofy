@@ -34,7 +34,8 @@ its picture do not count, for they are often wrong). Its pages are read by a mod
    go on over a page, notes, and figures cut out of the page. The model's boxes are off by up to a line, so the ink of
    the page says where a figure or a formula ends (`cut.py`). One box in twenty is that of the piece before, so the
    page's rows are also dealt out to all pieces in their order, by how much ink so many letters take (`place.py`); a
-   piece the model saw elsewhere is cut where its rows are. A formula with no place of its own is set as its words.
+   piece the model saw in the rows of another one is cut where its own are. Lines that touch are two rows, and so are
+   formulas side by side. A formula with no place of its own is set as its words.
 3. A model that cannot make a page out does not say so: it writes something that sounds right, and something else the
    next time, or one line for ever. So a page is read twice (`worker/src/readings.ts`), and where the two differ in more
    than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten times the price.
@@ -103,6 +104,9 @@ back.
 words of every block), `cover.webp`, `f/*.webp` (figures and formulas) and `p/*.webp` (the original pages). The page treats
 them as a stranger's: `web/src/clean.ts` parses them in a document that runs nothing and lets through only what is on its
 lists, and the content security policy allows no script or style but the page's own.
+
+R2 fails now and then for some seconds. The Worker reads a file a second time, and the page asks again for one that did
+not come (`web/src/again.ts`): a browser shows a picture that failed once as a broken one until the page is loaded anew.
 
 ## The two APIs
 

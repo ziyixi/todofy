@@ -6,6 +6,7 @@
  * are most of its bytes, and the text does not need them. When the room is used up, the book opened longest ago goes.
  */
 import type { Book } from '@ziyixi/proto/books/ui/v1/library_pb';
+import { fetchFile } from './again.ts';
 import { keep, kept } from './device.ts';
 import { bookId, fileUrl, type Manifest } from './text.ts';
 
@@ -35,7 +36,7 @@ const known = (): readonly KeptBook[] => (possible() ? (kept<KeptBook[]>('files'
 async function take(cache: Cache, url: string): Promise<Response | null> {
   const before = await cache.match(url);
   if (before !== undefined) return before;
-  const response = await fetch(url, { credentials: 'same-origin', redirect: 'error', priority: 'low' });
+  const response = await fetchFile(url, { priority: 'low' });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
   await cache.put(url, response.clone());
