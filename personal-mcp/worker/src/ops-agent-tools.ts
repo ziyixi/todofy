@@ -4,13 +4,15 @@
  * other binding (ops-tools.ts). Reads need no lease; the round's writes carry its lease id and token from ops_checkin,
  * a fix run's report its lock from ops_fix_list. `ops_run` only asks Home for the T1 operation or the T2 proposal of the
  * rule that applies to an item: Home checks it against the owner's policy and its caps, and the app runs what Home
- * starts. The assistant's schedule registry learns from ops_checkin alone that a round ran and how it ended
+ * starts. A round of an assistant that is no longer in charge (assistants.ts) is refused here and never reaches Home,
+ * which would count it as a second round of the day. The assistant's schedule registry learns from ops_checkin alone that a round ran and how it ended
  * (schedule-tools.ts). This file holds every registration of this connection; ops-server.ts only composes it.
  */
 import type { McpServer } from '@modelcontextprotocol/server';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
+import { assistantOf } from './assistants.ts';
 import { AGENT_WRITE, DATA, dispatch, READ, requestOf, SERVED } from './ops-tools.ts';
-import { type AssistantRecordStores, roundReported } from './schedule-tools.ts';
+import { type AssistantRecordStores, OTHER_ASSISTANT, roundHeldBack, roundReported } from './schedule-tools.ts';
 import { answer } from './source-tools.ts';
 
 export interface OpsAgentToolEnv {
@@ -41,6 +43,15 @@ const checkin = requestOf('checkin').refine(
       : input.lease_id !== undefined && input.token !== undefined && input.outcome !== undefined,
   'start takes no other field; end takes lease_id, token and outcome, and may take suggestions.',
 );
+/** Home's own answer to a start it refuses, with this server's code: another assistant is in charge. */
+const HELD_BACK = {
+  ok: false,
+  code: OTHER_ASSISTANT,
+  home_path: null,
+  lease_id: null,
+  token: null,
+  expires_at: null,
+} satisfies W.CheckinResponse;
 // The agent's reset of the self-test item is a write of its round (Home's design "Self-test item").
 const selftest = requestOf('resetSelftest').required({ lease_id: true, token: true });
 /** The other tools' inputs, built once with the module, as checkin's and selftest's are (ops-tools.ts). */
@@ -64,13 +75,14 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv, r
     {
       title: 'Start or end the ops round',
       description:
-        "Start the ops round (action start) or end it (action end, with the round's lease_id and token and its outcome: ok, or the failure's code; and at most three suggestions, what the round saw but may not change itself, which Home hands to the next fix run for the owner's Claude project). Home grants one lease at a time and only inside the round's window; a start outside it is refused and lowers the agent mode. Every other write of the round carries the lease_id and token; a lease that expires ends the round as failed. " +
+        "Start the ops round (action start) or end it (action end, with the round's lease_id and token and its outcome: ok, or the failure's code; and at most three suggestions, what the round saw but may not change itself, which Home hands to the next fix run for the owner's Claude project). Home grants one lease at a time and only inside the round's window; a start outside it is refused and lowers the agent mode; code other_assistant means another assistant is in charge now, so the round ends at once and says nothing. Every other write of the round carries the lease_id and token; a lease that expires ends the round as failed. " +
         DATA,
       inputSchema: checkin,
       annotations: AGENT_WRITE,
     },
-    (input) =>
+    (input, ctx) =>
       answer('OPS', async () => {
+        if (roundHeldBack(records, input, assistantOf(ctx))) return HELD_BACK;
         const reply = await dispatch(home, 'checkin', input);
         roundReported(records, input, reply, Date.now());
         return reply;

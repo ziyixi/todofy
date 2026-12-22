@@ -13,6 +13,12 @@ routes = [
   { pattern = "mcp-owner.ziyixi.science", custom_domain = true },
 ]
 
+# The assistant's skill (plugin/skills/), which the Worker serves to a new assistant.
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = false
+
 [observability]
 enabled = true
 [observability.logs]

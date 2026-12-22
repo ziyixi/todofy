@@ -48,7 +48,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Recall | [Design](../recall/docs/design.md), [AGENTS](../recall/AGENTS.md) | [Mobile](../recall/docs/mobile.md), [verification](../recall/docs/verification.md) |
 | Money | [Design](../money/docs/design.md), [AGENTS](../money/AGENTS.md) | [README](../money/README.md) |
 | Model Router | [Design](../model-router/docs/design.md), [AGENTS](../model-router/AGENTS.md) | [Deployment](../model-router/docs/deployment.md), [backup](../model-router/docs/backup.md), [verification](../model-router/docs/verification.md) |
-| Personal MCP | [README](../personal-mcp/README.md), [AGENTS](../personal-mcp/AGENTS.md) | [Connection](../personal-mcp/docs/connection.md), [verification](../personal-mcp/docs/verification.md) |
+| Personal MCP | [README](../personal-mcp/README.md), [AGENTS](../personal-mcp/AGENTS.md) | [Connection](../personal-mcp/docs/connection.md), [changing the assistant](../personal-mcp/docs/assistant-switch.md), [verification](../personal-mcp/docs/verification.md) |
 | Website | [Architecture](../website/docs/architecture.md) | [Release](../website/docs/release.md), [cutover](../website/docs/cutover.md), [verification](../website/docs/verification.md) |
 | Newsletter | [README](../newsletter/README.md) | Its independent container release and VPS runbook in `newsletter/` |
 | Newsletter console | [README](../newsletter-console/README.md), [AGENTS](../newsletter-console/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |

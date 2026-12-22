@@ -36,7 +36,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | money | [AGENTS](money/AGENTS.md) | 钱的流向：收账、对账与流向图 |
 | newsletter | [AGENTS](newsletter/AGENTS.md) | 每日简报引擎，VPS 容器 |
 | newsletter-console | [AGENTS](newsletter-console/AGENTS.md) | 每日简报的只读控制台 |
-| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | Claude 与 ChatGPT 的私人工具、工作记录和运维连接 |
+| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | 个人助理（任何一家，可随时换）的私人工具、工作记录和运维连接 |
 | platform | [README](platform/README.md) | k3s 发布与运行状态 API |
 | recall | [AGENTS](recall/AGENTS.md) | 浏览时间线、全文搜索与 Dropbox 归档 |
 | storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |

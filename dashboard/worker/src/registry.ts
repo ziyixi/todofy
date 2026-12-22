@@ -299,7 +299,7 @@ const ENTRIES: readonly EntryDef[] = [
   {
     id: 'personal-mcp',
     name: '个人 MCP',
-    description: 'ChatGPT 私有工具与事件订阅',
+    description: '个人助理的工具、记录与事件订阅',
     domain: 'platform',
     group: 'services',
     icon: 'server',

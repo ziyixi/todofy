@@ -5,9 +5,8 @@ import type { ContentToolEnv } from '../src/content.ts';
 import type { GraphReviewService } from '@ziyixi/proto/graph/review/v1/graph_review_service_wire';
 import { RunReportStore } from '../src/run-reports.ts';
 import { AgentInboxStore } from '../src/agent-inbox.ts';
-import { AgreementStore } from '../src/agreements.ts';
-import { ScheduleStore } from '../src/schedules.ts';
 import { createTestWorkStorage, createToolCaller } from './harness.ts';
+import { createTestRecords } from './records.ts';
 
 const NOW = new Date('2026-10-21T15:30:00Z');
 const DAY = '2026-10-21';
@@ -646,8 +645,7 @@ it('relays fresh weekly_reports in full brief and wakes light brief only on aler
 });
 
 it("records the morning task's run and hands it what it goes by, on the full read only", async () => {
-  const storage = createTestWorkStorage();
-  const records = { schedules: new ScheduleStore(storage), agreements: new AgreementStore(storage) };
+  const records = createTestRecords();
   expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).not.toHaveProperty('schedule');
   // Due half an hour before the read.
   const morning = {
@@ -665,6 +663,19 @@ it("records the morning task's run and hands it what it goes by, on the full rea
   expect(full['schedule']).toMatchObject({ task: 'morning', go: true, due_at: '2026-10-21T15:00:00.000Z', owed: [] });
   expect(records.schedules.view(NOW.getTime()).tasks[0]?.runs.at(-1)?.state).toBe('running');
   expect(DAY_BRIEF_INSTRUCTIONS).toContain('schedule.instructions');
+
+  // A task whose text changed is named, so that none changes unseen; a first text is not.
+  records.texts.set('morning', 'Synthetic.', null, NOW.getTime());
+  expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).not.toHaveProperty(
+    'task_texts_changed',
+  );
+  records.texts.set('morning', 'Synthetic, changed.', null, NOW.getTime());
+  expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).toMatchObject({
+    task_texts_changed: [{ task: 'morning', version: 2 }],
+  });
+  expect((await setup({ records }).call('day_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty(
+    'task_texts_changed',
+  );
 });
 
 it('relays open agent_inbox summary in the morning brief only and never fails the brief on inbox errors', async () => {

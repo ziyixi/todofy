@@ -1,6 +1,7 @@
 # Personal Cloud connection
 
 Access Managed OAuth protects the existing private ChatGPT App and the owner's [Claude](#claude) custom connector.
+Which assistant uses them can change at any time: [Changing the assistant](assistant-switch.md).
 Keep the App identity and account connection; application publication and plugin/tool-catalog refresh are separate
 operations. Current tools are defined by the Worker, with usage rules in
 [the skill](../plugin/skills/personal-cloud/SKILL.md).
@@ -15,7 +16,7 @@ operations. Current tools are defined by the Worker, with usage rules in
 2. Deploy the private Tasks, Todofy Mail, Recall, Watch and Home entrypoints before MCP binds them. Main Actions
    enforces the declared provider order; the Work store uses the existing DO and audience.
 3. Connect through the existing private App and complete the normal Access login. After adding tools, refresh its
-   catalog and verify the actual discovered tools and event types. An Inspector call alone does not verify Dots.
+   catalog and verify the actual discovered tools and event types. An Inspector call alone does not verify the client.
 4. If changing the packaged skill, retrieve the current App-backed manifest, update its version and skill files,
    and preserve its App binding, title, description and sharing. Worker deployment does not publish this package.
 
@@ -26,7 +27,7 @@ registration endpoint and no Client ID Metadata Document, so Claude registers th
 callback, `https://claude.ai/api/mcp/auth_callback`, which the Access app allows exactly. Claude Code uses that
 connector through the owner's claude.ai account; the Access app allows no loopback client. Claude does not subscribe
 to MCP events: it sees Work reports and source changes only when it reads them. Its skill is
-[`claude/skills/personal-cloud/SKILL.md`](../claude/skills/personal-cloud/SKILL.md), uploaded to the owner's claude.ai
+[`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md), the same as any client's, uploaded to the owner's claude.ai
 account. The connector's tools are set to always allow, so that skill's write-authorization section carries the
 owner's confirmation rules. Re-upload it after a change.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
@@ -181,7 +182,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 `EVENTS_FROZEN = "true"` (`wrangler.toml`) freezes the ChatGPT push path: `events/list` answers no events and
 `events/subscribe` refuses with reason `events_frozen` (recorded as the last subscription request). Unsubscribing, the
 tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. To reopen: say
-in both copies of the skill (AGENTS.md) that events arrive again, remove the var, deploy, then subscribe again from the
+in the skill (AGENTS.md) that events arrive again, remove the var, deploy, then subscribe again from the
 App (each source takes a fresh baseline). OAuth registration and tool calls remain available while push is frozen. The
 rest of this section describes the open path.
 
@@ -212,13 +213,13 @@ Work read requests it; while Home sheds, the subscription's reads come every 15 
 at the minute's. An expired cursor creates a new baseline plus one blocked gap report per affected open Work.
 When no open Work has a Watch link, the next attachment starts fresh.
 
-`review_at` is a hint, not a scheduler. Authorized Dots schedules and local Codex delegation use their native
+`review_at` is a hint, not a scheduler. Authorized schedules of the assistant and local Codex delegation use their native
 facilities; saving a reference in MCP does not start them. `watch_read`/`watch_view` read stored evidence and never
 fetch a page or call a model. Work lifecycle and cleanup rules are in [work memory](work-memory.md).
 
 ## Acceptance
 
-Use a synthetic event with a fresh request ID; confirm both the accepted signed callback and the Dot's reply
+Use a synthetic event with a fresh request ID; confirm both the accepted signed callback and the assistant's reply
 identifying that event. Replay the same request once, then unsubscribe. For business tests use temporary synthetic
 records and verify their actual source effects separately. Do not read real mail or browsing records as fixtures.
 
