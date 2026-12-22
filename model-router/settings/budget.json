@@ -2,7 +2,7 @@
   "total_usd": 100,
   "providers": {
     "anthropic": 100,
-    "openai": 15,
+    "openai": 95,
     "gemini": 5
   },
   "callers": {
@@ -18,7 +18,7 @@
     "2026-12": {
       "total_usd": 120,
       "providers": { "anthropic": 115, "openai": 60 },
-      "callers": { "private-jobs": { "cap_usd": 60, "yield_anthropic_usd": 95 } }
+      "callers": { "private-jobs": { "cap_usd": 60, "yield_anthropic_usd": 95 }, "console": { "cap_usd": 4 } }
     },
     "2027-01": {
       "total_usd": 100,
