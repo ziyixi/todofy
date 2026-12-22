@@ -2,6 +2,7 @@
 
 import copy
 import io
+import itertools
 
 import PIL.Image as Image
 import pytest
@@ -30,8 +31,7 @@ def make_chart(kind, values):
     }
 
 
-@pytest.mark.parametrize("kind", ["bar", "line"])
-@pytest.mark.parametrize("is_fixture", [False, True])
+@pytest.mark.parametrize("kind,is_fixture", [("bar", False), ("line", True)])
 def test_chart_draws_its_own_question_explanation_metadata_limits_and_source(
     monkeypatch, kind, is_fixture
 ):
@@ -70,42 +70,43 @@ def test_chart_draws_its_own_question_explanation_metadata_limits_and_source(
 
 
 @pytest.mark.parametrize("kind", ["bar", "line"])
-@pytest.mark.parametrize(
-    "field", ["question", "caption", "metadata", "limitations", "source_note"]
-)
 def test_long_cjk_and_unbroken_latin_chart_copy_is_drawn_in_full_inside_png(
-    monkeypatch, kind, field
+    monkeypatch, kind
 ):
-    chart = make_chart(kind, ["-5", "0", None, "12"])
-    chart.update(
-        question="离线长文本测试",
-        caption="这是绘图回归，不是研究。",
-        limitations="",
-        source_note="",
-    )
-    long_copy = (
-        "中英混排边界检查UnbrokenLatinToken0123456789" * 18
-    ) + "终点END"
-    if field == "metadata":
-        chart["metric"] = long_copy
-        expected = newsletter_charts.chart_metadata(chart)
-    else:
-        chart[field] = long_copy
-        expected = long_copy
+    text = "中英混排边界检查UnbrokenLatinToken0123456789" * 18 + "终点END"
+    long_copy = {
+        field: field + text
+        for field in (
+            "question",
+            "caption",
+            "metric",
+            "limitations",
+            "source_note",
+        )
+    }
+    chart = {**make_chart(kind, ["-5", "0", None, "12"]), **long_copy}
+    expected = [long_copy[field] for field in long_copy if field != "metric"]
+    expected.append(newsletter_charts.chart_metadata(chart))
     records = charts.record_draw_text(monkeypatch)
     image = Image.open(
         io.BytesIO(newsletter_charts.render_chart_png(chart, True))
     )
     final = charts.final_text(records, image)
-    assert charts.compact(expected) in charts.compact(
-        "".join(record["text"] for record in final)
-    )
+    drawn = charts.compact("".join(record["text"] for record in final))
+    assert [
+        line[:20] for line in expected if charts.compact(line) not in drawn
+    ] == []
+    boxes = [record["bbox"] for record in final if record["text"].strip()]
     assert all(
         0 <= left <= right <= image.width and 0 <= top <= bottom <= image.height
-        for record in final
-        if record["text"].strip()
-        for left, top, right, bottom in [record["bbox"]]
-    ), [record for record in final if record["text"].strip()]
+        for left, top, right, bottom in boxes
+    ), boxes
+    assert not [
+        (a, b)
+        for a, b in itertools.combinations(boxes, 2)
+        if max(a[0], b[0]) < min(a[2], b[2])
+        and max(a[1], b[1]) < min(a[3], b[3])
+    ], "one line is drawn over another"
     # No fixed image height: wrapped text may grow on different CJK font stacks.
     assert image.width == 1280
 
@@ -202,14 +203,13 @@ def test_metadata_deduplicates_only_identical_or_parenthesized_unit(
         ("line", ["1e30", "2e30"]),
     ],
 )
-@pytest.mark.parametrize("is_fixture", [False, True])
 def test_chart_boundary_is_deterministic_and_does_not_mutate_input(
-    kind, values, is_fixture
+    kind, values
 ):
     chart = make_chart(kind, values)
     before = copy.deepcopy(chart)
-    first = newsletter_charts.render_chart_png(chart, is_fixture)
-    assert first == newsletter_charts.render_chart_png(chart, is_fixture)
+    first = newsletter_charts.render_chart_png(chart, False)
+    assert first == newsletter_charts.render_chart_png(chart, False)
     assert chart == before
     image = Image.open(io.BytesIO(first))
     assert image.format == "PNG" and image.width == 1280

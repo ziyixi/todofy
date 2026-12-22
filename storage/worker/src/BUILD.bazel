@@ -9,6 +9,16 @@ filegroup(
     visibility = ["//tools/service-catalog/tests:__pkg__"],
 )
 
+# The names the job copies are kept by, which the service catalog repeats (tools/service-catalog/tests/test_catalog.py).
+filegroup(
+    name = "fixed_backup_clients",
+    srcs = [
+        "kv-backup.ts",
+        "vps-backup.ts",
+    ],
+    visibility = ["//tools/service-catalog/tests:__pkg__"],
+)
+
 worker_sources(
     plugins = [
         "//packages/edge-auth",

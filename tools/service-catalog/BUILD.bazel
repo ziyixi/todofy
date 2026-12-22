@@ -150,10 +150,7 @@ filegroup(
             "*.json",
         ],
         allow_empty = True,
-    ) + [
-        "//tools/service-catalog/tests:fixtures",
-        "//tools/service-catalog/tests:python_sources",
-    ],
+    ) + ["//tools/service-catalog/tests:python_sources"],
 )
 
 test_suite(

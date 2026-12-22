@@ -664,8 +664,8 @@ A new owner app starts from the template: `python3 tools/new_app.py <id> --name 
 `<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
 budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
 `pnpm install --lockfile-only`. Nothing outside `<id>/` is edited by hand: `//tools/new-app:new_app_test` makes an app
-on a staged copy of the repository and fails when a file outside its directory is not one the generators write again
-from it, or when a check of those files fails. The app's README lists what follows (its Access application, then its
+on a staged copy of the files the generators read and fails when `new_app.py` itself changes a file outside its
+directory, or when a check of the generated files fails. The app's README lists what follows (its Access application, then its
 `[platform]` capabilities once it holds data). For any other service:
 
 1. Add an application-owned manifest and, for Cloudflare, the committed production config and its

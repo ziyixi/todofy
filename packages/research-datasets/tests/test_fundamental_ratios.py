@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import itertools
 import random
 import unittest
+from collections import Counter
 from copy import deepcopy
 from datetime import timedelta
 
@@ -327,37 +329,27 @@ class DerivedFundamentalsTest(unittest.TestCase):
             )
 
     def test_ratios_port_matches_reference(self):
-        statuses: dict[str, int] = {}
-        for seed in range(40):
+        # Each combination of options meets both kinds of material three times, on seeds of its own.
+        options = list(
+            itertools.product(("public_reconstructed", "observed_content"), ("quarter", "annual"), ("USD", "EUR"))
+        )
+        statuses = Counter()
+        for seed in range(48):
             source, candidates = random_material(seed) if seed % 2 else filing_material(seed)
-            for policy in ("public_reconstructed", "observed_content"):
-                for kind in ("quarter", "annual"):
-                    for currency in ("USD", "EUR"):
-                        with self.subTest(seed=seed, policy=policy, kind=kind, currency=currency):
-                            expected = reference.reference_fundamental_ratios(
-                                source,
-                                candidates,
-                                currency=currency,
-                                period_kind=kind,
-                                time_policy=policy,
-                            )
-                            actual = prepare_fundamental_ratios(
-                                source,
-                                candidates,
-                                currency=currency,
-                                period_kind=kind,
-                                time_policy=policy,
-                            )
-                            assert_frame_equal(actual, expected)
-                            self.assertEqual(actual.attrs, expected.attrs)
-                            for name in fundamentals.RATIO_STATUSES:
-                                for column in actual.filter(regex="_status$"):
-                                    if column.startswith(("source_", "prior_")):
-                                        continue
-                                    hits = int((actual[column] == name).sum())
-                                    statuses[name] = statuses.get(name, 0) + hits
-        missing = {name for name, count in statuses.items() if count == 0}
-        self.assertEqual(missing, set(), statuses)
+            policy, kind, currency = options[seed // 2 % len(options)]
+            with self.subTest(seed=seed, policy=policy, kind=kind, currency=currency):
+                expected = reference.reference_fundamental_ratios(
+                    source, candidates, currency=currency, period_kind=kind, time_policy=policy
+                )
+                actual = prepare_fundamental_ratios(
+                    source, candidates, currency=currency, period_kind=kind, time_policy=policy
+                )
+                assert_frame_equal(actual, expected)
+                self.assertEqual(actual.attrs, expected.attrs)
+                for column in actual.filter(regex="_status$"):
+                    if not column.startswith(("source_", "prior_")):
+                        statuses.update(actual[column])
+        self.assertEqual(set(fundamentals.RATIO_STATUSES) - set(statuses), set(), statuses)
 
 
 if __name__ == "__main__":

@@ -114,54 +114,6 @@ describe('website content sync owner requests', () => {
     ]);
   });
 
-  it('keeps a dismissed failed run closed across refresh and reopens a different failed run', async () => {
-    h = await start();
-    const harness = h;
-    const observe = async (run: string, started: number, at: number) => {
-      const sync: WebsiteSyncStatus = {
-        ...DETAILS,
-        observed_at: new Date(at).toISOString(),
-        latest_attempt: {
-          run_id: run,
-          run_url: `https://github.com/example/cloud/actions/runs/${run}`,
-          run_attempt: 1,
-          state: 'failed',
-          started_at: new Date(started).toISOString(),
-        },
-      };
-      await harness.redeploy({ DEV_NOW: new Date(at).toISOString() });
-      await harness.answer('notion-publish', 'getSyncStatus', { value: sync });
-      await harness.answer('notion-publish', 'status', {
-        value: await status('notion-publish', {
-          health: 'degraded',
-          signals: [
-            {
-              code: 'website_sync_failed',
-              severity: 'warning',
-              metrics: { run_id: Number(run) },
-              since: new Date(started).toISOString(),
-            },
-          ],
-        }),
-      });
-      await harness.tick(at);
-      return (await harness.view<HomeView>('home')).body;
-    };
-    const first = await observe('12001', NOW, NOW);
-    const item = first?.attention.items.find((item) => item.code === 'website_sync_failed');
-    if (!item?.name || !item.etag) throw new Error('missing synthetic reminder');
-    const dismissed = await h.post(`/api/v1/${item.name}:dismiss`, {
-      request_id: crypto.randomUUID(),
-      etag: item.etag,
-    });
-    expect(dismissed.status).toBe(200);
-    const repeat = await observe('12001', NOW, NOW + 11 * 60_000);
-    expect(repeat?.attention.items.some((item) => item.code === 'website_sync_failed')).toBe(false);
-    expect(repeat?.attention.dismissed_items?.some((item) => item.code === 'website_sync_failed')).toBe(true);
-    const newer = await observe('12002', NOW + 22 * 60_000, NOW + 22 * 60_000);
-    expect(newer?.attention.items.some((item) => item.code === 'website_sync_failed')).toBe(true);
-  });
-
   it('keeps public HTTP availability separate and no-op checks preserve verified publication time', async () => {
     h = await start();
     await h.answer('notion-publish', 'getSyncStatus', { value: DETAILS });

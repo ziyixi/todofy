@@ -1,9 +1,8 @@
 /**
  * workerd harness (docs/design.md §9): bundles src/index.ts with esbuild and runs it in Miniflare as
- * the Worker "home" with a real SQLite HomeState, next to stub "mail-hero", "todofy", "watch", "fleet", "newsletter",
- * "notion-publish" (and the other ops-v1 apps') Workers whose `Ops` entrypoints answer with contracts/ops-v1 fixtures,
- * and an outbound fetch handler that plays the Cloudflare GraphQL API and the Access certs endpoint. All data is
- * synthetic.
+ * the Worker "home" with a real SQLite HomeState, next to one stub Worker ("apps") with an entrypoint per bound ops-v1
+ * app that answers with contracts/ops-v1 fixtures, and an outbound fetch handler that plays the Cloudflare GraphQL API
+ * and the Access certs endpoint. All data is synthetic.
  */
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -22,7 +21,7 @@ const CONTRACT = resolve(ROOT, '../../contracts/ops-v1');
 
 export type StubApp = OpsApp;
 
-/** Every ops-v1 app Home binds, with its binding, in registry order: a stub Worker each, a new app's included. */
+/** Every ops-v1 app Home binds, with its binding, in registry order: a stub entrypoint each, a new app's included. */
 const STUBS: readonly { readonly app: StubApp; readonly binding: string }[] = REGISTRY.entries.flatMap((entry) =>
   entry.status.type === 'ops_v1' ? [{ app: entry.id as StubApp, binding: entry.status.binding }] : [],
 );
@@ -45,11 +44,6 @@ export const SYNTHETIC_SYNC = {
     run_url: 'https://github.com/example/cloud/actions/runs/12001',
   },
 } as const;
-
-/** The methods of `app`'s Ops entrypoint (the generated services it implements): the stubs expose exactly these. */
-export function declaredMethodsOf(app: StubApp): string[] {
-  return declaredMethods(app);
-}
 
 export async function fixture(path: string): Promise<unknown> {
   return JSON.parse(await readFile(join(CONTRACT, 'fixtures', path), 'utf8')) as unknown;
@@ -187,12 +181,32 @@ export async function defaults(app: string): Promise<Record<string, unknown>> {
   return { status: { ...healthy, app } };
 }
 
-async function stubScript(app: StubApp): Promise<string> {
+/** The website relay's own sync contract (proto/website/sync/v1): its WebsiteSync entrypoint's methods, not its Ops's. */
+const SYNC_METHODS: readonly string[] = ['getSyncStatus', 'requestSync', 'getSyncRequest'];
+const SYNC_ENTRYPOINT = 'WebsiteSync';
+
+/** The stub entrypoint of `app`'s Ops: its name in the one stub Worker. */
+const opsEntrypoint = (app: StubApp): string => `Ops_${app.replaceAll('-', '_')}`;
+
+/** test/stubs/ops-stub.js with every app's declared methods (exactly these exist), its default answers and its exports. */
+async function stubScript(): Promise<string> {
   const template = await readFile(join(ROOT, 'test/stubs/ops-stub.js'), 'utf8');
-  return template
-    .replace('const APP = __APP__', `const APP = ${JSON.stringify(app)}`)
-    .replace('const METHODS = __METHODS__', `const METHODS = ${JSON.stringify(declaredMethodsOf(app))}`)
-    .replace('const DEFAULTS = __DEFAULTS__', `const DEFAULTS = ${JSON.stringify(await defaults(app))}`);
+  const apps = Object.fromEntries(
+    await Promise.all(STUB_APPS.map(async (app) => [app, { defaults: await defaults(app) }] as const)),
+  );
+  const made = (name: string, app: StubApp, methods: string[]) =>
+    `export const ${name} = entrypoint(${JSON.stringify(app)}, ${JSON.stringify(methods)});`;
+  return [
+    template.replace('const APPS = __APPS__', () => `const APPS = ${JSON.stringify(apps)}`),
+    ...STUB_APPS.map((app) =>
+      made(
+        opsEntrypoint(app),
+        app,
+        declaredMethods(app).filter((method) => !SYNC_METHODS.includes(method)),
+      ),
+    ),
+    made(SYNC_ENTRYPOINT, 'notion-publish', [...SYNC_METHODS]),
+  ].join('\n');
 }
 
 /**
@@ -245,7 +259,7 @@ export interface HarnessOptions {
   readonly backups?: boolean;
   /**
    * Adds the worker "storage-copies", a fake BackupObjects (@ziyixi/backup-copy/testing: create-only, its length and
-   * content hash checked, every call recorded) beside the Ops stub "storage", and binds it to "home" as BACKUP_COPIES
+   * content hash checked, every call recorded), and binds it to "home" as BACKUP_COPIES
    * with Home's props: HomeState's Alarm then copies its newest backup into it (test/runtime/second-copy.test.ts,
    * harness.storage()). Default: no binding, no copy.
    */
@@ -330,10 +344,8 @@ export interface Harness {
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** Runs the cron handler of "home" with this scheduled time. */
   scheduled(at: Date): Promise<void>;
-  /** Sets a stub's scenario (see test/stubs/ops-stub.js). */
-  scenario(app: StubApp, value: Record<string, unknown>): Promise<void>;
-  /** Calls `method` on a stub's Ops entrypoint through a service binding: the value or the rejection message. */
-  rpc(app: StubApp, method: string, ...args: unknown[]): Promise<{ ok?: unknown; error?: string }>;
+  /** Sets the scenario of each stub named (see test/stubs/ops-stub.js). */
+  scenarios(values: Partial<Record<StubApp, Record<string, unknown>>>): Promise<void>;
   /** Drains the stub's call log. */
   calls(app: StubApp): Promise<{ app: StubApp; method: string; args: unknown[] }[]>;
   /** Home's ops.catalog.v1 client's result (needs `catalogClient`). */
@@ -359,18 +371,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const probe = options.catalogClient === true ? await bundleCatalogProbe() : null;
   const fakeCopies = options.copies === true ? await fakeBackupObjectsScript() : null;
   const home = options.queueProbe === true ? await bundleQueueProbe() : await bundle();
-  const stubs = await Promise.all(
-    STUBS.map(async ({ app }) => ({
-      name: app,
-      modules: true,
-      script: await stubScript(app),
-      compatibilityDate: COMPATIBILITY_DATE,
-    })),
-  );
-  // Each app's binding to its stub's Ops entrypoint, and the relay's WebsiteSync beside notion-publish's.
+  const stubs = { name: 'apps', modules: true, script: await stubScript(), compatibilityDate: COMPATIBILITY_DATE };
+  // Each app's binding to its stub's entrypoint, and the relay's WebsiteSync beside notion-publish's.
   const appBindings = {
-    ...Object.fromEntries(STUBS.map(({ app, binding }) => [binding, { name: app, entrypoint: 'Ops' }])),
-    WEBSITE_SYNC: { name: 'notion-publish', entrypoint: 'WebsiteSync' },
+    ...Object.fromEntries(STUBS.map(({ app, binding }) => [binding, { name: 'apps', entrypoint: opsEntrypoint(app) }])),
+    WEBSITE_SYNC: { name: 'apps', entrypoint: SYNC_ENTRYPOINT },
   };
   const configure = (bindings: Record<string, string>): ConstructorParameters<typeof Miniflare>[0] =>
     convertV4MiniflareOptions({
@@ -400,8 +405,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           bindings,
           outboundService: (request: Request) => outbound(request),
         },
-        ...stubs,
-        // Storage's BackupObjects, faked (option `copies`): a Worker of its own beside the Ops stub named storage.
+        stubs,
+        // Storage's BackupObjects, faked (option `copies`): a Worker of its own.
         ...(fakeCopies === null
           ? []
           : [{ name: 'storage-copies', modules: true, script: fakeCopies, compatibilityDate: COMPATIBILITY_DATE }]),
@@ -413,11 +418,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
                 modules: true,
                 script: probe,
                 compatibilityDate: COMPATIBILITY_DATE,
-                serviceBindings: {
-                  MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
-                  TODOFY: { name: 'todofy', entrypoint: 'Ops' },
-                  WATCH: { name: 'watch', entrypoint: 'Ops' },
-                },
+                serviceBindings: appBindings,
               },
             ]),
         ...(options.opsAgent === true
@@ -435,27 +436,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               },
             ]
           : []),
-        // Calls a stub's Ops method over the same kind of binding "home" has (tests of the stubs).
-        {
-          name: 'ops-probe',
-          modules: true,
-          compatibilityDate: COMPATIBILITY_DATE,
-          script: `export default { async fetch(request, env) {
-            const { app, method, args } = await request.json()
-            const BINDINGS = ${JSON.stringify(Object.fromEntries(STUBS.map(({ app, binding }) => [app, binding])))}
-            const sync = app === 'notion-publish' && ['getSyncStatus', 'requestSync', 'getSyncRequest'].includes(method)
-            const target = env[sync ? 'WEBSITE_SYNC' : BINDINGS[app]]
-            try { return Response.json({ ok: await target[method](...args) }) }
-            catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
-          } }`,
-          serviceBindings: appBindings,
-        },
       ],
     });
   const base = { ...SYNTHETIC_BINDINGS, ...options.bindings };
   const mf = new Miniflare(configure(base));
   await mf.ready;
-  const stub = (app: StubApp) => mf.getWorker(app);
   return {
     mf,
     fetch: (path, init) => readAtOnce(mf.dispatchFetch(`http://127.0.0.1${path}`, init as never)),
@@ -463,22 +448,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       const home = await mf.getWorker('home');
       await home.scheduled({ scheduledTime: at, cron: '*/30 * * * *' });
     },
-    async scenario(app, value) {
-      const response = await (
-        await stub(app)
-      ).fetch('http://stub/__scenario', { method: 'POST', body: JSON.stringify(value) });
-      if (response.status !== 204) throw new Error(`scenario ${app}: ${String(response.status)}`);
-    },
-    async rpc(app, method, ...args) {
-      const probe = await mf.getWorker('ops-probe');
-      const response = await probe.fetch('http://probe/', {
-        method: 'POST',
-        body: JSON.stringify({ app, method, args }),
-      });
-      return (await response.json()) as { ok?: unknown; error?: string };
+    async scenarios(values) {
+      const apps = await mf.getWorker('apps');
+      const response = await apps.fetch('http://apps/__scenarios', { method: 'POST', body: JSON.stringify(values) });
+      if (response.status !== 204) throw new Error(`scenarios: ${String(response.status)}`);
     },
     async calls(app) {
-      const response = await (await stub(app)).fetch('http://stub/__calls');
+      const response = await (await mf.getWorker('apps')).fetch(`http://apps/__calls?app=${app}`);
       return (await response.json()) as { app: StubApp; method: string; args: unknown[] }[];
     },
     async catalog(call) {

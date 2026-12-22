@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWorker, startRuntime } from './runtime-harness.mjs';
+import { buildWorker, emptyBucket, resetD1, runtimePool, snapshotD1, startRuntime } from './runtime-harness.mjs';
 import { query, reasonOf } from './owner-api.mjs';
 
 // Owner-resolved exception retention in workerd with the real migrations, D1
@@ -10,9 +10,8 @@ const DAY = 86400000,
   HOUR = 3600000;
 const iso = (time) => new Date(time).toISOString();
 const ago = (ms) => iso(Date.now() - ms);
-let bundled;
 async function script() {
-  bundled ??= await buildWorker({
+  return buildWorker({
     sourcefile: 'native-resolved-entry.ts',
     contents: `
     import app from './src/index';
@@ -59,9 +58,8 @@ async function script() {
       return app.fetch(request, env, ctx);
     }};`,
   });
-  return bundled;
 }
-async function runtime(t) {
+const pool = runtimePool(async () => {
   const { mf, db, close } = await startRuntime({
     prefix: 'mail-hero-resolved-',
     name: 'mail-hero-resolved-test',
@@ -85,8 +83,14 @@ async function runtime(t) {
       throw new Error('no outbound request is expected');
     },
   });
-  t.after(close);
-  const store = await mf.getR2Bucket('MAIL_STORE');
+  const store = await mf.getR2Bucket('MAIL_STORE'),
+    migrated = await snapshotD1(db);
+  return { mf, db, store, close, reset: () => Promise.all([resetD1(db, migrated), emptyBucket(store)]) };
+});
+async function runtime(t) {
+  const started = await pool.take('resolved');
+  t.after(() => pool.give('resolved', started));
+  const { mf, db, store } = started;
   const post = async (path, input) => {
     const response = await mf.dispatchFetch('http://localhost' + path, {
       method: 'POST',

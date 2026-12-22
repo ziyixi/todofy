@@ -20,7 +20,6 @@ app = root / "todofy"
 # Workerd needs writable local databases and generated per-server configs. Only
 # declared app inputs are copied; Node packages and tools stay in runfiles.
 shutil.copytree(source, app, ignore=shutil.ignore_patterns("node_modules", "*.venv"))
-shutil.copytree(app / "web/dist", app / "uiassets/dist")
 for relative in (
     "todofy/node_modules",
     "todofy/gateway/node_modules",

@@ -18,8 +18,8 @@ workspace_link(
     project = "packages/ops-kit",
 )
 
-[vitest_test(
-    name = test.replace(".test.ts", "_test"),
+vitest_test(
+    name = "unit_test",
     data = [
         ":helpers.ts",
         ":proto_test_link",
@@ -30,21 +30,14 @@ workspace_link(
     project = "packages/ops-kit",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [test],
-) for test in glob(["*.test.ts"])]
+    tests = glob(["*.test.ts"]),
+)
 
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
-        ":answers_test",
-        ":credentials_test",
-        ":entrypoint_test",
-        ":jobs_test",
-        ":ledger_test",
-        ":operations_test",
-        ":stateless_test",
-        ":status_test",
+        ":unit_test",
     ],
 )
 

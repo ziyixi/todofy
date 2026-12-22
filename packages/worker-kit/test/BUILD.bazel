@@ -24,8 +24,8 @@ workspace_link(
     project = "packages/worker-kit",
 )
 
-[vitest_test(
-    name = test.replace(".test.ts", "_test"),
+vitest_test(
+    name = "unit_test",
     data = [
         ":edge_auth_test_link",
         ":proto_test_link",
@@ -35,18 +35,14 @@ workspace_link(
     project = "packages/worker-kit",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = [test],
-) for test in glob(["*.test.ts"])]
+    tests = glob(["*.test.ts"]),
+)
 
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
-        ":dependency_test",
-        ":front-door_test",
-        ":owner-service_test",
-        ":status_test",
-        ":store_test",
+        ":unit_test",
     ],
 )
 

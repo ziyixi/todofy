@@ -424,7 +424,7 @@ their release artifacts before publication. Production credentials stay outside 
 - **Mail Hero**: `security.test.mjs` signs with jose (an independent implementation, a dev dependency) and goes through
   the Worker's own fetch; its fault test takes the key set away and gives it back in the running Worker.
 - **Todofy**: `gateway/test/access.test.ts` and `owner.test.ts` (including mutation-header checks) and
-  `tests/runtime/test_access.py` against workerd.
+  `tests/runtime/test_owner_auth.py` against workerd.
 - **Dashboard**: `worker/test/http.test.ts` (a real RSA test JWKS, aliases and ASCII folding, CSRF and
   Origin, private headers) and the runtime suite's end-to-end Access check with the JWKS served
   through Miniflare's outbound handler, including verifying that an ended request during a cold

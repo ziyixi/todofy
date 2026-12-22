@@ -11,6 +11,8 @@ from fresh_collisions import ENDPOINTS, MAX_PAGES, PAGE_SIZE, refuse_conflicts  
 from private_input import BootstrapError  # noqa: E402
 
 ACCOUNT, ZONE = "a" * 32, "b" * 32
+HOSTNAME = "k3s-api.example.invalid"
+RUNTIME = {"type": "public", "uri": "runtime.example.invalid"}
 
 
 def plan(kind, after, actions=None):
@@ -39,42 +41,23 @@ def page(rows, *, number=1, total=None):
 
 class FreshCollisions(unittest.TestCase):
     def hostname_plan(self, *, dns_actions=None, app_actions=None):
-        application = {
-            "id": "managed-app",
-            "domain": "runtime.example.invalid",
-            "destinations": [{"type": "public", "uri": "runtime.example.invalid"}],
-        }
-        result = {"resource_changes": []}
-        if dns_actions:
-            result["resource_changes"].append(
-                {
-                    "address": 'cloudflare_dns_record.platform["k3s-api"]',
-                    "type": "cloudflare_dns_record",
-                    "change": {
-                        "actions": dns_actions,
-                        "after": {"id": "managed-dns", "name": "k3s-api.example.invalid"},
-                    },
-                }
-            )
-        if app_actions:
-            result["resource_changes"].append(
-                {
-                    "address": 'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
-                    "type": "cloudflare_zero_trust_access_application",
-                    "change": {
-                        "actions": app_actions,
-                        "before": application,
-                        "after": {
-                            **application,
-                            "destinations": application["destinations"]
-                            + [{"type": "public", "uri": "k3s-api.example.invalid"}],
-                        },
-                    },
-                }
-            )
-        return result
+        """The platform hostname's DNS record and the runtime application that takes it as a destination."""
+        application = {"id": "managed-app", "domain": "runtime.example.invalid", "destinations": [RUNTIME]}
+        added = {**application, "destinations": [RUNTIME, {"type": "public", "uri": HOSTNAME}]}
+        changes = [
+            {
+                "address": 'cloudflare_dns_record.platform["k3s-api"]',
+                "change": {"actions": dns_actions, "after": {"id": "managed-dns", "name": HOSTNAME}},
+            },
+            {
+                "address": 'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
+                "change": {"actions": app_actions, "before": application, "after": added},
+            },
+        ]
+        return {"resource_changes": [change for change in changes if change["change"]["actions"]]}
 
-    def hostname_guard(self, target, documents):
+    def answering(self, documents):
+        """The provider's pages in this order; every request is kept in `self.calls`."""
         self.calls = []
         responses = iter(documents)
 
@@ -83,8 +66,17 @@ class FreshCollisions(unittest.TestCase):
             self.calls.append((path, parameters))
             return next(responses)
 
+        return fetch
+
+    def hostname_guard(self, target, documents, hostname=HOSTNAME, **options):
         fresh_collisions.refuse_hostname_conflicts(
-            target, "synthetic-private-token", ACCOUNT, ZONE, "k3s-api.example.invalid", page_fetch=fetch
+            target,
+            "synthetic-private-token",
+            ACCOUNT,
+            ZONE,
+            hostname,
+            page_fetch=self.answering(documents),
+            **options,
         )
 
     def test_new_platform_hostname_checks_dns_worker_domains_and_other_access_apps(self):
@@ -127,38 +119,29 @@ class FreshCollisions(unittest.TestCase):
         )
 
     def test_the_runtime_application_can_hand_the_hostname_to_its_own_transport_application(self):
-        hostname = "k3s-api.example.invalid"
-        runtime = {
-            "id": "managed-app",
-            "domain": "runtime.example.invalid",
-            "destinations": [{"type": "public", "uri": "runtime.example.invalid"}],
-        }
-        target = {
-            "resource_changes": [
-                {
-                    "address": 'cloudflare_dns_record.platform["k3s-api"]',
-                    "change": {"actions": ["no-op"], "after": {"id": "managed-dns", "name": hostname}},
+        runtime = {"id": "managed-app", "domain": "runtime.example.invalid", "destinations": [RUNTIME]}
+        given = {"type": "public", "uri": HOSTNAME}
+        target = self.hostname_plan(dns_actions=["no-op"])
+        target["resource_changes"] += [
+            {
+                "address": 'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
+                "change": {
+                    "actions": ["update"],
+                    "before": {**runtime, "destinations": [RUNTIME, given]},
+                    "after": runtime,
                 },
-                {
-                    "address": 'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
-                    "change": {
-                        "actions": ["update"],
-                        "before": {**runtime, "destinations": [*runtime["destinations"], {"uri": hostname}]},
-                        "after": runtime,
-                    },
+            },
+            {
+                "address": "cloudflare_zero_trust_access_application.k3s_api",
+                "change": {
+                    "actions": ["create"],
+                    "before": None,
+                    "after": {"domain": HOSTNAME, "destinations": [given]},
                 },
-                {
-                    "address": "cloudflare_zero_trust_access_application.k3s_api",
-                    "change": {
-                        "actions": ["create"],
-                        "before": None,
-                        "after": {"domain": hostname, "destinations": [{"type": "public", "uri": hostname}]},
-                    },
-                },
-            ]
-        }
-        held = {"id": "managed-app", "destinations": [{"type": "public", "uri": hostname}]}
-        self.hostname_guard(target, [page([{"id": "managed-dns", "name": hostname}]), page([]), page([held])])
+            },
+        ]
+        held = {"id": "managed-app", "destinations": [given]}
+        self.hostname_guard(target, [page([{"id": "managed-dns", "name": HOSTNAME}]), page([]), page([held])])
         self.assertEqual(len(self.calls), 3)
         with self.assertRaisesRegex(BootstrapError, "PLATFORM_HOSTNAME_CONFLICT"):
             self.hostname_guard(target, [page([]), page([]), page([{**held, "id": "another-app"}])])
@@ -185,9 +168,8 @@ class FreshCollisions(unittest.TestCase):
             self.hostname_guard(target, [page([]), page([]), page([{"domain": "*.example.invalid"}])])
 
     def test_services_hostname_introduction_allows_managed_apps_and_refuses_others(self):
-        from fresh_collisions import SERVICES_HOSTNAME_APPS, refuse_hostname_conflicts
-
         hostname = "platform-services.example.invalid"
+        old, new = ({"type": "public", "uri": f"{host}/api/codex/v1/*"} for host in ("runtime.invalid", hostname))
         target = {
             "resource_changes": [
                 {
@@ -198,60 +180,26 @@ class FreshCollisions(unittest.TestCase):
                     "address": "cloudflare_zero_trust_access_application.codex_gateway",
                     "change": {
                         "actions": ["update"],
-                        "before": {
-                            "id": "codex-app",
-                            "destinations": [{"type": "public", "uri": "runtime.invalid/api/codex/v1/*"}],
-                        },
-                        "after": {
-                            "id": "codex-app",
-                            "destinations": [
-                                {"type": "public", "uri": "runtime.invalid/api/codex/v1/*"},
-                                {"type": "public", "uri": f"{hostname}/api/codex/v1/*"},
-                            ],
-                        },
+                        "before": {"id": "codex-app", "destinations": [old]},
+                        "after": {"id": "codex-app", "destinations": [old, new]},
                     },
                 },
             ]
         }
-        calls = []
 
-        def run(documents):
-            calls.clear()
-            responses = iter(documents)
-
-            def fetch(token, path, parameters):
-                calls.append((path, parameters))
-                return next(responses)
-
-            refuse_hostname_conflicts(
+        def guard(app):
+            self.hostname_guard(
                 target,
-                "synthetic-private-token",
-                ACCOUNT,
-                ZONE,
+                [page([]), page([]), page([{"id": app, "destinations": [new]}])],
                 hostname,
-                page_fetch=fetch,
                 dns_address="cloudflare_dns_record.platform_services",
-                app_addresses=SERVICES_HOSTNAME_APPS,
+                app_addresses=fresh_collisions.SERVICES_HOSTNAME_APPS,
             )
 
-        run(
-            [
-                page([]),
-                page([]),
-                page([{"id": "codex-app", "destinations": [{"type": "public", "uri": f"{hostname}/api/codex/v1/*"}]}]),
-            ]
-        )
-        self.assertEqual(len(calls), 3)
+        guard("codex-app")
+        self.assertEqual(len(self.calls), 3)
         with self.assertRaisesRegex(BootstrapError, "PLATFORM_HOSTNAME_CONFLICT"):
-            run(
-                [
-                    page([]),
-                    page([]),
-                    page(
-                        [{"id": "other-app", "destinations": [{"type": "public", "uri": f"{hostname}/api/codex/v1/*"}]}]
-                    ),
-                ]
-            )
+            guard("other-app")
 
     def test_worker_domains_use_the_documented_single_page_exact_hostname_query(self):
         target = self.hostname_plan(dns_actions=["create"])
@@ -261,15 +209,7 @@ class FreshCollisions(unittest.TestCase):
         )
 
     def guard(self, target, documents):
-        self.calls = []
-        responses = iter(documents)
-
-        def fetch(token, path, parameters):
-            self.assertEqual(token, "synthetic-private-token")
-            self.calls.append((path, parameters))
-            return next(responses)
-
-        return refuse_conflicts(target, "synthetic-private-token", ACCOUNT, ZONE, page_fetch=fetch)
+        return refuse_conflicts(target, "synthetic-private-token", ACCOUNT, ZONE, page_fetch=self.answering(documents))
 
     def test_every_named_resource_refuses_a_same_name_without_disclosing_it(self):
         for kind, (scope, endpoint) in ENDPOINTS.items():

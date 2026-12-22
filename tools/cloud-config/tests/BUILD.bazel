@@ -10,9 +10,13 @@ unittest_test(
     name = "test_cloud_config",
     srcs = ["test_cloud_config.py"],
     data = [
-        "//tools:repository_test_data",
+        "//config:files",
+        "//dashboard/worker/src:catalog_inputs",
+        "//infra:config",
+        "//tools:app_configs",
         "//tools/cloud-config:python_sources",
         "//tools/cloud-config/secrets:all_workers",
+        "//website/content:site.config.ts",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [

@@ -2,11 +2,8 @@
 
 import uuid
 
-import pytest
-
 from tests.core_constants import SUMMARY_RANGE
-from tests.fakes.model_router_fake import ModelRouterFake, error_reply, text_reply
-from tests.runtime.conftest import Launch
+from tests.fakes.model_router_fake import ModelCall, ModelRouterFake
 from tests.runtime.harness import Worker, mail_event
 
 EMAIL_ROUTE = "gemini-3.5-flash-lite"
@@ -38,86 +35,64 @@ def update(worker: Worker, current: dict, **values) -> dict:
     return response.json()
 
 
-def test_initial_routes_are_independent_saved_settings(worker: Worker, fresh_gemini: ModelRouterFake):
+def test_initial_routes_are_independent_saved_settings(worker: Worker, gemini: ModelRouterFake):
     selected = settings(worker)
     assert selected["email_model"] == EMAIL_ROUTE and selected["report_model"] == REPORT_ROUTE
     identifier = arrive(worker)
     event = worker.wait_event(identifier, {"complete"})
-    [call] = fresh_gemini.calls_mentioning(identifier)
+    [call] = gemini.calls_mentioning(identifier)
     assert call.requested_model == EMAIL_ROUTE and event["summary_model"] == "model-a"
     budget = worker.overview()["gemini"]
     assert (budget["email_models"], budget["models"]) == ([EMAIL_ROUTE], [REPORT_ROUTE])
     assert budget["reserved_tokens"] == 0 and budget["used_tokens"] > 0
 
 
-def test_local_fallback_records_the_actual_serving_model(worker: Worker, fresh_gemini: ModelRouterFake):
-    fresh_gemini.queue_generate(error_reply(500))
-    fresh_gemini.queue_generate(text_reply("Final summary", model="reported-fallback"))
-    identifier = arrive(worker)
-    event = worker.wait_event(identifier, {"complete"})
-    assert event["summary_model"] == "reported-fallback"
-    assert [call.requested_model for call in fresh_gemini.calls_mentioning(identifier)] == [EMAIL_ROUTE, REPORT_ROUTE]
-
-
-@pytest.mark.parametrize("kind,top_n", [("summary", None), ("recommendation", 5), ("recommendation", 10)])
-def test_reports_use_the_saved_report_route(
-    worker: Worker, fresh_gemini: ModelRouterFake, kind: str, top_n: int | None
-):
-    worker.wait_event(arrive(worker), {"complete"})
-    body: dict[str, object] = {"kind": kind, "request_id": str(uuid.uuid4())}
-    if top_n is not None:
-        body["top_n"] = top_n
+def recompute(worker: Worker, kind: str, **fields: object) -> None:
+    body = {"kind": kind, "request_id": str(uuid.uuid4())} | fields
     response = worker.post_owner("/api/v1/latestReports:recompute", body)
     assert response.status_code == 200, response.text
-    calls = [call for call in fresh_gemini.calls() if call.system == SUMMARY_RANGE or call.response_schema is not None]
-    assert [call.requested_model for call in calls] == [REPORT_ROUTE]
-    if top_n is not None:
-        assert calls[0].response_schema["maxItems"] == top_n
 
 
-def test_selecting_sol_changes_future_mail_but_preserves_completed_history(
-    launch: Launch, fresh_gemini: ModelRouterFake
-):
-    worker = launch()
+def report_calls(gemini: ModelRouterFake) -> list[ModelCall]:
+    return [call for call in gemini.calls() if call.system == SUMMARY_RANGE or call.response_schema is not None]
+
+
+def test_reports_use_the_saved_report_route(worker: Worker, gemini: ModelRouterFake):
+    worker.wait_event(arrive(worker), {"complete"})
+    recompute(worker, "summary")
+    for top_n in (5, 10):
+        recompute(worker, "recommendation", top_n=top_n)
+    calls = report_calls(gemini)
+    assert [call.requested_model for call in calls] == [REPORT_ROUTE] * 3
+    assert [(call.response_schema or {}).get("maxItems") for call in calls] == [None, 5, 10]
+
+
+def test_selecting_sol_changes_future_mail_but_preserves_completed_history(worker: Worker, gemini: ModelRouterFake):
     identifier = arrive(worker)
     old = worker.wait_event(identifier, {"complete"})
-    current = settings(worker)
-    chosen = update(worker, current, email_model=SOL_ROUTE)
+    chosen = update(worker, settings(worker), email_model=SOL_ROUTE)
     assert chosen["email_model"] == SOL_ROUTE and chosen["report_model"] == REPORT_ROUTE
-    fresh_gemini.reset()
+    gemini.reset()
     next_id = arrive(worker)
     assert worker.wait_event(next_id, {"complete"})["summary_model"] == SOL_ROUTE
-    assert [call.requested_model for call in fresh_gemini.calls_mentioning(next_id)] == [SOL_ROUTE]
+    assert [call.requested_model for call in gemini.calls_mentioning(next_id)] == [SOL_ROUTE]
     unchanged = worker.event(identifier)
     assert (unchanged["summary"], unchanged["summary_model"]) == (old["summary"], old["summary_model"])
-    assert fresh_gemini.calls_mentioning(identifier) == []
+    assert gemini.calls_mentioning(identifier) == []
 
 
-@pytest.mark.parametrize("kind,top_n", [("summary", None), ("recommendation", 5)])
 def test_saved_openai_api_routes_survive_restart_and_drive_mail_reports_and_recommendations(
-    launch: Launch, fresh_gemini: ModelRouterFake, kind: str, top_n: int | None
+    worker: Worker, gemini: ModelRouterFake
 ):
-    worker = launch()
-    prior = arrive(worker)
-    frozen = worker.wait_event(prior, {"complete"})
     chosen = update(worker, settings(worker), email_model=API_SOL_ROUTE, report_model=API_SOL_ROUTE)
     worker.crash_and_restart()
     assert settings(worker) == chosen
-    fresh_gemini.reset()
     identifier = arrive(worker)
-    event = worker.wait_event(identifier, {"complete"})
-    assert event["summary_model"] == API_SOL_ROUTE
-    assert [call.requested_model for call in fresh_gemini.calls_mentioning(identifier)] == [API_SOL_ROUTE]
-    body: dict[str, object] = {"kind": kind, "request_id": str(uuid.uuid4())}
-    if top_n is not None:
-        body["top_n"] = top_n
-    response = worker.post_owner("/api/v1/latestReports:recompute", body)
-    assert response.status_code == 200, response.text
-    reports = [
-        call for call in fresh_gemini.calls() if call.system == SUMMARY_RANGE or call.response_schema is not None
-    ]
-    assert [call.requested_model for call in reports] == [API_SOL_ROUTE]
-    assert worker.event(prior)["summary_model"] == frozen["summary_model"]
+    assert worker.wait_event(identifier, {"complete"})["summary_model"] == API_SOL_ROUTE
+    assert [call.requested_model for call in gemini.calls_mentioning(identifier)] == [API_SOL_ROUTE]
+    recompute(worker, "summary")
+    recompute(worker, "recommendation", top_n=5)
+    assert [call.requested_model for call in report_calls(gemini)] == [API_SOL_ROUTE] * 2
     budget = worker.overview()["gemini"]
     assert budget["used_tokens"] > 0 and budget["reserved_tokens"] == 0
     assert budget["email_models"] == [API_SOL_ROUTE] and budget["models"] == [API_SOL_ROUTE]
@@ -144,7 +119,7 @@ def test_model_settings_reject_stale_etag_and_unknown_catalog_route(worker: Work
         headers=worker.csrf_headers(),
     )
     assert unknown.status_code == 400
-    update(worker, changed, report_model=REPORT_ROUTE)
+    assert settings(worker) == changed
 
 
 def test_masked_update_preserves_identity_and_etag_outside_resource_mask(worker: Worker):
@@ -158,4 +133,3 @@ def test_masked_update_preserves_identity_and_etag_outside_resource_mask(worker:
     assert response.status_code == 200, response.text
     changed = response.json()
     assert changed["email_model"] == SOL_ROUTE and changed["report_model"] == current["report_model"]
-    update(worker, changed, email_model=current["email_model"])

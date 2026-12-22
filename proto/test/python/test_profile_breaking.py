@@ -1,5 +1,5 @@
 """tools/profile_breaking.py's value-rule and closed-enum checks on synthetic buf images (JSON form), next to the
-module's own self-test (scripts/rules-selftest.sh, which edits the real .proto files): an output's rules may not
+module's own self-test (scripts/rules_selftest.py, which edits the real .proto files): an output's rules may not
 change either way (a case's `empty` and the relations between fields included), an input's may only loosen, an open
 list may change, a closed enum may not grow, and a list's write_empty is wire like a map's keep_order.
 """

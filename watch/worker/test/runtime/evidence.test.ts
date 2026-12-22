@@ -166,7 +166,7 @@ beforeAll(async () => {
           script,
           compatibilityDate: '2026-12-16',
           compatibilityFlags: ['nodejs_compat'],
-          durableObjects: { PROBE: { className: 'EvidenceProbe', useSQLite: true } },
+          durableObjects: { PROBE: { className: 'EvidenceProbe', useSQLite: true, unsafePreventEviction: true } },
           r2Buckets: ['EVIDENCE_STORE'],
           outboundService: () => new Response('synthetic_only', { status: 502 }),
         },

@@ -5,10 +5,7 @@ package(default_visibility = ["//proto:__subpackages__"])
 
 exports_files(
     glob(
-        [
-            "*.ts",
-            "*.sh",
-        ],
+        ["*.ts"],
         allow_empty = True,
     ),
     visibility = ["//proto:__subpackages__"],
@@ -16,34 +13,26 @@ exports_files(
 
 py_test(
     name = "rules_selftest",
-    timeout = "long",
-    srcs = ["//proto/tools:bazel_selftest.py"],
+    timeout = "moderate",
+    srcs = ["rules_selftest.py"],
     args = [
         "--buf",
         "$(location //tools/bazel:buf)",
+        "--cases",
+        "$(location :rules_selftest_cases.txt)",
         "--config",
         "$(location //proto:buf.yaml)",
-        "--retired",
-        "$(location //proto:retired.json)",
-        "--script",
-        "$(location :rules-selftest.sh)",
         "--source",
         "$(locations //proto:all_proto_sources)",
     ],
     data = [
-        ":rules-selftest.sh",
+        ":rules_selftest_cases.txt",
         "//proto:all_proto_sources",
         "//proto:buf.yaml",
-        "//proto:retired.json",
         "//proto:reviewed-rules.json",
         "//tools/bazel:buf",
     ],
     legacy_create_init = False,
-    main = "//proto/tools:bazel_selftest.py",
-    # The 76 cases ran one after another for a median of about 220 s on CI (up to 460 s), the slowest Python test
-    # whenever a change reached the proto tooling; four shards share the runner's cores (rules-selftest.sh deals the
-    # cases).
-    shard_count = 4,
     deps = [
         "//proto/tools:breaking_rules",
         "@python_deps//pyyaml",

@@ -100,9 +100,11 @@ describe('the masks on hostile text', () => {
     ['query values', '?v='],
   ])('stay linear on a run of %s', (_name, unit) => {
     const line = unit.repeat(Math.ceil(2000 / unit.length)).slice(0, 2000);
-    const start = performance.now();
+    // This thread's CPU time, which other work on the machine does not stretch.
+    const start = process.threadCpuUsage();
     for (let i = 0; i < 60; i++) maskLine(line, true, true);
-    expect(performance.now() - start).toBeLessThan(150);
+    const { user, system } = process.threadCpuUsage(start);
+    expect((user + system) / 1000).toBeLessThan(150);
   });
 
   it('mask_numbers masks every remaining number', () => {

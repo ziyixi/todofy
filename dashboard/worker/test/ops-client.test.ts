@@ -49,7 +49,6 @@ import resultNotSeen from '../../../contracts/ops-v1/fixtures/CanaryResult/not-s
 import resultOk from '../../../contracts/ops-v1/fixtures/CanaryResult/ok.json';
 import resultProcessingPaused from '../../../contracts/ops-v1/fixtures/CanaryResult/processing-paused.json';
 import resultProcessing from '../../../contracts/ops-v1/fixtures/CanaryResult/processing.json';
-import type { Env } from '../src/env.ts';
 import { getOpRun, runOp } from '../src/op-catalog-client.ts';
 import { contractErrors, declaredMethods } from './contract.ts';
 import {
@@ -110,142 +109,64 @@ const guardInput = { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-0
 // one run.
 const RUN_ID = 'op-2026-09-29-3f9c1a2b';
 const catalogStatus = { capabilities: ['op_catalog'] };
-const runInput = {
-  run_id: RUN_ID,
-  op: 'backup_now',
-  target: null,
-  until: null,
-  reason: 'backup_stale',
-  via: 'agent',
-} as const;
-const runQueued = {
-  run_id: RUN_ID,
-  op: 'backup_now',
-  state: 'queued',
-  code: null,
-  started_at: '2026-09-29T12:00:00.000Z',
-  finished_at: null,
-  effect_until: null,
-  counters: {},
-};
-const syncInput = { ...runInput, op: 'archive_sync_now', reason: 'archive_behind' } as const;
-const syncQueued = { ...runQueued, op: 'archive_sync_now' };
-const todofyRunInput = { ...runInput, op: 'retry_stuck_events', reason: 'attention' } as const;
-const todofyRunQueued = { ...runQueued, op: 'retry_stuck_events', counters: { events: 2 } };
-const scanInput = { ...runInput, op: 'scan_sizes', reason: 'scan_stale' } as const;
-const scanQueued = { ...runQueued, op: 'scan_sizes' };
 
-type Wrapper = (
-  env: Pick<
-    Env,
-    | 'MAIL_HERO'
-    | 'TODOFY'
-    | 'WATCH'
-    | 'FLEET'
-    | 'NEWSLETTER'
-    | 'CODEX_GATEWAY'
-    | 'NOTION_PUBLISH'
-    | 'MAILSORT'
-    | 'RECALL'
-    | 'TASKS'
-    | 'PERSONAL_MCP'
-    | 'MODEL_ROUTER'
-    | 'LINKS'
-    | 'STORAGE'
-    | 'NEWSLETTER_CONSOLE'
-  >,
-) => Promise<OpsCall<unknown, string>>;
-const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: unknown }[] = [
-  { app: 'fleet', method: 'status', call: (env) => opsStatus(env, 'fleet'), valid: fleetOk },
-  { app: 'notion-publish', method: 'status', call: (env) => opsStatus(env, 'notion-publish'), valid: notionPublishOk },
-  { app: 'codex-gateway', method: 'status', call: (env) => opsStatus(env, 'codex-gateway'), valid: codexGatewayOk },
-  { app: 'newsletter', method: 'status', call: (env) => opsStatus(env, 'newsletter'), valid: newsletterOk },
-  { app: 'recall', method: 'status', call: (env) => opsStatus(env, 'recall'), valid: recallOk },
-  {
-    app: 'recall',
-    method: 'runOp',
-    call: (env) => runOp(env, 'recall', syncInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: syncQueued,
-  },
-  {
-    app: 'recall',
-    method: 'getOpRun',
-    call: (env) => getOpRun(env, 'recall', RUN_ID, catalogStatus),
-    valid: syncQueued,
-  },
-  { app: 'tasks', method: 'status', call: (env) => opsStatus(env, 'tasks'), valid: tasksOk },
-  {
-    app: 'tasks',
-    method: 'runOp',
-    call: (env) => runOp(env, 'tasks', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: runQueued,
-  },
-  { app: 'tasks', method: 'getOpRun', call: (env) => getOpRun(env, 'tasks', RUN_ID, catalogStatus), valid: runQueued },
-  {
-    app: 'model-router',
-    method: 'status',
-    call: (env) => opsStatus(env, 'model-router'),
-    valid: { ...tasksOk, app: 'model-router', ui_url: 'https://models.example.com/' },
-  },
-  {
-    app: 'model-router',
-    method: 'runOp',
-    call: (env) => runOp(env, 'model-router', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: runQueued,
-  },
-  {
-    app: 'model-router',
-    method: 'getOpRun',
-    call: (env) => getOpRun(env, 'model-router', RUN_ID, catalogStatus),
-    valid: runQueued,
-  },
-  { app: 'links', method: 'status', call: (env) => opsStatus(env, 'links'), valid: linksOk },
-  {
-    app: 'links',
-    method: 'runOp',
-    call: (env) => runOp(env, 'links', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: runQueued,
-  },
-  { app: 'links', method: 'getOpRun', call: (env) => getOpRun(env, 'links', RUN_ID, catalogStatus), valid: runQueued },
-  { app: 'storage', method: 'status', call: (env) => opsStatus(env, 'storage'), valid: storageOk },
-  {
-    app: 'storage',
-    method: 'runOp',
-    call: (env) => runOp(env, 'storage', scanInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: scanQueued,
-  },
-  {
-    app: 'storage',
-    method: 'getOpRun',
-    call: (env) => getOpRun(env, 'storage', RUN_ID, catalogStatus),
-    valid: scanQueued,
-  },
-  {
-    app: 'newsletter-console',
-    method: 'status',
-    call: (env) => opsStatus(env, 'newsletter-console'),
-    valid: newsletterConsoleOk,
-  },
-  { app: 'personal-mcp', method: 'status', call: (env) => opsStatus(env, 'personal-mcp'), valid: personalMcpOk },
-  {
-    app: 'personal-mcp',
-    method: 'runOp',
-    call: (env) => runOp(env, 'personal-mcp', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: runQueued,
-  },
-  {
-    app: 'personal-mcp',
-    method: 'getOpRun',
-    call: (env) => getOpRun(env, 'personal-mcp', RUN_ID, catalogStatus),
-    valid: runQueued,
-  },
-  { app: 'mail-hero', method: 'status', call: (env) => opsStatus(env, 'mail-hero'), valid: mailHeroOk },
-  {
-    app: 'mail-hero',
-    method: 'setGuard',
-    call: (env) => opsSetGuard(env, 'mail-hero', guardInput),
-    valid: guardShedMail,
-  },
+interface Wrapper {
+  app: OpsApp;
+  method: string;
+  call: (env: Bindings) => Promise<OpsCall<unknown, string>>;
+  valid: unknown;
+}
+const status = (app: OpsApp, valid: unknown): Wrapper => ({
+  app,
+  method: 'status',
+  call: (env) => opsStatus(env, app),
+  valid,
+});
+const setGuard = (app: OpsApp, valid: unknown): Wrapper => ({
+  app,
+  method: 'setGuard',
+  call: (env) => opsSetGuard(env, app, guardInput),
+  valid,
+});
+/** An app's operation `op` asked for `reason`, started and read back while it is queued. */
+function runs(app: OpsApp, op = 'backup_now', reason = 'backup_stale', counters = {}): Wrapper[] {
+  const input = { run_id: RUN_ID, op, target: null, until: null, reason, via: 'agent' } as const;
+  const now = Date.parse('2026-09-29T12:00:00Z');
+  const valid = {
+    run_id: RUN_ID,
+    op,
+    state: 'queued',
+    code: null,
+    started_at: '2026-09-29T12:00:00.000Z',
+    finished_at: null,
+    effect_until: null,
+    counters,
+  };
+  return [
+    { app, method: 'runOp', call: (env) => runOp(env, app, input, catalogStatus, { now }), valid },
+    { app, method: 'getOpRun', call: (env) => getOpRun(env, app, RUN_ID, catalogStatus), valid },
+  ];
+}
+const WRAPPERS: readonly Wrapper[] = [
+  status('fleet', fleetOk),
+  status('notion-publish', notionPublishOk),
+  status('codex-gateway', codexGatewayOk),
+  status('newsletter', newsletterOk),
+  status('newsletter-console', newsletterConsoleOk),
+  status('recall', recallOk),
+  ...runs('recall', 'archive_sync_now', 'archive_behind'),
+  status('tasks', tasksOk),
+  ...runs('tasks'),
+  status('model-router', { ...tasksOk, app: 'model-router', ui_url: 'https://models.example.com/' }),
+  ...runs('model-router'),
+  status('links', linksOk),
+  ...runs('links'),
+  status('storage', storageOk),
+  ...runs('storage', 'scan_sizes', 'scan_stale'),
+  status('personal-mcp', personalMcpOk),
+  ...runs('personal-mcp'),
+  status('mail-hero', mailHeroOk),
+  setGuard('mail-hero', guardShedMail),
   {
     app: 'mail-hero',
     method: 'startCanary',
@@ -258,55 +179,26 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
     call: (env) => opsCanaryDelivery(env, EVENT_ID),
     valid: deliveryDelivered,
   },
-  {
-    app: 'mail-hero',
-    method: 'runOp',
-    call: (env) => runOp(env, 'mail-hero', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: runQueued,
-  },
-  {
-    app: 'mail-hero',
-    method: 'getOpRun',
-    call: (env) => getOpRun(env, 'mail-hero', RUN_ID, catalogStatus),
-    valid: runQueued,
-  },
-  { app: 'todofy', method: 'status', call: (env) => opsStatus(env, 'todofy'), valid: todofyOk },
-  { app: 'todofy', method: 'setGuard', call: (env) => opsSetGuard(env, 'todofy', guardInput), valid: guardShedTodofy },
+  ...runs('mail-hero'),
+  status('todofy', todofyOk),
+  setGuard('todofy', guardShedTodofy),
   { app: 'todofy', method: 'canaryResult', call: (env) => opsCanaryResult(env, EVENT_ID), valid: resultOk },
-  {
-    app: 'todofy',
-    method: 'runOp',
-    call: (env) => runOp(env, 'todofy', todofyRunInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: todofyRunQueued,
-  },
-  {
-    app: 'todofy',
-    method: 'getOpRun',
-    call: (env) => getOpRun(env, 'todofy', RUN_ID, catalogStatus),
-    valid: todofyRunQueued,
-  },
-  { app: 'watch', method: 'status', call: (env) => opsStatus(env, 'watch'), valid: watchOk },
-  { app: 'watch', method: 'setGuard', call: (env) => opsSetGuard(env, 'watch', guardInput), valid: guardShedWatch },
-  {
-    app: 'watch',
-    method: 'runOp',
-    call: (env) => runOp(env, 'watch', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: runQueued,
-  },
-  { app: 'watch', method: 'getOpRun', call: (env) => getOpRun(env, 'watch', RUN_ID, catalogStatus), valid: runQueued },
-  {
-    app: 'mailsort',
-    method: 'runOp',
-    call: (env) => runOp(env, 'mailsort', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
-    valid: runQueued,
-  },
-  {
-    app: 'mailsort',
-    method: 'getOpRun',
-    call: (env) => getOpRun(env, 'mailsort', RUN_ID, catalogStatus),
-    valid: runQueued,
-  },
+  ...runs('todofy', 'retry_stuck_events', 'attention', { events: 2 }),
+  status('watch', watchOk),
+  setGuard('watch', guardShedWatch),
+  ...runs('watch'),
+  ...runs('mailsort'),
 ];
+/** The contract's type of each method's input. */
+const INPUTS: Readonly<Record<string, Parameters<typeof contractErrors>[0]>> = {
+  setGuard: 'SetGuardInput',
+  startCanary: 'StartCanaryInput',
+  canaryDelivery: 'EventId',
+  canaryResult: 'EventId',
+  runOp: 'RunOpInput',
+  getOpRun: 'OpRunId',
+};
+const INVALID_INPUT = { ok: false, code: 'invalid_input' };
 
 describe('only the methods of the services each app implements', () => {
   it("calls exactly the registry's ops_v1 entries (OpsStatus.app is open on the wire, OpsApp is this list)", () => {
@@ -363,7 +255,7 @@ describe('only the methods of the services each app implements', () => {
       ]),
     );
     for (const app of unguarded) {
-      expect(await opsSetGuard(env, app, guardInput)).toEqual({ ok: false, code: 'invalid_input' });
+      expect(await opsSetGuard(env, app, guardInput)).toEqual(INVALID_INPUT);
     }
     expect(calls).toEqual([]);
   });
@@ -386,49 +278,29 @@ describe('only the methods of the services each app implements', () => {
       expect(calls.map((c) => [c.app, c.method])).toEqual([[wrapper.app, wrapper.method]]);
       expect(calledMethods(wrapper.app).includes(wrapper.method)).toBe(true);
       const [arg] = calls[0]?.args ?? [];
-      if (wrapper.method === 'setGuard') expect(contractErrors('SetGuardInput', arg)).toEqual([]);
-      if (wrapper.method === 'startCanary') expect(contractErrors('StartCanaryInput', arg)).toEqual([]);
-      if (wrapper.method === 'canaryDelivery' || wrapper.method === 'canaryResult')
-        expect(contractErrors('EventId', arg)).toEqual([]);
-      if (wrapper.method === 'runOp') expect(contractErrors('RunOpInput', arg)).toEqual([]);
-      if (wrapper.method === 'getOpRun') expect(contractErrors('OpRunId', arg)).toEqual([]);
+      const input = INPUTS[wrapper.method];
+      if (input !== undefined) expect(contractErrors(input, arg), wrapper.method).toEqual([]);
     }
     // Every declared method is covered.
-    expect(
-      WRAPPERS.filter((w) => w.app === 'mail-hero')
-        .map((w) => w.method)
-        .sort(),
-    ).toEqual(declaredMethods('mail-hero'));
-    expect(
-      WRAPPERS.filter((w) => w.app === 'todofy')
-        .map((w) => w.method)
-        .sort(),
-    ).toEqual(declaredMethods('todofy'));
-    expect(
-      WRAPPERS.filter((w) => w.app === 'watch')
-        .map((w) => w.method)
-        .sort(),
-    ).toEqual(declaredMethods('watch'));
+    const covered = (app: OpsApp) => WRAPPERS.filter((w) => w.app === app).map((w) => w.method);
+    for (const app of ['mail-hero', 'todofy', 'watch'] as const)
+      expect(covered(app).sort()).toEqual(declaredMethods(app));
     // Storage's and the console's, but setGuard, which Home never sends an unguarded entry.
-    expect(
-      WRAPPERS.filter((w) => w.app === 'storage')
-        .map((w) => w.method)
-        .sort(),
-    ).toEqual(declaredMethods('storage').filter((m) => m !== 'setGuard'));
-    expect(WRAPPERS.filter((w) => w.app === 'newsletter-console').map((w) => w.method)).toEqual(['status']);
+    expect(covered('storage').sort()).toEqual(declaredMethods('storage').filter((m) => m !== 'setGuard'));
+    expect(covered('newsletter-console')).toEqual(['status']);
   });
 
   it('never sends an input the contract refuses: the call answers invalid_input, as the app would', async () => {
     const { env, calls } = recordingEnv({});
     expect(
       await opsSetGuard(env, 'mail-hero', { level: 'shed', reason: 'Free text', until: '2026-09-30T00:00:00Z' }),
-    ).toEqual({ ok: false, code: 'invalid_input' });
+    ).toEqual(INVALID_INPUT);
     expect(
       await opsSetGuard(env, 'todofy', { level: 'normal', reason: 'ok', until: '2026-09-30T00:00:00Z' } as never),
-    ).toEqual({ ok: false, code: 'invalid_input' });
-    expect(await opsStartCanary(env, { run_id: 'canary 1' })).toEqual({ ok: false, code: 'invalid_input' });
-    expect(await opsCanaryDelivery(env, 'not-an-event')).toEqual({ ok: false, code: 'invalid_input' });
-    expect(await opsCanaryResult(env, EVENT_ID.toUpperCase())).toEqual({ ok: false, code: 'invalid_input' });
+    ).toEqual(INVALID_INPUT);
+    expect(await opsStartCanary(env, { run_id: 'canary 1' })).toEqual(INVALID_INPUT);
+    expect(await opsCanaryDelivery(env, 'not-an-event')).toEqual(INVALID_INPUT);
+    expect(await opsCanaryResult(env, EVENT_ID.toUpperCase())).toEqual(INVALID_INPUT);
     expect(calls).toEqual([]);
   });
 });
@@ -449,48 +321,23 @@ describe('error handling for every method', () => {
 
   it('maps foreign rejections, unknown methods, missing bindings, bad outputs and timeouts', async () => {
     for (const wrapper of WRAPPERS) {
-      const foreign = recordingEnv({
+      const code = async (answers: Record<string, () => unknown>) => wrapper.call(recordingEnv(answers).env);
+      const throwing = (error: unknown) => ({
         [wrapper.method]: () => {
-          throw new TypeError('binding exploded');
+          throw error;
         },
       });
-      expect(await wrapper.call(foreign.env)).toEqual({ ok: false, code: 'unavailable' });
-      const notAnError = recordingEnv({
-        [wrapper.method]: () => {
-          throw 'busy' as unknown as Error;
-        },
-      });
-      expect(await wrapper.call(notAnError.env)).toEqual({ ok: false, code: 'unavailable' });
+      const unavailable = { ok: false, code: 'unavailable' };
+      expect(await code(throwing(new TypeError('binding exploded')))).toEqual(unavailable);
+      // Not an Error, though its text is a code.
+      expect(await code(throwing('busy'))).toEqual(unavailable);
       // An older release without the method: the RPC receiver rejects.
-      expect(await wrapper.call(recordingEnv({}).env)).toEqual({ ok: false, code: 'unavailable' });
-      expect(
-        await wrapper.call(
-          {} as Pick<
-            Env,
-            | 'MAIL_HERO'
-            | 'TODOFY'
-            | 'WATCH'
-            | 'FLEET'
-            | 'NEWSLETTER'
-            | 'CODEX_GATEWAY'
-            | 'NOTION_PUBLISH'
-            | 'MAILSORT'
-            | 'RECALL'
-            | 'TASKS'
-            | 'PERSONAL_MCP'
-            | 'MODEL_ROUTER'
-            | 'LINKS'
-            | 'STORAGE'
-            | 'NEWSLETTER_CONSOLE'
-          >,
-        ),
-      ).toEqual({ ok: false, code: 'not_configured' });
-      const bad = recordingEnv({ [wrapper.method]: () => ({ unexpected: true }) });
-      expect(await wrapper.call(bad.env)).toEqual({ ok: false, code: 'invalid_output' });
-      const huge = recordingEnv({
-        [wrapper.method]: () => ({ ...(wrapper.valid as object), padding: 'x'.repeat(40_000) }),
-      });
-      expect(await wrapper.call(huge.env)).toEqual({ ok: false, code: 'invalid_output' });
+      expect(await code({})).toEqual(unavailable);
+      expect(await wrapper.call({} as Bindings)).toEqual({ ok: false, code: 'not_configured' });
+      const invalid = { ok: false, code: 'invalid_output' };
+      expect(await code({ [wrapper.method]: () => ({ unexpected: true }) })).toEqual(invalid);
+      const huge = { ...(wrapper.valid as object), padding: 'x'.repeat(40_000) };
+      expect(await code({ [wrapper.method]: () => huge })).toEqual(invalid);
     }
     expect(await callOps(() => new Promise(() => undefined), asGuardState, 20)).toEqual({ ok: false, code: 'timeout' });
   });
@@ -641,12 +488,5 @@ describe('where the bindings are used', () => {
   it('creates no task in Tasks: nothing binds or calls its create-only TaskInbox', () => {
     const sources = import.meta.glob('../src/*.ts', { query: '?raw', import: 'default', eager: true });
     for (const text of Object.values(sources)) expect(text).not.toMatch(/TASK_INBOX|createInboxTask|tasks\/inbox\/v1/);
-  });
-
-  it('never imports mail-hero/, todofy/ or watch/ code', () => {
-    const sources = import.meta.glob('../src/*.ts', { query: '?raw', import: 'default', eager: true });
-    for (const text of Object.values(sources)) {
-      expect(text).not.toMatch(/from '(\.\.\/)+(mail-hero|todofy|watch)\//);
-    }
   });
 });

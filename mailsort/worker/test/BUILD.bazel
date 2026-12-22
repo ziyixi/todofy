@@ -4,6 +4,7 @@ load("//tools/service-kit:worker.bzl", "worker_tests")
 package(default_visibility = ["//mailsort:__subpackages__"])
 
 worker_tests(
+    alone = ["runtime/lifecycle-contract.test.ts"],
     data = {
         "backup.test.ts": ["//mailsort:backup_doc"],
         "ops-golden.test.ts": [

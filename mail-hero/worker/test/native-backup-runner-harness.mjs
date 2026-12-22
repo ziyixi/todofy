@@ -5,7 +5,17 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { buildWorker, createMiniflare, migrateD1 } from './runtime-harness.mjs';
+import {
+  FORGET,
+  buildWorker,
+  createMiniflare,
+  emptyBucket,
+  forget,
+  migrateD1,
+  resetD1,
+  runtimePool,
+  snapshotD1,
+} from './runtime-harness.mjs';
 import { canonicalJSON } from '../src/backup.ts';
 
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -15,15 +25,15 @@ export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 // a slow runner it once wrote the marker between a fault injection and the check that it had not). So the test object
 // records each setAlarm (counted, and answered by getAlarm) without arming it, and only /test/tick runs the Alarm.
 // `platformAlarms` arms real Alarms instead, for the test of the platform Alarm alone, which then cannot tick by hand.
-export async function harness(extra = {}, { platformAlarms = false } = {}) {
-  const temporary = await mkdtemp(join(tmpdir(), 'mailhero-native-runner-'));
-  const script = await buildWorker({
+let bundled;
+async function script() {
+  bundled ??= buildWorker({
     sourcefile: 'native-runner-test.ts',
     contents: `
     import { MailCoordinator } from './src/coordinator';
-    const PLATFORM_ALARMS=${platformAlarms ? 'true' : 'false'};
     export class TestCoordinator extends MailCoordinator {
       constructor(state,env) {
+        const PLATFORM_ALARMS=env.PLATFORM_ALARMS;
         const storage=state.storage,faults={value:null};
         const metrics={rows_read:0,rows_written:0,alarm_writes:0,sql_calls:0,queries:{},d1_reads:0,d1_writes:0,d1_calls:0,r2_calls:0,max_alarm_d1_calls:0,max_alarm_r2_calls:0};
         const trackedSQL={exec(sql,...bindings) {
@@ -92,7 +102,7 @@ export async function harness(extra = {}, { platformAlarms = false } = {}) {
           if(name==='prepare')return(sql)=>statementProxy(target.prepare(sql),sql);
           return typeof target[name]==='function'?target[name].bind(target):target[name];
         }});
-        super(state,{...env,DB:database,MAIL_STORE:mainBucket,BACKUP_STORE:bucket});this.testState={storage};this.faults=faults;this.metrics=metrics;
+        super(state,{...env,DB:database,MAIL_STORE:mainBucket,BACKUP_STORE:bucket});this.testState={storage,abort:(reason)=>state.abort(reason)};this.faults=faults;this.metrics=metrics;this.platformAlarms=PLATFORM_ALARMS;
         const finalize=this.backup.finalizeNativeMarker.bind(this.backup);
         this.backup.finalizeNativeMarker=async(id)=>{
           await finalize(id);
@@ -105,9 +115,10 @@ export async function harness(extra = {}, { platformAlarms = false } = {}) {
         };
       }
       async fetch(request) {
-        const path=new URL(request.url).pathname;
+        const path=new URL(request.url).pathname,state=this.testState;
+        ${FORGET}
         if(path==='/test/tick') {
-          if(PLATFORM_ALARMS)return new Response('a manual tick would race the platform Alarm',{status:409});
+          if(this.platformAlarms)return new Response('a manual tick would race the platform Alarm',{status:409});
           const value=this.testState.storage.sql.exec('SELECT value FROM native_backup_control WHERE id=1').toArray()[0];
           if(value) {const run=JSON.parse(value.value);run.next_at=Date.now();this.testState.storage.sql.exec('UPDATE native_backup_control SET value=? WHERE id=1',JSON.stringify(run));}
           const d1=this.metrics.d1_calls,r2=this.metrics.r2_calls;await this.alarm();
@@ -135,9 +146,13 @@ export async function harness(extra = {}, { platformAlarms = false } = {}) {
     export default {fetch(request,env) {return env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch(request)}};
   `,
   });
+  return bundled;
+}
+const pool = runtimePool(async (key) => {
+  const temporary = await mkdtemp(join(tmpdir(), 'mailhero-native-runner-'));
   const options = {
     name: 'native-backup-runner-test',
-    script,
+    script: await script(),
     resourcePersistencePath: join(temporary, 'resources'),
     d1Databases: { DB: 'native-backup-runner-db' },
     d1Persist: join(temporary, 'd1'),
@@ -155,7 +170,7 @@ export async function harness(extra = {}, { platformAlarms = false } = {}) {
       FORCE_SEND_PAUSED: 'true',
       NATIVE_BACKUP_ENABLED: 'true',
       NATIVE_BACKUP_AT_UTC: '04:17',
-      ...extra,
+      ...JSON.parse(key),
     },
     outboundService() {
       throw new Error('native backup must not contact any external service');
@@ -168,6 +183,8 @@ export async function harness(extra = {}, { platformAlarms = false } = {}) {
   }
   await start();
   let db = await migrateD1(await mf.getD1Database('DB'));
+  const migrated = await snapshotD1(db),
+    initial = JSON.stringify(options.bindings);
   async function call(path, body) {
     const response = await mf.dispatchFetch(`http://localhost${path}`, {
       method: body === undefined ? 'GET' : 'POST',
@@ -193,11 +210,25 @@ export async function harness(extra = {}, { platformAlarms = false } = {}) {
       await start();
       db = await mf.getD1Database('DB');
     },
+    async reset() {
+      if (JSON.stringify(options.bindings) !== initial) await this.restart(JSON.parse(initial));
+      await forget((path) => mf.dispatchFetch('http://localhost' + path, { method: 'POST' }));
+      const buckets = await Promise.all(options.r2Buckets.map((name) => mf.getR2Bucket(name)));
+      await Promise.all([resetD1(db, migrated), ...buckets.map(emptyBucket)]);
+    },
     async close() {
       await mf.dispose();
       await rm(temporary, { recursive: true, force: true });
     },
   };
+});
+
+/** A harness as new; `close()` gives it back for the next test. */
+export async function harness(extra = {}, { platformAlarms = false } = {}) {
+  const key = JSON.stringify({ ...extra, PLATFORM_ALARMS: platformAlarms });
+  const started = await pool.take(key);
+  // `db` is a getter, which a restart moves on.
+  return Object.create(started, { close: { value: () => pool.give(key, started) } });
 }
 
 export async function seed(h, { missingAttachment = false, large = false, rawSize } = {}) {

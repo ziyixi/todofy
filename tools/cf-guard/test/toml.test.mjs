@@ -1,7 +1,7 @@
 // node --test tools/cf-guard/test/*.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -12,15 +12,7 @@ const REPO = process.env.BAZEL_CONFIG_FIXTURE
   ? path.resolve(process.env.TEST_SRCDIR, process.env.TEST_WORKSPACE, process.env.BAZEL_CONFIG_FIXTURE)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
-function wranglerConfigs(directory = REPO, found = []) {
-  for (const entry of readdirSync(directory)) {
-    if (entry === 'node_modules' || entry === '.git' || entry.startsWith('.wrangler')) continue;
-    const full = path.join(directory, entry);
-    if (statSync(full).isDirectory()) wranglerConfigs(full, found);
-    else if (/^wrangler(\..+)?\.toml$/.test(entry)) found.push(full);
-  }
-  return found;
-}
+const wranglerConfigs = () => globSync('{*,*/*}/wrangler.toml', { cwd: REPO }).map((file) => path.join(REPO, file));
 
 /** A python3 with tomllib (3.11+), or null. CI's ubuntu-24.04 runner has one. */
 function tomllibPython() {
@@ -47,7 +39,7 @@ function sorted(value) {
   return value;
 }
 
-test("reads every committed wrangler config exactly as Python's tomllib does", (t) => {
+test("reads every committed production config exactly as Python's tomllib does", (t) => {
   const python = tomllibPython();
   const configs = wranglerConfigs();
   assert.ok(configs.length >= 7, 'the production configs are found');

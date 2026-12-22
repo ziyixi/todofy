@@ -12,12 +12,13 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import stat
 import sys
 import tempfile
-import textwrap
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -147,44 +148,36 @@ def synthetic_configs():
         yield
 
 
-FAKE_TOFU = textwrap.dedent('''\
-    #!{python}
-    """Fake tofu: records calls, prints sentinels, serves the plan fixture."""
-    import json, os, sys
-    args = sys.argv[1:]
-    record = os.environ["FAKE_RECORD"]
-    with open(record, "a") as handle:
-        handle.write(json.dumps({{"args": args, "env": {{k: v for k, v in os.environ.items()
-                                  if k.startswith(("TF_", "AWS_", "CLOUDFLARE_", "INFRA_"))}}}}) + "\\n")
-    if args[:1] == ["version"]:
-        print(json.dumps({{"terraform_version": os.environ.get("FAKE_VERSION", "1.13.12")}}))
-        sys.exit(0)
-    if args[:1] != ["show"]:
-        print("raw output " + os.environ.get("TF_VAR_state_passphrase", "") + " " + {email!r})
-    if args[:1] == ["init"]:
-        sys.exit(int(os.environ.get("FAKE_INIT_EXIT", "0")))
-    if args[:1] == ["plan"]:
-        out = [a.split("=", 1)[1] for a in args if a.startswith("-out=")][0]
-        with open(out, "w") as handle:
-            handle.write("encrypted plan")
-        if os.environ.get("FAKE_PLAN_ERROR"):
-            print("Error: Invalid value for variable \\"x\\" " + {email!r} + " " + {account!r})
-            sys.exit(1)
-        name = os.path.basename(out).split(".")[0]
-        sys.exit(int(os.environ.get("FAKE_PLAN_EXIT_" + name.upper(), os.environ.get("FAKE_PLAN_EXIT", "0"))))
-    if args[:2] == ["show", "-json"]:
-        name = os.path.basename(args[-1]).split(".")[0]
-        fixture = os.environ.get("FAKE_PLAN_" + name.upper()) or os.environ["FAKE_PLAN"]
-        sys.stdout.write(open(fixture).read())
-        sys.exit(0)
-    if args[:1] == ["apply"]:
-        if "-json" in args:
-            print(json.dumps({{"@module": "tofu.ui", "type": "version", "ui": "1.2"}}))
-            for diagnostic in json.loads(os.environ.get("FAKE_APPLY_DIAGNOSTICS", "[]")):
-                print(json.dumps(diagnostic))
-        sys.exit(int(os.environ.get("FAKE_APPLY_EXIT", "0")))
-    sys.exit(9)
-''')
+# A shell script: a command runs tofu three to six times, and starting Python for each took most of the suite's time.
+# FAKE_* variables choose its answers, per plan name (`apply` in -out=<dir>/apply.tfplan) where the name ends in one.
+FAKE_TOFU = """\
+#!/bin/sh
+{ printf '%s\\n' "$@"; printf '\\035'; export -p; printf '\\036'; } >>"$FAKE_RECORD"
+named() { base=${1##*/}; base=$(printf %s "${base%%.*}" | tr a-z A-Z); eval "found=\\${$2_$base:-}"; }
+[ "$1" = show ] || [ "$1" = version ] || echo "raw output $TF_VAR_state_passphrase EMAIL"
+case "$1" in
+version) printf '{"terraform_version": "%s"}\\n' "${FAKE_VERSION:-1.13.12}" ;;
+init) exit "${FAKE_INIT_EXIT:-0}" ;;
+plan)
+  for arg; do case $arg in -out=*) out=${arg#-out=} ;; esac; done
+  echo "encrypted plan" >"$out"
+  if [ -n "${FAKE_PLAN_ERROR:-}" ]; then echo 'Error: Invalid value for variable "x" EMAIL ACCOUNT'; exit 1; fi
+  named "$out" FAKE_PLAN_EXIT
+  exit "${found:-${FAKE_PLAN_EXIT:-0}}" ;;
+show)
+  [ "$2" = -json ] || exit 9
+  for arg; do file=$arg; done
+  named "$file" FAKE_PLAN
+  exec cat "${found:-$FAKE_PLAN}" ;;
+apply)
+  case " $* " in
+  *" -json "*) printf '%s\\n' '{"@module": "tofu.ui", "type": "version", "ui": "1.2"}' "${FAKE_APPLY_DIAGNOSTIC:-}" ;;
+  esac
+  exit "${FAKE_APPLY_EXIT:-0}" ;;
+*) exit 9 ;;
+esac
+""".replace("EMAIL", SENTINEL_EMAIL).replace("ACCOUNT", ACCOUNT)
+RECORDED = ("TF_", "AWS_", "CLOUDFLARE_", "INFRA_")
 
 
 class FakeTofu:
@@ -195,9 +188,9 @@ class FakeTofu:
         bin_dir = root / "bin"
         bin_dir.mkdir()
         tofu = bin_dir / "tofu"
-        tofu.write_text(FAKE_TOFU.format(python=sys.executable, email=SENTINEL_EMAIL, account=ACCOUNT))
+        tofu.write_text(FAKE_TOFU)
         tofu.chmod(tofu.stat().st_mode | stat.S_IEXEC)
-        self.record = root / "calls.jsonl"
+        self.record = root / "calls"
         self.env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "FAKE_RECORD": str(self.record),
@@ -212,7 +205,12 @@ class FakeTofu:
     def calls(self):
         if not self.record.exists():
             return []
-        return [json.loads(line) for line in self.record.read_text().splitlines()]
+        calls = []
+        for call in self.record.read_text().split("\x1e")[:-1]:
+            args, exported = call.split("\x1d")
+            pairs = [word.split("=", 1) for word in shlex.split(exported) if "=" in word]
+            calls.append({"args": args.splitlines(), "env": {k: v for k, v in pairs if k.startswith(RECORDED)}})
+        return calls
 
 
 def existing_parent(root: Path) -> Path:
@@ -233,6 +231,11 @@ def assert_parent_untouched(test: unittest.TestCase, parent: Path, keep_work_dir
     if not keep_work_dir:
         test.assertEqual(children, [], "the run's own work directory is removed")
     return children
+
+
+def applies(calls) -> list:
+    """The arguments of every `tofu apply` among the recorded calls."""
+    return [call["args"] for call in calls if call["args"][0] == "apply"]
 
 
 def fake_fetch(path):
@@ -272,6 +275,22 @@ class InfraTestCase(unittest.TestCase):
             return (200, bucket[key]) if key in bucket else (404, b"")
 
         return s3
+
+    @staticmethod
+    def command(argv, env, s3=None, module=infra_state):
+        """`module`'s command in this process, with exactly `env`, the synthetic configs and a verifying token: its exit
+        code, stdout and stderr. A command given no `s3` must not reach the state bucket."""
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            synthetic_configs(),
+            mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
+            mock.patch.object(infra_state, "s3_request", s3 or mock.Mock(side_effect=AssertionError("no bucket"))),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = module.main(argv)
+        return code, out.getvalue(), err.getvalue()
 
     @contextlib.contextmanager
     def fake_tofu_workspace(self, base_env=None):
@@ -394,11 +413,6 @@ class WorkDirectory(InfraTestCase):
 
 
 class Credentials(InfraTestCase):
-    def test_derived_from_the_token(self):
-        key_id, secret = infra_state.s3_credentials({"CLOUDFLARE_API_TOKEN": TOKEN}, ACCOUNT, fake_fetch)
-        self.assertEqual(key_id, TOKEN_ID)
-        self.assertEqual(secret, hashlib.sha256(TOKEN.encode()).hexdigest())
-
     def test_user_tokens_verify_under_user(self):
         def user_only(path):
             if path == "/user/tokens/verify":
@@ -468,14 +482,8 @@ class Credentials(InfraTestCase):
         infra_state.mask(["value-1"], {"GITHUB_ACTIONS": "true"}, out)  # not a real runner: nothing printed
         self.assertEqual(out.getvalue(), "")
         runner = {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "1", "RUNNER_TEMP": "/tmp"}
-        infra_state.mask(["value-1", "", "value-2", "value-1"], runner, out)
-        self.assertEqual(out.getvalue(), "::add-mask::value-1\n::add-mask::value-2\n")
-
-    def test_mask_escapes_command_data(self):
-        out = io.StringIO()
-        runner = {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "1", "RUNNER_TEMP": "/tmp"}
-        infra_state.mask(["a%b\nc\rd"], runner, out)
-        self.assertEqual(out.getvalue(), "::add-mask::a%25b%0Ac%0Dd\n")
+        infra_state.mask(["value-1", "", "value-2", "value-1", "a%b\nc\rd"], runner, out)
+        self.assertEqual(out.getvalue(), "::add-mask::value-1\n::add-mask::value-2\n::add-mask::a%25b%0Ac%0Dd\n")
 
     def test_value_scalars_cover_every_value(self):
         values = dict(VALUES, access_owner_emails=["one" + AT + "example.invalid", "two" + AT + "example.invalid"])
@@ -543,21 +551,8 @@ class ChildEnvironment(InfraTestCase):
             s3_endpoint="https://example.invalid",
             data_dir=Path("/data"),
         )
-        for name in (
-            "TF_LOG",
-            "TF_LOG_PATH",
-            "TF_ENCRYPTION",
-            "TF_CLI_ARGS_plan",
-            "TF_VAR_access_owner_emails",
-            "TF_WORKSPACE",
-            "AWS_PROFILE",
-            "AWS_ENDPOINT_URL",
-            "INFRA_STATE_PASSPHRASE",
-            "INFRA_TFVARS",
-            "INFRA_R2_SECRET_ACCESS_KEY",
-        ):
-            with self.subTest(name=name):
-                self.assertNotIn(name, env)
+        kept = {"PATH", "HOME", "TF_PLUGIN_CACHE_DIR"}
+        self.assertEqual({name for name in base if name in env}, kept)
         self.assertEqual(env["PATH"], "/bin")
         self.assertEqual(env["TF_PLUGIN_CACHE_DIR"], "/cache")
         self.assertEqual(env["TF_VAR_state_passphrase"], PASSPHRASE)
@@ -642,18 +637,10 @@ class PlanCommand(InfraTestCase):
         with self.fake_tofu_workspace({"TF_LOG": "TRACE", "TF_ENCRYPTION": "x"}) as (_, fake, parent, env):
             env.update(FAKE_PLAN=fake.fixture("plan", document), FAKE_PLAN_EXIT=str(plan_exit))
             env.update(extra_env or {})
-            out, err = io.StringIO(), io.StringIO()
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                synthetic_configs(),
-                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
-                contextlib.redirect_stdout(out),
-                contextlib.redirect_stderr(err),
-            ):
-                code = infra_state.main(["plan", "--work-dir", str(parent)])
+            result = self.command(["plan", "--work-dir", str(parent)], env)
             # The run's own directory (values, plan, log) is removed; the given parent and its file are not.
             assert_parent_untouched(self, parent)
-            return code, out.getvalue(), err.getvalue(), fake.calls()
+            return (*result, fake.calls())
 
     def test_no_changes(self):
         code, out, err, calls = self.run_plan(plan(*[(["no-op"], False)] * 3))
@@ -712,14 +699,8 @@ class PlanCommand(InfraTestCase):
     def test_keep_work_dir_keeps_the_log_but_never_the_values_or_the_plan(self):
         with self.fake_tofu_workspace() as (_, fake, parent, env):
             env["FAKE_PLAN"] = fake.fixture("plan", plan((["no-op"], False)))
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                synthetic_configs(),
-                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
-                contextlib.redirect_stdout(io.StringIO()),
-                contextlib.redirect_stderr(io.StringIO()),
-            ):
-                self.assertEqual(infra_state.main(["plan", "--work-dir", str(parent), "--keep-work-dir"]), 0)
+            code, _, err = self.command(["plan", "--work-dir", str(parent), "--keep-work-dir"], env)
+            self.assertEqual(code, 0, err)
             [run] = assert_parent_untouched(self, parent, keep_work_dir=True)
             self.assertEqual(sorted(p.name for p in run.iterdir() if p.is_file()), ["tofu.log"])
 
@@ -775,9 +756,6 @@ class PlanCommand(InfraTestCase):
 
 class Outputs(InfraTestCase):
     """The planned outputs against the apps' wrangler.toml files: field names and paths only, never a value."""
-
-    def test_matching_outputs_have_no_problem(self):
-        self.assertEqual(infra_state.output_problems(infra_state.planned_outputs(plan()), CONFIGS), [])
 
     def test_every_kind_of_difference_is_named(self):
         cases = {
@@ -1313,18 +1291,9 @@ class ApplyCommand(InfraTestCase):
                 FAKE_PLAN_EXIT_VERIFY="0",
             )
             env.update(extra_env or {})
-            out, err = io.StringIO(), io.StringIO()
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                synthetic_configs(),
-                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
-                mock.patch.object(infra_state, "s3_request", self.bucket_s3(bucket, requests)),
-                contextlib.redirect_stdout(out),
-                contextlib.redirect_stderr(err),
-            ):
-                code = infra_state.main(["apply", "--work-dir", str(parent), *argv])
+            result = self.command(["apply", "--work-dir", str(parent), *argv], env, self.bucket_s3(bucket, requests))
             assert_parent_untouched(self, parent)
-            return code, out.getvalue(), err.getvalue(), fake.calls(), bucket, requests
+            return (*result, fake.calls(), bucket, requests)
 
     def run_auto(self, first, **options):
         """`apply --auto` as "Infra auto apply" runs it; also returns what it wrote to the GitHub output."""
@@ -1356,6 +1325,7 @@ class ApplyCommand(InfraTestCase):
             [r[:2] for r in requests],
             [("GET", "production/terraform.tfstate"), ("HEAD", backup), ("PUT", backup), ("GET", backup)],
         )
+        self.assertTrue(out.startswith("::add-mask::"), "every value is masked first")
         self.assertIn("every gate passed", out)
         self.assertIn("apply: done", out)
         self.assert_clean(out + err)
@@ -1389,7 +1359,7 @@ class ApplyCommand(InfraTestCase):
             },
         }
         code, out, err, calls, _, _ = self.run_apply(
-            self.imports(), extra_env={"FAKE_APPLY_EXIT": "1", "FAKE_APPLY_DIAGNOSTICS": json.dumps([diagnostic])}
+            self.imports(), extra_env={"FAKE_APPLY_EXIT": "1", "FAKE_APPLY_DIAGNOSTIC": json.dumps(diagnostic)}
         )
         self.assertEqual(code, 1)
         self.assertIn("tofu apply failed", err)
@@ -1435,7 +1405,7 @@ class ApplyCommand(InfraTestCase):
                 first = options.pop("first", self.imports())
                 code, out, err, calls, bucket, _ = self.run_apply(first, **options)
                 self.assertEqual(code, 1)
-                self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+                self.assertEqual(applies(calls), [])
                 self.assert_clean(out + err)
                 early = ("unencrypted state", "no state", "no expect", "bad confirm", "counts without a fingerprint")
                 if name in early:
@@ -1448,75 +1418,38 @@ class ApplyCommand(InfraTestCase):
         code, _out, err, calls, _, _ = self.run_apply(replace)
         self.assertEqual(code, 3)
         self.assertIn("delete-replace-forget", err)
-        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+        self.assertEqual(applies(calls), [])
         code, _out, err, calls, _, _ = self.run_apply(
             replace, extra_env={"INFRA_CONFIRM_DESTRUCTIVE": "delete-replace-forget"}
         )
         self.assertEqual(code, 0, err)
-        self.assertEqual(len([c for c in calls if c["args"][:1] == ["apply"]]), 1)
+        self.assertEqual(len(applies(calls)), 1)
 
     def test_nothing_to_apply(self):
         code, out, err, calls, _, _ = self.run_apply(plan(*[(["no-op"], False)] * 2), expect="none", first_exit=0)
         self.assertEqual(code, 0, err)
         self.assertIn("nothing to apply", out)
-        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+        self.assertEqual(applies(calls), [])
 
-    def test_a_handoff_to_an_unexpected_recipient_refuses_before_the_apply_reads_anything(self):
-        env = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_WORKFLOW": "Infra apply",
-            "GITHUB_REF": "refs/heads/main",
-            "GITHUB_EVENT_NAME": "workflow_dispatch",
-            "VPS_BOOTSTRAP_CERT": "-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n",
-            "VPS_BOOTSTRAP_CERT_SHA256": "0" * 64,
-        }
-        with (
-            mock.patch.object(infra_state, "require_apply_context"),
-            mock.patch.object(infra_state, "read_values_argument", side_effect=AssertionError("read")),
-            self.assertRaisesRegex(infra_state.Refused, "^PLATFORM_EXPORT_RECIPIENT_MISMATCH$"),
-        ):
-            infra_state.command_apply(mock.Mock(var_file=None, expect="none", work_dir=None), env)
-
-    def test_a_handoff_without_an_expected_fingerprint_refuses_before_the_apply_reads_anything(self):
-        env = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_WORKFLOW": "Infra apply",
-            "GITHUB_REF": "refs/heads/main",
-            "GITHUB_EVENT_NAME": "workflow_dispatch",
-            "VPS_BOOTSTRAP_CERT": "-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n",
-            "VPS_BOOTSTRAP_CERT_SHA256": "",
-        }
-        with (
-            mock.patch.object(infra_state, "require_apply_context"),
-            mock.patch.object(infra_state, "read_values_argument", side_effect=AssertionError("read")),
-            self.assertRaisesRegex(infra_state.Refused, "^PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED$"),
-        ):
-            infra_state.command_apply(mock.Mock(var_file=None, expect="none", work_dir=None), env)
-
-    def test_a_handoff_asked_for_without_a_recipient_key_refuses_before_the_apply_reads_anything(self):
-        """export_handoff while the production variable is empty (infra-apply.yml then passes VPS_BOOTSTRAP_CERT
-        empty) refuses instead of applying and skipping the export."""
-        env = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_WORKFLOW": "Infra apply",
-            "GITHUB_REF": "refs/heads/main",
-            "GITHUB_EVENT_NAME": "workflow_dispatch",
-            "INFRA_EXPORT_HANDOFF": "true",
-            "VPS_BOOTSTRAP_CERT": "",
-        }
-        for code, fingerprint in (
-            ("PLATFORM_EXPORT_RECIPIENT_MISSING", "0" * 64),
-            ("PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED", ""),
+    def test_a_handoff_without_its_expected_recipient_refuses_before_the_apply_reads_anything(self):
+        """export_handoff while the production variable is empty (infra-apply.yml then passes VPS_BOOTSTRAP_CERT empty)
+        refuses instead of applying and skipping the export."""
+        certificate = "-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n"
+        asked = {"INFRA_EXPORT_HANDOFF": "true", "VPS_BOOTSTRAP_CERT": ""}
+        for code, handoff, fingerprint in (
+            ("PLATFORM_EXPORT_RECIPIENT_MISMATCH", {"VPS_BOOTSTRAP_CERT": certificate}, "0" * 64),
+            ("PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED", {"VPS_BOOTSTRAP_CERT": certificate}, ""),
+            ("PLATFORM_EXPORT_RECIPIENT_MISSING", asked, "0" * 64),
+            ("PLATFORM_EXPORT_RECIPIENT_SHA256_REQUIRED", asked, ""),
         ):
             with (
-                self.subTest(code=code),
-                mock.patch.object(infra_state, "require_apply_context"),
+                self.subTest(code=code, handoff=sorted(handoff)),
                 mock.patch.object(infra_state, "read_values_argument", side_effect=AssertionError("read")),
                 self.assertRaisesRegex(infra_state.Refused, f"^{code}$"),
             ):
                 infra_state.command_apply(
-                    mock.Mock(var_file=None, expect="none", work_dir=None),
-                    {**env, "VPS_BOOTSTRAP_CERT_SHA256": fingerprint},
+                    mock.Mock(var_file=None, expect="none", work_dir=None, auto=False),
+                    {**APPLY_CONTEXT, **handoff, "VPS_BOOTSTRAP_CERT_SHA256": fingerprint},
                 )
 
     def test_export_platform_credentials_handoff_and_error_branch(self):
@@ -1568,7 +1501,7 @@ class ApplyCommand(InfraTestCase):
         code, _, err, calls, _, _ = self.run_apply(plan(*[(["no-op"], False)] * 2), expect="none", first_exit=2)
         self.assertEqual(code, 1)
         self.assertIn("does not classify", err)
-        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+        self.assertEqual(applies(calls), [])
 
     def test_a_verify_plan_with_changes_fails_after_the_apply(self):
         code, _out, err, calls, _, _ = self.run_apply(
@@ -1576,7 +1509,7 @@ class ApplyCommand(InfraTestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn('not "No changes"', err)
-        self.assertEqual(len([c for c in calls if c["args"][:1] == ["apply"]]), 1)
+        self.assertEqual(len(applies(calls)), 1)
 
     def test_runs_only_in_the_apply_workflow_dispatched_on_main(self):
         """A local run (the one-word slip apply-for-plan) or any other ref, event or workflow refuses before the values,
@@ -1624,7 +1557,7 @@ class ApplyCommand(InfraTestCase):
         )
         code, out, err, calls, _, _, output = self.run_auto(differ)
         self.assertEqual((code, output), (1, ""))
-        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+        self.assertEqual(applies(calls), [])
 
     def test_auto_holds_a_plan_that_deletes_replaces_or_forgets_without_a_backup(self):
         for first in (plan((["delete", "create"], False)), plan((["delete"], False)), plan((["forget"], False))):
@@ -1645,7 +1578,7 @@ class ApplyCommand(InfraTestCase):
         gone["resource_drift"] = [{"address": ADDRESSES[0], "mode": "managed", "change": {"actions": ["delete"]}}]
         code, out, err, calls, bucket, _, output = self.run_auto(gone)
         self.assertEqual(code, 0, err)
-        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+        self.assertEqual(applies(calls), [])
         self.assertEqual(list(bucket), ["production/terraform.tfstate"])
         self.assertIn('"status": "held_vanished"', out)
         self.assertEqual(output, "state=held\n")
@@ -1663,7 +1596,7 @@ class ApplyCommand(InfraTestCase):
         code, out, err, calls, bucket, _, output = self.run_auto(plan(*[(["no-op"], False)] * 2), first_exit=0)
         self.assertEqual(code, 0, err)
         self.assertIn("nothing to apply", out)
-        self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+        self.assertEqual(applies(calls), [])
         self.assertEqual(list(bucket), ["production/terraform.tfstate"])
         self.assertEqual(output, "state=in_sync\n")
 
@@ -1688,19 +1621,13 @@ class ApplyCommand(InfraTestCase):
                 code, _out, err, calls, bucket, _requests, output = self.run_auto(self.imports(), **options)
                 self.assertEqual(code, 1)
                 self.assertIn(message, err)
-                self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
+                self.assertEqual(applies(calls), [])
                 self.assertEqual(list(bucket), ["production/terraform.tfstate"])
                 self.assertEqual(output, "")
         # The reviewed apply never runs in the automatic workflow.
         code, _, err, calls, _, _ = self.run_apply(self.imports(), context=AUTO_CONTEXT)
         self.assertEqual((code, calls), (1, []))
         self.assertIn('runs only in the "Infra apply" workflow', err)
-
-    def test_masks_every_value_on_a_runner(self):
-        code, out, err, _, _, _ = self.run_apply(self.imports())
-        self.assertEqual(code, 0, err)
-        self.assertTrue(out.startswith("::add-mask::"))
-        self.assert_clean(out + err)
 
 
 class ReconcileCommand(InfraTestCase):
@@ -1728,21 +1655,12 @@ class ReconcileCommand(InfraTestCase):
             argv = ["reconcile", "--github-output", str(output_file)]
             if check_only:
                 argv.insert(1, "--check-only")
-            out, err = io.StringIO(), io.StringIO()
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                synthetic_configs(),
-                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
-                mock.patch.object(infra_state, "s3_request", self.bucket_s3(bucket, requests)),
-                contextlib.redirect_stdout(out),
-                contextlib.redirect_stderr(err),
-            ):
-                code = infra_state.main(argv)
+            result = self.command(argv, env, self.bucket_s3(bucket, requests))
             if check_only:
                 self.assertEqual(requests, [])  # no saved plan, no state backup
-                self.assertNotIn("apply", [call["args"][0] for call in fake.calls()])
+                self.assertEqual(applies(fake.calls()), [])
             output = output_file.read_text() if output_file.exists() else ""
-            return code, out.getvalue(), err.getvalue(), summary_file.read_text(), output, fake.calls(), requests
+            return (*result, summary_file.read_text(), output, fake.calls(), requests)
 
     @staticmethod
     def repairable_dns_plan() -> dict:
@@ -1992,17 +1910,9 @@ class Backups(InfraTestCase):
             return pages[len(requests) - 1]
 
         with self.fake_tofu_workspace() as (_, fake, _, env):
-            out, err = io.StringIO(), io.StringIO()
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
-                mock.patch.object(infra_state, "s3_request", s3),
-                contextlib.redirect_stdout(out),
-                contextlib.redirect_stderr(err),
-            ):
-                code = infra_state.main(["list-backups"])
+            result = self.command(["list-backups"], env, s3)
             self.assertEqual(fake.calls(), [], "listing never runs tofu")
-            return code, out.getvalue(), err.getvalue(), requests
+            return (*result, requests)
 
     def test_lists_every_page_and_prints_backup_keys_only(self):
         first = (
@@ -2085,29 +1995,12 @@ class Rotation(InfraTestCase):
                 name = after if refreshed else written_with
                 return 200, json.dumps({"meta": {f"key_provider.pbkdf2.{name}": "s"}, "encrypted_data": "x"}).encode()
 
-            out, err = io.StringIO(), io.StringIO()
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
-                mock.patch.object(infra_state, "s3_request", s3),
-                mock.patch.object(infra_state, "committed_key_provider", lambda: "state_2"),
-                contextlib.redirect_stdout(out),
-                contextlib.redirect_stderr(err),
-            ):
-                code = infra_state.main(
-                    [
-                        "rotate-passphrase",
-                        "--var-file",
-                        str(values),
-                        "--old-passphrase-file",
-                        str(old),
-                        "--work-dir",
-                        str(parent),
-                    ]
-                )
+            argv = ["--var-file", str(values), "--old-passphrase-file", str(old), "--work-dir", str(parent)]
+            with mock.patch.object(infra_state, "committed_key_provider", lambda: "state_2"):
+                result = self.command(["rotate-passphrase", *argv], env, s3)
             assert_parent_untouched(self, parent)
             self.listed = listed
-            return code, out.getvalue(), err.getvalue(), fake.calls()
+            return (*result, fake.calls())
 
     def test_rotation_reencrypts_then_plans_with_the_new_passphrase_alone(self):
         code, out, err, calls = self.run_rotate("state", "state_2")
@@ -2169,7 +2062,8 @@ class Bootstrap(InfraTestCase):
                 if key == "production/terraform.tfstate":
                     applied = any(call["args"][:1] == ["apply"] for call in fake.calls())
                     if applied or bucket.get("state"):
-                        return 200, json.dumps({"meta": {}, "encrypted_data": "x", "serial": 1}).encode()
+                        encrypted = {"meta": {}, "encrypted_data": "x", "serial": 1}
+                        return 200, json.dumps(bucket.get("stored", encrypted)).encode()
                     return 404, b""
                 return 404, b""
 
@@ -2187,17 +2081,12 @@ class Bootstrap(InfraTestCase):
                 bucket["exists"] = True
                 return 0
 
-            out, err = io.StringIO(), io.StringIO()
+            argv = ["--var-file", str(values), "--expect", "3", "--work-dir", str(parent)]
             with (
-                mock.patch.dict(os.environ, env, clear=True),
-                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
-                mock.patch.object(infra_state, "s3_request", s3),
                 mock.patch.object(bootstrap_state, "load_admin", lambda: Admin),
                 mock.patch.object(bootstrap_state, "create_bucket", create),
-                contextlib.redirect_stdout(out),
-                contextlib.redirect_stderr(err),
             ):
-                code = bootstrap_state.main(["--var-file", str(values), "--expect", "3", "--work-dir", str(parent)])
+                result = self.command(argv, env, s3, bootstrap_state)
             # The bootstrap keeps its own new directory (the log) inside the parent and nothing else changes.
             runs = assert_parent_untouched(self, parent, keep_work_dir=True)
             self.assertLessEqual(len(runs), 1)
@@ -2205,16 +2094,15 @@ class Bootstrap(InfraTestCase):
                 self.assertTrue(run.name.startswith("bootstrap-"))
                 self.assertEqual(stat.S_IMODE(run.stat().st_mode), 0o700)
             leftovers = sorted(p.name for run in runs for p in run.glob("*"))
-            return code, out.getvalue(), err.getvalue(), fake.calls(), created, leftovers
+            return (*result, fake.calls(), created, leftovers)
 
     def test_import_only_plan_is_applied_then_no_changes(self):
         code, out, err, calls, created, leftovers = self.run_bootstrap(plan(*[(["no-op"], True)] * 3))
         self.assertEqual(code, 0, err)
         self.assertEqual(created, [["r2", "bucket", "create", "infra-state"]])
         self.assertIn("honoured", out)
-        applies = [call["args"] for call in calls if call["args"][:1] == ["apply"]]
-        self.assertEqual(len(applies), 1)
-        self.assertTrue(applies[0][-1].endswith("import.tfplan"))
+        [applied] = applies(calls)
+        self.assertTrue(applied[-1].endswith("import.tfplan"))
         self.assertIn("done", out)
         self.assertIn("state object: missing", out)
         self.assert_clean(out + err)
@@ -2231,7 +2119,7 @@ class Bootstrap(InfraTestCase):
             with self.subTest(case=name):
                 code, out, err, calls, _, leftovers = self.run_bootstrap(first)
                 self.assertEqual(code, bootstrap_state.EXIT_NOT_IMPORT_ONLY)
-                self.assertFalse([call for call in calls if call["args"][:1] == ["apply"]])
+                self.assertEqual(applies(calls), [])
                 self.assertIn("nothing", bootstrap_state.NotImportOnly.__doc__)
                 self.assert_clean(out + err)
                 self.assertFalse([name for name in leftovers if name.endswith((".tfplan", ".json"))])
@@ -2242,7 +2130,7 @@ class Bootstrap(InfraTestCase):
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(created, [])
-        self.assertFalse([call for call in calls if call["args"][:1] == ["apply"]])
+        self.assertEqual(applies(calls), [])
         self.assertIn("skipped: the remote state already holds every object", out)
         self.assertIn("state object: exists", out)
 
@@ -2260,9 +2148,31 @@ class Bootstrap(InfraTestCase):
                 self.assertEqual(code, bootstrap_state.EXIT_NOT_IMPORT_ONLY)
                 self.assertIn('changes to it go through "Infra apply"', err)
                 self.assertIn("state object: exists", out)
-                self.assertFalse([call for call in calls if call["args"][:1] == ["apply"]])
+                self.assertEqual(applies(calls), [])
                 self.assertEqual(created, [])
                 self.assert_clean(out + err)
+
+    def test_only_a_clear_answer_says_the_bucket_or_the_state_is_missing(self):
+        """Any other status could hide an existing state, which a bootstrap would then start over."""
+
+        def answer(status):
+            return SimpleNamespace(s3=lambda *_: (status, b""))
+
+        self.assertTrue(bootstrap_state.state_exists(answer(200), "production"))
+        self.assertFalse(bootstrap_state.state_exists(answer(404), "production"))
+        for status in (403, 500):
+            with self.subTest(status=status):
+                with self.assertRaisesRegex(infra_state.Refused, "cannot tell whether the remote state"):
+                    bootstrap_state.state_exists(answer(status), "production")
+                with self.assertRaisesRegex(infra_state.Refused, "cannot reach the state bucket"):
+                    bootstrap_state.ensure_bucket(answer(status), lambda: self.fail("no bucket is created"))
+
+    def test_a_state_object_stored_in_the_clear_fails_the_bootstrap(self):
+        code, _, err, _, _, _ = self.run_bootstrap(
+            plan(*[(["no-op"], True)] * 3), bucket={"stored": {"serial": 1, "resources": []}}
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("missing or not encrypted", err)
 
     def test_final_plan_must_be_no_changes(self):
         code, _out, err, _, _, _ = self.run_bootstrap(

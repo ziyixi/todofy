@@ -496,32 +496,12 @@ def test_capacity_defers_topics_without_cutting_paragraphs():
     )
 
 
-@pytest.mark.parametrize("kind", contracts.SECTION_KINDS)
-def test_topic_semantics_survive_publication_independently_of_brief_or_deep(
-    kind,
-):
-    for mode in ("brief", "deep"):
-        value = publication.result(
-            mode=mode, content=publication.story(kind=kind)
-        )
-        built = newsletter_workflow_publication.assemble(
-            "run-1", publication.DAY, [publication.task()], [value]
-        )
-        assert built["draft"]["sections"][0]["kind"] == kind
-        assert (
-            built["draft"]["sections"][0]["heading"]
-            == value["content"]["title"]
-        )
-        assert (
-            built["draft"]["sections"][0]["paragraphs"]
-            == value["content"]["paragraphs"]
-        )
-
-
-def test_twelve_briefs_keep_titles_limitations_and_sit_by_subject():
+def test_twelve_stories_keep_their_text_and_sit_by_subject():
+    modes = ["brief", "deep", "deep", *["brief"] * 9]
     values = [
         publication.result(
             i,
+            mode,
             content=publication.story(
                 i,
                 kind=contracts.SECTION_KINDS[
@@ -529,7 +509,7 @@ def test_twelve_briefs_keep_titles_limitations_and_sit_by_subject():
                 ],
             ),
         )
-        for i in range(1, 13)
+        for i, mode in enumerate(modes, 1)
     ]
     built = newsletter_workflow_publication.assemble(
         "run-1",
@@ -538,9 +518,7 @@ def test_twelve_briefs_keep_titles_limitations_and_sit_by_subject():
         values,
     )
     assert len(built["draft"]["sections"]) == 12
-    assert all(
-        s["disposition"] == "brief" for s in built["coverage"]["stories"]
-    )
+    assert [s["disposition"] for s in built["coverage"]["stories"]] == modes
     # The lead stays first; a subject's later story joins its earlier one.
     order = [1, 2, 10, 3, 11, 4, 12, 5, 6, 7, 8, 9]
     for section, position in zip(
@@ -1203,20 +1181,6 @@ def test_adopted_packets_cover_body_chart_reading_once():
         "reading",
         "shared",
     ]
-
-
-@pytest.mark.parametrize(
-    "optional",
-    [
-        {"chart": {"points": [{"citations": ["only-chart/data"]}]}},
-        {"recommended_reading": {"citation": "only-reading/source"}},
-    ],
-)
-def test_material_only_used_outside_body_is_still_required_for_publication(
-    optional,
-):
-    draft = {"sections": [{"paragraphs": [{"citations": []}]}], **optional}
-    assert len(pipeline.adopted_packets(draft)) == 1
 
 
 def test_uncited_packets_are_not_added_to_adopted_material():

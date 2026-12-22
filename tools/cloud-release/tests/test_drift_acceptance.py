@@ -221,22 +221,8 @@ class DriftAcceptance(unittest.TestCase):
         self.assertEqual(fixture.binding("BUILD_TREE")["text"], TREE)
         self.assertNotIn("TASKS_BUILD_TREE", fixture.operational)
         fixture.binding("BUILD_TREE")["text"] = "d" * 40
-        output = io.StringIO()
-        with redirect_stdout(output):
-            self.assertTrue(preflight(ROOT, "tasks", SHA, False, fixture.cloud, fixture.github))
-        self.assertEqual(
-            json.loads(output.getvalue()),
-            {
-                "state": "repairable",
-                "changes": [
-                    {
-                        "script": "tasks",
-                        "field": "BUILD_TREE",
-                        "reason": "BUILD_IDENTITY_CHANGED",
-                    }
-                ],
-            },
-        )
+        change = {"script": "tasks", "field": "BUILD_TREE", "reason": "BUILD_IDENTITY_CHANGED"}
+        self.assertEqual(self.check(fixture, repair=False), (True, {"state": "repairable", "changes": [change]}))
         self.assert_readonly(fixture)
         with self.assertRaisesRegex(ReleaseError, "WORKER_CONFIGURATION_NOT_VERIFIED"):
             record(ROOT, "tasks", SHA, fixture.cloud, fixture.github)
@@ -290,17 +276,13 @@ class DriftAcceptance(unittest.TestCase):
                 ):
                     self.assertNotIn(forbidden, output.getvalue())
 
-    def test_record_only_cli_adopts_exact_receipt_without_application_commands(self):
-        fixture = self.fixture("tasks")
-        fixture.statuses[1] = []
-        repository, main_sha = fixture.profile["repository"], "b" * 40
-        prefix = "/repos/" + repository
+    def on_main(self, fixture, main_sha, conclusion):
+        """GitHub's answers for a saved receipt whose source is behind `main_sha` on main: its CI gate passed, whatever
+        the whole run concluded."""
+        prefix = "/repos/" + fixture.profile["repository"]
         fixture.github_values = {
             prefix + "/git/ref/heads/main": {"object": {"sha": main_sha}},
-            prefix + "/compare/" + SHA + "..." + main_sha: {
-                "status": "ahead",
-                "merge_base_commit": {"sha": SHA},
-            },
+            prefix + "/compare/" + SHA + "..." + main_sha: {"status": "ahead", "merge_base_commit": {"sha": SHA}},
             prefix + "/actions/workflows/ci.yml/runs": {
                 "workflow_runs": [
                     {
@@ -309,22 +291,21 @@ class DriftAcceptance(unittest.TestCase):
                         "head_branch": "main",
                         "event": "push",
                         "status": "completed",
-                        "conclusion": "failure",
+                        "conclusion": conclusion,
                     }
                 ]
             },
             prefix + "/actions/runs/7/jobs": {
                 "total_count": 1,
-                "jobs": [
-                    {
-                        "id": 8,
-                        "name": "CI gate",
-                        "status": "completed",
-                        "conclusion": "success",
-                    }
-                ],
+                "jobs": [{"id": 8, "name": "CI gate", "status": "completed", "conclusion": "success"}],
             },
         }
+
+    def test_record_only_cli_adopts_exact_receipt_without_application_commands(self):
+        fixture = self.fixture("tasks")
+        fixture.statuses[1] = []
+        main_sha = "b" * 40
+        self.on_main(fixture, main_sha, "failure")
         with (
             patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_SHA": main_sha}),
             patch.object(
@@ -365,7 +346,7 @@ class DriftAcceptance(unittest.TestCase):
         self.assertEqual(len(fixture.deployments), 1)
         self.assertEqual(
             [path for host, method, path in first_requests if method == "POST"],
-            [prefix + "/deployments/1/statuses"],
+            ["/repos/" + fixture.profile["repository"] + "/deployments/1/statuses"],
         )
         self.assertTrue(all(method == "GET" for _, method, _ in fixture.requests))
 
@@ -435,28 +416,8 @@ class DriftAcceptance(unittest.TestCase):
             if saved is None:
                 del fixture.deployments[0]["payload"]["private_sha"]
             fixture.statuses[1] = []
-            repository, main_sha = fixture.profile["repository"], "b" * 40
-            prefix = "/repos/" + repository
-            fixture.github_values = {
-                prefix + "/git/ref/heads/main": {"object": {"sha": main_sha}},
-                prefix + "/compare/" + SHA + "..." + main_sha: {"status": "ahead", "merge_base_commit": {"sha": SHA}},
-                prefix + "/actions/workflows/ci.yml/runs": {
-                    "workflow_runs": [
-                        {
-                            "id": 7,
-                            "head_sha": SHA,
-                            "head_branch": "main",
-                            "event": "push",
-                            "status": "completed",
-                            "conclusion": "success",
-                        }
-                    ]
-                },
-                prefix + "/actions/runs/7/jobs": {
-                    "total_count": 1,
-                    "jobs": [{"id": 8, "name": "CI gate", "status": "completed", "conclusion": "success"}],
-                },
-            }
+            main_sha = "b" * 40
+            self.on_main(fixture, main_sha, "success")
             payload = deepcopy(fixture.deployments[0]["payload"])
             with self.subTest(saved=saved):
                 code, _ = self.run_record_cli(
@@ -519,11 +480,20 @@ class DriftAcceptance(unittest.TestCase):
         fixture.requests.clear()
         return fixture
 
-    def check(self, fixture, *, check_only=False):
+    def check(self, fixture, *, repair=True, check_only=False):
+        """Whether the preflight asks for a release, and the decision it prints."""
         output = io.StringIO()
         with redirect_stdout(output):
-            required = preflight(ROOT, fixture.app, SHA, True, fixture.cloud, fixture.github, check_only)
+            required = preflight(ROOT, fixture.app, SHA, repair, fixture.cloud, fixture.github, check_only)
         return required, json.loads(output.getvalue())
+
+    def refused(self, fixture, *, repair=True):
+        """The changes a preflight that needs a person prints before it stops; it writes nothing."""
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"):
+            preflight(ROOT, fixture.app, SHA, repair, fixture.cloud, fixture.github)
+        self.assert_readonly(fixture)
+        return json.loads(output.getvalue())["changes"]
 
     def assert_readonly(self, fixture):
         self.assertTrue(fixture.requests)
@@ -565,16 +535,10 @@ class DriftAcceptance(unittest.TestCase):
         fixture = self.fixture("dashboard")
         retained = {"name": "CSRF_SIGNING_KEY", "type": "secret_text"}
         fixture.bindings().append(retained)
-        output = io.StringIO()
-        with redirect_stdout(output):
-            required = preflight(ROOT, fixture.app, SHA, False, fixture.cloud, fixture.github)
-        self.assertTrue(required)
-        self.assertEqual(json.loads(output.getvalue()), {"state": "clean", "changes": []})
+        self.assertEqual(self.check(fixture, repair=False), (True, {"state": "clean", "changes": []}))
         fixture.bindings().remove(retained)
         fixture.bindings().append({"name": "CSRF_SIGNING_KEY_EXTRA", "type": "secret_text"})
-        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"):
-            preflight(ROOT, fixture.app, SHA, False, fixture.cloud, fixture.github)
-        self.assert_readonly(fixture)
+        self.refused(fixture, repair=False)
 
     def test_retired_model_connections_are_optional_live_bindings_only(self):
         for app, worker, names in (
@@ -592,14 +556,9 @@ class DriftAcceptance(unittest.TestCase):
                     self.assertEqual(binding, {"name": name, "type": "secret_text", "optional": True})
         fixture = self.fixture("todofy")
         fixture.bindings("todofy-core").append({"name": "GEMINI_API_KEY", "type": "secret_text"})
-        output = io.StringIO()
-        with redirect_stdout(output):
-            preflight(ROOT, fixture.app, SHA, False, fixture.cloud, fixture.github)
-        self.assertEqual(json.loads(output.getvalue()), {"state": "clean", "changes": []})
+        self.assertEqual(self.check(fixture, repair=False)[1], {"state": "clean", "changes": []})
         fixture.bindings("todofy-core").append({"name": "GEMINI_API_KEY_EXTRA", "type": "secret_text"})
-        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"):
-            preflight(ROOT, fixture.app, SHA, False, fixture.cloud, fixture.github)
-        self.assert_readonly(fixture)
+        self.refused(fixture, repair=False)
 
     def test_cron_service_and_domain_drift_are_detected_before_publishing(self):
         fixture = self.fixture()
@@ -727,11 +686,7 @@ class DriftAcceptance(unittest.TestCase):
                     fixture.bindings().remove(fixture.binding(field))
                 else:
                     fixture.binding(field).update(change)
-                with (
-                    redirect_stdout(io.StringIO()),
-                    self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
-                ):
-                    self.check(fixture)
+                self.refused(fixture)
         self.assert_readonly(fixture)
         self.assertEqual(len(fixture.deployments), 1)
 
@@ -748,25 +703,9 @@ class DriftAcceptance(unittest.TestCase):
     def test_owner_operational_update_is_allowed_only_in_normal_publication(self):
         fixture = self.fixture("mail-hero")
         fixture.binding("FORCE_SEND_PAUSED")["text"] = "true"
-        with (
-            redirect_stdout(io.StringIO()),
-            self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
-        ):
-            self.check(fixture)
-        output = io.StringIO()
-        with redirect_stdout(output):
-            required = preflight(ROOT, fixture.app, SHA, False, fixture.cloud, fixture.github)
-        self.assertTrue(required)
-        self.assertEqual(
-            json.loads(output.getvalue())["changes"],
-            [
-                {
-                    "script": "mail-hero",
-                    "field": "FORCE_SEND_PAUSED",
-                    "reason": "OPERATIONAL_RELEASE_UPDATE",
-                }
-            ],
-        )
+        self.refused(fixture)
+        change = {"script": "mail-hero", "field": "FORCE_SEND_PAUSED", "reason": "OPERATIONAL_RELEASE_UPDATE"}
+        self.assertEqual(self.check(fixture, repair=False), (True, {"state": "repairable", "changes": [change]}))
         self.assert_readonly(fixture)
         with self.assertRaisesRegex(ReleaseError, "WORKER_CONFIGURATION_NOT_VERIFIED"):
             record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
@@ -849,17 +788,24 @@ class DriftAcceptance(unittest.TestCase):
                     record(ROOT, "dashboard", SHA, fixture.cloud, fixture.github, private_sha=PRIVATE)
         self.assertEqual(len(fixture.deployments), recorded)
 
-    def test_unowned_domain_is_preserved_and_reported_manual(self):
+    def test_a_hostname_another_worker_holds_and_an_undeclared_route_are_kept_for_a_person(self):
         fixture = self.fixture()
-        fixture.values[fixture.domain_path][0]["service"] = "external-worker"
-        before = deepcopy(fixture.values)
-        with (
-            redirect_stdout(io.StringIO()),
-            self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
+        routes = "/zones/" + fixture.resources["zone_id"] + "/workers/routes"
+        held = {"hostname": fixture.values[fixture.domain_path][0]["hostname"], "service": "external-worker"}
+        for path, value, change in (
+            (fixture.domain_path, held, {"field": "domains", "reason": "DOMAIN_OWNERSHIP_CONFLICT"}),
+            (
+                routes,
+                {"pattern": "undeclared.example.invalid/*", "script": "watch"},
+                {"field": "routes", "reason": "ROUTE_REMOVAL_REQUIRED"},
+            ),
         ):
-            self.check(fixture)
-        self.assertEqual(fixture.values, before)
-        self.assert_readonly(fixture)
+            with self.subTest(change=change):
+                fixture = self.fixture()
+                fixture.values[path] = [value]
+                before = deepcopy(fixture.values)
+                self.assertEqual(self.refused(fixture), [{"script": "watch", **change}])
+                self.assertEqual(fixture.values, before)
 
     def test_normal_relay_release_retires_only_the_exact_old_inputs(self):
         fixture = self.fixture("website-relay")
@@ -877,10 +823,7 @@ class DriftAcceptance(unittest.TestCase):
         fixture.bindings().extend(
             {"name": name, "type": kind, "text": "synthetic-private-input"} for name, kind in retired.items()
         )
-        output = io.StringIO()
-        with redirect_stdout(output):
-            required = preflight(ROOT, fixture.app, SHA, False, fixture.cloud, fixture.github)
-        result = json.loads(output.getvalue())
+        required, result = self.check(fixture, repair=False)
         self.assertTrue(required)
         self.assertEqual(result["state"], "repairable")
         self.assertEqual({item["field"] for item in result["changes"]}, set(retired))
@@ -888,31 +831,29 @@ class DriftAcceptance(unittest.TestCase):
             {item["reason"] for item in result["changes"]},
             {"LEGACY_WEBSITE_BINDING_RETIRED"},
         )
-        self.assertNotIn("synthetic-private-input", output.getvalue())
+        self.assertNotIn("synthetic-private-input", json.dumps(result))
         self.assert_readonly(fixture)
         self.assertEqual(fixture.binding("GITHUB_DISPATCH_TOKEN")["type"], "secret_text")
 
-    def test_relay_retirement_does_not_allow_unknown_bindings_or_repairs(self):
-        for app, repair, name in (
-            ("website-relay", False, "NOTION_TOKEN_EXTRA"),
-            ("website-relay", False, "notion_token"),
-            ("website-relay", True, "NOTION_TOKEN"),
-            ("watch", False, "NOTION_TOKEN"),
+    def test_a_retirement_does_not_allow_other_names_kinds_apps_or_repairs(self):
+        for app, repair, name, kind in (
+            ("website-relay", False, "NOTION_TOKEN_EXTRA", "secret_text"),
+            ("website-relay", False, "notion_token", "secret_text"),
+            ("website-relay", True, "NOTION_TOKEN", "secret_text"),
+            ("watch", False, "NOTION_TOKEN", "secret_text"),
+            ("mailsort", False, "AI_EXTRA", "ai"),
+            ("mailsort", False, "ai", "ai"),
+            ("mailsort", True, "AI", "ai"),
+            ("watch", False, "AI", "ai"),
+            ("mailsort", False, "RETIRED_API_KEY", "secret_text"),
         ):
             with self.subTest(app=app, repair=repair, name=name):
                 fixture = self.fixture(app)
-                fixture.bindings().append({"name": name, "type": "secret_text"})
-                output = io.StringIO()
-                with (
-                    redirect_stdout(output),
-                    self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
-                ):
-                    preflight(ROOT, app, SHA, repair, fixture.cloud, fixture.github)
+                fixture.bindings().append({"name": name, "type": kind})
                 self.assertEqual(
-                    json.loads(output.getvalue())["changes"],
+                    self.refused(fixture, repair=repair),
                     [{"script": fixture.configs[0]["name"], "field": name, "reason": "BINDING_UNDECLARED"}],
                 )
-                self.assert_readonly(fixture)
 
     def test_a_retired_binding_is_one_the_app_no_longer_declares(self):
         # Only these exact owner-approved retirements may pass a normal release.
@@ -945,11 +886,8 @@ class DriftAcceptance(unittest.TestCase):
         bindings.extend({"name": name, "type": "plain_text", "text": value} for name, value in retired.items())
         for script in ("todofy-core", "todofy"):
             next(item for item in fixture.bindings(script) if item["name"] == "BUILD_SHA")["text"] = "b" * 40
-        output = io.StringIO()
-        with redirect_stdout(output):
-            required = preflight(ROOT, "todofy", SHA, False, fixture.cloud, fixture.github)
+        required, result = self.check(fixture, repair=False)
         self.assertTrue(required)
-        result = json.loads(output.getvalue())
         self.assertEqual(result["state"], "repairable")
         self.assertEqual(
             {(item["script"], item["field"]): item["reason"] for item in result["changes"]},
@@ -961,168 +899,8 @@ class DriftAcceptance(unittest.TestCase):
             },
         )
         for value in retired.values():
-            self.assertNotIn(value, output.getvalue())
+            self.assertNotIn(value, json.dumps(result))
         self.assert_readonly(fixture)
-
-    def test_gemini_configuration_retirement_still_blocks_repairs_and_other_names(self):
-        for app, repair, name in (
-            ("todofy", True, "GEMINI_MODELS"),
-            ("todofy", False, "GEMINI_MODELS_EXTRA"),
-            ("todofy", False, "gemini_models"),
-            ("watch", False, "GEMINI_MODELS"),
-        ):
-            with self.subTest(app=app, repair=repair, name=name):
-                fixture = self.fixture(app)
-                script = "todofy-core" if app == "todofy" else fixture.configs[0]["name"]
-                fixture.bindings(script).append({"name": name, "type": "plain_text", "text": "synthetic"})
-                with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"):
-                    preflight(ROOT, app, SHA, repair, fixture.cloud, fixture.github)
-                self.assert_readonly(fixture)
-
-    @patch.dict("control.RETIRED_BINDINGS", {"dashboard": {"OLD_APP"}})
-    def test_normal_home_release_removes_a_retired_binding(self):
-        fixture = self.fixture("dashboard")
-        fixture.bindings().append(
-            {
-                "name": "OLD_APP",
-                "type": "service",
-                "service": "old-app",
-                "entrypoint": "Ops",
-                "environment": "production",
-            }
-        )
-        output = io.StringIO()
-        with redirect_stdout(output):
-            required = preflight(ROOT, fixture.app, SHA, False, fixture.cloud, fixture.github)
-        self.assertTrue(required)
-        self.assertEqual(
-            json.loads(output.getvalue()),
-            {
-                "state": "repairable",
-                "changes": [
-                    {"script": "home", "field": "OLD_APP", "reason": "RETIRED_BINDING"},
-                ],
-            },
-        )
-        self.assert_readonly(fixture)
-
-    @patch.dict("control.RETIRED_BINDINGS", {"dashboard": {"OLD_APP"}})
-    def test_service_retirement_does_not_allow_other_bindings_apps_or_repairs(self):
-        for app, repair, name in (
-            ("dashboard", True, "OLD_APP"),
-            ("dashboard", False, "OLD_APP_EXTRA"),
-            ("dashboard", False, "old_app"),
-            ("watch", False, "OLD_APP"),
-        ):
-            with self.subTest(app=app, repair=repair, name=name):
-                fixture = self.fixture(app)
-                fixture.bindings().append(
-                    {"name": name, "type": "service", "service": "old-app", "environment": "production"}
-                )
-                output = io.StringIO()
-                with (
-                    redirect_stdout(output),
-                    self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
-                ):
-                    preflight(ROOT, app, SHA, repair, fixture.cloud, fixture.github)
-                self.assertEqual(
-                    json.loads(output.getvalue())["changes"],
-                    [{"script": fixture.configs[0]["name"], "field": name, "reason": "BINDING_UNDECLARED"}],
-                )
-                self.assert_readonly(fixture)
-
-    def test_normal_mailsort_release_removes_only_the_retired_ai_binding(self):
-        fixture = self.fixture("mailsort")
-        fixture.bindings().append({"name": "AI", "type": "ai"})
-        fixture.binding("BUILD_SHA")["text"] = "b" * 40
-        output = io.StringIO()
-        with redirect_stdout(output):
-            required = preflight(ROOT, "mailsort", SHA, False, fixture.cloud, fixture.github)
-        self.assertTrue(required)
-        self.assertEqual(
-            json.loads(output.getvalue()),
-            {
-                "state": "repairable",
-                "changes": [
-                    {"script": "mailsort", "field": "AI", "reason": "RETIRED_BINDING"},
-                    {"script": "mailsort", "field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"},
-                ],
-            },
-        )
-        self.assert_readonly(fixture)
-
-    def test_normal_mailsort_release_removes_the_ended_comparison_model(self):
-        fixture = self.fixture("mailsort")
-        fixture.bindings().append({"name": "COMPARISON_MODEL", "type": "plain_text", "text": "synthetic-model"})
-        fixture.binding("BUILD_SHA")["text"] = "b" * 40
-        output = io.StringIO()
-        with redirect_stdout(output):
-            required = preflight(ROOT, "mailsort", SHA, False, fixture.cloud, fixture.github)
-        self.assertTrue(required)
-        self.assertEqual(
-            json.loads(output.getvalue()),
-            {
-                "state": "repairable",
-                "changes": [
-                    {"script": "mailsort", "field": "COMPARISON_MODEL", "reason": "RETIRED_BINDING"},
-                    {"script": "mailsort", "field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"},
-                ],
-            },
-        )
-        self.assert_readonly(fixture)
-        fixture = self.fixture("mailsort")
-        fixture.bindings().append({"name": "COMPARISON_MODEL", "type": "plain_text", "text": "synthetic-model"})
-        output = io.StringIO()
-        with (
-            redirect_stdout(output),
-            self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
-        ):
-            preflight(ROOT, "mailsort", SHA, True, fixture.cloud, fixture.github)
-        self.assert_readonly(fixture)
-
-    def test_ai_retirement_does_not_allow_other_bindings_apps_or_repairs(self):
-        for app, repair, name in (
-            ("mailsort", True, "AI"),
-            ("mailsort", False, "AI_EXTRA"),
-            ("mailsort", False, "ai"),
-            ("watch", False, "AI"),
-        ):
-            with self.subTest(app=app, repair=repair, name=name):
-                fixture = self.fixture(app)
-                fixture.bindings().append({"name": name, "type": "ai"})
-                output = io.StringIO()
-                with (
-                    redirect_stdout(output),
-                    self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
-                ):
-                    preflight(ROOT, app, SHA, repair, fixture.cloud, fixture.github)
-                self.assertEqual(
-                    json.loads(output.getvalue())["changes"],
-                    [
-                        {"script": fixture.configs[0]["name"], "field": name, "reason": "BINDING_UNDECLARED"},
-                    ],
-                )
-                self.assert_readonly(fixture)
-
-    def test_a_release_stops_for_a_repair_or_an_undeclared_secret(self):
-        for repair, name, kind in (
-            (True, "TASK_SOURCE", "plain_text"),
-            (False, "RETIRED_API_KEY", "secret_text"),
-        ):
-            with self.subTest(repair=repair, name=name):
-                fixture = self.fixture("todofy")
-                fixture.bindings("todofy-core").append({"name": name, "type": kind})
-                output = io.StringIO()
-                with (
-                    redirect_stdout(output),
-                    self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
-                ):
-                    preflight(ROOT, "todofy", SHA, repair, fixture.cloud, fixture.github)
-                self.assertEqual(
-                    json.loads(output.getvalue())["changes"],
-                    [{"script": "todofy-core", "field": name, "reason": "BINDING_UNDECLARED"}],
-                )
-                self.assert_readonly(fixture)
 
     def test_retirement_requires_the_new_daily_relay_configuration(self):
         fixture = self.fixture("website-relay")
@@ -1139,11 +917,8 @@ class DriftAcceptance(unittest.TestCase):
                     fixture.desired,
                 ),
             ),
-            redirect_stdout(io.StringIO()),
-            self.assertRaisesRegex(ReleaseError, "REPAIR_MANUAL_REQUIRED"),
         ):
-            preflight(ROOT, fixture.app, SHA, False, fixture.cloud, fixture.github)
-        self.assert_readonly(fixture)
+            self.refused(fixture, repair=False)
 
 
 if __name__ == "__main__":

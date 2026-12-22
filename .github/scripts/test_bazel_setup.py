@@ -3,6 +3,7 @@
 import hashlib
 import http.server
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -59,12 +60,20 @@ class DownloadService:
         self.thread.join()
 
 
+def quick_retries(script):
+    """The step with a second between curl's requests; the tests read its real wait from the step itself."""
+    script, waits = re.subn(r"--retry-delay \d+", "--retry-delay 1", script)
+    if waits != 1:
+        raise AssertionError("The step sets no one wait between requests")
+    return script
+
+
 def run_installer(directory, url, *, existing=None, version=VERSION):
-    """Replace only the URL and checksum in the action's own shell step, never invoke its binary."""
+    """Replace only the URL, the checksum and the retry wait in the action's own shell step, never invoke its binary."""
     script = install_script()
     if script.count(SOURCE) != 1 or script.count(SHA256) != 1:
         raise AssertionError("The installer source or checksum changed")
-    script = script.replace(SOURCE, url).replace(SHA256, hashlib.sha256(PAYLOAD).hexdigest())
+    script = quick_retries(script).replace(SOURCE, url).replace(SHA256, hashlib.sha256(PAYLOAD).hexdigest())
     temporary = Path(directory)
     (temporary / ".bazelversion").write_text(version + "\n")
     runner = temporary / "runner"

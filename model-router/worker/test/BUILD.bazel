@@ -4,6 +4,11 @@ load("//tools/service-kit:worker.bzl", "worker_tests")
 package(default_visibility = ["//model-router:__subpackages__"])
 
 worker_tests(
+    alone = [
+        "budget.test.ts",
+        "budget-contract.test.ts",
+        "settings.test.ts",
+    ],
     data = {
         "backup.test.ts": ["//model-router/tools:backup-restore"],
         # The cases of contracts/model-budget-v1 and backup-retention-v1, built by Lean: Linux x86-64 only.

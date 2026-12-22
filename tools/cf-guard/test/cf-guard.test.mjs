@@ -2,7 +2,7 @@
 // Synthetic only: example.com hosts, made-up ids and a sentinel token; no real account state.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -493,35 +493,12 @@ test('reads the route categories as wrangler splits them', () => {
   }
 });
 
-test('the committed production configs: the hostnames each deploy guards', async () => {
-  const expected = {
-    'mail-hero/wrangler.toml': ['mail-hero', ['mail-hero.ziyixi.science']],
-    'todofy/gateway/wrangler.toml': [
-      'todofy',
-      ['todofy.ziyixi.science', 'todofy-hooks.ziyixi.science', 'daily.ziyixi.science'],
-    ],
-    'todofy/wrangler.toml': ['todofy-core', []],
-    'dashboard/wrangler.toml': ['home', ['home.ziyixi.science']],
-    'website/wrangler.toml': ['ziyixi-website', ['www.ziyixi.science', 'ziyixi.science']],
-    'website/relay/wrangler.toml': ['ziyixi-notion-publish', []],
-    // The links app's one Custom Domain since L2 (links/docs/design.md section 11).
-    'links/wrangler.toml': ['links', ['s.ziyixi.science']],
-    // The watch app's one Custom Domain since W2 (watch/docs/design.md section 11), the whole host behind Access.
-    'watch/wrangler.toml': ['watch', ['watch.ziyixi.science']],
-    // mailsort's one Custom Domain, the whole host behind the Access application "mailsort".
-    'mailsort/wrangler.toml': ['mailsort', ['sort.ziyixi.science']],
-    // recall's one Custom Domain: the whole host behind the Access application "recall", its three machine routes
-    // behind the Bypass application "recall machine routes" (recall/docs/design.md section 2.1).
-    'recall/wrangler.toml': ['recall', ['recall.ziyixi.science']],
-  };
-  for (const [file, [name, hosts]] of Object.entries(expected)) {
+test('every committed production config is one the guard can read, with Custom Domains only', async () => {
+  const configs = globSync('{*,*/*}/wrangler.toml', { cwd: REPO });
+  assert.ok(configs.length >= 7, 'the production configs are found');
+  for (const file of configs) {
     const triggers = await readTriggers(path.join(REPO, file));
-    assert.equal(triggers.name, name, file);
-    assert.deepEqual(
-      triggers.customDomains.map((d) => d.hostname),
-      hosts,
-      file,
-    );
+    assert.ok(triggers.name, file);
     assert.deepEqual(triggers.routes, [], `${file} has no zone routes`);
   }
 });

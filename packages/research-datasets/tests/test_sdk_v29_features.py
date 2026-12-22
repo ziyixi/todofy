@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -30,6 +31,7 @@ from research_datasets import (
     insider_opportunistic_features,
     pack_missing_mask,
     raw_diagnostics,
+    training,
     unpack_missing_mask,
     validate_recipe,
 )
@@ -536,7 +538,8 @@ class TrainingViewRawTests(unittest.TestCase):
             with self.assertRaises(TypeError):
                 raw_diagnostics(ver, view.anchors, columns=["raw_veto_nt_90d"])  # type: ignore[call-arg]
 
-    def test_forecast_tail_missingness_matches_cold_rebuild(self) -> None:
+    def test_forecast_tail_matches_cold_rebuild(self) -> None:
+        # The last session is a Friday, so the frozen weekly bundle stops a week before it.
         sessions = _nyse_sessions(date(2024, 1, 2), 80)
         while sessions[-1].weekday() != 4:
             sessions = sessions[:-1]
@@ -546,7 +549,7 @@ class TrainingViewRawTests(unittest.TestCase):
             "schema_version": 1,
             "sampling": "weekly",
             "time_policy": "public_reconstructed",
-            "horizons_trading_days": [5, 21],
+            "horizons_trading_days": [5, 21, 63],
             "feature_groups": {
                 "price_momentum_reversal": {"enabled": True, "windows": [1, 5]},
                 "fundamental_restatement": {"enabled": True},
@@ -592,9 +595,18 @@ class TrainingViewRawTests(unittest.TestCase):
                 )
 
             cold = forecast_view(version("cold", server=False))
+            cold_state = dict(cold.transform_state)  # raw_diagnostics() below adds its basis
             self.assertEqual(cold._source_bundle.raw_source["kind"], "raw_parts")
             # Frozen server bundle plus the appended live anchor.
-            fast = forecast_view(version("fast", server=True))
+            with mock.patch.object(training, "materialize", side_effect=training.materialize) as materialize:
+                fast = forecast_view(version("fast", server=True))
+            self.assertEqual(materialize.call_count, 1)
+            appended = materialize.call_args.kwargs
+            self.assertEqual((appended["start"], appended["end"]), (cutoff, cutoff))
+            self.assertIsNotNone(appended["_preloaded_price_store"])
+            self.assertIsNotNone(appended["_preloaded_macro_store"])
+            self.assertTrue(fast.bundle_id.startswith("tb-v2-"))
+            self.assertTrue(fast.bundle_id.endswith(f"-next-{following.isoformat()}"))
             # The same append onto an already loaded default bundle.
             cached_ver = version("cached", server=True)
             base = load_training_bundle(cached_ver, progress=False, recipe_yaml=recipe)
@@ -609,7 +621,10 @@ class TrainingViewRawTests(unittest.TestCase):
             binary = list(cold.column_types["tier2_c_binary"])
             self.assertIn("restate_sec_non_reliance_365d", binary)
             for view in (fast, cached):
+                pd.testing.assert_frame_equal(view.anchors.drop(columns="row_id"), cold.anchors.drop(columns="row_id"))
                 pd.testing.assert_frame_equal(view.X, cold.X)
+                pd.testing.assert_frame_equal(view.y, cold.y)
+                self.assertEqual(view.transform_state, cold_state)
                 source = view._source_bundle.raw_source
                 self.assertEqual(source["kind"], "bundle_tier1")
                 tail = view.anchors["row_id"].to_numpy() >= source["rows"]

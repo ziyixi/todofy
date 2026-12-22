@@ -597,8 +597,11 @@ so its item is written at each tick while it lasts, and whoever reads the item a
 of error it was; the numbers are not part of the signature. A changed signature (the strip's own) takes a new etag,
 and a rise to critical records when, as does the return of a critical condition on an item that stayed open, so the next
 brief names it. A closed item opens again when its signature changed or its condition recovered in
-between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. An absent condition counts
-as recovered only by the strip's own rule, with the same present conditions, except a Newsletter batch
+between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. A
+`workload_job_failed` that names a failed job the item's evidence did not (`jobJoined`) counts as such a change too: one
+item holds every failed job of an app, and a verdict on one job must not hide the next. A job that recovers, or whose
+failure only gives another reason, changes nothing, and a shelved item keeps the owner's time. An absent condition
+counts as recovered only by the strip's own rule, with the same present conditions, except a Newsletter batch
 (`newsletter_unknown`, `newsletter_side_effect_unknown`): the strip keeps a dismissed batch through a zero count, so its
 item recovers instead once a fresh status shows none of its own records left (for the side-effect batch, no delivery,
 packet or Notion record; interrupted activities and workflow attempts never warn, so they never hold it open). A shelved item returns to `needs_owner`

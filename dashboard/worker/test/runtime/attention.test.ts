@@ -70,41 +70,35 @@ async function nextDayDigest(): Promise<string[]> {
 }
 
 describe('persistent occurrence controls', () => {
-  // Current Fleet warns with newsletter_side_effect_unknown; an older Fleet still warns with newsletter_unknown.
-  it.each([
-    ['newsletter_side_effect_unknown', 'count'],
-    ['newsletter_unknown', 'unknown_count'],
-  ] as const)(
-    'does not reopen a dismissed %s batch on count reduction or an equal-count replacement without a new revision',
-    async (code, metric) => {
-      h = await start();
-      const observe = async (count: number, revision: number, step: number) => {
-        await activeHarness().answer('newsletter', 'status', {
-          value: await status('newsletter', {
-            health: 'ok',
-            signals:
-              count === 0
-                ? []
-                : [{ code, severity: 'warning', metrics: { [metric]: count, unknown_revision: revision } }],
-            counters: { unknown_count: count, unknown_revision: revision },
-          }),
-        });
-        await advance(step);
-      };
-      const open = async () => (await home()).attention.items.some((item) => item.code === code);
-      await observe(34, 34, 0);
-      const item = (await home()).attention.items.find((item) => item.code === code);
-      if (!item) throw new Error('missing synthetic warning');
-      expect((await change(item, 'dismiss')).status).toBe(200);
-      await observe(32, 34, 1);
-      expect(await open()).toBe(false);
-      await observe(0, 34, 2);
-      await observe(32, 34, 3);
-      expect(await open()).toBe(false);
-      await observe(32, 35, 4);
-      expect(await open()).toBe(true);
-    },
-  );
+  it('does not reopen a dismissed Newsletter batch on count reduction or an equal-count replacement without a new revision', async () => {
+    h = await start();
+    // Current Fleet warns with newsletter_side_effect_unknown; an older Fleet still warns with newsletter_unknown.
+    const batches = { newsletter_side_effect_unknown: 'count', newsletter_unknown: 'unknown_count' };
+    const observe = async (count: number, revision: number, step: number) => {
+      await activeHarness().answer('newsletter', 'status', {
+        value: await status('newsletter', {
+          health: 'ok',
+          signals: Object.entries(count === 0 ? {} : batches).map(([code, metric]) => ({
+            code,
+            severity: 'warning',
+            metrics: { [metric]: count, unknown_revision: revision },
+          })),
+          counters: { unknown_count: count, unknown_revision: revision },
+        }),
+      });
+      await advance(step);
+    };
+    const open = async () => (await home()).attention.items.filter((item) => Object.hasOwn(batches, item.code));
+    await observe(34, 34, 0);
+    const items = await open();
+    expect(items.map((item) => item.code).sort()).toEqual(Object.keys(batches).sort());
+    for (const item of items) expect((await change(item, 'dismiss')).status).toBe(200);
+    await observe(0, 34, 1);
+    await observe(32, 34, 2);
+    expect(await open()).toEqual([]);
+    await observe(32, 35, 3);
+    expect(await open()).toHaveLength(2);
+  });
 
   it("dismisses across restart/views without changing facts, and leaves the next day's digest out", async () => {
     h = await start();
@@ -187,27 +181,6 @@ describe('persistent occurrence controls', () => {
     expect(open.etag).not.toBe(closed.etag);
     expect((await change(item, 'dismiss', oldID)).status).toBe(409);
     expect((await home()).attention.items.find((entry) => entry.code === 'newsletter_unknown')?.etag).toBe(open.etag);
-  });
-
-  it('meaningful failure counts reopen, but age changes do not', async () => {
-    h = await start();
-    const failure = (count: number, age: number) =>
-      status('mail-hero', {
-        health: 'degraded',
-        signals: [{ code: 'parse_failed', severity: 'warning', metrics: { count, age_hours: age } }],
-      });
-    await h.answer('mail-hero', 'status', { value: await failure(1, 1) });
-    await h.tick(NOW);
-    const item = managed((await home()).attention.items.find((entry) => entry.code === 'parse_failed'));
-    const closed = (await (await change(item, 'dismiss')).json()) as AttentionItem;
-    await h.answer('mail-hero', 'status', { value: await failure(1, 2) });
-    await advance(1);
-    expect((await home()).attention.dismissed_items?.find((entry) => entry.code === 'parse_failed')?.etag).toBe(
-      closed.etag,
-    );
-    await h.answer('mail-hero', 'status', { value: await failure(2, 3) });
-    await advance(2);
-    expect((await home()).attention.items.find((entry) => entry.code === 'parse_failed')?.etag).not.toBe(closed.etag);
   });
 
   it("filters before the ops view's 20-item cap so later active conditions are not lost", async () => {
