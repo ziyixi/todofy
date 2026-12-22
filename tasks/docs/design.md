@@ -521,7 +521,8 @@ push), the devices, the cursor and the next time, never in D1 and never in a bac
 jobs; with no device nothing reads D1. A due wake reads one D1 batch (three statements) and pushes to at most 20
 endpoints; a wake that pushed leaves the backup's steps to the next wake a second later. A task write through the owner
 API or TasksApi clears the cached next time and wakes the object when a device listens, so an edited time is read
-again. A timed reminder more than 30 minutes late and a summary more than three hours late are skipped. A push service
+again, also when the write comes while a wake is pushing or backing up. A timed reminder more than 30 minutes late and a
+summary more than three hours late are skipped. A push service
 that answers 404 or 410 deletes the device; another failure is kept as the device's last error. Task titles travel
 only inside the encrypted push; logs carry none.
 
