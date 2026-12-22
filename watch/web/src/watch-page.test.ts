@@ -103,16 +103,13 @@ describe('the lists of changes', () => {
     expect([...root.querySelectorAll('article.change .summary')].slice(-1).map(text)).toEqual(['change 54']);
   });
 
-  it('go on past the first page in the drawer of what was filtered out', async () => {
-    const root = await mount(new FakeServer([watch('kettle')], changes(23, Change_State.SUPPRESSED)), '/');
-    const drawer = root.querySelector<HTMLDetailsElement>('details.drawer');
-    if (drawer === null) throw new Error('no drawer');
-    drawer.open = true;
-    drawer.dispatchEvent(new Event('toggle'));
-    await until(() => drawer.querySelectorAll('article.change').length === 20);
-    button(drawer, '更多').click();
-    await until(() => drawer.querySelectorAll('article.change').length === 23);
-    expect(buttons(drawer, '更多')).toHaveLength(0);
+  it('go on past the first page among what was filtered out', async () => {
+    const server = new FakeServer([watch('kettle')], changes(23, Change_State.SUPPRESSED));
+    const root = await mount(server, '/?range=7d&show=noise');
+    expect(root.querySelectorAll('.pc-record')).toHaveLength(20);
+    button(root, '更多').click();
+    await until(() => root.querySelectorAll('.pc-record').length === 23);
+    expect(buttons(root, '更多')).toHaveLength(0);
   });
 
   it('are read again once an ignored line was taken back with 撤销', async () => {

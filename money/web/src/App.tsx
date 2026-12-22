@@ -17,8 +17,9 @@ import { moves } from './model/savings.ts';
 import type { View } from './model/views.ts';
 import { worthDays, worthMonths, type WorthDay } from './model/worth.ts';
 import type { Page } from './page.ts';
+import { MonthsPanel } from './Strip.tsx';
 import { WhyPanel } from './Why.tsx';
-import { WorthPanel } from './Worth.tsx';
+import { hasWorth, WorthPanel } from './Worth.tsx';
 
 const YEAR = 12;
 const REFRESH_MS = 300_000;
@@ -123,34 +124,43 @@ function usePath() {
 
 function Overview({ ledger }: { ledger: Ledger }) {
   const { window, chosen, choose, earlier, later } = useMonths(ledger);
-  const [against, compare] = useState<Against>('year');
+  const [asked, compare] = useState<Against | null>(null);
   const { path, open, back, close } = usePath();
   const { book, error } = useBook(ledger, window);
   const days = useQuery(worthQuery(window)).data ?? NO_DAYS;
   const backups = useQuery({ queryKey: ['backup'], queryFn: backupStatus });
   const page = useMemo((): Page | null => {
     if (book === undefined) return null;
-    const pair = pairOf(book, chosen, against);
+    const [year, before] = [pairOf(book, chosen, 'year'), pairOf(book, chosen, 'before')];
+    // Until someone asks for one of them: the year before when the ledger reaches back to it, else the stretch before.
+    const against = asked ?? (!year.known && before.known ? 'before' : 'year');
+    const pair = against === 'year' ? year : before;
     return {
       book,
       moves: moves(book.rows),
       window,
       chosen,
       against,
+      comparable: year.known || before.known,
       pair,
       reasons: reasonsOf(book, pair),
       worth: worthMonths(book, days, window),
     };
-  }, [book, window, chosen, against, days]);
+  }, [book, window, chosen, asked, days]);
   if (page === null) return error === null ? <Loading text="正在读账" /> : <Failure error={error} />;
+  const worth = hasWorth(page);
+  const span = worth ? 4 : 6;
   return (
     <>
-      <Totals page={page} />
-      <Intake ledger={ledger} book={page.book} backups={backups.data} now={new Date()} />
+      <div className="facts">
+        <Totals page={page} />
+        <Intake ledger={ledger} book={page.book} backups={backups.data} now={new Date()} />
+      </div>
       <Board>
-        <FlowPanel page={page} choose={choose} open={open} earlier={earlier} later={later} />
-        <WhyPanel page={page} compare={compare} open={open} />
-        <WorthPanel page={page} open={open} />
+        <FlowPanel page={page} choose={choose} open={open} />
+        <MonthsPanel page={page} choose={choose} earlier={earlier} later={later} span={span} />
+        <WhyPanel page={page} compare={compare} open={open} span={span} />
+        {worth ? <WorthPanel page={page} open={open} span={span} /> : null}
       </Board>
       <Details page={page} path={path} open={open} back={back} close={close} />
     </>
@@ -170,7 +180,7 @@ function Bar({ children }: { children?: ReactNode }) {
 
 function Empty({ start }: { start: () => void }) {
   return (
-    <EmptyState title="还没有账" hint="Claude 每天读一次 Copilot，对上总数后交到这里；以前的年份可以自己导入一次。">
+    <EmptyState title="还没有账" hint="助理每天读一次 Copilot，对上总数后交到这里；以前的年份可以自己导入一次。">
       <Button kind="primary" onClick={start}>
         导入历史
       </Button>

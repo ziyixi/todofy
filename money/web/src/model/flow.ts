@@ -43,8 +43,14 @@ export type Grouping = 'category' | 'account';
 export const REST = '其余类别';
 const SHOWN_GROUPS = 6;
 const SHOWN_SOURCES = 5;
+const SHOWN_ACCOUNTS = 6;
+const SHOWN_PLACES = 5;
+/** So many parts have a name of their own, whatever group they are in: more would not fit one below the other. */
+const SHOWN_PARTS = 14;
+const SHOWN_OF_ONE = 5;
 /** A part smaller than this share of the whole is counted in its group's remainder. */
 const SMALLEST_PART = 0.012;
+export const OTHER_ACCOUNTS = '其他账户';
 
 /** How many top categories go by their own name: a remainder of only one would hide it for nothing. */
 const ownNames = ({ groups }: Book) => (groups.length === SHOWN_GROUPS + 1 ? groups.length : SHOWN_GROUPS);
@@ -107,11 +113,21 @@ interface Spent {
   readonly cents: number;
 }
 
-/** One ribbon from `from` to a category, and its parts when there is more than one. */
-function parts(sketch: Sketch, group: Spent, colour: FlowStop['colour'], whole: number): void {
-  const inside = ranked(sumBy(group.rows, (row) => (group.name === REST ? row.group : row.category)));
-  if (inside.length < 2) return;
-  const [shown, rest] = largest(inside, 5, whole * SMALLEST_PART);
+/** What a category is made of, the largest first; nothing when it is one thing. */
+function insideOf({ name, rows }: Spent): [string, number][] {
+  const inside = ranked(sumBy(rows, (row) => (name === REST ? row.group : row.category)));
+  return inside.length < 2 ? [] : inside;
+}
+
+/** From which amount on a part goes by its own name, so that the last column stays readable. */
+function smallestPart(spent: readonly Spent[], whole: number): number {
+  const sizes = spent.flatMap((group) => insideOf(group).slice(0, SHOWN_OF_ONE)).map(([, cents]) => cents);
+  return Math.max(whole * SMALLEST_PART, sizes.sort((a, b) => b - a)[SHOWN_PARTS - 1] ?? 0);
+}
+
+/** The ribbons from a category to its parts. */
+function parts(sketch: Sketch, group: Spent, colour: FlowStop['colour'], smallest: number): void {
+  const [shown, rest] = largest(insideOf(group), SHOWN_OF_ONE, smallest);
   if (shown.length === 0) return;
   const id = `group:${group.name}`;
   for (const [name, cents] of shown) {
@@ -131,12 +147,18 @@ function parts(sketch: Sketch, group: Spent, colour: FlowStop['colour'], whole: 
 function saved(sketch: Sketch, left: number, all: readonly Move[], column: number, detailed: boolean): void {
   const places = placed(all);
   const stayed = left - places.reduce((sum, [, cents]) => sum + cents, 0);
-  const into = places.filter(([, cents]) => cents > 0);
-  const kept = into.reduce((sum, [, cents]) => sum + cents, 0) + Math.max(0, stayed);
-  for (const [name, cents] of places.filter(([, value]) => value < 0)) {
+  const [into, others] = largest(places, SHOWN_PLACES);
+  const kept = into.reduce((sum, [, cents]) => sum + cents, others) + Math.max(0, stayed);
+  const taken = places.map(([name, cents]): [string, number] => [name, -cents]).reverse();
+  const [back, further] = largest(taken, SHOWN_PLACES);
+  for (const [name, cents] of back) {
     const id = `back:${name}`;
     sketch.stop({ id, name: `从${name}取回`, column: 0, colour: SAVED }, { view: 'place', name });
-    sketch.link(id, 'in', -cents, SAVED);
+    sketch.link(id, 'in', cents, SAVED);
+  }
+  if (further > 0) {
+    sketch.stop({ id: 'back:', name: '从别处取回', column: 0, colour: SAVED }, { view: 'saved' });
+    sketch.link('back:', 'in', further, SAVED);
   }
   if (stayed < 0) {
     sketch.stop({ id: 'drawn', name: '动用活期存款', column: 0, colour: SAVED }, { view: 'saved' });
@@ -149,6 +171,10 @@ function saved(sketch: Sketch, left: number, all: readonly Move[], column: numbe
   for (const [name, cents] of into) {
     sketch.stop({ id: `place:${name}`, name, column: column + 1, colour: SAVED }, { view: 'place', name });
     sketch.link('saved', `place:${name}`, cents, SAVED);
+  }
+  if (others > 0) {
+    sketch.stop({ id: 'place:', name: '别的去处', column: column + 1, colour: SAVED }, { view: 'saved' });
+    sketch.link('saved', 'place:', others, SAVED);
   }
   if (stayed > 0) {
     sketch.stop({ id: 'stayed', name: '留在活期', column: column + 1, colour: SAVED }, { view: 'saved' });
@@ -164,11 +190,20 @@ function spentBy(book: Book, rows: readonly Row[]): Spent[] {
   });
 }
 
-function accounts(sketch: Sketch, spent: readonly Row[]): void {
-  for (const [name, cents] of ranked(sumBy(spent, (row) => row.account))) {
+/** Under which name an account is drawn: its own when it is among those that paid most, the shared one otherwise. */
+function accountNames(spent: readonly Row[]): (row: Row) => string {
+  const names = ranked(sumBy(spent, (row) => row.account)).map(([name]) => name);
+  // A remainder of only one would hide it for nothing.
+  const own = new Set(names.slice(0, names.length === SHOWN_ACCOUNTS + 1 ? names.length : SHOWN_ACCOUNTS));
+  return ({ account }) => (own.has(account) ? account : OTHER_ACCOUNTS);
+}
+
+function accounts(sketch: Sketch, spent: readonly Row[], nameOf: (row: Row) => string): void {
+  for (const [name, cents] of ranked(sumBy(spent, nameOf))) {
     if (cents <= 0) continue;
     const id = `account:${name}`;
-    sketch.stop({ id, name, column: 2, colour: PLAIN }, { view: 'account', name });
+    const target: Target = name === OTHER_ACCOUNTS ? { view: 'all' } : { view: 'account', name };
+    sketch.stop({ id, name, column: 2, colour: PLAIN }, target);
     sketch.link('in', id, cents, PLAIN);
   }
 }
@@ -189,9 +224,12 @@ export function flowGraph(book: Book, { range, moves, by, short = false }: Graph
   sources(sketch, rows);
   sketch.stop({ id: 'in', name: '到手的钱', column: 1, colour: PLAIN }, { view: 'all' });
   const byAccount = by === 'account';
-  if (byAccount) accounts(sketch, spent);
+  const nameOf = accountNames(spent);
+  if (byAccount) accounts(sketch, spent, nameOf);
   const column = byAccount ? 3 : 2;
-  for (const group of spentBy(book, spent)) {
+  const groups = spentBy(book, spent);
+  const smallest = smallestPart(groups, cost);
+  for (const group of groups) {
     const colour = colourOf(book, group.name);
     const id = `group:${group.name}`;
     if (group.cents < 0) {
@@ -201,11 +239,11 @@ export function flowGraph(book: Book, { range, moves, by, short = false }: Graph
     if (group.cents <= 0) continue;
     sketch.stop({ id, name: group.name, column, colour }, { view: 'group', name: group.name });
     if (byAccount) {
-      for (const [account, cents] of ranked(sumBy(group.rows, (row) => row.account)))
+      for (const [account, cents] of ranked(sumBy(group.rows, nameOf)))
         if (sketch.targets.has(`account:${account}`)) sketch.link(`account:${account}`, id, cents, colour);
     } else {
       sketch.link('in', id, group.cents, colour);
-      if (!short) parts(sketch, group, colour, cost);
+      if (!short) parts(sketch, group, colour, smallest);
     }
   }
   const inside = moves.filter(({ row }) => row.month >= range.from && row.month <= range.to);

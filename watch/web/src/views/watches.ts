@@ -12,7 +12,7 @@ import { api, errorMessage, listAllWatches, newRequestId, withRetry } from '../a
 import { el, emptyState, kitButton, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, hostOf, relative, watchIdOf, watchState } from '../format.ts';
 import type { ViewContext } from '../app.ts';
-import { blockOf, blockPicture } from './block.ts';
+import { blockNow, blockOf } from './block.ts';
 import { CHANGED, FILTERED, openPage } from './windows.ts';
 
 /** A watch's last check in words. */
@@ -31,9 +31,10 @@ export function lastCheck(watch: Watch, now: number): string {
   return `${relative(health.lastCheckTime, now)}${subject}：${outcome}`;
 }
 
-/** The watch's changes, day by day, as a strip without an axis. */
-function changeStrip(history: History, id: string, pick: (day: number) => void): HTMLElement {
+/** The watch's changes, day by day, as a strip without an axis; null: it had none. */
+function changeStrip(history: History, id: string, pick: (day: number) => void): HTMLElement | null {
   const counts = daysOf(history, id);
+  if (counts.every((count) => count.changed + count.filtered === 0)) return null;
   return chartBox(
     columns({
       label: '每天的变化',
@@ -59,6 +60,7 @@ export function watchRow(
 ): HTMLElement {
   const id = watchIdOf(watch.name);
   const state = watchState(watch);
+  const block = blockOf(watch);
   const name = el('a', { href: `/watches/${id}`, class: 'watch-name' }, watch.displayName);
   name.addEventListener('click', (event) => {
     event.preventDefault();
@@ -73,7 +75,7 @@ export function watchRow(
       name,
       el('span', { class: 'pc-card-meta' }, el('span', { class: `chip ${state.tone}` }, state.label)),
     ),
-    blockOf(watch) === null ? null : blockPicture(watch),
+    block === null ? null : blockNow(watch, block, true),
     el('p', { class: 'muted' }, hostOf(watch.uri)),
     el('p', { class: 'health' }, lastCheck(watch, ctx.host.now())),
     watch.health?.pendingConfirmation === true ? el('p', { class: 'hint' }, '有变化等待确认') : null,

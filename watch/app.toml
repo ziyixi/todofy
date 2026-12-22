@@ -82,7 +82,10 @@ deadline_ms = 1500
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.login]
+[plugins.notifications]
 [plugins.second_copy]
+[plugins.status]
 
 # The assistant's tools (assistant/tools.toml) call this entrypoint with this access.
 [plugins.assistant]

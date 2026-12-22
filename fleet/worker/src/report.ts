@@ -1,7 +1,6 @@
 import { HostReportSchema } from '@ziyixi/proto/fleet/telemetry/v1/host_report_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HostReport, WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
-import { hostConvergeCodes } from './host-converge.ts';
 import { validMetrics } from './metrics.ts';
 import { releaseReady, validRuntime } from './runtime.ts';
 
@@ -113,7 +112,6 @@ export function reportCodes(report: Report): string[] {
     ...resourceCodes(report),
     ...runtimeCodes(report),
     ...workloadCodes(report),
-    ...hostConvergeCodes(report.host_converge),
   ].sort();
 }
 
@@ -141,19 +139,10 @@ function resourceCodes(report: Report): string[] {
   return codes;
 }
 
-/** The code of a current release that is not ready; any other phase is one still in progress. */
-const PHASE_CODES: Readonly<Record<string, string>> = { held: 'release_held', failed: 'release_failed' };
-
 function runtimeCodes({ runtime }: Report): string[] {
   const codes: string[] = [];
   const workloads = runtime?.workloads ?? [];
   if (!workloads.length || workloads.some((item) => !releaseReady(item))) codes.push('deployment_pending');
-  const phase = runtime?.current_release?.phase;
-  if (phase && phase !== 'ready') codes.push(PHASE_CODES[phase] ?? 'release_in_progress');
-  const plan = runtime?.reconcile_plan;
-  if (plan?.state === 'repairable') codes.push('runtime_drift');
-  if (plan?.state === 'manual_required' && plan.changes.length > 0) codes.push('runtime_repair_manual');
-  if (plan?.state === 'unavailable') codes.push('runtime_comparison_unavailable');
   // The daemon refused its operations settings at startup and serves with that channel off.
   if (runtime?.ops_channel === 'invalid') codes.push('ops_channel_invalid');
   return codes;

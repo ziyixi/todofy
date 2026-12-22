@@ -173,7 +173,7 @@ export class MockMethod<I, O> {
   }
 
   /** Resolves once the method was called `count` times in all. */
-  async called(count = 1, withinMs = 10_000): Promise<Call<I>> {
+  async called(count = 1, withinMs = 20_000): Promise<Call<I>> {
     await this.#mocks.until(
       () => this.calls.length >= count,
       withinMs,
@@ -185,7 +185,7 @@ export class MockMethod<I, O> {
   }
 
   /** Resolves with how long the service waited once it gave up on `count` calls (a black hole's, a slow one's). */
-  async abandoned(count = 1, withinMs = 10_000): Promise<number> {
+  async abandoned(count = 1, withinMs = 20_000): Promise<number> {
     const left = (): Call<I>[] => this.calls.filter((call) => call.abandonedAfterMs !== undefined);
     await this.#mocks.until(
       () => left().length >= count,

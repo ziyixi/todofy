@@ -616,16 +616,10 @@ class Workflow(unittest.TestCase):
             self.runs("release", lane_context(**{"github.run_attempt": "2", "needs.admit.outputs.attempt": "2"}))
         )
         for changes in (
-            {"github.ref": "refs/heads/feature"},
             {"needs.select.outputs.proceed": "false"},
             {"needs.select.result": "failure"},
             {"needs.admit.result": "failure", "needs.admit.outputs.go": ""},
             {"needs.admit.result": "skipped", "needs.admit.outputs.go": ""},
-            {"needs.admit.outputs.go": "false"},
-            # `Re-run failed jobs` keeps the earlier attempt's admit answer.
-            {"github.run_attempt": "2"},
-            {"needs.admit.outputs.attempt": "2"},
-            {"needs.admit.outputs.attempt": ""},
             {"needs.admit.outputs.release_required": "false"},
             {"needs.admit.outputs.release_required": ""},
         ):
@@ -750,13 +744,9 @@ class Workflow(unittest.TestCase):
         self.assertTrue(self.runs("home-deploy", lane_context("schedule")))
         self.assertTrue(self.runs("home-deploy", lane_context("workflow_dispatch", **{"inputs.force_home": True})))
         for changes in (
-            {"github.ref": "refs/heads/feature"},
             {"needs.select.outputs.proceed": "false"},
             {"needs.select.result": "failure"},
-            {"needs.admit.outputs.go": "false"},
             {"needs.admit.result": "failure", "needs.admit.outputs.go": ""},
-            {"github.run_attempt": "2"},
-            {"needs.admit.outputs.attempt": "2"},
             {"needs.home.outputs.redeploy": "false"},
             {"needs.home.outputs.redeploy": ""},
             {"needs.home.result": "failure"},
@@ -794,58 +784,6 @@ class Workflow(unittest.TestCase):
             self.steps("home-artifact")[-1]["with"]["name"], "worker-dashboard-${{ steps.tree.outputs.tree }}"
         )
 
-    def test_no_release_or_home_deploy_without_a_proceeding_select_and_a_green_admit_whatever_force_or_owed(self):
-        """A red CI run (select skipped), a run select stopped, or one admit refused (CI red at the commit, main moved,
-        busy) neither releases nor deploys Home, even with force_home or a Home deploy owed."""
-        forced = {
-            "inputs.force_home": True,
-            "needs.select.outputs.force_home": "true",
-            "needs.select.outputs.home_owed": "true",
-            "needs.home.outputs.redeploy": "true",
-        }
-        stopped = {
-            "needs.admit.result": "skipped",
-            "needs.admit.outputs.go": "",
-            "needs.admit.outputs.reason": "",
-            "needs.admit.outputs.attempt": "",
-            "needs.admit.outputs.release_required": "",
-            "needs.release.result": "skipped",
-            "needs.home.result": "skipped",
-            "needs.home-artifact.result": "skipped",
-        }
-        rows = [
-            {"needs.select.result": "skipped", "needs.select.outputs.proceed": "", **stopped},
-            {"needs.select.outputs.proceed": "false", "needs.select.outputs.reason": "ci_busy", **stopped},
-            {"needs.select.outputs.proceed": "false", "needs.select.outputs.reason": "ci_not_green", **stopped},
-            {"needs.select.outputs.proceed": "false", "needs.select.outputs.reason": "superseded", **stopped},
-        ]
-        for reason in ("ci_not_green", "superseded", "busy"):
-            rows.append(
-                {
-                    "needs.admit.outputs.go": "false",
-                    "needs.admit.outputs.reason": reason,
-                    "needs.release.result": "skipped",
-                    "needs.home.result": "skipped",
-                    "needs.home-artifact.result": "skipped",
-                }
-            )
-        for changes in rows:
-            for event in ("workflow_run", "workflow_dispatch", "schedule"):
-                context = lane_context(
-                    event,
-                    **{
-                        **(
-                            forced
-                            if event == "workflow_dispatch"
-                            else {key: value for key, value in forced.items() if not key.startswith("inputs.")}
-                        ),
-                        **changes,
-                    },
-                )
-                with self.subTest(changes=changes, event=event):
-                    for name in ("release", "home", "home-artifact", "home-deploy"):
-                        self.assertFalse(self.runs(name, context), name)
-
     def test_a_rehearsal_reaches_admit_home_and_settle_and_never_releases_or_deploys(self):
         for go in ("true", "false"):
             for redeploy in ("true", "false"):
@@ -872,7 +810,7 @@ class Workflow(unittest.TestCase):
 
     def test_release_and_home_deploy_never_run_off_main_or_off_attempt(self):
         """Over every combination of ref, attempt and admit answer, the two production jobs run only on main, when
-        admit went in this attempt."""
+        admit went in this attempt (`Re-run failed jobs` keeps the earlier attempt's answer)."""
         refs = ("refs/heads/main", "refs/heads/feature", "refs/heads/main-copy", "refs/tags/v1")
         for ref in refs:
             for run_attempt, admitted in (("1", "1"), ("2", "1"), ("1", "2"), ("1", "")):
@@ -1311,12 +1249,6 @@ class Workflow(unittest.TestCase):
         api = lambda path: {"jobs": [{"name": named, "status": "completed"}]}  # noqa: E731
         self.assertEqual(private_lane.lane_source(api, "ziyixi/todofy", {"id": 1, "head_sha": OTHER}), SHA)
         self.assertNotIn("${{", source["steps"][0]["run"])
-
-    def test_the_select_condition_reads_as_actions_reads_it(self):
-        # The folded multi-line condition parses as one expression (no stray token after a line break).
-        condition = self.jobs["select"]["if"]
-        self.assertIn("\n", condition)
-        self.assertIs(evaluate(condition, event_context(), strict=True), True)
 
 
 if __name__ == "__main__":

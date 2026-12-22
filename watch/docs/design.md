@@ -54,7 +54,7 @@ browser ──Access──▶ Worker "watch" (fetch)
   addresses, landmarks), `feed`, `json` (a JSONPath subset: `$`, `.name`, `['name']`, `[n]`, `[*]`), `embedded`
   (`json_ld`, or `next_data` with a path), `block` (one block of a page the owner picked on its picture, as a text, a
   number, a date or a picture: §5 "A picked block"). The wire profile has no oneofs: the Worker refuses two kinds.
-- `normalize`: `ignored_lines` (the drawer's "忽略这一行": exact lines dropped from both sides of every comparison),
+- `normalize`: `ignored_lines` (a suppressed change's "忽略这一行": exact lines dropped from both sides of every comparison),
   `disable_default_masks`, `mask_numbers`.
 - `trigger`, one of: `any_change` (floors of lines and share), `text_appears`, `text_disappears`, `new_item`, `number`
   (thresholds, a direction, a share of change, a label), `availability` (JSON-LD only), `date` (earlier than before, or
@@ -210,7 +210,7 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
 7. **AI judge**: off in v1 (`judge.ts`); `ai.enabled` is refused. The interface may only drop a change the rules
    confirmed, never confirm one they suppressed.
 8. **Record and notify**: every suppressed difference is kept with its reason (`BELOW_THRESHOLD`, `TRIGGER_NOT_MET`,
-   `FLICKER`, and the judge's three) for the drawer; a confirmed one moves the notified state and goes to the outbox
+   `FLICKER`, and the judge's three) for the owner to look at; a confirmed one moves the notified state and goes to the outbox
    with the watch's policy. A judged watch that already reported twice within a day waits for the digest from the
    third report on, also when it is URGENT (`URGENT_PER_DAY`).
    **Shadow mode** (W, 7 days from the write that sets it) confirms what the rules would drop, with the reason it
@@ -277,10 +277,11 @@ say for long, so a watch keeps what a reader would go by.
   anew 59 of 126 were found, 3 were read with a word more than before, and 64 were left to the owner.
 - **How it is read** (`block-read.ts`). The browser reads it first. When the page's own HTML shows the same text at its
   selector, plain requests read it from then on at the owner's interval; otherwise the browser does, every six hours at
-  most. A plain request cannot tell a redesign from a change, so the browser looks again before a change is confirmed,
-  within a day of any other difference, and every week. These looks take at most half of the day's browser time and
-  fall back to a plain read. A plain request that no longer reads the block hands it back to the browser a minute
-  later; a page that is gone, a challenge page or a rate limit is a failure as for any watch.
+  most (always so for a picture, and the page says so). A plain request cannot tell a redesign from a change, so the
+  browser looks again before a change is confirmed, within a day of any other difference, and every week. These looks
+  take at most half of the day's browser time and fall back to a plain read. A plain request that no longer reads the
+  block hands it back to the browser a minute later; a page that is gone, a challenge page or a rate limit is a failure
+  as for any watch.
 - **A redesign is small.** When the browser finds the block elsewhere with the text it had, the difference the plain
   request saw is suppressed (`FORMAT_ONLY`, "页面改版了，要盯的那一块没变").
 - **A date** (`extract/date.ts`) is the first calendar day of the text; without a year it is the nearest such day.
@@ -290,6 +291,9 @@ say for long, so a watch keeps what a reader would go by.
   another look a minute later. A picture that never comes out the same twice is `SELF_CHANGING`, and for a day every
   further difference is one more of the same. The compared pictures are the snapshots' reading evidence, so without it
   the check fails.
+- **How it is shown.** A text, number or date is written in the app's own type as it was last read; only a watched
+  picture shows a piece of the page. A new watch is named after the block's label, or after the page when the block has
+  none but its own first words, which are what may change.
 
 PreviewWatch runs stages 0 to 5 for given settings without storing anything but the etiquette rows and the fetch
 (below), and answers every stage: the fetch (status, type, charset and whether it came from a meta tag, redirects,
@@ -479,26 +483,32 @@ or the assistant's acceptance result. Current acceptance runs the complete Bazel
 The header is the 阅读 suite's bar (`@ziyixi/ui-shell`): under its 网页监视 tab the pages 变化, 监视 and 运行, and 添加 as
 the page's action on the right.
 
-- `/`: what happened, as the shared charts (`@ziyixi/ui-charts`), and under them the inbox. A line of facts; the five steps
-  of a check (检查, 读取, 比较, 过滤, 通知) with today's numbers; which page changed on which of 28 days (two weeks on a
-  phone), a failed day a diamond; the latest changes; changes and noise a day; how long a read takes by method. A click opens
-  one window, its chart first: a page's 28 days, then the picked day's changes with their diffs; a day over all pages; the
-  checks a day; the pages that fail; one method's days. A pick inside changes that window, a second never opens.
+- `/`: what happened, as the shared charts (`@ziyixi/ui-charts`), in one screen. A line of facts; the five steps of a
+  check (检查, 读取, 比较, 过滤, 通知) with today's numbers; which page changed on which of 28 days (two weeks on a phone), a
+  failed day a diamond; the latest changes; changes and noise a day; how long a read takes by method. A click opens one
+  window, its chart first: a change with its diff; a page's 28 days, then the picked day's changes; a day over all pages;
+  the checks a day; the pages that fail; one method's days. A pick inside changes that window, a second never opens.
   `/?watch=<id>` opens with that watch's window. The Worker counts by UTC hour and the page adds the hours up to the
-  browser's days (`src/activity.ts`); what was not counted yet is drawn as unknown, never as zero. When the charts cannot be
-  read the lists still are.
-- Under the charts the inbox of new changes across watches (已读 acknowledges) and the suppressed drawer: each suppressed
-  change with its reason and "忽略这一行" per line, which adds the line to the watch's ignored lines (dropped from both
-  sides of every comparison from the next check on; the notified state stays). The toast offers 撤销 at once; every
-  ignored line can be taken back later on the watch's page.
+  browser's days (`src/activity.ts`); what was not counted yet is drawn as unknown, never as zero.
+- `/?range=7d` (全部变化): every change by the time it was found (`src/views/record.ts`). The time is chosen over a chart of
+  the changes a day, by the hour for two days or less: the last `24h`, `7d` or `28d`, or a stretch picked by hand
+  (`2026-09-25_2026-09-28`). Under it the changes of that time stand one line each, 20 at a time: the real ones, those not
+  read (`&show=new`) or what the rules dropped, with the reason (`&show=noise`). It reads `ListChanges` with `start_time` and
+  `end_time`, which are bounds on the change IDs (they begin with their time), so a page reads no row outside the time.
+  When the charts cannot be read the list still is.
+- A change shown in a window is read: the page acknowledges it, and nothing has to be pressed. A suppressed change offers
+  "忽略这一行" per line there, which adds the line to the watch's ignored lines (dropped from both sides of every comparison
+  from the next check on; the notified state stays). The toast offers 撤销 at once; every ignored line can be taken back
+  later in the window or on the watch's page.
 - `/watches`, `/watches/<id>`: each watch's health in words (in the list also its changes a day), check now, pause or resume, delete, the settings form
   and the changes by state. The form keeps the stored watch under its draft and saves with an update_mask of the
   fields it edits (and the etag: an edit made elsewhere is refused and the latest loaded), so what it does not show
   (the confirmation delay, a trigger's share, the AI intent) survives a save and the ignored lines are never written
   back stale. It offers the masks (numbers too, or none of the defaults), whether landmarks count, and lists the
   ignored lines, each with 取消忽略; the watch's own suppressed changes offer 取消忽略 on a line still ignored.
-- `/status` (运行): the health view: the scheduler, the request count, the browser ledger, the checks a day by read method, and the watches
-  grouped as broken, blocked, robots.txt, rate limited, JS quota and failing.
+- `/status` (运行): the health view, in one screen: a line on the scheduler, the request count and the backup; the checks a
+  day by read method; the browser ledger; which page could not be read on which day, those that fail now first; how often the
+  pages are checked. A page's window says what is wrong with it (blocked, robots.txt, rate limited, JS quota, an error).
 - `/new` and `/new#u=<encoded url>`: the add flow, picking on the page's picture (`src/picker/`, `src/views/add.ts`). The
   fragment carries the URL from the phone's share sheet or a bookmarklet and never reaches a server; the page fills the
   box with it, shows its host and removes the fragment from the address bar and history, and fetches nothing until the
@@ -554,10 +564,10 @@ All hermetic: synthetic content only, the only network is loopback, clocks are i
   launcher, `test/stubs/browser-state.ts`; the ledger charges failed renders), real alarms, storage bounds, the rows
   budget and the CPU (§8).
 - UI (`//watch/web:check`, jsdom): the transport, the formats, the days and totals behind the charts, the windows a mark
-  opens (one at a time), the inbox and drawer with ignore and undo, the add
+  opens (one at a time), every change by its time with ignore and undo, reading a change by opening it, the add
   flow from a fragment (nothing fetched before 预览, the fragment cleared) with the block picker, a create whose
-  response was lost, the settings form's round trip and mask, taking an ignored line back, accessibility, the health
-  groups, a stale save; no external URL, `fetch` only in `api.ts`, no HTML from strings.
+  response was lost, the settings form's round trip and mask, taking an ignored line back, accessibility, what the
+  health page says of a page that fails, a stale save; no external URL, `fetch` only in `api.ts`, no HTML from strings.
 - Local: `wrangler dev` with `DEV_FAKE_UPSTREAM` and `worker/test/runtime/serve-fake-sites.ts` (README "Develop").
 
 ## Page evidence (2026-10-23)

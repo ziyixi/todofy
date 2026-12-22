@@ -5,7 +5,7 @@ import { Chart } from '@ziyixi/ui-charts/react';
 import { useGrid } from '../data.ts';
 import { bytes, bytesOf, cores, percent, span, time } from '../format.ts';
 import type { MetricKind } from '../links.ts';
-import { filesystemPercent, labelsOf, lastValue, memoryPercent, orderRoles, roleName, type Grid } from '../metrics.ts';
+import { diskRoles, filesystemPercent, lastValue, memoryPercent, roleName, type Grid } from '../metrics.ts';
 import { partTitle } from '../names.ts';
 import { diskForecast, forecastWords, moments, partsOf, peakOf, sumOf, type ServerApp } from '../server.ts';
 import { Rows, type Row, type ServerData } from './shared.tsx';
@@ -93,10 +93,7 @@ function DiskDetail({ data }: { data: ServerData }) {
     'filesystem_used_bytes',
     'filesystem_available_bytes',
   ]);
-  const roles = useMemo(
-    () => (grid === null ? [] : orderRoles(labelsOf(grid.mean.keys(), 'filesystem_used_bytes'))),
-    [grid],
-  );
+  const roles = useMemo(() => (grid === null ? [] : diskRoles(grid)), [grid]);
   const drawing = useMemo(
     () =>
       grid === null

@@ -760,21 +760,6 @@
           "version": "v1.48.0"
         },
         {
-          "importpath": "golang.org/x/sys",
-          "sha256": "9522f4c9806d1c26586ea80fa56292929bd295865e71981927f52996c6b1c831",
-          "version": "v0.51.0"
-        },
-        {
-          "importpath": "github.com/coreos/go-systemd/v22",
-          "sha256": "2cd0eba27c67f477a5e2eb29b5fc3fe1e2bb7bddd86ce24db59ecf1837ab8747",
-          "version": "v22.8.0"
-        },
-        {
-          "importpath": "github.com/godbus/dbus/v5",
-          "sha256": "d008ac84f404c6fbc7a1f378099dd21794843d10d6cdc129cfc403d39656f5a6",
-          "version": "v5.2.4"
-        },
-        {
           "importpath": "github.com/dlclark/regexp2/v2",
           "sha256": "369b6fa60dfc57254cc1baee2becffe594ec1b4ec4f63f46a3c714fb1e2eb107",
           "version": "v2.15.1"
@@ -973,6 +958,11 @@
           "importpath": "golang.org/x/sync",
           "sha256": "febf4fed5dc12c0de24528f7065bf071cc74a2424070194aaf24617b91066cda",
           "version": "v0.25.0"
+        },
+        {
+          "importpath": "golang.org/x/sys",
+          "sha256": "9522f4c9806d1c26586ea80fa56292929bd295865e71981927f52996c6b1c831",
+          "version": "v0.51.0"
         },
         {
           "importpath": "golang.org/x/time",

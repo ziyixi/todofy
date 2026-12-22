@@ -853,6 +853,16 @@ filegroup(
     ],
 )
 
+# What the VPS bootstrap reads of Newsletter: the settings its private input may carry, and the trigger's own checks.
+filegroup(
+    name = "bootstrap_inputs",
+    srcs = [
+        "settings.py",
+        "trigger.py",
+    ],
+    visibility = ["//tools/vps-bootstrap:__subpackages__"],
+)
+
 filegroup(
     name = "python_sources",
     srcs = glob(

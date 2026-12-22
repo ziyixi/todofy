@@ -579,7 +579,7 @@ fixture verifies source, unconsumed-document and release-only changes with the p
 
 ## Personal-cloud Python runtime
 
-`platform/runtime/v1` is the bounded observation and deployment API of the independent `platform` VPS package. Its
+`platform/runtime/v1` is the bounded, read-only observation API of the independent `platform` VPS package. Its
 `NodeStatus` and configured `WorkloadStatus` observations embed one shared `ReleaseStatus` with distinct
 verified desired/actual identities. `fleet/telemetry/v1` embeds this `NodeStatus` directly in its bounded
 signed host receipt; it does not copy release fields. Both packages are shipped in the shared Python package,

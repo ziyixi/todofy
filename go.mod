@@ -34,16 +34,6 @@ require (
 	go.opentelemetry.io/otel/trace v1.48.0
 )
 
-// The host connector's upgrade helper (tools/vps-bootstrap/connector-upgrade) opens its request with openat and fstat.
-require golang.org/x/sys v0.51.0
-
-// The host converge agent (tools/vps-bootstrap/host-agent) arms a host and starts units over systemd's D-Bus API on
-// its private socket.
-require (
-	github.com/coreos/go-systemd/v22 v22.8.0
-	github.com/godbus/dbus/v5 v5.2.4
-)
-
 // A private component normalizes and folds Unicode text, and matches it with lookaround and Unicode word boundaries.
 require (
 	github.com/dlclark/regexp2/v2 v2.15.1
@@ -89,6 +79,7 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/api v0.319.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect

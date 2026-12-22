@@ -12,15 +12,9 @@ metadata:
 rules:
   - apiGroups: [apps]
     resources: [deployments]
-    verbs: [get, list, create, patch, update]
-  - apiGroups: [batch]
-    resources: [cronjobs]
-    verbs: [get, list, create, patch, update]
+    verbs: [get, list]
   - apiGroups: ['']
-    resources: [services, configmaps]
-    verbs: [get, list, create, patch, update]
-  - apiGroups: ['']
-    resources: [pods]
+    resources: [configmaps, pods]
     verbs: [get, list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

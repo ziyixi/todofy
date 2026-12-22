@@ -9,7 +9,6 @@ npm_link_all_packages(name = "node_modules")
 worker_code(
     deps = [
         "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//contracts:fleet-report-v1/fixtures/host_converge.json_data",
         "//contracts:fleet-report-v1/fixtures/node_metrics.json_data",
         "//contracts:fleet-report-v1/fixtures/workload_apps.json_data",
         "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",

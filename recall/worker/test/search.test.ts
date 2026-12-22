@@ -1,9 +1,19 @@
 // The segmenter (shared/segment.ts), query building and snippets (src/search.ts): CJK runs as pairs, mixed runs, lone
 // characters, NFKC; phrases, quote doubling, the term and length bounds, QUERY_NOT_SEARCHABLE; snippets around the
-// first match with every occurrence highlighted.
+// first match with every occurrence highlighted; the results by site.
 import { describe, expect, it } from 'vitest';
 import { searchable, segment, tokensOf } from '../../shared/segment.ts';
-import { highlightWords, phrase, QueryError, readQuery, snippetOf, splitTerms } from '../src/search.ts';
+import {
+  highlightWords,
+  phrase,
+  QueryError,
+  readQuery,
+  snippetOf,
+  splitTerms,
+  summaryOf,
+  type ResultRow,
+} from '../src/search.ts';
+import { hostKey } from '../src/store.ts';
 
 describe('segment', () => {
   it('turns a CJK run into overlapping pairs set apart from Latin and digits', () => {
@@ -117,5 +127,41 @@ describe('snippets', () => {
     const words = joined.replaceAll('…', '').trim().split(' ');
     expect(['alpha', 'beta', 'gamma', 'delta', 'the']).toContain(words[0]);
     expect(['omega', 'psi', 'chi', 'phi']).toContain(words[words.length - 1]);
+  });
+});
+
+describe('the results by site', () => {
+  const row = (site: string, focus: number, last: number | null): ResultRow => ({
+    rowid: 1,
+    id: 'p',
+    url: `https://${site}/`,
+    title: '',
+    host_key: hostKey(site),
+    document_count: 0,
+    latest_document: null,
+    visit_count: 1,
+    focus_seconds: focus,
+    last_ms: last,
+    score: null,
+  });
+
+  it('puts the sites with the most results first, the longer read among equals, and their visits newest first', () => {
+    const sites = summaryOf([
+      row('a.example', 5, 10),
+      row('b.example', 1, 30),
+      row('c.example', 9, null),
+      row('b.example', 1, 40),
+    ]);
+    expect(sites).toEqual([
+      { site: 'b.example', count: 2, focusSeconds: 2, lastVisits: [40, 30] },
+      { site: 'c.example', count: 1, focusSeconds: 9, lastVisits: [] },
+      { site: 'a.example', count: 1, focusSeconds: 5, lastVisits: [10] },
+    ]);
+  });
+
+  it('puts the sites past the seventh together, without a name', () => {
+    const sites = summaryOf(Array.from({ length: 9 }, (_, n) => row(`s${String(n)}.example`, 9 - n, n)));
+    expect(sites.map(({ site }) => site).slice(5)).toEqual(['s5.example', 's6.example', '']);
+    expect(sites.at(-1)).toEqual({ site: '', count: 2, focusSeconds: 3, lastVisits: [8, 7] });
   });
 });

@@ -30,7 +30,7 @@ export function labelsOf(keys: Iterable<string>, metric: string): string[] {
   return [...new Set([...keys].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)))].sort();
 }
 
-/** Filesystem roles the observer reports, in a fixed order so a role keeps its colour. */
+/** Filesystem roles the observer reports, in a fixed order so a role keeps its colour; `state` is its own volume. */
 export const FILESYSTEM_ROLES: readonly string[] = ['root', 'k3s', 'state'];
 const ROLE_NAMES: Readonly<Record<string, string>> = { root: '系统', k3s: 'k3s 数据', state: '观察器状态' };
 export const roleName = (role: string): string => ROLE_NAMES[role] ?? role;
@@ -105,6 +105,18 @@ export const lastValue = (values: readonly (number | null)[] | undefined): numbe
   }
   return null;
 };
+
+/**
+ * The filesystems the history lists. The observer's own volume (`state`) holds a few kilobytes and would always read 0%,
+ * so it appears only while it is the fullest, when `disk_high` could be about it.
+ */
+export function diskRoles(grid: Grid): string[] {
+  const latest = new Map([...grid.mean].map(([series, values]) => [series, lastValue(values) ?? 0]));
+  const top = fullest(latest)?.role;
+  return orderRoles(labelsOf(grid.mean.keys(), 'filesystem_used_bytes')).filter(
+    (role) => role !== 'state' || role === top,
+  );
+}
 
 /** The fullest of the reported filesystems: the one that runs out first. */
 export function fullest(values: ReadonlyMap<string, number>): { role: string; used: number; free: number } | null {

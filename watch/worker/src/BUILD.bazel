@@ -6,6 +6,9 @@ package(default_visibility = ["//watch:__subpackages__"])
 worker_sources(
     plugins = [
         "//packages/backup-copy",
+        "//packages/edge-auth",
+        "//packages/notify-kit",
+        "//packages/ops-kit",
         "//packages/tracing",
         "//watch/assistant",
     ],
