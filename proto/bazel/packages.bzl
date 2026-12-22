@@ -8,6 +8,7 @@ PROTO_SOURCES = [
     "common/errors/v1/errors.proto",
     "common/jobs/v1/jobs.proto",
     "common/operations/v1/operations.proto",
+    "common/settings/v1/settings.proto",
     "common/wire/v1/wire.proto",
     "dashboard/mcp/v1/home_service.proto",
     "dashboard/ops/v1/ops_agent.proto",

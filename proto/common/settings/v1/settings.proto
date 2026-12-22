@@ -1,0 +1,107 @@
+// The settings pushed to one service apart from its releases (docs/ci-cd.md#settings): which version of each it uses
+// and, when it did not take the newest one it was given, why. The publisher asks it whether a push arrived, and Home
+// shows a refused one as an item instead of a line in a log.
+//
+// Which settings a service has and where their files are is its app.toml, which the reader has already; only what the
+// service alone knows is here, so a setting that a service does not answer for shows as missing. It holds versions,
+// times and codes only, never a value: some settings are private.
+//
+// (-- api-linter: core::0121::resource-must-support-get=disabled
+//     aip.dev/not-precedent: a service has a handful of settings, and whoever wants one reads the list. --)
+syntax = "proto3";
+
+package common.settings.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "SettingsProto";
+option java_package = "science.ziyixi.common.settings.v1";
+option (common.wire.v1.formats) = {
+  name: "Code"
+  pattern: "[a-z][a-z0-9_]{0,47}"
+  description: "A closed-vocabulary identifier: why a version was refused. Never free text."
+};
+option (common.wire.v1.formats) = {
+  name: "Revision"
+  pattern: "[0-9a-f]{40}"
+  description: "The commit a version was published from."
+};
+
+// Reads which version of its pushed settings a service uses; the service serves it beside its own API.
+service SettingsService {
+  option (google.api.default_host) = "settings.ziyixi.science";
+
+  // Every setting the service declares, by name. It answers from what the service holds and fetches nothing, so asking
+  // does not make the service take a newer version.
+  rpc ListSettings(ListSettingsRequest) returns (ListSettingsResponse) {
+    option (google.api.http) = {get: "/api/v1/settings"};
+    option (google.api.method_signature) = "";
+  }
+}
+
+// Input of ListSettings.
+message ListSettingsRequest {
+  // The most settings to answer; a service has few, and 0 or more than 50 means 50.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The previous answer's `next_page_token`.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListSettings.
+message ListSettingsResponse {
+  // The settings, by name.
+  repeated Setting settings = 1 [(common.wire.v1.field).max_items = 50];
+  // Empty when these are all.
+  string next_page_token = 2;
+}
+
+// One group of settings, which is pushed and taken as a whole.
+message Setting {
+  option (google.api.resource) = {
+    type: "settings.ziyixi.science/Setting"
+    pattern: "settings/{setting}"
+    singular: "setting"
+    plural: "settings"
+  };
+
+  // `settings/<id>`, the id the service's app.toml gives it.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The version in use; absent when the service has none yet.
+  SettingVersion active = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The newest version it was given, when it did not take that one; it goes on with `active`.
+  SettingRefusal refusal = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it last read what is published, new or not; absent before the first read. A time that stays behind means that
+  // it cannot read it.
+  google.protobuf.Timestamp check_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A published version of a setting.
+message SettingVersion {
+  // The commit it was published from.
+  string revision = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Revision"
+  ];
+  // When it was published.
+  google.protobuf.Timestamp publish_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Why a service did not take a version.
+message SettingRefusal {
+  // The version.
+  SettingVersion version = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The service's own reason code, or one that every service uses: `format_unknown` for a version that needs a newer
+  // release, `limit_exceeded` for a value past the hard limit in the code.
+  string reason = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When it was first refused.
+  google.protobuf.Timestamp refuse_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

@@ -209,6 +209,26 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "common_settings_v1_ts",
+    outs = [
+        "common/settings/v1/settings_pb.ts",
+        "common/settings/v1/settings_wire.ts",
+    ],
+    proto_package = "common.settings.v1",
+    protos = ["//proto/common/settings/v1:proto"],
+    sources = ["common/settings/v1/settings.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "common_errors_v1_ts",
     outs = ["common/errors/v1/errors_pb.ts"],
     proto_package = "common.errors.v1",
@@ -1165,6 +1185,7 @@ js_library(
         ":common_errors_v1_ts",
         ":common_jobs_v1_ts",
         ":common_operations_v1_ts",
+        ":common_settings_v1_ts",
         ":common_wire_v1_ts",
         ":dashboard_mcp_v1_ts",
         ":dashboard_ops_v1_ts",

@@ -371,6 +371,7 @@ mocks of their tests. Use these before writing another.
 | Something for the owner to do or read | `tasks.inbox.v1` |
 | Work that outlives its request: ask for its state, cancel it | `common.operations.v1` |
 | A service's scheduled jobs and their last runs | `common.jobs.v1` |
+| Settings pushed apart from a release: the version in use, and why the last one was refused | `common.settings.v1` |
 | Files of an application | `storage.objects.v1` |
 | Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here |
 
