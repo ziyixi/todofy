@@ -1,9 +1,10 @@
 /**
- * The Worker as it ships, its object with three more calls for the tests: `startBackup` brings the daily job forward,
+ * The Worker as it ships, its object with three more calls for the tests: `startBackup` owes one more daily job now,
  * `loseEverything` leaves the object as a new account's would be, empty and without a job's state, and `shift` makes
  * what the shelf remembers that many milliseconds older.
  */
-import { BACKUP_KEY } from '@ziyixi/backup-kit';
+import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { JOBS } from '../../src/jobs.ts';
 import { BooksState as ShippedState } from '../../src/state.ts';
 
 export { default, Ops } from '../../src/index.ts';
@@ -12,7 +13,7 @@ const TABLES = ['books', 'parts', 'places', 'stretches', 'marks', 'reading_days'
 
 export class BooksState extends ShippedState {
   async startBackup(): Promise<void> {
-    this.ctx.storage.kv.delete(BACKUP_KEY);
+    new ScheduledJob(JOBS['books-backup'], this.ctx.storage.kv).owe(Date.now());
     await this.ctx.storage.setAlarm(Date.now());
   }
 
