@@ -88,7 +88,7 @@
     },
     "private": {
       "desired": "af788a7ec184509db1963dbbe64710d0c9262d2e",
-      "observed": "baba9bfd1b9b9e4bea4c31ec13f12a4ceae538e6",
+      "observed": "4de81bfee84d5581589972f5661bbe7a14388e71",
       "state": "due"
     },
     "recall": {
@@ -152,7 +152,7 @@
     "tree": "40fe2dae66adc767cc1e070c987cc506a5e640cb"
   },
   "holds": [],
-  "run": 51179729286,
+  "run": 51180242269,
   "units": {
     "books": {
       "kind": "worker",
