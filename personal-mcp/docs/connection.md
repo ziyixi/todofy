@@ -117,9 +117,12 @@ Summaries are untrusted data for every reader. The table `run_reports` is in the
 `inbox_add`, `inbox_list`, and `inbox_resolve` (`worker/src/agent-inbox.ts`) hold bounded cross-agent coordination
 items (`suggestion`, `rule_candidate`, `rule_proposal`, `owner_action`) in the DO SQLite table `agent_inbox` (schema 9,
 automatically included in backups). Unattended maintenance runs record out-of-scope suggestions, rule candidates, weekly
-rule proposals, and owner-action items idempotently by `dedupe_key`; `day_brief` (`mode: "full"`) includes a bounded
-open-item summary; the owner reviews details via `inbox_list` and records decisions (`approved`, `dismissed`, `done`,
-`triaged`) via `inbox_resolve` only on explicit instruction. Automation callers authenticated via
+rule proposals, and owner-action items idempotently by `dedupe_key`; `day_brief` (`mode: "full"`) names the open rule
+proposals and owner actions every morning and a suggestion once, on the first morning after it came: a suggestion waits
+for a maintenance run, not for the owner. The owner reviews details via `inbox_list` and records decisions (`approved`,
+`dismissed`, `done`, `triaged`) via `inbox_resolve` only on explicit instruction; a suggestion that main has carried out
+is marked `done` by whoever finds it so, in the end by the
+[weekly upkeep](../../docs/scheduled-runs.md#state-and-suggestions). Automation callers authenticated via
 `AUTOMATION_ACCESS_SERVICE_TOKENS` are confined by the Worker to `run_report`, `inbox_*` (with `inbox_resolve` limited
 to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_app_status`, and are refused on
 `/owner/restore` and all personal data tools.
