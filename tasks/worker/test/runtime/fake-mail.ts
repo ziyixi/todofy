@@ -9,6 +9,8 @@ import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
+  BatchGetMailItemsResponseSchema,
+  CountMailItemsResponseSchema,
   DeleteMailSummariesResponseSchema,
   DismissMailItemsResponseSchema,
   ListMailItemsResponseSchema,
@@ -141,6 +143,9 @@ export function fakeMail(mail: SyntheticMail[] = []): FakeMail {
           }).length,
         });
       }),
+    // Tasks calls none of these.
+    batchGetMailItems: () => answer('BatchGetMailItems', () => create(BatchGetMailItemsResponseSchema)),
+    countMailItems: () => answer('CountMailItems', () => create(CountMailItemsResponseSchema)),
     pollMailReady: () => answer('PollMailReady', () => create(PollMailReadyResponseSchema, { cursor: '0' })),
   };
   const transcoder = new HttpTranscoder(MailService, handlers, {
