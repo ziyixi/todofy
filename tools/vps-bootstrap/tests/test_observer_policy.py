@@ -59,22 +59,14 @@ class ObserverPolicyTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(self.content).hexdigest(), policy.PROFILE_SHA256)
         text = self.content.decode()
         rules = [line.strip() for line in text.splitlines() if line.lstrip().startswith("dbus")]
-        self.assertEqual(len(rules), 9)
+        self.assertEqual(len(rules), 6)
         self.assertTrue(all(rule.startswith("dbus (send) bus=system path=/org/freedesktop/") for rule in rules))
         self.assertNotIn("member=GetAll", text)
         self.assertNotIn("member=Set", text)
         self.assertNotIn("dbus (receive", text)
         self.assertIn("deny mount,", text)
         self.assertIn("deny /sys/kernel/security/** rwklx,", text)
-        # The connector's legacy unit and its two A/B slot instances (systemd escapes - @ . as _2d _40 _2e).
-        for unit in (
-            "k3s",
-            "cloudflared",
-            "ssh",
-            "cloudflared_2dplatform",
-            "cloudflared_2dplatform_40a",
-            "cloudflared_2dplatform_40b",
-        ):
+        for unit in ("k3s", "cloudflared", "ssh"):  # systemd escapes . as _2e
             self.assertIn("path=/org/freedesktop/systemd1/unit/" + unit + "_2eservice", text)
         self.assertNotIn(policy.PROFILE_SHA256, policy.SUPERSEDED_SHA256)
 

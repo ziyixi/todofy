@@ -14,10 +14,16 @@ from runner import SYSTEMCTL, command
 from config import BootstrapError, require
 
 PROFILE = "personal-cloud-systemd-observer-v1"
-PROFILE_SHA256 = "8937cbf94e996bc6163559e2d3490c3eab946f1f202083a97c6182ab0d76bb24"
+PROFILE_SHA256 = "268d135fdf62e18b680af6e26e572b44bae52708f95ca50f196fa8a11702cee1"
 # Earlier releases of this same profile, which an install replaces in place; any other file is foreign.
-# 4427...: before the A/B connector slots (no Properties.Get on cloudflared-platform@a/@b.service).
-SUPERSEDED_SHA256 = frozenset({"442721016b9ea0cb43076c58205db8f1aa15879f9737905c72d4e01f98fa06c7"})
+# Both also grant Properties.Get on units of the platform's tunnel connector, which hosts no longer run: 4427... on its
+# single unit, 8937... on that and its two slots.
+SUPERSEDED_SHA256 = frozenset(
+    {
+        "442721016b9ea0cb43076c58205db8f1aa15879f9737905c72d4e01f98fa06c7",
+        "8937cbf94e996bc6163559e2d3490c3eab946f1f202083a97c6182ab0d76bb24",
+    }
+)
 DESTINATION = Path("/etc/apparmor.d") / PROFILE
 PARSER = Path("/usr/sbin/apparmor_parser")
 ENABLED = Path("/sys/module/apparmor/parameters/enabled")

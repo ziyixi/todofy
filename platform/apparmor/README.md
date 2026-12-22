@@ -16,16 +16,14 @@ confined; the `unconfined` signal peer refers to the host process.
 Apache-2.0 attribution is retained and [LICENSE](LICENSE) is included.
 
 The only added permissions are system-bus sends of `Hello`,
-PolicyKit `CheckAuthorization`, systemd `GetUnit`, and `Properties.Get` on six
-fixed unit paths: K3s, SSH, the SSH tunnel's connector, and the platform connector's
-single unit (hosts installed before its A/B slots) and its two slot instances
-`cloudflared-platform@a.service` and `@b.service`. There are no receive, bind or eavesdrop grants. Requested replies
-are implicit under the [D-Bus daemon's AppArmor rules](https://dbus.freedesktop.org/doc/dbus-daemon.1.html#AppArmor).
+PolicyKit `CheckAuthorization`, systemd `GetUnit`, and `Properties.Get` on three
+fixed unit paths: K3s, SSH and the SSH tunnel's connector. There are no receive, bind or
+eavesdrop grants. Requested replies are implicit under the [D-Bus daemon's AppArmor rules](https://dbus.freedesktop.org/doc/dbus-daemon.1.html#AppArmor).
 
 AppArmor checks interface, member and object path, **not message arguments**.
-The kernel policy therefore permits reading any property on these six objects,
+The kernel policy therefore permits reading any property on these three objects,
 and `GetUnit` accepts any unit-name argument. The application selects only
-`LoadState` and `ActiveState` for its four aliases. It still checks noninteractive
+`LoadState` and `ActiveState` for its three aliases. It still checks noninteractive
 Polkit denial of management actions and reports `unknown` if it cannot establish
 the expected boundary. No mutation is attempted.
 
@@ -41,8 +39,7 @@ The controlled profile-only installer accepts only the compiled policy checksum,
 A fresh install loads the current release. An installed host keeps the release it has until the owner runs the
 profile-only installer with a bundle that carries the new one; no release or deploy changes host policy.
 `platform/go/systemd/profile_test.go` checks that the profile grants `Properties.Get` for every unit the probe
-reads, so a new probed unit cannot ship without its grant. It still grants the three units of the tunnel connector the
-host once ran, which nothing reads any more.
+reads and for no other, so a new probed unit cannot ship without its grant.
 
 `//platform:apparmor_test` needs Linux x86-64 with glibc 2.38 or newer. Bazel fetches the
 Ubuntu 24.04 AppArmor package pinned by SHA-256 in [MODULE.bazel](../../MODULE.bazel). The test uses its
@@ -51,4 +48,4 @@ The policy still declares ABI 3.0. No host AppArmor installation or kernel acces
 Synthetic installer tests do not prove
 host loading, D-Bus access or Fleet receipts. Acceptance additionally needs a
 natural observer run, matching image identity, successful snapshot read, safe
-Polkit result and all four system-daemon states in Fleet/Home.
+Polkit result and all three system-daemon states in Fleet/Home.
