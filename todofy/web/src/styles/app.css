@@ -114,13 +114,6 @@ a {
   min-height: 100dvh;
 }
 
-.shell > .pc-appbar {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  padding-top: env(safe-area-inset-top);
-}
-
 .main-column {
   min-width: 0;
 }
@@ -133,20 +126,6 @@ main {
 
 main:focus {
   outline: none;
-}
-
-.tab-count {
-  min-width: 20px;
-  height: 20px;
-  margin-left: var(--space-1);
-  padding: 0 5px;
-  border-radius: 10px;
-  background: var(--danger);
-  color: var(--surface);
-  font-size: var(--pc-text-xs);
-  font-weight: 700;
-  line-height: 20px;
-  text-align: center;
 }
 
 @media (min-width: 720px) {

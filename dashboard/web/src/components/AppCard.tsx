@@ -25,7 +25,7 @@ function cardLabel(
 }
 
 /**
- * One app as a card (首页's apps, 应用): its icon and name, one status mark and its one number or reason. An app with its
+ * One app as a card (应用): its icon and name, one status mark and its one number or reason. An app with its
  * own address opens there from the whole card, and its 详情 link in the corner opens the app's page here; one without
  * (a background service) opens its page from the whole card. `described` adds the registry's one-line description (应用; two lines at most on a phone). While the home view loads the
  * status line is a placeholder; a warning whose reminders the owner dismissed says so instead of its level.
@@ -91,8 +91,8 @@ export function AppCard({
 }
 
 /**
- * The apps as cards, in the order given (registry order: a card never moves because of its status). 首页 and 应用 lay
- * them out by the same rule at every width (two to a row on a phone); 应用's one-line descriptions show at every width.
+ * The apps as cards, in the order given (registry order: a card never moves because of its status). They
+ * are laid out by the same rule at every width (two to a row on a phone), their one-line descriptions too.
  */
 export function AppGrid({
   entries,

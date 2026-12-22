@@ -68,5 +68,5 @@ export const QUOTA_BREAKDOWN_MAX = maxItems(QuotaRowSchema.field.breakdown);
 export const FLOW_STAGES_MAX = maxItems(FlowSchema.field.stages);
 /** Items of the digest (Digest.items): what the Ops view lists. */
 export const DIGEST_ITEMS_MAX = maxItems(DigestSchema.field.items);
-/** The mini quota bars of 首页 (CloudflareSummary.quota): HOME_QUOTA_IDS has exactly this many (tested). */
+/** The home view's quota rows (CloudflareSummary.quota): HOME_QUOTA_IDS has exactly this many (tested). */
 export const HOME_QUOTA_MAX = maxItems(CloudflareSummarySchema.field.quota);

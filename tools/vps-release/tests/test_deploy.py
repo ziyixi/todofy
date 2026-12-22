@@ -89,39 +89,16 @@ def node(targets=TARGETS):
     )
 
 
-class ConcurrentReleaseTest(unittest.TestCase):
-    def setUp(self):
-        gateway = release_id(SHA, standalone="codex-gateway")
+class SummaryTest(unittest.TestCase):
+    def test_a_release_requires_its_own_ready_summary(self):
+        snapshot = node()
+        self.assertTrue(verified_snapshot(snapshot, TARGETS, NAME, NOW))
         other = release_id(SHA, standalone="kv-store")
-        self.targets = (replace(TARGETS[0], workload_key="codex-gateway", request_id=gateway),)
-        self.name = "releases/" + gateway
-        snapshot = node(self.targets)
-        self.summary = replace(snapshot.current_release, name="releases/" + other, request_id=other)
-        self.snapshot = replace(snapshot, current_release=self.summary)
-
-    def test_ready_gateway_survives_a_later_ready_store_summary(self):
-        self.assertTrue(verified_snapshot(self.snapshot, self.targets, self.name, NOW))
-
-    def test_gateway_requires_a_ready_summary(self):
-        for phase in ("applying", "failed", "held", None):
-            with self.subTest(phase=phase):
-                summary = replace(self.summary, phase=phase) if phase else None
-                snapshot = replace(self.snapshot, current_release=summary)
-                self.assertFalse(verified_snapshot(snapshot, self.targets, self.name, NOW))
-
-    def test_later_summary_cannot_substitute_for_gateway_evidence(self):
-        item = self.snapshot.workloads[0]
-        for change in ({"image_digest": DIGESTS["platform-runtime"]}, {"request_id": IDENTITY}, {"generation": 2}):
+        for change in ({"name": "releases/" + other}, {"request_id": other}, {"phase": "applying"}, {"phase": "held"}):
             with self.subTest(change=change):
-                status = replace(item.release, actual=replace(item.release.actual, **change))
-                snapshot = replace(self.snapshot, workloads=(replace(item, release=status),))
-                self.assertFalse(verified_snapshot(snapshot, self.targets, self.name, NOW))
-
-    def test_paired_release_still_requires_its_own_summary(self):
-        for change in ({"name": self.summary.name}, {"request_id": self.summary.request_id}):
-            with self.subTest(change=change):
-                snapshot = replace(node(), current_release=replace(node().current_release, **change))
-                self.assertFalse(verified_snapshot(snapshot, TARGETS, NAME, NOW))
+                changed = replace(snapshot, current_release=replace(snapshot.current_release, **change))
+                self.assertFalse(verified_snapshot(changed, TARGETS, NAME, NOW))
+        self.assertFalse(verified_snapshot(replace(snapshot, current_release=None), TARGETS, NAME, NOW))
 
 
 class Clock:
@@ -136,87 +113,6 @@ class Clock:
 
 
 class ActionDeployment(unittest.TestCase):
-    def test_gateway_only_release_uses_a_distinct_identity_and_accepts_other_workloads(
-        self,
-    ):
-        gateway_id = release_id(SHA, gateway_only=True)
-        self.assertNotEqual(gateway_id, IDENTITY)
-        target = replace(TARGETS[0], workload_key="codex-gateway", request_id=gateway_id)
-        status = replace(
-            node().workloads[0],
-            name="workloads/codex-gateway",
-            workload_key="codex-gateway",
-            admission_state="unsupported",
-            release=replace(
-                node().workloads[0].release,
-                desired=replace(target, generation=3),
-                actual=replace(target, generation=3),
-            ),
-        )
-        response = replace(
-            release(),
-            name="releases/" + gateway_id,
-            request_id=gateway_id,
-            targets=(target,),
-        )
-        snapshot = replace(
-            node(),
-            workloads=(status, *node().workloads),
-            current_release=replace(node().current_release, name=response.name, request_id=gateway_id),
-        )
-        requests = []
-        held = False
-
-        def handler(request):
-            nonlocal held
-            requests.append(request)
-            if request.method == "POST" and request.url.path.endswith(":resume"):
-                held = False
-            result = replace(response, phase="held", error_code="RELEASE_HELD") if held else response
-            return httpx.Response(
-                200,
-                json=to_wire(snapshot if request.url.path.endswith("nodeStatus") else result),
-            )
-
-        client = self.client(handler)
-        self.assertEqual(client.execute(SHA, {"codex-gateway": target.image_digest}), response)
-        body = json.loads(requests[0].content)
-        self.assertEqual(body["targets"], [to_wire(target)])
-        self.assertTrue(verified_snapshot(snapshot, (target,), response.name, NOW))
-        self.assertTrue(verified_snapshot(replace(snapshot, state="unknown"), (target,), response.name, NOW))
-        # A degraded gateway reports its login, which says nothing about the release.
-        login = replace(snapshot, workloads=(replace(status, health_state="degraded"), *node().workloads))
-        self.assertTrue(verified_snapshot(login, (target,), response.name, NOW))
-        unhealthy = replace(snapshot, workloads=(replace(status, health_state="unhealthy"), *node().workloads))
-        self.assertFalse(verified_snapshot(unhealthy, (target,), response.name, NOW))
-        forged = replace(
-            status,
-            release=replace(
-                status.release,
-                actual=replace(target, image_digest="sha256:" + "f" * 64, generation=3),
-            ),
-        )
-        self.assertFalse(
-            verified_snapshot(
-                replace(snapshot, workloads=(forged, *node().workloads)),
-                (target,),
-                response.name,
-                NOW,
-            )
-        )
-        held = True
-        self.assertEqual(client.execute(SHA, resume=True, gateway_only=True), response)
-        resume = next(
-            request for request in requests if request.method == "POST" and request.url.path.endswith(":resume")
-        )
-        self.assertEqual(
-            json.loads(resume.content),
-            {
-                "request_id": resume_id(response.name, response.etag),
-                "etag": response.etag,
-            },
-        )
-
     def client(self, handler, *, clock=None):
         transport = Transport(
             "platform-runtime.example.test",
@@ -299,7 +195,7 @@ class ActionDeployment(unittest.TestCase):
         # Nothing deployed yet, workloads on different sources or one missing: no base to name.
         keys = set(DIGESTS)
         self.assertEqual(deployed_source(deployed, keys), current)
-        self.assertIsNone(deployed_source(deployed, keys | {"codex-gateway"}))
+        self.assertIsNone(deployed_source(deployed, keys | {"kv-store"}))
         mixed = replace(deployed, workloads=(deployed.workloads[0], node().workloads[1]))
         self.assertIsNone(deployed_source(mixed, keys))
         bare = replace(deployed, workloads=tuple(replace(item, release=None) for item in deployed.workloads))

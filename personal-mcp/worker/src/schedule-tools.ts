@@ -189,7 +189,7 @@ export function registerAssistantRecordTools(
     {
       title: 'List the registered scheduled tasks',
       description:
-        "Read the registry of the assistant's scheduled tasks: each one's key, time, rule, next time and last three runs with how they ended (owed: still to be made up; missed: too late now; unfinished: started and never said it was done). A task that never reported has watched_since null: nothing is known of its runs. " +
+        "Read the registry of the assistant's scheduled tasks: each one's key, time, rule, evidence, which assistant runs it (null when not known), next time and last three runs with how they ended (owed: still to be made up; missed: too late now; unfinished: started and never said it was done). A task that never reported has watched_since null: nothing is known of its runs. " +
         UNTRUSTED,
       inputSchema: z.strictObject({}),
       annotations: READ,

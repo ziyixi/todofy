@@ -92,7 +92,7 @@ function runDetail(run: CanaryRun): string | null {
 /** What the switch does; the flow card shows it while CANARY_ENABLED=false. */
 export const CANARY_DISABLED_NOTE = `${CANARY_DISABLED_TEXT}：不会开始新的定时或手动运行；正在进行的运行仍会每 30 分钟检查一次，直到结束。在 GitHub production 环境把 DASHBOARD_CANARY_ENABLED 改为 true 并重新部署后恢复。`;
 
-/** The latest run of each of the last `days` UTC days ending today (runs are newest first). */
+/** The last run of each of the last `days` UTC days ending today (runs are newest first). */
 export function canaryDays(
   recent: readonly CanaryRun[],
   today: string,
@@ -180,12 +180,12 @@ export function CanaryToday({ canary, now }: { canary: CanaryView; now: Date }) 
   );
 }
 
-/** The recent runs as a table (behind a disclosure on the flow card). */
+/** Each day's last run as a table (behind a disclosure on the flow card). */
 export function CanaryHistory({ canary, now }: { canary: CanaryView; now: Date }) {
   if (canary.recent.length === 0) return <p className="small muted">还没有运行记录。</p>;
   return (
     <details className="more">
-      <summary>最近 {canary.recent.length} 次运行</summary>
+      <summary>最近 {canary.recent.length} 天，每天最后一次运行</summary>
       <div className="table-scroll" role="region" aria-label="最近的金丝雀运行" tabIndex={0}>
         <table className="runs">
           <thead>

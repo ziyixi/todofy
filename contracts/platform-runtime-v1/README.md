@@ -30,8 +30,7 @@ hostname/IP, raw provider objects, credentials, logs and exception messages. Nod
 sixteen unique workloads sorted by key. List pagination never enumerates beyond configuration.
 
 The wire profile accepts one to sixteen frozen targets. The current controller requires the two
-configured Newsletter/personal-cloud adapters together, or the Codex gateway or the KV store alone, unique keys and
-one source SHA; future adapter support is an explicit server/configuration extension within the same contract.
+configured Newsletter/personal-cloud adapters together, unique keys and one source SHA; future adapter support is an explicit server/configuration extension within the same contract.
 Each target's UUID4 request identity matches the
 creation request; caller-supplied generation and output-only fields are rejected by the handler. The daemon
 persists the immutable request before returning `accepted`, then reconciles asynchronously through
