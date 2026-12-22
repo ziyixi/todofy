@@ -71,7 +71,13 @@ def _worker_root(name, manifest = [], web = None, tools = [], parts = [], files_
     migrations = native.glob(["migrations/*.sql"], allow_empty = True)
 
     native.exports_files(manifest + ["wrangler.toml"], visibility = own)
-    js_library(name = "config", srcs = manifest + ["wrangler.toml"] + migrations, visibility = ["//visibility:public"])
+    # What reads the app's configuration also gets its second Worker's; the release takes each Worker's own.
+    js_library(
+        name = "config",
+        srcs = manifest + ["wrangler.toml"] + migrations,
+        data = [part + ":config" for part in parts],
+        visibility = ["//visibility:public"],
+    )
     native.filegroup(name = "migrations", srcs = migrations, visibility = own)
     if native.glob(["wrangler.test.toml"], allow_empty = True):
         js_library(name = "test_config", srcs = ["wrangler.test.toml"], visibility = own)
@@ -86,7 +92,7 @@ def _worker_root(name, manifest = [], web = None, tools = [], parts = [], files_
         bundle_visibility = own,
         directory = app.partition("/")[2],
         files_only = files_only,
-        parts = parts,
+        parts = [part + ":release_files" for part in parts],
         tool = _worker(app) + ":wrangler",
         tools = tools,
         visibility = visibility,
@@ -122,7 +128,7 @@ def worker_app(checks = [], web = None, operations_test = None, canary = False, 
     _worker_root(
         name = app,
         manifest = ["app.toml"],
-        parts = [part + ":release_files" for part in parts],
+        parts = parts,
         tools = tools,
         visibility = public,
         web = web,
