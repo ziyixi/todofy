@@ -6,6 +6,7 @@ import pymupdf
 from PIL import Image
 
 from books_convert.model import Box
+from books_convert.place import Row, Stand
 
 # A page is looked at this many pixels across; the measures below are pixels of it.
 _ACROSS = 500
@@ -45,6 +46,7 @@ class Ink:
         # Old paper is no white: ink is what is clearly darker than the lighter part of the page.
         paper = sorted(drawn.resize((40, 40)).tobytes())[1200]
         self._dark = drawn.point(lambda v: 255 if v < paper - 40 else 0)
+        self._margin = 0
 
     def _runs(self, area: tuple[int, int, int, int], gap: int, *, down: bool) -> list[tuple[int, int]]:
         """The rows, or the columns, of an area with ink in them, from and to; fewer than `gap` clear ones between two
@@ -91,6 +93,36 @@ class Ink:
             right / self._zoom,
             (lines[-1].low + 2) / self._zoom,
         )
+
+    def rows(self) -> list[Row]:
+        """All rows of the page with ink in them."""
+        found = []
+        for top, low in self._runs((0, 0, self._dark.width, self._dark.height), 1, down=True):
+            whole = (0, top, self._dark.width, low)
+            runs = self._runs(whole, _WORDS, down=False) or [(0, 0)]
+            found.append((top, low, self._dark.crop(whole).histogram()[255], runs))
+        wide = sorted(runs[0][0] for _, _, _, runs in found if runs[-1][1] - runs[0][0] > self._dark.width / 2)
+        self._margin = wide[len(wide) // 4] if wide else 0
+        return [Row(top, low, dark, self._stand(runs)) for top, low, dark, runs in found]
+
+    def _stand(self, runs: list[tuple[int, int]]) -> Stand:
+        """Where a row begins, by the runs of ink in it."""
+        inside = [run for run in runs if run[0] > self._margin + 2 * _INDENT]
+        if len(inside) == len(runs):
+            return Stand.INSIDE
+        return Stand.ANYWHERE if inside and len(runs) - len(inside) == 1 else Stand.MARGIN
+
+    def between(self, first: Row, last: Row, *, beside: bool) -> Box:
+        """All that is printed from one row to another; `beside` a word that stands at the margin before it."""
+        runs = self._runs((0, first.top, self._dark.width, last.low), _WORDS, down=False)
+        while beside and len(runs) > 1 and runs[0][0] <= self._margin + 2 * _INDENT:
+            del runs[0]
+        ends = (runs[0][0], runs[-1][1]) if runs else (0, self._dark.width)
+        return self._around([_Line(first.top, last.low, *ends)])
+
+    def seen(self, box: Box) -> tuple[int, int]:
+        """The rows of a box."""
+        return round(box[1] * self._zoom), round(box[3] * self._zoom)
 
     def figure(self, box: Box) -> Box:
         """A figure whole: every part of it that the box touches, and nothing of a line that it only grazes."""

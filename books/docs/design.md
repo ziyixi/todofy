@@ -32,8 +32,9 @@ its picture do not count, for they are often wrong). Its pages are read by a mod
 2. The model answers with the page's blocks: headings, text, list items, code, tables, formulas, captions, notes, running
    heads, and boxes where pictures are. The converter makes of them what it makes of any page: chapters, paragraphs that
    go on over a page, notes, and figures cut out of the page. The model's boxes are off by up to a line, so the ink of
-   the page says where a figure or a formula ends (`cut.py`); a formula whose box shows something else is set as its
-   words.
+   the page says where a figure or a formula ends (`cut.py`). One box in twenty is that of the piece before, so the
+   page's rows are also dealt out to all pieces in their order, by how much ink so many letters take (`place.py`); a
+   piece the model saw elsewhere is cut where its rows are. A formula with no place of its own is set as its words.
 3. A model that cannot make a page out does not say so: it writes something that sounds right, and something else the
    next time, or one line for ever. So a page is read twice (`worker/src/readings.ts`), and where the two differ in more
    than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten times the price.
