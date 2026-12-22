@@ -35,6 +35,8 @@ The methods of all fourteen apps were read again, a second session reviewed the 
   document write it.
 - Mail Hero's CPU test: a warm `status()` has a bound of its own, 4 reference ms. One CI run read 3.25 without a change to
   its code.
+- Watch's test of a hostile reading measures how the CPU time grows with the text. It allowed two seconds on the clock, and a
+  runner busy with four tests needed 2.6.
 
 ## Verified on this machine
 
