@@ -12,11 +12,10 @@ export const policyRow = (policy: string) => ({
   updated_ms: 1_790_000_000_000,
 });
 
-/** Home's D1 as the Settings workflow left it: `policy` in the one row Home reads (src/settings.ts). */
+/** Home's D1 with a policy and no other setting (src/settings.ts). */
 export function policyDatabase(policy: string): D1Database {
-  return {
-    prepare: () => ({ bind: () => ({ first: () => Promise.resolve(policyRow(policy)) }) }),
-  } as unknown as D1Database;
+  const first = (name: string) => Promise.resolve(name === 'ops_policy' ? policyRow(policy) : null);
+  return { prepare: () => ({ bind: (name: string) => ({ first: () => first(name) }) }) } as unknown as D1Database;
 }
 
 /** Its D1 holds `policy`, or there is none. */

@@ -82,9 +82,16 @@ with `PRIVATE_CATALOG_INVALID`. A registration cannot replace public identities 
 (`deploy/private-catalog.mjs`), before the deploy, so an attachment the Worker would refuse fails that release instead
 of Home's API. The reconciliation job only reads the registered identities from it.
 
+A registration over the 32 KiB is refused whole with `PRIVATE_CATALOG_TOO_LARGE`, by the pull request that pins the
+private commit and again by the Home release; no row is ever cut to fit. From 75% of the bound Home opens its own item
+`dashboard`/`private_catalog_near_limit` with the `percent` in use (`worker/src/catalog-size.ts`). The answer is to
+move a list that grows with the private tree out of the registration, into a setting of its own as `fix_splits` is
+([design §4.3](design.md#43-repository-layout-for-fix-scopes)), not to raise the bound.
+
 The ops agent's policy is no secret of the release: the [Settings](../../docs/ci-cd.md#settings) workflow compiles it
 from the private commit `main` pins and writes it into Home's D1 ([design §13](design.md#13-ops-policy)). It runs when
-the pin moves and every hour; a new account's Home runs with the agent off until the first run. No step prints a value.
+the pin moves and every hour; a new account's Home runs with the agent off until the first run. The paths a code change
+may name in the private apps come the same way. No step prints a value.
 
 Supplemental entries use `public_http` or `link_only`, owner-zone HTTPS links, and the existing groups. A public
 probe of an Access-protected service needs its own declared bypass path, a 2xx expectation and a content type.

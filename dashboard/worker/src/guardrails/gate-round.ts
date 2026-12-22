@@ -982,7 +982,7 @@ export abstract class GuardRound extends GuardBase {
         actions ??
         (root === undefined
           ? fixScopeOf(policy, storedLayout(this.docs.doc('repo_layout')), item.app, now)
-          : privateFixScope(policy, root, this.fixSplits[root])),
+          : privateFixScope(policy, root, this.fixSplits()[root])),
     };
   }
 }

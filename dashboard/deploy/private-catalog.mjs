@@ -8,7 +8,8 @@
 //
 //   node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$RUNNER_TEMP/private-catalog.json"
 //
-// Diagnostics are the fixed PRIVATE_CATALOG_INVALID; no supplied value or secret is ever printed.
+// Diagnostics are the fixed PRIVATE_CATALOG_INVALID, or PRIVATE_CATALOG_TOO_LARGE for a registration over Home's bound
+// (nothing is cut to fit); no supplied value or secret is ever printed.
 import { readFileSync, writeFileSync } from 'node:fs';
 import home from '../../tools/cloud-config/secrets/home.json' with { type: 'json' };
 import {
@@ -16,6 +17,7 @@ import {
   parsePrivateCatalog,
   PRIVATE_CATALOG_CHUNK_NAMES,
   PRIVATE_CATALOG_ERROR,
+  PRIVATE_CATALOG_TOO_LARGE,
   splitPrivateCatalog,
 } from '../worker/src/private-catalog.ts';
 import { fitsWorkerSecret, WORKER_SECRET_MAX_BYTES } from './worker-secret-size.mjs';
@@ -65,7 +67,7 @@ try {
     writeFileSync(path, JSON.stringify(secrets, null, 2) + '\n');
     console.log('Private registration added to the Worker secrets file (values not printed).');
   }
-} catch {
-  console.error(PRIVATE_CATALOG_ERROR);
+} catch (error) {
+  console.error(error.message === PRIVATE_CATALOG_TOO_LARGE ? PRIVATE_CATALOG_TOO_LARGE : PRIVATE_CATALOG_ERROR);
   process.exitCode = 1;
 }

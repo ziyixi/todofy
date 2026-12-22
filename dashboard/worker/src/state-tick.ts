@@ -71,13 +71,14 @@ import { pollActions, storedActions } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollRefused, withRefusedIds, type RefusedDoc } from './refused-settings.ts';
 import { pollLayout, storedLayout } from './repo-layout.ts';
-import { refusedPolicyConditions, SETTING_REFUSED_CODE } from './settings.ts';
+import { refusedConditions, SETTING_REFUSED_CODE } from './settings.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import type { Item, Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
 import { securityClass } from './guardrails/gate-base.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { RENEWAL_CODE, renewalConditions } from './connection-renewal.ts';
+import { catalogSizeConditions } from './catalog-size.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
 import { dailyCounts } from './status-days.ts';
 import { HOME_OPERATIONS, type HomeOperation, type RunOutcome } from './op-queue.ts';
@@ -773,7 +774,8 @@ export abstract class HomeTick extends HomeOverview {
             ),
             ...(this.policyState.status === 'approved' ? this.verifyDue(now) : []),
             ...renewalConditions(this.policyState, now),
-            ...refusedPolicyConditions(this.policySetting),
+            ...refusedConditions(this.policySetting, this.splitsSetting),
+            ...catalogSizeConditions(this.privateBytes),
           ];
     // A tick runs the digest with its own time as the last tick's (state.ts tick); only its sightings count (project.ts).
     const conditions = withRefusedIds(
