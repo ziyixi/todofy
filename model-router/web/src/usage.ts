@@ -31,6 +31,7 @@ export interface Counts {
   /** Successful API calls it leaves out; a call that failed before it ran often has no estimate and owes nothing. */
   unpriced: number;
   calls: number;
+  succeeded: number;
   failures: number;
   /** Some records hold an unknown number of calls: `calls` is a lower bound. */
   atLeast: boolean;
@@ -92,6 +93,7 @@ export function addUp(buckets: readonly UsageBucket[]): Counts {
     cost: sum((bucket) => bucket.estimated_cost_microusd, api),
     unpriced: sum((bucket) => Math.max(0, (bucket.success_count ?? 0) - (bucket.cost_available_count ?? 0)), api),
     calls: sum((bucket) => bucket.request_count),
+    succeeded: sum((bucket) => bucket.success_count),
     failures: sum((bucket) => bucket.failure_count),
     atLeast: buckets.some((bucket) => bucket.count_partial === true),
     subscriptionCalls: sum((bucket) => bucket.request_count, subscription),
@@ -131,13 +133,13 @@ export interface Series {
   values: (number | null)[];
 }
 
-/** One series per part over `at`, whose moments are `step` apart. `value` is what is added up. */
+/** One series per part over the times that begin `at`. `value` is what is added up. */
 export function seriesOf(
   buckets: readonly UsageBucket[],
-  options: { at: readonly number[]; step: number; split: Split; value?: (counts: Counts) => number },
+  options: { at: readonly number[]; split: Split; value?: (counts: Counts) => number },
 ): Series[] {
-  const { at, step, split, value = costOf } = options;
-  const slot = (bucket: UsageBucket) => Math.floor((Date.parse(bucket.time ?? '') - (at[0] ?? 0)) / step);
+  const { at, split, value = costOf } = options;
+  const slot = (bucket: UsageBucket) => at.findLastIndex((start) => start <= Date.parse(bucket.time ?? ''));
   const recorded = new Set(buckets.map(slot));
   return groupsOf(buckets, split, value)
     .filter(({ rows }) => value(addUp(rows)) > 0)

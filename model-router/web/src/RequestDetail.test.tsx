@@ -1,25 +1,57 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type { RouterApi } from './api';
 import { RequestDetail } from './RequestDetail';
-import { generation, mockApi, record } from './test/fixtures';
+import { generation, mockApi, models, record, usage } from './test/fixtures';
 import { deferred, renderApp } from './test/harness';
 
-test('keeps the detail pane while loading another request and removes the previous body', async () => {
+const detailOf = (name: string, api: RouterApi, onCopy = vi.fn()) => (
+  <RequestDetail
+    key={name}
+    name={name}
+    api={api}
+    models={models}
+    speeds={usage.speeds ?? []}
+    onClose={vi.fn()}
+    onCopy={onCopy}
+  />
+);
+
+const show = (name: string) => screen.findByRole('button', { name });
+
+test('another request replaces the one that is open, and nothing of it stays while the new one is read', async () => {
+  const user = userEvent.setup();
   const pending = deferred<RequestRecord>();
   const api = mockApi({
     getRequest: vi.fn().mockResolvedValueOnce(record).mockReturnValueOnce(pending.promise),
   });
-  const view = renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={vi.fn()} />);
-  expect(await screen.findByText('Synthetic input')).toBeInTheDocument();
-  view.rerender(<RequestDetail name="requests/second-synthetic-id" api={api} onClose={vi.fn()} onCopy={vi.fn()} />);
-  expect(screen.getByRole('complementary', { name: '请求详情' })).toHaveClass('request-detail');
+  const view = renderApp(detailOf(generation.name!, api));
+  expect(await screen.findByText(/synthetic response/)).toBeInTheDocument();
+  await user.click(await show('输入'));
+  expect(screen.getByText('Synthetic input')).toBeInTheDocument();
+  expect(screen.queryByText(/synthetic response/)).not.toBeInTheDocument();
+  view.rerender(detailOf('requests/second-synthetic-id', api));
   expect(screen.getByText('正在读取此请求…')).toBeInTheDocument();
   expect(screen.queryByText('Synthetic input')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '复制到试运行' })).toBeDisabled();
   pending.resolve({ ...record, request: { ...record.request, input: 'Second synthetic input' } });
-  expect(await screen.findByText('Second synthetic input')).toBeInTheDocument();
+  await user.click(await show('输入'));
+  expect(screen.getByText('Second synthetic input')).toBeInTheDocument();
+});
+
+test('says what it was and how it compares, and shows each of its texts alone', async () => {
+  const user = userEvent.setup();
+  const own = { ...record, app: 'todofy', feature: 'todofy.mail-summary', duration_ms: 5000 };
+  renderApp(detailOf(generation.name!, mockApi({ getRequest: vi.fn().mockResolvedValue(own) })));
+  expect(await screen.findByText('写一封邮件的摘要，用的是 Opus 5.5，花了 5.0 秒，成功。')).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: /^邮件摘要，/ })).toBeInTheDocument();
+  expect(screen.getByText('最近 7 天，95% 不超过')).toBeInTheDocument();
+  expect(screen.getByText('读入，命中缓存')).toBeInTheDocument();
+  await user.click(await show('指令'));
+  expect(screen.getByText('Synthetic instructions')).toBeInTheDocument();
+  await user.click(await show('选项'));
+  expect(screen.getByText(/"cached_instructions": 1/)).toBeInTheDocument();
 });
 
 test('expired content is hidden even if an inconsistent response still contains bodies', async () => {
@@ -31,7 +63,7 @@ test('expired content is hidden even if an inconsistent response still contains 
       generation: { ...generation, output: 'Hidden expired output' },
     }),
   });
-  renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={vi.fn()} />);
+  renderApp(detailOf(generation.name!, api));
   expect(await screen.findByText(/内容已到期或暂不可用/)).toBeInTheDocument();
   expect(screen.queryByText('Hidden expired input')).not.toBeInTheDocument();
   expect(screen.queryByText('Hidden expired output')).not.toBeInTheDocument();
@@ -44,17 +76,15 @@ test('copy uses private retained inputs and preserves generic configuration', as
   const user = userEvent.setup();
   const onCopy = vi.fn();
   const api = mockApi();
-  renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={onCopy} />);
-  const copy = screen.getByRole('button', { name: '复制到试运行' });
+  renderApp(detailOf(generation.name!, api, onCopy));
+  const copy = await show('复制到试运行');
   await waitFor(() => expect(copy).toBeEnabled());
   await user.click(copy);
   expect(onCopy).toHaveBeenCalledWith({
     request: record.request,
     sourceRequest: '00000000-0000-4000-8000-000000000001',
   });
-  const detail = screen.getByRole('complementary', { name: '请求详情' });
-  expect(within(detail).getByText('synthetic-app')).toBeInTheDocument();
-  expect(within(detail).getByText('由身份认证确定')).toBeInTheDocument();
+  expect(screen.getByText('synthetic-app，由身份认证确定')).toBeInTheDocument();
 });
 
 test('explains a historical unavailable failure while preserving its original error codes', async () => {
@@ -70,7 +100,7 @@ test('explains a historical unavailable failure while preserving its original er
       },
     }),
   });
-  renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={vi.fn()} />);
+  renderApp(detailOf(generation.name!, api));
   const failure = await screen.findByRole('alert');
   expect(failure).toHaveTextContent('模型调用失败；此错误未细分具体原因。');
   expect(failure).toHaveTextContent('MODEL_UNAVAILABLE');
@@ -84,11 +114,10 @@ test('a detail fetch failure can be retried without losing the selected request 
   const api = mockApi({
     getRequest: vi.fn().mockRejectedValueOnce(new Error('Synthetic read failure')).mockResolvedValueOnce(record),
   });
-  renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={vi.fn()} />);
+  renderApp(detailOf(generation.name!, api));
   expect(await screen.findByRole('alert')).toHaveTextContent('Synthetic read failure');
-  expect(screen.getByText('00000000-0000-4000-8000-000000000001')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '重新读取' }));
-  expect(await screen.findByText('Synthetic input')).toBeInTheDocument();
+  expect(await screen.findByText('00000000-0000-4000-8000-000000000001')).toBeInTheDocument();
 });
 
 test('renders estimated_quota_units and handles CodeBlock clipboard copy success and failure', async () => {
@@ -106,7 +135,7 @@ test('renders estimated_quota_units and handles CodeBlock clipboard copy success
       },
     }),
   });
-  renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={vi.fn()} />);
+  renderApp(detailOf(generation.name!, api));
   expect(await screen.findByText('平台配额估算')).toBeInTheDocument();
   expect(screen.getByText('平台配额估算').nextElementSibling).toHaveTextContent('1.075');
 
@@ -116,6 +145,7 @@ test('renders estimated_quota_units and handles CodeBlock clipboard copy success
     value: { writeText },
   });
 
+  await user.click(await show('输入'));
   const copyInputButton = screen.getByRole('button', { name: '复制输入' });
   await user.click(copyInputButton);
   expect(writeText).toHaveBeenCalledWith('Synthetic input');
@@ -133,7 +163,7 @@ test('says that the cost of a call without usage is a reserved estimate', async 
       generation: { ...generation, usage: { billing_kind: 'api', estimated_cost_microusd: 60130 } },
     }),
   });
-  renderApp(<RequestDetail name={generation.name!} api={api} onClose={vi.fn()} onCopy={vi.fn()} />);
+  renderApp(detailOf(generation.name!, api));
   expect(await screen.findByText(/费用是按预留上限的估算，不是实际用量/)).toBeInTheDocument();
   expect(screen.getByText('US$0.060130 API 估算')).toBeInTheDocument();
 });
