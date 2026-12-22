@@ -13,6 +13,7 @@ import pathlib
 import pytest
 
 import newsletter.contracts as contracts
+import newsletter.errors as errors
 import newsletter.schema_compat as schema_compat
 import newsletter.store as newsletter_store
 import newsletter.workflow.content as content
@@ -20,6 +21,7 @@ import newsletter.workflow.definition as newsletter_workflow_definition
 import newsletter.workflow.engine as engine
 import newsletter.workflow.feed_excerpts as feed_excerpts
 import newsletter.workflow.publication as publication
+import newsletter.workflow.repository as workflow_repository
 import newsletter.workflow.researcher as researcher
 import newsletter.workflow.sources as sources
 import newsletter.workflow.story_editor as story_editor
@@ -258,6 +260,20 @@ async def test_discovery_gets_only_its_direction_and_untrusted_notes(
     assert economy_prompt["metadata_seeds"] == []
     assert "metadata_seed_notes_untrusted" not in economy_prompt
     assert content._RESEARCHER_NOTES not in rules
+
+
+@pytest.mark.parametrize("code", sorted(errors._ERROR_MESSAGES))
+async def test_a_node_reports_why_its_model_call_failed(nodes, code):
+    # An absent model service is told apart from a fault of our own code.
+    class Failing:
+        async def execute(self, *args, **kwargs):
+            raise errors.EditorError(code)
+
+    nodes.content.engine = Failing()
+    with pytest.raises(engine.NodeError) as error:
+        await nodes(discovery_context("02-science", feeds_artifact()))
+    assert error.value.code == code
+    assert code in workflow_repository.ERROR_CODES
 
 
 async def test_old_feed_artifacts_without_notes_keep_their_routing(

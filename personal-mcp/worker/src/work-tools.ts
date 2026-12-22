@@ -115,7 +115,7 @@ export function registerWorkTools(
     {
       title: 'Report external work progress',
       description:
-        'Report a relevant observation, question, blocker or result from an attached native source. Use a stable report_id for retries; conflicting payloads are rejected. This may notify the responsible Dot, and never marks work done. Use work_checkpoint for the Dot’s own notes to avoid notification loops.',
+        'Report a relevant observation, question, blocker or result from an attached native source. Use a stable report_id for retries; conflicting payloads are rejected. This may notify the responsible assistant, and never marks work done. Use work_checkpoint for the assistant’s own notes to avoid notification loops.',
       inputSchema: workReportSchema,
       annotations: write,
     },

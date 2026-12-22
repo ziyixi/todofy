@@ -39,8 +39,8 @@ Reference: [Claude connector authentication](https://claude.com/docs/connectors/
 
 ## Day brief
 
-`day_brief` (`worker/src/day-brief.ts`) is the main connection's one read for Duet's morning brief and its light
-checks between briefs. One call reads Tasks (today's Focus queue, tasks due today and overdue, the today and Inbox
+`day_brief` (`worker/src/day-brief.ts`) is the main connection's one read for the assistant's morning brief and its
+light checks between briefs. One call reads Tasks (today's Focus queue, tasks due today and overdue, the today and Inbox
 counts), Todofy's Mail entry (`GetMailInbox` and at most five mail that needs action), Home's cached attention counts
 (and Watch's unreviewed changes from its tile) and the private apps' action notices. Each source is read on its own:
 one that fails is named in `unavailable` and the rest still answer. The answer holds short fields only, never a
@@ -161,11 +161,10 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 **Frozen since 2026-12-07.** The owner's OpenAI subscription ended on 2026-12-04 and no subscription was active, so
 `EVENTS_FROZEN = "true"` (`wrangler.toml`) freezes the ChatGPT push path: `events/list` answers no events and
 `events/subscribe` refuses with reason `events_frozen` (recorded as the last subscription request). Unsubscribing, the
-tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. While frozen,
-only Claude's skill copy is kept current (AGENTS.md). To reopen: bring
-[ChatGPT's skill](../plugin/skills/personal-cloud/SKILL.md) up to date with Claude's, remove the var, deploy, then
-subscribe again from the App (each source takes a fresh baseline). OAuth registration and tool calls remain
-available while push is frozen. The rest of this section describes the open path.
+tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. To reopen: say
+in both copies of the skill (AGENTS.md) that events arrive again, remove the var, deploy, then subscribe again from the
+App (each source takes a fresh baseline). OAuth registration and tool calls remain available while push is frozen. The
+rest of this section describes the open path.
 
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name
 and arguments. A signed challenge must succeed before saving; repeating the same subscription renews it.
@@ -176,7 +175,7 @@ queued delivery.
 Only HTTPS callbacks on exact `CALLBACK_HOSTS` are accepted, currently `connectors.api.openai.com`. Redirects fail.
 Do not log callback paths, signing secrets or business content. A frozen event keeps its ID and serialized body
 through the existing signed delivery attempts; a successful callback records `accepted`. This means the receiver
-accepted it, not that a Dot performed the intended work.
+accepted it, not that the assistant performed the intended work.
 
 `connection_status` exposes current source-check times and safe delivery/source errors. Home monitors the same
 app through Ops. Each subscribed source is checked once a minute; while Home sheds (its quota guard, `setGuard` on the

@@ -713,7 +713,7 @@ class Tofu:
                     check=False,
                 ).returncode
             except OSError:
-                raise Refused("cannot run tofu; install OpenTofu 1.12") from None
+                raise Refused("cannot run tofu; install OpenTofu 1.13") from None
 
     def show_json(self, plan: Path) -> Any:
         try:
@@ -726,7 +726,7 @@ class Tofu:
                 check=False,
             )
         except OSError:
-            raise Refused("cannot run tofu; install OpenTofu 1.12") from None
+            raise Refused("cannot run tofu; install OpenTofu 1.13") from None
         if result.returncode != 0:
             with open(self.log, "ab") as handle:
                 handle.write(b"\n$ tofu show\n" + result.stderr)

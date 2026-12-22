@@ -5,7 +5,7 @@
         python3 infra/scripts/bootstrap_state.py --var-file <values file outside the repository>
 
 Steps (each prints one fixed line; no value, token, key or id is ever printed):
-1. Preconditions: OpenTofu 1.12, the passphrase (encryption is enforced; no unencrypted fallback), the values
+1. Preconditions: OpenTofu 1.13, the passphrase (encryption is enforced; no unencrypted fallback), the values
    file outside the repository, the Cloudflare token from the Mail Hero admin helper's token file.
 2. Derive the R2 S3 credentials from the token (infra_state.py) and look for the private bucket "infra-state";
    create it if missing with an explicit-account R2 API request. No Worker config or account is inferred.
@@ -124,7 +124,7 @@ def tofu_version(binary: str = "tofu") -> str:
         result = subprocess.run([binary, "version", "-json"], capture_output=True, text=True, check=True)
         return json.loads(result.stdout)["terraform_version"]
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError):
-        raise Refused("cannot run `tofu version`; install OpenTofu 1.12") from None
+        raise Refused("cannot run `tofu version`; install OpenTofu 1.13") from None
 
 
 def create_bucket(token: str, account: str) -> int:
@@ -174,8 +174,8 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin: ModuleType |
     expected = args.expect
     step(1, "preconditions: OpenTofu, passphrase, values, token")
     version = tofu_version()
-    if not re.fullmatch(r"1\.12\.\d+", version):
-        raise Refused(f"OpenTofu 1.12.x is required (found {version})")
+    if not re.fullmatch(r"1\.13\.\d+", version):
+        raise Refused(f"OpenTofu 1.13.x is required (found {version})")
     if args.passphrase_file:
         env[infra_state.PASSPHRASE_ENV] = read_passphrase_file(args.passphrase_file)
     infra_state.passphrase(env)

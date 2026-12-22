@@ -423,6 +423,64 @@ async def test_model_error_categories_are_sanitized(
     assert error.value.code == code
 
 
+@pytest.mark.parametrize("code", ["UNAVAILABLE", "INTERNAL", "UNKNOWN"])
+async def test_an_unopened_context_is_tried_again_under_a_new_name(
+    tmp_path, fake_router, code
+):
+    # 2026-12-21: the gateway was away for a minute while it was released.
+    fake_router.open_errors = [
+        models.ModelRouterError(code),
+        models.ModelRouterError(code),
+    ]
+    await run(
+        editor.live_editor(tmp_path, open_retry_seconds=0.01), tmp_path / "job"
+    )
+    names = [request.name for request in fake_router.conversations]
+    assert len(set(names)) == len(names) == 3
+    # No turn ran before a context opened, so none was repeated.
+    assert len(fake_router.prompts) == 1
+
+
+async def test_a_model_service_that_stays_away_is_unavailable(
+    tmp_path, fake_router
+):
+    fake_router.open_errors = [
+        models.ModelRouterError("UNAVAILABLE") for _ in range(100)
+    ]
+    with pytest.raises(newsletter_errors.EditorError) as error:
+        await run(
+            editor.live_editor(
+                tmp_path, open_patience_seconds=0.05, open_retry_seconds=0.02
+            ),
+            tmp_path / "job",
+        )
+    assert error.value.code == "unavailable"
+    assert 1 < len(fake_router.conversations) <= 4
+    assert not fake_router.prompts
+
+
+@pytest.mark.parametrize(
+    "status,code",
+    [
+        ("UNAUTHENTICATED", "authentication"),
+        ("PERMISSION_DENIED", "authentication"),
+        ("RESOURCE_EXHAUSTED", "rate_limit"),
+        ("INVALID_ARGUMENT", "configuration"),
+    ],
+)
+async def test_a_refused_context_is_not_tried_again(
+    tmp_path, fake_router, status, code
+):
+    fake_router.open_errors = [models.ModelRouterError(status)]
+    with pytest.raises(newsletter_errors.EditorError) as error:
+        await run(
+            editor.live_editor(tmp_path, open_retry_seconds=0.01),
+            tmp_path / "job",
+        )
+    assert error.value.code == code
+    assert len(fake_router.conversations) == 1
+
+
 def test_inline_cite_tags_are_dropped_and_their_text_kept():
     # In a JSON answer the tag's attribute quotes arrive escaped.
     tag = chr(60) + 'cite index="supplement-2/toi-vote-day">'

@@ -67,7 +67,7 @@ def plan():
     changed = dict(POLICY, include=[{"email": {"email": "other-" + EMAIL}}])
     return {
         "format_version": "1.2",
-        "terraform_version": "1.12.6",
+        "terraform_version": "1.13.12",
         "variables": {"access_owner_emails": {"value": [EMAIL]}, "account_id": {"value": ACCOUNT}},
         "planned_values": {"root_module": {"resources": [{"address": "x.y", "values": POLICY}]}},
         "prior_state": {"values": {"root_module": {"resources": [{"values": RECORD}]}}},
