@@ -1,6 +1,6 @@
-import worker, { Inference, RouterEngine, Ops } from '../src/index.ts';
-import { backupStep, newBackup, DRILL_PASS_INTERVAL_MS, type BackupCursor, type DrillState } from '../src/backup.ts';
-import type { Env } from '../src/types.ts';
+import worker, { Inference, RouterEngine, Ops } from '../../src/index.ts';
+import { backupStep, newBackup, DRILL_PASS_INTERVAL_MS, type BackupCursor, type DrillState } from '../../src/backup.ts';
+import type { Env } from '../../src/types.ts';
 
 export { Inference, RouterEngine, Ops };
 

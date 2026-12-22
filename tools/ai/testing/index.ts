@@ -73,9 +73,14 @@ export function failed(reason: string, code: Code, more: { retryAfterSeconds?: n
 export const quotaUsedUp = (): Generate => failed('MODEL_QUOTA', Code.RESOURCE_EXHAUSTED, { retryAfterSeconds: 3600 });
 export const badAnswer = (): Generate => failed('MODEL_INVALID_ANSWER', Code.INTERNAL, { ran: true });
 export const timedOut = (): Generate => failed('MODEL_TIMEOUT', Code.DEADLINE_EXCEEDED);
-/** An answer that does not have the declared form, from a Router that did not check it. */
+/** An answer that does not have the declared form, from a Router that did not check it; for a text, no text. */
 export const wrongShape = (): Generate =>
-  reply((request) => ({ name: 'requests/1', model: request.model, output: '{"unexpected":true}', usage: USAGE }));
+  reply((request) => ({
+    name: 'requests/1',
+    model: request.model,
+    output: request.outputSchemaJson === '' ? '' : '{"unexpected":true}',
+    usage: USAGE,
+  }));
 
 /** How an application uses a feature, for the tests every feature needs. `S` is what it sets up for each of them. */
 export interface AiUse<F extends Feature, S> {

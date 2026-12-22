@@ -43,6 +43,8 @@ bazel build //model-router
 
 The check closure includes Worker/UI types and tests, real workerd flows, backup/restore, deploy-wrapper checks and
 original bundle limits. Tests use synthetic providers and read no production request body or provider key.
+`//model-router/faults:check` runs the release bundle while a provider, the Codex gateway, Home, D1, R2 or the Router
+itself fails ([service framework](../../docs/service-kit.md)).
 
 Publish through root Actions after the branch passes CI and merges
 ([Merging a green branch](../../docs/ci-cd.md#merging-a-green-branch)). The publisher stages the

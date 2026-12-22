@@ -18,8 +18,8 @@ export interface AiUsage {
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheWriteTokens: number;
-  /** 0 for a subscription, which has no price per call. */
-  readonly costMicros: number;
+  /** 0 for a subscription, which has no price per call; undefined for a model the Router has no price of. */
+  readonly costMicros: number | undefined;
 }
 
 /** What the Router said: codes and numbers only, never a message. */

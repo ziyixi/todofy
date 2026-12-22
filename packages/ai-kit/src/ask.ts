@@ -38,7 +38,7 @@ export interface Question<F extends Feature> {
 export interface Answer<F extends Feature> {
   readonly model: string;
   readonly output: OutputOf<F>;
-  /** Absent when the provider reported no tokens, or an API call has no price. */
+  /** Absent when the provider reported no tokens. */
   readonly usage: AiUsage | undefined;
 }
 
@@ -69,7 +69,6 @@ function usageOf(usage: Usage | undefined): AiUsage | undefined {
   if (!usage?.available) return undefined;
   // A subscription's estimate is no bill; any other cost counts, also one without a billing kind.
   const costMicros = usage.billingKind === 'subscription' ? 0 : usage.estimatedCostMicrousd;
-  if (costMicros === undefined) return undefined;
   const { inputTokens, outputTokens, cacheWriteTokens, cachedInputTokens: cacheReadTokens } = usage;
   return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costMicros };
 }
@@ -89,7 +88,9 @@ export function readAnswer<F extends Feature>(
   } catch {
     output = undefined;
   }
-  if (!matches(outputSchema(feature, vars), output) || !accept(output as OutputOf<F>))
+  // A blank text is no answer, for the Router either.
+  const blank = isText(feature) && generation.output.trim() === '';
+  if (blank || !matches(outputSchema(feature, vars), output) || !accept(output as OutputOf<F>))
     throw new AiError('MODEL_INVALID_ANSWER', Code.UNKNOWN, { usage });
   return { model: generation.model, output: output as OutputOf<F>, usage };
 }

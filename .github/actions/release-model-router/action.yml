@@ -33,7 +33,7 @@ runs:
       env:
         MODEL_ROUTER_WORKER_SECRETS: ${{ inputs.model-router-worker-secrets }}
       shell: bash -e {0}
-      run: node ../tools/deploy-vars.mjs secrets "$RUNNER_TEMP/model-router-secrets.json"
+      run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/model-router-secrets.json"
     - name: Deploy and verify the Worker
       if: inputs.required == 'true'
       uses: ./.github/actions/worker-deploy
@@ -41,7 +41,7 @@ runs:
         app: model-router
         worker: model-router
         worker-directory: worker
-        tools-directory: tools
+        tools-directory: deploy
         bundle-size: 'true'
         d1: 'true'
         assets: 'true'

@@ -1,19 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { gunzipSync } from 'node:zlib';
-import {
-  startHarness,
-  machineToken,
-  origin,
-  present,
-  generatePath,
-  sol,
-  api,
-  gemini,
-  bge,
-  schema,
-} from './runtime-harness.ts';
-import { newBackup, type BackupStep, type BackupComplete } from '../src/backup.ts';
+import { startHarness, machineToken, origin, present, generatePath, sol, api, gemini, bge, schema } from './harness.ts';
+import { newBackup, type BackupStep, type BackupComplete } from '../../src/backup.ts';
 
 describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;

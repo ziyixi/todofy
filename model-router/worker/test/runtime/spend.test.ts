@@ -10,10 +10,10 @@ import {
   bge,
   seedCost,
   testBudget,
-} from './runtime-harness.ts';
-import { batchReservationMicrousd } from '../src/providers/pricing.ts';
+} from './harness.ts';
+import { batchReservationMicrousd } from '../../src/providers/pricing.ts';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, providerStop } from '../src/budget.ts';
+import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, providerStop } from '../../src/budget.ts';
 
 describe('Monthly spend limits and caller policies on the Router', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;

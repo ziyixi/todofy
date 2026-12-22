@@ -1,6 +1,7 @@
 /**
  * The daily mail report's archive copy, run by the coordinator's alarm loop.
  */
+import { within } from '@ziyixi/worker-kit/dependency';
 import * as rules from '../core/notes-archive.ts';
 import * as sql from '../core/sql/reports.ts';
 import { reportDefaultTop, type Env } from '../env.ts';
@@ -9,6 +10,8 @@ export const DO_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS notes_archive_state (id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL)',
 ] as const;
 
+/** The notes application's limit, as ../../../app.toml declares: the mail waits while the core waits. */
+const NOTES_ARCHIVE_MS = 30_000;
 const CODE_PATTERN = /^[a-z0-9_]{1,48}$/;
 
 function log(fields: Record<string, unknown>): void {
@@ -99,11 +102,8 @@ export async function runNotesArchive(env: Env, store: SqlStorage, now: number):
   }
   let answer: unknown;
   try {
-    answer = await binding.archiveDocument({
-      ...value,
-      folders: [...value.folders],
-      attributes: { ...value.attributes },
-    });
+    const request = { ...value, folders: [...value.folders], attributes: { ...value.attributes } };
+    answer = await within('notes_archive', NOTES_ARCHIVE_MS, binding.archiveDocument(request));
   } catch (error) {
     const code = rules.refusal(errorMessage(error));
     if (code === 'invalid_input') {

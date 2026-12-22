@@ -3,7 +3,8 @@
  * "Friday" on a date and name the mails an item comes from. The code then reads an item's age and mail IDs from its
  * own list, never from the model's words.
  */
-import { REPORT_SEPARATOR } from './prompts.ts';
+
+const SEPARATOR = `${'='.repeat(25)}\n`;
 
 /** Where the owner lives: a mail's day, a deadline and an appointment are all read in this zone. */
 export const OWNER_TIME_ZONE = 'America/Los_Angeles';
@@ -31,12 +32,17 @@ export function ownerDay(timestampSeconds: number): string {
   return `${DAY_FORMAT.format(at)} ${WEEKDAY_FORMAT.format(at)}`;
 }
 
+/** The summary's model input: each cached summary between separator lines. */
+export function summaryInput(mails: readonly ReportMail[]): string {
+  return SEPARATOR + mails.map((mail) => `${mail.summary}\n${SEPARATOR}`).join('');
+}
+
 /** The recommendation's model input: today's date, then each mail as "#N [day 收到] summary" between separators. */
 export function recommendInput(mails: readonly ReportMail[], now: number): string {
-  let out = `今天是 ${ownerDay(now)}。\n${REPORT_SEPARATOR}`;
+  let out = `今天是 ${ownerDay(now)}。\n${SEPARATOR}`;
   mails.forEach((mail, index) => {
     const age = mail.age_days > 0 ? `，${String(mail.age_days)} 天前` : '';
-    out += `#${String(index + 1)} [${ownerDay(mail.created_at)} 收到${age}] ${mail.summary}\n${REPORT_SEPARATOR}`;
+    out += `#${String(index + 1)} [${ownerDay(mail.created_at)} 收到${age}] ${mail.summary}\n${SEPARATOR}`;
   });
   return out;
 }

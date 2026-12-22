@@ -13,8 +13,8 @@ import {
   schema,
   seedCost,
   testBudget,
-} from './runtime-harness.ts';
-import { callerBudget, providerStop } from '../src/budget.ts';
+} from './harness.ts';
+import { callerBudget, providerStop } from '../../src/budget.ts';
 
 it('authenticates before parsing private bodies and never grants Newsletter owner history access', async () => {
   const harness = await startHarness({ ownerBypass: false });
@@ -349,7 +349,11 @@ describe('Claude research contexts', () => {
         },
       },
     });
-    const submitted = await harness.newsletter.generate({ conversation: name, input: 'Synthetic batch turn' });
+    const submitted = await harness.newsletter.generate({
+      conversation: name,
+      input: 'Synthetic batch turn',
+      feature: 'newsletter.writer',
+    });
     expect(submitted).toMatchObject({ pending: true, output: '', model: sonnet });
     await expect(
       harness.newsletter.generate({ conversation: name, input: 'Synthetic second submission' }),
@@ -373,7 +377,12 @@ describe('Claude research contexts', () => {
       output: '{"answer":"synthetic batch first"}',
     });
     const record = await harness.owner.getRequest({ name: submitted.name });
-    expect(record).toMatchObject({ batch: true, state: 'succeeded', app: 'newsletter' });
+    expect(record).toMatchObject({
+      batch: true,
+      state: 'succeeded',
+      app: 'newsletter',
+      feature: 'newsletter.writer',
+    });
     const second = await harness.newsletter.generate({ conversation: name, input: 'Synthetic batch correction' });
     expect(second.pending).toBe(true);
     expect((await harness.newsletter.awaitTurn({ name })).output).toBe('{"answer":"synthetic batch result"}');
@@ -608,6 +617,7 @@ describe('private batches', () => {
       maxOutputTokens: 1024,
       outputSchemaJson: schema,
       instructions: [{ text: 'Synthetic batch instructions', cache: true }],
+      feature: 'private-jobs.synthetic',
       ...override,
     },
   });
@@ -656,6 +666,7 @@ describe('private batches', () => {
         app: 'private-jobs',
         state: 'running',
         batch: true,
+        feature: 'private-jobs.synthetic',
         contentAvailable: false,
         generation: { usage: { estimatedCostMicrousd: reservation } },
       });
@@ -684,6 +695,7 @@ describe('private batches', () => {
       expect(settled).toMatchObject({
         state: 'failed',
         batch: true,
+        feature: 'private-jobs.synthetic',
         reportedModel: haiku,
         generation: {
           usage: { estimatedCostMicrousd: 2 * entryCost },

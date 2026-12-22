@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CONFIG, generateSecrets, injectedVars, placeholderIn, refusal } from '../deploy-vars.mjs';
+import * as wrapper from '../deploy-vars.mjs';
+import { buildCase, commandCase, guardCase } from '../../../tools/cloud-config/tests/deploy-vars-cases.mjs';
 
+const { CONFIG, generateSecrets, injectedVars } = wrapper;
 const secrets = { ACCESS_OWNER: 'owner@example.test' };
+const app = {
+  wrapper,
+  url: import.meta.url,
+  environment: () => ({ GITHUB_SHA: 'c'.repeat(40), MODEL_ROUTER_MAINTENANCE_MODE: 'false' }),
+};
+
+buildCase(app, { BUILD_SHA: 'c'.repeat(40), MAINTENANCE_MODE: 'false' });
+guardCase(app, { database_id: 'required', ACCESS_AUDIENCE: 'required' });
+commandCase(app);
 
 test('release requires its complete owner map and leaves owner-machine provider secrets out', () => {
   assert.deepEqual(generateSecrets({ MODEL_ROUTER_WORKER_SECRETS: JSON.stringify(secrets) }), {
@@ -26,20 +37,6 @@ test('release requires its complete owner map and leaves owner-machine provider 
   }
 });
 
-test('release identity uses the selected source SHA and refuses caller overrides', () => {
-  assert.deepEqual(
-    injectedVars({
-      GITHUB_SHA: 'a'.repeat(40),
-      BUILD_SOURCE_SHA: 'b'.repeat(40),
-      MODEL_ROUTER_MAINTENANCE_MODE: 'false',
-    }),
-    { BUILD_SHA: 'b'.repeat(40), MAINTENANCE_MODE: 'false' },
-  );
-  assert.match(refusal(['wrangler', 'deploy', '--env', 'other']), /--env/);
-  assert.match(refusal(['wrangler', 'deploy', '--keep-vars']), /--keep-vars/);
-  assert.match(refusal(['wrangler', 'deploy', '--var', 'BUILD_SHA:other']), /--var/);
-});
-
 test('every release requires an explicit maintenance true or false', () => {
   for (const value of ['true', 'false']) {
     assert.equal(
@@ -53,14 +50,6 @@ test('every release requires an explicit maintenance true or false', () => {
       /MODEL_ROUTER_MAINTENANCE_MODE/,
     );
   }
-});
-
-test('actual resource identities are required before any real release', () => {
-  assert.equal(placeholderIn('database_id = ""'), 'database_id');
-  assert.equal(placeholderIn('database_id = "00000000-0000-0000-0000-000000000000"'), 'database_id');
-  const database = 'database_id = "11111111-1111-4111-8111-111111111111"\n';
-  assert.equal(placeholderIn(database), 'ACCESS_AUDIENCE');
-  assert.equal(placeholderIn(database + `ACCESS_AUDIENCE = "${'a'.repeat(64)}"`), null);
 });
 
 test('production has one private domain and private storage without previews', () => {

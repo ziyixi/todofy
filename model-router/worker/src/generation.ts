@@ -94,6 +94,8 @@ export function callerGone(): RpcError {
  */
 const PRIVATE_MAX_OUTPUT_TOKENS = 16_000;
 
+const FEATURE = /^(?=.{3,64}$)[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
+
 export function validateStandaloneGenerate(req: GenerateRequest, app: string): void {
   const policy = privateCaller(app);
   if (policy) {
@@ -115,6 +117,8 @@ export function validateStandaloneGenerate(req: GenerateRequest, app: string): v
         'This caller may use only its allowlisted models.',
       );
   }
+  if (req.feature && !FEATURE.test(req.feature))
+    invalid('INVALID_PARAMETER', 'Name a feature <app>.<feature>, in lower case and at most 64 characters.');
   if (!req.input || new TextEncoder().encode(req.input).length > MAX_INPUT_BYTES)
     invalid('INVALID_INPUT', 'Input is empty or exceeds 2 MiB.');
 }
@@ -142,11 +146,13 @@ export interface RunningRequest {
   provider: string;
   started: number;
   batch: boolean;
+  /** What the caller asked it for; empty when it did not say. */
+  feature: string;
 }
 
 /** A running generation's answer and record, before any provider result. */
 export function running(request: RunningRequest): Pick<Begun, 'value' | 'trace'> {
-  const { name, model, app, provider, started, batch } = request;
+  const { name, model, app, provider, started, batch, feature } = request;
   const value = create(GenerationSchema, {
     name,
     model,
@@ -161,6 +167,7 @@ export function running(request: RunningRequest): Pick<Begun, 'value' | 'trace'>
     contentExpireTime: timestamp(started + CONTENT_DAYS * DAY),
     contentAvailable: keepsContent(app),
     batch,
+    feature,
   });
   return { value, trace };
 }
@@ -272,6 +279,7 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
     provider: route.provider,
     started,
     batch: context?.request.batch ?? false,
+    feature: req.feature,
   });
   const register = () =>
     admitAndRegister({ app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks });

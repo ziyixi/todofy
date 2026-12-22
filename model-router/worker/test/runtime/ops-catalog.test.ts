@@ -9,8 +9,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gunzipSync } from 'node:zlib';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import { machineToken, startHarness, origin, present } from './runtime-harness.ts';
-import { manualPrefix, newBackup, type BackupComplete } from '../src/backup.ts';
+import { machineToken, startHarness, origin, present } from './harness.ts';
+import { manualPrefix, newBackup, type BackupComplete } from '../../src/backup.ts';
 
 type Harness = Awaited<ReturnType<typeof startHarness>>;
 interface Run {

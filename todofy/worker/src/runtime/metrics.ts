@@ -32,11 +32,10 @@ export const MAX_API_DAYS = 90;
 export const MAX_KEYS_PER_DAY = 16;
 
 export function geminiPoint(step: core.Step, result: ModelResult, upstreamMs: number): core.StepPoint {
-  const { verdict } = result;
   return {
     step,
-    outcome: verdict.ok ? 'ok' : 'failed',
-    code: verdict.code ?? '',
+    outcome: result.code === null ? 'ok' : 'failed',
+    code: result.code ?? '',
     model: result.model,
     upstreamMs,
     tokensIn: result.promptTokens,

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
-import { startHarness, present, bge, testBudget } from './runtime-harness.ts';
-import { monthTotal } from '../src/budget.ts';
+import { startHarness, present, bge, testBudget } from './harness.ts';
+import { monthTotal } from '../../src/budget.ts';
 
 const DAY = 86_400_000;
 const haiku = 'claude-haiku-5-5';
@@ -22,6 +22,7 @@ interface Seed {
   batch?: boolean;
   calls?: number;
   failedCalls?: number;
+  feature?: string;
 }
 
 describe('What the console draws of the recorded calls', () => {
@@ -57,6 +58,7 @@ describe('What the console draws of the recorded calls', () => {
       ...(row.batch ? { batch: true } : {}),
       ...(row.calls ? { call_count: row.calls } : {}),
       ...(row.failedCalls ? { failed_call_count: row.failedCalls } : {}),
+      ...(row.feature ? { feature: row.feature } : {}),
     };
     await harness.db
       .prepare('INSERT INTO requests VALUES (?,?,?,?,?,?,?,?,?,?)')
@@ -153,6 +155,36 @@ describe('What the console draws of the recorded calls', () => {
     expect(detail.buckets).toEqual([]);
   });
 
+  it('adds up what the calls were for, the costliest first', async () => {
+    await seed({ cost: 30, feature: 'todofy.mail-summary' });
+    await seed({ cost: 40, feature: 'todofy.mail-summary' });
+    await seed({ feature: 'todofy.mail-summary', state: 'failed', reason: 'MODEL_BUSY' });
+    await seed({ cost: 50, feature: 'todofy.daily-picks' });
+    await seed({ cost: 9000, feature: 'todofy.daily-picks', billing: 'subscription' });
+    await seed({ cost: 5 });
+    const { features } = await harness.owner.getUsageDetail({ app: 'todofy' });
+    expect(features.map((row) => [row.feature, row.requestCount, row.failureCount, row.estimatedCostMicrousd])).toEqual(
+      [
+        ['todofy.mail-summary', 3, 1, 70],
+        ['todofy.daily-picks', 2, 0, 50],
+        ['', 1, 0, 5],
+      ],
+    );
+  });
+
+  it('records what a caller says a call is for, and refuses a name of another shape', async () => {
+    const client = harness.forCaller('todofy');
+    const request = { model: haiku, input: 'Synthetic' };
+    const { name } = present(await client.generate({ ...request, feature: 'todofy.mail-summary' }));
+    expect(present(await harness.owner.getRequest({ name })).feature).toBe('todofy.mail-summary');
+    for (const feature of ['Todofy.mail', 'todofy', 'todofy.a b', `todofy.${'a'.repeat(58)}`])
+      await expect(client.generate({ ...request, feature })).rejects.toMatchObject({
+        status: { reason: 'INVALID_PARAMETER' },
+      });
+    const { features } = await harness.owner.getUsageDetail({ app: 'todofy' });
+    expect(features.map((row) => [row.feature, row.requestCount])).toEqual([['todofy.mail-summary', 1]]);
+  });
+
   it('splits a single day by hour and refuses a range it would have to scan too far', async () => {
     await seed({ cost: 10, started: today - DAY });
     await seed({ cost: 20, started: today - DAY + 5 * 3_600_000, app: 'mailsort' });
@@ -177,7 +209,14 @@ describe('What the console draws of the recorded calls', () => {
     // The first calls of an isolate are rows of their own; the ones after them share their hour's row.
     for (let index = 0; index < 60; index += 1)
       expect(
-        present(await client.generate({ model: 'openai/gpt-6-luna', input: 'Synthetic', maxOutputTokens: 128 })).error,
+        present(
+          await client.generate({
+            model: 'openai/gpt-6-luna',
+            input: 'Synthetic',
+            maxOutputTokens: 128,
+            feature: index % 2 ? 'private-app.odd' : 'private-app.even',
+          }),
+        ).error,
       ).toBeUndefined();
     const { buckets } = await harness.owner.getUsage({ days: 1 });
     const counted = buckets.reduce((sum, row) => sum + row.requestCount, 0);
@@ -187,5 +226,8 @@ describe('What the console draws of the recorded calls', () => {
     expect(counted).toBeGreaterThanOrEqual(40);
     expect(counted).toBeLessThanOrEqual(60);
     expect(buckets.some((row) => row.countPartial)).toBe(false);
+    // Two things asked in one hour keep a row each.
+    const { features } = await harness.owner.getUsageDetail({ app: 'private-app' });
+    expect(features.map((row) => row.feature).sort()).toEqual(['private-app.even', 'private-app.odd']);
   });
 });

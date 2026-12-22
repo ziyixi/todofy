@@ -96,10 +96,13 @@ describe('a question', () => {
     expect([20_000, 40_000, 5].map(timeout)).toEqual([20_000, 30_000, 1000]);
   });
 
-  it('takes ordinary text as it is', async () => {
+  it('takes ordinary text as it is, unless it is blank', async () => {
     const text = { ...feature, output: { type: 'string' } } as const;
     expect(requestFor(text, { vars: VARS }).outputSchemaJson).toBe('');
     expect((await ask(router({ output: '{"a' }), text, { vars: VARS })).output).toBe('{"a');
+    await expect(ask(router({ output: ' \n' }), text, { vars: VARS })).rejects.toMatchObject({
+      code: 'bad_answer',
+    });
   });
 
   it('holds a list to the limit one of its inputs gives', async () => {
@@ -124,7 +127,10 @@ describe('a question', () => {
     expect(await usageOf({ billingKind: '' })).toMatchObject({ costMicros: 1506 });
     expect(await usageOf({ available: false })).toBeUndefined();
     const { estimatedCostMicrousd: _, ...unpriced } = USAGE;
-    expect((await ask(router({ usage: unpriced }), feature, { vars: VARS })).usage).toBeUndefined();
+    expect((await ask(router({ usage: unpriced }), feature, { vars: VARS })).usage).toMatchObject({
+      inputTokens: 150,
+      costMicros: undefined,
+    });
   });
 
   it.each([

@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util';
 import { Dotprompt } from 'dotprompt';
 import Handlebars from 'handlebars';
 
-const FEATURE_NAME = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
+const FEATURE_NAME = /^(?=.{3,64}$)[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ROLES = ['system', 'user'];
 /** The types each use of a variable accepts. `if` takes only types whose emptiness means the same in both languages. */
@@ -132,7 +132,7 @@ function answer({ format, schema }) {
 function settings(meta) {
   const { name, model, config = {}, ext } = meta;
   const { caller, attempts, exam } = ext.ai ?? {};
-  if (!FEATURE_NAME.test(name ?? '')) fail('name is <app>.<feature>, in lower case');
+  if (!FEATURE_NAME.test(name ?? '')) fail('name is <app>.<feature>, in lower case and at most 64 characters');
   if (typeof model !== 'string' || typeof caller !== 'string') fail('model and ai.caller are required');
   if (config.effort !== undefined && !EFFORTS.includes(config.effort))
     fail(`config.effort is one of ${EFFORTS.join(', ')}, or left out for the model's own`);

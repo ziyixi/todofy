@@ -935,9 +935,6 @@ importers:
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
-      jose:
-        specifier: 'catalog:'
-        version: 6.3.1
       miniflare:
         specifier: 'catalog:'
         version: 5.20261210.1(@types/node@26.6.12)
@@ -2080,6 +2077,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -2175,6 +2175,9 @@ importers:
 
   todofy/worker:
     dependencies:
+      '@ziyixi/ai-kit':
+        specifier: workspace:*
+        version: link:../../packages/ai-kit
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
@@ -2187,6 +2190,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -2203,6 +2209,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
 
   tools/ai:
     dependencies:

@@ -120,6 +120,7 @@ function makeRunning(app: string, id: string, batch: boolean, cost?: number): Re
     provider: 'anthropic',
     started: NOW,
     batch,
+    feature: '',
   });
   trace.contentAvailable = false;
   if (cost !== undefined) {

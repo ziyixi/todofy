@@ -1,17 +1,17 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { createHttpClient, type HttpCall } from '@ziyixi/proto/http-client';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { workerBundler } from '../../../tools/worker-test/worker-test.mts';
-import { parseBudget } from '../src/budget.ts';
+import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
+import { applyMigrations, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
+import { parseBudget } from '../../src/budget.ts';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const origin = 'http://127.0.0.1';
 /** The value a test expects to be there; a missing one fails the test here. */
 export function present<T>(value: T | null | undefined): T {
@@ -86,16 +86,13 @@ export interface UpstreamCall {
 const issuer = 'https://synthetic.cloudflareaccess.com';
 const audience = 'b'.repeat(64);
 const ownerEmail = 'owner@example.test';
-const signingKeys = generateKeyPair('RS256').then(async ({ privateKey, publicKey }) => ({
-  privateKey,
-  jwks: { keys: [{ ...(await exportJWK(publicKey)), alg: 'RS256', use: 'sig', kid: 'synthetic-owner-key' }] },
-}));
+const signingKeys = testIssuer('synthetic-owner-key');
 
 const script = workerBundler(build, root, {
   platform: 'browser',
   mainFields: [],
   conditions: ['workerd', 'worker', 'browser'],
-}).bind(null, 'test/runtime-entry.ts');
+}).bind(null, 'test/runtime/entry.ts');
 
 export async function startHarness({
   ownerBypass = true,
@@ -610,14 +607,7 @@ export async function startHarness({
   const db = await mf.getD1Database('DB', 'model-router');
   const bucket = await mf.getR2Bucket('REQUEST_BODIES', 'model-router');
   const backups = await mf.getR2Bucket('BACKUPS', 'model-router');
-  for (const filename of (await readdir(join(root, '../migrations'))).filter((file) => file.endsWith('.sql')).sort()) {
-    const sql = await readFile(join(root, '../migrations', filename), 'utf8');
-    for (const statement of sql
-      .split(';')
-      .map((part) => part.trim())
-      .filter(Boolean))
-      await db.prepare(statement).run();
-  }
+  await applyMigrations(db, join(root, '../migrations'));
   await db.prepare("UPDATE settings SET body = ? WHERE name = 'budget'").bind(JSON.stringify(declaredBudget)).run();
   async function send(call: HttpCall) {
     return mf.dispatchFetch(origin + call.url, {
@@ -655,14 +645,7 @@ export async function startHarness({
     });
   }
   async function ownerToken() {
-    return new SignJWT({ email: ownerEmail })
-      .setProtectedHeader({ alg: 'RS256', kid: 'synthetic-owner-key' })
-      .setIssuer(issuer)
-      .setAudience(audience)
-      .setSubject('synthetic-owner')
-      .setIssuedAt()
-      .setExpirationTime('1h')
-      .sign((await signingKeys).privateKey);
+    return (await signingKeys).sign(accessClaims(issuer, audience, ownerEmail));
   }
   return {
     ownerToken,

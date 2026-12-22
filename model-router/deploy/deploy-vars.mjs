@@ -8,7 +8,7 @@
 //   The provider keys are the owner's own (`wrangler secret put` from their machine): a map that names one is refused.
 //
 // A real deploy needs the real D1 id and Access AUD committed; a `wrangler deploy --dry-run` (CI's bundle check) needs
-// neither. The wrapper lives in tools/ (.github/scripts/drift_desired.py WRAPPER_EXCEPTIONS).
+// neither.
 //
 // .github/scripts/test_wrangler_configs.py reads the next lines: every CI step that runs `exec` or `secrets` must set
 // each input of that mode (Actions sets GITHUB_* itself).

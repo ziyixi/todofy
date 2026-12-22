@@ -875,17 +875,19 @@ export class Store extends MeteredStore {
     );
   }
 
+  /** A request the Router has no price of is left out: at 0 it would look free. */
   addClaudeUsage(
     day: string,
     usage: {
       readonly inputTokens: number;
       readonly outputTokens: number;
       readonly thinkingTokens?: number | null;
-      readonly costMicros: number;
+      readonly costMicros: number | undefined;
       readonly cacheWriteTokens: number;
       readonly cacheReadTokens: number;
     },
   ): void {
+    if (usage.costMicros === undefined) return;
     this.run(
       `INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, thinking_tokens, cost_micros, cache_write_tokens, cache_read_tokens) VALUES (?, 1, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(day) DO UPDATE SET requests = requests + 1, input_tokens = input_tokens + excluded.input_tokens,
