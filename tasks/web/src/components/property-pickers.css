@@ -194,6 +194,18 @@
 .schedule-error {
   color: var(--pc-danger);
 }
+.schedule-typed-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 14px;
+  font-size: 12px;
+}
+.schedule-typed-time p {
+  margin: 0;
+  color: var(--pc-muted);
+}
 .schedule-choices {
   padding: 4px;
   border-bottom: 1px solid var(--pc-line);

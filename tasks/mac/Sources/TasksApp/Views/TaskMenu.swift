@@ -15,12 +15,20 @@ enum TaskMenu {
         }
     }
 
+    /// Deletes a task with nothing under it at once, as the notice's Undo brings it back; one with children asks first.
+    static func delete(_ task: TaskItem, model: AppModel) {
+        guard task.childCount == 0 else { return confirmDelete(task, model: model) }
+        Task {
+            do { try await model.deleteTask(task) } catch { model.notice = describeError(error) }
+        }
+    }
+
     static func confirmDelete(_ task: TaskItem, model: AppModel) {
         let step = task.kind == "step"
         // ui: task.menu/delete
         // surface: confirm.delete-task
         Overlays.shared.confirm(step ? "Delete step?" : "Delete task?",
-                                message: step ? "“\(task.title)” will be deleted." : "“\(task.title)” and its subtasks will be deleted.",
+                                message: "“\(task.title)”\(task.childCount > 0 ? " and its subtasks" : "") will be deleted.",
                                 action: step ? "Delete step" : "Delete task") {
             Task {
                 do { try await model.deleteTask(task) } catch { model.notice = describeError(error) }
@@ -84,6 +92,12 @@ struct TaskMenuPanel: View {
             // ui: task.menu/deadline
             row(task.deadline.isEmpty ? "Add deadline…" : "Deadline", "flag.checkered",
                 detail: task.deadline.isEmpty ? "" : TaskDates.label(task.deadline, today: today)) { deadline() }
+            if !task.completed {
+                row("Do today in Focus", "timer") {
+                    overlays.close()
+                    Task { await model.doToday(task) }
+                }
+            }
             row(task.completed ? "Reopen" : "Complete", task.completed ? "arrow.uturn.backward.circle" : "checkmark.circle") {
                 overlays.close()
                 Task { await model.complete(task) }
@@ -116,7 +130,7 @@ struct TaskMenuPanel: View {
             // feature: task.delete
             KitMenuRow(title: "Delete", icon: "trash", destructive: true, onHover: closeSubmenu) {
                 overlays.close()
-                TaskMenu.confirmDelete(task, model: model)
+                TaskMenu.delete(task, model: model)
             }
         }
     }
@@ -141,9 +155,12 @@ struct TaskMenuPanel: View {
         let model = model
         let task = task
         let overlays = overlays
+        let typedTime = TypedTimeRule(kept: PlanLogic.isSchedulable(task), keep: { typed in
+            Task { await model.applyParsed(task, typed, standalone: true) }
+        }, asks: true)
         // surface: date.panel
         overlays.replace(level: level ?? 0, key: "date-\(task.id)") {
-            DatePanel(value: DateChoice(date: TaskDates.due(task)), onParsed: { result in
+            DatePanel(value: DateChoice(date: TaskDates.due(task)), typedTime: typedTime, onParsed: { result in
                 Task { await model.applyParsed(task, result) }
             }) { choice, done in
                 guard done else { return }

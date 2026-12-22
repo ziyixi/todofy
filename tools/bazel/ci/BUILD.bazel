@@ -28,6 +28,7 @@ py_test(
 test_suite(
     name = "check",
     tests = [
+        ":branch_slots_test",
         ":drill_shards_test",
         ":merge_ready_test",
         ":metrics_test",
@@ -196,6 +197,23 @@ py_test(
     legacy_create_init = False,
     main = "test_private_target_index.py",
     deps = [":private_target_index"],
+)
+
+# A crowded account's branch runs share a fixed number of runners, so main's jobs find free ones (`python3
+# tools/bazel/ci/branch_slots.py USE...`, in ci.yml and vps-drill.yml).
+py_library(
+    name = "branch_slots",
+    srcs = ["branch_slots.py"],
+    imports = ["."],
+    deps = [":planner"],
+)
+
+py_test(
+    name = "branch_slots_test",
+    srcs = ["test_branch_slots.py"],
+    legacy_create_init = False,
+    main = "test_branch_slots.py",
+    deps = [":branch_slots"],
 )
 
 # CI's private preparation decides whether a pin needs the Private order run (`python3 tools/bazel/ci/private_order.py

@@ -81,6 +81,8 @@ for (const origin of ['context', 'more'] as const) {
     const task = await createTask(request, {
       title: `Synthetic ${origin} keyboard delete ${crypto.randomUUID()}`,
     });
+    // Its subtask goes with it, so its deletion asks.
+    await createTask(request, { title: 'Synthetic subtask', parent_id: task.id });
     const writes = taskWrites(page);
     await page.goto('/#/inbox');
     const row = page.locator('.task-row').filter({
@@ -180,6 +182,7 @@ test('a failed delete refocuses its confirmation for a keyboard retry', async ({
   const task = await createTask(request, {
     title: `Synthetic keyboard retry ${crypto.randomUUID()}`,
   });
+  await createTask(request, { title: 'Synthetic subtask', parent_id: task.id });
   await page.goto(`/?task=${task.id}#/inbox`);
   let failed = false;
   await page.route(`**/api/tasks/v1/tasks/${task.id}?**`, async (route) => {
@@ -202,5 +205,36 @@ test('a failed delete refocuses its confirmation for a keyboard retry', async ({
   expect((await request.get(`/api/tasks/v1/tasks/${task.id}`)).status()).toBe(200);
   await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);
+  expect((await request.get(`/api/tasks/v1/tasks/${task.id}`)).status()).toBe(404);
+});
+
+test('a task with nothing under it goes without a question, which only a failed delete asks', async ({
+  page,
+  request,
+}) => {
+  const task = await createTask(request, {
+    title: `Synthetic direct delete ${crypto.randomUUID()}`,
+  });
+  await page.goto('/#/inbox');
+  const row = page.locator('.task-row').filter({ has: page.getByText(task.title, { exact: true }) });
+  let failed = false;
+  await page.route(`**/api/tasks/v1/tasks/${task.id}?**`, async (route) => {
+    if (route.request().method() !== 'DELETE' || failed) return route.fallback();
+    failed = true;
+    await route.fulfill({ status: 503, body: '' });
+  });
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  const question = page.getByRole('dialog', { name: 'Delete task?', exact: true });
+  await expect(question.getByRole('alert')).toContainText('Could not confirm');
+  await expect(question.getByRole('button', { name: 'Delete task', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeVisible();
+  // The next one goes through: no question, and the notice offers Undo.
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('.notice').getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
   expect((await request.get(`/api/tasks/v1/tasks/${task.id}`)).status()).toBe(404);
 });

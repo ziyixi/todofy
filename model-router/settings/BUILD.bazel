@@ -1,0 +1,15 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//model-router:__subpackages__"])
+
+# Data only: no release input names these files, so a changed value releases nothing. The Settings workflow writes them
+# into D1 and //model-router:settings_check holds the tests that read them.
+js_library(
+    name = "budget",
+    srcs = ["budget.json"],
+)
+
+exports_files(["budget.json"])
+
+source_audit_files(patterns = ["*"])
