@@ -15,6 +15,9 @@ Mailsort binds Mail Hero here, so those two are live before this one ships.
 - Days and hours are the browser's; the Worker answers hours, not days.
 - Claude's month moved to 设置. The hand-written flow diagram and its d3-sankey dependency are gone.
 - Undoing a span of the ledger tries every entry once and goes on below it, so an entry Gmail refuses is counted once.
+- From looking at the released pages: Storage does not call a copy late before its first day was counted, nor a new
+  app's first drill failed; Model Router says how much of the month counts toward a caller's limit; Mail Hero's cards
+  have their room back; the daily report's address opens the report, with its first three recommendations.
 
 ## Remaining
 
