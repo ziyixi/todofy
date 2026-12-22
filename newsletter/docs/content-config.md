@@ -9,17 +9,19 @@
 ## 日常修改
 
 1. 修改 `content-config/` 中需要调整的文件。
-2. 提交并 push 到 `main`。CI 在候选镜像中校验配置；main 的 CI 成功后配置工作流才发布。
-3. 等待配置工作流成功。同步器每900秒匿名读取 `published` 的一个固定 commit，
-   下载整包并用当前部署引擎重新验证；通过后原子切换活动指针。
+2. 开 PR，分支 CI 运行 `//newsletter:settings_check`；合入 `main` 后配置工作流立即发布，不等 main 的 CI。
+   同一提交还改了引擎代码时，等该提交的 CI 发布新镜像后再发布。
+3. 同步器每120秒匿名读取 `published` 指向的 commit；commit 变了才下载整包，
+   用当前部署引擎重新验证，通过后原子切换活动指针。
 4. 下一次新触发采用新版本。正在运行的采集、汇编、渲染及重放使用原冻结快照；
    旧邮件、Notion 档案和发送账本都不会被重新生成或改写。
 
 配置 CI 用实际 `Newsletter image publish` job 已成功的固定
 `ghcr.io/ziyixi/todofy-newsletter:service-<monorepo commit>` 镜像进行离线检查，不调用模型、
 Notion 或邮件。只有整体 CI 绿色或镜像 job 被跳过时，不把该提交认作已发布引擎。
-代码兼容性以最近通过 CI 的主干为基准；Bazel 判定引擎不受影响时，继续使用此前已发布的镜像。
-配置工作流只在 main 的 CI 成功后（或手动）运行，较早暂缓的更新也随之后的成功 CI 发布；不会把未发布镜像的提交当成引擎版本。
+代码兼容性以最近通过 CI 的主干为基准：从那次提交到现在，`newsletter/` 下的引擎代码没有变，就用已发布的镜像校验并发布；
+仓库其他目录的提交不影响配置。引擎变了就暂缓，由之后成功的 main CI 重新触发；不会把未发布镜像的提交当成引擎版本。
+发布前若 `main` 上已有更新的配置，本次不发布，由那次提交自己的运行发布。
 每个包都带有自己的 revision 及其摘要；除这两项外与 `published` 当前的包完全相同时（例如只改了代码的 main 提交），
 不新建提交，服务继续使用原版本。读不到当前包时照常发布。
 发布任务的仓库内置 `GITHUB_TOKEN` 只用于写入产物分支；服务器不持有此 token，
@@ -27,6 +29,7 @@ Notion 或邮件。只有整体 CI 绿色或镜像 job 被跳过时，不把该�
 
 | 文件 | 可修改的内容 |
 | --- | --- |
+| `models.yaml` | 下一次运行的模型、写稿模型和各工序的推理档位，见下文 |
 | `editorial.yaml` | 公共选题、研究主体、深读、研究候选数量上限 |
 | `workflow.yaml` | 已注册节点、依赖和有界预算 |
 | `discovery/*.md` | 现有八个搜集方向的题材要求 |
@@ -38,7 +41,19 @@ Notion 或邮件。只有整体 CI 绿色或镜像 job 被跳过时，不把该�
 
 除上表规定路径外的文件不会发布。说明文档放 `docs/`，不要把 `.env`、token、
 私有事件、服务器路径或登录缓存放入公开配置。安全规则、供应商权限、收件人、发信开关、
-鉴权和模型运行环境不属于内容配置。新增节点类型、消息字段或引擎能力仍需更新代码／镜像。
+鉴权和模型运行环境不属于内容配置。新增节点类型、消息字段或引擎能力仍需更新代码／镜像：先发布能读它的代码，再改配置。
+
+## 模型和推理档位
+
+`models.yaml` 三项都必填：`model`（找题、选题、审校）、`writing_model`（写稿及其修订）和 `efforts`
+（工序到 `low`、`medium`、`high`）。`efforts` 没列出的工序不传档位，由 Router 选默认值。
+模型只能取 Model Router 给 Newsletter 开放的名单
+（[caller-models.json](../../packages/model-router-client/src/caller-models.json) 的 `newsletter`），由 `//newsletter:settings_check` 核对；
+要用名单外的模型，先按完整流程改名单并发布 Router。
+
+值在运行开始时冻结进快照，改动只影响下一次运行。配置包里没有这个文件时（例如新装的服务器首次同步之前），
+引擎用环境变量 `NEWSLETTER_MODEL`、`NEWSLETTER_WRITING_MODEL`、`NEWSLETTER_EFFORTS` 或代码里的默认模型。
+服务启动前的检查按当前生效的配置确认 Router 目录里有这些模型。
 
 ## 新闻优先的默认预算
 
@@ -293,7 +308,7 @@ observer 将两项 Unix 秒转换为 `last_attempt_time`、`last_success_time`�
 验收一次配置发布时，先确认主机报告为 fresh，再把活动 revision/digest 与公开
 `published` 分支的 `bundle.json` 元数据比较，检查源检查时间是否晚于发布、是否有错误或 pin。
 活动身份与 wanted 相同，只说明与上次检查目标一致，不能证明之后没有新发布。
-配置轮询沿用 15 分钟、observer 沿用 5 分钟；Home 沿用现有状态缓存，读取页面不会触发配置激活。
+配置轮询为 2 分钟、observer 沿用 5 分钟；Home 沿用现有状态缓存，读取页面不会触发配置激活。
 
 Home 的 Newsletter 应用详情通过现有 Ops 响应显示配置状态、最近检查和成功时间，并链接到 Fleet。
 配置检查失败或超过 30 分钟未检查会产生可关闭的应用提醒，保持进程健康与每日投递状态各自独立。
