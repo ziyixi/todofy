@@ -134,7 +134,6 @@ func (e *Engine) CommitBaseMeta(manifestKey string, snapSeq int64, uploadedSHAs 
 	seqStr := strconv.FormatInt(snapSeq, 10)
 	metaPairs := [][2]string{
 		{"last_base_manifest", manifestKey},
-		{"last_base_seq", seqStr},
 		{"flushed_seq", seqStr},
 	}
 	for _, kv := range metaPairs {

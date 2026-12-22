@@ -293,7 +293,6 @@ func (e *Engine) initDB() error {
 		{"schema_version", SchemaVersion},
 		{"dirty_seq", "0"},
 		{"flushed_seq", "0"},
-		{"last_base_seq", "0"},
 	}
 	for _, kv := range defaults {
 		if _, err := tx.Exec("INSERT OR IGNORE INTO kv_meta(k, v) VALUES (?, ?)", kv[0], kv[1]); err != nil {

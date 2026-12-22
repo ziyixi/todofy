@@ -47,9 +47,10 @@ drill and own work, workflow engines of single applications, and jobs that only 
   slot is done. A failed try before that is in the look's log line and in the record. Fleet reads that exit code as it
   reads any CronJob's.
 
-A resumed run meets a world that has moved on. The backup's own case: if a newer base backup was made while the old run
-was cut off, finishing the old one would lose what was written in between. Such a step checks first and returns
-`StartOver`. This is the one thing the framework cannot do for the job, and each migrated job needs its own look at it.
+A resumed run meets a world that has moved on. The backup's own case: if the hourly job copied more while the old run
+was cut off, finishing the old one would hide what was written in between from a restore. Such a run checks first and
+returns `StartOver`. This is the one thing the framework cannot do for the job, and each migrated job needs its own look
+at it.
 
 The same holds when the service's data is restored: the finished steps are then true of a store that is gone. A restore
 calls `durable.ForgetUnfinished`, and every open slot starts over.
