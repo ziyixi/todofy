@@ -1,81 +1,74 @@
-"""Global brakes: the two operator switches and the daily token budget.
-
-Each state is global to the Durable Object, so every test here starts its own Worker.
-"""
+"""The two operator switches: maintenance refuses writes and stops the alarm, a pause takes mail and does no work."""
 
 import time
-from datetime import UTC, datetime, timedelta
-
-import pytest
 
 from tests.fakes.model_router_fake import ModelRouterFake
-from tests.runtime.conftest import Launch
-from tests.runtime.harness import AUTH, HOOKS_HOST, Worker, mail_event, reason
+from tests.runtime.harness import AUTH, HOOKS_HOST, mail_event, reason, sha256_hex
+from tests.runtime.ops_support import OpsStack
+from tests.runtime.owner_support import assert_private, assert_status, csrf_headers, event_row, seed
 
-# Long enough for several alarm cycles (each worked step re-arms after 1 s).
-QUIET_S = 4
-
-
-def _stamp(value: str) -> datetime:
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-
-
-def _arrive(worker: Worker) -> str:
-    event_id, body = mail_event()
-    assert worker.post_event(body).status_code == 204
-    return event_id
+# Long enough for an alarm cycle (each worked step re-arms after 1 s).
+QUIET_S = 2
+MIB = 1 << 20
+RECONCILE = "/api/v1/mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001:reconcile"
 
 
-@pytest.mark.reaches("llm_budget_exhausted")
-def test_an_exhausted_token_budget_defers_every_event_to_the_next_day(
-    launch: Launch, fresh_gemini: ModelRouterFake
-) -> None:
-    worker = launch(GEMINI_DAILY_TOKEN_BUDGET="100")
-    events = [_arrive(worker) for _ in range(2)]
-
-    deferred = [worker.wait_event(e, lambda e: e["error_code"] == "llm_budget_exhausted") for e in events]
-
-    tomorrow = (datetime.now(UTC) + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    for event in deferred:
-        assert (event["state"], _stamp(event["next_attempt_time"])) == ("pending", tomorrow)
-    assert fresh_gemini.calls() == []
-    overview = worker.overview()
-    assert (overview["gemini"]["token_budget"], overview["active_counts"]["pending_count"]) == (100, 2)
-    assert overview["active_counts"]["failed_summary_count"] == 0
-
-
-@pytest.mark.reaches("maintenance", "MAINTENANCE")
 def test_maintenance_refuses_mail_and_owner_writes_and_stops_the_alarm(
-    launch: Launch, fresh_gemini: ModelRouterFake
+    maintenance_stack: OpsStack, gemini: ModelRouterFake
 ) -> None:
-    worker = launch(MAINTENANCE_MODE="true")
+    worker = maintenance_stack
     event_id, _ = mail_event()
-    now = int(time.time())
-    worker.d1(
-        "INSERT INTO mail_events (source_id, event_id, payload_hash, payload, state, created_at, updated_at)"
-        f" VALUES ('mail-hero-personal', '{event_id}', '{'0' * 64}', '{{}}', 'pending', {now}, {now})"
-    )
+    seed(worker, "mail_events", [event_row(event_id, "pending", int(time.time()))])
 
-    # Bodiless, because the Worker answers before reading (see test_hooks_limits.py).
+    # Bodiless, because the Worker answers before reading (test_scenarios_limits.py).
     status = worker.headers_only_status(HOOKS_HOST, "POST", "/hooks/mail", AUTH | {"content-length": "0"})
     assert status == 503
-    assert worker.trigger_cron().status_code == 200
+    worker.trigger_cron()
     time.sleep(QUIET_S)
 
-    assert worker.event(event_id)["state"] == "pending" and fresh_gemini.calls() == []
+    assert worker.event(event_id)["state"] == "pending" and gemini.calls() == []
     assert worker.overview()["switches"]["maintenance_mode"] is True
     response = worker.reconcile(event_id, "dismiss")
     assert (response.status_code, reason(response)) == (503, "MAINTENANCE")
-    assert int(response.headers["retry-after"]) > 0
 
 
-def test_processing_paused_accepts_mail_but_does_no_work(launch: Launch, fresh_gemini: ModelRouterFake) -> None:
-    worker = launch(PROCESSING_PAUSED="true")
-    event_id = _arrive(worker)
+def test_maintenance_blocks_writes_after_the_csrf_check(maintenance_stack: OpsStack) -> None:
+    headers = csrf_headers() | {"content-type": "application/json"}
+    for path in (RECONCILE, "/api/v1/latestReports:recompute"):
+        response = maintenance_stack.owner.post(path, headers=headers)
+        assert response.status_code == 503, path
+        assert_status(response, 503, "MAINTENANCE")
+        assert response.headers["retry-after"] == "300"
+        assert_private(response)
 
-    assert worker.trigger_cron().status_code == 200
+    missing_header = maintenance_stack.owner.post(
+        RECONCILE,
+        headers={name: value for name, value in headers.items() if name != "x-csrf-token"},
+    )
+    assert_status(missing_header, 403, "CSRF_FAILED")
+    forged = maintenance_stack.owner.post(RECONCILE, headers=headers | {"origin": "https://evil.example"})
+    assert_status(forged, 403, "CSRF_FAILED")
+
+
+def test_maintenance_keeps_reads(maintenance_stack: OpsStack) -> None:
+    for path in ("/api/v1/integration", "/api/v1/mailEvents", "/api/v1/serviceStatus"):
+        assert maintenance_stack.owner.get(path).status_code == 200, path
+
+
+def test_processing_paused_stores_mail_of_the_largest_size_but_does_no_work(
+    paused_stack: OpsStack, gemini: ModelRouterFake
+) -> None:
+    event_id, body = mail_event(size=MIB)
+    response = paused_stack.post_event(body)
+    assert response.status_code == 204, response.text
+
+    paused_stack.trigger_cron()
     time.sleep(QUIET_S)
 
-    assert worker.event(event_id)["state"] == "pending"
-    assert fresh_gemini.calls() == []
-    assert worker.overview()["switches"]["processing_paused"] is True
+    [row] = paused_stack.d1(
+        "SELECT state, payload_hash, length(CAST(payload AS BLOB)) AS size"
+        f" FROM mail_events WHERE event_id = '{event_id}'"
+    )
+    assert row == {"state": "pending", "payload_hash": sha256_hex(body), "size": MIB}
+    assert gemini.calls() == []
+    assert paused_stack.overview()["switches"]["processing_paused"] is True

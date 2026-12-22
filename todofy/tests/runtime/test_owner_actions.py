@@ -7,7 +7,7 @@ import hashlib
 import json
 import time
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -15,9 +15,8 @@ import pytest
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb
 from ziyixi_proto.todofy.ui.v1 import todofy_ui_service_pb as pb
 
-from tests.runtime.harness import OWNER, Worker, start_gateway
+from tests.runtime.harness import OWNER, Worker
 from tests.runtime.owner_support import (
-    CSRF_KEY,
     assert_message,
     assert_private,
     assert_status,
@@ -65,17 +64,10 @@ def _row(event_id: str, state: str, code: str) -> dict[str, object]:
 
 
 @pytest.fixture(scope="module")
-def actions_worker(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]:
-    for worker in start_gateway(
-        tmp_path_factory.mktemp("owner-actions-worker"),
-        {"CSRF_SIGNING_KEY": CSRF_KEY, "PROCESSING_PAUSED": "true"},
-    ):
-        seed(
-            worker,
-            "mail_events",
-            [_row(UNKNOWN, "todo_unknown", "todo_result_unknown"), _row(FAILED, "failed_summary", "summary_failed")],
-        )
-        yield worker
+def actions_worker(paused_stack: Worker) -> Worker:
+    rows = [_row(UNKNOWN, "todo_unknown", "todo_result_unknown"), _row(FAILED, "failed_summary", "summary_failed")]
+    seed(paused_stack, "mail_events", rows)
+    return paused_stack
 
 
 def _post(worker: Worker, path: str, body: Mapping[str, object]) -> httpx.Response:

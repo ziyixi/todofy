@@ -1,11 +1,20 @@
-// The workerd runtime of the Ops tests (native-ops-runtime.test.mjs, native-ops-shed-runtime.test.mjs and
-// native-ops-shed-bound-runtime.test.mjs): Mail Hero's real Worker and coordinator with metered D1 statements, and a
-// second Worker that plays the dashboard and reaches Mail Hero only through a service binding with `entrypoint = "Ops"`,
+// The workerd runtime of the Ops tests (native-ops-runtime.test.mjs): Mail Hero's real Worker and coordinator with
+// metered D1 statements, and a second Worker that plays the dashboard and reaches Mail Hero only through a service binding with `entrypoint = "Ops"`,
 // exactly as README.md prescribes, so every result crossed real RPC. Every result is read back strictly with the
 // contract's rules (proto/ops/v1/ops.proto). All mail, addresses and credentials are synthetic.
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { buildWorker, startRuntime } from './runtime-harness.mjs';
+import {
+  FORGET,
+  UNPACED,
+  buildWorker,
+  emptyBucket,
+  forget,
+  resetD1,
+  runtimePool,
+  snapshotD1,
+  startRuntime,
+} from './runtime-harness.mjs';
 import * as opsProto from '@ziyixi/proto/ops/v1/ops_pb';
 import * as catalogProto from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
@@ -51,7 +60,7 @@ export const KEPT_SQL = {
 
 let bundled;
 async function script() {
-  bundled ??= await buildWorker({
+  bundled ??= buildWorker({
     sourcefile: 'native-ops-entry.ts',
     contents: `
     import app from './src/native/index';
@@ -73,16 +82,18 @@ async function script() {
     const opsLog = []
     // The real entrypoint; only its D1 binding is metered.
     export class Ops extends RealOps { constructor(ctx, env) { super(ctx, { ...env, DB: meter(env.DB, sql => opsLog.push(sql)) }) } }
+    ${UNPACED}
     // The real coordinator; D1 statements are grouped per alarm invocation.
     export class ProbeCoordinator extends MailCoordinator {
       constructor(state, env) {
         const groups = [[]]
-        super(state, { ...env, DB: meter(env.DB, sql => groups[groups.length - 1].push(sql)) })
-        this.groups = groups; this.probeSQL = state.storage.sql
+        super(unpaced(state), { ...env, DB: meter(env.DB, sql => groups[groups.length - 1].push(sql)) })
+        this.groups = groups; this.probeSQL = state.storage.sql; this.real = state
       }
       async alarm() { this.groups.push([]); return super.alarm() }
       async fetch(request) {
-        const path = new URL(request.url).pathname
+        const path = new URL(request.url).pathname, state = this.real
+        ${FORGET}
         if (path === '/__probe/groups') { const value = this.groups.filter(group => group.length); this.groups.splice(0, this.groups.length, []); return Response.json(value) }
         if (path === '/__probe/sql') { const input = await request.json(); return Response.json(this.probeSQL.exec(input.sql, ...(input.values ?? [])).toArray()) }
         return super.fetch(request)
@@ -114,12 +125,13 @@ export async function waitFor(read, predicate, label, timeout = 15000) {
   do {
     value = await read();
     if (predicate(value)) return value;
-    await delay(100);
+    await delay(20);
   } while (Date.now() < until);
   assert.fail(`${label}: ${JSON.stringify(value)}`);
 }
 
-export async function runtime(t, bindings = {}, buckets = []) {
+const pool = runtimePool(async (key) => {
+  const { bindings, buckets } = JSON.parse(key);
   const calls = [],
     responses = [];
   const { mf, db, close } = await startRuntime({
@@ -165,9 +177,22 @@ export async function runtime(t, bindings = {}, buckets = []) {
       },
     ],
   });
-  t.after(close);
-  const bucket = await mf.getR2Bucket('MAIL_STORE', 'mail-hero');
-  const dashboard = await mf.getWorker('dashboard');
+  const migrated = await snapshotD1(db),
+    stores = await Promise.all(['MAIL_STORE', ...buckets].map((name) => mf.getR2Bucket(name, 'mail-hero')));
+  async function reset() {
+    await forget((path) => mf.dispatchFetch('http://localhost/__test/coordinator' + path, { method: 'POST' }));
+    await Promise.all([resetD1(db, migrated), ...stores.map(emptyBucket)]);
+    calls.length = responses.length = 0;
+  }
+  return { mf, db, bucket: stores[0], calls, responses, dashboard: await mf.getWorker('dashboard'), close, reset };
+});
+
+/** A runtime with these bindings and buckets as new; it goes back to the pool after the test. */
+export async function runtime(t, bindings = {}, buckets = []) {
+  const key = JSON.stringify({ bindings, buckets });
+  const started = await pool.take(key);
+  t.after(() => pool.give(key, started));
+  const { mf, db, bucket, calls, responses, dashboard } = started;
   const request = async (path, init) => {
     const response = await mf.dispatchFetch('http://localhost' + path, init);
     const text = await response.text();

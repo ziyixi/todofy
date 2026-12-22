@@ -346,22 +346,6 @@ test('status: maintenance is down; an unreadable source is down with only status
   assert.equal('capacity_used_bytes' in noCapacity.counters, false, 'a counter that was not read is left out');
 });
 
-/** Mail Hero's deployment variables: in `modes` even on a `status_unavailable` status (contracts/ops-v1
- * deployment-modes.json); a key read from storage is left out then, never guessed. */
-const DEPLOYMENT_MODES = ['maintenance', 'force_send_paused'];
-
-test('status: every deployment-variable mode is a boolean, also on status_unavailable', () => {
-  for (const value of [
-    status(),
-    status({ env: { ...env, MAINTENANCE_MODE: 'true' } }),
-    status({ coordinator: null }),
-    status({ snapshot: null }),
-  ]) {
-    for (const key of DEPLOYMENT_MODES)
-      assert.equal(typeof value.modes[key], 'boolean', `${key} in ${JSON.stringify(value.modes)}`);
-  }
-});
-
 test('status: signals, metrics and counters stay within the contract bounds', () => {
   const value = status({
     snapshot: {

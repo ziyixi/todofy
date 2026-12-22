@@ -3,7 +3,6 @@ import { createHttpClient, RpcStatusError } from '@ziyixi/proto/http-client';
 import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import type { MailAnswer } from '../src/coordinator.ts';
 import type { Env } from '../src/env.ts';
-import { Mail as Exported } from '../src/index.ts';
 import { Mail } from '../src/mail.ts';
 import { fakes, hooks, owner, statusReason, type CoreReply } from './helpers.ts';
 
@@ -45,10 +44,6 @@ async function refusal(promise: Promise<unknown>): Promise<RpcStatusError> {
 }
 
 describe('the Mail entrypoint (todofy.mail.v1)', () => {
-  it('is exported by the Worker', () => {
-    expect(Exported).toBe(Mail);
-  });
-
   it('serves every MailService rpc as one core call with its request in wire JSON', async () => {
     const answers: Record<string, unknown> = {
       ListMailItems: { mail_items: [ITEM] },

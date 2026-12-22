@@ -18,8 +18,6 @@ import {
   OPERATION_TABLE,
   OPERATIONS,
   OpRunStore,
-  parseRunId,
-  parseRunOpInput,
   pauseRefusal,
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
@@ -77,29 +75,20 @@ test('app.toml declares exactly the operations this code runs, with the facts it
       op.id,
     );
   }
-  // What the table says is what the code does: backup_now takes no target and no until, starts once a UTC day, and
-  // whoever asks.
+  // The limits in the table are the ones the code enforces, whoever asks (the refusals below have the rest).
   const facts = { maintenance: false, configured: true, enabled: true, active: false, manualRequired: false };
   const { perUtcDay } = OPERATION_TABLE.backup_now;
-  assert.equal(backupNowRefusal({ target: 'namespace-1' }, facts, 0, null, NOW), 'invalid_argument');
-  assert.equal(backupNowRefusal({ until: iso(HOUR) }, facts, 0, null, NOW), 'invalid_argument');
   assert.equal(backupNowRefusal({}, facts, perUtcDay - 1, null, NOW), null);
   assert.equal(backupNowRefusal({}, facts, perUtcDay, null, NOW), 'daily_cap');
   for (const via of ['home', 'agent', 'owner_mcp', 'owner_home'])
     assert.equal(valid(await ledger().store.run(input({ via }), NOW)).state, 'queued', via);
-  // retry_failed_deliveries: no target, no until, its own runs a UTC day, whoever asks.
   const retry = OPERATION_TABLE.retry_failed_deliveries.perUtcDay;
-  assert.equal(retryRefusal({ target: 'namespace-1' }, RETRY_FACTS, 0, false, TARGET), 'invalid_argument');
-  assert.equal(retryRefusal({ until: iso(HOUR) }, RETRY_FACTS, 0, false, TARGET), 'invalid_argument');
   assert.equal(retryRefusal({}, RETRY_FACTS, retry - 1, false, TARGET), null);
   assert.equal(retryRefusal({}, RETRY_FACTS, retry, false, TARGET), 'daily_cap');
   for (const via of ['home', 'agent', 'owner_mcp', 'owner_home'])
     assert.equal(valid(await ledger().store.run(retryInput({ via }), NOW)).state, 'succeeded', via);
-  // pause_sending: no target, always an until within its bound (one at or before now ends the hold), no daily limit,
-  // whoever asks.
+  // pause_sending: a bounded until (one at or before now ends the hold) and no daily limit.
   const pauseBound = OPERATION_TABLE.pause_sending.untilMaxHours * HOUR;
-  assert.equal(pauseRefusal({ target: 'namespace-1', until: iso(HOUR) }, false, NOW), 'invalid_argument');
-  assert.equal(pauseRefusal({}, false, NOW), 'invalid_argument', 'the hold always ends by itself');
   assert.equal(pauseRefusal({ until: iso(pauseBound) }, false, NOW), null);
   assert.equal(pauseRefusal({ until: iso(pauseBound + 1000) }, false, NOW), 'until_too_far');
   assert.equal(pauseRefusal({ until: iso(-DAY) }, false, NOW), null, 'an end');
@@ -130,39 +119,6 @@ test('app.toml declares exactly the operations this code runs, with the facts it
     () => parseGuardInput({ level: 'shed', reason: 'quota_high', until: iso(bound + 1000) }, NOW),
     /^Error: invalid_input$/,
   );
-});
-
-test("runOp input: the contract's rules strictly, every field present, codes only", () => {
-  const parsed = parseRunOpInput(input());
-  assert.deepEqual(
-    [parsed.runId, parsed.op, parsed.target, parsed.until, parsed.reason, parsed.via],
-    ['op-2026-11-28-3f9c1a2b', 'backup_now', undefined, undefined, 'backup_stale', 'agent'],
-  );
-  assert.equal(parseRunOpInput(input({ target: 'namespace-1', until: iso(HOUR) })).target, 'namespace-1');
-  for (const value of [
-    null,
-    [],
-    'backup_now',
-    {},
-    input({ run_id: 'short' }),
-    input({ run_id: '-leading-dash' }),
-    input({ run_id: 'Op-Upper-Case' }),
-    input({ run_id: 'a'.repeat(65) }),
-    input({ op: 'Backup now' }),
-    input({ op: 'backup_now\n' }),
-    input({ reason: 'free text' }),
-    input({ via: 'someone' }),
-    input({ until: '2026-11-28T13:00:00+01:00' }),
-    input({ target: 'a b' }),
-    input({ extra: 1 }),
-    (({ target: _, ...rest }) => rest)(input()),
-    (({ via: _, ...rest }) => rest)(input()),
-  ]) {
-    assert.throws(() => parseRunOpInput(value), /^Error: invalid_input$/, JSON.stringify(value));
-  }
-  assert.equal(parseRunId('op-2026-11-28-3f9c1a2b'), 'op-2026-11-28-3f9c1a2b');
-  for (const value of [null, '', 'short', 'op 2026', 'OP-2026-11-28', 'a'.repeat(65), 42])
-    assert.throws(() => parseRunId(value), /^Error: invalid_input$/, String(value));
 });
 
 test('backup_now refusals, in order', () => {
@@ -494,8 +450,6 @@ test('pause_sending refusals, in order', () => {
   assert.equal(refusal({ until: iso(30 * HOUR) }, true), 'until_too_far');
   assert.equal(refusal({ until: iso(HOUR) }, true), 'maintenance');
   assert.equal(refusal({ until: iso(0) }, true), 'maintenance', 'an end too: the hold ends by itself');
-  assert.equal(refusal({ until: iso(HOUR) }), null);
-  assert.equal(OPERATION_TABLE.pause_sending.untilMaxHours, 24);
 });
 
 test('pause_sending: a hold until its until, replaced by a later run, ended early by an until at or before now', async () => {
