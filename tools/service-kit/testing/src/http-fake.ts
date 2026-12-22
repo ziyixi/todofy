@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import {
   create,
   type DescMessage,
+  type DescMethod,
   type DescService,
   type MessageInitShape,
   type MessageShape,
@@ -16,6 +17,7 @@ import {
 import { httpBindings } from '@ziyixi/proto/http-rule';
 import { HttpTranscoder, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { fromWireArguments, toWire } from '@ziyixi/proto/wire-json';
 import type { Action, HeaderMap } from './actions.ts';
 import { MockMethod, type Call, type Mocks } from './mock.ts';
 
@@ -73,19 +75,19 @@ interface Incoming {
   readonly at: number;
 }
 
-type AnyAction = Action<unknown, unknown>;
+export type AnyAction = Action<unknown, unknown>;
 type AnyMock = MockMethod<unknown, unknown>;
 
 const BODY_LIMIT = 64 * 1024 * 1024;
 const utf8 = new TextEncoder();
-const bytesOf = (body: string | Uint8Array): Uint8Array => (typeof body === 'string' ? utf8.encode(body) : body);
+export const bytesOf = (body: string | Uint8Array): Uint8Array => (typeof body === 'string' ? utf8.encode(body) : body);
 
 /** The action at the end of delay, cut and crash. */
-function last(action: AnyAction): AnyAction {
+export function last(action: AnyAction): AnyAction {
   return 'then' in action && action.then !== undefined ? last(action.then) : action;
 }
 
-async function valueOf(action: AnyAction, input: unknown): Promise<unknown> {
+export async function valueOf(action: AnyAction, input: unknown): Promise<unknown> {
   const end = last(action);
   if (end.do !== 'reply') return undefined;
   return typeof end.value === 'function' ? await (end.value as (input: unknown) => unknown)(input) : end.value;
@@ -109,7 +111,7 @@ function headersOf(request: IncomingMessage): Headers {
   return headers;
 }
 
-function errorAnswer(action: AnyAction & { do: 'error' }): Answer {
+export function errorAnswer(action: AnyAction & { do: 'error' }): Answer {
   const error = new RpcError(Code[action.code], action.reason, action.message);
   const details = [
     { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: action.reason, domain: 'fake.example.com' },
@@ -145,6 +147,7 @@ export class HttpFake {
   readonly #server: Server;
   readonly #routes: { readonly method: string; readonly path: string; readonly mock: AnyMock }[] = [];
   readonly #services: ((request: Incoming) => Promise<Decision | null>)[] = [];
+  readonly #rpcs = new Map<string, { readonly method: DescMethod; readonly mock: AnyMock }>();
   #origin = '';
 
   constructor(id: string, host: FakeHost) {
@@ -190,17 +193,39 @@ export class HttpFake {
     return mock as unknown as MockMethod<RawRequest, RawReply>;
   }
 
-  /** Mocks every rpc of a proto service. */
+  /** What a call of `method` through a service binding gets (wire-json.ts WireService); null for no such rpc. */
+  async decideRpc(name: string, args: readonly unknown[]): Promise<{ action: AnyAction; wire: unknown } | null> {
+    const rpc = this.#rpcs.get(name);
+    if (rpc === undefined) return null;
+    const { method, mock } = rpc;
+    const input = fromWireArguments(method, args);
+    const at = performance.now();
+    const action = mock.receive({ input, at, headers: new Headers(), abandonedAfterMs: undefined });
+    const value = await valueOf(action, input);
+    const wire = value === undefined ? undefined : toWire(method.output, create(method.output, value as never));
+    return { action, wire };
+  }
+
+  /** Mocks every rpc of a proto service, whether it is called over HTTP or through a service binding. */
   service<D extends DescService>(service: D): MockService<D> {
     const methods: Record<string, AnyMock> = {};
+    for (const method of service.methods) {
+      const mock: AnyMock = new MockMethod(`${this.id}.${method.name}`, this.#host.mocks);
+      methods[method.localName] = mock;
+      this.#rpcs.set(method.localName, { method, mock });
+    }
+    if (httpBindings(service as never).length > 0) this.#services.push(this.#overHttp(service, methods));
+    return methods as unknown as MockService<D>;
+  }
+
+  #overHttp(service: DescService, mocks: Readonly<Record<string, AnyMock>>) {
     const handlers: Record<
       string,
       (input: unknown, seen: { decision?: Decision; request: Incoming }) => Promise<unknown>
     > = {};
     for (const { method, primary } of httpBindings(service as never)) {
-      if (!primary) continue;
-      const mock: AnyMock = new MockMethod(`${this.id}.${method.name}`, this.#host.mocks);
-      methods[method.localName] = mock;
+      const mock = mocks[method.localName];
+      if (!primary || mock === undefined) continue;
       handlers[method.localName] = async (input, seen) => {
         const { at, headers } = seen.request;
         const call: Call<unknown> = { input, at, headers, abandonedAfterMs: undefined };
@@ -214,7 +239,7 @@ export class HttpFake {
       maxBodyBytes: BODY_LIMIT,
       authorize: () => undefined,
     });
-    this.#services.push(async (request) => {
+    return async (request: Incoming): Promise<Decision | null> => {
       const seen: { decision?: Decision; request: Incoming } = { request };
       const result = await transcoder.handle(fetchRequest(request) as never, seen as never);
       if (result === null) return null;
@@ -234,8 +259,7 @@ export class HttpFake {
       if (last(decision.action).do === 'reply' && result.error !== undefined)
         throw new Error('the mocked reply is not a message the contract allows');
       return { ...decision, answer };
-    });
-    return methods as unknown as MockService<D>;
+    };
   }
 
   async #serve(message: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -248,7 +272,7 @@ export class HttpFake {
       at,
     };
     if (message.destroyed && !message.complete) return; // The caller left while it was sending.
-    const { action, answer, call } = await this.#decide(incoming);
+    const { action, answer, call } = await this.decide(incoming);
     if (call !== undefined)
       response.on('close', () => {
         if (response.writableFinished) return;
@@ -258,7 +282,8 @@ export class HttpFake {
     await this.#carryOut(action, answer, response);
   }
 
-  async #decide(request: Incoming): Promise<Decision> {
+  /** What a request over HTTP gets. */
+  async decide(request: Incoming): Promise<Decision> {
     for (const service of this.#services) {
       const decision = await service(request);
       if (decision !== null) return decision;
@@ -304,7 +329,7 @@ export class HttpFake {
         return this.#carryOut(action.then, answer, response, cut);
       case 'cut':
         return this.#carryOut(action.then, answer, response, action.bytes);
-      case 'crash': // #decide has already done what `after` asks for; the service never hears of it.
+      case 'crash': // `decide` has already done what `after` asks for; the service never hears of it.
         return this.#host.crash();
       case 'http':
         return write(response, { ...action, body: bytesOf(action.body) }, cut);
@@ -313,6 +338,7 @@ export class HttpFake {
       case 'reply':
         if (answer === undefined) throw new Error('nothing to reply with');
         return write(response, answer, cut);
+      case 'act':
       case 'fail':
       case 'real':
         throw new Error(`the action ${action.do} is for platform bindings, not for HTTP`);

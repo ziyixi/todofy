@@ -130,6 +130,13 @@ export class Expectation<I, O> {
   }
 }
 
+/** The action with every `act` in it decided. */
+function decided<I, O>(action: Action<I, O>, input: I): Action<I, O> {
+  if (action.do === 'act') return decided(action.decide(input) as Action<I, O>, input);
+  if (!('then' in action) || action.then === undefined) return action;
+  return { ...action, then: decided(action.then, input) };
+}
+
 /** One mocked method: a proto rpc, an HTTP route or an operation of a binding. */
 export class MockMethod<I, O> {
   readonly name: string;
@@ -158,7 +165,7 @@ export class MockMethod<I, O> {
     this.#mocks.arrived();
     const expectation = this.#expectations.find((item) => item.accepts(call.input));
     const action = expectation?.take() ?? this.fallback;
-    if (action !== undefined && 'do' in action) return action;
+    if (action !== undefined && 'do' in action) return decided(action, call.input);
     this.#mocks.fail(
       action === undefined ? `unexpected call: ${this.name} with ${describe(call.input)}` : action.problem,
     );

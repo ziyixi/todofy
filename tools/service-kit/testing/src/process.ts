@@ -100,6 +100,10 @@ export class ProcessService {
     return `http://127.0.0.1:${String(port)}${path}`;
   }
 
+  get alive(): boolean {
+    return this.#main !== undefined && this.#children.has(this.#main.child);
+  }
+
   /** What the program wrote to stdout and stderr since it last started. */
   get output(): string {
     return this.#main?.output.join('') ?? '';

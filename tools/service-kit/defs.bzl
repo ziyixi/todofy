@@ -88,6 +88,61 @@ def vps_service(name, binary, app = "app.toml", args = [], **kwargs):
     """
     _vps_service(name = name, app = app, args_ = args, binary = binary, testonly = True, **kwargs)
 
+def _worker_service_impl(ctx):
+    options = ctx.actions.declare_file(ctx.label.name + ".options.json")
+    ctx.actions.run(
+        executable = ctx.executable._options,
+        inputs = [ctx.file.config],
+        outputs = [options],
+        arguments = [ctx.file.config.path, options.path],
+        env = {"BAZEL_BINDIR": ".", "HOME": "/tmp", "WRANGLER_SEND_METRICS": "false"},
+        mnemonic = "WorkerOptions",
+        progress_message = "Reading %{label}'s wrangler.toml",
+    )
+    bundle = [file for file in ctx.files.bundle if file.is_directory]
+    if len(bundle) != 1:
+        fail("bundle must be the app's :worker_bundle")
+    migrations = {}
+    for target, binding in ctx.attr.migrations.items():
+        migrations[binding] = target.files.to_list()[0].dirname.removeprefix(ctx.bin_dir.path + "/")
+    launch = {
+        "kind": "worker",
+        "worker": {
+            "bundle": bundle[0].short_path,
+            "migrations": migrations,
+            "name": ctx.attr.worker,
+            "options": options.short_path,
+            "vars": ctx.attr.vars,
+        } | ({"web": ctx.attr.web.label.package + "/dist"} if ctx.attr.web else {}),
+    }
+    return _service(ctx, launch, [options] + bundle + ctx.files.web + ctx.files.migrations)
+
+_worker_service = rule(
+    implementation = _worker_service_impl,
+    attrs = _COMMON_ATTRS | {
+        "bundle": attr.label(mandatory = True, doc = "The production bundle: the app's :worker_bundle."),
+        "config": attr.label(allow_single_file = [".toml"], mandatory = True),
+        "migrations": attr.label_keyed_string_dict(allow_files = [".sql"], doc = "A D1 database's migrations to its binding."),
+        "vars": attr.string_dict(doc = "Synthetic secrets and variables every test starts with."),
+        "web": attr.label(doc = "The built web interface, served as the assets binding does."),
+        "worker": attr.string(mandatory = True),
+        "_options": attr.label(default = Label("//tools/service-kit:worker_options"), executable = True, cfg = "exec"),
+    },
+)
+
+def worker_service(name, worker, bundle, config, app = "app.toml", **kwargs):
+    """A service that runs as a Cloudflare Worker.
+
+    Args:
+      name: the target's name.
+      worker: the Worker's name.
+      bundle: the app's production bundle, `:worker_bundle` of worker_artifact.
+      config: the app's wrangler.toml.
+      app: the app's app.toml.
+      **kwargs: `migrations`, `vars`, `web`, `protos` and the common attributes.
+    """
+    _worker_service(name = name, app = app, bundle = bundle, config = config, testonly = True, worker = worker, **kwargs)
+
 def _test_config_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".mjs")
     depth = "../" * len(ctx.label.package.split("/")) if ctx.label.package else "./"
@@ -110,13 +165,14 @@ _test_config = rule(
     },
 )
 
-def service_test(name, service, srcs, data = [], size = "medium", tags = [], **kwargs):
+def service_test(name, service, srcs, fakes = [], data = [], size = "medium", tags = [], **kwargs):
     """Fault tests of a running service, one test per `serviceTest(...)` in the files.
 
     Args:
       name: the test's name.
       service: a `vps_service` or `worker_service`.
       srcs: the test files (`*.fault.test.ts`).
+      fakes: libraries of fakes, each `//tools/<name>/testing`, imported as `@ziyixi/service-test/<name>`.
       data: further files the tests read.
       size: the Bazel test size; a fault test must not wait for real timeouts, so it stays small.
       tags: further tags; every one of these tests also has the tag `service`.
@@ -127,7 +183,7 @@ def service_test(name, service, srcs, data = [], size = "medium", tags = [], **k
     vitest.vitest_test(
         name = name,
         args = ["run", "--config", "$(rootpath :{}_config)".format(name)],
-        data = data + [
+        data = data + fakes + [
             service,
             ":" + name + "_config",
             ":" + name + "_srcs",

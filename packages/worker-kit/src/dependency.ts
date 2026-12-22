@@ -1,0 +1,101 @@
+/**
+ * A limit on how long a Worker waits for something it calls (docs/service-kit.md): D1, R2, KV and another Worker's
+ * entrypoint take no AbortSignal, so without one a call that never answers holds the request until the platform ends it.
+ */
+
+/** The dependency did not answer within its limit. Its work may still have been done. */
+export class DependencyTimeout extends Error {
+  override readonly name = 'DependencyTimeout';
+
+  constructor(dependency: string, limitMs: number) {
+    super(`${dependency} did not answer within ${limitMs} ms`);
+  }
+}
+
+/** What `call` answers, or DependencyTimeout after `limitMs`. The call itself goes on: only the waiting ends. */
+export async function within<T>(dependency: string, limitMs: number, call: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new DependencyTimeout(dependency, limitMs));
+    }, limitMs);
+  });
+  try {
+    return await Promise.race([call, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The limits app.toml's `[[dependencies]]` declares: of one attempt, of all of them with the waits between, how many. */
+export interface CallLimits {
+  readonly attemptMs: number;
+  readonly deadlineMs: number;
+  readonly attempts: number;
+}
+
+/** What answers a request: a service binding, or the global fetch for an app on another platform. */
+export interface Upstream {
+  fetch(request: Request): Promise<Response>;
+}
+
+/** Sends one attempt: `call` with the request, or with another one made from it. */
+export type Send = (request: Request, call: Upstream['fetch']) => Promise<Response>;
+
+export interface OutboundOptions {
+  /** Whether a request may run twice; a GET or HEAD may, anything else only when its caller says so. */
+  readonly repeatable?: (request: Request) => boolean;
+  /** Around every attempt, for tracing: it may add a header and time the call. */
+  readonly send?: Send;
+}
+
+const unchanged: Send = (request, call) => call(request);
+const REPEATABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The wait before the next attempt: what Retry-After asks for, else 100, 200, 400 ms…, since a caller is waiting. */
+function backoffMs(answer: Response | undefined, attempt: number): number {
+  const after = answer?.headers.get('retry-after') ?? '';
+  return /^\d+$/.test(after) ? Number(after) * 1000 : 100 << (attempt - 1);
+}
+
+/**
+ * Another service, called within its limits; the Go services' `Dependency.Do` (packages/go-service) does the same. An
+ * attempt's limit also covers reading its answer. It answers the last attempt's answer, whatever its status, or throws
+ * DependencyTimeout (no answer in time) or the call's own error.
+ */
+export function outbound(dependency: string, upstream: Upstream, limits: CallLimits, options: OutboundOptions = {}) {
+  const repeatable = options.repeatable ?? (({ method }) => method === 'GET' || method === 'HEAD');
+  const send = options.send ?? unchanged;
+
+  async function attempt(request: Request, limitMs: number): Promise<Response> {
+    const signal = AbortSignal.timeout(limitMs);
+    const limited = new Request(request, { signal: AbortSignal.any([request.signal, signal]) });
+    const answer = send(limited, (sent) => upstream.fetch(sent));
+    return within(dependency, limitMs, answer);
+  }
+
+  return {
+    async fetch(request: Request): Promise<Response> {
+      const deadline = Date.now() + limits.deadlineMs;
+      const attempts = repeatable(request) ? limits.attempts : 1;
+      for (let number = 1; ; number += 1) {
+        const last = number >= attempts;
+        const limitMs = Math.min(limits.attemptMs, deadline - Date.now());
+        const result = await attempt(last ? request : request.clone(), limitMs).then(
+          (answer) => ({ answer }),
+          (error: unknown) => ({ error }),
+        );
+        const answer = 'answer' in result ? result.answer : undefined;
+        const wait = backoffMs(answer, number);
+        const done = answer !== undefined && !REPEATABLE_STATUS.has(answer.status);
+        if (done || last || request.signal.aborted || Date.now() + wait >= deadline) {
+          if ('error' in result) throw result.error;
+          return result.answer;
+        }
+        await answer?.body?.cancel();
+        await pause(wait);
+      }
+    },
+  };
+}

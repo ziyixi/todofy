@@ -544,6 +544,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

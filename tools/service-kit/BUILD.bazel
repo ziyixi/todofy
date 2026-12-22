@@ -1,5 +1,16 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
-source_audit_files(deps = ["//tools/service-kit/testing:source_audit_files"])
+# Reads a Worker's wrangler.toml with wrangler itself, for worker_service.
+js_binary(
+    name = "worker_options",
+    data = ["//tools/bazel/js-deps:node_modules/wrangler"],
+    entry_point = "worker-options.mjs",
+)
+
+source_audit_files(deps = [
+    "//tools/service-kit/go-gen:source_audit_files",
+    "//tools/service-kit/testing:source_audit_files",
+])

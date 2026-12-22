@@ -62,7 +62,7 @@ func Unary[Q, A proto.Message](m *Mux, pattern string, newRequest func() Q, call
 }
 
 func unary[Q, A proto.Message](m *Mux, r *http.Request, request Q, call func(context.Context, Q) (A, error)) ([]byte, error) {
-	ctx, err := m.enter(r)
+	ctx, err := m.options.Authorize(r)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (m *Mux) Raw(route RawRoute) {
 }
 
 func (m *Mux) raw(route RawRoute, r *http.Request) (*Raw, error) {
-	ctx, err := m.enter(r)
+	ctx, err := m.options.Authorize(r)
 	if err != nil {
 		return nil, err
 	}
@@ -157,15 +157,6 @@ func (m *Mux) Health(facts func() (map[string]any, error)) {
 		}
 		write(w, http.StatusOK, jsonType, nil, raw)
 	})
-}
-
-// enter authorizes a request and gives its context the caller's trace.
-func (m *Mux) enter(r *http.Request) (context.Context, error) {
-	ctx, err := m.options.Authorize(r)
-	if err != nil {
-		return nil, err
-	}
-	return withTrace(ctx, r.Header.Get("traceparent")), nil
 }
 
 func (m *Mux) refuse(reason, message string) *Error {

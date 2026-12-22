@@ -5,6 +5,7 @@ Both are built like any source and never committed. docs/service-kit.md shows wh
 
 load("@protobuf//bazel/common:proto_info.bzl", "ProtoInfo")
 load("@rules_go//go:def.bzl", "GoInfo", "go_library")
+load("//tools/service-kit:plugin.bzl", "plugin_part", "service_check")
 
 def _go_service_source_impl(ctx):
     proto = ctx.attr.proto[ProtoInfo]
@@ -73,18 +74,25 @@ def go_service_library(name, proto, importpath, **kwargs):
         **kwargs
     )
 
-def go_service_declaration(name, app, importpath, **kwargs):
+def go_service_declaration(name, app, importpath, plugins = [], **kwargs):
     """The app.toml's dependencies as Go values: `declared.Storage.Open(credential)`.
+
+    The program imports it, so an app.toml that leaves out what the app or one of its plugins needs fails its build.
 
     Args:
       name: the go_library.
       app: the app.toml.
       importpath: the import path; its last part is the Go package's name.
+      plugins: the plugins the app uses (docs/service-plugins.md); the code that calls one lists its `:<name>` in deps.
       **kwargs: passed to go_library.
     """
+    service_check(name = name + "_check", app = app, needs = plugin_part(plugins, "_needs"))
     native.genrule(
         name = name + "_source",
-        srcs = [app],
+        srcs = [
+            app,
+            ":" + name + "_check",
+        ],
         outs = [name + ".declaration.go"],
         cmd = "$(execpath {tool}) $(execpath {app}) --go-package {package} --out $@".format(
             app = app,

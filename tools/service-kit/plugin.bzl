@@ -1,0 +1,89 @@
+"""A plugin of the service framework: a feature more than one app uses, brought in with one line (docs/service-plugins.md).
+
+A plugin is declared once, in its own package, or by a macro that generates code for each use:
+
+    service_plugin(
+        name = "backup-copy",
+        code = ":lib",
+        needs = {"plugin": "second_copy", "platform": ["second_copy"]},
+        fakes = "//tools/storage/testing",
+    )
+
+and an app brings it in with `plugins = ["//packages/backup-copy"]`. The framework reads the four targets a
+plugin always has, by their names, and knows no plugin: `:<name>` (the code), `:<name>_needs` (what it needs of the
+service, as JSON), `:<name>_check` (its tests) and `:<name>_fakes` (its fakes and ready fault tests).
+"""
+
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+
+def service_plugin(name, needs, code = None, checks = [], fakes = None, visibility = None):
+    """Declare a plugin's four targets.
+
+    Args:
+      name: the plugin's target; also one of the app's feature names when an app uses a plugin more than once.
+      needs: what tools/service-catalog/service_check.py holds the app to: a dict, or the label of a JSON file with it.
+      code: the library the app imports; None when `:<name>` exists already.
+      checks: tests of this use of the plugin; they join the app's own checks.
+      fakes: the library with the plugin's fakes and ready fault tests (`//tools/<plugin>/testing`).
+      visibility: who may bring it in.
+    """
+    if code:
+        native.alias(name = name, actual = code, visibility = visibility)
+    if type(needs) == "dict":
+        write_file(name = name + "_needs", out = name + ".needs.json", content = [json.encode(needs), ""], visibility = visibility)
+    else:
+        native.alias(name = name + "_needs", actual = needs, visibility = visibility)
+    js_library(name = name + "_fakes", testonly = True, deps = [fakes] if fakes else [], visibility = visibility)
+
+    # An empty test_suite would mean every test of the package.
+    native.test_suite(name = name + "_check", tags = [] if checks else ["none"], tests = checks, visibility = visibility)
+
+def plugin_part(plugins, suffix):
+    """The labels of one of the four targets of each plugin: "" (the code), "_needs", "_check" or "_fakes"."""
+    labels = [native.package_relative_label(plugin) for plugin in plugins]
+    return [label.same_package_label(label.name + suffix) for label in labels]
+
+def use_plugins(plugins):
+    """A Worker app's side: `:plugin_needs`, `:plugin_fakes` and `:plugin_check`, one target each for all its plugins."""
+    native.filegroup(name = "plugin_needs", srcs = plugin_part(plugins, "_needs"))
+    js_library(name = "plugin_fakes", testonly = True, deps = plugin_part(plugins, "") + plugin_part(plugins, "_fakes"))
+    native.test_suite(name = "plugin_check", tags = [] if plugins else ["none"], tests = plugin_part(plugins, "_check"))
+
+def _service_check_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".ok")
+    arguments = ctx.actions.args()
+    arguments.add(ctx.file.app)
+    inputs = [ctx.file.app] + ctx.files.needs
+    if ctx.file.config:
+        arguments.add("--wrangler", ctx.file.config)
+        inputs.append(ctx.file.config)
+    if ctx.attr.bundle:
+        bundle = [file for file in ctx.files.bundle if file.is_directory][0]
+        arguments.add(bundle.path + "/index.js", format = "--bundle=%s")
+        inputs.append(bundle)
+    arguments.add_all(ctx.files.needs, before_each = "--needs")
+    arguments.add("--out", out)
+    ctx.actions.run(
+        executable = ctx.executable._check,
+        inputs = inputs,
+        outputs = [out],
+        arguments = [arguments],
+        mnemonic = "ServiceCheck",
+        progress_message = "Checking the declaration of %{label}",
+    )
+
+    # No file of its own, so whatever depends on it stays the same; Bazel still runs the check for each of them.
+    return [DefaultInfo(files = depset()), OutputGroupInfo(_validation = depset([out]))]
+
+service_check = rule(
+    implementation = _service_check_impl,
+    attrs = {
+        "bundle": attr.label(doc = "A Worker's :worker_bundle, whose exports are checked."),
+        "app": attr.label(allow_single_file = [".toml"], mandatory = True),
+        "config": attr.label(allow_single_file = [".toml"], doc = "A Worker's wrangler.toml."),
+        "needs": attr.label_list(allow_files = True, doc = "The `:<plugin>_needs` of each plugin."),
+        "_check": attr.label(default = Label("//tools/service-catalog:service_check"), executable = True, cfg = "exec"),
+    },
+    doc = "Fails the build of whatever depends on it when app.toml leaves out what the app or one of its plugins needs.",
+)

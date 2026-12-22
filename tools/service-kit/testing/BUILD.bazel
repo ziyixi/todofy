@@ -9,19 +9,29 @@ js_library(
     srcs = ["vitest-config.mjs"],
 )
 
+# Runs inside the Worker under test, as the text the library hands to workerd.
+js_library(
+    name = "shim",
+    srcs = glob(["shim/*.js"]),
+)
+
 ts_source_library(
     name = "lib",
     srcs = glob(["src/*.ts"]),
     deps = [
+        ":shim",
         "//proto/ts:http-client",
         "//proto/ts:http-rule",
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
         "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+        "//tools/worker-test:lib",
     ],
 )
 
 source_audit_files(patterns = [
     "*",
+    "shim/**",
     "src/**",
 ])

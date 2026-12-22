@@ -1,14 +1,24 @@
 /**
- * Storage's machine routes over a Map, for the apps that keep a second copy there (contracts/storage-objects-v1): the
- * default behaviour behind three mocked routes, so a test only says where it fails.
+ * Storage as the fault tests of its callers see it: its machine routes over a Map (contracts/storage-objects-v1), the
+ * default behaviour behind three mocked routes, and its BackupObjects entrypoint. A test only says where it fails.
  *
+ *   import { fakeStorage } from '@ziyixi/service-test/storage';
  *   const storage = fakeStorage(mockRoute);
  *   expectCall(storage.upload).willOnce(crash({ after: storage.accept }));
  */
 import { createHash } from 'node:crypto';
-import { reply, type Action } from './actions.ts';
-import type { RawReply, RawRequest } from './http-fake.ts';
-import { onCall, type MockMethod } from './mock.ts';
+import {
+  act,
+  fail,
+  onCall,
+  reply,
+  type Action,
+  type BindingCall,
+  type BindingMock,
+  type MockMethod,
+  type RawReply,
+  type RawRequest,
+} from '@ziyixi/service-test';
 
 type Route = MockMethod<RawRequest, RawReply>;
 
@@ -89,4 +99,36 @@ export function fakeStorage(
     }),
   );
   return { objects, upload, list, read, accept };
+}
+
+export interface FakeBackupCopies {
+  /** Every object it holds, by key: its size and hash; the bytes stay in the Worker. */
+  readonly objects: Map<string, { readonly size_bytes: unknown; readonly content_hash: unknown }>;
+  /** What a call does by default, for an action that fails afterwards. */
+  readonly accept: Action<BindingCall>;
+}
+
+/** Storage's BackupObjects entrypoint, as a Worker's second-copy binding reaches it: create-only. */
+export function fakeBackupCopies(binding: BindingMock): FakeBackupCopies {
+  const objects: FakeBackupCopies['objects'] = new Map();
+  const metadata = (key: string) => {
+    const object = objects.get(key);
+    return object === undefined ? null : { key, revision: '1', ...object };
+  };
+  const accept = act<BindingCall, unknown>(({ method, args = [] }) => {
+    const key = String(args[0]);
+    if (method === 'stat') return reply(metadata(key));
+    if (method === 'list') {
+      const keys = [...objects.keys()].filter((name) => name.startsWith(key) && name > String(args[1])).sort();
+      const page = Number(args[2]);
+      const cursor = keys.length > page ? keys[page - 1] : '';
+      return reply({ objects: keys.slice(0, page).map(metadata), next_cursor: cursor });
+    }
+    if (method !== 'create') return fail('UNIMPLEMENTED');
+    if (objects.has(key)) return fail('REVISION_CONFLICT');
+    objects.set(key, { size_bytes: args[1], content_hash: args[2] });
+    return reply(metadata(key));
+  }) as Action<BindingCall>;
+  onCall(binding).willByDefault(accept);
+  return { objects, accept };
 }

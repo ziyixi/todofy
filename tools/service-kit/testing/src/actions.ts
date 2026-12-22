@@ -12,6 +12,7 @@ export type Action<I = never, O = never> =
   | { readonly do: 'error'; readonly code: CodeName; readonly reason: string; readonly message: string }
   | { readonly do: 'http'; readonly status: number; readonly body: string | Uint8Array; readonly headers: HeaderMap }
   | { readonly do: 'fail'; readonly message: string }
+  | { readonly do: 'act'; readonly decide: (input: I) => Action<I, O> | Action }
   | { readonly do: 'blackhole' }
   | { readonly do: 'reset' }
   | { readonly do: 'real' }
@@ -24,6 +25,11 @@ export type HeaderMap = Readonly<Record<string, string>>;
 /** Answers with this message (its fields are checked against the proto before they are sent). */
 export function reply<I, O>(value: Reply<I, O>): Action<I, O> {
   return { do: 'reply', value };
+}
+
+/** Picks the action from the call's input when it arrives: a fake that remembers what it was told. */
+export function act<I, O>(decide: (input: I) => Action<I, O> | Action): Action<I, O> {
+  return { do: 'act', decide };
 }
 
 /** Answers a google.rpc.Status error, as our own services do. */

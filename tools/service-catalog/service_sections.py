@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The service half of an app.toml: what a service depends on and which settings are pushed apart from its code.
+"""The service half of an app.toml: what a service depends on, the plugins it uses and the settings pushed apart from its
+code.
 
 catalog.py validates these sections with the rest of the manifest, and the Bazel rules of tools/service-kit/defs.bzl
 compile them into the one JSON file the generated code and the fault tests read:
@@ -19,7 +20,7 @@ import re
 import tomllib
 from pathlib import Path
 
-SECTIONS = {"dependencies", "settings"}
+SECTIONS = {"dependencies", "plugins", "settings"}
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 APP = re.compile(r"[a-z][a-z0-9-]{0,39}")
 SERVICE = re.compile(r"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*\.[A-Z][A-Za-z0-9]*")
@@ -100,9 +101,16 @@ def _unique(items: list[dict], key: str, where: str) -> None:
         raise SectionError(f"{where}: two entries share one {key}")
 
 
+def _plugins(raw: object, where: str) -> dict[str, dict]:
+    """`[plugins.<id>]`: one table per plugin the app uses. What is in it is that plugin's own; nobody else reads it."""
+    if not isinstance(raw, dict):
+        raise SectionError(f"{where} is not a table")
+    return {_match(NAME, name, where): _table(item, set(item), set(), f"{where}.{name}") for name, item in raw.items()}
+
+
 def service_sections(manifest: dict, app: str) -> dict:
-    """The validated `dependencies` and `settings` of a manifest, both empty when it has none."""
-    result = {}
+    """The validated `dependencies`, `settings` and `plugins` of a manifest, empty when it has none."""
+    result: dict = {"plugins": _plugins(manifest.get("plugins", {}), f"{app}.plugins")}
     for section, read in (("dependencies", _dependency), ("settings", _setting)):
         raw = manifest.get(section, [])
         _require(isinstance(raw, list), f"{app}.{section}")

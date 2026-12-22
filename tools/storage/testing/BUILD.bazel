@@ -1,0 +1,12 @@
+load("//tools/bazel:js.bzl", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# Storage's fakes for its callers' fault tests: `import { fakeStorage } from '@ziyixi/service-test/storage'`.
+ts_source_library(
+    name = "testing",
+    srcs = ["index.ts"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/service-kit/testing:lib"],
+)
+
+source_audit_files()

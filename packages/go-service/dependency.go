@@ -28,22 +28,9 @@ type DependencySpec struct {
 	Attempts int
 }
 
-// Observation is one attempt of an outbound call, for tracing and counters. It names the route, never its query, and
-// holds nothing of a body.
-type Observation struct {
-	Dependency string
-	Method     string
-	Path       string
-	Attempt    int
-	Started    time.Time
-	Duration   time.Duration
-	// Status is the HTTP status, 0 without an answer.
-	Status  int
-	TraceID string
-}
-
-// Observe is told of every outbound attempt when it is set. It must return at once and must not fail.
-var Observe func(Observation)
+// Wrap goes around every attempt of a dependency's calls, for tracing: it may add a header and time the call. The
+// request's context is in the spec.
+type Wrap func(gojobkit.Transport) gojobkit.Transport
 
 var originPattern = regexp.MustCompile(`\A(?:https://[a-z0-9.-]+(?::\d+)?|http://[a-z0-9.-]+(?::\d+)?)\z`)
 
@@ -52,11 +39,12 @@ type Dependency struct {
 	spec       DependencySpec
 	origin     string
 	credential string
+	send       gojobkit.Transport
 }
 
 // Open reads the dependency's origin from the environment; credential is its bearer token. nil without an origin: the
 // service runs without this dependency.
-func (s DependencySpec) Open(credential string) (*Dependency, error) {
+func (s DependencySpec) Open(credential string, wraps ...Wrap) (*Dependency, error) {
 	origin := strings.TrimRight(strings.TrimSpace(os.Getenv(s.OriginVariable)), "/")
 	if origin == "" {
 		return nil, nil
@@ -70,7 +58,11 @@ func (s DependencySpec) Open(credential string) (*Dependency, error) {
 	}
 	s.Attempt = time.Duration(float64(s.Attempt) * scale)
 	s.Deadline = time.Duration(float64(s.Deadline) * scale)
-	return &Dependency{spec: s, origin: origin, credential: credential}, nil
+	send := gojobkit.Transport(gojobkit.Send)
+	for _, wrap := range wraps {
+		send = wrap(send)
+	}
+	return &Dependency{spec: s, origin: origin, credential: credential, send: send}, nil
 }
 
 // Request is one call. Only a request that may run twice is repeated.
@@ -99,7 +91,7 @@ func (d *Dependency) Do(ctx context.Context, request Request) (gojobkit.Response
 		attempts = 1
 	}
 	for attempt := 1; ; attempt++ {
-		answer := d.attempt(ctx, request, attempt)
+		answer := d.attempt(ctx, request)
 		if !slices.Contains(repeatable, answer.Status) {
 			return answer, d.checkSize(request, answer)
 		}
@@ -145,14 +137,10 @@ func (d *Dependency) checkSize(request Request, answer gojobkit.Response) error 
 	return nil
 }
 
-func (d *Dependency) attempt(ctx context.Context, request Request, number int) gojobkit.Response {
+func (d *Dependency) attempt(ctx context.Context, request Request) gojobkit.Response {
 	headers := map[string]string{"User-Agent": "personal-cloud-service/1"}
 	if d.credential != "" {
 		headers["Authorization"] = "Bearer " + d.credential
-	}
-	trace := traceOf(ctx)
-	if trace != "" {
-		headers["traceparent"] = childTrace(trace)
 	}
 	for name, value := range request.Headers {
 		headers[name] = value
@@ -161,8 +149,7 @@ func (d *Dependency) attempt(ctx context.Context, request Request, number int) g
 	if request.Query != "" {
 		url += "?" + request.Query
 	}
-	started := time.Now()
-	answer := gojobkit.Send(gojobkit.RequestSpec{
+	return d.send(gojobkit.RequestSpec{
 		Context: ctx,
 		URL:     url,
 		Method:  request.Method,
@@ -171,19 +158,6 @@ func (d *Dependency) attempt(ctx context.Context, request Request, number int) g
 		Timeout: d.spec.Attempt,
 		Limit:   request.Limit,
 	})
-	if Observe != nil {
-		Observe(Observation{
-			Dependency: d.spec.ID,
-			Method:     request.Method,
-			Path:       request.Path,
-			Attempt:    number,
-			Started:    started,
-			Duration:   time.Since(started),
-			Status:     answer.Status,
-			TraceID:    traceID(trace),
-		})
-	}
-	return answer
 }
 
 func (d *Dependency) unavailable() *Error {

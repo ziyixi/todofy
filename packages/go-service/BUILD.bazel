@@ -9,7 +9,6 @@ go_library(
         "dependency.go",
         "errors.go",
         "server.go",
-        "trace.go",
     ],
     importpath = "github.com/ziyixi/todofy/packages/go-service",
     visibility = ["//visibility:public"],

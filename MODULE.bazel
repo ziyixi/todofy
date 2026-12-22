@@ -4,6 +4,11 @@ new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.
 
 local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "local_repository")
 
+# The apps that use each plugin of the service framework, from their app.toml (docs/service-plugins.md).
+plugin_apps = use_repo_rule("//tools/service-kit:plugin_apps.bzl", "plugin_apps")
+
+plugin_apps(name = "plugin_apps")
+
 local_repository(
     name = "private",
     path = "private",

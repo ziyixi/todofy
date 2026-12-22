@@ -13,20 +13,25 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { DescService } from '@ziyixi/proto/protobuf';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { create, type DescService } from '@ziyixi/proto/protobuf';
 import { createHttpClient, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
+import { fromWire, toWireArguments } from '@ziyixi/proto/wire-json';
 import { test } from 'vitest';
-import type { HeaderMap } from './actions.ts';
-import { HttpFake, type MockService, type RawReply, type RawRequest } from './http-fake.ts';
+import { callReal, type HeaderMap } from './actions.ts';
+import { BindingMocks, type BindingMock } from './binding-mock.ts';
+import { HttpFake, type FakeHost, type MockService, type RawReply, type RawRequest } from './http-fake.ts';
 import { Mocks, type MockMethod } from './mock.ts';
-import { ProcessService, type ProcessLaunch, type StartOptions } from './process.ts';
+import { ProcessService, type Finished, type ProcessLaunch, type StartOptions } from './process.ts';
+import { bindingKinds, readWranglerOptions, WorkerService, type Target, type WorkerLaunch } from './worker.ts';
 
 export * from './actions.ts';
 export { atLeast, atMost, between, expectCall, onCall, type Call, type MockMethod, type Times } from './mock.ts';
+export type { BindingCall, BindingMock } from './binding-mock.ts';
 export type { MockService, RawReply, RawRequest } from './http-fake.ts';
 export { succeeded, type Finished, type StartOptions } from './process.ts';
-export { fakeStorage, type FakeStorage } from './storage-fake.ts';
+export type { Target } from './worker.ts';
 export { expect } from 'vitest';
 
 interface Dependency {
@@ -39,28 +44,48 @@ interface Dependency {
   readonly attempts: number;
 }
 
-interface Launch {
+type Launch = {
   readonly app: string;
-  readonly kind: 'process' | 'worker';
-  readonly process: ProcessLaunch;
   readonly dependencies: readonly Dependency[];
-}
+} & (
+  | { readonly kind: 'process'; readonly process: ProcessLaunch }
+  | { readonly kind: 'worker'; readonly worker: WorkerLaunch }
+);
 
-/** The service under test, running. */
+/** The service under test, running. The same for a Worker and a VPS program, but for the last two groups. */
 export interface RunningService {
-  /** A request to it, any status. `listener` picks another port than its main one. */
+  /** A request to it, any status. `listener` picks another port than a program's main one. */
   fetch(path: string, init?: RequestInit & { readonly listener?: string }): Promise<Response>;
-  /** A typed client of one of its proto services, made from the proto's HTTP bindings. */
+  /** A typed client of one of its proto services: over HTTP, or as another Worker calls its `entrypoint`. */
   client<D extends DescService>(service: D, options?: ClientOptions): HttpClient<ShapeOf<D>>;
-  /** Dies at once (SIGKILL). */
+  /** What it logged. */
+  readonly output: string;
+  /** Resolves once it has logged `count` entries that match. */
+  logged(pattern: RegExp, count?: number): Promise<void>;
+  /** Dies at once. */
   kill(): Promise<void>;
+  /** Resolves once a `crash` has ended it. */
+  crashed(): Promise<void>;
   /** Starts again on the same data. */
   restart(options?: StartOptions): Promise<void>;
+
+  /** A VPS program: its data directory, a one-shot command on the same data, and SIGTERM as a release sends it. */
+  readonly dataDir: string;
+  run(args: readonly string[]): Promise<Finished>;
+  stop(): Promise<Finished & { readonly tookMs: number }>;
+
+  /** A Worker: a method of an entrypoint or of one Durable Object, the cron trigger, its clock and its D1 databases. */
+  call(target: Target, method: string, ...args: unknown[]): Promise<unknown>;
+  cron(expression?: string, at?: Date): Promise<string>;
+  advanceClock(ms: number): Promise<void>;
+  sql(binding: string, query: string, ...params: unknown[]): Promise<Record<string, unknown>[]>;
 }
 
 export interface ClientOptions {
   readonly headers?: HeaderMap;
   readonly listener?: string;
+  /** A Worker's named entrypoint, called through a service binding. */
+  readonly entrypoint?: string;
   /** Ends each call after this long, as an impatient caller does. */
   readonly signal?: AbortSignal;
 }
@@ -71,40 +96,115 @@ export interface ServiceTestContext {
   mock<D extends DescService>(id: string, service: D): MockService<D>;
   /** A route of the declared dependency `id` that no proto describes (binary bodies, third parties). */
   mockRoute(id: string, method: string, path: string): MockMethod<RawRequest, RawReply>;
+  /** A Worker's binding by its name in wrangler.toml: D1, R2 and KV do the real thing until a test says otherwise. */
+  binding(name: string): BindingMock;
+  /** Runs `module` as the Worker behind a service binding; its calls reach it unless a test says otherwise. */
+  standIn(binding: string, module: string): void;
   /** The declared dependency's limits, for assertions on time. */
   limits(id: string): Pick<Dependency, 'attempt_ms' | 'deadline_ms' | 'attempts'>;
   /** Refuses connections to the dependency from now on: its machine is off. */
   takeDown(id: string): Promise<void>;
   /** Starts the service; the mocks are up already. */
-  start(options?: StartOptions): Promise<ProcessService & RunningService>;
+  start(options?: StartOptions): Promise<RunningService>;
 }
 
 function loadLaunch(): Launch {
   const path = process.env['SERVICE_TEST_LAUNCH'];
   if (path === undefined) throw new Error('run this file as a Bazel service_test');
-  const launch = JSON.parse(readFileSync(path, 'utf8')) as Launch;
-  return { ...launch, process: { ...launch.process, binary: resolve(launch.process.binary) } };
+  return JSON.parse(readFileSync(path, 'utf8')) as Launch;
 }
 
-class Running extends ProcessService implements RunningService {
-  fetch(path: string, { listener, ...init }: RequestInit & { readonly listener?: string } = {}): Promise<Response> {
-    return fetch(this.url(path, listener), { redirect: 'manual', ...init });
-  }
+type Program = ProcessService | WorkerService;
 
-  client<D extends DescService>(service: D, options: ClientOptions = {}): HttpClient<ShapeOf<D>> {
-    const { headers, listener, signal } = options;
-    return createHttpClient(
-      service as never,
-      (call) =>
-        this.fetch(call.url, {
-          method: call.httpMethod,
-          headers: { ...headers, ...(call.body === undefined ? {} : { 'content-type': 'application/json' }) },
-          ...(call.body === undefined ? {} : { body: call.body }),
-          ...(listener === undefined ? {} : { listener }),
-          ...(signal === undefined ? {} : { signal }),
-        }) as never,
-    ) as unknown as HttpClient<ShapeOf<D>>;
+/** Waits for something in the service's own time, 10 s at most. */
+async function until(done: () => boolean, problem: () => string): Promise<void> {
+  for (let waited = 0; !done(); waited += 10) {
+    if (waited >= 10_000) throw new Error(`after 10 s: ${problem()}`);
+    await sleep(10);
   }
+}
+
+/** One interface over both kinds; what only the other kind has says so. */
+function running(program: Program): RunningService {
+  const only = <K extends 'process' | 'worker'>(kind: K) => {
+    const right = kind === 'process' ? program instanceof ProcessService : program instanceof WorkerService;
+    if (!right) throw new Error(`only a ${kind === 'process' ? 'VPS program' : 'Worker'} has this`);
+    return program as K extends 'process' ? ProcessService : WorkerService;
+  };
+  const fetchService: RunningService['fetch'] = (path, { listener, ...init } = {}) =>
+    fetch(program instanceof ProcessService ? program.url(path, listener) : program.url(path), {
+      redirect: 'manual',
+      ...init,
+    });
+  return {
+    fetch: fetchService,
+    client: (service, options = {}) =>
+      options.entrypoint === undefined
+        ? httpClient(fetchService, new URL(program.url('/')).origin, service, options)
+        : bindingClient(only('worker'), service, options.entrypoint),
+    get output() {
+      return program.output;
+    },
+    logged: (pattern, count = 1) => {
+      const all = new RegExp(pattern, 'g');
+      return until(
+        () => (program.output.match(all)?.length ?? 0) >= count,
+        () => `not logged ${String(count)} time(s): ${String(pattern)}; the log is:\n${program.output}`,
+      );
+    },
+    crashed: () =>
+      until(
+        () => !program.alive,
+        () => 'the service did not crash',
+      ),
+    kill: () => program.kill(),
+    restart: (options) => program.restart(options),
+    get dataDir() {
+      return only('process').dataDir;
+    },
+    run: (args) => only('process').run(args),
+    stop: () => only('process').stop(),
+    call: (target, method, ...args) => only('worker').call(target, method, ...args),
+    cron: (expression, at) => only('worker').cron(expression, at),
+    advanceClock: (ms) => only('worker').advanceClock(ms),
+    sql: (binding, query, ...params) => only('worker').sql(binding, query, ...params),
+  };
+}
+
+function httpClient<D extends DescService>(
+  fetchService: RunningService['fetch'],
+  origin: string,
+  service: D,
+  { headers, listener, signal }: ClientOptions,
+): HttpClient<ShapeOf<D>> {
+  return createHttpClient(
+    service as never,
+    (call) =>
+      fetchService(call.url, {
+        method: call.httpMethod,
+        // The CSRF header our own pages send; every service that asks for it takes its own origin.
+        headers: {
+          'x-csrf-token': '1',
+          origin,
+          ...headers,
+          ...(call.body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(call.body === undefined ? {} : { body: call.body }),
+        ...(listener === undefined ? {} : { listener }),
+        ...(signal === undefined ? {} : { signal }),
+      }) as never,
+  ) as unknown as HttpClient<ShapeOf<D>>;
+}
+
+function bindingClient<D extends DescService>(program: WorkerService, service: D, entrypoint: string) {
+  const methods = service.methods.map((method) => [
+    method.localName,
+    async (request: object) => {
+      const args = toWireArguments(method, create(method.input, request));
+      return fromWire(method.output, await program.call({ entrypoint }, method.localName, ...args)).message;
+    },
+  ]);
+  return Object.fromEntries(methods) as unknown as HttpClient<ShapeOf<D>>;
 }
 
 /** One test's mocks and service, taken down together. */
@@ -112,20 +212,24 @@ class Bench {
   readonly #launch: Launch;
   readonly #mocks = new Mocks();
   readonly #fakes = new Map<string, HttpFake>();
-  #service: Running | undefined;
+  readonly #standIns = new Map<string, string>();
+  readonly #bindings: BindingMocks | undefined;
+  #service: Program | undefined;
 
   constructor(launch: Launch) {
     this.#launch = launch;
+    const host: FakeHost = { mocks: this.#mocks, crash: async () => this.#service?.crash() };
+    for (const { id } of launch.dependencies) this.#fakes.set(id, new HttpFake(id, host));
+    if (launch.kind === 'worker') {
+      const byBinding = launch.dependencies.flatMap(({ id, via, name }) =>
+        via === 'binding' ? [[name, this.#fake(id)] as const] : [],
+      );
+      this.#bindings = new BindingMocks(bindingKinds(readWranglerOptions(launch.worker)), new Map(byBinding), host);
+    }
   }
 
   async open(): Promise<void> {
-    const host = { mocks: this.#mocks, crash: async () => this.#service?.crash() };
-    for (const { id, via } of this.#launch.dependencies) {
-      if (via !== 'http') continue;
-      const fake = new HttpFake(id, host);
-      await fake.listen();
-      this.#fakes.set(id, fake);
-    }
+    await Promise.all(this.#overHttp().map(({ id }) => this.#fake(id).listen()));
   }
 
   context(): ServiceTestContext {
@@ -137,18 +241,18 @@ class Bench {
         return this.#fake(id).service(service);
       },
       mockRoute: (id, method, path) => this.#fake(id).route(method, path),
+      binding: (name) => this.#workerBindings().get(name),
+      standIn: (name, module) => {
+        this.#standIns.set(name, module);
+        this.#workerBindings().get(name).fallback = callReal();
+      },
       limits: (id) => this.#dependency(id),
       takeDown: (id) => this.#fake(id).close(),
       start: async (options) => {
-        const env = Object.fromEntries(
-          this.#launch.dependencies.flatMap(({ id, name }) => {
-            const fake = this.#fakes.get(id);
-            return fake === undefined ? [] : [[name, fake.origin]];
-          }),
-        );
-        this.#service = new Running(this.#launch.process, env);
+        const origins = Object.fromEntries(this.#overHttp().map(({ id, name }) => [name, this.#fake(id).origin]));
+        this.#service = this.#program(origins);
         await this.#service.start(options);
-        return this.#service;
+        return running(this.#service);
       },
     };
   }
@@ -158,8 +262,32 @@ class Bench {
   }
 
   async close(): Promise<void> {
+    this.#bindings?.close();
     await this.#service?.dispose();
     await Promise.all([...this.#fakes.values()].map((fake) => fake.close()));
+  }
+
+  #program(origins: Record<string, string>): Program {
+    const launch = this.#launch;
+    if (launch.kind === 'process') {
+      const { binary } = launch.process;
+      return new ProcessService({ ...launch.process, binary: resolve(binary) }, origins);
+    }
+    return new WorkerService({
+      launch: launch.worker,
+      mocks: this.#workerBindings(),
+      origins,
+      standIns: this.#standIns,
+    });
+  }
+
+  #overHttp(): Dependency[] {
+    return this.#launch.dependencies.filter(({ via }) => via === 'http');
+  }
+
+  #workerBindings(): BindingMocks {
+    if (this.#bindings === undefined) throw new Error('only a Worker has bindings');
+    return this.#bindings;
   }
 
   #dependency(id: string): Dependency {
@@ -170,9 +298,7 @@ class Bench {
 
   #fake(id: string): HttpFake {
     this.#dependency(id);
-    const fake = this.#fakes.get(id);
-    if (fake === undefined) throw new Error(`${id} is not reached over HTTP`);
-    return fake;
+    return this.#fakes.get(id) as HttpFake;
   }
 }
 

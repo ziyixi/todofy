@@ -40,6 +40,7 @@ import {
   type CopyDeps,
   type SourceObject,
 } from './copy.ts';
+import { answered, limited } from './limits.ts';
 
 /** The state's key in the object's key-value storage, beside COPY_KEY. */
 export const PULL_KEY = 'second_copy_pull';
@@ -98,7 +99,7 @@ function pullOf(deps: CopyDeps): { root: string; get: PullGet; bucket: R2Bucket 
     deps.source.bucket === undefined
   )
     return null;
-  return { root, get: (key) => copies.get(key), bucket: deps.source.bucket };
+  return { root, get: (key) => answered(copies.get(key)), bucket: deps.source.bucket };
 }
 
 function newState(now: number): PullState {
@@ -202,7 +203,7 @@ async function fetchObject(get: PullGet, key: string, bytes: number | null): Pro
     await answer.body.cancel();
     return bytes === null ? 'manifest_invalid' : 'part_mismatch';
   }
-  const data = new Uint8Array(await new Response(answer.body).arrayBuffer());
+  const data = new Uint8Array(await answered(new Response(answer.body).arrayBuffer()));
   if (data.byteLength !== size || (await contentHashOf(data)) !== metadata.content_hash)
     return bytes === null ? 'manifest_invalid' : 'part_mismatch';
   return data;
@@ -294,7 +295,7 @@ export async function runPull(deps: CopyDeps, now: number): Promise<{ stepped: b
   }
   try {
     if (state.phase === 'listing') {
-      const outcome = await listStep(state, deps.copies, pull.root);
+      const outcome = await listStep(state, limited(deps.copies), pull.root);
       if (outcome === 'more') state.next_at = now + CONTINUE_MS;
       else if (outcome !== 'listed') end(state, outcome, now);
       else if (state.prefix === null) end(state, 'none', now);

@@ -43,6 +43,16 @@ py_binary(
     deps = [":catalog"],
 )
 
+# Holds one app to what its platform profile and its plugins need, while the app is built (tools/service-kit/plugin.bzl).
+py_binary(
+    name = "service_check",
+    srcs = ["service_check.py"],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "service_check.py",
+    deps = [":completeness"],
+)
+
 py_library(
     name = "completeness",
     srcs = ["completeness.py"],

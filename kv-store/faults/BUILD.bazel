@@ -35,6 +35,7 @@ service_test(
         "kv-store.fault.test.ts",
     ],
     env = {"KV_TEST_TOKEN": TOKEN},
+    fakes = ["//tools/storage/testing"],
     service = ":service",
 )
 

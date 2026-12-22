@@ -7,13 +7,13 @@ import {
   crash,
   expect,
   expectCall,
-  fakeStorage,
   garbage,
   replyError,
   serviceTest,
   succeeded,
   type RunningService,
 } from '@ziyixi/service-test';
+import { fakeStorage } from '@ziyixi/service-test/storage';
 
 const HEADERS = { authorization: `Bearer ${process.env['KV_TEST_TOKEN'] ?? ''}` };
 // Over the inline limit, so half of the records become blobs.

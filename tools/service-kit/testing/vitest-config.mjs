@@ -8,8 +8,13 @@ export function serviceTests({ service, tests }) {
     resolve: {
       preserveSymlinks: true,
       alias: [
-        { find: '@ziyixi/service-test', replacement: at('tools/service-kit/testing/src/index.ts') },
+        // A plugin's fakes and fault tests: @ziyixi/service-test/ai is tools/ai/testing/index.ts.
+        { find: /^@ziyixi\/service-test\/([a-z-]+)$/, replacement: `${at('tools')}/$1/testing/index.ts` },
+        { find: /^@ziyixi\/service-test$/, replacement: at('tools/service-kit/testing/src/index.ts') },
         { find: /^@ziyixi\/proto\/(.*)$/, replacement: `${at('proto/ts')}/$1.ts` },
+        // The workspace packages a plugin's fakes import, from their sources, as every package.json exports them.
+        { find: /^@ziyixi\/([a-z-]+)\/([a-z-]+)$/, replacement: `${at('packages')}/$1/src/$2.ts` },
+        { find: /^@ziyixi\/([a-z-]+)$/, replacement: `${at('packages')}/$1/src/index.ts` },
         { find: /^(miniflare|vitest)$/, replacement: `${at('tools/bazel/js-deps/node_modules')}/$1` },
       ],
     },
