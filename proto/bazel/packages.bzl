@@ -93,6 +93,7 @@ API_PACKAGES = {
         go = True,
     ),
     "fleet/ui/v1": _api(files = ["fleet_ui_service", "history", "node"], imports = ["common/wire/v1", "fleet/telemetry/v1"], wire = True),
+    "flows/ui/v1": _api(files = ["errors", "flow", "flows_ui_service", "run"], imports = ["common/effect/v1"]),
     "graph/query/v1": _api(files = ["graph_query_service"], imports = ["common/wire/v1"], wire = True),
     "graph/review/v1": _api(files = ["graph_review_service"], imports = ["common/wire/v1"], wire = True),
     "kvstore/v1": _api(files = ["kvstore"], imports = ["common/wire/v1"], wire = True, python = True, go = True),

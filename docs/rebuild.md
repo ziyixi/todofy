@@ -261,7 +261,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 所以新账户上 Deploy 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
 1. 先发占位：`home`（入口 `HomeApi`、`HomeUiApi`、`OpsAgentApi`、`ShellApps`）、`mail-hero`（入口 `MailHeroUiApi`、`MailIntake`、`Ops`）、`personal-mcp`（入口 `AssistantRecords`、`NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
-2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `money` → `piano` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `api` → `personal-mcp` → `home`。
+2. 依次发布：`fleet` → `flows` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `money` → `piano` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `api` → `personal-mcp` → `home`。
    互相绑定的 `api`、`books`、`fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`piano`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
 
 各应用的数据和恢复能力（`[platform]` 声明，`//tools/service-catalog:completeness_test` 逐项核对实现）：
@@ -269,6 +269,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | 应用 | 运行在 | 状态 | 备份 | 账户外副本 | 恢复演练 |
 | --- | --- | --- | --- | --- | --- |
 | `fleet` | Cloudflare | 无：只存最近一次上报和指标，下次上报即重建 | — | — | — |
+| `flows` | Cloudflare | 无 | — | — | — |
 | `model-router` | Cloudflare | 有 | R2 `BACKUPS` | 不做：请求日志属 B 级数据，不做第二份 | 自带 |
 | `newsletter-console` | Cloudflare | 无 | — | — | — |
 | `recall` | Cloudflare | 有 | 存档 `recall-archive-v1` | 不做：存档只写 Dropbox，由 NAS 自行同步一份 | 自带 |

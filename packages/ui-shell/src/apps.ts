@@ -46,6 +46,7 @@ export interface ShellApp {
 export const APPS: readonly ShellApp[] = [
   // BEGIN service-catalog switcher
   { id: 'tasks', name: '任务', group: 'work', icon: 'list-checks', hue: 'green', host: 'tasks', path: '/', order: 1 },
+  { id: 'flows', name: '自动化', group: 'work', icon: 'workflow', hue: 'blue', host: 'flows', path: '/', order: 2 },
   { id: 'mail-hero', name: '邮件 › 收件', group: 'mail', icon: 'mail', hue: 'blue', host: 'mail-hero', path: '/', order: 2 },
   { id: 'todofy', name: '邮件 › 摘要', group: 'mail', icon: 'list-checks', hue: 'green', host: 'todofy', path: '/', order: 3 },
   { id: 'mailsort', name: '邮件 › 分拣', group: 'mail', icon: 'mail', hue: 'teal', host: 'sort', path: '/', order: 4 },

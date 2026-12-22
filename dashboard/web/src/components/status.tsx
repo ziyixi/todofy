@@ -12,6 +12,7 @@ import {
   Newspaper,
   NotebookPen,
   Server,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -33,6 +34,7 @@ const ENTRY_ICONS: Readonly<Record<string, LucideIcon>> = {
   server: Server,
   database: Database,
   link: Link,
+  workflow: Workflow,
 };
 
 /** An entry's icon on its accent chip (sized by CSS); a name newer than this page is drawn as a plain link. */

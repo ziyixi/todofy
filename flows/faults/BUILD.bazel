@@ -1,0 +1,5 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//flows:__subpackages__"])
+
+worker_faults()

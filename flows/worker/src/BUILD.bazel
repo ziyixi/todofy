@@ -1,0 +1,9 @@
+load("//tools/service-kit:worker.bzl", "worker_sources")
+
+package(default_visibility = ["//flows:__subpackages__"])
+
+worker_sources(plugins = [
+    "//packages/edge-auth",
+    "//packages/ops-kit",
+    "//packages/tracing",
+])

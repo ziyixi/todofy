@@ -485,6 +485,21 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['access_not_configured', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 40,
   },
+  {
+    id: 'flows',
+    name: '自动化',
+    description: '几个应用之间的小流程：一步步画出来、自己跑、每次做了什么都查得到',
+    domain: 'work',
+    group: 'apps',
+    icon: 'workflow',
+    accent: 'blue',
+    url: 'https://flows.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'FLOWS', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured'],
+    order: 41,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -531,6 +546,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'books', entry: 'books', role: '书架、翻页阅读与批注' },
   { script: 'piano', entry: 'piano', role: '练琴' },
   { script: 'api', entry: 'api', role: '程序入口' },
+  { script: 'flows', entry: 'flows', role: '几个应用之间的小流程' },
   // END service-catalog workers
 ];
 

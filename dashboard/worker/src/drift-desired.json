@@ -322,6 +322,45 @@
       ],
       "personal": []
     },
+    "flows": {
+      "config": "flows/wrangler.toml",
+      "workers_dev": false,
+      "preview_urls": false,
+      "custom_domains": [
+        "flows.ziyixi.science"
+      ],
+      "routes": [],
+      "crons": [],
+      "bindings": [
+        {
+          "name": "ACCESS_ISSUER",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "ACCESS_OWNER",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "ACCESS_OWNER_ALIASES",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
+        },
+        {
+          "name": "BUILD_SHA",
+          "type": "plain_text",
+          "source": "deploy"
+        },
+        {
+          "name": "PUBLIC_HOST",
+          "type": "plain_text",
+          "source": "config"
+        }
+      ],
+      "personal": []
+    },
     "home": {
       "config": "dashboard/wrangler.toml",
       "workers_dev": false,
@@ -422,6 +461,11 @@
         },
         {
           "name": "FLEET",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "FLOWS",
           "type": "service",
           "source": "config"
         },

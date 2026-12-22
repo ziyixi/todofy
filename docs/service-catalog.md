@@ -187,7 +187,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 <!-- BEGIN service-catalog domain-table -->
 | `domain` | Group | Public apps |
 | --- | --- | --- |
-| `work` | 做事 | `tasks` |
+| `work` | 做事 | `flows`, `tasks` |
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
 | `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `piano`, `recall`, `watch` |
 | `money` | 钱 | `money` |
@@ -376,6 +376,7 @@ profile or state does not need):
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
 | `dashboard` | owner-app | stateful | binding `BACKUPS` | `home-copies` | by storage | 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | 2 | — |
+| `flows` | owner-app | stateless | — | — | — | 2 | — |
 | `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 | — |
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | 2 | — |
