@@ -232,7 +232,7 @@ function auditParams(event: ItemEvent): Record<string, Scalar> {
 export class ItemStore {
   private readonly storage: ItemStorage;
   private readonly readRows: ReadRows;
-  /** The ops policy's bounds as they are now (HomeState's loaded OPS_POLICY), null without a valid one. */
+  /** The ops policy's bounds as they are now (HomeState's loaded policy), null without a valid one. */
   readonly policy: () => InboxPolicy | null;
 
   constructor(storage: ItemStorage, readRows: ReadRows, policy: () => InboxPolicy | null) {

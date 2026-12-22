@@ -21,6 +21,9 @@ kind: Kustomization
 metadata:
   name: newsletter
   namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: newsletter
+    fleet.ziyixi.science/workload: newsletter-delivery
 spec:
   serviceAccountName: personal-cloud
   sourceRef:
@@ -57,6 +60,9 @@ kind: Kustomization
 metadata:
   name: platform
   namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: platform
+    fleet.ziyixi.science/workload: platform-delivery
 spec:
   serviceAccountName: personal-cloud
   sourceRef:
@@ -77,6 +83,9 @@ kind: Kustomization
 metadata:
   name: k3s
   namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: platform
+    fleet.ziyixi.science/workload: k3s-delivery
 spec:
   serviceAccountName: host-upgrade
   sourceRef:

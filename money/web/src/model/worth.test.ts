@@ -27,6 +27,11 @@ describe('worthMonths', () => {
     expect(worthSum(months)?.change).toBe(1_000);
   });
 
+  it('knows no savings, so no split, for a month the ledger does not have from its first day', () => {
+    const months = worthMonths({ ...book, start: '2026-05-02' }, SAMPLE_WORTH, year);
+    expect(months.map((each) => each.change !== null)).toEqual(Array.from({ length: 12 }, (_, at) => at >= 5));
+  });
+
   it('takes the running month as far as it goes, and says nothing when nothing is known', () => {
     const [last] = worthMonths(book, SAMPLE_WORTH, { from: year.to, to: year.to });
     expect(last?.change).not.toBeNull();

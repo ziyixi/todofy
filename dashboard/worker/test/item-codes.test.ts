@@ -49,7 +49,7 @@ describe("The flow stages' and the platform's codes", () => {
 
   it("list each stage's signals under its entry and the platform's under *", () => {
     wellFormed(STAGE_CODES);
-    expect(STAGE_CODES['*']).toEqual(['guard_shed', 'op_paused', 'status_unavailable']);
+    expect(STAGE_CODES['*']).toEqual(['guard_shed', 'op_paused', 'setting_refused', 'status_unavailable']);
     expect(STAGE_CODES['mail-hero']).toEqual(expect.arrayContaining(['parse_failed', 'delivery_failed']));
     expect(Object.keys(STAGE_CODES)).not.toContain('dashboard');
   });

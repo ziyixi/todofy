@@ -1,133 +1,10 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//fleet/web:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/service-kit:web.bzl", "web_sources")
 
 package(default_visibility = ["//fleet:__subpackages__"])
 
-exports_files(
-    glob(
-        ["**"],
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//fleet:__subpackages__"],
-)
-
-# The generated app names (region `vps-apps`), compared by the service catalog's own check (tools/service-catalog).
-filegroup(
-    name = "catalog_region",
-    srcs = ["apps.ts"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
-)
-
-# The shaping of data for the charts, one unit test each.
-_SHAPES = [
-    "apps.ts",
-    "drawings.ts",
-    "format.ts",
-    "lanes.ts",
-    "links.ts",
-    "map.ts",
-    "metrics.ts",
-    "names.ts",
-    "server.ts",
-]
-
-# What the owner sees: the two pages and the detail windows over the first.
-_VIEWS = [
-    "Figures.tsx",
-    "Overview.tsx",
-    "ResourcesView.tsx",
-    "ServerMap.tsx",
-    "api.ts",
-    "data.ts",
-    "deployment.ts",
-    "details/AppDetail.tsx",
-    "details/DetailWindow.tsx",
-    "details/HostConvergeView.tsx",
-    "details/JobDetail.tsx",
-    "details/LoadDetails.tsx",
-    "details/NewsletterConfigView.tsx",
-    "details/NewsletterView.tsx",
-    "details/ReconcileView.tsx",
-    "details/RuntimeView.tsx",
-    "details/SystemDetails.tsx",
-    "details/shared.tsx",
-]
-
-_SHAPE_TESTS = [
-    "drawings.test.ts",
-    "format.test.ts",
-    "lanes.test.ts",
-    "links.test.ts",
-    "map.test.ts",
-    "metrics.test.ts",
-    "names.test.ts",
-    "server.test.ts",
-]
-
-_VIEW_TESTS = [
-    "App.test.tsx",
-    "ResourcesView.test.tsx",
-    "details/details.test.tsx",
-]
-
-copied_source_files(
-    name = "application_sources_srcs",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-copied_source_files(
-    name = "typecheck_project_srcs",
-    srcs = _SHAPES + _VIEWS + _SHAPE_TESTS + _VIEW_TESTS + [
-        "App.tsx",
-        "main.tsx",
-        "setup.ts",
-        "test/nodes.ts",
-        "vite-env.d.ts",
-    ],
-)
-
-copied_source_files(
-    name = "lint_sources",
-    srcs = glob(
-        [
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-ts_source_library(
-    name = "shapes",
-    srcs = _SHAPES,
-    deps = [
-        "//fleet/web:node_modules/@ziyixi/ui-charts",
-        "//fleet/web:node_modules/@ziyixi/ui-kit",
-        "//fleet/web:node_modules/@ziyixi/ui-shell",
-        "//fleet/web:node_modules/react",
-        "//proto/fleet/telemetry/v1:ts",
-        "//proto/fleet/ui/v1:ts",
-    ],
-)
-
-ts_source_library(
-    name = "views",
-    srcs = _VIEWS,
-    deps = [
-        ":shapes",
-        "//fleet/web:node_modules/@tanstack/react-query",
-        "//fleet/web:node_modules/@ziyixi/ui-charts",
-        "//fleet/web:node_modules/@ziyixi/ui-kit",
-        "//fleet/web:node_modules/react",
-        "//fleet/web:node_modules/react-dom",
-        "//fleet/worker/src:limits_web",
+web_sources(
+    protos = [
         "//proto/fleet/telemetry/v1:ts",
         "//proto/fleet/ui/v1:ts",
         "//proto/platform/runtime/v1:ts",
@@ -135,103 +12,14 @@ ts_source_library(
         "//proto/ts:protobuf-wkt",
         "//proto/ts:wire-json",
     ],
+    test_deps = ["//contracts:fleet-report-v1/fixtures/healthy.json_data"],
+    vitest = vitest.vitest_test,
+    deps = ["//fleet/worker/src:web_types"],
 )
 
-js_library(
-    name = "src__App",
-    srcs = [
-        ":App.tsx",
-        ":style.css",
-    ],
-    types = [":App.tsx"],
-    deps = [
-        ":views",
-        "//fleet/web:node_modules/@ziyixi/ui-shell",
-        "//fleet/web:node_modules/@ziyixi/ui-tokens",
-    ],
-)
-
-ts_source_library(
-    name = "src__main",
-    srcs = [":main.tsx"],
-    deps = [
-        ":src__App",
-        "//fleet/web:node_modules/@tanstack/react-query",
-        "//fleet/web:node_modules/react",
-        "//fleet/web:node_modules/react-dom",
-    ],
-)
-
-js_library(
-    name = "lib",
-    deps = [
-        ":src__App",
-        ":src__main",
-    ],
-)
-
-_TEST_DATA = [
-    ":setup.ts",
-    ":test/nodes.ts",
-    # @testing-library/jest-dom/vitest imports vitest from beside itself: the root workspace link.
-    "//:node_modules/vitest",
-    "//:node_modules/smol-toml",
-    "//fleet:config",
-    "//fleet/web:node_modules/@testing-library/dom",
-    "//fleet/web:node_modules/@testing-library/jest-dom",
-    "//fleet/web:node_modules/@testing-library/react",
-    "//fleet/web:node_modules/@testing-library/user-event",
-    "//fleet/web:node_modules/@vitejs/plugin-react",
-    "//fleet/web:node_modules/jsdom",
-    "//fleet/web:node_modules/vite",
-    "//fleet/web:node_modules/vitest",
-    "//fleet/web:package_json",
-    "//fleet/web:test_config",
-    "//fleet/web:ui_charts_links",
-]
-
-[
-    proto_vitest_test(
-        name = "src__" + test.split(".")[0] + "_test",
-        config = "//fleet/web:test_config",
-        data = _TEST_DATA,
-        project = "fleet/web",
-        runner = vitest.vitest_test,
-        tags = ["unit"],
-        tests = [":" + test],
-        deps = [
-            ":shapes",
-            "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        ],
-    )
-    for test in _SHAPE_TESTS
-]
-
-[
-    proto_vitest_test(
-        name = "src__" + test.split("/")[-1].split(".")[0] + "_test",
-        config = "//fleet/web:test_config",
-        data = _TEST_DATA,
-        project = "fleet/web",
-        runner = vitest.vitest_test,
-        tags = ["unit"],
-        tests = [":" + test],
-        deps = [
-            ":src__App",
-            "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        ],
-    )
-    for test in _VIEW_TESTS
-]
-
-source_audit_files(
-    exclude = SOURCE_AUDIT_EXCLUDES,
-    patterns = ["**"],
-)
-
-test_suite(name = "check")
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
+# The generated app names (region `vps-apps`), compared by the service catalog's own check (tools/service-catalog).
+filegroup(
+    name = "catalog_region",
+    srcs = ["apps.ts"],
+    visibility = ["//tools/service-catalog:__subpackages__"],
 )

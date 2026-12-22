@@ -19,6 +19,7 @@ import { POLICY_INVALID_CODE } from './ops-policy.ts';
 import { PROBE_ERRORS } from './probe.ts';
 import { PLATFORM_SIGNALS, REGISTRY } from './registry.ts';
 import { RENEWAL_CODE } from './connection-renewal.ts';
+import { SETTING_REFUSED_CODE } from './settings.ts';
 import type { SecondCopyCondition } from './second-copy.ts';
 import type { VaultCopyCondition } from './vault-copy.ts';
 import { VERIFY_DUE_CODE } from './verify-due.ts';
@@ -123,6 +124,7 @@ export const HOME_ITEM_CODES: Readonly<Record<string, readonly string[]>> = Obje
           ...GUARD_CODES,
           VERIFY_DUE_CODE,
           RENEWAL_CODE,
+          SETTING_REFUSED_CODE,
         ]),
       ],
       ...VERIFYING.map((entry): [string, string[]] => [entry, [VERIFY_DUE_CODE]]),

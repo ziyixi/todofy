@@ -20,6 +20,9 @@ kind: Kustomization
 metadata:
   name: kv-store
   namespace: flux-system
+  labels:
+    fleet.ziyixi.science/workload: kv-store-delivery
+    app.kubernetes.io/part-of: kv-store
 spec:
   serviceAccountName: personal-cloud
   sourceRef:

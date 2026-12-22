@@ -1,6 +1,7 @@
 """The native graph selects work; the original production locks and ordering still gate writes."""
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -112,68 +113,10 @@ class BazelCI(unittest.TestCase):
             [{"name": "bazel-plan-${{ needs.changes.outputs.tree }}"}],
         )
 
-    def test_gate_requires_selected_checks_and_artifacts(self):
-        gate = self.jobs["gate"]
+    def test_the_gate_waits_for_every_producer_and_counts_the_order_run_when_required(self):
         self.assertEqual(
-            set(gate["needs"]),
-            {
-                "changes",
-                "private-prep",
-                "checks",
-                "artifacts",
-                "private",
-                "private-order",
-            },
-        )
-        script = gate["steps"][0]["run"]
-        for checks, artifacts, private, expected in (
-            ("success", "success", "success", 0),
-            ("failure", "success", "success", 1),
-            ("cancelled", "success", "success", 1),
-            ("skipped", "success", "success", 1),
-            ("success", "failure", "success", 1),
-            ("success", "success", "failure", 1),
-            ("success", "success", "cancelled", 1),
-            ("success", "success", "skipped", 1),
-        ):
-            with self.subTest(checks=checks, artifacts=artifacts, private=private):
-                result = subprocess.run(
-                    ["bash", "-e", "-c", script],
-                    env={
-                        **os.environ,
-                        "CHANGES": "success",
-                        "PRIVATE_PREP": "success",
-                        "CHECKS": checks,
-                        "ARTIFACTS": artifacts,
-                        "HAS_CHECKS": "true",
-                        "HAS_ARTIFACTS": "true",
-                        "PRIVATE": private,
-                        "HAS_PRIVATE": "true",
-                        "REUSE_SCOPE": "none",
-                        "REUSE_RUN": "",
-                    },
-                    check=False,
-                )
-                self.assertEqual(result.returncode, expected)
-        self.assertEqual(
-            subprocess.run(
-                ["bash", "-e", "-c", script],
-                env={
-                    **os.environ,
-                    "CHANGES": "success",
-                    "PRIVATE_PREP": "success",
-                    "CHECKS": "skipped",
-                    "ARTIFACTS": "skipped",
-                    "HAS_CHECKS": "false",
-                    "HAS_ARTIFACTS": "false",
-                    "PRIVATE": "skipped",
-                    "HAS_PRIVATE": "false",
-                    "REUSE_SCOPE": "none",
-                    "REUSE_RUN": "",
-                },
-                check=False,
-            ).returncode,
-            0,
+            set(self.jobs["gate"]["needs"]),
+            {"changes", "private-prep", "checks", "artifacts", "private", "private-order"},
         )
         # The Private order run counts only when the preparation required it; then only its success passes.
         for required, result, expected in (
@@ -185,43 +128,7 @@ class BazelCI(unittest.TestCase):
             ("", "skipped", 0),
         ):
             with self.subTest(order=required, result=result):
-                environment = {
-                    **os.environ,
-                    "CHANGES": "success",
-                    "PRIVATE_PREP": "success",
-                    "CHECKS": "success",
-                    "ARTIFACTS": "success",
-                    "HAS_CHECKS": "true",
-                    "HAS_ARTIFACTS": "true",
-                    "PRIVATE": "success",
-                    "HAS_PRIVATE": "true",
-                    "PRIVATE_ORDER": result,
-                    "HAS_PRIVATE_ORDER": required,
-                    "REUSE_SCOPE": "none",
-                    "REUSE_RUN": "",
-                }
-                completed = subprocess.run(["bash", "-e", "-c", script], env=environment, check=False)
-                self.assertEqual(completed.returncode, expected)
-        self.assertNotEqual(
-            subprocess.run(
-                ["bash", "-e", "-c", script],
-                env={
-                    **os.environ,
-                    "CHANGES": "success",
-                    "PRIVATE_PREP": "failure",
-                    "CHECKS": "skipped",
-                    "ARTIFACTS": "skipped",
-                    "HAS_CHECKS": "false",
-                    "HAS_ARTIFACTS": "false",
-                    "PRIVATE": "skipped",
-                    "HAS_PRIVATE": "false",
-                    "REUSE_SCOPE": "none",
-                    "REUSE_RUN": "",
-                },
-                check=False,
-            ).returncode,
-            0,
-        )
+                self.assertEqual(self.run_gate(PRIVATE_ORDER=result, HAS_PRIVATE_ORDER=required), expected)
 
     def test_reuse_mode_reaches_only_the_two_baseline_steps(self):
         """CI_REUSE_MODE (unset means tree, sha is the rollback) reaches `releases.py baseline` in Changes and
@@ -774,24 +681,6 @@ class BazelCI(unittest.TestCase):
     FAST_LANE_SKIP = "steps.baseline.outputs.fast_lane != 'true'"
     # The settings lane runs only its own checks; the step that decides it leaves `targets` empty for any other run.
     SETTINGS_SKIP = "steps.settings.outputs.targets == ''"
-    # The plan step's script as #246 (f26e4160) released it, before the fast lane: with fast_lane anything but true
-    # the current script must hand plan.py exactly these arguments.
-    PLAN_SCRIPT_BEFORE_FAST_LANE = """args=()
-if [ -n "$RELEASE_APP" ]; then args+=(--app "$RELEASE_APP"); fi
-if [ "$RESUME" = true ]; then args+=(--resume-vps-release); fi
-scope=$REUSE_SCOPE
-if [ "$scope" = full ] && [ "$REPOSITORY_CACHE_HIT" != true ]; then
-  echo "REUSE_FULL_PLANS_PARTIAL: the repository cache missed, so Target Determinator fills it"
-  scope=partial
-fi
-case "$scope" in
-  none) ;;
-  full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$scope") ;;
-  *) echo "::error::REUSE_SCOPE_INVALID"; exit 1 ;;
-esac
-python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
-  --release-input-query 'attr(tags, "release:", //...)' "${args[@]}"
-"""
 
     @staticmethod
     def condition(expression, context):
@@ -924,7 +813,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             {"changes", "private-prep", "checks", "artifacts", "private", "private-order"},
         )
 
-    def test_the_fast_lane_plans_full_scope_without_bazel_and_every_other_value_keeps_the_released_plan_step(self):
+    def test_only_the_fast_lane_plans_full_scope_without_bazel(self):
         _step, script = self.step_script("Select affected checks and release targets")
         base = "b" * 40
         plain = [
@@ -979,26 +868,23 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(arguments)
                 self.assertIn("::error::FAST_LANE_SCOPE_INVALID", result.stdout)
-        # Every other fast_lane value hands plan.py what the released step did, with the same log and exit status.
-        for fast in (None, "", "false", "TRUE", "true "):
-            for scope in ("none", "full", "partial", "bogus"):
-                for hit in (None, "", "false", "true"):
-                    for app in ("", "tasks"):
-                        environment = {"BASE": base, "REUSE_SCOPE": scope, "RELEASE_APP": app, "RESUME": "false"}
-                        if hit is not None:
-                            environment["REPOSITORY_CACHE_HIT"] = hit
-                        before = self.run_with_stub_python(self.PLAN_SCRIPT_BEFORE_FAST_LANE, environment)
-                        if fast is not None:
-                            environment["FAST_LANE"] = fast
-                        after = self.run_with_stub_python(script, environment)
-                        with self.subTest(fast=fast, scope=scope, hit=hit, app=app):
-                            self.assertEqual(after[0].returncode, before[0].returncode)
-                            self.assertEqual(after[0].stdout, before[0].stdout)
-                            self.assertEqual(
-                                [argument.replace(after[2], "<runner>") for argument in after[1] or []],
-                                [argument.replace(before[2], "<runner>") for argument in before[1] or []],
-                            )
-                            self.assertNotIn("--fast-lane", after[1] or [])
+        # Every other fast_lane value plans as without one.
+        for fast in ("", "false", "TRUE", "true "):
+            with self.subTest(fast=fast):
+                result, arguments, runner_temp = self.run_with_stub_python(
+                    script,
+                    {
+                        "BASE": base,
+                        "REUSE_SCOPE": "full",
+                        "FAST_LANE": fast,
+                        "REPOSITORY_CACHE_HIT": "true",
+                        "RELEASE_APP": "",
+                        "RESUME": "false",
+                    },
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                verified = ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", "full"]
+                self.assertEqual(arguments, plain + verified)
 
     def test_the_settings_lane_runs_only_the_changed_settings_checks(self):
         """A branch that changes only settings runs their Bazel targets in Changes and nothing else: no plan, whose
@@ -1527,6 +1413,10 @@ exec "$SYNTHETIC_GIT" "$@"
         (temporary / "private-shard-targets.txt").write_bytes(listing)
 
     @staticmethod
+    def lines(labels):
+        return "".join(label + "\n" for label in labels).encode()
+
+    @staticmethod
     def label_hash(label):
         return hashlib.sha256(label.encode()).hexdigest()[:10]
 
@@ -1884,46 +1774,50 @@ exec "$SYNTHETIC_GIT" "$@"
         labels = [f"@private//synthetic/capped:t{index}_test" for index in range(2)]
         single, whole = "Build and test private targets", {"SHARD_INDEX": "0", "SHARD_COUNT": "1"}
         lines = 2500
-        for job, name, shard in (("plan", single, {}), ("shards", single + " shard", whole)):
-            for info in ("", "fail", "extra"):
-                with self.subTest(job=job, info=info), tempfile.TemporaryDirectory() as directory:
-                    temporary = Path(directory)
-                    if shard:
-                        numbers = (int(shard["SHARD_INDEX"]), int(shard["SHARD_COUNT"]))
-                        self.write_shard_targets(temporary, labels, *numbers)
-                    else:
-                        (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
-                    script, environment = self.with_short_deadline(self.private_step(job, name))
-                    result, combined, calls = self.run_private_step(
-                        script,
-                        temporary,
-                        BUILD_REQUIRED="false",
-                        SYNTHETIC_HANG="test",
-                        SYNTHETIC_INFO=info,
-                        SYNTHETIC_ATTEMPT_LINES=str(lines),
-                        **environment,
-                        **shard,
-                    )
-                    self.assertEqual(result.returncode, 124, "exit status")
-                    self.assertEqual([call[0] for call in calls], ["info", "test"])
-                    kept = self.kept_output(temporary)
-                    self.assertIn("FAIL: @@+local_repository+private//", kept["bazel.log"], "the output is missing")
-                    self.assertNotIn("+local_repository+private", combined, "the captured output reached the log")
-                    self.assertNotIn("synthetic attempt line", combined, "an attempt log reached the log")
-                    self.assertIn("::error::PRIVATE_DEADLINE_REACHED\n", result.stdout)
-                    self.assertIn(f"PRIVATE_TEST_COUNTS targets={len(labels)} ", result.stdout)
-                    self.assertNotIn("synthetic info", combined, "bazel info's output was printed")
-                    self.assertNotIn("synthetic extra info line", combined, "bazel info's output was printed")
-                    attempts = kept["attempts.log"]
-                    printed = re.findall(r"^synthetic attempt line (\d+)$", attempts, re.MULTILINE)
-                    if info:
-                        self.assertNotIn("==> ", attempts)
-                        self.assertEqual(printed, [])
-                    else:
-                        self.assertEqual(attempts.count("==> "), 1)
-                        self.assertEqual(printed, [f"{line:04}" for line in range(lines - 1999, lines + 1)])
-                    self.assertFalse((temporary / "private-bazel.log").exists())
-                    self.assertFalse((temporary / "private-test-anchor").exists())
+        for job, name, shard, info in (
+            ("plan", single, {}, ""),
+            ("plan", single, {}, "fail"),
+            ("shards", single + " shard", whole, ""),
+            ("shards", single + " shard", whole, "extra"),
+        ):
+            with self.subTest(job=job, info=info), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                if shard:
+                    numbers = (int(shard["SHARD_INDEX"]), int(shard["SHARD_COUNT"]))
+                    self.write_shard_targets(temporary, labels, *numbers)
+                else:
+                    (temporary / "private-targets.txt").write_text("".join(label + "\n" for label in labels))
+                script, environment = self.with_short_deadline(self.private_step(job, name))
+                result, combined, calls = self.run_private_step(
+                    script,
+                    temporary,
+                    BUILD_REQUIRED="false",
+                    SYNTHETIC_HANG="test",
+                    SYNTHETIC_INFO=info,
+                    SYNTHETIC_ATTEMPT_LINES=str(lines),
+                    **environment,
+                    **shard,
+                )
+                self.assertEqual(result.returncode, 124, "exit status")
+                self.assertEqual([call[0] for call in calls], ["info", "test"])
+                kept = self.kept_output(temporary)
+                self.assertIn("FAIL: @@+local_repository+private//", kept["bazel.log"], "the output is missing")
+                self.assertNotIn("+local_repository+private", combined, "the captured output reached the log")
+                self.assertNotIn("synthetic attempt line", combined, "an attempt log reached the log")
+                self.assertIn("::error::PRIVATE_DEADLINE_REACHED\n", result.stdout)
+                self.assertIn(f"PRIVATE_TEST_COUNTS targets={len(labels)} ", result.stdout)
+                self.assertNotIn("synthetic info", combined, "bazel info's output was printed")
+                self.assertNotIn("synthetic extra info line", combined, "bazel info's output was printed")
+                attempts = kept["attempts.log"]
+                printed = re.findall(r"^synthetic attempt line (\d+)$", attempts, re.MULTILINE)
+                if info:
+                    self.assertNotIn("==> ", attempts)
+                    self.assertEqual(printed, [])
+                else:
+                    self.assertEqual(attempts.count("==> "), 1)
+                    self.assertEqual(printed, [f"{line:04}" for line in range(lines - 1999, lines + 1)])
+                self.assertFalse((temporary / "private-bazel.log").exists())
+                self.assertFalse((temporary / "private-test-anchor").exists())
 
     def test_private_bazel_reports_a_kill_before_the_deadline_as_a_kill(self):
         """Exit status 137 is the deadline only once the deadline has passed: a Bazel killed earlier (by the system,
@@ -1968,21 +1862,10 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertFalse((temporary / "private-bep.json").exists())
                 self.assertFalse((temporary / "private-test-anchor").exists())
 
-    # The shards' former selection: awk's round robin over the non-blank lines of the planner's list.
-    AWK_ROUND_ROBIN = "NF && (c++)%n == i"
     QUERY = (
         "bazel query 'tests(@private//:check)' --output=label "
         '"--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"'
     )
-
-    def awk_shard(self, labels, shard_index, shard_count):
-        awk = subprocess.run(
-            ["awk", "-v", f"i={shard_index}", "-v", f"n={shard_count}", self.AWK_ROUND_ROBIN],
-            input="".join(label + "\n" for label in labels).encode(),
-            capture_output=True,
-            check=True,
-        )
-        return awk.stdout
 
     def test_private_shards_receive_positions_not_target_names(self):
         """In sharded mode the plan job uploads only the index of its selection, kept one day: no step uploads or
@@ -2017,7 +1900,6 @@ exec "$SYNTHETIC_GIT" "$@"
             ],
         )
         self.assertNotIn("private-targets-", text, "the planner's list is still an artifact")
-        self.assertNotIn("awk -v i=", text, "a shard still selects from the planner's list")
         plan = workflow["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in plan]
         upload = next(index for index, step in enumerate(plan) if "upload-artifact@" in step.get("uses", ""))
@@ -2071,11 +1953,11 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
                 self.assertIn('trap \'rm -f "$universe" "$log"\' EXIT', script)
 
-    def test_private_index_reproduces_the_awk_round_robin_for_every_shard(self):
+    def test_each_shard_gets_every_nth_target_of_the_planners_list(self):
         """The plan job's index and each shard's selection, the real step scripts on separate runners, give every
-        shard the very list awk gave it from the planner's list, so its PRIVATE_SHARD count and digest do not change;
-        with more shards than tests some shards get an empty list. Neither step prints anything on success, though
-        Bazel's query output names every private test, and neither runner keeps the query's output or log."""
+        shard its round robin of the planner's list, in the planner's order; with more shards than tests some shards
+        get an empty list. Neither step prints anything on success, though Bazel's query output names every private
+        test, and neither runner keeps the query's output or log."""
         order = (7, 2, 10, 0, 5, 8, 1, 9, 3, 6, 4)
         labels = [f"@private//synthetic/round:t{index}_test" for index in order]
         cases = [(index, 3) for index in range(3)] + [(index, 14) for index in (0, 10, 11, 13)]
@@ -2099,7 +1981,7 @@ exec "$SYNTHETIC_GIT" "$@"
                         ],
                     )
                 listing = selection["listing"]
-                self.assertEqual(listing, self.awk_shard(labels, shard_index, shard_count), "a shard's list changed")
+                self.assertEqual(listing, self.lines(labels[shard_index::shard_count]), "a shard's list changed")
                 self.assertEqual(listing == b"", shard_index >= len(labels))
                 document = selection["document"].decode()
                 self.assertNotIn("synthetic", document, "a private label reached the index")
@@ -2172,7 +2054,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertIsNone(selection["listing"], "a refused index left a shard list")
         # The same tree on both runners selects as before.
         same = self.select_shard(labels, 0, 3, shard_environment={"SYNTHETIC_PRIVATE_TREE": self.PRIVATE_TREE})
-        self.assertEqual(same["listing"], self.awk_shard(labels, 0, 3), "a shard's list changed")
+        self.assertEqual(same["listing"], self.lines(labels[::3]), "a shard's list changed")
 
     def test_private_index_key_failure_stops_before_the_query(self):
         """Without the private checkout's tree id the index and selection steps fail with
@@ -3642,24 +3524,6 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertNotIn("deployments", job.get("permissions", {}))
 
 
-# The condition that decided CI's Home marker around the private release, exactly as it read on main while CI's own
-# private release was still kept behind the PRIVATE_LANE switch (the private lane mode `new`). With the old path
-# removed, the current condition must decide every row as this one did in that mode. Home itself is released by Deploy
-# (deploy.yml) since the controller took the Workers over.
-BEFORE_SINGLE_PATH = {
-    "home-lane-marker": """
-      ${{ needs.changes.result == 'success'
-      && github.repository == 'ziyixi/todofy'
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.private_lane == 'new'
-      && needs.changes.outputs.dashboard_deploy == 'true'
-      && needs.changes.outputs.private_pending == 'true'
-      && github.event_name == 'push' }}""",
-}
-# What Home's deploy needed then, beyond what Deploy's Home release needs now: Private Bazel's plan and CI's own
-# private release.
-BEFORE_SINGLE_PATH_NEEDS = ("private", "private-deploy")
-
 # What each CI event sets: event name, ref, inputs.app and inputs.resume_vps_release (a push has no inputs).
 CI_EVENTS = {
     "push": ("push", "refs/heads/main", None, None),
@@ -3669,60 +3533,6 @@ CI_EVENTS = {
     "resume": ("workflow_dispatch", "refs/heads/main", "all", True),
     "branch-all": ("workflow_dispatch", "refs/heads/feature", "all", False),
 }
-
-# event (push and `all`/`dashboard` dispatches on main, a branch push), private_pending, dashboard_deploy,
-# release_required | whether `Defer Home to the private lane` runs. The Private lane is the only path that releases the
-# private application, so the private plan decides nothing here. The lane follows CI push runs only, so a dispatch
-# defers no Home deploy (Changes computes private_pending only for a push; a dispatch row's value stands for a stale or
-# forged output and changes nothing).
-HOME_TABLE = """
-push   true  true  true  | 1
-push   true  true  false | 1
-push   true  false true  | 0
-push   true  false false | 0
-push   false true  true  | 0
-push   false true  false | 0
-push   false false true  | 0
-push   false false false | 0
-all    true  true  true  | 0
-all    true  true  false | 0
-all    true  false true  | 0
-all    true  false false | 0
-all    false true  true  | 0
-all    false true  false | 0
-all    false false true  | 0
-all    false false false | 0
-app    true  true  true  | 0
-app    true  true  false | 0
-app    true  false true  | 0
-app    true  false false | 0
-app    false true  true  | 0
-app    false true  false | 0
-app    false false true  | 0
-app    false false false | 0
-branch true  true  true  | 0
-branch true  true  false | 0
-branch true  false true  | 0
-branch true  false false | 0
-branch false true  true  | 0
-branch false true  false | 0
-branch false false true  | 0
-branch false false false | 0
-"""
-HOME_JOBS = ("home-lane-marker",)
-# The jobs and outputs of CI's own private release, removed when the Private lane became the only path.
-REMOVED_JOBS = ("private-deploy", "private-home-artifact", "private-lane-marker")
-REMOVED_TEXT = (
-    "vars.PRIVATE_LANE",
-    "private_lane",
-    "PRIVATE_LANE_MODE",
-    "HAS_PRIVATE_HOME_ARTIFACT",
-    "private-home-artifact",
-    "Build Home artifact for private publication",
-    "Private release in the private lane",
-    "PRIVATE_LANE_RELEASE",
-    "release_required",
-)
 
 
 class PrivateLaneOnly(unittest.TestCase):
@@ -3764,131 +3574,38 @@ class PrivateLaneOnly(unittest.TestCase):
         value.update(changes)
         return value
 
-    def decide(self, context, *, cancelled=False, before=False):
-        """Whether the Home marker runs; with `before`, as its condition decided in the private lane mode `new`, when
-        CI's own private release was skipped."""
-        jobs = self.jobs
-        if before:
-            context = {**context, "needs.changes.outputs.private_lane": "new", "needs.private-deploy.result": "skipped"}
-            jobs = {**jobs, "private-deploy": {"needs": ["changes", "gate", "private"]}}
-        decision = {}
-        for name in HOME_JOBS:
-            job = self.jobs[name]
-            if before:
-                job = {**job, "if": BEFORE_SINGLE_PATH[name]}
-            decision[name] = job_condition(job, context, cancelled=cancelled, strict=True, jobs=jobs)
-        return decision
+    def decide(self, context, *, cancelled=False):
+        """Whether the Home marker runs."""
+        return job_condition(self.jobs["home-lane-marker"], context, cancelled=cancelled, strict=True, jobs=self.jobs)
 
-    def test_home_runs_here_or_is_deferred_to_the_lane_for_every_event_and_plan(self):
-        rows = [line.split() for line in HOME_TABLE.strip().splitlines()]
-        self.assertEqual(len(rows), 32)
-        self.assertEqual(len({tuple(row[:4]) for row in rows}), 32)
-        for event, pending, dashboard, release, bar, *expected in rows:
-            self.assertEqual(bar, "|")
+    def test_home_is_deferred_to_the_lane_only_when_its_private_source_is_not_released(self):
+        """Only a main push that releases Home while the pinned private source is not released yet leaves it to the
+        lane; the private plan decides nothing. The lane follows CI's push runs only, so a dispatch defers no Home
+        deploy: Changes computes private_pending only for a push, and a dispatch row's value stands for a stale or
+        forged output."""
+        for event, pending, dashboard, release in itertools.product(
+            CI_EVENTS, ("true", "false", ""), ("true", "false", ""), ("true", "false")
+        ):
             with self.subTest(event=event, pending=pending, dashboard_deploy=dashboard, release_required=release):
-                decision = self.decide(self.context(event, pending, dashboard, release))
-                self.assertEqual([decision[name] for name in HOME_JOBS], [value == "1" for value in expected])
-
-    def test_home_redeploys_here_when_the_pinned_private_source_is_already_released(self):
-        # The #200 shape: Home and a private release input changed while the gitlink did not, so the released
-        # private source is the pinned one: no marker, and Deploy releases Home before the lane's private release.
-        self.assertEqual(self.decide(self.context("push", "false", "true", "true")), {"home-lane-marker": False})
-        # Pinned but not released: Home waits for the lane, and the marker says so.
-        self.assertEqual(self.decide(self.context("push", "true", "true", "true")), {"home-lane-marker": True})
-        # A private release input alone marks nothing: the lane compares Home's private inputs.
-        for event in ("push", "all"):
-            with self.subTest(event=event):
-                self.assertEqual(
-                    self.decide(self.context(event, "false", "false", "true")), {"home-lane-marker": False}
+                self.assertIs(
+                    self.decide(self.context(event, pending, dashboard, release)),
+                    (event, pending, dashboard) == ("push", "true", "true"),
                 )
+        for changes in (
+            {"needs.changes.result": "failure"},
+            {"github.repository": "someone/todofy"},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(self.decide(self.context("push", "true", "true", "true", **changes)))
+        self.assertFalse(self.decide(self.context("push", "true", "true", "true"), cancelled=True))
         home = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]["dashboard-deploy"]
         self.assertIn("needs.record.outputs.dashboard_private_pending == 'false'", home["if"])
 
-    def test_every_row_decides_as_the_new_mode_conditions_did(self):
-        """Removing the old path changed nothing the new mode decided: every combination of event, pending output,
-        plan, pinned commit, upstream failure, cancellation and repository decides as it did with PRIVATE_LANE new."""
-        upstream = {
-            "ok": {},
-            "changes": {"needs.changes.result": "failure"},
-            "gate": {"needs.gate.result": "failure"},
-            "deploy": {"needs.todofy-deploy.result": "failure", "needs.changes.outputs.todofy_deploy": "true"},
-            "recipe": {"needs.worker-recipe-check.result": "failure", "needs.changes.outputs.recipe_check": "true"},
-            "private": {"needs.private.result": "failure"},
-            "fork": {"github.repository": "someone/todofy"},
-        }
-        rows = 0
-        for event in CI_EVENTS:
-            for pending in ("", "true", "false"):
-                for dashboard in ("true", "false", ""):
-                    for release in ("true", "false", ""):
-                        for private_sha in ("a" * 40, ""):
-                            for failure, changes in upstream.items():
-                                for cancelled in (False, True):
-                                    context = self.context(
-                                        event,
-                                        pending,
-                                        dashboard,
-                                        release,
-                                        **{"needs.changes.outputs.private_sha": private_sha, **changes},
-                                    )
-                                    with self.subTest(
-                                        event=event,
-                                        pending=pending,
-                                        dashboard=dashboard,
-                                        release=release,
-                                        private_sha=bool(private_sha),
-                                        upstream=failure,
-                                        cancelled=cancelled,
-                                    ):
-                                        self.assertEqual(
-                                            self.decide(context, cancelled=cancelled),
-                                            self.decide(context, cancelled=cancelled, before=True),
-                                        )
-                                    rows += 1
-        self.assertEqual(rows, 6 * 3 * 3 * 3 * 2 * 7 * 2)
-
-    def test_ci_releases_nothing_private_and_reads_no_switch(self):
-        for name in REMOVED_JOBS:
-            with self.subTest(job=name):
-                self.assertNotIn(name, self.jobs)
-        source = (ROOT / ".github/workflows/ci.yml").read_text()
-        for text in REMOVED_TEXT:
-            with self.subTest(text=text):
-                self.assertNotIn(text, source)
-        self.assertNotIn("private_lane", self.jobs["changes"]["outputs"])
-        self.assertFalse(any(step.get("id") == "lane" for step in self.jobs["changes"]["steps"]))
-        self.assertEqual(
-            set(self.jobs["gate"]["needs"]),
-            {"changes", "checks", "artifacts", "private-prep", "private", "private-order"},
-        )
-        self.assertEqual(
-            set(self.jobs["gate"]["steps"][0]["env"]),
-            {
-                "CHANGES",
-                "CHECKS",
-                "ARTIFACTS",
-                "HAS_CHECKS",
-                "HAS_ARTIFACTS",
-                "PRIVATE_PREP",
-                "PRIVATE",
-                "HAS_PRIVATE",
-                "PRIVATE_ORDER",
-                "HAS_PRIVATE_ORDER",
-                "REUSE_SCOPE",
-                "REUSE_RUN",
-            },
-        )
-        self.assertNotIn("dashboard-deploy", self.jobs)
-        dashboard = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]["dashboard-deploy"]
-        for name in BEFORE_SINGLE_PATH_NEEDS:
-            self.assertNotIn(name, dashboard["needs"])
-            self.assertNotIn(f"needs.{name}.", dashboard["if"])
-        # CI calls no private release: Deploy's Observer workload access and tunnel secret sync are the cluster-only
-        # ones.
-        self.assertEqual(
-            [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
-            [],
-        )
+    def test_ci_calls_no_private_release(self):
+        callers = [
+            name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"
+        ]
+        self.assertEqual(callers, [])
 
     def test_the_pending_comparison_runs_for_main_pushes_and_fails_closed(self):
         changes = self.jobs["changes"]

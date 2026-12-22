@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from personal_cloud.observer import collector
+from personal_cloud.observer.metrics import WORKLOAD_LABEL
 from ziyixi_proto.fleet.telemetry.v1.host_report_pb import HostReport
 from ziyixi_proto.wire_json import from_wire, to_wire
 
@@ -49,7 +50,8 @@ class CollectorInventoryTests(unittest.TestCase):
                     runtime_status=lambda env: None,
                     source_sha=lambda: None,
                     node_metrics=lambda namespace, pods: metrics,
-                    discover=lambda namespace: (inventory, []),
+                    discover=lambda namespace, **memory: (inventory, []),
+                    deliveries=lambda namespace: ([], {}),
                 )
             )
             if encode is not None:
@@ -156,6 +158,7 @@ class CollectorInventoryTests(unittest.TestCase):
                         runtime_status=lambda e: None,
                         source_sha=lambda: None,
                         node_metrics=lambda namespace, pods: None,
+                        deliveries=lambda namespace: ([], {}),
                     )
                 )
                 with patch.object(collector, "discover", side_effect=first):
@@ -166,6 +169,32 @@ class CollectorInventoryTests(unittest.TestCase):
                     collector.observe(env, 2)
                 self.assertEqual(seen, [{}, {"nightly-job": "2026-12-20T00:45:00Z"}])
                 self.assertFalse(state_file.exists())
+
+    def test_a_refused_delivery_is_remembered_until_it_arrives(self):
+        refused = {
+            "metadata": {"name": "sample", "generation": 1, "labels": {WORKLOAD_LABEL: "sample-delivery"}},
+            "spec": {"sourceRef": {"kind": "GitRepository", "name": "sample"}},
+            "status": {"observedGeneration": 1, "conditions": [{"type": "Ready", "status": "False"}]},
+        }
+        arrived = {**refused, "status": {"observedGeneration": 1, "conditions": [{"type": "Ready", "status": "True"}]}}
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"FLEET_STATE_DIR": directory}
+            state_file = Path(directory) / "delivery-refused.json"
+            for found, state, remembered in (
+                (([refused], {}), "starting", True),
+                (([refused], {}), "degraded", True),
+                (None, None, True),  # Unread: the report says so, and the memory stays.
+                (([refused], {}), "degraded", True),
+                (([arrived], {}), "ready", False),
+            ):
+                with (
+                    patch.object(collector, "discover", lambda namespace, **memory: (INVENTORY, [])),
+                    patch.object(collector, "deliveries", lambda namespace, found=found: found),
+                ):
+                    inventory, _ = collector.workloads(env, "personal-cloud")
+                self.assertEqual(inventory["state"], "observed" if found else "truncated")
+                self.assertEqual([row["state"] for row in inventory.get("jobs", [])], [state] if found else [])
+                self.assertEqual(state_file.exists(), remembered)
 
 
 if __name__ == "__main__":

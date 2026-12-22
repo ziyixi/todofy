@@ -1,0 +1,169 @@
+/**
+ * Home while the apps it watches, its own stores or Storage are silent, slow or wrong: the production bundle with its
+ * real Durable Object, D1 and R2. Every app of app.toml's `[[dependencies]]` takes its turn, a new one by itself.
+ */
+import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import {
+  act,
+  blackhole,
+  delay,
+  expect,
+  expectCall,
+  fail,
+  onCall,
+  reply,
+  serviceTest,
+  type Action,
+  type BindingCall,
+  type Dependency,
+  type RunningService,
+  type ServiceTestContext,
+} from '@ziyixi/service-test';
+import { backupFaults } from '@ziyixi/service-test/backup';
+import { loginFaults } from '@ziyixi/service-test/login';
+import { fakeBackupCopies } from '@ziyixi/service-test/storage';
+
+const MINUTE = 60_000;
+const ROUND = 30 * MINUTE;
+const TICKED = /"event":"tick","ran":true/u;
+
+/** The dependencies whose state Home reads on every round, and the app each one answers for. */
+const apps = ({ dependencies }: ServiceTestContext): { readonly app: string; readonly binding: string }[] =>
+  dependencies
+    .filter(({ service }) => service === 'ops.v1.OpsService')
+    .map(({ id, name }: Dependency) => ({ app: id.replaceAll('_', '-'), binding: name }));
+
+/** A healthy app's answers: its state, nothing deferred, and no canary under way. */
+const healthy = (app: string): Action<BindingCall, unknown> =>
+  act(({ method }) =>
+    method === 'status'
+      ? reply({
+          version: 'ops-v1',
+          app,
+          generated_at: new Date().toISOString(),
+          health: 'ok',
+          modes: { maintenance: false },
+          guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
+          signals: [],
+          counters: {},
+          last_backup_at: null,
+          ui_url: `https://${app}.example.com/`,
+          capabilities: [],
+        })
+      : fail('unavailable'),
+  );
+
+/** Every app healthy, the website never synced and Storage taking copies, until a test says otherwise. */
+function allHealthy(context: ServiceTestContext): void {
+  for (const { app, binding } of apps(context)) onCall(context.binding(binding)).willByDefault(healthy(app));
+  onCall(context.binding('WEBSITE_SYNC')).willByDefault(fail('unavailable'));
+  fakeBackupCopies(context.binding('BACKUP_COPIES'));
+}
+
+/** One round, as the cron trigger runs it half an hour after the one before. */
+async function round(service: RunningService): Promise<void> {
+  await service.advanceClock(ROUND);
+  await service.cron('*/30 * * * *');
+}
+
+/** What the last round found, by app: no error, or its code. */
+async function errors(service: RunningService): Promise<Record<string, string | undefined>> {
+  const { apps: read } = await service.client(DashboardUiService).getOpsView({ name: 'opsView' });
+  return Object.fromEntries(read.map(({ entry, error }) => [entry, error]));
+}
+
+serviceTest('gives a silent, slow, failing or lying app a state of its own, and no other app', async (context) => {
+  allHealthy(context);
+  const service = await context.start({ timeScale: 0.1 });
+  /** What an app does in one round, and the error Home shows for it. */
+  const faults: readonly ((app: string) => readonly [Action<BindingCall, unknown>, string?])[] = [
+    (app) => [delay(200, healthy(app))],
+    () => [blackhole(), 'timeout'],
+    () => [fail('a stack trace'), 'unavailable'],
+    () => [reply('<html>not the answer</html>'), 'invalid_output'],
+    () => [reply({ version: 'ops-v9' }), 'invalid_output'],
+    () => [healthy('someone-else'), 'invalid_output'],
+  ];
+  for (const turn of faults.keys()) {
+    const expected: Record<string, string | undefined> = {};
+    for (const [index, { app, binding }] of apps(context).entries()) {
+      const fault = faults[(index + turn) % faults.length] ?? (() => [blackhole()]);
+      const [action, error] = fault(app);
+      onCall(context.binding(binding)).willByDefault(action);
+      expected[app] = error;
+    }
+    await round(service);
+    expect(await errors(service)).toEqual(expected);
+  }
+  await service.logged(TICKED, faults.length);
+});
+
+serviceTest('ends a round in which nothing answers, within its budget of calls', async (context) => {
+  const outside = [
+    context.mockHost('https://api.cloudflare.com', 'GET', '/*'),
+    context.mockHost('https://api.cloudflare.com', 'POST', '/*'),
+    context.mockHost('https://api.github.com', 'GET', '/*'),
+  ];
+  for (const host of outside) onCall(host).willByDefault(blackhole());
+  const workers = context.dependencies.filter(({ via }) => via === 'binding').map(({ name }) => context.binding(name));
+  for (const worker of workers) onCall(worker).willByDefault(blackhole());
+  const token = 'synthetic_token';
+  const service = await context.start({
+    timeScale: 0.02,
+    env: { CF_ANALYTICS_TOKEN: token, GITHUB_ACTIONS_TOKEN: token },
+  });
+  const calls = () => [workers, outside].map((mocks) => mocks.reduce((sum, mock) => sum + mock.calls.length, 0));
+  let [others = 0, internet = 0] = calls();
+  for (const turn of [1, 2, 3]) {
+    await round(service);
+    await service.logged(TICKED, turn);
+    const [othersNow = 0, internetNow = 0] = calls();
+    expect(othersNow - others).toBeLessThanOrEqual(30);
+    expect(othersNow - others + internetNow - internet).toBeLessThanOrEqual(60);
+    [others, internet] = [othersNow, internetNow];
+  }
+  for (const mock of [...workers.slice(0, 3), ...outside]) expect(mock.calls.length).toBeGreaterThan(0);
+  expect((await service.fetch('/')).status).toBe(200);
+});
+
+for (const store of ['BACKUPS', 'BACKUP_COPIES', 'DB'])
+  serviceTest(`goes on with its rounds and its pages while ${store} never answers`, async (context) => {
+    allHealthy(context);
+    expectCall(context.binding(store)).willRepeatedly(blackhole());
+    const service = await context.start({ timeScale: 0.02 });
+    await round(service);
+    await context.binding(store).called();
+    expect((await service.fetch('/api/v1/homeView')).status).toBe(200);
+    await round(service);
+    await service.logged(TICKED, 2);
+  });
+
+serviceTest('says in time that the assistant’s records and the requests are away, and only there', async (context) => {
+  allHealthy(context);
+  for (const name of ['ASSISTANT_RECORDS', 'TRACES']) expectCall(context.binding(name)).willRepeatedly(blackhole());
+  const service = await context.start({ timeScale: 0.05 });
+  const home = service.client(DashboardUiService);
+  for (const page of [
+    home.getSchedulesView({ name: 'schedulesView' }),
+    home.getAgreementsView({ name: 'agreementsView' }),
+    home.getRequestsView({ name: 'requestsView' }),
+  ])
+    await expect(page).rejects.toMatchObject({ status: { reason: 'UNAVAILABLE' } });
+  expect((await home.getHomeView({ name: 'homeView' })).name).toBe('homeView');
+});
+
+serviceTest('asks the website for one sync when its answer was lost, and learns of it later', async (context) => {
+  allHealthy(context);
+  const relay = context.binding('WEBSITE_SYNC');
+  const sent = expectCall(relay, { method: 'requestSync' }).times(1).willOnce(blackhole());
+  const service = await context.start({ timeScale: 0.05 });
+  const requestId = crypto.randomUUID();
+  const ask = () => service.client(DashboardUiService).requestWebsiteSync({ name: 'websiteSync', requestId });
+  expect((await ask()).request).toMatchObject({ errorCode: 'timeout' });
+  expectCall(relay, { method: 'getSyncRequest' }).willOnce(reply({ request_id: requestId, state: 'pending' }));
+  expect((await ask()).request?.requestId).toBe(requestId);
+  expect(sent.calls).toBe(1);
+});
+
+loginFaults('https://home.ziyixi.science/api/v1/homeView', allHealthy);
+backupFaults({ others: allHealthy, asked: (service) => service.cron('*/30 * * * *') });

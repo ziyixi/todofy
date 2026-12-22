@@ -19,7 +19,7 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { outboundPerRefresh, outboundPerTick } from '../../src/registry.ts';
 import { answerProbes, PATHS, startFlows, status, type FlowHarness } from './flows.ts';
-import { agentPolicyBindings, storeAgentMode, type QueueProbe, type StubApp } from './harness.ts';
+import { agentPolicy, storeAgentMode, type QueueProbe, type StubApp } from './harness.ts';
 import { CONFIG, FakeDaemon, ORIGIN } from '../platform-daemon.ts';
 
 /**
@@ -96,7 +96,7 @@ const opRun = (id: string, state: string, fields: Partial<catalog.OpRun> = {}): 
 });
 
 /**
- * A harness with HomeState's probe under a policy the agent may act under (agentPolicyBindings), its agent mode raised to
+ * A harness with HomeState's probe under a policy the agent may act under (agentPolicy), its agent mode raised to
  * allow_t1, Mail Hero reporting op_catalog, every status read at T by a tick.
  */
 async function start(
@@ -105,10 +105,10 @@ async function start(
   const flows = await startFlows({
     queueProbe: true,
     ...options,
+    policy: await agentPolicy(),
     bindings: {
       CANARY_UTC_HOUR: '23',
       DEV_NOW: new Date(T).toISOString(),
-      ...(await agentPolicyBindings()),
       ...options.bindings,
     },
   });
@@ -813,7 +813,7 @@ describe("Home's own operations", () => {
 
   it("backup_verify: the queue's start only records it, the Alarm checks the backup in its own steps, a later read ends it", async () => {
     const { h: flows, home } = await start({ backups: true });
-    const bucket = await flows.mf.getR2Bucket('HOME_BACKUPS', 'home');
+    const bucket = await flows.mf.getR2Bucket('BACKUPS', 'home');
     // This month's restore drill passed (src/restore.ts): its call to the scratch is not due here.
     await home.probeKv('own_restore_drill', {
       since: T,
@@ -866,7 +866,7 @@ describe("the Alarm's share", () => {
     }
     const sent = await runs(home);
     expect(sent[0]?.state).not.toBe('queued');
-    const backup = await flows.mf.getR2Bucket('HOME_BACKUPS', 'home');
+    const backup = await flows.mf.getR2Bucket('BACKUPS', 'home');
     expect((await backup.list()).objects.length).toBeGreaterThan(0);
     // The queue's next read comes before the next day's backup.
     expect(await home.probeArmed()).toBe(sent[0]?.next_at);

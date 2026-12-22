@@ -240,8 +240,8 @@ message EmbeddedSource {
 // UUID strings, nonce and token query values, and copyright years are masked. Absolute dates and other numbers
 // are kept: a price or a version is often the point.
 message NormalizeOptions {
-  // Lines (after normalization and masking) to drop from both sides of every comparison: the suppressed
-  // drawer's "ignore this line". Snapshots keep them, so an ignore and its undo never move the notified
+  // Lines (after normalization and masking) to drop from both sides of every comparison: a suppressed
+  // change's "ignore this line". Snapshots keep them, so an ignore and its undo never move the notified
   // state. At most 100, each at most 300 characters.
   repeated string ignored_lines = 1 [(google.api.field_behavior) = OPTIONAL];
   // Masks nothing but `ignored_lines`.

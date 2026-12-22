@@ -311,12 +311,24 @@ filegroup(
     ],
 )
 
+# The systemd observer's AppArmor profile, which a bootstrap bundle carries with its license.
+filegroup(
+    name = "apparmor_profile",
+    srcs = [
+        "apparmor/LICENSE",
+        "apparmor/personal-cloud-systemd-observer-v1",
+    ],
+    visibility = [
+        "//platform/tests/observer:__pkg__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
+)
+
 filegroup(
     name = "static_deployment_inputs",
     srcs = [
         "app.toml",
-        "apparmor/LICENSE",
-        "apparmor/personal-cloud-systemd-observer-v1",
+        ":apparmor_profile",
         ":manifests",
     ],
     visibility = ["//tools:__pkg__"],

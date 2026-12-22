@@ -17,10 +17,16 @@ Deployment、CronJob 与 Pod 模板上的 `fleet.ziyixi.science/workload` 标签
 （`ErrImagePull`、`ImagePullBackOff`）时，该行带 `image_pull_failed: true`，不报原因文字。上次运行失败的 CronJob 行
 另读该别名在上次成功之后最新的失败 Pod，带 `last_failure`（`oom_killed` 内存上限、`deadline_exceeded` 超时、`evicted`
 被驱逐、`error` 其他非零退出）和容器退出码 `last_exit_code`，不报终止消息或日志；失败 Pod 已被清掉或读不到时不带。
+Flux 的 Kustomization 带同一标签时（`platform/flux/releases`、私有应用的设置）也是一行任务
+（`platform/src/personal_cloud/observer/deliveries.py`）：它的一次运行是 Flux 拿到的一个新版本，时间取自 Flux 自己的记录。
+来源取不到或签名不对（这时 Kustomization 仍显示就绪，用着旧版本）、应用被拒绝、或新版本没有就绪，连续两次报告都是如此才算
+失败，发布途中不算；上一次报告看到的拒绝记在状态目录的 `delivery-refused.json`。集群没有 Flux 时没有这些行，读不到时清单
+记为截断。
 已结束、删除中的 Pod 不参与当前值。清单读取失败、分页不完整或别名冲突保持未知，
 不与发布版本核验混用。就绪探针未声明时明确显示；Kubernetes Ready 不代表外部入口或业务成功。
 
-只读发现权限的唯一来源在 `platform/k3s/observer-discovery`。正常 main 发布先通过受控 Actions 核对并应用它，
+只读发现权限的唯一来源在 `platform/k3s/observer-discovery`；读 Flux 对象的那一条只在 `flux-system` 命名空间，写在
+`platform/flux/controllers/access.yaml`，由 Private administration 应用。正常 main 发布先通过受控 Actions 核对并应用它，
 VPS 发布等待该步骤与 Fleet 消费端成功后再更新观察器。身份没有 Secret、日志、exec 或修改资源的权限。
 内存可用量是 MemAvailable 加上 ZFS ARC 高于 `c_min` 的部分（与 htop、btop 同一规则：内核在内存压力下回收它，
 MemAvailable 却不计入），不超过总量；ARC 统计是内核全局、所有用户可读的 `/proc/spl/kstat/zfs/arcstats`，无需挂载。

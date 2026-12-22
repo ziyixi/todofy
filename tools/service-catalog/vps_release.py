@@ -360,7 +360,8 @@ def flux_release(release: Release) -> str:
     applied = {
         "apiVersion": "kustomize.toolkit.fluxcd.io/v1",
         "kind": "Kustomization",
-        "metadata": metadata,
+        # Fleet shows by these labels whether the release arrived.
+        "metadata": metadata | {"labels": _metadata(f"{release.app}-delivery", release.app)["labels"]},
         "spec": {
             "serviceAccountName": NAMESPACE,
             "sourceRef": {"kind": "OCIRepository", "name": release.app},

@@ -1799,6 +1799,18 @@ def ops_bindings_region(catalog: Catalog) -> str:
     ).rstrip("\n")
 
 
+def ops_dependencies_region(catalog: Catalog) -> str:
+    """The `[[dependencies]]` of the same bindings (dashboard/app.toml), each call within Home's limit of one status
+    (dashboard/worker/src/ops-client.ts OPS_TIMEOUT_MS)."""
+    owners = {worker["script"]: worker["app"] for worker in catalog.workers}
+    return "\n\n".join(
+        f'[[dependencies]]\nid = "{entry.replace("-", "_")}"\napp = "{owners[b["service"]]}"\n'
+        f'service = "ops.v1.OpsService"\nvia = "binding"\nname = "{b["binding"]}"\n'
+        "attempt_ms = 10000\ndeadline_ms = 10000\nattempts = 1"
+        for entry, b in catalog.ops_bindings.items()
+    )
+
+
 def assistant_bindings_region(catalog: Catalog) -> str:
     """Personal MCP's binding to each app that declares tools for the owner's assistant (personal-mcp/wrangler.toml,
     tools/assistant), apart from its bindings to the same apps for the tools written by hand."""
@@ -1911,6 +1923,10 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     switcher = replace_region(switcher, "domains", domains_region(), "  //")
     home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
     home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
+    manifest_path = "dashboard/app.toml"
+    manifest = replace_region(
+        (catalog.root / manifest_path).read_text(), "ops-dependencies", ops_dependencies_region(catalog), "#"
+    )
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
     assistant_path = "personal-mcp/wrangler.toml"
     assistant = replace_region(
@@ -1977,6 +1993,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         storage_path: storage,
         switcher_path: switcher,
         home_path: home,
+        manifest_path: manifest,
         assistant_path: assistant,
         types_path: types,
         reports_path: reports,

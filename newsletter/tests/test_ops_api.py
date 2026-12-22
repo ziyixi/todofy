@@ -160,10 +160,11 @@ def test_operations_change_only_the_notion_replica(client, path):
 def test_a_closed_deployment_gate_refuses_operations(tmp_path):
     with clients.TestClient(
         application.create_app(
-            config(tmp_path, bootstrap_drain_key="bootstrap-test"),
+            config(tmp_path),
             start_worker=False,
         )
     ) as client:
+        client.app.state.store.deployment.begin("maintenance-test")
         api, journal, _ = replica(client)
         for path in ROUTES:
             answer = client.post(

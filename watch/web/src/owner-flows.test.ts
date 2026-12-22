@@ -190,19 +190,18 @@ describe('ignored lines', () => {
         }),
       ],
     );
-    const root = await mount(server, '/');
-    const drawer = root.querySelector<HTMLDetailsElement>('details.drawer');
-    if (drawer === null) throw new Error('no drawer');
-    drawer.open = true;
-    drawer.dispatchEvent(new Event('toggle'));
-    await until(() => buttons(drawer, '忽略这一行').length === 2);
-    buttons(drawer, '忽略这一行')[0]?.click();
-    await until(() => server.mutations().length === 1);
-    await until(() => buttons(drawer, '忽略这一行').length === 2);
-    buttons(drawer, '忽略这一行')[1]?.click();
+    const root = await mount(server, '/?range=24h&show=noise');
+    root.querySelector<HTMLButtonElement>('button.pc-record')?.click();
+    const opened = document.querySelector('dialog') ?? document.body;
+    expect(buttons(opened, '忽略这一行')).toHaveLength(2);
+    buttons(opened, '忽略这一行')[0]?.click();
+    // The first line can be taken back in the window too.
+    await until(() => buttons(opened, '取消忽略').length === 1);
+    button(opened, '忽略这一行').click();
     await until(() => server.mutations().length === 2);
     expect(server.watches.get('watches/news')?.normalize?.ignoredLines).toEqual(['Visitors 121', 'Weather sunny']);
     // The toast's 撤销 is gone for the first line; the watch's page lists both, each with 取消忽略.
+    document.querySelector('dialog')?.close();
     window.history.replaceState(null, '', '/watches/news');
     root.replaceChildren();
     await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true) });

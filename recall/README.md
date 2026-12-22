@@ -32,8 +32,9 @@ the same Recall storage and Dropbox archive. The existing shared token remains v
   hour's, day's or site's own chart and the pages in it. The box on top searches.
 - **时间线** (`/day/<date>`): a day at a time (‹ ›, the date, 今天; ← → t): the summary, 24 hour cells shaded by focus
   (a tap jumps to the hour), and the day's sessions by site, each opening to its pages.
-- **查找** (`/search`): words and phrases over titles, URLs and the first 32 KiB of each page's latest text, beside the
-  sites read longest (a tap keeps one of them), with the chips 时间, 网站, 类型 (读过) and 停留, or the operators `site:`, `after:` (`after:昨天` too), `before:`, `type:read` and `dwell:`
+- **查找** (`/search`): words and phrases over titles, URLs and the first 32 KiB of each page's latest text. Each result
+  says when the page was read last, for how long and how often. Beside them two charts of everything found: when it was
+  read and on which sites; a tap on a column or a site keeps only that. The box carries the chips 时间, 网站, 类型 (读过) and 停留, or the operators `site:`, `after:` (`after:昨天` too), `before:`, `type:read` and `dwell:`
   typed in the box; 相关 · 最新. A single Chinese character is not searchable (the index is of character pairs). Each
   search reads a bounded number of rows, and searches stop for the rest of the UTC day once the day's read budget is
   spent (design §6.3). Archiving files does not clear the search index; its existing size budget still determines

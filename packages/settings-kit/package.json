@@ -1,0 +1,25 @@
+{
+  "name": "@ziyixi/settings-kit",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The service framework's plugin `settings`: values that reach a service apart from its releases. It reads the newest published version, keeps the last one the service accepted, and answers common.settings.v1.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ziyixi/proto": "workspace:*"
+  },
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //packages/settings-kit:typecheck_tests",
+    "test": "bazel test //packages/settings-kit:unit_tests",
+    "check": "bazel test //packages/settings-kit:check"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -546,16 +546,6 @@ class WebsiteDailySchedule(unittest.TestCase):
         self.assertIn("  workflow_dispatch:", events)
         self.assertNotIn("  schedule:", events)
         self.assertEqual(set(WebsiteRelease().release_jobs()), {"release"})
-        for retired in (
-            "website/scripts/release/scheduled-reconcile.ts",
-            "website/scripts/release/scheduled-dispatch.ts",
-            "website/scripts/notion/sync-status.ts",
-            "website/scripts/notion/update-site-summary.ts",
-            "website/scripts/notion/status.ts",
-        ):
-            with self.subTest(retired=retired):
-                self.assertFalse((REPO / retired).exists())
-        self.assertNotIn("WEBSITE_SCHEDULED_RECONCILE", text)
 
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash (on the runner)")

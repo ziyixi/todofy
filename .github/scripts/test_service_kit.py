@@ -16,7 +16,6 @@ sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
 from catalog import load_catalog  # noqa: E402
 
 OLD = {
-    "dashboard",
     "todofy",
     "website",
 }

@@ -91,14 +91,15 @@ The UI labels this a straight-line estimate.
   `worker/test/runtime/cpu.test.ts` and `api-cpu.test.ts` and run without cached CPU results.
 - `outboundPerTick()` derives the allowed call count from registered statuses/probes, guarded producers, the canary,
   bounded drift steps and the GitHub reads (`ACTIONS_CALLS_PER_TICK`, `CHANGES_CALLS_PER_TICK`,
-  `LAYOUT_CALLS_PER_TICK` and `RELEASES_CALLS_PER_TICK`); the digest makes no call. Opening 发布 may read the
+  `LAYOUT_CALLS_PER_TICK` and `RELEASES_CALLS_PER_TICK`) and one service's refused settings
+  (`SETTINGS_CALLS_PER_TICK`); the digest makes no call. Opening 发布 may read the
   production ledger itself, at most `RELEASES_CALLS_PER_VIEW` (6) GETs and only when its last read is two minutes old. The
   registry check holds it within `MAX_OUTBOUND_PER_TICK` (60) and an owner refresh within `MAX_OUTBOUND_PER_REFRESH`
   (32), the private catalog's probes included; the public registry's tests keep room in both for the largest private
   catalog Home accepts (`PRIVATE_CATALOG_ENTRIES_MAX`, 8 entries of one probe each), so a public change cannot push a
   private catalog over budget. Home ran within Workers Free's 50 subrequests until the owner sized it
   for the account's Workers Paid plan on 2026-12-10, so a new app needs no other app's room. Calls into other Workers
-  (status reads, `setGuard`, the canary) are held apart within `MAX_WORKER_CALLS` (30) by `workerCallsPerTick()`:
+  (status reads, a `listSettings`, `setGuard`, the canary) are held apart within `MAX_WORKER_CALLS` (30) by `workerCallsPerTick()`:
   Cloudflare runs at most 32 Workers for one request on any plan, each service binding call counting as one. The
   operation queue's calls (an app's runOp and getOpRun, the deployment daemon's RunOperation and GetOperation) happen
   in the Alarm, at most `queueOutboundPerAlarm()` an invocation (`queueWorkerCallsPerAlarm()` of them into other

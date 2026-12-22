@@ -1,6 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
-load("//tools/bazel/python:tests.bzl", "unittest_test")
+load("//tools/bazel/python:tests.bzl", "pytest_test")
 
 package(default_visibility = ["//platform:__subpackages__"])
 
@@ -10,40 +10,24 @@ py_library(
     imports = ["../.."],
 )
 
-unittest_test(
-    name = "deployment_test_kubernetes",
+pytest_test(
+    name = "tests",
     size = "small",
-    srcs = ["test_kubernetes.py"],
-    data = ["//platform:pyproject.toml"],
+    srcs = [
+        "test_kubernetes.py",
+        "test_ops_commands.py",
+    ],
+    args = ["platform/tests/deployment"],
+    config = "//platform:pyproject.toml",
     imports = [
         "..",
         "../..",
         "../../src",
         "../status_daemon",
     ],
-    modules = ["tests.deployment.test_kubernetes"],
     deps = [
         ":package",
         "//platform/src/personal_cloud/deployment:kubernetes",
-        "@python_deps//kubernetes",
-        "@python_deps//urllib3",
-    ],
-)
-
-unittest_test(
-    name = "deployment_test_ops_commands",
-    size = "small",
-    srcs = ["test_ops_commands.py"],
-    data = ["//platform:pyproject.toml"],
-    imports = [
-        "..",
-        "../..",
-        "../../src",
-        "../status_daemon",
-    ],
-    modules = ["tests.deployment.test_ops_commands"],
-    deps = [
-        ":package",
         "//platform/src/personal_cloud/deployment:ops_commands",
         "//platform/src/personal_cloud/deployment:store",
         "//platform/src/personal_cloud/status_daemon:server",
@@ -52,14 +36,8 @@ unittest_test(
         "@python_deps//cryptography",
         "@python_deps//fastapi",
         "@python_deps//httpx",
-    ],
-)
-
-test_suite(
-    name = "tests",
-    tests = [
-        ":deployment_test_kubernetes",
-        ":deployment_test_ops_commands",
+        "@python_deps//kubernetes",
+        "@python_deps//urllib3",
     ],
 )
 

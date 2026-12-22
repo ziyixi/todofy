@@ -8,15 +8,6 @@ exports_files(glob(
 ))
 
 filegroup(
-    name = "files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-filegroup(
     name = "action_files",
     srcs = glob(
         ["*/action.yml"],

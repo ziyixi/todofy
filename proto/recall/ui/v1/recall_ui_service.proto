@@ -317,6 +317,8 @@ message SearchPagesResponse {
   // the 5,000 pages visited last (recall/docs/design.md §6.3). Reported only when the bound can change the results.
   // The UI says which and suggests a shorter range, a condition or another word.
   bool candidates_capped = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // All the results together, for the charts beside them; on the first page only.
+  SearchSummary summary = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of GetVisit.

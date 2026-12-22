@@ -41,6 +41,8 @@ class Flux(unittest.TestCase):
         held: dict[str, set[tuple[str, str]]] = {}
         for binding in self.of("RoleBinding"):
             self.assertEqual(binding["roleRef"]["kind"], "Role")
+            if binding["metadata"]["name"] == "flux-observer":
+                continue  # test_fleet_shows_whether_each_release_arrived
             for subject in binding["subjects"]:
                 self.assertEqual((subject["kind"], subject["namespace"]), ("ServiceAccount", SYSTEM))
                 held.setdefault(subject["name"], set()).add(
@@ -89,6 +91,17 @@ class Flux(unittest.TestCase):
         directory = ROOT / "flux/releases"
         listed = yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"]
         self.assertEqual(listed, sorted({item.name for item in directory.iterdir()} - {"kustomization.yaml"}))
+
+    def test_fleet_shows_whether_each_release_arrived(self):
+        for item in self.of("Kustomization"):
+            labels, name = item["metadata"]["labels"], item["metadata"]["name"]
+            self.assertEqual(labels["fleet.ziyixi.science/workload"], f"{name}-delivery")
+            self.assertEqual(labels["app.kubernetes.io/part-of"], "platform" if name == "k3s" else name)
+        (binding,) = (item for item in self.of("RoleBinding") if item["metadata"]["name"] == "flux-observer")
+        observer = {"kind": "ServiceAccount", "name": "platform-observer", "namespace": "personal-cloud"}
+        self.assertEqual((binding["metadata"]["namespace"], binding["subjects"]), (SYSTEM, [observer]))
+        (role,) = (item for item in self.of("Role") if item["metadata"]["name"] == binding["roleRef"]["name"])
+        self.assertEqual({verb for rule in role["rules"] for verb in rule["verbs"]}, {"list"})
 
     def test_every_release_takes_only_what_deploy_on_main_attested(self):
         sources = {item["metadata"]["name"]: item["spec"] for item in self.of("OCIRepository")}

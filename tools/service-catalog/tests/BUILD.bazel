@@ -142,10 +142,6 @@ unittest_test(
 unittest_test(
     name = "test_domains",
     srcs = ["test_domains.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/service-catalog:python_sources",
-    ],
     imports = [
         ".",
         "..",
@@ -181,10 +177,6 @@ unittest_test(
 unittest_test(
     name = "test_scheduled_jobs",
     srcs = ["test_scheduled_jobs.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/service-catalog:python_sources",
-    ],
     imports = [
         ".",
         "..",

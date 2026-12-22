@@ -18,7 +18,7 @@ import { FailureReason, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { button, el, fill, kitButton, segmented, textField, toast, type Child } from '@ziyixi/ui-dom';
-import { failureText, hostOf, sharedUrl, watchIdOf, when } from '../format.ts';
+import { hostOf, openFailureText, sharedUrl, watchIdOf, when } from '../format.ts';
 import { emptyDraft, settingsForm, watchOf, type Draft } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
 
@@ -99,9 +99,7 @@ function previewChildren(
   ];
   return [
     el('p', { class: 'muted' }, fetchLine(preview)),
-    failed
-      ? el('p', { class: 'warn' }, `健康检查未通过：${failureText(preview.failure, preview.fetch?.httpStatus ?? 0)}`)
-      : null,
+    failed ? el('p', { class: 'warn' }, `健康检查未通过：${openFailureText(preview.failure, preview.fetch)}`) : null,
     preview.numberValue !== '' ? el('p', {}, `读到的数值：${preview.numberValue}`) : null,
     preview.availability !== '' ? el('p', {}, `供货状态：${preview.availability}`) : null,
     blocks.length > 0 ? el('h2', {}, '页面区块（点按选择）') : null,
@@ -131,7 +129,7 @@ function previewChildren(
 /** The status line after a preview: the failed gate, or how many lines it compares and blocks are picked. */
 function previewStatus(preview: PreviewResult, draft: Draft): string {
   if (preview.failure !== FailureReason.UNSPECIFIED)
-    return `健康检查未通过：${failureText(preview.failure, preview.fetch?.httpStatus ?? 0)}`;
+    return `健康检查未通过：${openFailureText(preview.failure, preview.fetch)}`;
   return `将比较 ${String(preview.normalizedLines.length)} 行，已选 ${String(draft.include.length + draft.exclude.length)} 个区块`;
 }
 

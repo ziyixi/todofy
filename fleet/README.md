@@ -93,12 +93,14 @@ submit telemetry. Missing telemetry remains unknown, and process/readiness check
 （`web/src/apps.ts` 的生成区段 `vps-apps`），私有应用显示 id，没有标签的旧报告行归入“未归属应用”。常驻服务显示
 Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪探针；定时任务（CronJob）显示最近一次按计划运行的结果、
 上次运行和上次成功时间、是否暂停，上次运行失败且 observer 读到原因时还显示失败原因（超出内存上限被终止、超过运行时限、
-被节点驱逐或出错退出）和退出码。常驻服务最多 16 项、定时任务最多 24 项，各自按别名排序；新增声明由 observer 发现，Fleet 无需维护应用列表。
+被节点驱逐或出错退出）和退出码。Flux 送进集群的每个服务和每份私有应用设置也是其中一行（别名以 `-delivery` 结尾，
+页面写“新版本送达”）：一次运行就是一个新版本，没送到时服务仍在用旧版本，这一行显示失败。常驻服务最多 16 项、定时任务
+（含送达）最多 32 项，各自按别名排序；新增声明由 observer 发现，Fleet 无需维护应用列表。
 报告只含别名、应用 id、固定状态、时间与数值，不含 namespace、对象或 Pod 名称、计划表达式、探测地址及响应内容。
 
 旧报告未提供清单、发现不可用或清单截断时，页面会说明未知范围。缺少计数显示未知；没有声明探针时明确显示
 “没有就绪检查”。这些观测使用报告时间，发布版本仍由独立的运行时与发布证据核验。提醒只按状态得出，不按应用写死：
-常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败为 `workload_job_failed`（警告，下次成功即消失；
+常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败或新版本没有送到为 `workload_job_failed`（警告，下次成功即消失；
 指标除计数外逐个列出失败任务的别名 `job_<别名>`，连字符换成下划线，最多 11 个，Home 的事项因此说明是哪个任务；
 observer 读到上次运行为何结束时名字带上原因、值是退出码，如 `job_sample_backup_oom_killed: 137` 是超出内存上限被杀，
 原因只有 `oom_killed`、`deadline_exceeded`、`evicted`、`error` 四种），
@@ -111,5 +113,5 @@ observer 读到上次运行为何结束时名字带上原因、值是退出码�
 `ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
 主机上的 k3s 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报 `current`/`outdated`/`unknown`），服务器（Fleet）的
 状态出现 `host_component_outdated`（警告）。k3s 由[官方升级镜像](../platform/flux/README.md#k3s)随平台发布升级，升级后下一轮报告即消失，
-Fleet 从不自动升级。旧 observer 报告里的主机 agent 状态（`host_converge_*`、`host_arm_refused`）仍能显示，新的 observer 不再发送。
+Fleet 从不自动升级。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

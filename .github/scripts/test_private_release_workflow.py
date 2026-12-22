@@ -570,9 +570,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def test_only_a_release_holds_the_ledger_key_and_its_last_step_says_what_it_did(self):
         """The private repository's ledger (private/ci/ledger.py): only `release` passes or reads the optional write
-        key; the job's last step and, for the release agent's phase documents, the release itself hold it. The last
-        step prints a fixed code when there is no key or no document; otherwise it publishes the runner file the
-        entry point wrote, then removes it."""
+        key; the job's last step writes the ledger with it and the release itself reads the workflows' states with it.
+        The last step prints a fixed code when there is no key or no document; otherwise it publishes the runner file
+        the entry point wrote, then removes it."""
         path = ROOT / ".github/workflows/private-release.yml"
         workflow = workflow_data(path)
         self.assertEqual(workflow["on"]["workflow_call"]["secrets"]["private_ledger_key"]["required"], "false")
@@ -626,34 +626,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     self.assertEqual(
                         calls.read_text(), f"private/ci/ledger.py publish --file {document}\n" if published else ""
                     )
-            # The release agent's document and key, when the release left them, join the same command and are removed.
-            wanted, key_file = temporary / "private-desired.json", temporary / "private-recipient.pem"
-            for name, value in (("PRIVATE_DESIRED_FILE", wanted), ("PRIVATE_RECIPIENT_FILE", key_file)):
-                self.assertEqual(step["env"][name], entry["env"][name])
-                self.assertEqual(Path(value).name, Path(step["env"][name].split("/")[-1]).name)
-            calls.write_text("")
-            document.write_text("{}")
-            wanted.write_text("{}")
-            key_file.write_text("synthetic-public-key")
-            result = subprocess.run(
-                ["bash", "-e", "-c", step["run"]],
-                env={
-                    "PRIVATE_LEDGER_FILE": str(document),
-                    "PRIVATE_DESIRED_FILE": str(wanted),
-                    "PRIVATE_RECIPIENT_FILE": str(key_file),
-                    "PRIVATE_LEDGER_KEY": "synthetic-key",
-                    "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
-                },
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 0)
-            self.assertEqual(
-                calls.read_text(),
-                f"private/ci/ledger.py publish --file {document} --desired {wanted} --recipient {key_file}\n",
-            )
-            self.assertEqual([path.exists() for path in (document, wanted, key_file)], [False, False, False])
 
     def test_only_fixed_shape_plan_results_reach_the_public_log(self):
         fingerprint = "create=1,update=12@0123456789abcdef"
@@ -795,35 +767,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     expected += "::error::PRIVATE_PUBLICATION_FAILED\n"
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (7, expected))
                     self.assertEqual((captured, left), (True, False))
-
-    def test_the_release_agents_outcome_reaches_the_log_only_as_a_generic_code(self):
-        """The release agent's step after a verified release (private/agent/lane.py) never fails it: its
-        outcome is a notice, and only an AGENT_/DESIRED_/K3S_ code passes the boundary as it is."""
-        line = '{"event": "private_agent", "outcome": "%s"}\n'
-        with tempfile.TemporaryDirectory() as directory:
-            for output, status, expected in (
-                (line % "AGENT_INSTALLED", 0, "::notice::PRIVATE_AGENT=AGENT_INSTALLED\n"),
-                (line % "K3S_CLUSTER_AUTHORITY_MISSING", 0, "::notice::PRIVATE_AGENT=K3S_CLUSTER_AUTHORITY_MISSING\n"),
-                (line % "private_release_failed_bazel_build", 0, "::notice::PRIVATE_AGENT=OTHER\n"),
-                (line % "AGENT_X synthetic-secret", 0, ""),
-                ("", 0, ""),
-            ):
-                with self.subTest(output=output):
-                    result, captured, left = self.operate(directory, "release", status, output)
-                    self.assertEqual(
-                        (result.returncode, result.stdout + result.stderr),
-                        (0, expected + "::notice::PRIVATE_PUBLICATION_COMPLETE\n"),
-                    )
-                    self.assertEqual((captured, left), (True, False))
-        entry = next(
-            step
-            for step in workflow_data(ROOT / ".github/workflows/private-release.yml")["jobs"]["release"]["steps"]
-            if step.get("name") == ENTRY_STEP
-        )
-        self.assertEqual(
-            entry["env"]["PRIVATE_AGENT_READ_KEY"],
-            "${{ inputs.operation == 'release' && secrets.private_ssh_key || '' }}",
-        )
 
     def test_failed_operation_projects_only_bounded_http_metadata(self):
         metadata = {
@@ -1431,13 +1374,13 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
-            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store"],
+            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store", "host-retire"],
         )
         self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "manifests", "workload"})
         # The administrator directories; the private code refuses any other.
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["manifests"]["options"],
-            ["private/k3s/release-identity", "platform/flux/controllers", "platform/flux/releases"],
+            ["private/k3s/release-identity", "private/k3s/flux", "platform/flux/controllers", "platform/flux/releases"],
         )
         # The break-glass restart names a workload from a fixed list; the private code refuses any other.
         self.assertEqual(
@@ -1490,6 +1433,10 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "${{ inputs.manifests }}")
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
         self.assertEqual(entry["env"]["PRIVATE_K3S_WORKLOAD"], "${{ inputs.workload }}")
+        self.assertEqual(
+            entry["env"]["PRIVATE_SETTINGS_KEY"],
+            "${{ inputs.manifests == 'private/k3s/flux' && secrets.TODOFY_PRIVATE_SSH_KEY || '' }}",
+        )
         self.assertEqual(entry["env"]["PRIVATE_PARENT_SHA"], "${{ steps.source.outputs.source }}")
         self.assertEqual(entry["env"]["PRIVATE_REVISION"], "${{ steps.source.outputs.revision }}")
         self.assertIn('GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py', entry["run"])
@@ -1510,7 +1457,14 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         options = {"workflow": "private-admin.yml", "job": "administer", "step": ADMINISTRATION_STEP}
         with tempfile.TemporaryDirectory() as directory:
-            for operation in ("k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store"):
+            for operation in (
+                "k3s-check",
+                "k3s-plan",
+                "k3s-apply",
+                "k3s-restart",
+                "k3s-enable-kv-store",
+                "host-retire",
+            ):
                 for status in (0, 7):
                     with self.subTest(operation=operation, status=status):
                         result, captured, left = self.operate(directory, operation, status, private_output, **options)

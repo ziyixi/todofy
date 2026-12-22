@@ -29,6 +29,7 @@ import {
   CHANGES_CALLS_PER_TICK,
   DRIFT_CALLS_PER_TICK,
   LAYOUT_CALLS_PER_TICK,
+  SETTINGS_CALLS_PER_TICK,
   RELEASES_CALLS_PER_TICK,
   VIEW_BODY_BUDGET,
   VIEW_BODY_PER_SOURCE,
@@ -229,7 +230,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'FLEET', guard: false },
     tile_metric: null,
-    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'daemon_k3s_inactive', 'daemon_k3s_failed', 'daemon_k3s_missing', 'daemon_k3s_unknown', 'daemon_k3s_activating', 'daemon_k3s_deactivating', 'daemon_cloudflared_inactive', 'daemon_cloudflared_failed', 'daemon_cloudflared_missing', 'daemon_cloudflared_unknown', 'daemon_cloudflared_activating', 'daemon_cloudflared_deactivating', 'daemon_ssh_inactive', 'daemon_ssh_failed', 'daemon_ssh_missing', 'daemon_ssh_unknown', 'daemon_ssh_activating', 'daemon_ssh_deactivating', 'daemon_cloudflared_platform_inactive', 'daemon_cloudflared_platform_failed', 'daemon_cloudflared_platform_missing', 'daemon_cloudflared_platform_unknown', 'daemon_cloudflared_platform_activating', 'daemon_cloudflared_platform_deactivating', 'cluster_degraded', 'cluster_unavailable', 'cluster_unknown', 'disk_high', 'memory_high', 'deployment_pending', 'release_held', 'release_failed', 'release_in_progress', 'runtime_drift', 'runtime_repair_manual', 'runtime_comparison_unavailable', 'ops_channel_invalid', 'host_component_outdated', 'host_converge_locked', 'host_converge_failed', 'host_converge_blocked', 'host_arm_refused', 'host_converge_in_progress', 'workload_unready', 'workload_job_failed', 'workload_image_pull_failed', 'workload_inventory_incomplete'],
+    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'daemon_k3s_inactive', 'daemon_k3s_failed', 'daemon_k3s_missing', 'daemon_k3s_unknown', 'daemon_k3s_activating', 'daemon_k3s_deactivating', 'daemon_cloudflared_inactive', 'daemon_cloudflared_failed', 'daemon_cloudflared_missing', 'daemon_cloudflared_unknown', 'daemon_cloudflared_activating', 'daemon_cloudflared_deactivating', 'daemon_ssh_inactive', 'daemon_ssh_failed', 'daemon_ssh_missing', 'daemon_ssh_unknown', 'daemon_ssh_activating', 'daemon_ssh_deactivating', 'cluster_degraded', 'cluster_unavailable', 'cluster_unknown', 'disk_high', 'memory_high', 'deployment_pending', 'ops_channel_invalid', 'host_component_outdated', 'workload_unready', 'workload_job_failed', 'workload_image_pull_failed', 'workload_inventory_incomplete'],
     order: 8,
   },
   {
@@ -675,7 +676,7 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'watch-evidence', kind: 'r2', name: 'Watch 页面证据与截图', entry: 'watch', match: 'watch-evidence' },
   // Watch's own daily backups (watch/wrangler.toml BACKUPS), created by "Infra apply" before Watch bound it.
   { id: 'watch-backups', kind: 'r2', name: 'Watch 备份', entry: 'watch', match: 'watch-backups' },
-  // Home's own daily backups (dashboard/wrangler.toml HOME_BACKUPS), created by "Infra apply" before Home bound it.
+  // Home's own daily backups (dashboard/wrangler.toml BACKUPS), created by "Infra apply" before Home bound it.
   { id: 'home-backups', kind: 'r2', name: 'Home 备份', entry: 'home', match: 'home-backups' },
   // StorageState's own daily backups (storage/wrangler.toml STORAGE_BACKUPS), created by "Infra apply" before Storage bound it.
   { id: 'storage-backups', kind: 'r2', name: 'Storage 备份', entry: 'storage', match: 'storage-backups' },
@@ -914,10 +915,10 @@ export const REGISTRY: RegistryDef = {
 
 /**
  * Signals every ops_v1 entry may emit that belong to the platform rather than a stage: reachability
- * (`status_unavailable`), the guard (`guard_shed`) and an operation's timed pause (`op_paused`, contracts/ops-v1
- * IMPLEMENTATION.md §1), shown on the app's card and its page.
+ * (`status_unavailable`), the guard (`guard_shed`), an operation's timed pause (`op_paused`, contracts/ops-v1
+ * IMPLEMENTATION.md §1) and a pushed setting it refuses (`setting_refused`), shown on the app's card and its page.
  */
-export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed', 'op_paused'];
+export const PLATFORM_SIGNALS: readonly string[] = ['status_unavailable', 'guard_shed', 'op_paused', 'setting_refused'];
 
 // ---- lookups ----------------------------------------------------------------------------------------
 
@@ -997,7 +998,7 @@ export function ownedDoNamespaces(registry: RegistryDef = REGISTRY): ReadonlyMap
  * setGuard per guarded entry, two canary calls per canary, the drift check's read-only calls (at most
  * DRIFT_CALLS_PER_TICK), the GitHub Actions read (at most ACTIONS_CALLS_PER_TICK), the CI and infrastructure merges'
  * read (at most CHANGES_CALLS_PER_TICK), the repository layout's read (at most LAYOUT_CALLS_PER_TICK), the production
- * ledger's read (at most RELEASES_CALLS_PER_TICK).
+ * ledger's read (at most RELEASES_CALLS_PER_TICK), and one service's refused settings (SETTINGS_CALLS_PER_TICK).
  */
 export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
@@ -1013,6 +1014,7 @@ export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
     ACTIONS_CALLS_PER_TICK +
     CHANGES_CALLS_PER_TICK +
     LAYOUT_CALLS_PER_TICK +
+    SETTINGS_CALLS_PER_TICK +
     RELEASES_CALLS_PER_TICK
   );
 }
@@ -1024,12 +1026,12 @@ export function outboundPerRefresh(registry: RegistryDef = REGISTRY): number {
 
 /**
  * Calls of one tick into other Workers through service bindings, within MAX_WORKER_CALLS: status() per ops_v1 entry (and
- * the relay's getSyncStatus), setGuard per guarded entry, the canary's two. Probes, GraphQL, drift and GitHub are fetches.
+ * the relay's getSyncStatus), one's listSettings, setGuard per guarded entry, the canary's two. Probes, GraphQL, drift and GitHub are fetches.
  */
 export function workerCallsPerTick(registry: RegistryDef = REGISTRY): number {
   const guarded = registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
   const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
-  return statusCalls(registry) + guarded + 2 * canaries;
+  return statusCalls(registry) + SETTINGS_CALLS_PER_TICK + guarded + 2 * canaries;
 }
 
 /** Calls of one owner refresh into other Workers: the status reads. */

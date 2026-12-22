@@ -210,17 +210,8 @@ function backupStep(report: HostReport, now: number): Omit<Step, 'pick' | 'href'
 
 function releaseStep({ runtime }: HostReport): Omit<Step, 'pick' | 'href'> {
   if (!runtime) return step('发布', '没有观测', 'unknown');
-  const phase = runtime.current_release?.phase ?? 'ready';
-  if (phase === 'failed') return step('发布', '上次发布失败', 'danger');
-  if (phase === 'held') return step('发布', '暂停，等处理', 'warn');
-  if (phase !== 'ready') return step('发布', '正在发布', 'idle');
-  const plan = runtime.reconcile_plan;
   const settled = runtime.workloads.every((item) => item.release.state === 'ready');
-  // Flux compares the cluster with the code itself; only an observer from before it reports a plan.
-  if (!plan) return settled ? step('发布', '版本都对') : step('发布', '还没完成', 'warn');
-  if (plan.state === 'clean' && settled) return step('发布', '和代码一致');
-  if (plan.state === 'unavailable') return step('发布', settled ? '版本都对' : '还没完成', 'unknown');
-  return step('发布', settled ? '运行配置有差异' : '还没完成', 'warn');
+  return settled ? step('发布', '版本都对') : step('发布', '还没完成', 'warn');
 }
 
 /** The strip: what a request or a job depends on, from the host outward. An old report proves nothing about now. */

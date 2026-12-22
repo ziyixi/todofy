@@ -72,7 +72,8 @@ spec:
       expression: >-
         ['kv-store-data', 'newsletter-auth', 'newsletter-config', 'newsletter-data', 'observer-state',
         'platform-state']
-    # Loopback only, one port each for Newsletter's and the runtime daemon's host listeners.
+    # Loopback only: Newsletter's host listener, and the runtime daemon's former one (RETIRING in
+    # platform/checks/admission_cases.py).
     - name: hostPorts
       expression: '[8765, 18765]'
     # The reviewed Localhost AppArmor profiles a container may run under besides the runtime's default: the observer's.
@@ -82,9 +83,7 @@ spec:
     - name: seccompProfiles
       expression: '[]'
     # Each host file a Pod may mount: its path, type, whether a mount may write (access) and the Localhost AppArmor
-    # profile a container must run under to mount it (profile; empty: none). The observer's read-only metadata; the
-    # entries below /usr/local/libexec and /var/lib/personal-cloud are the retired release daemon's and connector's
-    # (RETIRING in platform/checks/admission_cases.py).
+    # profile a container must run under to mount it (profile; empty: none). The observer's read-only metadata.
     - name: hostPaths
       expression: >-
         [{'path': '/run/dbus/system_bus_socket', 'type': 'Socket', 'access': 'ro',
@@ -92,13 +91,7 @@ spec:
         {'path': '/proc/meminfo', 'type': 'File', 'access': 'ro', 'profile': ''},
         {'path': '/proc/1/net/dev', 'type': 'File', 'access': 'ro', 'profile': ''},
         {'path': '/usr/lib/os-release', 'type': 'File', 'access': 'ro', 'profile': ''},
-        {'path': '/var/lib/rancher/k3s', 'type': 'Directory', 'access': 'ro', 'profile': ''},
-        {'path': '/usr/local/libexec/personal-cloud', 'type': 'Directory', 'access': 'ro', 'profile': ''},
-        {'path': '/var/lib/personal-cloud/connector-upgrade/request', 'type': 'DirectoryOrCreate', 'access': 'rw',
-        'profile': ''},
-        {'path': '/var/lib/personal-cloud/connector-upgrade/status', 'type': 'DirectoryOrCreate', 'access': 'ro',
-        'profile': ''},
-        {'path': '/var/lib/personal-cloud/host-converge', 'type': 'DirectoryOrCreate', 'access': 'rw', 'profile': ''}]
+        {'path': '/var/lib/rancher/k3s', 'type': 'Directory', 'access': 'ro', 'profile': ''}]
   validations:
     - expression: >-
         variables.containers.all(c,

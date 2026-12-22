@@ -13,5 +13,5 @@ worker_sources(
         "//proto/links/ui/v1:ts",
         "//proto/ts:filter",
     ],
-    web_limits = True,
+    web_types = ["limits.ts"],
 )

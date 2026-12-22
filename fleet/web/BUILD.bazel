@@ -19,7 +19,7 @@ web_package(
         "//:node_modules/@types/react-dom",
         "//:node_modules/vitest",
         "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//fleet/worker/src:limits_web",
+        "//fleet/worker/src:web_types",
     ],
     npm = [
         "@tanstack/react-query",

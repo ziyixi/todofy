@@ -21,6 +21,7 @@ from ziyixi_proto.platform.runtime.v1.runtime_pb import NodeStatus
 from ziyixi_proto.wire_json import from_wire, to_wire
 
 from ..deployment.kubernetes import Client, DependencyUnavailable
+from .deliveries import deliveries, with_deliveries
 from .discovery import MAX_JOBS, TIMESTAMP, discover
 from .host_components import host_components
 from .metrics import WORKLOAD_KEY, host_disk_percent, host_memory, node_metrics
@@ -29,6 +30,15 @@ from .provenance import source_sha
 from .systemd_snapshot import configured_daemons, legacy_daemons
 from .systemd_snapshot import read as systemd_snapshot
 from .transport import ObserverError, _request
+
+# What one report remembers for the next, a time by alias, each in its own file of FLEET_STATE_DIR: the CronJobs that a
+# run outside their schedule repaired (discovery.py), and the deliveries that were refused (deliveries.py).
+RECOVERED_CRONJOBS = "cronjob-success"
+REFUSED_DELIVERIES = "delivery-refused"
+
+
+def _now() -> str:
+    return dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def kube(env: dict[str, str], *, kubelet_versions: list[str] | None = None) -> dict[str, object]:
@@ -254,14 +264,14 @@ def components(kubelet_versions: list[str]) -> list[dict[str, str]] | None:
         return None
 
 
-def _cronjob_success_path(env: dict[str, str]) -> Path | None:
+def _remembered_path(env: dict[str, str], name: str) -> Path | None:
     directory = env.get("FLEET_STATE_DIR")
-    return Path(directory) / "cronjob-success.json" if directory else None
+    return Path(directory) / f"{name}.json" if directory else None
 
 
-def _load_cronjob_success(env: dict[str, str]) -> dict[str, str] | None:
-    """Remembered out-of-band CronJob recovery timestamps from FLEET_STATE_DIR, or None when no state dir is set."""
-    path = _cronjob_success_path(env)
+def _load_remembered(env: dict[str, str], name: str) -> dict[str, str] | None:
+    """What an earlier report left in FLEET_STATE_DIR under `name`: a time by alias; None when no state dir is set."""
+    path = _remembered_path(env, name)
     if path is None:
         return None
     try:
@@ -280,9 +290,9 @@ def _load_cronjob_success(env: dict[str, str]) -> dict[str, str] | None:
     }
 
 
-def _save_cronjob_success(env: dict[str, str], before: dict[str, str], after: dict[str, str]) -> None:
-    """Persists active CronJob recovery timestamps atomically; any I/O error never costs the heartbeat."""
-    path = _cronjob_success_path(env)
+def _save_remembered(env: dict[str, str], name: str, before: dict[str, str], after: dict[str, str]) -> None:
+    """Persists times by alias atomically; any I/O error never costs the heartbeat."""
+    path = _remembered_path(env, name)
     if path is None or after == before:
         return
     try:
@@ -291,7 +301,7 @@ def _save_cronjob_success(env: dict[str, str], before: dict[str, str], after: di
             return
         bounded = dict(sorted(after.items())[:MAX_JOBS])
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".cronjob-success-", mode="w", delete=False) as out:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{name}-", mode="w", delete=False) as out:
             os.chmod(out.name, 0o600)
             json.dump(bounded, out, separators=(",", ":"))
             out.flush()
@@ -302,20 +312,29 @@ def _save_cronjob_success(env: dict[str, str], before: dict[str, str], after: di
         pass
 
 
+def workloads(env: dict[str, str], namespace: str) -> tuple[dict[str, object], list]:
+    """The workload inventory, with what Flux delivers, and the Pods its usage is read for."""
+    recovered, refused = (_load_remembered(env, name) for name in (RECOVERED_CRONJOBS, REFUSED_DELIVERIES))
+    now_recovered: dict[str, str] = {}
+    now_refused: dict[str, str] = {}
+    inventory, pods = discover(namespace, recovered=recovered, updated_recovered=now_recovered)
+    observed = inventory["state"] == "observed"
+    found = deliveries(namespace)
+    inventory = with_deliveries(inventory, found, refused=refused, still_refused=now_refused, now=_now())
+    from_wire(WorkloadInventory, inventory, strict=True)
+    if recovered is not None and observed:
+        _save_remembered(env, RECOVERED_CRONJOBS, recovered, now_recovered)
+    if refused is not None and found is not None:
+        _save_remembered(env, REFUSED_DELIVERIES, refused, now_refused)
+    return inventory, pods
+
+
 def observe(env: dict[str, str], sequence: int) -> bytes:
     namespace = env.get("FLEET_KUBE_NAMESPACE", "personal-cloud")
     kubelet_versions: list[str] = []
     cluster = kube(env, kubelet_versions=kubelet_versions)
-    saved_success = _load_cronjob_success(env)
     try:
-        if saved_success is None:
-            workload_inventory, pods = discover(namespace)
-        else:
-            updated_success: dict[str, str] = {}
-            workload_inventory, pods = discover(namespace, recovered=saved_success, updated_recovered=updated_success)
-        from_wire(WorkloadInventory, workload_inventory, strict=True)
-        if saved_success is not None and workload_inventory.get("state") == "observed":
-            _save_cronjob_success(env, saved_success, updated_success)
+        workload_inventory, pods = workloads(env, namespace)
     except Exception:  # noqa: BLE001 — optional discovery never costs the heartbeat.
         workload_inventory, pods = {"state": "unavailable", "workloads": []}, []
     disk, memory = resource_percentages()
@@ -328,7 +347,7 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         "epoch": int(env.get("FLEET_HOST_EPOCH", "1")),
         "sequence": sequence,
         "receipt_id": str(uuid.uuid4()),
-        "observation_time": dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "observation_time": _now(),
         "daemons": legacy_daemons(selected),
         "configured_daemons": selected,
         "cluster": cluster,

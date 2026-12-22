@@ -41,11 +41,20 @@ export function analyticsConfigured(env: Pick<Env, 'CF_ANALYTICS_TOKEN'>): boole
 
 /**
  * DEV_NOW as epoch milliseconds: the instant that a request signed in by the loopback dev bypass takes
- * as now (http.ts passes it to HomeState), so local development and the workerd tests choose the time
+ * as now (requestNow, which api.ts passes to HomeState), so local development and the workerd tests choose the time
  * instead of reading the wall clock. Null (the object's own clock) when unset or not an RFC 3339 UTC
  * timestamp. Production never holds it (deploy/test/wrangler-config.test.mjs) and never bypasses Access,
  * so there the API paths always read Date.now().
  */
 export function devNow(env: Pick<Env, 'DEV_NOW'>): number | null {
   return parseTimestamp((env.DEV_NOW ?? '').trim());
+}
+
+/**
+ * The instant HomeState takes as now for an owner's request: DEV_NOW where the loopback dev bypass signs requests in
+ * (local development and the workerd tests pin the clock with it), else null, the object's own Date.now(). An enabled
+ * bypass refuses every request from elsewhere (edge-auth), so a stray DEV_NOW moves no request that Access verified.
+ */
+export function requestNow(env: Pick<Env, 'DEV_AUTH_BYPASS' | 'DEV_NOW'>): number | null {
+  return env.DEV_AUTH_BYPASS === 'true' ? devNow(env) : null;
 }

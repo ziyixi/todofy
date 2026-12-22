@@ -80,6 +80,14 @@ def get(url: str, method: str = "GET") -> tuple[int, dict, bytes]:
 
 
 class DrillTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        """One bundle for all of them, since rendering it takes most of a second: no test writes to it."""
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.bundle = Path(temporary.name).resolve() / "bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, cls.bundle)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -290,13 +298,11 @@ class DrillTests(unittest.TestCase):
             self.assertEqual(clean_host.listeners(), [])
 
     def test_the_drill_bundle_still_loads_and_only_its_cronjobs_trust_and_storage_origin_change(self):
-        source = self.base / "bundle"
-        prepare.prepare(ROOT, SHA, IMAGES, source)
         target = self.base / "drill-bundle"
         origin = "https://" + node_address.ADDRESS
-        manifest = clean_host.patch_bundle(source, target, origin, "synthetic CA\n")
+        manifest = clean_host.patch_bundle(self.bundle, target, origin, "synthetic CA\n")
         self.assertEqual(config.load_bundle(target), manifest)
-        original = config.read_json(source / "runtime.json")
+        original = config.read_json(self.bundle / "runtime.json")
         runtime = config.read_json(target / "runtime.json")
         patched = runtime["items"]
 
@@ -359,7 +365,7 @@ class DrillTests(unittest.TestCase):
         self.assertRegex(origin, jobkit.ORIGIN)
         # The foundation adds the CA's ConfigMap in the namespace, last; nothing else changes.
         foundation = config.read_json(target / "foundation.json")["items"]
-        self.assertEqual(foundation[:-1], config.read_json(source / "foundation.json")["items"])
+        self.assertEqual(foundation[:-1], config.read_json(self.bundle / "foundation.json")["items"])
         self.assertEqual(
             foundation[-1],
             {
@@ -373,13 +379,13 @@ class DrillTests(unittest.TestCase):
             {
                 name
                 for name in manifest["files"]
-                if manifest["files"][name] != config.load_bundle(source)["files"][name]
+                if manifest["files"][name] != config.load_bundle(self.bundle)["files"][name]
             },
             {"runtime.json", "foundation.json", "flux-releases.json"},
         )
         releases = config.read_json(target / "flux-releases.json")["items"]
         self.assertTrue(all(item["spec"].pop("suspend") for item in releases))
-        self.assertEqual(releases, config.read_json(source / "flux-releases.json")["items"])
+        self.assertEqual(releases, config.read_json(self.bundle / "flux-releases.json")["items"])
         self.assertEqual(
             {item["metadata"]["name"] for item in releases if item["kind"] == "Kustomization"},
             set(flux_drill.RELEASES),
@@ -391,10 +397,8 @@ class DrillTests(unittest.TestCase):
 
     def test_the_drill_bundle_s_workloads_and_install_jobs_are_admitted(self):
         """Every pod the drill runs keeps to the platform namespace's admission policy, which the install applies."""
-        source = self.base / "bundle"
-        prepare.prepare(ROOT, SHA, IMAGES, source)
         target = self.base / "drill-bundle"
-        manifest = clean_host.patch_bundle(source, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
+        manifest = clean_host.patch_bundle(self.bundle, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
         policy = admission.load()
         runtime = config.read_json(target / "runtime.json")["items"]
         foundation = config.read_json(target / "foundation.json")["items"]
@@ -412,10 +416,8 @@ class DrillTests(unittest.TestCase):
 
     def test_no_drill_pod_reports_to_the_profiles_fleet_host(self):
         """The admission phase starts an observer Job: its report goes to a reserved name, never to Fleet."""
-        source = self.base / "bundle"
-        prepare.prepare(ROOT, SHA, IMAGES, source)
         target = self.base / "drill-bundle"
-        manifest = clean_host.patch_bundle(source, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
+        manifest = clean_host.patch_bundle(self.bundle, target, "https://" + node_address.ADDRESS, "synthetic CA\n")
         fleet_host = manifest["profile"]["fleet_host"]
         self.assertTrue(fleet_host)
         runtime = config.read_json(target / "runtime.json")["items"]
@@ -437,7 +439,7 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(urls, [clean_host.FLEET_REPORT_URL])
         self.assertRegex(urls[0], r"^https://[a-z]+\.invalid/api/internal/fleet/v1/receipt$")
         # Only the observer's own environment changes.
-        original = config.read_json(source / "runtime.json")["items"]
+        original = config.read_json(self.bundle / "runtime.json")["items"]
 
         def observer(items):
             return [

@@ -10,9 +10,9 @@ each path against its policy again when it serves one, so a split written under 
 guarded path through.
 
 The guarded paths are those of the private checkout's own policy (`ops/policy.v1.json`, whose `home_only.guarded_paths`
-OPS_POLICY carries to Home unchanged); the files are the checkout's tracked ones (`git ls-files`), as the parent's
-guarded-path check sees them. covers() and touches() are Home's coversPath and touchesPath (guardrails/rules.ts); the
-cases files beside Home's tests hold both sides to the same answers.
+the compiled policy carries to Home unchanged); the files are the checkout's tracked ones (`git ls-files`), as the
+parent's guarded-path check sees them. covers() and touches() are Home's coversPath and touchesPath
+(guardrails/rules.ts); the cases files beside Home's tests hold both sides to the same answers.
 """
 
 from __future__ import annotations

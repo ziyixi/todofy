@@ -54,9 +54,10 @@ import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
 import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
+import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
 import { readAgreements, readSchedules } from './assistant-records.ts';
-import { buildSha } from './config.ts';
+import { buildSha, requestNow } from './config.ts';
 import type { Env } from './env.ts';
 import { readRequests, readWork, type Stretch } from './requests.ts';
 import { registryBody } from './registry-view.ts';
@@ -92,16 +93,8 @@ import { ReleasesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/releases_view_
 import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
 
-/** What every handler gets: src/http.ts authenticated the owner before routing. */
-export interface ApiContext {
-  readonly request: Request;
-  readonly env: Env;
-  /**
-   * The instant HomeState takes as now for this request: DEV_NOW when the loopback dev bypass signed the request in
-   * (local development and the workerd tests pin the clock with it), else null, the object's own Date.now().
-   */
-  readonly at: number | null;
-}
+/** What every handler gets: the login has passed, and for a mutation Origin and CSRF (src/http.ts). */
+export type ApiContext = OwnerCall<Env>;
 
 /** An ErrorInfo reason the dashboard answers: its own (dashboard.ui.v1.ErrorReason) or one every API shares. */
 export type Reason = Exclude<
@@ -373,7 +366,7 @@ async function callHome<T>(fn: () => Promise<T>): Promise<T> {
 async function viewAnswer(ctx: ApiContext, view: ViewId, refresh: boolean): Promise<PreEncoded> {
   const ifNoneMatch = refresh ? null : ctx.request.headers.get('if-none-match');
   const result = await callHome(
-    () => home(ctx.env).view(view, refresh, ifNoneMatch, ctx.at) as unknown as Promise<ViewBody>,
+    () => home(ctx.env).view(view, refresh, ifNoneMatch, requestNow(ctx.env)) as unknown as Promise<ViewBody>,
   );
   return new PreEncoded(result.body, { etag: result.etag });
 }
@@ -437,7 +430,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   async requestWebsiteSync(request, ctx) {
     if (request.name !== 'websiteSync') throw dashboardError('NOT_FOUND');
     const result = await callHome(
-      () => home(ctx.env).requestWebsiteSync(request.requestId, ctx.at) as unknown as Promise<WebsiteSyncOutcome>,
+      () =>
+        home(ctx.env).requestWebsiteSync(
+          request.requestId,
+          requestNow(ctx.env),
+        ) as unknown as Promise<WebsiteSyncOutcome>,
     );
     if (!result.ok) throw dashboardError('BAD_REQUEST');
     return ownAnswer(RequestWebsiteSyncResponseSchema, { request: result.request });
@@ -450,7 +447,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
           request.name,
           request.etag,
           request.requestId,
-          ctx.at,
+          requestNow(ctx.env),
         ) as unknown as Promise<AttentionMutationOutcome>,
     );
     if (!result.ok) throw dashboardError(result.code === 'attention_changed' ? 'ATTENTION_CHANGED' : 'BAD_REQUEST');
@@ -463,7 +460,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
           request.name,
           request.etag,
           request.requestId,
-          ctx.at,
+          requestNow(ctx.env),
         ) as unknown as Promise<AttentionMutationOutcome>,
     );
     if (!result.ok) throw dashboardError(result.code === 'attention_changed' ? 'ATTENTION_CHANGED' : 'BAD_REQUEST');
@@ -480,7 +477,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
         home(ctx.env).setGuardOverride(
           request.app as OpsApp,
           level,
-          ctx.at,
+          requestNow(ctx.env),
           requestIdOf(request.requestId),
           request.proof ?? '',
         ) as unknown as Promise<GuardOverrideOutcome>,
@@ -501,7 +498,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
       () =>
         home(ctx.env).switchQuotaPlan(
           plan,
-          ctx.at,
+          requestNow(ctx.env),
           requestIdOf(request.requestId),
           anchorDay,
           request.proof ?? '',
@@ -514,25 +511,29 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
 
   async getBackupOverview(request, ctx) {
     if (request.name !== 'backupOverview') throw dashboardError('NOT_FOUND');
-    const overview = await callHome(() => home(ctx.env).backupOverview(ctx.at) as unknown as Promise<BackupOverview>);
+    const overview = await callHome(
+      () => home(ctx.env).backupOverview(requestNow(ctx.env)) as unknown as Promise<BackupOverview>,
+    );
     return ownAnswer(BackupOverviewSchema, overview);
   },
 
   async getReleasesView(request, ctx) {
     if (request.name !== 'releasesView') throw dashboardError('NOT_FOUND');
-    const view = await callHome(() => home(ctx.env).releasesView(ctx.at) as unknown as Promise<ReleasesView>);
+    const view = await callHome(
+      () => home(ctx.env).releasesView(requestNow(ctx.env)) as unknown as Promise<ReleasesView>,
+    );
     return ownAnswer(ReleasesViewSchema, view);
   },
 
   // Both are long lists, sent as HomeState serialized them (as the views are); the runtime tests hold them to the IDL.
   async getReleaseHistory(request, ctx) {
     if (request.name !== 'releaseHistory') throw dashboardError('NOT_FOUND');
-    return new PreEncoded(await callHome(() => home(ctx.env).releaseHistory(ctx.at)));
+    return new PreEncoded(await callHome(() => home(ctx.env).releaseHistory(requestNow(ctx.env))));
   },
 
   async getSystemOverview(request, ctx) {
     if (request.name !== 'systemOverview') throw dashboardError('NOT_FOUND');
-    return new PreEncoded(await callHome(() => home(ctx.env).systemOverview(ctx.at)));
+    return new PreEncoded(await callHome(() => home(ctx.env).systemOverview(requestNow(ctx.env))));
   },
 
   async getSchedulesView(request, ctx) {
@@ -568,7 +569,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
 
   async getPlatformOpsKey(request, ctx) {
     if (request.name !== 'platformOpsKey') throw dashboardError('NOT_FOUND');
-    const key = await callHome(() => home(ctx.env).platformOpsKey(ctx.at) as unknown as Promise<PlatformOpsKeyView>);
+    const key = await callHome(
+      () => home(ctx.env).platformOpsKey(requestNow(ctx.env)) as unknown as Promise<PlatformOpsKeyView>,
+    );
     return ownAnswer(PlatformOpsKeySchema, key);
   },
 
@@ -581,7 +584,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
         home(ctx.env).rotatePlatformOpsKey(
           request.proof,
           requestId,
-          ctx.at,
+          requestNow(ctx.env),
         ) as unknown as Promise<RotatePlatformOpsKeyOutcome>,
     );
     if (!result.ok)
@@ -591,7 +594,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
 
   async getPasskeyStatus(request, ctx) {
     if (request.name !== PASSKEY_STATUS) throw dashboardError('NOT_FOUND');
-    const status = await callHome(() => home(ctx.env).passkeyStatus(ctx.at) as unknown as Promise<PasskeyStatusView>);
+    const status = await callHome(
+      () => home(ctx.env).passkeyStatus(requestNow(ctx.env)) as unknown as Promise<PasskeyStatusView>,
+    );
     return ownAnswer(PasskeyStatusSchema, status);
   },
 
@@ -601,7 +606,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
       () =>
         home(ctx.env).startPasskeyRegistration(
           request.proof ?? '',
-          ctx.at,
+          requestNow(ctx.env),
         ) as unknown as Promise<StartRegistrationOutcome>,
     );
     if (!result.ok) throw passkeyError(result.code);
@@ -617,7 +622,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
       label: request.label,
     };
     const result = await callHome(
-      () => home(ctx.env).finishPasskeyRegistration(input, ctx.at) as unknown as Promise<FinishRegistrationOutcome>,
+      () =>
+        home(ctx.env).finishPasskeyRegistration(
+          input,
+          requestNow(ctx.env),
+        ) as unknown as Promise<FinishRegistrationOutcome>,
     );
     if (!result.ok) throw passkeyError(result.code);
     return ownAnswer(FinishPasskeyRegistrationResponseSchema, { passkey: result.passkey });
@@ -629,7 +638,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     if (request.purpose === undefined) throw dashboardError('BAD_REQUEST');
     const purpose = toWire(PasskeyPurposeSchema, request.purpose);
     const result = await callHome(
-      () => home(ctx.env).startPasskeyAssertion(purpose, ctx.at) as unknown as Promise<StartAssertionOutcome>,
+      () =>
+        home(ctx.env).startPasskeyAssertion(purpose, requestNow(ctx.env)) as unknown as Promise<StartAssertionOutcome>,
     );
     if (!result.ok) throw passkeyError(result.code);
     return ownAnswer(StartPasskeyAssertionResponseSchema, { options: result.options });
@@ -645,7 +655,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
       user_handle: request.userHandle,
     };
     const result = await callHome(
-      () => home(ctx.env).verifyPasskeyAssertion(input, ctx.at) as unknown as Promise<VerifyAssertionOutcome>,
+      () =>
+        home(ctx.env).verifyPasskeyAssertion(input, requestNow(ctx.env)) as unknown as Promise<VerifyAssertionOutcome>,
     );
     if (!result.ok) throw passkeyError(result.code);
     return ownAnswer(VerifyPasskeyAssertionResponseSchema, { proof: result.proof });
@@ -654,7 +665,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   async removePasskey(request, ctx) {
     const result = await callHome(
       () =>
-        home(ctx.env).removePasskey(request.name, request.proof, ctx.at) as unknown as Promise<RemovePasskeyOutcome>,
+        home(ctx.env).removePasskey(
+          request.name,
+          request.proof,
+          requestNow(ctx.env),
+        ) as unknown as Promise<RemovePasskeyOutcome>,
     );
     if (!result.ok) throw result.code === 'passkey_unknown' ? dashboardError('NOT_FOUND') : passkeyError(result.code);
     return ownAnswer(RemovePasskeyResponseSchema, { passkey_status: result.status });
@@ -662,7 +677,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
 
   async getOpsInbox(request, ctx) {
     if (request.name !== OPS_INBOX) throw dashboardError('NOT_FOUND');
-    const inbox = await callHome(() => home(ctx.env).opsInbox(ctx.at));
+    const inbox = await callHome(() => home(ctx.env).opsInbox(requestNow(ctx.env)));
     return ownAnswer(OpsInboxSchema, inbox);
   },
 
@@ -675,12 +690,16 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   },
 
   async getOpsItem(request, ctx) {
-    const result = await callHome(() => home(ctx.env).opsItem(request.name, ctx.at) as Promise<HomeAnswer<unknown>>);
+    const result = await callHome(
+      () => home(ctx.env).opsItem(request.name, requestNow(ctx.env)) as Promise<HomeAnswer<unknown>>,
+    );
     return opsAnswer(OpsItemSchema, result);
   },
 
   async getAppRecord(request, ctx) {
-    const result = await callHome(() => home(ctx.env).appRecord(request.name, ctx.at) as Promise<HomeAnswer<unknown>>);
+    const result = await callHome(
+      () => home(ctx.env).appRecord(request.name, requestNow(ctx.env)) as Promise<HomeAnswer<unknown>>,
+    );
     return opsAnswer(AppRecordSchema, result);
   },
 
@@ -696,7 +715,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
       ...(request.until === undefined ? {} : { until: request.until }),
       ...(request.reason === undefined ? {} : { reason: request.reason }),
     };
-    const result = await callHome(() => home(ctx.env).decideOpsItem(input, ctx.at) as Promise<HomeAnswer<unknown>>);
+    const result = await callHome(
+      () => home(ctx.env).decideOpsItem(input, requestNow(ctx.env)) as Promise<HomeAnswer<unknown>>,
+    );
     return opsAnswer(DecideOpsItemResponseSchema, result);
   },
 
@@ -704,9 +725,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     const requestId = requiredRequestId(request.requestId);
     const result = await callHome(
       () =>
-        home(ctx.env).setOpsSwitch(request.name, request.value, request.proof, requestId, ctx.at) as Promise<
-          HomeAnswer<unknown>
-        >,
+        home(ctx.env).setOpsSwitch(
+          request.name,
+          request.value,
+          request.proof,
+          requestId,
+          requestNow(ctx.env),
+        ) as Promise<HomeAnswer<unknown>>,
     );
     return opsAnswer(SetOpsSwitchResponseSchema, result);
   },
@@ -714,7 +739,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   async undoOpsChange(request, ctx) {
     const requestId = requiredRequestId(request.requestId);
     const result = await callHome(
-      () => home(ctx.env).undoOpsChange(request.name, request.proof, requestId, ctx.at) as Promise<HomeAnswer<unknown>>,
+      () =>
+        home(ctx.env).undoOpsChange(request.name, request.proof, requestId, requestNow(ctx.env)) as Promise<
+          HomeAnswer<unknown>
+        >,
     );
     return opsAnswer(UndoOpsChangeResponseSchema, result);
   },
@@ -723,7 +751,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     const requestId = requiredRequestId(request.requestId);
     const result = await callHome(
       () =>
-        home(ctx.env).clearOpsIncident(request.name, request.proof, requestId, ctx.at) as Promise<HomeAnswer<unknown>>,
+        home(ctx.env).clearOpsIncident(request.name, request.proof, requestId, requestNow(ctx.env)) as Promise<
+          HomeAnswer<unknown>
+        >,
     );
     return opsAnswer(ClearOpsIncidentResponseSchema, result);
   },
@@ -732,7 +762,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     if (request.name !== USAGE_HISTORY) throw dashboardError('NOT_FOUND');
     const line = quotaLineOf(request.quota, FIRST_LINE);
     const days = request.days === 0 ? HISTORY_DAYS_DEFAULT : request.days;
-    const body = await callHome(() => home(ctx.env).usageHistoryView(line, days, ctx.at));
+    const body = await callHome(() => home(ctx.env).usageHistoryView(line, days, requestNow(ctx.env)));
     return new PreEncoded(body);
   },
 
@@ -745,7 +775,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     if (startsAt === null || endsAt === null) throw dashboardError('BAD_REQUEST');
     const ask = { quota, starts_at: startsAt, ends_at: endsAt, extra: request.expectedExtra ?? null };
     return usageWindowAnswer(
-      await callHome(() => home(ctx.env).addUsageWindow(ask, requestId, ctx.at) as Promise<UsageWindowOutcome>),
+      await callHome(
+        () => home(ctx.env).addUsageWindow(ask, requestId, requestNow(ctx.env)) as Promise<UsageWindowOutcome>,
+      ),
     );
   },
 
@@ -753,7 +785,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     const requestId = requiredRequestId(request.requestId);
     return usageWindowAnswer(
       await callHome(
-        () => home(ctx.env).endUsageWindow(request.name, requestId, ctx.at) as Promise<UsageWindowOutcome>,
+        () => home(ctx.env).endUsageWindow(request.name, requestId, requestNow(ctx.env)) as Promise<UsageWindowOutcome>,
       ),
     );
   },
@@ -761,7 +793,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   async runCanary(request, ctx) {
     if (!CANARY_NAMES.includes(request.name)) throw dashboardError('NOT_FOUND');
     const result = await callHome(
-      () => home(ctx.env).startCanary(ctx.at, requestIdOf(request.requestId)) as unknown as Promise<StartCanaryOutcome>,
+      () =>
+        home(ctx.env).startCanary(
+          requestNow(ctx.env),
+          requestIdOf(request.requestId),
+        ) as unknown as Promise<StartCanaryOutcome>,
     );
     if (result.ok) return ownAnswer(RunCanaryResponseSchema, { run: result.run });
     switch (result.code) {
@@ -784,7 +820,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
 export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiContext> = {
   async getBackupStatus(request, ctx) {
     if (request.name !== 'backupStatus') throw dashboardError('NOT_FOUND');
-    const status = await callHome(() => home(ctx.env).backupStatus(ctx.at) as unknown as Promise<BackupStatus>);
+    const status = await callHome(
+      () => home(ctx.env).backupStatus(requestNow(ctx.env)) as unknown as Promise<BackupStatus>,
+    );
     return ownAnswer(BackupStatusSchema, status);
   },
 

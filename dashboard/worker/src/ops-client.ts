@@ -198,7 +198,7 @@ export const CALLED_METHODS: { readonly [App in OpsApp]?: readonly string[] } = 
   recall: ['status', 'setGuard', 'runOp', 'getOpRun'],
   tasks: ['status', 'setGuard', 'runOp', 'getOpRun'],
   'personal-mcp': ['status', 'setGuard', 'runOp', 'getOpRun'],
-  'model-router': ['status', 'setGuard', 'runOp', 'getOpRun'],
+  'model-router': ['status', 'setGuard', 'runOp', 'getOpRun', 'listSettings'],
   links: ['status', 'setGuard', 'runOp', 'getOpRun'],
   storage: ['status', 'setGuard', 'runOp', 'getOpRun'],
   'newsletter-console': ['status', 'setGuard'],

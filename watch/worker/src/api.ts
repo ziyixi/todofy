@@ -15,7 +15,7 @@ import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { encodePageToken } from '@ziyixi/proto/page-token';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
-import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { EmptySchema, timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { Watch_Fetcher, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
@@ -25,6 +25,7 @@ import {
   ListWatchesResponseSchema,
   ServiceStatusSchema,
   type CapturePageResponse,
+  type ListChangesRequest,
   type PreviewWatchResponse,
   type ServiceStatus,
   WatchUiService,
@@ -51,7 +52,7 @@ import {
   type WatchConfig,
 } from './config.ts';
 import { earliestFetch, nextCheckAt, nextUtcMidnight, utcDay } from './etiquette.ts';
-import { newEtag, watchId as makeWatchId } from './ids.ts';
+import { changeIdAt, newEtag, watchId as makeWatchId } from './ids.ts';
 import {
   BROWSER_DAILY_MS,
   CHANGE_ID_PATTERN,
@@ -262,6 +263,23 @@ const CHANGE_FILTERS: Readonly<Record<string, ChangeStateName>> = {
   SUPPRESSED: 'suppressed',
   ACKNOWLEDGED: 'acknowledged',
 };
+
+/** The states ListChanges' filter keeps; undefined for an empty one, which keeps all. */
+function changeStates(filter: string): readonly ChangeStateName[] | undefined {
+  if (filter === '') return undefined;
+  const [, operator, name = ''] = /^state\s*(=|!=)\s*([A-Z_]+)$/.exec(filter) ?? [];
+  if (operator === '!=' && name === 'SUPPRESSED') return ['pending', 'confirmed', 'acknowledged'];
+  const state = CHANGE_FILTERS[name];
+  return operator === '=' && state !== undefined ? [state] : bad('filter is not valid');
+}
+
+/** ListChanges' range [start_time, end_time) as bounds on the change IDs, which start with their time. */
+function changeBounds({ startTime, endTime }: ListChangesRequest): { from?: string; before?: string } {
+  const from = startTime === undefined ? undefined : changeIdAt(timestampMs(startTime));
+  const before = endTime === undefined ? undefined : changeIdAt(timestampMs(endTime));
+  if (from !== undefined && before !== undefined && from >= before) bad('end_time must be after start_time');
+  return { ...(from === undefined ? {} : { from }), ...(before === undefined ? {} : { before }) };
+}
 
 export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContext> = {
   getSnapshot(request, ctx) {
@@ -581,16 +599,21 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   listChanges(request, ctx) {
     const watch = request.parent === 'watches/-' ? null : watchIdOf(request.parent);
     if (watch !== null) existing(ctx, watch);
-    const filter = /^\s*state\s*=\s*([A-Z_]+)\s*$/.exec(request.filter);
-    if (request.filter.trim() !== '' && (filter === null || CHANGE_FILTERS[filter[1] ?? ''] === undefined))
-      bad('filter is not valid');
-    const state = filter === null ? null : (CHANGE_FILTERS[filter[1] ?? ''] ?? null);
+    const filter = request.filter.trim();
+    const states = changeStates(filter);
+    const bounds = changeBounds(request);
     const size = pageSize(request.pageSize, CHANGE_PAGE);
-    const parameters = { parent: request.parent, filter: request.filter.trim() };
-    const before = cursorOf(bad, request.pageToken, parameters, (cursor) =>
-      typeof cursor === 'string' && CHANGE_ID_PATTERN.test(cursor) ? cursor : null,
+    const parameters = { parent: request.parent, filter, ...bounds };
+    const cursor = cursorOf(bad, request.pageToken, parameters, (last) =>
+      typeof last === 'string' && CHANGE_ID_PATTERN.test(last) ? last : null,
     );
-    const rows = ctx.store.changes(watch, state, before, size + 1);
+    const rows = ctx.store.changes({
+      watchId: watch ?? undefined,
+      states,
+      ...bounds,
+      ...(cursor === null ? {} : { before: cursor }),
+      limit: size + 1,
+    });
     const page = rows.slice(0, size);
     const names = new Map(
       ctx.store

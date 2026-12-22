@@ -588,11 +588,11 @@ pytest_test(
     name = "test_deployment_drain",
     srcs = ["test_deployment_drain.py"],
     config = _TEST_CONFIG,
-    data = _TEST_DATA + ["//:python_repository_test_data"],
+    data = _TEST_DATA,
     env = {
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
-        "BAZEL_COPY_WORKSPACE": "1",
+        "BAZEL_COPY_WORKSPACE": "1",  # The instructions must be real files, not links.
     },
     imports = _TEST_IMPORTS,
     plugins = ["pytest_asyncio.plugin"],

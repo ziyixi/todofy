@@ -1,10 +1,21 @@
 /**
- * What a click on the first screen opens: one window, its chart first. A page's 28 days and one day's changes with their
- * diffs, a day over all pages, how often pages are checked, what could not be read, and how long one way of reading
- * takes. A pick inside a window changes that window (`from`); a second one never opens.
+ * What a click on a chart or a line opens: one window, its chart first. One change with its diff, a page's 28 days and
+ * one day's changes, a day over all pages, how often pages are checked, what could not be read, and how long one way of reading
+ * takes. A pick inside a window changes that window (`from`); a second one never opens. A change shown in a window is
+ * read: nothing more has to be pressed.
  */
-import { bars, chartBox, columns, matrix, monthDay, openDetail, type DetailWindow } from '@ziyixi/ui-charts';
-import { el, emptyState, type Child } from '@ziyixi/ui-dom';
+import {
+  bars,
+  chartBox,
+  columns,
+  matrix,
+  monthDay,
+  openDetail,
+  type DetailWindow,
+  type MatrixCell,
+} from '@ziyixi/ui-charts';
+import { el, emptyState, kitLink, toast, type Child } from '@ziyixi/ui-dom';
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import type { ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { Change_State, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { FailureReason, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
@@ -14,6 +25,7 @@ import {
   dayOf,
   daysOf,
   dayTotals,
+  endOfDays,
   intervalCounts,
   intervalOf,
   lastActive,
@@ -22,9 +34,19 @@ import {
   type DayCount,
   type History,
 } from '../activity.ts';
-import { api, errorMessage } from '../api.ts';
+import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import type { ViewContext } from '../app.ts';
-import { failureText, healthGroup, intervalText, METHODS, ms, secondsText, watchIdOf, watchState } from '../format.ts';
+import {
+  failureText,
+  healthGroup,
+  intervalText,
+  METHODS,
+  ms,
+  secondsText,
+  watchIdOf,
+  watchState,
+  when,
+} from '../format.ts';
 import { changeCard } from './changes.ts';
 
 export interface WindowData {
@@ -32,8 +54,8 @@ export interface WindowData {
   readonly history: History;
   /** By ID; a watch whose settings change in a window is replaced here. */
   readonly watches: Map<string, Watch>;
-  /** Called after a change was read or a line ignored in a window. */
-  readonly changed: () => void;
+  /** Called after a line was ignored in a window, and with the names of the changes that were read by opening them. */
+  readonly changed: (read: readonly string[]) => void;
 }
 
 export const CHANGED = { name: '有变化', colour: 1 } as const;
@@ -108,18 +130,22 @@ function changeColumns(history: History, counts: readonly DayCount[], selected: 
   );
 }
 
-/** Whether the page could be read, day by day; nothing for a page that always was. */
+/** Whether a page could be read, day by day. */
+export function readingCells(history: History, counts: readonly DayCount[]): MatrixCell[] {
+  return counts.map(({ failed, broken }, day) => {
+    if (failed === 0) return { state: day < history.countedFrom ? 'unknown' : 'ok' };
+    return { state: broken > 0 ? 'danger' : 'warn', text: `${String(failed)} 次没读到` };
+  });
+}
+
+/** The same as one row; nothing for a page that always was. */
 function readingRow(history: History, counts: readonly DayCount[]): HTMLElement | null {
   if (counts.every(({ failed }) => failed === 0)) return null;
-  const cells = counts.map(({ failed, broken }, day) => {
-    if (failed === 0) return day < history.countedFrom ? ({ state: 'unknown' } as const) : ({ state: 'ok' } as const);
-    return { state: broken > 0 ? 'danger' : 'warn', text: `${String(failed)} 次没读到` } as const;
-  });
   return chartBox(
     matrix({
       label: '每天能不能读到',
       at: history.days.map(monthDay),
-      rows: [{ name: '读取', cells }],
+      rows: [{ name: '读取', cells: readingCells(history, counts) }],
       every: 3,
     }),
   );
@@ -128,38 +154,63 @@ function readingRow(history: History, counts: readonly DayCount[]): HTMLElement 
 /** The watch's changes found on day `day`, newest first. */
 async function changesOn({ days }: History, id: string, day: number): Promise<Change[]> {
   const found: Change[] = [];
+  const range = {
+    startTime: timestampFromMs(days[day] ?? 0),
+    endTime: timestampFromMs(days[day + 1] ?? endOfDays(days)),
+  };
   let pageToken = '';
   for (let page = 0; page < PAGES_MAX; page += 1) {
-    const answer = await api.listChanges({ parent: `watches/${id}`, pageSize: 50, pageToken });
-    found.push(...answer.changes.filter((change) => dayOf(days, ms(change.detectTime) ?? 0) === day));
-    const oldest = ms(answer.changes.at(-1)?.detectTime);
+    const answer = await api.listChanges({ parent: `watches/${id}`, pageSize: 50, pageToken, ...range });
+    found.push(...answer.changes);
     pageToken = answer.nextPageToken;
-    if (pageToken === '' || (oldest !== null && oldest < (days[day] ?? 0))) break;
+    if (pageToken === '') break;
   }
   return found;
 }
 
+/** Marks those of `changes` read that are not: the owner has them in front of them. */
+async function markRead(data: WindowData, changes: readonly Change[]): Promise<void> {
+  const read: string[] = [];
+  try {
+    for (const { name, state } of changes) {
+      if (state !== Change_State.CONFIRMED) continue;
+      const requestId = newRequestId();
+      await withRetry(() => api.acknowledgeChange({ name, requestId }));
+      read.push(name);
+    }
+  } catch (error) {
+    toast(errorMessage(error), { tone: 'danger' });
+  }
+  if (read.length > 0) data.changed(read);
+}
+
+/** A change's card in a window; `again` draws it anew once one of its lines was ignored. */
+function cardOf(data: WindowData, change: Change, again: () => void): HTMLElement {
+  const id = watchIdOf(change.name);
+  const reload = async () => {
+    data.watches.set(id, await api.getWatch({ name: `watches/${id}` }));
+    again();
+    data.changed([]);
+  };
+  return changeCard(data.ctx, change, {
+    showWatch: false,
+    ignorable: change.state === Change_State.SUPPRESSED,
+    ignoredLines: data.watches.get(id)?.normalize?.ignoredLines ?? [],
+    readHere: true,
+    onChange: () => void reload(),
+  });
+}
+
 /** The day's changes as cards, in place of `list`'s content. */
 async function fillChanges(data: WindowData, id: string, day: number, list: HTMLElement): Promise<void> {
-  const { ctx, history, watches } = data;
-  const counts = daysOf(history, id)[day] ?? NOTHING;
-  const reload = async () => {
-    watches.set(id, await api.getWatch({ name: `watches/${id}` }));
-    await fillChanges(data, id, day, list);
-    data.changed();
-  };
+  const counts = daysOf(data.history, id)[day] ?? NOTHING;
   try {
-    const changes = await changesOn(history, id, day);
-    const cards = changes.map((change) =>
-      changeCard(ctx, change, {
-        showWatch: false,
-        ignorable: change.state === Change_State.SUPPRESSED,
-        ignoredLines: watches.get(id)?.normalize?.ignoredLines ?? [],
-        onChange: () => void reload(),
-      }),
-    );
+    const changes = await changesOn(data.history, id, day);
+    const draw = () => list.replaceChildren(...changes.map((change) => cardOf(data, change, draw)));
+    draw();
     const kept = counts.changed + counts.filtered === 0 ? '这天没有变化' : '这天的变化已经清掉了，只留下次数';
-    list.replaceChildren(...(cards.length === 0 ? [emptyState(kept)] : cards));
+    if (changes.length === 0) list.append(emptyState(kept));
+    await markRead(data, changes);
   } catch (error) {
     list.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
   }
@@ -168,7 +219,10 @@ async function fillChanges(data: WindowData, id: string, day: number, list: HTML
 /** How a watch stands, in words, and the way to its settings. */
 function watchLead(data: WindowData, id: string, watch: Watch, close: () => void): HTMLElement {
   const failure = watch.health?.lastFailure ?? FailureReason.UNSPECIFIED;
-  const state = failure === FailureReason.UNSPECIFIED ? watchState(watch).label : failureText(failure);
+  const state =
+    failure === FailureReason.UNSPECIFIED
+      ? watchState(watch).label
+      : failureText(failure, watch.health?.lastHttpStatus);
   const link = el('a', { href: `/watches/${id}`, class: 'pc-link' }, '设置和全部变化');
   link.addEventListener('click', (event) => {
     event.preventDefault();
@@ -196,6 +250,34 @@ export function openPage(data: WindowData, id: string, picked?: number, from?: D
     list,
   );
   void fillChanges(data, id, day, list);
+}
+
+/** One change with its diff, under its page's 28 days; the rest of that day is one click away. */
+export function openChange(data: WindowData, change: Change): void {
+  const { history, watches } = data;
+  const id = watchIdOf(change.name);
+  const watch = watches.get(id);
+  const counts = daysOf(history, id);
+  const day = Math.max(0, dayOf(history.days, ms(change.detectTime) ?? 0));
+  const { changed, filtered } = counts[day] ?? NOTHING;
+  const list = el('div', { class: 'list' });
+  const draw = () => list.replaceChildren(cardOf(data, change, draw));
+  draw();
+  const opened: DetailWindow = show(
+    undefined,
+    change.watchDisplayName,
+    watch === undefined ? null : watchLead(data, id, watch, () => opened.close()),
+    changeColumns(history, counts, day, (next) => openPage(data, id, next, opened)),
+    heading(`${when(change.detectTime)} 的变化`),
+    list,
+    changed + filtered > 1 &&
+      el(
+        'p',
+        { class: 'more' },
+        kitLink(`这天一共 ${String(changed + filtered)} 处`, () => openPage(data, id, day, opened)),
+      ),
+  );
+  void markRead(data, [change]);
 }
 
 /** One day over all pages: which ones changed, and how much of it was noise. */
@@ -242,28 +324,51 @@ export function checksChart(history: History, height: number): HTMLElement {
   );
 }
 
-/** How many checks a day, and how often the pages are checked. */
-export function openChecks(data: WindowData): void {
-  const { history, watches } = data;
-  const intervals = intervalCounts([...watches.values()]).map(([minutes, count]) => ({
+/** How many pages are checked how often. */
+export function intervalsChart(watches: Iterable<Watch>): HTMLElement {
+  const parts = intervalCounts([...watches]).map(([minutes, count]) => ({
     name: intervalText(minutes),
     value: count,
     text: `${String(count)} 个页面`,
   }));
+  return parts.length === 0 ? emptyState('没有在盯的页面') : chartBox(bars({ label: '多久检查一次', parts }));
+}
+
+/** How many checks a day, and how often the pages are checked. */
+export function openChecks({ history, watches }: WindowData): void {
   show(
     undefined,
     '每天检查多少次',
     sinceNote(history),
     checksChart(history, 180),
     heading('多久检查一次'),
-    intervals.length === 0 ? emptyState('没有在盯的页面') : chartBox(bars({ label: '多久检查一次', parts: intervals })),
+    intervalsChart(watches.values()),
+  );
+}
+
+/** The pages that cannot be read now, each with what went wrong. */
+export function failingList(watches: Iterable<Watch>, pick: (id: string) => void): HTMLElement | null {
+  const failing = [...watches].filter((watch) => healthGroup(watch) !== null);
+  if (failing.length === 0) return null;
+  return el(
+    'ul',
+    { class: 'pc-chart-rows' },
+    ...failing.map((watch) =>
+      rowButton(
+        {
+          name: watch.displayName,
+          side: watchState(watch).label,
+          text: failureText(watch.health?.lastFailure ?? FailureReason.UNSPECIFIED, watch.health?.lastHttpStatus),
+        },
+        () => pick(watchIdOf(watch.name)),
+      ),
+    ),
   );
 }
 
 /** Checks that read nothing: how many a day, the pages that fail now, and those that failed most. */
 export function openFailures(data: WindowData): void {
   const { history, watches } = data;
-  const failing = [...watches.values()].filter((watch) => healthGroup(watch) !== null);
   const most = [...watches]
     .map(([id, watch]) => ({
       id,
@@ -295,22 +400,7 @@ export function openFailures(data: WindowData): void {
       }),
     ),
     heading('现在读不到的页面'),
-    failing.length === 0
-      ? emptyState('现在每个页面都能读到')
-      : el(
-          'ul',
-          { class: 'pc-chart-rows' },
-          ...failing.map((watch) =>
-            rowButton(
-              {
-                name: watch.displayName,
-                side: watchState(watch).label,
-                text: failureText(watch.health?.lastFailure ?? FailureReason.UNSPECIFIED, watch.health?.lastHttpStatus),
-              },
-              () => openPage(data, watchIdOf(watch.name), undefined, opened),
-            ),
-          ),
-        ),
+    failingList(watches.values(), (id) => openPage(data, id, undefined, opened)) ?? emptyState('现在每个页面都能读到'),
     most.length > 0 && heading('28 天里没读到最多的'),
     most.length > 0 && chartBox(bars({ label: '28 天里没读到最多的页面', parts: most })),
   );
