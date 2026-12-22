@@ -19,8 +19,8 @@
   "infra_auto_apply": {
     "conclusion": "success",
     "event": "workflow_run",
-    "finished_at": "2026-12-22T11:58:51Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51051398381",
+    "finished_at": "2026-12-22T12:05:44Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51052988041",
     "source": "f08614a658701aaa9afb78f56d77a2f99783f233"
   },
   "reconcile": {
