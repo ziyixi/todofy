@@ -307,7 +307,8 @@ the Deployment, its Service, a CronJob for each `[[jobs]]`, the address of each 
 and what Flux needs to take the release. It also writes the jobs that publish the image and release it
 ([vps_jobs.py](../tools/service-catalog/vps_jobs.py)). No other file lists the VPS services: the release tools read which
 there are from each `app.toml` or from `platform/k3s/`. A stale file fails `//.github/scripts:generated_config_test`. What every service
-must have is not a field and cannot be left out: no root, no extra capabilities, no service account token, limits, and a
+must have is not a field and cannot be left out: no root, no extra capabilities, no service account token, no variables of the
+namespace's Services (Kubernetes would set `<SERVICE>_PORT=tcp://…` in every Pod), limits, and a
 read-only root file system unless `writable_root = true` says otherwise.
 
 Its image takes one call in its `BUILD.bazel` ([image.bzl](../tools/service-kit/image.bzl)):

@@ -21,6 +21,7 @@ spec:
     spec:
       terminationGracePeriodSeconds: 60
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -204,6 +205,7 @@ spec:
             fleet.ziyixi.science/workload: kv-store-backup
         spec:
           automountServiceAccountToken: false
+          enableServiceLinks: false
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
@@ -302,6 +304,7 @@ spec:
             fleet.ziyixi.science/workload: kv-store-flush
         spec:
           automountServiceAccountToken: false
+          enableServiceLinks: false
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
