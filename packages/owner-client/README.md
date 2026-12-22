@@ -25,7 +25,7 @@ its own list helpers and the views. Nothing here retries an authorization failur
 
 ## Users
 
-The web UIs that name it in their `package.json`: Books, Links, Mailsort, Money, Recall, Storage and Watch. `web_package` and
+The web UIs that name it in their `package.json`: Books, Links, Mailsort, Money, Piano, Recall, Storage and Watch. `web_package` and
 `web_sources` then copy it next to the app, so `@ziyixi/proto` resolves to the app's own proto package.
 
 ## Checks

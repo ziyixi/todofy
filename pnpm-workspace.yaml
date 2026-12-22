@@ -45,6 +45,8 @@ packages:
   - "newsletter-console/web"
   - "newsletter-console/worker"
   - "personal-mcp/worker"
+  - "piano/web"
+  - "piano/worker"
   - "recall/extension"
   - "recall/web"
   - "recall/worker"
@@ -130,6 +132,7 @@ catalog:
   "miniflare": "5.20261216.0"
   "next": "16.5.3"
   "parse5": "8.1.1"
+  "pdfjs-dist": "6.5.438"
   "photoswipe": "5.4.4"
   "pixelmatch": "8.0.0"
   "postal-mime": "4.2.1"
@@ -175,6 +178,8 @@ overrides:
   # Dotprompt brings yaml, which Vite would then take as its optional peer: every app's packages would change for
   # nothing.
   "vite>yaml": "-"
+  # pdf.js draws in the page; the canvas it would draw on in Node is a native module of 30 MB nobody uses.
+  "pdfjs-dist>@napi-rs/canvas": "-"
 
 # Native tools already required by the existing application builds.
 allowBuilds:

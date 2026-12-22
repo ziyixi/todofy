@@ -124,6 +124,7 @@ flowchart TB
 | 信息 | [books-convert](books-convert/README.md) | 书架转换 | 把上传的 PDF 转成可以重新排版的书 | VPS（k3s） |
 | 信息 | [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；思源笔记里有存档 | VPS（k3s） |
 | 信息 | [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与思源存档 | Cloudflare |
+| 信息 | [piano](piano/README.md) | 练琴 | 看谱练琴：清晰的五线谱、边弹边翻页、难点循环、铅笔批注，断网也能用 | Cloudflare |
 | 信息 | [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |
 | 信息 | [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
 | 钱 | [money](money/README.md) | 钱的流向 | 钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图 | Cloudflare |

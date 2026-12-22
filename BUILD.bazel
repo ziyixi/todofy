@@ -108,6 +108,7 @@ APP_ROOTS = [
     "//newsletter",
     "//newsletter-console",
     "//personal-mcp",
+    "//piano",
     "//platform",
     "//recall",
     "//storage",

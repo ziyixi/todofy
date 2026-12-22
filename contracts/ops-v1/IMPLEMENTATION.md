@@ -513,7 +513,7 @@ nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilit
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 The tests with faults (`newsletter-console/faults/`) cover it.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Books, Traces, Todofy, Mail Hero)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Books, Piano, Traces, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
 (binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, Todofy's core included;
@@ -534,8 +534,8 @@ one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`
 `days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
 state) for 60 days before retiring them. Without the binding nothing is reported. The two counters and every warning
 above but Mail Hero's `second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's.
-Tasks, Personal MCP, Mailsort, Watch, Money, Books, Todofy and the links app take them through `copySignals`, which gives
-each warning as an ops-v1 signal of the app's own WARNING; Mail Hero maps `copyOps`' warnings to its signals itself (Home,
+Tasks, Personal MCP, Mailsort, Watch, Money, Books, Piano, Todofy and the links app take them through `copySignals`, which
+gives each warning as an ops-v1 signal of the app's own WARNING; Mail Hero maps `copyOps`' warnings to its signals itself (Home,
 not one of these apps, maps them the same way to its own conditions, source `dashboard`). Each reads only its object's
 copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`) and the
 backup
@@ -636,6 +636,14 @@ unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily b
 of the `BooksState` object. Counters are the shelf's and the queue's length (`books`, `waiting_books`), the backup's and
 the second copy's (§3l); no capabilities yet, and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as
 `BOOKS`. The converter on the VPS has no entrypoint: Fleet reports its workload.
+
+## Piano
+
+Sources: `piano/worker/src/index.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can be
+verified (`access_not_configured`), an unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily
+backup and its second copy, from one call of the `PianoState` object. Counters are how many pieces are on the shelf
+(`pieces`), the backup's and the second copy's (§3l); no capabilities, and `setGuard` is refused with `invalid_input`.
+Home binds the entrypoint as `PIANO`.
 
 ## Checks and compatibility
 

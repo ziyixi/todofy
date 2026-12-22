@@ -149,6 +149,9 @@ jobs:
       personal_mcp_deploy: ${{ steps.record.outputs.personal_mcp_deploy }}
       personal_mcp_source: ${{ steps.record.outputs.personal_mcp_source }}
       personal_mcp_run: ${{ steps.record.outputs.personal_mcp_run }}
+      piano_deploy: ${{ steps.record.outputs.piano_deploy }}
+      piano_source: ${{ steps.record.outputs.piano_source }}
+      piano_run: ${{ steps.record.outputs.piano_run }}
       recall_deploy: ${{ steps.record.outputs.recall_deploy }}
       recall_source: ${{ steps.record.outputs.recall_source }}
       recall_run: ${{ steps.record.outputs.recall_run }}
@@ -695,12 +698,39 @@ jobs:
       DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
       FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
       FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
+
+  piano-deploy:
+    name: piano deploy
+    needs: [record, storage-deploy, ui-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.piano_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: piano
+      source_sha: ${{ needs.record.outputs.piano_source }}
+      artifact_run_id: ${{ needs.record.outputs.piano_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
   # END service-catalog controlled-deploys
 
   # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy, books-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy, books-deploy, piano-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -721,6 +751,7 @@ jobs:
       && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
       && (needs.traces-deploy.result == 'success' || needs.record.outputs.traces_deploy == 'false' || contains(needs.record.outputs.unreleased, '|traces|'))
       && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
+      && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.dashboard_deploy == 'true'
       && needs.record.outputs.dashboard_private_pending == 'false' }}

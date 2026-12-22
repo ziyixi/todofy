@@ -30,7 +30,8 @@ answers their `DependencyTimeout` as UNAVAILABLE.
 and a private bucket keeps a part an object. `putPart` checks a part and puts it into the bucket between two calls to the
 app's object (what the part must be, and that it is here now); `pouredParts` answers the parts one right after the other;
 `deleteUnder` deletes what lies under a prefix a page of objects at a time. The app keeps its paths, its keys' prefix, its
-part size and which file may be written or read.
+part size and which file may be written or read. [Books](../../books/worker/src/files.ts) and
+[Piano](../../piano/worker/src/files.ts) use it.
 
 `@ziyixi/worker-kit/request` (`src/request.ts`): what every handler asks of a request alike, with the common refusals: the
 IDs in a resource name (`namedIds`), the fields an `update_mask` names (`namedFields`) and a day of the calendar
@@ -102,7 +103,7 @@ to.
 
 ## Users
 
-The component library's site, the Newsletter console, Money, Mail Hero and Home (two services in one `api` list):
+The component library's site, the Newsletter console, Money, Mail Hero, Piano and Home (two services in one `api` list):
 `owner-service`. Mailsort, Watch, Recall and Money: the front
 door, the Status responses and the store (Watch and Money keep no recent errors). Links, Tasks and the service-only
 Workers answer different route shapes and keep their own front doors; their stores and error answers differ too, as does
