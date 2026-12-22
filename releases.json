@@ -131,6 +131,9 @@
         "personal-mcp": "12dd2bc2-d474-4c7c-ae5a-360ed46f5f25"
       }
     },
+    "piano": {
+      "state": "none"
+    },
     "platform": {
       "images": {
         "platform-runtime": "sha256:0f92aa4a710c557bd66453e2d2387afce784611e95d0810d07ad47e53210a601"
@@ -151,6 +154,12 @@
       },
       "run": "https://github.com/ziyixi/todofy/actions/runs/51093433951",
       "source": "1acd7ae88de25a73c80e62626f0cd1af92616470",
+      "unverified": {
+        "created_at": "2026-12-22T15:27:13Z",
+        "run_id": 51095736707,
+        "source": "ba8c7c9d6dc64fa8a7a773ba314049b872970fd0",
+        "state": "in_progress"
+      },
       "verified_at": "2026-12-22T15:25:30Z"
     },
     "recall": {
