@@ -3,6 +3,7 @@ packages:
   - "packages/backup-kit"
   - "packages/model-router-client"
   - "packages/edge-auth"
+  - "packages/notify-kit"
   - "packages/ops-kit"
   - "packages/owner-client"
   - "packages/planning-ui"

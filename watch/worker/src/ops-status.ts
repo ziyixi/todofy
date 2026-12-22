@@ -32,6 +32,7 @@ import {
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
+import { outboxOps, type OutboxOps } from '@ziyixi/notify-kit';
 import { backupFacts, backupOps } from './backup.ts';
 import { activePause, pauseMeta } from './op-runs.ts';
 import { secondCopyOps } from './second-copy.ts';
@@ -60,9 +61,6 @@ export const NEW_CHANGES_COUNTED = 1000;
 export const STATUS_ROWS_MAX = 1750;
 /** No alarm pass for this long (twice the idle interval) raises `scheduler_stale`. */
 export const SCHEDULER_STALE_MS = 2 * ALARM_IDLE_MS;
-/** `notify_unsettled`: a task still not created this long after it was frozen, or one given up or refused this recently. */
-export const INTENT_UNSETTLED_MS = DAY;
-export const INTENT_FAILED_WINDOW_MS = 7 * DAY;
 
 // The ops-v1 timestamp, the owner UI's URL and the shed in force (@ziyixi/ops-kit status.ts), under the names this
 // app's tests and scheduler.ts import.
@@ -114,47 +112,8 @@ function watchCounts(store: Store): WatchCounts {
   return out;
 }
 
-/**
- * The outbox's task requests: the open ones, those open past INTENT_UNSETTLED_MS (and since when), those that ended
- * badly in the window, and those created this UTC day.
- */
-function intentFacts(store: Store, now: number) {
-  // Three indexed reads: the sink's open rows (through intents_state), those that ended badly in the window
-  // (intents_settled) and those created today (intents_recorded).
-  const intents = store.one<{ unsettled: number; stuck: number | null; stuck_since: number | null }>(
-    `SELECT
-       count(*) AS unsettled,
-       sum(created_at <= ?) AS stuck,
-       min(CASE WHEN created_at <= ? THEN created_at END) AS stuck_since
-     FROM intents WHERE state = 'open'`,
-    now - INTENT_UNSETTLED_MS,
-    now - INTENT_UNSETTLED_MS,
-  );
-  const failed =
-    store.one<{ n: number }>(
-      `SELECT count(*) AS n FROM intents WHERE state IN ('refused', 'expired') AND updated_at >= ?`,
-      now - INTENT_FAILED_WINDOW_MS,
-    )?.n ?? 0;
-  const sentToday =
-    store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE recorded_at >= ?`, Math.floor(now / DAY) * DAY)
-      ?.n ?? 0;
-  return {
-    open: intents?.unsettled ?? 0,
-    stuck: intents?.stuck ?? 0,
-    stuckSince: intents?.stuck_since ?? undefined,
-    failed,
-    sentToday,
-  };
-}
-
 /** The signals of the store's own state: broken watches, a stale scheduler, unsettled tasks, a shed guard, a pause. */
-function stateSignals(
-  store: Store,
-  now: number,
-  watches: WatchCounts,
-  intents: ReturnType<typeof intentFacts>,
-  guard: GuardState,
-): Signal[] {
+function stateSignals(store: Store, now: number, watches: WatchCounts, tasks: OutboxOps, guard: GuardState): Signal[] {
   const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
   const signals: Signal[] = [];
   if (watches.broken > 0)
@@ -175,10 +134,7 @@ function stateSignals(
       ),
     );
   }
-  if (intents.stuck + intents.failed > 0)
-    signals.push(
-      signal('notify_unsettled', Severity.WARNING, { open: intents.stuck, failed: intents.failed }, intents.stuckSince),
-    );
+  for (const item of tasks.signals) signals.push(signal(item.code, Severity.WARNING, item.metrics, item.since));
   if (guard.level === GuardLevel.SHED && guard.until !== undefined) {
     signals.push(
       signal('guard_shed', Severity.INFO, {
@@ -220,9 +176,10 @@ export function watchStatus(
         )?.n ?? 0;
       const pending =
         store.one<{ n: number }>(`SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`)?.n ?? 0;
-      const intents = intentFacts(store, now);
+      // The tasks not created yet or refused (@ziyixi/notify-kit): notify_unsettled, two counters.
+      const tasks = outboxOps(store, now);
       const ledger = store.ledger(utcDay(now));
-      const signals = stateSignals(store, now, watches, intents, guard);
+      const signals = stateSignals(store, now, watches, tasks, guard);
       // The daily backup (backup.ts): backup_stale (critical) and backup_failed (warning), its age as a counter.
       const backup = backupOps(env.BACKUPS === undefined ? null : backupFacts(store), now);
       for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics));
@@ -242,10 +199,7 @@ export function watchStatus(
         changes_new: newChanges,
         fetches_today: ledger.fetches,
         notifications_pending: pending,
-        // Frozen, its task not created yet.
-        intents_open: intents.open,
-        // Created in Tasks this UTC day (INTENTS_PER_DAY's count).
-        intents_sent_today: intents.sentToday,
+        ...tasks.counters,
         ...backup.counters,
         ...copies.counters,
         ...drills.counters,
