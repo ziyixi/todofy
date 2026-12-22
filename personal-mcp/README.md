@@ -22,7 +22,8 @@ bazel build //personal-mcp
   （第一条生效），包括当天的新关系和图得出的洞察；图的作业取回结论后拒掉不成立的关系、撤下不成立的洞察、
   转正官方来源的候选。只供定时审阅任务和 owner 要求的审阅使用。
 - Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
-  `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。
+  `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。它发刊前另读今天起八天内带时间或截止日的
+  任务，发出后交回已提醒过的事项，`day_brief` 当天把它们标成 `in_newsletter`，两边不重复。
 - 定时运行报告：无人值守的定时运行（每周的依赖升级、规范巡检、CI 健康检查、分支和 PR 清理，每月的安全复查）改了东西时用 `run_report` 留一句话，由 `day_brief` 转给晨报。
 - 定时任务登记：助理自己的定时任务报开始、报做完（`schedule_*`），登记库按钟点算出哪次没跑，由下一个开始的任务补跑；
   不管 Claude 项目的定时任务、GitHub 工作流和各应用自己的定时。

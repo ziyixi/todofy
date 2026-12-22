@@ -20,6 +20,8 @@ Archived: 2026-12-22
 - Home reads both: `GetSchedulesView` and `GetAgreementsView` in its owner API
   (`dashboard/worker/src/assistant-records.ts`), one call each over the binding `ASSISTANT_RECORDS`; nothing is kept in
   HomeState (`dashboard/docs/design.md` §6.1).
+- The daily newsletter's `context` now carries the agreements the owner said it should go by (`newsletterAgreements` in
+  `store.ts`); it answered an empty list before.
 - Recall's test of a refused oversized upload no longer writes a body the Worker closes the connection on (EPIPE in CI).
 
 ## Remaining

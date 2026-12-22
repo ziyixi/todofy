@@ -78,11 +78,19 @@ current cycle for one week with an optional note. All report text is untrusted d
 headline with one line, with the owner's active feedback; `newsletter_feedback_add` records the owner's feedback on
 topic choices (`more`, `less`, `wrong` or `note`, in the owner's words, idempotent by `request_id`) and
 `newsletter_feedback_remove` retires one (`worker/src/newsletter-notes.ts`). The newsletter runs on the VPS and never
-reaches this Worker: Todofy's hooks host authenticates it with its existing Basic credential and relays two calls to
+reaches this Worker: Todofy's hooks host authenticates it with its existing Basic credential and relays three calls to
 the `NewsletterBridge` entrypoint, which Todofy binds with no props: `putEdition` after a delivery (the newest 14
-editions are kept) and `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
-30). Headlines and feedback are untrusted data for every reader; the newsletter weighs feedback only as a reader
-preference. Both tables are in the backup (schema 5).
+editions are kept), `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
+30) and `context` before it renders an edition. Headlines and feedback are untrusted data for every reader; the
+newsletter weighs feedback only as a reader preference. Both tables are in the backup (schema 5).
+
+`context` (`worker/src/newsletter-context.ts`) lists the open tasks of today and the next seven days that have a time
+or a real deadline, in Los Angeles time, each with a stable key `<category>.<source>.<ID>` (`todo.tasks.<task ID>`).
+A task the owner only planned for a day is left to the Focus queue and the morning brief. The newsletter prints these
+titles with code and never shows them to a model. Its `agreements` are those the owner said the newsletter should go by
+([the assistant's records](assistant-records.md#agreements)). After a delivery `putEdition` also carries `reminders`, the keys the
+edition showed (a mail's source is `todofy`); `day_brief` marks the same tasks and mails `in_newsletter` that day, so
+the morning brief does not say them twice.
 
 ## Scheduled run reports
 

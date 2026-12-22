@@ -38,7 +38,11 @@ ts_source_library(
 
 ts_source_library(
     name = "carryover",
-    srcs = [":carryover.ts"],
+    srcs = [
+        ":carryover.ts",
+        ":prompts.ts",
+        ":report-mail.ts",
+    ],
 )
 
 ts_source_library(

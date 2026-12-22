@@ -15,7 +15,7 @@ export function uuid(value: number) {
   return `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 }
 
-export function createTestWorkStorage(): WorkStorage {
+export function createTestWorkStorage(): WorkStorage & Pick<DurableObjectStorage, 'kv'> {
   const database = new DatabaseSync(':memory:');
   databases.push(database);
   const sql = {
@@ -31,9 +31,16 @@ export function createTestWorkStorage(): WorkStorage {
       return { toArray: () => rows };
     },
   } as unknown as SqlStorage;
+  // KV as the newsletter's notes use it; unlike the real one it does not roll back with a transaction.
+  const entries = new Map<string, unknown>();
+  const kv = {
+    get: (key: string) => structuredClone(entries.get(key)),
+    put: (key: string, value: unknown) => void entries.set(key, structuredClone(value)),
+  } as unknown as SyncKvStorage;
   let transaction = 0;
   return {
     sql,
+    kv,
     transactionSync<T>(action: () => T): T {
       const savepoint = `work_test_${String(++transaction)}`;
       database.exec(`SAVEPOINT ${savepoint}`);

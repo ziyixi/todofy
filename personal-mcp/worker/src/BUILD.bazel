@@ -210,6 +210,16 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "newsletter-context",
+    srcs = [":newsletter-context.ts"],
+    deps = [
+        ":agreements",
+        ":tasks",
+        "//proto/tasks/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "run-reports",
     srcs = [":run-reports.ts"],
     deps = [
@@ -282,6 +292,7 @@ ts_source_library(
         ":content",
         ":contract-tools",
         ":graph-review",
+        ":newsletter-context",
         ":newsletter-notes",
         ":private-actions",
         ":run-reports",
@@ -529,6 +540,7 @@ ts_source_library(
     deps = [
         ":connections",
         ":module_group_15",
+        ":newsletter-context",
         ":newsletter-notes",
         ":private-actions",
         "//proto/assistant/records/v1:ts",
@@ -552,6 +564,7 @@ js_library(
         ":guard",
         ":index",
         ":module_group_15",
+        ":newsletter-context",
         ":newsletter-notes",
         ":notes",
         ":op-runs",

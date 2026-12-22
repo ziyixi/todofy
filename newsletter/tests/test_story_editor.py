@@ -2573,26 +2573,26 @@ def test_authored_email_preserves_context_and_optional_sections(
     newsroom_config, limitation
 ):
     draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
+    chart = draft.pop("chart")
+    chart.update(limitations="", unit="%", points=chart["points"][:2])
     draft["sections"][0]["limitations"] = ""
     draft["sections"][1]["limitations"] = limitation
     original = copy.deepcopy(draft)
     summary = newsletter_usage.summarize_usage(tests_support_usage.record_one())
+    digest = todofy.unavailable_digest()
     rendered = newsletter_rendering.render_edition(
         draft,
         rendering.SAMPLE_PACKETS,
         "2026-09-06",
         is_fixture=True,
-        personal_digest=todofy.unavailable_digest(),
+        personal_digest=digest,
         usage=summary,
         template_source=newsroom_config["files"]["templates/edition.html.j2"],
+        figures=[{"section": 1, "chart": chart}],
     )
     parsed = rendering.ParsedEmail(rendered["html"])
     visible = "".join(parsed.text)
     assert draft == original
-    assert 'class="story-note"' not in rendered["html"]
-    assert rendered["html"].count('class="story-context ink"') == bool(
-        limitation
-    )
     if limitation:
         assert limitation in rendered["text"]
         for line in limitation.splitlines():
@@ -2603,24 +2603,24 @@ def test_authored_email_preserves_context_and_optional_sections(
         for paragraph in section["paragraphs"]:
             assert paragraph["text"] in visible
             assert paragraph["text"] in rendered["text"]
-    assert rendered["chart_png"]
-    assert any(
-        image["src"] == newsletter_rendering.CHART_CID
-        for image in parsed.images
-    )
-    assert "图表说明：" + draft["chart"]["limitations"] in visible
+    assert not parsed.images and rendered["chart_png"] == ""
     for source in rendering.SAMPLE_PACKETS[0]["content"]["sources"]:
         assert source["url"] in parsed.links
         assert source["url"] in rendered["text"]
     footer = newsletter_usage.usage_footer(summary, is_fixture=True)
-    for output in (visible, rendered["text"]):
+    first, second = (section["heading"] for section in draft["sections"][:2])
+    # The hidden inbox preview line names the stories before everything else.
+    body = "".join(
+        rendering.ParsedEmail(rendered["html"].split("</div>", 1)[1]).text
+    )
+    for output in (body, rendered["text"]):
         for paragraph in draft["recommended_reading"]["reason"].split("\n\n"):
             assert paragraph in output
-        assert output.index(draft["chart"]["limitations"]) < output.index(
-            footer
-        )
-        assert output.index("来源与核对") < output.index(footer)
-        assert output.index("TODOFY / 与你有关") < output.index(footer)
+        # What concerns the reader comes first, then each story with its chart.
+        order = [digest["summary"], first, second, chart["question"], footer]
+        places = [output.index(value) for value in order]
+        assert places == sorted(places)
+        assert chart["caption"] in output
         assert output.rstrip().endswith(footer)
 
 

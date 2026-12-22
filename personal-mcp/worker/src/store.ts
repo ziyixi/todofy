@@ -50,7 +50,7 @@ import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-note
 import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
 import { ScheduleStore } from './schedules.ts';
-import { AgreementStore } from './agreements.ts';
+import { type ActiveAgreement, AgreementStore } from './agreements.ts';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import {
@@ -379,6 +379,12 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   newsletterFeedback(): { feedback: NewsletterFeedback[] } {
     if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
     return { feedback: this.newsletter.activeFeedback() };
+  }
+
+  /** What the owner said the newsletter should go by, in force now (NewsletterBridge's context). */
+  newsletterAgreements(): ActiveAgreement[] {
+    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    return this.agreements.active('newsletter', Date.now());
   }
 
   /** Reverse-bound source sync (PrivateActionBridge): refuses while a restore is unfinished. */
