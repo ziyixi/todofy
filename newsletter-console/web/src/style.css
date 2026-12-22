@@ -139,7 +139,7 @@ a {
   top: 12px;
 }
 
-button{
+button {
   display: inline-block;
   font: inherit;
   font-size: 0.9rem;
@@ -161,7 +161,7 @@ main:focus-visible {
   outline-offset: 2px;
   border-radius: 4px;
 }
-button:hover{
+button:hover {
   background: var(--surface-2);
   border-color: var(--border-strong);
 }
@@ -389,7 +389,6 @@ tbody tr:last-child th {
   font-size: 0.76rem;
   color: var(--muted);
 }
-
 
 .gantt li {
   min-height: 34px;
@@ -790,7 +789,7 @@ tbody tr:last-child th {
   color: var(--fg);
   text-decoration: none;
 }
-.story-card > a:hover {
+.story-card > :where(a):hover {
   border-color: var(--border-strong);
 }
 .story-picture {
@@ -925,9 +924,6 @@ tbody tr:last-child th {
   background: var(--art);
   opacity: 0.45;
 }
-.mini-bars .most i i {
-  opacity: 1;
-}
 .mini-columns {
   display: flex;
   flex: 1;
@@ -956,14 +952,11 @@ tbody tr:last-child th {
   background: var(--art);
   opacity: 0.45;
 }
-.mini-columns > div:last-child i i {
-  opacity: 1;
-}
 .mini-share {
   display: grid;
   gap: 5px;
 }
-.mini-share > div:not(.mini-share-bar) {
+.mini-share > :where(div:not(.mini-share-bar)) {
   display: grid;
   grid-template-columns: 8px minmax(0, 1fr) auto;
   align-items: center;
@@ -991,6 +984,10 @@ tbody tr:last-child th {
 .mini-share .tone-4 {
   opacity: 0.2;
 }
+.mini-bars .most i i,
+.mini-columns > div:last-child i i {
+  opacity: 1;
+}
 .step-rows {
   display: grid;
   gap: 12px;
@@ -1003,7 +1000,7 @@ tbody tr:last-child th {
   padding: 0;
   list-style: none;
 }
-.step-rows ol > li {
+.step-rows li {
   display: flex;
   align-items: center;
   padding: 3px 10px;
@@ -1019,7 +1016,7 @@ tbody tr:last-child th {
   font-weight: 600;
 }
 /* The way from one step to the next. */
-.step-rows ol > li:not(:last-child) {
+.step-rows li:where(:not(:last-child)) {
   position: relative;
   margin-right: 18px;
 }
@@ -1046,7 +1043,7 @@ tbody tr:last-child th {
 .step-rows.small ol {
   flex-wrap: nowrap;
 }
-.step-rows.small ol > li {
+.step-rows:where(.small) li {
   display: block;
   min-width: 0;
   margin-right: 10px;
@@ -1468,7 +1465,7 @@ tbody tr:last-child th {
 }
 
 /* What a page's figures stand on, under them */
-.page-note{
+.page-note {
   margin: 14px 4px 0;
   font-size: 0.85rem;
 }
