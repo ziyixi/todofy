@@ -75,7 +75,9 @@ func serve([]string) error {
 	}
 	defer commands.Close()
 	defer record()()
-	return goservice.Serve(goservice.Listener{Port: listen, Handler: tracing.Handler(routes(node, commands))})
+	// Deploy asks for the node every few seconds until it shows the release.
+	handler := tracing.Handler(routes(node, commands), "/api/v1/nodeStatus")
+	return goservice.Serve(goservice.Listener{Port: listen, Handler: handler})
 }
 
 func routes(node *status.Service, commands *ops.Commands) http.Handler {

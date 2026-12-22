@@ -100,6 +100,33 @@ func post(handler http.Handler, path string) int {
 	return recorder.Code
 }
 
+func TestAPolledPathIsRecordedOnlyInItsCallersTrace(t *testing.T) {
+	store := &fakeStore{status: http.StatusOK}
+	stop := traced(t, store.send)
+	healthy := func(gojobkit.RequestSpec) gojobkit.Response { return gojobkit.Response{Status: http.StatusOK} }
+	handler := Handler(service(healthy), "/v1/items/polled")
+	alone := func(path string) {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, http.NoBody))
+	}
+	alone("/v1/items/polled")
+	post(handler, "/v1/items/polled")
+	alone("/v1/items/other")
+	stop()
+
+	inCallers, others := 0, 0
+	for _, found := range store.spans(t) {
+		if found.TraceID == callerTrace {
+			inCallers++
+		} else {
+			others++
+		}
+	}
+	// Each recorded request has its step and its call.
+	if inCallers != 3 || others != 3 {
+		t.Errorf("%d spans in the caller's trace and %d in others, want 3 and 3", inCallers, others)
+	}
+}
+
 func TestRequestStepAndCallAreOneTrace(t *testing.T) {
 	store := &fakeStore{status: http.StatusOK}
 	stop := traced(t, store.send)

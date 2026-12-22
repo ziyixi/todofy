@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,8 @@ var (
 	// An opaque ID. Anything else, an address or a title above all, is left out.
 	workID     = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9_:-]{7,79}\z`)
 	propagator = propagation.TraceContext{}
+	// unrecorded is a parent that is not sampled, so no step and no call below it is recorded either.
+	unrecorded = trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{1}})
 )
 
 // derive makes the exporters' token from the Fleet report key, "" from anything else.
@@ -123,9 +126,10 @@ func start(service string, send sender) func() {
 func tracer() trace.Tracer { return otel.Tracer(scope) }
 
 // Handler records each request of a listener, under its route's pattern, as part of the caller's trace when it sent
-// one. The health page is left out: the cluster asks for it every few seconds.
-func Handler(next http.Handler) http.Handler {
-	return otelhttp.NewHandler(next, "request",
+// one. The health page is left out: the cluster asks for it every few seconds. So is, with all it does, a request
+// without a trace for one of the `polled` paths, which a program asks again and again until the answer changes.
+func Handler(next http.Handler, polled ...string) http.Handler {
+	recorded := otelhttp.NewHandler(next, "request",
 		otelhttp.WithPropagators(propagator),
 		otelhttp.WithMeterProvider(noop.NewMeterProvider()),
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
@@ -136,6 +140,13 @@ func Handler(next http.Handler) http.Handler {
 		}),
 		otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" }),
 	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("traceparent") == "" && slices.Contains(polled, r.URL.Path) {
+			next.ServeHTTP(w, r.WithContext(trace.ContextWithSpanContext(r.Context(), unrecorded)))
+			return
+		}
+		recorded.ServeHTTP(w, r)
+	})
 }
 
 // Transport records each attempt of a call to another service and gives it the trace to go on with: a goservice.Wrap.
