@@ -7,6 +7,8 @@ import {
   type GenerateRequest,
   type Instruction,
   InstructionSchema,
+  type Picture,
+  PictureSchema,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 export type {
   GenerateRequest,
@@ -14,6 +16,7 @@ export type {
   Usage,
   Observations,
   Model,
+  Picture,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 export { CALLER_MODELS, type CallerApp, type CallerModelPolicy } from './caller-models.ts';
 export interface ModelBinding {
@@ -32,6 +35,12 @@ export function createModelClient(binding: ModelBinding) {
 }
 export function instructions(...blocks: (string | { text: string; cache?: boolean })[]): Instruction[] {
   return blocks.map((block) => create(InstructionSchema, typeof block === 'string' ? { text: block } : block));
+}
+/** A picture as a request carries it. */
+export function picture(mimeType: string, bytes: Uint8Array): Picture {
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 8192) binary += String.fromCharCode(...bytes.subarray(at, at + 8192));
+  return create(PictureSchema, { mimeType, dataBase64: btoa(binary) });
 }
 export function modelRequest(
   input: string,

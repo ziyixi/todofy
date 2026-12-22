@@ -92,6 +92,16 @@ describe('a question', () => {
     });
   });
 
+  it('carries pictures as the Router takes them', () => {
+    const bytes = Uint8Array.from({ length: 20_000 }, (_, at) => at % 251);
+    const { pictures } = requestFor(feature, { vars: VARS, pictures: [{ mimeType: 'image/png', bytes }] });
+    expect(pictures).toMatchObject([
+      { mimeType: 'image/png', dataBase64: expect.stringMatching(/^AAECAwQF/) as string },
+    ]);
+    expect(Uint8Array.from(atob(pictures[0]?.dataBase64 ?? ''), (letter) => letter.charCodeAt(0))).toEqual(bytes);
+    expect(requestFor(feature, { vars: VARS }).pictures).toEqual([]);
+  });
+
   it('never gives the model more than the declared time, nor less than a second', () => {
     const timeout = (timeoutMs: number) => requestFor(feature, { vars: VARS, timeoutMs }).timeoutMs;
     expect([20_000, 40_000, 5].map(timeout)).toEqual([20_000, 30_000, 1000]);

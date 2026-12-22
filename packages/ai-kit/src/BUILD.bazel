@@ -17,6 +17,7 @@ js_library(
     srcs = glob(["*.ts"]),
     types = glob(["*.ts"]),
     visibility = [
+        "//books:__subpackages__",
         "//mailsort:__subpackages__",
         "//packages:__subpackages__",
     ],
