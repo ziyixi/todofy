@@ -1,7 +1,9 @@
 /**
  * The owner API's read-only views of the pipeline (api.ts): GetServiceStatus (the pipeline's state, today's counts, the
- * classifier and Claude's month) and GetLabelReport (the last 7 days per label).
+ * classifier and Claude's month), GetLabelReport (the last 7 days per label) and SummarizeMail (overview.ts, with the
+ * neighbours' counts of today).
  */
+import type { SummarizeMailRequest, SummarizeMailResponse } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import {
   LabelCountSchema,
   LabelReportSchema,
@@ -10,14 +12,17 @@ import {
   type ServiceStatus,
 } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { create } from '@ziyixi/proto/protobuf';
-import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import type { ApiContext } from './api.ts';
 import { CLASSIFICATION_PROVIDERS, classificationModels } from './api-settings.ts';
 import { CLASSIFICATION_EFFORT, CLAUDE_MODEL, classifierEffort, classifierModel } from './classifier-config.ts';
 import { DAY } from './limits.ts';
 import { labelName, MODES } from './model.ts';
+import { neighbourCounts } from './neighbours.ts';
+import { mailSummary } from './overview.ts';
 import { priorityStartedAt } from './priority.ts';
 import { authState, writeScope, type AuthState } from './session.ts';
+import { bad } from './reasons.ts';
 import { effectiveMode, readSettings, type SettingsValue } from './settings.ts';
 import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
 import { unreadProgress } from './unread.ts';
@@ -120,6 +125,17 @@ export async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
     recentErrorCodes: store.errors(),
     build: ctx.build,
   });
+}
+
+/** The caller's midnight is at most a day and a daylight saving hour ago; more than two is a wrong clock. */
+const DAY_START_MAX_MS = 2 * DAY;
+
+/** SummarizeMail: the overview, with Mail Hero's and Todofy's counts of the caller's day when they answer. */
+export async function summarizeMail(request: SummarizeMailRequest, ctx: ApiContext): Promise<SummarizeMailResponse> {
+  const start = request.dayStartTime;
+  const ago = start === undefined ? NaN : ctx.now - timestampMs(start);
+  if (start === undefined || !(ago >= 0 && ago <= DAY_START_MAX_MS)) bad('day_start_time is not a recent midnight');
+  return mailSummary(ctx.store, ctx.now, await neighbourCounts(ctx.env, start));
 }
 
 /**

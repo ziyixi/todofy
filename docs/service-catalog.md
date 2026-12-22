@@ -429,8 +429,8 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `links` | links 备份 | R2 `links-backups` | rebuildable | 0.1 GB |
 | `links` | links 备份进度 | Durable Object `LinksBackup` | rebuildable | 0.1 GB |
 | `mail-hero` | mail-hero 主库 | D1 `mail-hero` | irreplaceable | 1 GB |
-| `mail-hero` | mail-hero 邮件存储 | R2 `mail-hero-store` | irreplaceable | 2 GB |
-| `mail-hero` | mail-hero 备份 | R2 `mail-hero-backups` | rebuildable | 1 GB |
+| `mail-hero` | mail-hero 邮件存储 | R2 `mail-hero-store` | irreplaceable | 1 GB |
+| `mail-hero` | mail-hero 备份 | R2 `mail-hero-backups` | rebuildable | 2 GB |
 | `mail-hero` | mail-hero 调度状态 | Durable Object `MailCoordinator` | rebuildable | 0.1 GB |
 | `mailsort` | mailsort 分拣记录 | Durable Object `MailsortState` | irreplaceable | 0.5 GB |
 | `mailsort` | mailsort 备份 | R2 `mailsort-backups` | rebuildable | 0.5 GB |

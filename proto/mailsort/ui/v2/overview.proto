@@ -1,0 +1,109 @@
+// The mail of the last four weeks as the 邮件 suite's overview shows it: how many mails came in each hour, which tier
+// they got and where they are, plus today's counts of the two apps beside mailsort (Mail Hero receives and passes on
+// the forwarded copies, Todofy summarises them). InspectMail answers what a click asks for: the mails behind one tier,
+// one sender or one span of time. Everything is derived from the decisions mailsort already keeps; nothing is stored.
+
+syntax = "proto3";
+
+package mailsort.ui.v2;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+import "mailsort/ui/v2/status.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "OverviewProto";
+option java_package = "science.ziyixi.mailsort.ui.v2";
+
+// The mails of one tier, one decider and one place, counted per hour of arrival.
+message MailSeries {
+  // The tier: the owner's correction when there is one; empty for a mail without one.
+  string label = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
+  ];
+  // Who decided; unspecified when no model answered.
+  ClassificationProvider decider = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where the mails are.
+  MailPlace place = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The hours with mail, ascending: whole hours since SummarizeMailResponse.start_time.
+  repeated int32 hour_offsets = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The mails of each hour in hour_offsets, in the same order.
+  repeated int32 mail_counts = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// How much one sender wrote.
+message MailSender {
+  // The sender's stable key, for InspectMailRequest.sender: a hash, not an address.
+  string key = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The name on the sender's newest mail, with addresses masked; empty when its text was already cleared.
+  string display_name = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The mails of the span.
+  int32 mail_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One decided mail. Its text is masked, and cleared 14 days after the mail came.
+message MailLetter {
+  // The sender's name.
+  string sender = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The subject.
+  string subject = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The model's one sentence on why this tier.
+  string reason = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When Gmail received it.
+  google.protobuf.Timestamp receive_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The tier, as in MailSeries.label.
+  string label = 5 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
+  ];
+  // Where it is.
+  MailPlace place = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Mail Hero's count of the copies Gmail forwarded since SummarizeMailRequest.day_start_time.
+message MailIntake {
+  // Received.
+  int32 received_count = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Read into text.
+  int32 parsed_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Could not be read.
+  int32 parse_failed_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Passed on.
+  int32 delivered_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Waiting to be passed on.
+  int32 delivery_waiting_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Given up after every retry.
+  int32 delivery_failed_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Todofy's count of the same mails, and its newest report.
+message MailDigest {
+  // Reached Todofy.
+  int32 received_count = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Summarised.
+  int32 summarized_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whose summary failed for good.
+  int32 failed_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Turned into a task.
+  int32 task_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The median time from receiving a mail to its summary, in seconds; absent when no summary was written.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: a length of time in whole seconds, not a moment. --)
+  optional int32 summary_median_seconds = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the newest daily report was made; absent before the first.
+  google.protobuf.Timestamp report_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Where a decided mail is, as far as mailsort's own writes say.
+enum MailPlace {
+  // Never written.
+  MAIL_PLACE_UNSPECIFIED = 0;
+  // In the inbox: its tier keeps it there, or mailsort wrote nothing.
+  MAIL_PLACE_INBOX = 1;
+  // Archived by mailsort.
+  MAIL_PLACE_ARCHIVED = 2;
+  // Left in Gmail's Spam.
+  MAIL_PLACE_SPAM = 3;
+}

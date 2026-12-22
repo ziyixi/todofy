@@ -79,6 +79,7 @@ API_PACKAGES = {
             "flow",
             "label",
             "mailsort_ui_service",
+            "overview",
             "prompt",
             "replay",
             "review",
