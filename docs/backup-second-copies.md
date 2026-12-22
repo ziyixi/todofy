@@ -251,8 +251,10 @@ Mail Hero's namespace would otherwise keep every snapshot's object files, the ma
 the entire cutoff day and the last snapshot verified by Storage (`mail-hero/cloudflare/src/native/second-copy.ts`).
 
 - Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest snapshot
-  copied, Mail Hero lists `snapshots-v2/` and retires only older unpinned snapshots. A missing proven manifest
-  or more than eight roots stops the plan. A changed pin or a new copy invalidates a saved plan.
+  copied, Mail Hero lists `snapshots-v2/` and retires only older unpinned snapshots. The listing goes on over as many
+  steps as it needs (at most 40 pages each) and keeps one file of each snapshot; each day to retire is then listed for
+  its files. A missing proven manifest or more than eight roots stops the plan. A changed pin or a new copy
+  invalidates a saved plan.
   It lists `objects/` and retires only files no kept manifest names. Manifests come from `BACKUP_STORE` or,
   for a proven snapshot rotated out locally, the exact revision in Storage. If any hash or read fails, shared
   objects stay. Storage checks the current proven manifest is a root when it reads the cleanup.
@@ -262,7 +264,8 @@ the entire cutoff day and the last snapshot verified by Storage (`mail-hero/clou
   [manifest cleanup](../storage/README.md#manifest-cleanup) with no approval per run: every root and entry checked
   again, the entries moved into the namespace's trash, deleted after the 14-day grace period. A manifest cut at a
   bound is followed within the hour; Storage busy with another batch, within the hour with the same manifest.
-- Each step reads the pin once. For S snapshots, budget `⌈S × (5 + P_mh_db) / 100⌉` snapshot list calls.
+- Each step reads the pin once. For S snapshots, budget `⌈S × (5 + P_mh_db) / 100⌉` snapshot list calls,
+  and those of the retired days once more.
   Object scans take `⌈N_ns / 100⌉` list calls, ten pages per step, and at most one pinned manifest readback per
   step. A cleanup adds one `create` and one `retire`.
 - Another lineage's snapshots are held for 60 days. After a move to a new account (or a coordinator that lost its

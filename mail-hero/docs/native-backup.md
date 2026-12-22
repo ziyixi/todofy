@@ -78,7 +78,8 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
   `second_copy_failed`（计入失败码）和 `second_copy_stale`（所复制的快照已超过 `backup_stale` 的 36 小时）。
   没有绑定就不复制、不报告。状态在 DO 的键值存储（`second_copy`、`second_copy_newest`），不在任何快照里。
 - 滚动保留在最新 7 份完整快照之外还固定 Storage 最近一次演练通过的快照。每天一次，在 Alarm 没有别的事、副本空闲且最新快照
-  已复制完时，列出 `snapshots-v2/`，留下最新 7 个 manifest（含刚复制的那份）；第 7 个所在的那天整天保留（快照名只按天
+  已复制完时，列出 `snapshots-v2/`（每步至多 40 页，没列完下一步接着列，只记每份快照的一个文件，要退役的日期再单独列一次），
+  留下最新 7 个 manifest（含刚复制的那份）；第 7 个所在的那天整天保留（快照名只按天
   排序，同一天的 id 是随机的，见 `contracts/backup-retention-v1`）。通过 `BackupObjects.provenBackup` 读取演练通过的前缀，
   仅退役更早日期中未固定的快照。固定清单缺失或清单根超过 8 个时暂停退役。再列 `objects/`，退役没有任何保留清单引用的对象。
   清单从 `BACKUP_STORE` 读，固定的清单若已轮换则从副本读回并核对版本。任一份读不到或内容哈希不符就不退役对象文件。
