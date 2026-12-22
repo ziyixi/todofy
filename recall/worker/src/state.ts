@@ -32,6 +32,7 @@ import type * as catalogWire from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire'
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RecallUiService } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
 import { RpcError } from '@ziyixi/proto/rpc-status';
+import { limited } from '@ziyixi/worker-kit/dependency';
 import { ownerResponse } from '@ziyixi/worker-kit/status';
 import { RECALL_HOST } from '../../shared/denylist.ts';
 import { machineError, type MachineAnswer } from './answers.ts';
@@ -63,6 +64,7 @@ import {
   ALARM_BACKLOG_MS,
   ARCHIVE_INTERVAL_MS,
   ARCHIVE_SUBREQUESTS,
+  BUCKET_WAIT_MS,
   DRILL_SUBREQUESTS,
   MAX_BODY_BYTES,
   WAKE_MS,
@@ -127,7 +129,7 @@ export class RecallState extends DurableObject<Env> {
   private readonly session: AccessSession = { token: null, expiresAt: 0 };
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
+    super(ctx, { ...env, STORE: limited('R2', env.STORE, BUCKET_WAIT_MS) });
     this.store = new Store(ctx.storage.sql);
     this.runs = new OpRunStore(this.store);
     void ctx.blockConcurrencyWhile(() => {

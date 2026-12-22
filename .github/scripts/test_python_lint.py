@@ -23,11 +23,13 @@ skipped. Standard library only.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 import unittest
 from collections import Counter
@@ -201,6 +203,22 @@ class PythonLintTest(unittest.TestCase):
                 file=sys.stderr,
             )
         self.assertFalse(up, "new Ruff findings (fix them; the baseline only freezes old code): " + "; ".join(up))
+
+    def test_the_format_command_leaves_excluded_files_alone(self):
+        spec = importlib.util.spec_from_file_location("format_command", REPO / "tools" / "format.py")
+        command = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(command)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "ruff.toml").write_text('[format]\nexclude = ["frozen/*.py"]\n', encoding="utf-8")
+            (root / "frozen").mkdir()
+            files = ["frozen/kept.py", "changed.py"]
+            for name in files:
+                (root / name).write_text("x = [1,2]\n", encoding="utf-8")
+            command.run_ruff(Path(self.ruff), root, files, check=False)
+            self.assertEqual(
+                [(root / name).read_text(encoding="utf-8") for name in files], ["x = [1,2]\n", "x = [1, 2]\n"]
+            )
 
 
 class RatchetLogicTest(unittest.TestCase):

@@ -78,7 +78,8 @@ Every lint test also checks its files' formatting: Prettier with the root `.pret
 quotes, trailing commas, tagged templates left alone) must leave each file unchanged, except what the root
 `.prettierignore` names (files a generator checks byte for byte). `bazel run //:format` formats the repository's
 TypeScript, JavaScript, CSS, Python and Go with the locked Prettier, Ruff and Go SDK formatter (`//:format_ts`,
-`//:format_py` or `//:format_go` for one language; paths after `--` narrow it, `--check` only checks); `pnpm format` does the Prettier part with the root's
+`//:format_py` or `//:format_go` for one language; paths after `--` narrow it, `--check` only checks) and leaves alone what
+`.prettierignore` or a `ruff.toml` excludes; `pnpm format` does the Prettier part with the root's
 install; `PRETTIER=write bazel run //<package>:lint` formats one package. Regions a generator writes inside a
 hand-written file carry `// prettier-ignore` (catalog.py emits it before each top-level statement, and the declaration
 around a region inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py`
