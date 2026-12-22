@@ -8,11 +8,10 @@ import {
   type TimelineLane,
   type TimelineRun,
 } from '@ziyixi/ui-charts';
-import { Board, Chart, Detail, Facts as Line, Legend, Panel } from '@ziyixi/ui-charts/react';
+import { Board, Chart, Detail, Facts as Line, Legend, Panel, DetailRows } from '@ziyixi/ui-charts/react';
 import { useMemo, useState } from 'react';
 import type { DeclaredJob } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
 import { useJobOverview } from '../api/queries';
-import { DetailRows } from '../components/DetailRows';
 import { Empty, Fact, Facts, Notice, Pill, Time } from '../components/ui';
 import {
   everyText,

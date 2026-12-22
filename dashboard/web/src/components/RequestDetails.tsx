@@ -1,6 +1,6 @@
 /** What a line of 请求追踪 opens: one piece of work on a time axis, from its first step to its last. */
 import { split, timeline, type Drawing, type TimelineRun } from '@ziyixi/ui-charts';
-import { Chart, Detail, Legend } from '@ziyixi/ui-charts/react';
+import { Chart, Detail, Legend, DetailRows } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
 import { useMemo, useState } from 'react';
 import type { Span, Step } from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
@@ -20,7 +20,6 @@ import {
   took,
   type Lane,
 } from '../lib/requests';
-import { DetailRows } from './DetailRows';
 import type { Opened } from './RequestList';
 
 const LINES = 40;
