@@ -189,6 +189,15 @@ it('moves a retired manifest into the trash, restores it only for Home, and fail
   for (const entry of entries) expect(current.provider.files.get(ROOT + entry.key)?.revision).toBe(entry.revision);
   expect(await op('00000023', 'owner_home', target)).toMatchObject({ state: 'refused', code: 'not_in_trash' });
 
+  // The restore switched the namespace's cleanup off: the app's next plan would retire the same files again, so none
+  // starts until the owner switches it on in the console.
+  const next = ID.replace('t000000z', 't000002z');
+  await publish(next, head, entries);
+  expect(await current.backupObjects('retiring', 'retire', [next])).toEqual({ error: 'CLEANUP_PAUSED' });
+  for (const entry of entries) expect(current.provider.files.has(ROOT + entry.key)).toBe(true);
+  const on = { name: 'namespaces/' + NS, tier: 'a', cleanup_enabled: true };
+  expect((await current.owner(`namespaces/${NS}?update_mask=cleanup_enabled`, 'PATCH', on)).status).toBe(200);
+
   // A second manifest whose root moved on since its plan fails with nothing moved.
   const second = ID.replace('t000000z', 't000001z');
   await publish(second, head, entries);

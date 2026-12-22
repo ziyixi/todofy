@@ -218,7 +218,8 @@ Old copies leave every namespace that Storage's `BACKUP_ROLLING_RETENTION` lists
 (owner 2026-12-10 for Mail Hero, 2026-12-13 for the KV store, 2026-12-14 for every other copy): each app's second copy
 but the private application's, `kv-copies`, `vps-copies` and the code backup's `code-copies`. Each batch goes through the same
 [manifest cleanup](../storage/README.md#manifest-cleanup): every root and entry checked again, the entries moved into
-the namespace's trash and deleted after the 14-day grace period, restorable from Storage's console until then.
+the namespace's trash and deleted after the 14-day grace period; until then Home's `restore_trash` moves it back. A
+restore pauses the namespace's retention until the owner switches its cleanup on again in Storage's console.
 
 Storage plans every copy in the shared `backups/<job start>/` layout itself (`storage/worker/src/copy-retention.ts`,
 registered in [backup-retention-v1](../contracts/backup-retention-v1/README.md) as `storage-copy`):

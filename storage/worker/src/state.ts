@@ -388,7 +388,7 @@ export class StorageState extends DurableObject<Env> {
           ? Infinity
           : retentionDue(
               retentionState(this.ctx.storage.kv),
-              this.plannedNamespaces(),
+              this.unpausedNamespaces(),
               (app) => provenBackup(drillState(this.ctx.storage.kv), app),
               Date.now(),
             ),
@@ -418,6 +418,11 @@ export class StorageState extends DurableObject<Env> {
     return planned;
   }
 
+  /** The planned namespaces a plan may run in: not one where the owner moved a batch back (cleanup.ts `paused`). */
+  private unpausedNamespaces(): ReadonlyMap<string, string> {
+    return new Map([...this.plannedNamespaces()].filter(([namespace]) => !this.cleanup.paused(namespace)));
+  }
+
   /** A self-retiring caller needs the same durable drill pin that gates its cleanup. */
   backupObjectProven(namespace: string): string | null {
     if (restoreUnfinished(this.ctx.storage)) throw new Error('RESTORE_RUNNING');
@@ -443,7 +448,7 @@ export class StorageState extends DurableObject<Env> {
       {
         kv: this.ctx.storage.kv,
         dropbox: this.dropbox,
-        namespaces: this.plannedNamespaces(),
+        namespaces: this.unpausedNamespaces(),
         proven: (app) => provenBackup(drillState(this.ctx.storage.kv), app),
         planner: codePlanner,
         write: async (namespace, key, body) => {
@@ -473,7 +478,7 @@ export class StorageState extends DurableObject<Env> {
 
   private async startKvRollingCleanup(manifestId: string): Promise<void> {
     if (!this.rollingNamespaces().has(KV_NAMESPACE)) return;
-    if (this.store.connection() === null) return;
+    if (this.store.connection() === null || this.cleanup.paused(KV_NAMESPACE)) return;
     if (this.cleanup.active() !== null || this.cleanup.batch(KV_NAMESPACE, manifestId) !== null) return;
     const now = Date.now();
     this.quota.setCleanup(KV_NAMESPACE, true);
@@ -766,7 +771,8 @@ export class StorageState extends DurableObject<Env> {
     return this.cleanup.active() === null ? null : 'busy';
   }
 
-  /** restore_trash (T2, on Home only): a batch back from the trash before its grace period ends. */
+  /** restore_trash (T2, on Home only): a batch back from the trash before its grace period ends; it switches the
+   * namespace's cleanup off, so nothing retires or purges there until the owner switches it on in the console. */
   private restoreTrash(): OpHost {
     return {
       refusal: (request) => {
@@ -781,6 +787,7 @@ export class StorageState extends DurableObject<Env> {
         const target = parseTarget(request.target);
         const batch = target === null ? null : this.cleanup.batch(target.namespace, target.manifestId);
         if (target === null || batch === null) throw new Error('invalid_input');
+        this.quota.setCleanup(target.namespace, false);
         this.cleanup.startRestore(batch, request.runId, now);
         return target.namespace + ':' + target.manifestId + ':' + request.runId;
       },
@@ -952,6 +959,7 @@ export class StorageState extends DurableObject<Env> {
         throw new Error('RETENTION_NOT_ALLOWED');
       }
       if (this.store.connection() === null) throw new Error('NOT_CONFIGURED');
+      if (this.cleanup.paused(namespace)) throw new Error('CLEANUP_PAUSED');
       if (this.cleanup.active() !== null) throw new Error('BUSY');
       if (this.cleanup.batch(namespace, manifestId) !== null) throw new Error('MANIFEST_REUSED');
       const now = Date.now();
