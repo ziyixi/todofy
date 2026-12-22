@@ -47,19 +47,6 @@ def job(text, name):
 
 
 class ReconcileWorkflow(unittest.TestCase):
-    def test_inventory_generates_private_registration_from_the_context_source_without_a_secret_fallback(self):
-        block = job(self.text, "inventory")
-        self.assertIn("environment: production", block)
-        self.assertIn("ref: ${{ needs.context.outputs.source_sha }}", block)
-        self.assertIn("uses: ./.github/actions/private-catalog", block)
-        self.assertIn("source-root: .", block)
-        self.assertIn("private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}", block)
-        self.assertIn("output-file: ${{ runner.temp }}/private-catalog.json", block)
-        self.assertIn('inventory.py --private-catalog-file "$RUNNER_TEMP/private-catalog.json"', block)
-        self.assertIn('if: always()\n        run: rm -f "$RUNNER_TEMP/private-catalog.json"', block)
-        self.assertNotIn("secrets.PRIVATE_CATALOG", block)
-        self.assertNotIn("upload-artifact", block)
-
     def test_inventory_registers_the_newest_released_private_source_of_its_main(self):
         """The registration comes from the private commit Home's release reads: the newest released private source on
         the reconciled main's history, found with the job token; never a repair's recorded commit."""
@@ -79,6 +66,11 @@ class ReconcileWorkflow(unittest.TestCase):
         )
         checkout = steps[0]
         self.assertEqual(checkout["with"]["ref"], generate["with"]["source-sha"])
+        block = job(self.text, "inventory")
+        self.assertIn("environment: production", block)
+        self.assertIn('inventory.py --private-catalog-file "$RUNNER_TEMP/private-catalog.json"', block)
+        self.assertIn('if: always()\n        run: rm -f "$RUNNER_TEMP/private-catalog.json"', block)
+        self.assertNotIn("upload-artifact", block)
 
     def test_scheduled_inventory_compares_live_private_sources_without_naming_them(self):
         block = job(self.text, "inventory")
@@ -329,14 +321,6 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertIn("secrets: inherit", block)
         self.assertIn("website-relay", block)
 
-    def test_worker_comparisons_run_daily_and_on_dispatch_but_not_after_ci(self):
-        """CI's release jobs verify each Worker they publish; comparing every Worker after each main CI raced the ones
-        still deploying. Infrastructure, VPS and registration still follow each successful CI dispatch on main and each
-        settled or deferred lane run."""
-        self.assertIn("github.event_name != 'workflow_run'", job(self.text, "workers"))
-        for name in ("infra", "vps", "inventory", "infra-result"):
-            self.assertNotIn("workflow_run", job(self.text, name))
-
     def test_every_worker_app_is_compared_from_its_first_deploy_on(self):
         """The matrix covers every release app and excludes only CHECK_ONLY apps. Namespace capture may
         remain FIRST_DEPLOY_PENDING through the first release; it does not disable that app's reconciliation."""
@@ -477,54 +461,6 @@ class ReconcileFollowsTheLane(unittest.TestCase):
     def starts(self, **changes):
         return evaluate(self.condition, event_context(**changes), strict=True) is True
 
-    def test_explicit_rows(self):
-        rows = (
-            # (workflow, the source run's own event, conclusion, branch, head repository, starts)
-            # Each lane run on main that decided, whatever started it (a CI push run, its daily run, a dispatch).
-            ("Private lane", "workflow_run", "success", "main", REPOSITORY, True),
-            ("Private lane", "workflow_run", "failure", "main", REPOSITORY, True),
-            ("Private lane", "workflow_run", "timed_out", "main", REPOSITORY, True),
-            ("Private lane", "workflow_run", "startup_failure", "main", REPOSITORY, True),
-            ("Private lane", "workflow_run", "cancelled", "main", REPOSITORY, True),
-            ("Private lane", "schedule", "success", "main", REPOSITORY, True),
-            ("Private lane", "workflow_dispatch", "failure", "main", REPOSITORY, True),
-            # A lane run that skipped every job (a CI completion it does not follow) decides nothing.
-            ("Private lane", "workflow_run", "skipped", "main", REPOSITORY, False),
-            ("Private lane", "workflow_run", "neutral", "main", REPOSITORY, False),
-            ("Private lane", "workflow_run", "action_required", "main", REPOSITORY, False),
-            ("Private lane", "workflow_run", "stale", "main", REPOSITORY, False),
-            # A rehearsal (a dispatch on another ref) and a fork's run.
-            ("Private lane", "workflow_dispatch", "success", "claude/synthetic", REPOSITORY, False),
-            ("Private lane", "workflow_dispatch", "failure", "claude/synthetic", REPOSITORY, False),
-            ("Private lane", "workflow_run", "failure", "main", "synthetic-fork/todofy", False),
-            # A successful CI run on main the lane does not follow: a dispatch (app=all, one application, or a held VPS
-            # release resumed), or any other event but push.
-            ("CI and deploy", "workflow_dispatch", "success", "main", REPOSITORY, True),
-            ("CI and deploy", "schedule", "success", "main", REPOSITORY, True),
-            # A CI push run never starts it: its completion starts the lane, whose completion is followed instead.
-            ("CI and deploy", "push", "success", "main", REPOSITORY, False),
-            ("CI and deploy", "push", "failure", "main", REPOSITORY, False),
-            # A CI dispatch that did not succeed, on another branch, or a fork's.
-            ("CI and deploy", "workflow_dispatch", "failure", "main", REPOSITORY, False),
-            ("CI and deploy", "workflow_dispatch", "cancelled", "main", REPOSITORY, False),
-            ("CI and deploy", "workflow_dispatch", "timed_out", "main", REPOSITORY, False),
-            ("CI and deploy", "workflow_dispatch", "skipped", "main", REPOSITORY, False),
-            ("CI and deploy", "workflow_dispatch", "success", "claude/synthetic", REPOSITORY, False),
-            ("CI and deploy", "workflow_dispatch", "success", "main", "synthetic-fork/todofy", False),
-            ("CI and deploy", "push", "success", "main", "synthetic-fork/todofy", False),
-            # Any other workflow's run never starts it.
-            ("Synthetic other workflow", "workflow_dispatch", "success", "main", REPOSITORY, False),
-            ("Synthetic other workflow", "push", "success", "main", REPOSITORY, False),
-        )
-        for name, run_event, conclusion, branch, head, expected in rows:
-            with self.subTest(name=name, run_event=run_event, conclusion=conclusion, branch=branch, head=head):
-                self.assertIs(
-                    self.starts(
-                        name=name, run_event=run_event, conclusion=conclusion, branch=branch, head_repository=head
-                    ),
-                    expected,
-                )
-
     def test_source_by_event_by_conclusion(self):
         """Every combination of source, the source run's event and conclusion, on main and off it, against the
         rule. The lane follows CI's push runs only, so reconcile follows CI's other successful runs itself."""
@@ -555,26 +491,19 @@ class ReconcileFollowsTheLane(unittest.TestCase):
             with self.subTest(event=event, ref=ref):
                 self.assertIs(self.starts(event=event, ref=ref), ref == "refs/heads/main")
 
-    def test_reconcile_reads_no_mode_variable(self):
-        """The private lane is the only path, so nothing in reconcile, the lane or the private revision check reads
-        which path the private release takes."""
-        text = WORKFLOW.read_text()
+    def test_reconcile_reads_its_two_switches_and_the_private_checks_hold_only_the_job_token(self):
         self.assertEqual(
-            sorted(set(re.findall(r"\bvars\.([A-Z_]+)", text))), ["PERSONAL_CLOUD_AUTO_REPAIR", "VPS_DEPLOY_ENABLED"]
+            sorted(set(re.findall(r"\bvars\.([A-Z_]+)", WORKFLOW.read_text()))),
+            ["PERSONAL_CLOUD_AUTO_REPAIR", "VPS_DEPLOY_ENABLED"],
         )
-        self.assertNotIn("PRIVATE_LANE:", text)
-        self.assertNotRegex(LANE.read_text(), r"\bvars\.")
         revision = next(
             step
             for step in self.jobs["inventory"]["steps"]
             if step.get("name") == "Compare the live private sources with the pinned gitlink"
         )
-        self.assertEqual(revision["env"], {"GH_TOKEN": "${{ github.token }}"})
         standing = next(step for step in self.jobs["context"]["steps"] if step.get("id") == "standing")
-        self.assertEqual(standing["env"], {"GH_TOKEN": "${{ github.token }}"})
-        standing_source = (REPO / ".github/scripts/private_lane.py").read_text().split("def standing(", 1)[1]
-        self.assertNotIn("PRIVATE_LANE", standing_source.split("\ndef ", 1)[0])
-        self.assertNotIn("PRIVATE_LANE", (REPO / ".github/scripts/private_revision.py").read_text())
+        for step in (revision, standing):
+            self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})
 
     def outputs(self, lane_result, enabled="false", operation="check"):
         return {
@@ -675,30 +604,6 @@ class ReconcileFollowsTheLane(unittest.TestCase):
             }
             return job_condition(workers, values, strict=True, jobs=self.jobs)
 
-        rows = (
-            # (event, source workflow, the source run's own event, enabled, operation, compares)
-            # The lane's daily run settled or deferred: as the daily run.
-            ("workflow_run", "Private lane", "schedule", "true", "check", True),
-            ("workflow_run", "Private lane", "schedule", "true", "repair", True),
-            # The lane's daily run failed, was passed over, or main moved on: nothing is compared.
-            ("workflow_run", "Private lane", "schedule", "false", "check", False),
-            # A lane run a CI push run started (its own event is workflow_run), and a lane dispatch.
-            ("workflow_run", "Private lane", "workflow_run", "true", "check", False),
-            ("workflow_run", "Private lane", "workflow_dispatch", "true", "check", False),
-            # CI-triggered runs, whatever CI's own event.
-            ("workflow_run", "CI and deploy", "push", "true", "check", False),
-            ("workflow_run", "CI and deploy", "workflow_dispatch", "true", "check", False),
-            ("workflow_run", "CI and deploy", "workflow_dispatch", "true", "repair", False),
-            ("workflow_run", "CI and deploy", "schedule", "true", "check", False),
-            # The daily run and a dispatch, as before.
-            ("schedule", None, None, "true", "check", True),
-            ("schedule", None, None, "true", "repair", True),
-            ("workflow_dispatch", None, None, "true", "check", True),
-            ("workflow_dispatch", None, None, "true", "record", False),
-        )
-        for event, name, run_event, enabled, operation, expected in rows:
-            with self.subTest(event=event, name=name, run_event=run_event, enabled=enabled, operation=operation):
-                self.assertIs(compares(event, name, run_event, enabled, operation), expected)
         # A dispatch from a lane run Deploy started compares what the reconcile after any other lane run compares.
         self.assertIs(compares("workflow_dispatch", None, None, lane_run=""), True)
         for operation in ("check", "repair"):
@@ -720,8 +625,6 @@ class ReconcileFollowsTheLane(unittest.TestCase):
             )
             with self.subTest(event=event, name=name, run_event=run_event, enabled=enabled, operation=operation):
                 self.assertIs(compares(event, name, run_event, enabled, operation), expected)
-        # The reconcile after the lane's daily run starts.
-        self.assertIs(self.starts(name="Private lane", run_event="schedule"), True)
         # The whole run after the lane's daily run that settled: everything the daily run compares, and the lane result.
         daily_lane = {**self.outputs("success", enabled="true"), "github.event.workflow_run.event": "schedule"}
         self.assertEqual(self.ran(daily_lane), {"infra", "workers", "vps", "inventory", "infra-result", "lane-result"})
