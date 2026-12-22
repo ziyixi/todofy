@@ -5,8 +5,8 @@ Status: merged
 Updated: 2026-12-22
 Archived: 2026-12-22
 
-First of three steps the owner chose on 2026-12-22: one interface and one set of rules for stored files, without moving
-any data. The next two are a declaration of every store in `app.toml` and a shared files library tried on two apps.
+First of two steps the owner chose on 2026-12-22, without moving any data. The next one declares every store in
+`app.toml`. A shared files library for the apps was considered and is paused by the owner's word.
 
 ## Done
 
@@ -16,6 +16,9 @@ any data. The next two are a declaration of every store in `app.toml` and a shar
   Dropbox sees its commit ([Storage README](../../../storage/README.md#write-queue)).
 - An application key's writes skip the line and keep their requests and answers. Whether they join it is decided
   separately, after a review.
+- `packages/backup-copy`: a second copy that Storage could not take no longer waits for the next daily backup after its
+  three hourly tries; it goes on every three hours, so a day without Dropbox is caught up within hours
+  ([README](../../../packages/backup-copy/README.md)). Wrong content (a conflict, an invalid manifest) still waits.
 - The nightly backups keep their start times. At most about twelve writers meet, so the line clears them in seconds, and
   moving the times would add nothing to what the line already does.
 

@@ -29,8 +29,10 @@ which the app keeps out of its own backups.
   the bucket holds it), each with its size: one bucket read and at most four `stat` calls a job. What is not counts
   until a later check finds none; a check whose call failed changes nothing.
 - A job that ended failed is tried again from where it stopped an hour later, three times at most for that backup;
-  then the copy waits for a newer backup. A backup whose retention deleted it while a newer one exists is left for
-  that one.
+  then the copy waits for a newer backup. After `storage_error`, `caller_not_allowed` or `quota_exceeded`, which say
+  nothing about the backup, it goes on every `OUTAGE_RETRY_MS` (3 hours): once a long Dropbox outage ends, every app
+  catches up within hours, not with its next daily backup. A backup whose retention deleted it while a newer one
+  exists is left for that one.
 - An object a source marks `shared` (Watch's evidence, Mail Hero's object files, which many backups name) is skipped
   when the manifest of the last complete copy named it too, so each is copied once.
 - An object may have a `target`, its key in the namespace when that is not its key in the bucket: Mail Hero's object

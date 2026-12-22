@@ -15,6 +15,7 @@ import {
   MAX_FAILED_JOBS,
   MAX_OBJECTS,
   OBJECTS_PER_STEP,
+  OUTAGE_RETRY_MS,
   RETRY_MS,
   runCopy,
   type CopyDeps,
@@ -217,6 +218,22 @@ it('three failed steps in a row end the job with storage_error', async () => {
   for (let step = 1; step <= MAX_ERRORS; step++) at = await runCopy(deps(newest(FIRST)), at);
   expect(state()).toMatchObject({ job: null, failed: { code: 'storage_error', jobs: 1, offset: 0 } });
   expect(at).toBe(T0 + CONTINUE_MS + 2 * RETRY_MS + FAILED_RETRY_MS);
+});
+
+it('a day without Storage: the copy goes on every 3 hours after its three jobs, and is done hours after it ends', async () => {
+  putBackup(bucket, FIRST, [10, 20]);
+  const back = T0 + 86_400_000;
+  let now = T0;
+  for (let next = now; next !== Infinity; now = next === Infinity ? now : next) {
+    copies.fault = now < back ? { create: Infinity } : {};
+    next = await runCopy(deps(newest(FIRST)), now);
+    if (state()?.copied === null) expect(next - now).toBeLessThanOrEqual(OUTAGE_RETRY_MS);
+  }
+  // Never given up, and few calls into the outage: three steps for each job.
+  expect(creates().length).toBeLessThan(50);
+  expect(state()).toMatchObject({ failed: null, copied: { prefix: FIRST } });
+  expect(now - back).toBeLessThan(OUTAGE_RETRY_MS + 60_000);
+  expect(copies.objects.has(`${FIRST}manifest.json`)).toBe(true);
 });
 
 it("ends at once on Storage's refusals, and on a key, size or object the backup cannot hold", async () => {
