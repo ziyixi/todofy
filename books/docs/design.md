@@ -34,8 +34,9 @@ its picture do not count, for they are often wrong). Its pages are read by a mod
    any page: chapters, paragraphs that go on over a page, notes, and figures cut out of the page. The model's boxes are
    off by up to a line, so the ink of the page says where a figure or a formula ends (`cut.py`). One box in twenty is
    that of the piece before, so the page's rows are also dealt out to all pieces in their order, by how much ink so many
-   letters take (`place.py`); a piece the model saw in the rows of another one is cut where its own are. Lines that touch
-   are two rows, and so are formulas side by side. A formula with no place of its own is set as its words.
+   letters take (`place.py`); a piece the model saw in the rows of another one is cut where its own are, and so is a
+   formula whose box holds much more or less ink than it has letters, such as half a fraction. Lines that touch are two
+   rows, and so are formulas side by side. A formula with no place of its own is set as its words.
 3. A model that cannot make a page out does not say so: it writes something that sounds right, and something else the
    next time, or one line for ever. So a page of 60 letters or more is read twice (`worker/src/readings.ts`), and where
    the two differ in more than about one letter in thirty, or an answer is of no use, gpt-6.1-terra reads it, at ten
@@ -113,8 +114,9 @@ not come (`web/src/again.ts`): a browser shows a picture that failed once as a b
 
 - `books.ui.v1`, for the owner behind Access: the shelf, books, reading, marks and the search. The shelf's order has one
   version; a change made on an older one is refused, and the page shows the newer order.
-- The same API without its writes, for the owner's assistant: the entrypoint `BooksApi`, which only a binding reaches and
-  which lets nothing but `GET` through. [`assistant/tools.toml`](../assistant/tools.toml) names the methods that are its
+- The same API and the files over a binding: the entrypoint `BooksApi`, which has no address. The entry programs call
+  ([`programs/BUILD.bazel`](../programs/BUILD.bazel)) may do with it what the page can; the binding of the owner's
+  assistant lets nothing but `GET` through. [`assistant/tools.toml`](../assistant/tools.toml) names the methods that are its
   tools: the books, a book's headings, its text from letter to letter or by the words it holds, the marks with their
   notes, and the days that were read. Each answer is a page (`worker/src/lists.ts`): at most 24,000 letters of text, so
   that a book is read as far as a question needs.

@@ -1056,12 +1056,13 @@ the code), its counters and its times in the ledger, and moves its expected sign
 its effect as the app reports it, an hour after an untimed or a failed one, none for one that never started. An undo
 that was refused or failed leaves its change in effect.
 
-**Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun` and `setGuard`, and
-starts at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within
-the tick's own bound of 64, of them `queueWorkerCallsPerAlarm()` into other Workers, within `MAX_WORKER_CALLS` (30:
-Cloudflare runs at most 32 Workers for one request). The rest waits for the next Alarm. An Alarm runs
-the queue only when no step of the backup, its verification, its second copy or the restore drill is due and no
-restore is unfinished, so its calls share an invocation with none of theirs (a verification's start reads only Home's state).
+**Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun`, `setGuard` and the
+daemon's RunOperation and GetOperation, and starts at most one of Home's operations (a refresh costs what an owner
+refresh does): `queueOutboundPerAlarm()`, within the tick's own bound (`MAX_OUTBOUND_PER_TICK`), of them
+`queueWorkerCallsPerAlarm()` into other Workers, within `MAX_WORKER_CALLS` (30: Cloudflare runs at most 32 Workers for
+one request). The rest waits for the next Alarm. An Alarm runs the queue only when no step of the backup, its
+verification, its second copy or the restore drill is due and no restore is unfinished, so its calls share an
+invocation with none of theirs (a verification's start reads only Home's state).
 A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a run waiting before the one
 armed, so no accepted run waits for the next day's backup. A restore ends every run the
 backup holds unfinished `lost` (`restored`): the lost store may have sent or ended it since. The workerd suite runs the

@@ -3,6 +3,7 @@
  * silent: every caller gets its answer in time, and a mail the core could not keep is delivered again.
  */
 import { createHash } from 'node:crypto';
+import { ReportKind } from '@ziyixi/proto/todofy/ui/v1/reports_pb';
 import { TodofyUiService } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 import {
   blackhole,
@@ -15,6 +16,7 @@ import {
   type RunningService,
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { mailEvent, modelWell, neighbours, SUMMARY } from '../../faults/core.ts';
 
@@ -107,4 +109,17 @@ serviceTest('serves the page without the switcher while Home is silent', async (
 });
 
 loginFaults('https://todofy.example.com/api/v1/mailEvents', neighbours);
+programsFaults(
+  'TodofyUiApi',
+  TodofyUiService,
+  {
+    read: (api) => api.listMailEvents({}),
+    change: (api) =>
+      api.recomputeReport({ name: 'latestReports', kind: ReportKind.SUMMARY, requestId: crypto.randomUUID() }),
+  },
+  (context) => {
+    modelWell(context);
+    neighbours(context);
+  },
+);
 statusFaults('todofy', ['DB'], neighbours);

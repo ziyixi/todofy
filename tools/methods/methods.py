@@ -69,7 +69,8 @@ def effect_of(method: dict[str, Any], verb: str, where: str) -> str:
         if given not in ("unspecified", "page_only"):
             raise MethodsError(f"{where}: {method['name']} reads, so its proto cannot say EFFECT_{given.upper()}")
         return "read" if given == "unspecified" else given
-    if given not in EFFECTS:
+    # A published POST that reads: its idempotency_level cannot change any more.
+    if given not in ("read", *EFFECTS):
         raise MethodsError(
             f"{where}: say in the proto what {method['name']} does: option (common.effect.v1.effect) = EFFECT_CHANGE, "
             "or the worse it can do (proto/common/effect/v1/effect.proto)"

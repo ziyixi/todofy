@@ -12,8 +12,8 @@
 // bodies are at most 1 MiB. Errors: errors.proto (this app's reasons) and common/errors/v1/errors.proto (the reasons
 // every API shares).
 //
-// Files are no messages: the page sends a piece's files in parts with `PUT /upload/{piece}/{part}`, each with its
-// SHA-256 in `x-part-sha256`, and reads them back, one right after the other, at `GET /files/{piece}`.
+// Files are no messages: the page sends a piece's files in parts, and reads them back, with the methods of
+// piano_files_service.proto.
 //
 // Authentication, in front of the transcoder (packages/edge-auth): the whole host is behind Cloudflare Access, and every
 // route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header and a custom
@@ -27,6 +27,7 @@ syntax = "proto3";
 
 package piano.ui.v1;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -64,6 +65,7 @@ service PianoUiService {
       post: "/api/v1/pieces"
       body: "piece"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "piece,piece_id";
   }
 
@@ -75,6 +77,7 @@ service PianoUiService {
       post: "/api/v1/{name=pieces/*}:finishUpload"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // Changes the fields the mask names; the last change of each wins (AIP-134).
@@ -85,6 +88,7 @@ service PianoUiService {
       patch: "/api/v1/{piece.name=pieces/*}"
       body: "piece"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "piece,update_mask";
   }
 
@@ -93,6 +97,7 @@ service PianoUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeletePiece(DeletePieceRequest) returns (Piece) {
     option (google.api.http) = {delete: "/api/v1/{name=pieces/*}"};
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -104,6 +109,7 @@ service PianoUiService {
       post: "/api/v1/{name=pieces/*}:undelete"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // The owner's notes on a piece (AIP-131, AIP-156).
@@ -121,6 +127,7 @@ service PianoUiService {
       post: "/api/v1/{name=pieces/*/notes}:change"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 }
 

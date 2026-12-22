@@ -21,7 +21,9 @@ Content-Security-Policy. `ownerApi`'s `ready` runs before every handler and thro
 `@ziyixi/worker-kit/entrypoint` (`src/entrypoint.ts`): `apiEntrypoint({ ...API, object })` is the class such an app exports
 to let another Worker of the account, such as the owner's assistant's ([tools/assistant](../../tools/assistant/README.md))
 or the one programs call ([tools/programs](../../tools/programs/README.md)), call its API over a binding: "read" in the
-binding's `props.access` opens every GET, "read-write" every method.
+binding's `props.access` opens every GET, "read-write" every method. `owner` answers the page's paths outside the API,
+such as its files, as it does for `ownerService`: the same function, whose context says `bound` here, because the binding
+is the credential and there is no page to prove.
 
 `@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
 declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `limitedD1`
@@ -29,7 +31,7 @@ declares, `within` limits one call of a binding that takes no signal, and `limit
 `DependencyTimeout` as UNAVAILABLE.
 
 `@ziyixi/worker-kit/file-parts` (`src/file-parts.ts`): the owner's files, which a page sends in parts with their SHA-256
-and a private bucket keeps a part an object. `putPart` checks a part and puts it into the bucket between two calls to the
+and a private bucket keeps a part an object. `putPart` checks a part, and that it comes from the page or over a binding, and puts it into the bucket between two calls to the
 app's object (what the part must be, and that it is here now); `pouredParts` answers the parts one right after the other;
 `deleteUnder` deletes what lies under a prefix a page of objects at a time. The app keeps its paths, its keys' prefix, its
 part size and which file may be written or read. [Books](../../books/worker/src/files.ts) and

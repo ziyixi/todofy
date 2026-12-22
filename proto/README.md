@@ -373,6 +373,7 @@ mocks of their tests. Use these before writing another.
 | Settings pushed apart from a release: the version in use, and why the last one was refused | `common.settings.v1` |
 | Files of an application | `storage.objects.v1` |
 | What a method does, for whoever may call it | the option `common.effect.v1.effect` ([below](#what-a-method-does)) |
+| A method that takes or answers a file as it is, not a message | `common.file.v1.File` in the file's place |
 | The methods programs can call, as the build compiles them | `api.catalog.v1` |
 | Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here ([tracing](../packages/tracing/README.md)); what was traced: `traces.query.v2` |
 
@@ -386,7 +387,8 @@ mocks of their tests. Use these before writing another.
 ### What a method does
 
 Whoever gives a program a key, or the assistant a tool, has to know what one call can do. A method that reads says it with
-its verb: `get`, or `idempotency_level = NO_SIDE_EFFECTS`. Every other method of an app that has the plugin
+its verb: `get`, or `idempotency_level = NO_SIDE_EFFECTS`; a `POST` published without that option, which buf then keeps as
+it is, says `EFFECT_READ`. Every other method of an app that has the plugin
 [`programs`](../tools/programs/README.md) or [`assistant`](../tools/assistant/README.md) says it beside itself, with the
 worst that one call can do; the build of either refuses one that does not:
 

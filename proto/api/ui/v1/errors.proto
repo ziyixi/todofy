@@ -38,4 +38,7 @@ enum ErrorReason {
   ERROR_REASON_PROGRAMS_FULL = 7;
   // INVALID_ARGUMENT (400): a grant names an app or a method that programs cannot be given.
   ERROR_REASON_NOT_GRANTABLE = 8;
+  // INVALID_ARGUMENT (400): a call whose body is a file does not say the file's SHA-256 (`x-part-sha256`, in lower-case
+  // hexadecimal digits) or its length (`content-length`).
+  ERROR_REASON_FILE_NOT_DESCRIBED = 9;
 }

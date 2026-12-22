@@ -9,9 +9,11 @@ import { McpServer, createMcpHandler, type CallToolResult } from '@modelcontextp
 import type { Method } from '@ziyixi/proto/api/catalog/v1/catalog_pb';
 import { Effect } from '@ziyixi/proto/common/effect/v1/effect_pb';
 import { encodeWireRequest, HttpEncodeError } from '@ziyixi/proto/http-client';
+import { parseTemplate } from '@ziyixi/proto/http-path';
 import type { JsonObject } from '@ziyixi/proto/protobuf';
 import { readCapped } from '@ziyixi/proto/read-capped';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
+import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { z } from 'zod';
 import { perform, type ProgramCall } from './call.ts';
 import { CATALOG, methodNamed, type Found } from './catalog.ts';
@@ -20,7 +22,7 @@ import type { Env } from './env.ts';
 import { refusalOf, type StoredGrant } from './grants.ts';
 import type { Caller } from './keys.ts';
 import { CALL_BODY_BYTES, FOUND_MAX, TOOL_ANSWER_BYTES } from './limits.ts';
-import { effectName, messageSchema } from './openapi.ts';
+import { effectName, messageSchema, pathOf } from './openapi.ts';
 import { API, apiError } from './reasons.ts';
 
 const INSTRUCTIONS = [
@@ -34,6 +36,8 @@ const INSTRUCTIONS = [
 export interface Agent {
   readonly caller: Caller;
   readonly grant: StoredGrant;
+  /** Where this app is, for a file that only fits a request of its own. */
+  readonly origin: string;
 }
 
 const text = (value: string): CallToolResult => ({ content: [{ type: 'text', text: value }] });
@@ -97,16 +101,30 @@ function methodFor(grant: StoredGrant, name: string): Found {
   return found;
 }
 
-function describe({ app, method }: Found) {
+/** How a method is called whose file no tool can carry: by the program itself, with the same key. */
+function overHttp({ app, method }: Found, origin: string): string {
+  const { path } = pathOf(parseTemplate(method.path));
+  const sent = method.takesFile
+    ? `, the file as the body, its SHA-256 in ${PART_SHA256_HEADER} and a new Idempotency-Key`
+    : '';
+  return `${method.verb} ${origin}/call/${app.app}${path} with this connection's key as the bearer token${sent}`;
+}
+
+function describe(found: Found, origin: string) {
+  const { app, method } = found;
   return {
     method: method.method,
     app: app.title,
     description: method.description,
     effect: effectName(method.effect),
-    call_with: method.effect === Effect.READ ? 'read' : 'change',
+    call_with: method.takesFile ? overHttp(found, origin) : method.effect === Effect.READ ? 'read' : 'change',
     // The number of the change stands for it (call.ts).
     input: messageSchema(app, method.request, method.takesRequestId ? ['request_id'] : []),
-    answer: method.response === '' ? {} : messageSchema(app, method.response),
+    answer: method.answersFile
+      ? { file: `read answers with one that is text; any other: ${overHttp(found, origin)}` }
+      : method.response === ''
+        ? {}
+        : messageSchema(app, method.response),
   };
 }
 
@@ -139,10 +157,21 @@ const tooLarge = (method: Method): string =>
       : 'The change was made; read its result.'
   }`;
 
+/** What an agent reads of a file: JSON, any text, a mail. */
+const READABLE = /^(?:application\/json|text\/|message\/rfc822)/;
+
 /** What the app answered, as an agent reads it. */
-async function resultOf(method: Method, response: Response): Promise<CallToolResult> {
+async function resultOf(found: Found, response: Response, origin: string): Promise<CallToolResult> {
+  const { method } = found;
   const isError = !response.ok;
+  const isFile = method.answersFile && response.ok;
+  const type = response.headers.get('content-type') ?? '';
+  if (isFile && !READABLE.test(type)) {
+    await response.body?.cancel();
+    return text(`A file of the type ${type}. Fetch it: ${overHttp(found, origin)}.`);
+  }
   const bytes = await readCapped(response.body, TOOL_ANSWER_BYTES);
+  if (bytes === null && isFile) return text(`A longer file. Fetch it: ${overHttp(found, origin)}.`);
   if (bytes === null) return { ...text(tooLarge(method)), isError: isError || method.effect === Effect.READ };
   return { ...text(bytes.byteLength === 0 ? '{}' : new TextDecoder().decode(bytes)), isError };
 }
@@ -155,7 +184,7 @@ const INPUT = z
   .default({})
   .describe("The method's input, as describe_method has it. An update without update_mask changes the fields it has.");
 
-function server(env: Env, { caller, grant }: Agent): McpServer {
+function server(env: Env, { caller, grant, origin }: Agent): McpServer {
   const tools = new McpServer(
     { name: 'personal-cloud-programs', title: '程序入口', version: env.BUILD_SHA ?? 'development' },
     { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
@@ -180,7 +209,7 @@ function server(env: Env, { caller, grant }: Agent): McpServer {
       inputSchema: z.strictObject({ method: METHOD }),
       annotations: looks,
     },
-    ({ method }) => answered(() => json(describe(methodFor(grant, method)))),
+    ({ method }) => answered(() => json(describe(methodFor(grant, method), origin))),
   );
   tools.registerTool(
     'read',
@@ -194,7 +223,7 @@ function server(env: Env, { caller, grant }: Agent): McpServer {
       answered(async () => {
         const found = methodFor(grant, method);
         if (found.method.effect !== Effect.READ) return { ...text(NO_READ), isError: true };
-        return resultOf(found.method, await perform(env, callOf(found, input, caller, null)));
+        return resultOf(found, await perform(env, callOf(found, input, caller, null)), origin);
       }),
   );
   if (opened(grant).every(({ method }) => method.effect === Effect.READ)) return tools;
@@ -217,7 +246,12 @@ function server(env: Env, { caller, grant }: Agent): McpServer {
     ({ method, input, idempotency_key: number }) =>
       answered(async () => {
         const found = methodFor(grant, method);
-        return resultOf(found.method, await perform(env, callOf(found, input, caller, number)));
+        if (found.method.takesFile)
+          return {
+            ...text(`No tool carries a file. Nothing was done; send it: ${overHttp(found, origin)}.`),
+            isError: true,
+          };
+        return resultOf(found, await perform(env, callOf(found, input, caller, number)), origin);
       }),
   );
   return tools;

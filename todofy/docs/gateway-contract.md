@@ -144,17 +144,23 @@ explicitly deletes them. Converted/deleted mail leaves its event ledger for dedu
 interrupted summary according to the existing bounded state machine, not a blind external side-effect replay.
 
 The core waits 30 s for an answer of D1, so that a silent database does not hold the alarm that does all the work. A
-write it gave up on may be stored all the same, even later, and the core treats it as unknown:
+write it gave up on may be stored all the same, even later, and so may one that ended with an error. The core treats
+both as unknown:
 
 - A delivery is answered 503 and Mail Hero sends it again. The same `event_id` is the same mail, and the second delivery
   starts the work also when the first one was stored.
-- A step of a summary changes only the row version it read. When the mail is taken up again, at the latest by the cron
-  ten minutes later, a stored end is the end and the model is not asked again; a step that arrives after the mail moved
-  on changes nothing.
-- The silence is D1's fault and not the mail's: it does not count as one of the three crashes after which a mail is
-  given up. Only an answer that was not stored is asked of the model a second time.
+- A step of a summary changes only the row version it read. A step that arrives after the mail moved on changes nothing.
+- The model is asked only after D1 has confirmed the start of the summary. A start without a confirmation is D1's fault
+  and not the mail's: it does not count as one of the three crashes after which a mail is given up.
+- Once the model has answered, its answer is paid for. The core keeps it in its own storage until D1 has it
+  (`worker/src/runtime/ending.ts`), so neither an error or a silence of D1 nor a crash asks the model again.
 
-`todofy/faults/service.fault.test.ts` lets D1 store each of these writes and stay silent.
+It tries to store a kept answer after 1, 2, 4 and then every 8 minutes, and the next mail waits meanwhile. It stops at
+the tenth try, after about an hour, or at the third when D1 rejects the statement itself (a value that is too big, a
+broken constraint). The mail is then `failed_summary` with `processing_interrupted_limit`, which Home and the owner's
+page show, and the next one goes on. While D1 takes no write at all the core keeps the answer and goes on trying.
+
+`todofy/faults/service.fault.test.ts` lets D1 store each of these writes and stay silent, or fail, or reject them.
 
 The private R2 backup contains D1 data, not provider keys or DO runtime context. Restore into a new empty database,
 verify it and change bindings under maintenance using [setup/recovery](cloudflare-setup.md#7-backups-and-restore).

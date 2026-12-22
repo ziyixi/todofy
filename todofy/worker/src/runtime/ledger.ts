@@ -269,30 +269,38 @@ export async function transition(
   return updatedRow(row, to, { version, now, terminal, cols, code });
 }
 
+/** Ends the work on a mail that will not get a summary by itself: the owner sees it and may ask again. */
+export async function stopAtMail(db: D1Database, row: EventRow, now: number, crashes: number): Promise<void> {
+  await transition(db, row, row.canary ? EventState.IGNORED : EventState.FAILED_SUMMARY, {
+    actor: WORKER,
+    now,
+    code: Code.PROCESSING_INTERRUPTED_LIMIT,
+    columns: { crashes, nextAttemptAt: 0 },
+  });
+}
+
 export interface Interruption {
   /** The mail of a catalog operation, which goes back to where the operation found it. */
   readonly held: string | null;
-  /** The mail whose last write D1 did not confirm: D1 failed and not the mail, so it does not count as a crash. */
+  /** The mail whose start D1 did not confirm: D1 failed and not the mail, so it does not count as a crash. */
   readonly unconfirmed: string | null;
+  /** The mail whose summary has ended, and D1 does not know yet (ending.ts). */
+  readonly ended: string | null;
 }
 
 /** Takes back every summary that was begun and has no end. */
 export async function recoverInterrupted(
   db: D1Database,
   now: number,
-  { held, unconfirmed }: Interruption,
+  { held, unconfirmed, ended }: Interruption,
 ): Promise<void> {
   const rows = (await db.prepare(sql.INTERRUPTED.sql).all()).results;
   for (const raw of rows) {
     const row = eventRowFromD1(raw);
+    if (row.eventId === ended) continue;
     const crashes = row.eventId === unconfirmed ? row.crashes : row.crashes + 1;
     if (crashes >= SUMMARY_CRASH_LIMIT) {
-      await transition(db, row, row.canary ? EventState.IGNORED : EventState.FAILED_SUMMARY, {
-        actor: WORKER,
-        now,
-        code: Code.PROCESSING_INTERRUPTED_LIMIT,
-        columns: { crashes, nextAttemptAt: 0 },
-      });
+      await stopAtMail(db, row, now, crashes);
     } else if (row.eventId === held && !row.canary) {
       await transition(db, row, EventState.FAILED_SUMMARY, {
         actor: WORKER,

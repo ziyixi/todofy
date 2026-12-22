@@ -18,7 +18,9 @@ components; Mail has its own taskless inbox. Reminders are Web Push notification
 
 Applications do not import each other's source or databases. `packages/planning-ui` compiles into
 Tasks; `packages/task-dates` supplies the date parser used by the Tasks Worker and import tools. A `read`
-binding may only read Tasks; a `read-write` one may also write; an `mcp` one may call only the methods Personal MCP's
+binding may only read Tasks; a `read-write` one may also write; both also have the Mail page's three methods of
+`todofy.mail.v1`, passed on as for the page, since programs call Tasks through such a binding
+([programs](../../tools/programs/README.md)); an `mcp` one may call only the methods Personal MCP's
 tools use (`worker/src/binding-access.ts`, kept equal to those calls by a CI test); other bindings are rejected.
 An app creates tasks through `TaskInbox` (the reminders of `packages/notify-kit`; Watch today): it binds it under its
 own Worker's name, or `private-app` for a private application. Tasks lists no callers, so a new one changes nothing

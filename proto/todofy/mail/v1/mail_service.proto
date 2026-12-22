@@ -10,6 +10,7 @@ syntax = "proto3";
 
 package todofy.mail.v1;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -50,6 +51,7 @@ service MailService {
       post: "/api/mail/v1/{name=mailItems/*}:markConverted"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // Takes pending mail out of the inbox without a task, as a decision that it needs none; its summary is kept.
   rpc DismissMailItems(DismissMailItemsRequest) returns (DismissMailItemsResponse) {
@@ -57,6 +59,7 @@ service MailService {
       post: "/api/mail/v1/mailItems:dismiss"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
   // Permanently deletes pending mail summaries; the ledger keeps each mail's event, so it is never summarised again.
   // (-- api-linter: core::0135=disabled
@@ -66,6 +69,7 @@ service MailService {
       post: "/api/mail/v1/mailItems:deleteSummaries"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_DELETE;
   }
   // How much mail awaits a decision.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME

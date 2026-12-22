@@ -4,14 +4,16 @@
  * holds the shelf and answers the owner's API behind the login (@ziyixi/worker-kit owner-service); the files pass between
  * a request and a bucket (files.ts).
  *
+ * `PianoApi` is what the page does, for another Worker of the account: the entry programs call (../../programs).
  * `Ops` is Home's view of the app: its own configuration, how many pieces there are and the backup, never a title.
  */
 import { STRICT_CSP } from '@ziyixi/edge-auth';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { shellAssets } from '@ziyixi/ui-shell/inject';
+import { apiEntrypoint } from '@ziyixi/worker-kit/entrypoint';
 import { ownerService } from '@ziyixi/worker-kit/owner-service';
 import { pianoState, type Env } from './env.ts';
-import { ownerFiles } from './files.ts';
+import { ownerFiles, pieceFiles } from './files.ts';
 import { appStatus } from './ops-status.ts';
 import { API } from './reasons.ts';
 
@@ -32,6 +34,8 @@ const service = ownerService<Env>({
   // The service worker, pdf.js's worker and the manifest are files of the page.
   csp: `${CSP}; worker-src 'self'; manifest-src 'self'`,
 });
+
+export const PianoApi = apiEntrypoint<Env>({ ...API, object: pianoState, owner: pieceFiles });
 
 export const Ops = opsEntrypoint<Env>({
   status: async (env) => {

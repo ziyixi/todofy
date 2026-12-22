@@ -52,10 +52,7 @@ RETIRED_BINDINGS: dict[str, set[str]] = {}
 # Secrets no code reads any more that a Worker may still hold: allowed live, never required, in no secret manifest. The
 # Worker's next release deletes them (release.py), and a later preflight names the ones it no longer holds
 # (RETIRED_SECRETS_GONE); remove those here.
-RETIRED_SECRETS: dict[str, tuple[str, ...]] = {
-    # The retired operations channel to the VPS.
-    "home": ("PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET"),
-}
+RETIRED_SECRETS: dict[str, tuple[str, ...]] = {}
 
 
 def read_toml(path: Path) -> dict:

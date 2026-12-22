@@ -1860,13 +1860,16 @@ def plugin_bindings_region(catalog: Catalog, name: str, optional: frozenset[str]
         where = f"{app}.plugins.{name}"
         needed = {"entrypoint", "access"}
         plugin = fields(data["plugins"][name], needed | optional, needed, where)
-        require(app in catalog.configs, f"{where}: a Worker named {app}")
+        scripts = [worker["script"] for worker in catalog.workers if worker["app"] == app]
+        # The app's only Worker (Home's is `home`), or the one of its name beside others.
+        require(app in scripts or len(scripts) == 1, f"{where}: a Worker named {app}")
         require(
             re.fullmatch(r"[A-Z][A-Za-z0-9]*", text(plugin["entrypoint"], where)) is not None, f"{where}.entrypoint"
         )
         require(plugin["access"] in ("read", "read-write"), f"{where}.access")
         blocks.append(
-            f'[[services]]\nbinding = "{PLUGIN_BINDINGS[name]}{app.upper().replace("-", "_")}"\nservice = "{app}"\n'
+            f'[[services]]\nbinding = "{PLUGIN_BINDINGS[name]}{app.upper().replace("-", "_")}"\n'
+            f'service = "{app if app in scripts else scripts[0]}"\n'
             f'entrypoint = "{plugin["entrypoint"]}"\nprops = {{ access = "{plugin["access"]}" }}'
         )
     return "\n\n".join(blocks)

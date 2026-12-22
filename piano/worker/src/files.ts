@@ -58,14 +58,21 @@ async function pageFile({ request, env, url, fail }: Context): Promise<Routed> {
   return { response, asset: url.pathname.startsWith('/assets/') };
 }
 
-/** The owner's paths outside the API; undefined for any other. */
-export async function ownerFiles(context: Context): Promise<Routed | undefined> {
+/** The files of the pieces, which a program may ask for too; undefined for any other path. */
+export async function pieceFiles(context: Context): Promise<Routed | undefined> {
   const { request, url, head, methodNotAllowed } = context;
   const [, to, part] = UPLOAD.exec(url.pathname) ?? [];
   if (to !== undefined) return request.method === 'PUT' ? upload(context, to, Number(part)) : methodNotAllowed('PUT');
   const [, from] = FILES.exec(url.pathname) ?? [];
-  const isPageFile = PAGE_FILE.test(url.pathname) && !url.pathname.startsWith('/api/');
-  if (from === undefined && !isPageFile) return undefined;
-  if (request.method !== 'GET' && !head) return methodNotAllowed('GET, HEAD');
-  return from === undefined ? pageFile(context) : download(context, from);
+  if (from === undefined) return undefined;
+  return request.method === 'GET' || head ? download(context, from) : methodNotAllowed('GET, HEAD');
+}
+
+/** The owner's paths outside the API; undefined for any other. */
+export async function ownerFiles(context: Context): Promise<Routed | undefined> {
+  const { request, url, head, methodNotAllowed } = context;
+  const answered = await pieceFiles(context);
+  if (answered !== undefined) return answered;
+  if (!PAGE_FILE.test(url.pathname) || url.pathname.startsWith('/api/')) return undefined;
+  return request.method === 'GET' || head ? pageFile(context) : methodNotAllowed('GET, HEAD');
 }

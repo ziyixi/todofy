@@ -21,6 +21,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programFilesFaults, programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 
 const MINUTES = 60_000;
@@ -175,4 +176,24 @@ serviceTest('lists the inbox without the notes of neighbours that are silent or 
 });
 
 loginFaults('https://mail-hero.ziyixi.science/api/v2/settings');
+programsFaults('MailHeroUiApi', MailHeroUiService, {
+  read: (api) => api.getSettings({ name: 'settings' }),
+  change: async (api) => {
+    const { etag } = await api.getSettings({ name: 'settings' });
+    const settings = { name: 'settings', etag, mode: ReceiveMode.ARCHIVE };
+    return api.updateSettings({ settings, updateMask: { paths: ['mode', 'etag'] } });
+  },
+});
+programFilesFaults('MailHeroUiApi', async (context) => {
+  expectCall(target(context)).willRepeatedly(replyHttp(204));
+  const service = await forwarding(context);
+  const { raw } = mail('kept');
+  await service.receiveMail(mail('kept'));
+  await delivered(service);
+  const files = async () => {
+    const { messages } = await service.client(MailHeroUiService).listMessages({});
+    return { [`/api/v2/${messages[0]?.name ?? ''}/raw`]: raw };
+  };
+  return { service, files };
+});
 statusFaults('mail-hero', ['DB']);

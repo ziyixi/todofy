@@ -53,6 +53,7 @@ describe('a part', () => {
     headers: Record<string, string> = OWN,
     expected: Answer<Part, 'WRONG_STATE'> = { ok: { bytes: 4, sha256: '' } },
     after: Answer<null, 'WRONG_STATE'> = { ok: null },
+    over: { readonly bound?: true } = {},
   ): Promise<Routed> {
     const request = new Request(`${ORIGIN}/upload/file/0`, { method: 'PUT', headers, body: 'four' });
     return putPart(
@@ -67,6 +68,7 @@ describe('a part', () => {
           return { response: new Response(null, { status: error.httpStatus }), reason: error.reason };
         },
         methodNotAllowed: () => ({ response: new Response(null, { status: 405 }) }),
+        ...over,
       },
       {
         bucket: {
@@ -106,6 +108,13 @@ describe('a part', () => {
     await send(OWN, { refused: 'WRONG_STATE' });
     expect(refusals).toEqual(['CSRF_FAILED', 'CSRF_FAILED', 'BAD_REQUEST', 'BAD_REQUEST', 'WRONG_STATE']);
     expect(stored).toEqual([]);
+  });
+
+  it('comes from a program over a binding without a page’s proof', async () => {
+    const { origin: _, 'x-csrf-token': __, ...headers } = OWN;
+    expect((await send(headers, undefined, undefined, { bound: true })).response.status).toBe(200);
+    await send({ ...headers, [PART_SHA256_HEADER]: '' }, undefined, undefined, { bound: true });
+    expect([stored.length, refusals]).toEqual([1, ['BAD_REQUEST']]);
   });
 
   it('is refused when the file changed its state meanwhile', async () => {

@@ -57,8 +57,8 @@ export const EVENT_ERRORS: Record<EventErrorName, CodeLabel> = {
     detail: '模型拒绝了请求（400/401/403/404 等），多半是密钥或模型配置问题；重试 12 次后停止',
   },
   processing_interrupted_limit: {
-    title: '摘要多次中断',
-    detail: '摘要连续 3 次在运行中被中断，已停止自动重试',
+    title: '摘要没有完成',
+    detail: '摘要 3 次在运行中被中断，或者数据库一直存不下它的结果，已停止自动重试',
   },
   // The codes of the task writes (until 2026-10-21): older rows keep them.
   todoist_rejected: { title: '（旧版）建任务被拒绝', detail: '（旧版）建任务被拒绝（400/404 等）' },
