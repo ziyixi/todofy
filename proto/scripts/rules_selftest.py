@@ -13,17 +13,18 @@ and the names it quotes.
 from __future__ import annotations
 
 import argparse
-import functools
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import profile_breaking
 import retired
@@ -152,13 +153,29 @@ def report(cases: list[Case], found: list[str]) -> int:
                 missing.append(pattern)
         failures += bool(missing)
         print(
-            f"{'FAIL' if missing else 'ok  '}  {case.name}", *(f"no finding {line}" for line in missing), sep="\n      "
+            f"{'FAIL' if missing else 'ok  '}  {case.name}",
+            *(f"no finding {line}" for line in missing),
+            sep="\n      ",
+            flush=True,
         )
     for line in found:
         if line not in expected:
             failures += 1
             print(f"FAIL  no case expects: {line}")
     return failures
+
+
+def once_per_file(formats: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], Any]:
+    """wire_rules.formats, read once for each file: every message asks again, and that is most of the comparison's work.
+    The file is kept with its answer, so no other file can take its id."""
+    known: dict[int, tuple[dict[str, Any], Any]] = {}
+
+    def read(file: dict[str, Any]) -> Any:
+        if id(file) not in known:
+            known[id(file)] = (file, formats(file))
+        return known[id(file)][1]
+
+    return read
 
 
 def main() -> int:
@@ -168,10 +185,11 @@ def main() -> int:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--source", nargs="+", type=Path, required=True)
     args = parser.parse_args()
-    # Every message asks for its file's formats again, and checking a pattern's portability is most of that work.
-    wire_rules.portable = functools.cache(wire_rules.portable)
     tool, failures, batches = str(args.buf.resolve()), 0, read_cases(args.cases.read_text())
-    with tempfile.TemporaryDirectory(prefix="proto-rules-") as temporary:
+    with (
+        tempfile.TemporaryDirectory(prefix="proto-rules-") as temporary,
+        patch.object(wire_rules, "formats", once_per_file(wire_rules.formats)),
+    ):
         module = Path(temporary) / "module"
         stage(args.source, args.config, module)
         ignore = profile_breaking.ignored_dirs(args.config.read_text())
