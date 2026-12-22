@@ -41,20 +41,20 @@
     },
     "links": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50719914122",
-      "source": "11cd9ecb616c0059bad3faa64710695d6dbe73b6",
-      "verified_at": "2026-12-21T03:19:08Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
+      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
+      "verified_at": "2026-12-22T03:27:11Z",
       "versions": {
-        "links": "98a2f58d-b9cb-4f7c-8040-61f6e6f77b61"
+        "links": "2959d3dd-b4c8-4946-ad2b-1c8cbb574673"
       }
     },
     "mail-hero": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50943390085",
-      "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
-      "verified_at": "2026-12-22T01:25:47Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
+      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
+      "verified_at": "2026-12-22T03:28:35Z",
       "versions": {
-        "mail-hero": "b7c31080-8c3f-4b12-a962-ad231fa5b33e"
+        "mail-hero": "d7e22738-3489-488c-9816-a6e44babae0e"
       }
     },
     "mailsort": {
@@ -134,6 +134,12 @@
       },
       "run": "https://github.com/ziyixi/todofy/actions/runs/50954596178",
       "source": "ec11d9a52a28e8eb4133435c8fd440412f5480ed",
+      "unverified": {
+        "created_at": "2026-12-22T03:14:29Z",
+        "run_id": 50961255662,
+        "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
+        "state": "in_progress"
+      },
       "verified_at": "2026-12-22T03:24:25Z"
     },
     "recall": {
