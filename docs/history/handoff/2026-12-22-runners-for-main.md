@@ -18,7 +18,7 @@ Archived: 2026-12-22
   runner, once per stage.
 - A replay of that period's 1,038 jobs through a first-in, first-out pool of 20 runners gave 46 minutes at the median
   for a `main` release chain (67 at p90) and 26 for a branch run. With the slots: 18 (23) and 22, the slowest tenth of
-  the branch runs 56 instead of 50. With 40 runners: 16 (17) and 8.
+  the branch runs 56 instead of 50.
 
 ## After the merge
 

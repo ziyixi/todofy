@@ -709,7 +709,7 @@ takes one of 16 concurrency groups, `branch-runner-<n>`, which run one job at a 
 queue and a free runner. With few runs unfinished, and always on `main`, every job has a group of its own and starts at
 once. The log line is `BRANCH_SLOTS crowded=<true|false> runs=<n>`; a failed count shares nothing. A replay of that
 afternoon's jobs gives `main`'s release chain 18 minutes at the median instead of 46 (16 with no queue at all) while
-branch runs take about as long as before. A plan with more concurrent jobs only needs a larger `SLOTS`.
+branch runs take about as long as before.
 
 A squash merge gives `main` a new SHA with the branch's code tree (`git rev-parse HEAD^{tree}`). On each `main` push
 the Changes job looks for a green branch push run of this workflow with that tree, whose run and `CI gate` succeeded,
