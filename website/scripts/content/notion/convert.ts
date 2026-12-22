@@ -170,6 +170,7 @@ export async function convertNotionBlocks(
             id,
             type: "listItem",
             style: type === "bulleted_list_item" ? "bulleted" : "numbered",
+            ...numberedListStart(type, payload),
             richText: convertRichText(getArray(payload, "rich_text"), context),
             children: await convertNodes(node.children),
           });
@@ -415,6 +416,16 @@ export async function convertNotionBlocks(
     }
     return output;
   }
+}
+
+/** Set only when the list does not start at 1. */
+function numberedListStart(
+  type: string,
+  payload: Record<string, unknown>,
+): { startIndex?: number } {
+  const start = payload.list_start_index;
+  if (type !== "numbered_list_item" || typeof start !== "number") return {};
+  return Number.isSafeInteger(start) && start !== 1 ? { startIndex: start } : {};
 }
 
 function mediaDisplayName(value: unknown, kind: "file" | "pdf" | "audio" | "video"): string {

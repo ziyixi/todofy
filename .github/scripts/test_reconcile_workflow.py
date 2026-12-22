@@ -172,7 +172,7 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertIn("operation=check", guard)
         self.assertIn("vars.PERSONAL_CLOUD_AUTO_REPAIR", guard)
         self.assertIn('elif [ "$AUTO_REPAIR" = true ]; then\n            operation=repair', guard)
-        self.assertIn('if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then', guard)
+        self.assertIn('if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$LANE_EVENT" != true ]; then', guard)
         self.assertNotIn("operation=resume", guard)
         for name in ("infra", "workers"):
             self.assertIn("outputs.operation != 'resume'", job(self.text, name))
@@ -752,8 +752,9 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         leave Workers to CI's release jobs."""
         workers = self.jobs["workers"]
 
-        def compares(event, name, run_event, enabled="true", operation="check", *, context="success"):
+        def compares(event, name, run_event, enabled="true", operation="check", *, context="success", lane_run=None):
             values = {
+                "inputs.lane_run": lane_run,
                 "github.event_name": event,
                 "github.event.workflow_run.name": name,
                 "github.event.workflow_run.event": run_event,
@@ -788,6 +789,10 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         for event, name, run_event, enabled, operation, expected in rows:
             with self.subTest(event=event, name=name, run_event=run_event, enabled=enabled, operation=operation):
                 self.assertIs(compares(event, name, run_event, enabled, operation), expected)
+        # A dispatch from a lane run Deploy started compares what the reconcile after any other lane run compares.
+        self.assertIs(compares("workflow_dispatch", None, None, lane_run=""), True)
+        for operation in ("check", "repair"):
+            self.assertIs(compares("workflow_dispatch", None, None, operation=operation, lane_run="7"), False)
         # Every combination against the rule.
         for event, name, run_event, enabled, operation in itertools.product(
             ("schedule", "workflow_dispatch", "workflow_run"),
@@ -843,19 +848,21 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         context = self.jobs["context"]
         self.assertEqual(context["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(context["outputs"]["lane_result"], "${{ steps.context.outputs.lane_result }}")
-        lane_event = "github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Private lane'"
-        checkout, lane, standing, step = context["steps"]
+        lane_event = (
+            "inputs.lane_run != '' || (github.event_name == 'workflow_run' && "
+            "github.event.workflow_run.name == 'Private lane')"
+        )
+        checkout, wait, lane, standing, step = context["steps"]
         self.assertEqual(checkout["uses"], CHECKOUT)
-        self.assertEqual(checkout["if"], "github.event_name == 'schedule' || github.event_name == 'workflow_run'")
         self.assertEqual(checkout["with"], {"ref": "${{ github.sha }}", "persist-credentials": "false"})
-        self.assertEqual(lane["if"], lane_event)
+        self.assertEqual(" ".join(lane["if"].split()), lane_event)
         self.assertEqual(lane["id"], "lane")
         self.assertEqual(
             lane["env"],
             {
                 "GH_TOKEN": "${{ github.token }}",
-                "LANE_RUN_ID": "${{ github.event.workflow_run.id }}",
-                "LANE_RUN_SHA": "${{ github.event.workflow_run.head_sha }}",
+                "LANE_RUN_ID": "${{ inputs.lane_run || github.event.workflow_run.id }}",
+                "LANE_RUN_SHA": "${{ inputs.lane_sha || github.event.workflow_run.head_sha }}",
             },
         )
         self.assertEqual(
@@ -865,28 +872,38 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         self.assertEqual(step["env"]["LANE_EVENT"], "${{ " + lane_event + " }}")
         self.assertEqual(step["env"]["LANE_RESULT"], "${{ steps.lane.outputs.result }}")
         self.assertEqual(step["env"]["LANE_STANDING"], "${{ steps.standing.outputs.failed }}")
-        # The daily run and a CI-triggered run read whether a lane failure stands; a dispatch and a lane run do not.
+        # The daily run and a CI-triggered run read whether a lane failure stands; a dispatch and a lane run do not. A
+        # dispatch that names the lane run that started it reads that run, once it completed.
         self.assertEqual(standing["id"], "standing")
         self.assertEqual(standing["env"], {"GH_TOKEN": "${{ github.token }}"})
         self.assertEqual(
             standing["run"], 'python3 .github/scripts/private_lane.py standing --github-output "$GITHUB_OUTPUT"'
         )
-        for event, name, reads in (
-            ("schedule", None, True),
-            ("workflow_run", "CI and deploy", True),
-            ("workflow_run", "Private lane", False),
-            ("workflow_dispatch", None, False),
+        for event, name, lane_run, reads in (
+            ("schedule", None, None, True),
+            ("workflow_run", "CI and deploy", None, True),
+            ("workflow_run", "Private lane", None, False),
+            ("workflow_dispatch", None, "", False),
+            ("workflow_dispatch", None, "7", False),
         ):
-            with self.subTest(event=event, name=name):
-                values = {"github.event_name": event, "github.event.workflow_run.name": name}
+            with self.subTest(event=event, name=name, lane_run=lane_run):
+                follows = name == "Private lane" or lane_run == "7"
+                values = {
+                    "github.event_name": event,
+                    "github.event.workflow_run.name": name,
+                    "github.event.workflow_run.head_sha": "source run" if event == "workflow_run" else None,
+                    "github.sha": "main",
+                    "inputs.lane_run": lane_run,
+                    "inputs.lane_sha": "lane run" if lane_run else lane_run,
+                }
                 self.assertIs(evaluate(standing["if"], values, strict=True), reads)
-                self.assertIs(evaluate(checkout["if"], values, strict=True), event != "workflow_dispatch")
-                self.assertIs(evaluate(lane["if"], values, strict=True), name == "Private lane")
-        # The expected source stays the triggering run's commit.
-        self.assertEqual(
-            step["env"]["EXPECTED_SOURCE"],
-            "${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
-        )
+                self.assertIs(evaluate(checkout["if"], values, strict=True), reads or follows)
+                self.assertIs(evaluate(wait["if"], values, strict=True), lane_run == "7")
+                self.assertIs(evaluate(lane["if"], values, strict=True), follows)
+                self.assertIs(evaluate(step["env"]["LANE_EVENT"], values, strict=True), follows)
+                # The expected source stays the commit of the run this one follows.
+                source = "lane run" if lane_run else "source run" if event == "workflow_run" else "main"
+                self.assertEqual(evaluate(step["env"]["EXPECTED_SOURCE"], values, strict=True), source)
         # The lane step runs the script with its arguments only (python3 here is a stub, never the system one).
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -913,6 +930,47 @@ class ReconcileFollowsTheLane(unittest.TestCase):
                     record.read_text().splitlines(),
                     [".github/scripts/private_lane.py", operation, "--github-output", "synthetic-output"],
                 )
+
+    def test_a_dispatch_waits_for_the_lane_run_that_started_it(self):
+        [wait] = [step for step in self.jobs["context"]["steps"] if step.get("if") == "inputs.lane_run != ''"]
+        self.assertEqual(wait["env"], {"GH_TOKEN": "${{ github.token }}", "LANE_RUN_ID": "${{ inputs.lane_run }}"})
+        self.assertNotIn("${{", wait["run"])
+        # (the input, the run's status in each read, the exit code, the reads made, the log line)
+        for lane_run, answers, code, reads, line in (
+            ("7", ["completed"], 0, 1, ""),
+            ("7", ["in_progress", "", "completed"], 0, 3, ""),
+            ("7", ["in_progress"] * 30, 1, 20, "::error::PRIVATE_LANE_STILL_RUNNING\n"),
+            ("7/jobs", ["completed"], 1, 0, "::error::PRIVATE_LANE_INPUT_INVALID\n"),
+            ("7\n8", ["completed"], 1, 0, "::error::PRIVATE_LANE_INPUT_INVALID\n"),
+            ("0", ["completed"], 1, 0, "::error::PRIVATE_LANE_INPUT_INVALID\n"),
+        ):
+            with self.subTest(lane_run=lane_run, code=code, reads=reads), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                calls = folder / "calls"
+                calls.write_text("")
+                (folder / "answers").write_text("".join(f"{answer}\n" for answer in answers))
+                (folder / "sleep").write_text("#!/bin/sh\n")
+                # An empty answer is a read that failed.
+                (folder / "gh").write_text(
+                    f'#!/bin/sh\necho "$*" >> "{calls}"\n'
+                    f'answer=$(sed -n "$(wc -l < "{calls}" | tr -d " ")p" "{folder}/answers")\n'
+                    '[ -n "$answer" ] && echo "$answer"\n'
+                )
+                for name in ("sleep", "gh"):
+                    (folder / name).chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "-e", "-c", wait["run"]],
+                    env={
+                        "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}",
+                        "GITHUB_REPOSITORY": "o/r",
+                        "LANE_RUN_ID": lane_run,
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual((result.returncode, result.stdout), (code, line), result.stderr)
+                self.assertEqual(calls.read_text(), "api repos/o/r/actions/runs/7 --jq .status\n" * reads)
 
     def run_context(self, environment, main_sha):
         """The context step under bash with a stub `gh` that answers main's head: (exit code, outputs, gh called)."""
@@ -999,6 +1057,19 @@ class ReconcileFollowsTheLane(unittest.TestCase):
                     self.assertEqual(
                         self.run_context({**event, "LANE_RESULT": "", "LANE_STANDING": standing}, sha)[0], 1
                     )
+        # A dispatch from a lane run Deploy started is that lane run's reconcile: the lane answer decides, and the
+        # operation is the automatic one, never the dispatch input's default.
+        started = {**lane, "GITHUB_EVENT_NAME": "workflow_dispatch", "REQUESTED_OPERATION": "check"}
+        for auto_repair, operation in (("", "check"), ("true", "repair")):
+            with self.subTest(auto_repair=auto_repair):
+                self.assertEqual(
+                    self.run_context({**started, "LANE_RESULT": "success", "AUTO_REPAIR": auto_repair}, sha),
+                    (0, {"lane_result": "success", "enabled": "true", "source_sha": sha, "operation": operation}, True),
+                )
+        self.assertEqual(
+            self.run_context({**started, "LANE_RESULT": "failure"}, sha),
+            (0, {"lane_result": "failure", "enabled": "false"}, False),
+        )
         # A lane run's own answer decides; the standing step does not run for it.
         self.assertEqual(
             self.run_context({**lane, "LANE_RESULT": "ignore", "LANE_STANDING": "true"}, sha),

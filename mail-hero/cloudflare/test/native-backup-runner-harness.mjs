@@ -54,6 +54,7 @@ export async function harness(extra = {}, { platformAlarms = false } = {}) {
           if(name==='put')return async(key,...args)=>{
             metrics.r2_calls++;
             if(faults.value==='marker' && key.startsWith('verified-v2/')) {faults.value=null;throw new Error('synthetic_marker_failure')}
+            if(faults.value==='archive' && key.startsWith('deletion-archive/')) {faults.value=null;throw new Error('synthetic_archive_failure')}
             return target.put(key,...args);
           };
           if(name==='get')return async(key,...args)=>{

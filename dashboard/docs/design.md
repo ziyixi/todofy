@@ -84,7 +84,9 @@ and ticks do nothing. Details and hazards are in [backup](backup.md).
 
 Ordinary successful mutation answers retain the newest 16 request IDs for 24 hours. Method/input identity prevents
 reusing a UUID for a different action. Website dispatch receipts use their separate permanent table, including an
-uncertain first result. Restarts retain these identities; no page read silently starts another operation.
+uncertain first result. Restarts retain these identities; no page read silently starts another operation. A switch of
+the Cloudflare plan keeps only the plan it chose: its answer is the whole Cloudflare view, too large for the log, so a
+repeat answers the view as it is then.
 
 Ticks, refreshes and mutations run through one in-memory promise chain. Read-only views use the same serialized
 state boundary. Each decision receives an explicit clock; cron uses scheduled time and bypassed local requests may
@@ -156,7 +158,10 @@ hours late on this repository and drops some, so the bounds are at least a day. 
 the tick's read in turn lists the repository's workflows every six hours instead, keeping only which of the list's
 public workflows that run by themselves are not `active` (or not listed): while one is, the digest has one
 `actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. The private
-repository's scheduled workflows are not read (the token reads this repository only); the weekly
+repository's scheduled workflows are not read (the token reads this repository only): what Home knows of their last runs
+is what the newest private release receipt in the ledger (§4.4) says, as old as that release. So one counts as overdue,
+here and on 发布, only when a receipt written after its bound had passed still names the older run; when its bound
+passes after the newest receipt was written, 发布 shows it as unknown and nothing is raised. The weekly
 [branch hygiene](../../docs/branch-hygiene.md) run checks their last runs. A failed read
 (an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
@@ -238,7 +243,7 @@ values (a word, a number or an instant; a key's digest is not kept): never a URL
 kept as `missing`; a failed read, or a file not in the ledger's format, waits as §4.1's do.
 
 It is information, never a warning: no item comes from it (a failed release fails its CI run, `actions_ci_failed`, and
-the ledger's own failure is `actions_deploy_state_failed`). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
+the ledger's own failure is `actions_deploy_state_failed`) but a private workflow's overdue run (§4.1). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
 judges each unit against the desired state Deploy releases toward and, in a ledger written while CI still deployed, main's
 newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, or a newer receipt
 failed; **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
@@ -515,31 +520,33 @@ UTC day so far (`evaluate.ts` `errorRateMetrics`: requests, errors, error percen
 `script_exception`, `client_disconnected` and `exceeded_resources`, and the same for their Durable Objects as `do_*`),
 so its item is written at each tick while it lasts, and whoever reads the item after the day ended still sees what kind
 of error it was; the numbers are not part of the signature. A changed signature (the strip's own) takes a new etag,
-and a rise to critical records when. A closed item opens again when its signature changed or its condition recovered in
+and a rise to critical records when, as does the return of a critical condition on an item that stayed open, so the next
+brief names it. A closed item opens again when its signature changed or its condition recovered in
 between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. An absent condition counts
 as recovered only by the strip's own rule, with the same present conditions, except a Newsletter batch
 (`newsletter_unknown`, `newsletter_side_effect_unknown`): the strip keeps a dismissed batch through a zero count, so its
 item recovers instead once a fresh status shows none of its own records left (for the side-effect batch, no delivery,
 packet or Notion record; interrupted activities and workflow attempts never warn, so they never hold it open). A shelved item returns to `needs_owner`
-when its shelving ends. An item opened by a signal another item's operation declared as expected is linked to that
-item while the expectation holds. At capacity the oldest recovered item closed more than the policy's attempt window ago
-makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. A recovered
-condition's item records when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progress`, `needs_owner` or
-`fixed_pending_verify` whose condition has stayed away six hours since then (`RECOVERED_CLOSE_MS`) is closed with the
-reason `recovered`, once a full brief read came after it opened or turned critical: a problem that went away by itself
-needs no one to close it, and its return opens the item again with its own evidence. The brief names no such item
-(below), so that read does not show it to the owner: it keeps even an incident of the night on Home's pages, quietly,
-until the owner's next report has come. A security item closes this way too (since 2026-12-12: nobody need close a
-problem that went away by itself, and the brief listed it in full while it was present), an item the owner returned with
-a note waits for the round, an owner's question has no condition and never closes this way, and nothing closes without a
-valid policy. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
+when its shelving ends, or at once when its condition rises to critical: the owner set aside the lesser one. An item
+opened by a signal another item's operation declared as expected is linked to that item while the expectation holds.
+At capacity the oldest recovered item closed more than the policy's attempt window ago makes room, so a recurrence
+keeps its attempts; without one (or without a valid policy) a condition waits. A recovered condition's item records
+when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progress`, `needs_owner` or `fixed_pending_verify`
+whose condition has stayed away six hours since then (`RECOVERED_CLOSE_MS`) is closed with the reason `recovered`,
+once a full brief read came after it opened or turned critical: a problem that went away by itself needs no one to
+close it, and its return opens the item again with its own evidence. The brief names no such item (below), so that
+read does not show it to the owner: it keeps even an incident of the night on Home's pages, quietly, until the owner's
+next report has come. A security item closes this way too (since 2026-12-12: nobody need close a problem that went
+away by itself, and the brief listed it in full while it was present), an item the owner returned with a note waits
+for the round, an owner's question has no condition and never closes this way, and nothing closes without a valid
+policy. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
 `conditionRecovered`) while Home has a valid policy (`awaitsClose`) asks nothing of the owner, even in `needs_owner`:
 首页 lists it after the others, quietly, neither the strip's count nor 事项's badge includes it (§19), and the brief
 neither lists it nor speaks for it. Without a valid policy such an item stays among those waiting on Home's pages, as
-nothing closes it then, but the brief does not list it either: Duet asks nothing about a problem that went away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent,
-also when their facts were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy
-or when the backups could not be read), so such an item goes quiet then too. A failed projection writes nothing and
-the digest goes on.
+nothing closes it then, but the brief does not list it either: Duet asks nothing about a problem that went away.
+Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent, also when their facts
+were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy or when the backups
+could not be read), so such an item goes quiet then too. A failed projection writes nothing and the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
@@ -564,7 +571,7 @@ needs_owner ─approve (runtime operation)─▶ in_progress
                                                                 ─fix_explained (reason, until)─▶ harmless
             ─owner_done──────────────────▶ fixed_pending_verify
             ─reject (relayed note)───────▶ in_progress
-            ─shelve (until)──────────────▶ shelved ─(ends: Home)─▶ needs_owner
+            ─shelve (until)──────────────▶ shelved ─(ends, or turns critical: Home)─▶ needs_owner
             ─close (reason)──────────────▶ closed
 closed, harmless ─reopen (Home: the projection above)─▶ new
 new, in_progress, needs_owner, fixed_pending_verify ─recovered (Home: away 6 h, after a full brief)─▶ closed
@@ -790,7 +797,9 @@ lock maximum with its own id and token: every handout of the day takes one, repo
 its report), but one that gave the item back to the owner, as do a merge reported that day by an earlier handout and an
 earlier lock still out. An approval whose handouts twice ended without any report is void instead: the item returns to
 the owner with its plan (`reports_missing` in the audit). `ops_fix_report` is taken with the lock of the item's last
-handout, while it holds or after it ended while no newer one was taken, whatever the window or the mode: merged (its
+handout, while it holds or after it ended while no newer one was taken, and while the item is still in the state it was
+handed out in (`item_changed` otherwise; a new etag that only the signal's own numbers caused does not matter), whatever
+the window or the mode: merged (its
 commit recorded in the audit; the item waits for its verification), a CI failure (counted per approval across runs; the
 policy's last one voids the approval and returns the item to the owner with the new diagnosis, or with the plan it had
 when the report brings none Home takes, `plan_kept`, so the item is never handed out again under that approval) or
@@ -890,12 +899,12 @@ connection's (`agent`, `owner_mcp`, `owner_home`), its `reason` a closed code (`
 and GetOperation through Home's signed client, on the same schedule and with the same rules for a lost answer.
 
 ops-v1's guard and Home's own operations are HomeState's code. A shed is the app's override until the run's end, applied
-through the guard's own setGuard path like the owner's OverrideGuard (one the call did not apply is removed again); its
-undo removes it. It takes another override's place only to tighten it, else it is refused (`override_active`): the
-agent's shed never replaces an override of the owner's, set on Home or through a connection; a stop the owner set on
-Home changes only on Home; and no shed is shortened. So the owner's command may shed over a Home `normal`, and a longer
-shed replaces a shorter one made through a connection, which is then no longer a change in effect; so is a queue's
-shed that an override the owner sets on Home replaces. Home's operations
+through the guard's own setGuard path like the owner's OverrideGuard (one the call did not apply is removed again, and
+the one it replaced is put back); its undo removes it. It takes another override's place only to tighten it, else it
+is refused (`override_active`): the agent's shed never replaces an override of the owner's, set on Home or through a
+connection; a stop the owner set on Home changes only on Home; and no shed is shortened. So the owner's command may
+shed over a Home `normal`, and a longer shed replaces a shorter one made through a connection, which is then no longer
+a change in effect; so is a queue's shed that an override the owner sets on Home replaces. Home's operations
 are §12's. A start found `sent` on a later Alarm was interrupted: a shed, a website request (sent once under its
 receipt), a canary already created and a backup verification are read back (a verification its start never recorded
 ends `lost`, `run_lost`); a refresh or a plan switch ends `lost` (`interrupted`) and never runs twice; a shed undone

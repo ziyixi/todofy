@@ -8,6 +8,7 @@ import {
 } from "../../scripts/content/adapters/notion";
 import { convertNotionBlocks, convertRichText } from "../../scripts/content/notion/convert";
 import type { NotionBlockNode, NotionClientLike } from "../../scripts/content/notion/types";
+import { ContentBlockSchema } from "../../src/lib/content/schema";
 import notionBlocks from "../fixtures/notion-blocks.json";
 import notionPages from "../fixtures/notion-pages.json";
 
@@ -222,6 +223,30 @@ describe("finite Notion block conversion", () => {
       },
     ]);
     expect(converted.toc.map((entry) => entry.text)).toEqual(["Expandable", "Nested"]);
+  });
+
+  it("keeps the number a numbered list starts with", async () => {
+    const item = (index: number, type: string, start?: number) =>
+      notionNode(index, type, {
+        rich_text: [textSpan(`Step ${index}`)],
+        ...(start === undefined ? {} : { list_start_index: start }),
+      });
+    const converted = await convertNotionBlocks(
+      [
+        item(1, "numbered_list_item", 1),
+        item(2, "numbered_list_item", 3),
+        item(3, "numbered_list_item"),
+        item(4, "bulleted_list_item", 3),
+      ],
+      { publicPageSlugs: new Map(), warnings: [] },
+    );
+    const parsed = converted.blocks.map((block) => ContentBlockSchema.parse(block));
+    expect(parsed.map((block) => "startIndex" in block && block.startIndex)).toEqual([
+      false,
+      3,
+      false,
+      false,
+    ]);
   });
 
   it("places a single Notion table of contents marker in the article and keeps links safe", async () => {

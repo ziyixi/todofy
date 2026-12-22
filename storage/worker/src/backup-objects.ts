@@ -78,7 +78,8 @@ export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
 
   /**
    * Starts the cleanup of `.storage-cleanup/<manifestId>.json`, which the caller wrote; refused outside rolling retention
-   * and where Storage writes the plan itself (RETENTION_NOT_ALLOWED).
+   * and where Storage writes the plan itself (RETENTION_NOT_ALLOWED), and while the owner's restore_trash keeps the
+   * namespace's cleanup off (CLEANUP_PAUSED).
    */
   retire(manifestId: string): Promise<WireObject> {
     return reasoned(

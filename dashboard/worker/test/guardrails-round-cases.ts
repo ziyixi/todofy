@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_MISSING_CODE, guardConditions, OUT_OF_WINDOW_CODE } from '../src/guardrails/conditions.ts';
 import type { GuardCode } from '../src/guardrails/gate.ts';
+import { projectItems } from '../src/items/project.ts';
 import type { Item } from '../src/items/schema.ts';
 import { POLICY_MISSING } from '../src/ops-policy.ts';
 import {
@@ -20,6 +21,7 @@ import {
   MINUTE,
   newItem,
   NEXT_ROUND,
+  request,
   ROUND,
   setSwitches,
   switches,
@@ -311,22 +313,71 @@ export function roundCases(): void {
           now,
         );
       expect(code(await report('b'.repeat(64), FIX + MINUTE))).toBe('lock_invalid');
-      // Under the lock, an older etag is refused and changes nothing.
-      expect(
-        code(
-          await h.guard.fixReport(
-            'ops',
-            { lock_id: lock.lock_id, token: lock.token, item_id: item.id, etag: 'i1-old', result: 'merged' },
-            FIX + MINUTE,
-          ),
-        ),
-      ).toBe('item_changed');
       expect(fresh(h, item.number).state).toBe('approved_pending_fix');
       expect(h.readRows('SELECT item FROM ops_fix_locks')).toEqual([{ item: item.number }]);
       // The next day's handout replaced it: the old lock reports nothing more.
       const next = await h.guard.fixList('ops', FIX + DAY);
       expect(next.ok && next.fixes.map((fix) => fix.item.id)).toEqual([item.id]);
       expect(code(await report(lock.token, FIX + DAY + MINUTE))).toBe('lock_invalid');
+    });
+
+    it("takes the handout's report although the signal's own count moved during the run", async () => {
+      const h = await ready((value) => {
+        at(policyOf(value), 'fix_run').ci_failures_max = 3;
+      });
+      const item = await approvedFix(h);
+      const listed = await h.guard.fixList('ops', FIX);
+      const fix = listed.ok ? listed.fixes[0] : undefined;
+      if (fix === undefined) throw new Error('no lock');
+      const report = (result: 'ci_failed' | 'merged', now: number) =>
+        h.guard.fixReport(
+          'ops',
+          { lock_id: fix.lock.lock_id, token: fix.lock.token, item_id: item.id, etag: fix.item.etag, result },
+          now,
+        );
+      // A tick during the run sees one more failure: another signature, so another etag, which the run cannot read. The
+      // projection's items are app-wide, without an object.
+      h.store.storage.sql.exec("UPDATE ops_items SET object = '' WHERE number = ?", item.number);
+      const seen = { source: item.app, code: item.code, severity: item.severity, metrics: { count: 4 } };
+      projectItems(h.items, [seen], FIX + 30 * MINUTE, () => false);
+      expect(fresh(h, item.number).etag).not.toBe(fix.item.etag);
+      expect(await report('ci_failed', FIX + 35 * MINUTE)).toMatchObject({ ok: true, ci_failures: 1 });
+      expect(await report('merged', FIX + 50 * MINUTE)).toMatchObject({
+        ok: true,
+        item: { state: 'fixed_pending_verify' },
+      });
+    });
+
+    it('refuses a report once the item left the state it was handed out in, though it is back there', async () => {
+      const h = await ready();
+      const lease = await checkIn(h);
+      const waiting = newItem(h, 'synthetic_capacity', { metrics: { percent: 99 } });
+      const item = await escalate(h, lease, waiting, draft(), { rule: 'R-mail-hero-43' });
+      await end(h, lease, ROUND + 2 * MINUTE);
+      const listed = await h.guard.fixList('ops', FIX);
+      const lock = listed.ok ? listed.explain[0]?.lock : undefined;
+      if (lock === undefined) throw new Error('no lock');
+      // The owner rejects the plan the run looks at, and the agent escalates the item again with another one.
+      const owner = { via: 'ops_owner', request_id: request(9) } as const;
+      const agent = { via: 'ops', lease_id: 'l-synthetic' } as const;
+      expect(h.items.step(fresh(h, item.number), { kind: 'reject' }, owner, FIX + MINUTE).ok).toBe(true);
+      const again = { kind: 'escalate', plan: planOf(item) } as const;
+      expect(h.items.step(fresh(h, item.number), again, agent, FIX + 2 * MINUTE).ok).toBe(true);
+      const report = await h.guard.fixReport(
+        'ops',
+        {
+          lock_id: lock.lock_id,
+          token: lock.token,
+          item_id: item.id,
+          etag: item.etag,
+          result: 'explained',
+          reason: 'dev_change',
+          days: 1,
+        },
+        FIX + 3 * MINUTE,
+      );
+      expect(code(report)).toBe('item_changed');
+      expect(fresh(h, item.number).state).toBe('needs_owner');
     });
 
     it('takes a merge reported after its lock ended, once, counts it, and never hands the approval out again', async () => {

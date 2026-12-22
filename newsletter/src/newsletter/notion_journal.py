@@ -603,16 +603,20 @@ class NotionJournal:
                             {"name": name} for name in sorted(names)
                         ]
                     }
-                ranks = ["候选", "继续跟进", "已研究", "已刊出"]
-                progress = [
-                    source.get("progress", {})
-                    .get("select", {})
-                    .get("name", "候选")
-                    for source in (previous, properties)
-                ]
-                properties["progress"] = {
-                    "select": {"name": max(progress, key=ranks.index)}
-                }
+                # Finding a material again never takes back what was done.
+                for name, ranks in (
+                    ("progress", ["候选", "继续跟进", "已研究", "已刊出"]),
+                    ("access_scope", ["仅线索", "摘要", "全文"]),
+                ):
+                    reached = [
+                        source.get(name, {})
+                        .get("select", {})
+                        .get("name", ranks[0])
+                        for source in (previous, properties)
+                    ]
+                    properties[name] = {
+                        "select": {"name": max(reached, key=ranks.index)}
+                    }
                 properties["fixture"] = {
                     "checkbox": all(
                         source.get("fixture", {}).get("checkbox", False)

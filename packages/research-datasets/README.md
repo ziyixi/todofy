@@ -274,8 +274,8 @@ The SEC filing date, public instant and decision rules are the Lean contract
 exports (2014–2030) against `sec_filing_date_from_acceptance`, `sec_public`, `sec_public_fallback`, `public_clocks` and
 `asof_join` on a frozen calendar. `us_federal_holidays` now lists every weekday EDGAR closed in that range, including
 days of mourning (2018-12-05, 2025-01-09) and closures by executive order (2014-12-26, 2018-12-24, 2019-12-24,
-2020-12-24, 2024-12-24, 2025-12-24, 2025-12-26), and `nyse_holidays` adds NYSE's unscheduled closures (2012-10-29/30,
-2018-12-05, 2025-01-09). Both only matter where a row has no `filing_date` or a date lies outside the dataset's frozen
+2020-12-24, 2024-12-24, 2025-12-24, 2025-12-26, 2026-12-24), and `nyse_holidays` adds NYSE's unscheduled closures
+(2012-10-29/30, 2018-12-05, 2025-01-09). Both only matter where a row has no `filing_date` or a date lies outside the dataset's frozen
 calendar; frozen data are unchanged (2.9.0 shipped it without a version change). A new closure goes into the
 contract's `calendar.txt` first, and the test fails until these helpers agree.
 

@@ -1116,7 +1116,8 @@ jobs:
             --jq '[.workflow_runs[] | select(.status != "completed")] | length')
           echo "PRIVATE_LANE_IN_FLIGHT runs=$busy desired=$PRIVATE_SOURCE"
           if [ "$busy" -eq 0 ]; then
-            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/private-deploy.yml/dispatches" -f ref=main
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/private-deploy.yml/dispatches" \
+              -f ref=main -f "inputs[start_reconcile]=true"
             echo "PRIVATE_LANE_STARTED desired=$PRIVATE_SOURCE"
           fi
 

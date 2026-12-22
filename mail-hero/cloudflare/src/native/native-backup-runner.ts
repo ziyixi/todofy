@@ -2,6 +2,7 @@ import type { Env } from './types.ts';
 import { BackupState } from './backup-state.ts';
 import { canonicalJSON } from './backup.ts';
 import { sha256Bytes, sha256Stream } from './backup-checksum.ts';
+import { ARCHIVE_BATCH, archiveDeletions, journalPage, oldDeletions, type Deletion } from './deletion-journal.ts';
 import {
   abandonNativeBackupStep,
   pruneNativeBackupsStep,
@@ -21,7 +22,9 @@ const MANIFEST_LIMIT = 4 * MIB;
 // Includes database/control exports and source objects. This is a safety bound,
 // not a promise about the remaining account-wide Free allowance.
 const MAX_FILES = 10_000;
-const MAX_JOURNAL_ENTRIES = 20_000;
+// deletion-journal.ts keeps JOURNAL_DAYS of entries, two a mail: at most 36,000 at the default intake cap of 300 mails a
+// day. This many also just fit MANIFEST_LIMIT.
+const MAX_JOURNAL_ENTRIES = 40_000;
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * MIB;
 // One Alarm tick's work. Workers Free gives a Durable Object invocation 30 s of CPU, 15 minutes of wall time and
 // 1,000 subrequests to Cloudflare services (each R2 call or D1 query), at most 50 of them D1 queries. A tick stops
@@ -42,8 +45,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const REQUEST_WINDOW_MS = 30 * 86_400_000;
 const MAX_REQUESTS = 1000;
 type Lease = NonNullable<ReturnType<BackupState['current']>>;
-/** One deletion-journal entry: a message's raw content or whole content deleted at a time. */
-type Deletion = { id: string; scope: string; deleted_at: string };
 /** A copy the previous Worker recorded in native_backup_copies. */
 type CopyRow = {
   path: string;
@@ -113,11 +114,14 @@ interface Run {
   offset?: number;
   inventory_cursor?: string | null;
   object_cursor?: string;
-  journal_cursor?: string | null;
   journal_done?: boolean;
+  /** The last journal page had entries to read one by one. */
+  journal_short?: boolean;
   inventory_count?: number;
   inventory_bytes?: number;
-  journal_count?: number;
+  /** Journal entries this snapshot read that may leave for the archive, and those that did. */
+  journal_old?: number;
+  journal_archived?: number;
   validation_table?: 'messages' | 'deliveries';
   validation_cursor?: number;
   files?: number;
@@ -126,6 +130,7 @@ interface Run {
   source_hash?: string;
   marker?: NativeBackupMarker;
   prune_cursor?: unknown;
+  rotated?: boolean;
 }
 interface Progress {
   objects: NativeBackupObject[];
@@ -153,22 +158,6 @@ function present<T>(value: T | null | undefined, name: string): T {
 /** An R2 body's stream: R2 yields bytes, which the Workers types leave as any. */
 const r2Bytes = (object: R2ObjectBody): ReadableStream<Uint8Array> => object.body as ReadableStream<Uint8Array>;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-/** A deletion-journal entry whose fields are well formed and match the key it is stored under; null otherwise. */
-function deletionOf(value: unknown, key: string): Deletion | null {
-  if (!isObject(value)) return null;
-  const { id, scope, deleted_at } = value;
-  if (
-    typeof id !== 'string' ||
-    !UUID.test(id) ||
-    (scope !== 'raw' && scope !== 'content') ||
-    typeof deleted_at !== 'string' ||
-    !Number.isFinite(Date.parse(deleted_at)) ||
-    key !== `deletion-journal/${id}/${scope}.json`
-  )
-    return null;
-  return { id, scope, deleted_at };
-}
-
 export function nextNativeBackupAt(now: number, schedule = '04:17'): number {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) throw new Error('native_backup_schedule_invalid');
   const hour = Number(schedule.slice(0, 2)),
@@ -399,9 +388,7 @@ export class NativeBackupRunner {
     if (run.phase === 'journal') {
       // The old per-item SQL upserts could be ahead of its page cursor; re-read this small ledger once.
       progress.deletions = [];
-      run.journal_cursor = null;
       run.journal_done = false;
-      run.journal_count = 0;
     }
     if (run.phase === 'inventory' && progress.objects.length) {
       const lease = this.lease();
@@ -643,12 +630,14 @@ export class NativeBackupRunner {
     }
     return rows.length < 100;
   }
-  /** A delivery's payload is in the snapshot, except a failed one that never stored a payload. */
+  /** A delivery's payload is in the snapshot, except when it never stored one: it failed as it was created, and the
+   * owner may have cancelled it since. */
   private async payloadReference(delivery: DeliveryRefs, emptyHash: string): Promise<void> {
+    const { state, last_error } = delivery;
     if (
       delivery.payload_key === null &&
-      delivery.state === 'failed' &&
-      (delivery.last_error === 'invalid_payload' || delivery.last_error === 'message_needs_review')
+      ((state === 'failed' && (last_error === 'invalid_payload' || last_error === 'message_needs_review')) ||
+        (state === 'cancelled' && last_error === 'cancelled_by_owner'))
     ) {
       if (delivery.payload_size_bytes !== 0 || delivery.payload_sha256 !== emptyHash)
         fail('native_backup_payload_reference_missing');
@@ -853,42 +842,51 @@ export class NativeBackupRunner {
       items: [...this.deletions].sort((a, b) => a.id.localeCompare(b.id) || a.scope.localeCompare(b.scope)),
     });
     if (body.byteLength > MANIFEST_LIMIT) fail('native_backup_deletion_journal_limit');
+    run.journal_old = oldDeletions(this.deletions, present(run.date, 'snapshot date')).length;
     const bytes = await this.copyBytes(run, 'snapshot-deletions.json', 'deletions', body);
     run.phase = 'validate';
     run.validation_table = 'messages';
     run.validation_cursor = 0;
     return bytes;
   }
+  /** The entries read so far are saved with the run and end where the next page starts. */
   private async journalPage(run: Run): Promise<void> {
-    const page = await this.store().list({
-      prefix: 'deletion-journal/',
-      limit: 20,
-      cursor: run.journal_cursor ?? undefined,
-    });
-    this.spent.subrequests += 1 + page.objects.length;
-    const items: Deletion[] = [];
-    for (const object of page.objects) {
-      const value = await this.store().get(object.key);
-      if (!value || value.size > 4096) fail('native_backup_deletion_journal_invalid');
-      const item = deletionOf(await value.json(), object.key);
-      if (!item) fail('native_backup_deletion_journal_invalid');
-      items.push(item);
-    }
-    this.deletions.push(...items);
-    this.progressDirty ||= items.length > 0;
-    run.journal_count = (run.journal_count ?? 0) + page.objects.length;
-    if (run.journal_count > MAX_JOURNAL_ENTRIES) fail('native_backup_deletion_journal_limit');
-    run.journal_cursor = page.truncated ? page.cursor : null;
-    run.journal_done = !page.truncated;
+    const page = await journalPage(this.store(), this.deletions.at(-1), !!run.journal_short);
+    this.spent.subrequests += 1 + page.reads;
+    this.deletions.push(...page.items);
+    this.progressDirty ||= page.items.length > 0;
+    if (this.deletions.length > MAX_JOURNAL_ENTRIES) fail('native_backup_deletion_journal_limit');
+    run.journal_short = page.reads > 0;
+    run.journal_done = page.done;
   }
   private async pruneStep(run: Run): Promise<void> {
-    const result = await pruneNativeBackupsStep(this.env, present(run.id, 'backup id'), run.prune_cursor);
-    run.prune_cursor = result.cursor;
-    if (result.done) {
+    if (!run.rotated) {
+      const result = await pruneNativeBackupsStep(this.env, present(run.id, 'backup id'), run.prune_cursor);
+      run.prune_cursor = result.cursor;
+      run.rotated = result.done;
+    }
+    if (run.rotated && (await this.archiveStep(run))) {
       this.clearCopies();
       run.phase = 'complete';
       run.error = null;
       run.next_at = this.nextScheduled(run);
+    }
+  }
+  /** Moves the next old journal entries this snapshot holds into the archive; true once none is left. The snapshot is
+   * complete by now, so a failure ends it too: the next one finds the same entries. */
+  private async archiveStep(run: Run): Promise<boolean> {
+    const { id, work, date, journal_old: total = 0, journal_archived: from = 0 } = run;
+    if (from >= total || id === undefined || work === undefined || date === undefined) return true;
+    try {
+      const { deletions } = await this.savedProgress(id, work);
+      const items = oldDeletions(deletions, date).slice(from, from + ARCHIVE_BATCH);
+      await archiveDeletions(this.store(), `${date}/${id}-${String(from)}`, items);
+      const next = from + items.length;
+      run.journal_archived = next;
+      return items.length === 0 || next >= total;
+    } catch {
+      console.log(JSON.stringify({ deletion_journal: { code: 'archive_failed', entries: total - from } }));
+      return true;
     }
   }
   private async cleanupStep(run: Run): Promise<void> {

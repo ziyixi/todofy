@@ -52,7 +52,7 @@ import { workerRows, type CfScriptsDoc } from './discovery.ts';
 import { configurationFindings, driftView, storedDrift, type DriftDoc } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
 import { ACTIONS_CODES, actionsResolved, storedActions, type PrivateWorkflowCheck } from './github-actions.ts';
-import { storedLedger } from './release-ledger.ts';
+import { privateObservedAt, storedLedger } from './release-ledger.ts';
 import { vaultCopy } from './vault-copy.ts';
 import {
   ATTENTION_ROW_LIMIT,
@@ -98,13 +98,15 @@ export abstract class HomeViews extends HomeStore {
   /** Unblinded private workflow observations from the stored release ledger for Actions overdue/disabled checks. */
   private privateWorkflowChecks(): PrivateWorkflowCheck[] {
     if (this.privateWorkflows.length === 0) return [];
-    const observed = storedLedger(this.doc<unknown>('release_ledger')).units?.private?.private_workflows ?? {};
+    const unit = storedLedger(this.doc<unknown>('release_ledger')).units?.private;
+    const observedAt = privateObservedAt(unit);
     return this.privateWorkflows.map((def) => {
-      const row = observed[def.id];
+      const row = unit?.private_workflows?.[def.id];
       return {
         name: def.name,
         overdue_hours: def.overdue_hours,
         finished_at: row?.at ?? null,
+        observed_at: observedAt,
         disabled: row?.disabled === true,
       };
     });

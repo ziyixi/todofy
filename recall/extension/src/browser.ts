@@ -10,7 +10,7 @@ function timedOut(error: unknown): boolean {
   return error instanceof Error && error.message === 'browser_reply_timeout';
 }
 
-/** Only mobile callbacks use this bound; a late native reply cannot revive a completed caller. */
+/** Mobile callbacks and the frames' answers use this bound; a late reply cannot revive a completed caller. */
 function nativeReply<T>(call: (resolve: (value: T) => void, reject: (reason: Error) => void) => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -167,6 +167,31 @@ export async function readInstalledPage(ctx: Context, tabId: number, command: Pa
     if (!timedOut(error)) await observe(ctx, { stage, state: 'failed', result: 'api_error' }, tabId, runId);
     throw error;
   });
+}
+
+/**
+ * Whether a frame of the page shows a sensitive field, which the script in the page's own document cannot see (desktop
+ * only); null when a frame did not answer in time, so what it shows is unknown. A frame that failed to load shows no
+ * page, and Chrome does not list another extension's frames.
+ */
+export async function sensitiveFrame(ctx: Context, tabId: number): Promise<boolean | null> {
+  try {
+    const frames = (await ctx.chrome.webNavigation.getAllFrames({ tabId })) ?? [];
+    const documentIds = frames
+      .filter((frame) => frame.frameId !== 0 && frame.documentLifecycle === 'active' && !frame.errorOccurred)
+      .map((frame) => frame.documentId);
+    if (documentIds.length === 0) return false;
+    // Without injectImmediately one frame that never finishes loading would hold every answer.
+    const answers = await nativeReply<chrome.scripting.InjectionResult[]>((resolve, reject) => {
+      ctx.chrome.scripting
+        .executeScript({ target: { tabId, documentIds }, files: ['capture.js'], injectImmediately: true })
+        .then(resolve, reject);
+    });
+    if (answers.some(({ result }) => result === true)) return true;
+    return answers.length === documentIds.length && answers.every(({ result }) => result === false) ? false : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Chrome MV3 uses scripting; Orion MV2 installs its guarded top-frame listener through tabs.executeScript. */

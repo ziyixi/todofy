@@ -152,3 +152,31 @@ export function assertSegmentPayloadResponse(contract: SegmentPayloadContract): 
     );
   }
 }
+
+/** Notion's own file hosts and bucket, and any signed (temporary) storage link. */
+const PRIVATE_FILE_URL =
+  /https:\/\/[^\s"'<>]*(?:file\.notion\.so|notion-static\.com|prod-files-secure|X-Amz-Signature=)/i;
+const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
+/**
+ * Refuses private source material in a served page. `publishedContent` is the prepared snapshot:
+ * a UUID an article itself shows is public (the Notion adapter keeps Notion's own IDs out of it).
+ * Without it (a recorded release, checked against its snapshot when it was built) UUIDs are not judged.
+ */
+export function assertNoPrivateSourceMaterial(
+  pathname: string,
+  text: string,
+  options: { secrets: string[]; publishedContent?: string },
+): void {
+  if (options.secrets.some((secret) => text.includes(secret))) {
+    throw new Error(`${pathname} contains a release credential or data source ID.`);
+  }
+  if (PRIVATE_FILE_URL.test(text)) {
+    throw new Error(`${pathname} contains a Notion file link or a signed storage link.`);
+  }
+  if (options.publishedContent === undefined) return;
+  const published = options.publishedContent.toLowerCase();
+  if ((text.match(UUID) ?? []).some((id) => !published.includes(id.toLowerCase()))) {
+    throw new Error(`${pathname} contains a UUID that is not part of its published content.`);
+  }
+}

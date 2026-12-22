@@ -301,10 +301,11 @@ def validate_live_references(
         if messages[delivery["message_id"]]:
             continue
         key = delivery.get("payload_key")
-        if (
-            key is None
-            and delivery.get("state") == "failed"
-            and delivery.get("last_error") in ("invalid_payload", "message_needs_review")
+        # A delivery that failed as it was created stored no payload; the owner may have cancelled it since.
+        if key is None and (delivery.get("state"), delivery.get("last_error")) in (
+            ("failed", "invalid_payload"),
+            ("failed", "message_needs_review"),
+            ("cancelled", "cancelled_by_owner"),
         ):
             require(
                 delivery.get("payload_size_bytes") == 0 and delivery.get("payload_sha256") == digest(b""),

@@ -54,8 +54,8 @@ drill-proven one and every file a kept run's manifest names
 - `assets` (this repository only): `{tag, name, key, sha256, bytes}` for each release asset.
 - `objects`, `bytes`: the size `git count-objects` reports after the drill.
 
-A repository that cannot be read keeps the entry of the previous run, so the manifest always describes both; the run
-then fails with that repository's code.
+A repository that cannot be read, or whose upload Storage refuses, keeps the entry of the previous run, so the manifest
+always describes both and names only stored objects; the run then fails with that repository's code.
 
 ## Runs and failures
 
@@ -76,8 +76,9 @@ workflow's newest run on `main` failed (`actions_code_backup_failed`).
 
 ## Restore
 
-Download `namespaces/code-copies/` from the Dropbox App folder, keeping its folders (or just the newest
-`backups/<month>/<time>/` folder plus `assets/`), then:
+Download all of `namespaces/code-copies/` from the Dropbox App folder, keeping its folders, then run the newest run's
+script. The newest run's folder alone is not enough: most days its manifest names the week's full bundle, which lies in
+an earlier run's folder.
 
 ```sh
 python3 <download>/backups/<month>/<time>/restore.py <download> backups/<month>/<time>/manifest.json <target>
