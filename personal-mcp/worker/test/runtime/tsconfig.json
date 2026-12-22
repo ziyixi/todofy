@@ -1,6 +1,6 @@
 {
-  // The workerd suite runs in Node (it drives Miniflare), so it type-checks against Node's types, not the
-  // Workers types of ../../tsconfig.json. It imports the Worker's limits and fake sites, which name Workers types.
+  // These tests start the Worker from Node through Miniflare: Node's types come first here, with the Workers types
+  // that the imported source files (bindings, Durable Object storage) name.
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2024"],
