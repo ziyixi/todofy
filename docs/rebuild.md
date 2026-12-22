@@ -195,6 +195,8 @@ gh variable set TODOFY_PROCESSING_PAUSED --body false -R "$cloud_repo"
 gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=both
 ```
 
+Mailsort 的模式上限 `MAILSORT_MODE` 由 bootstrap 建为 `off`；Gmail 授权配好后把它改为 `shadow` 或 `live`，再以 `-f app=mailsort` 发布。
+
 已有环境在变量原来的 repo/environment 范围修改；`production` 变量用 `--env production`。
 仅修改 GitHub 变量不会改变已运行 Worker：这次 dispatch 成功后，Deploy 重新发布它构建过的 Worker。
 
@@ -216,9 +218,9 @@ gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" -f oper
 | repairable | 运行 repair，等待实际状态再次核验 |
 | Access/密钥/字段归属变化 | 无需操作：Infra auto apply 用最新通过 CI 的 main 自动应用，随后再对账；若它停下（删除、替换、移除或重建已消失的对象），核对地址表后按 expect 在 main 上运行 Infra apply |
 | 数据库、桶、DO 或 PVC 身份缺失/变化 | 进入恢复，普通 repair 不创建空资源替代 |
+| `D1_AHEAD_OF_SOURCE` | 一次发布已迁移 D1 但检查失败、留在新版本：repair 不放回旧代码，由 Deploy 重试或修复后的新提交向前修好 |
 | 修复事务 held/failed | 处理错误后运行下方修复 resume，填写该修复的原 `releases/<UUID>` |
 | 普通发布 held/failed | 处理错误；daemon 在重试时间后自己继续它（见下方） |
-| `D1_AHEAD_OF_SOURCE` | 一次发布已迁移 D1 但检查失败、留在新版本：repair 不放回旧代码，由 Deploy 重试或修复后的新提交向前修好 |
 | daemon、K3s 或 Tunnel 不可达 | 恢复宿主入口 |
 
 Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较属性值和 SHA：重新计划后地址或动作不同会拒绝，只有值变化不会。

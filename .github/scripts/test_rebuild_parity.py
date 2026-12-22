@@ -24,6 +24,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 try:
     import tomllib
@@ -179,6 +180,21 @@ def _load_gaps(path: Path) -> dict[str, dict[str, str]]:
 
 class RebuildParityTest(unittest.TestCase):
     """rule REBUILD-PARITY: every workflow secret/var, app secret, and signing cert stays rebuild-clean."""
+
+    def test_a_variable_the_first_release_requires_is_never_a_gap(self) -> None:
+        """A release stops with OPERATIONAL_INPUT_MISSING without one of its Workers' switches, so a fresh account needs
+        each of them created, however the Worker itself reads an unset one."""
+        _, covered_vars, _ = _bootstrap_coverage(REPO)
+        import control
+
+        workers = json.loads((REPO / "dashboard/worker/src/drift-desired.json").read_text(encoding="utf-8"))["workers"]
+        with mock.patch.dict(os.environ, dict.fromkeys(covered_vars, "synthetic")):
+            for name in set(_load_gaps(GAPS_PATH)["workflow_vars"]):
+                os.environ.pop(name, None)
+            for app, paths in control.WORKERS.items():
+                for path in paths:
+                    with self.subTest(app=app, config=path):
+                        control.operational_values(app, workers[control.read_toml(REPO / path)["name"]])
 
     def test_bootstrap_covers_every_workflow_secret_and_variable_or_documented_gap(self) -> None:
         covered_secrets, covered_vars, example = _bootstrap_coverage(REPO)
