@@ -145,6 +145,7 @@ function setup(
     weeklyCycles?: unknown[];
     weeklyReports?: unknown[];
     edition?: { issue_date: string; title: string; items: unknown[] } | 'broken';
+    reminded?: { issue_date: string; keys: string[] };
     reviewPacks?: unknown;
     reports?: RunReportStore | 'broken';
     inbox?: AgentInboxStore | 'broken';
@@ -214,6 +215,10 @@ function setup(
           today: () => {
             if (sources.edition === 'broken') throw new Error('Synthetic store failure');
             return { edition: sources.edition, feedback: [] };
+          },
+          reminded: () => {
+            if (sources.edition === 'broken') throw new Error('Synthetic store failure');
+            return sources.reminded ?? null;
           },
         } as unknown as DayBriefStores['newsletter']);
   const reports =
@@ -465,6 +470,23 @@ it('names the newest newsletter edition in the morning brief only, and never fai
   const broken = (await setup({ edition: 'broken' }).call('day_brief', {})).result;
   expect(broken?.isError).toBeUndefined();
   expect(broken?.structuredContent).not.toHaveProperty('newsletter');
+});
+
+it("marks what today's newsletter already reminded the owner of", async () => {
+  const edition = { issue_date: DAY, title: 'Synthetic edition title', items: [{}] };
+  const keys = ['todo.tasks.due', 'todo.tasks.late', 'account.todofy.new'];
+  const read = async (issue_date: string) =>
+    (await setup({ edition, reminded: { issue_date, keys } }).call('day_brief', {})).result?.structuredContent as {
+      tasks: { due_today: object[]; overdue: object[] };
+      mail: { needs_action: object[] };
+    };
+  const today = await read(DAY);
+  expect(today.tasks.due_today).toEqual([expect.objectContaining({ id: 'due', in_newsletter: true })]);
+  expect(today.tasks.overdue[0]).not.toHaveProperty('in_newsletter');
+  expect(today.mail.needs_action.map((item) => 'in_newsletter' in item)).toEqual([true, false]);
+  // Yesterday's edition says nothing about today.
+  const yesterday = await read('2026-10-20');
+  expect(JSON.stringify([yesterday.tasks, yesterday.mail])).not.toContain('in_newsletter');
 });
 
 it("relays the link graph review's newest report left since the last morning, in the morning brief only", async () => {
